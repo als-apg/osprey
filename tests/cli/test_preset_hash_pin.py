@@ -53,8 +53,9 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # application name -> the digest ``osprey init`` records for its copy in the
 # application's ``.provenance``. An application is deploy-visible source as a
 # preset is: moving its digest reports every copy in a deployment as drifted.
-# No preset ships one today.
-PINNED_APP_TREE_DIGESTS: dict[str, str] = {}
+PINNED_APP_TREE_DIGESTS: dict[str, str] = {
+    "lattice": ("sha256:9a436020e3d45b112b08deddd24998ce0382986036bbae73f7cb38219664e38e"),
+}
 
 
 def test_bundled_preset_set_is_pinned():
