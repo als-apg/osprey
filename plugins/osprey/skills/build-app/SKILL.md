@@ -235,6 +235,9 @@ Application Contract*; this skill does not restate it.
   only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- The panel's root scrolls: the design system pins `html` and `body` to the
+  tile and hides their overflow, so keep the root's `height: 100%` and
+  `overflow-y: auto` from the scaffold, or content below the tile is cut off.
 - Export the functions that render state and test them in
   `tests/*.test.js` (Vitest, DOM). The test builds its own DOM, so a new
   field goes into the test's markup too.
