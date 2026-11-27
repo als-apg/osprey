@@ -3,8 +3,8 @@
 ``acquire`` names a command on the device that states ``timeout_s``, whose
 status states ``idle``; ``results`` lists the readbacks on the device it
 records. A detector's id is its plan name: it holds no ``/`` or ``.`` and is no
-channel's address. The build stops with ``detector-invalid`` where a statement
-breaks a rule.
+channel's address; a result's address holds no ``/`` or ``.`` either. The build
+stops with ``detector-invalid`` where a statement breaks a rule.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def _moved_by_acquire(tree: dict[str, Any]) -> dict[str, Any]:
 
 def _renamed(tree: dict[str, Any], old: str, new: str) -> dict[str, Any]:
     """``tree`` with device ``old`` renamed ``new``, every ``on`` naming it moved."""
-    for device in tree["records/devices.yaml"]:
+    for device in tree[source_tree.path("devices")]:
         if device["id"] == old:
             device["id"] = new
     for channel in tree["records/channels.yaml"]:
@@ -202,7 +202,7 @@ _RULES: dict[str, tuple[dict[str, Any], str, str, str]] = {
 def _second_detector(tree: dict[str, Any]) -> dict[str, Any]:
     """``tree`` with device ``MCA2`` naming ``MCA1:ACQ`` as its acquire too."""
     tree["records/devices.yaml"].append({"id": "MCA2", "acquire": ACQUIRE, "results": ["MCA2:X"]})
-    tree["records/channels.yaml"].append({"id": "MCA2:X", "on": {"device": "MCA2"}})
+    tree[source_tree.path("channels")].append({"id": "MCA2:X", "on": {"device": "MCA2"}})
     return tree
 
 
@@ -225,6 +225,25 @@ _RULES["id-a-channel-address"] = (
     TEMPERATURE,
     "detector MCA1:TEMP has the address of a channel as its id",
     "give device MCA1:TEMP an id that is no channel address",
+)
+
+
+def _dotted_result(tree: dict[str, Any]) -> dict[str, Any]:
+    """``tree`` with readback ``MCA1:COUNTS.VAL`` on the detector, listed as a result."""
+    tree[source_tree.path("channels")].append({"id": "MCA1:COUNTS.VAL", "on": {"device": DETECTOR}})
+    for device in tree[source_tree.path("devices")]:
+        if device["id"] == DETECTOR:
+            device["results"] = [COUNTS, "MCA1:COUNTS.VAL"]
+    return tree
+
+
+# A run records each result under its address, so a result's address is a plan
+# name too.
+_RULES["result-with-a-dot"] = (
+    _dotted_result(_tree()),
+    DETECTOR,
+    "`results` lists MCA1:COUNTS.VAL, and a run cannot record an address that holds `/` or `.`",
+    "list a readback whose address holds neither",
 )
 
 
