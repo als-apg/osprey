@@ -215,8 +215,14 @@ the chat shows the cleared conversation too.
 Beneath the composer, a context meter shows how full the context window is.
 From 80 percent it suggests ``/compact`` or a new conversation.
 On the same line, a tag shows the name of the model that answers in the chat.
-Hover over the tag to see the full model ID. The tag shows the model only: you
-cannot change the model from the chat.
+Hover over the tag to see the full model ID.
+
+To change the model, select the tag and pick another from the list of models
+the provider serves. The first entry is the deployment's default. The chat
+answers on the new model from your next message, and every open tab shows it.
+You can switch only between turns. The choice lasts for the current
+conversation: a new conversation starts on the default model. When the
+provider serves only one model, the tag shows its name and opens no list.
 
 Attaching a file
 ~~~~~~~~~~~~~~~~
