@@ -758,7 +758,8 @@ pair with whether the simulation follows it (``default``, ``seed`` or
 the command ``to``, the status reads ``value`` for ``for_s`` seconds, then its
 ``idle`` again; a second write while the act runs starts its time again.
 ``value`` may be left out on a status of two labels, where it is the label
-that is not ``idle``. The return to ``idle`` arrives on the simulator's next
+that is not ``idle``; the build writes it into the facility file and marks it
+filled by the build. The return to ``idle`` arrives on the simulator's next
 tick after ``for_s``, up to one tick late. A ``gate`` still wins: a gated
 status reads its gated value while an act runs.
 

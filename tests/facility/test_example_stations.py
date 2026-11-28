@@ -68,7 +68,11 @@ def test_each_station_status_responds_to_its_command(built_demo: BuiltProject) -
             "for_s": 2.0,
             "value": "MOVING",
         },
-        "ES1:DET:MCA:01:ACQUIRE:SP": {"to": "ES1:DET:MCA:01:ACQUIRE:SP", "for_s": 1.0},
+        "ES1:DET:MCA:01:ACQUIRE:SP": {
+            "to": "ES1:DET:MCA:01:ACQUIRE:SP",
+            "for_s": 1.0,
+            "value": "TRUE",
+        },
     }
 
 

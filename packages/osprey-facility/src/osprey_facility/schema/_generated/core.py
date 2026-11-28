@@ -1904,7 +1904,7 @@ class Responds(ConfiguredBaseModel):
 
     to: str = Field(default=..., description="""The address of the command whose write starts the act.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
     for_s: float = Field(default=..., description="""The seconds the status reads `value`; above 0.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
-    value: Optional[Any] = Field(default=None, description="""The value while the act runs, typed by the channel like `idle`; absent on a status of two labels, it is the label that is not `idle`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
+    value: Optional[Any] = Field(default=None, description="""The value while the act runs, typed by the channel like `idle`; left out on a status of two labels, the build writes the label that is not `idle` and records `simulation.responds.value` in `provenance.defaults`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
 
 
 class GateInput(ConfiguredBaseModel):

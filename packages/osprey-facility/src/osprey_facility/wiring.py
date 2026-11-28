@@ -80,7 +80,9 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     * ``engine_role``, ``plane``, ``refresh`` and ``marks``: what the model's engine
       ``describe()`` says the record is; ``plane`` is null for a record that
       steers or reads no plane, and ``marks`` is absent for a record the
-      engine marks with none.
+      engine marks with none;
+    * ``simulation.responds.value`` on a responding status whose seed leaves it
+      out: the one label of the status that is not its ``idle``.
 
     ``default`` waits for a deck or a deckless engine; the description waits for an engine, which every model but a ``texture`` one names. Each filled slot
     is recorded in the record's ``provenance.defaults``. The engine is reached
@@ -122,8 +124,33 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
             )
         )
     marking = _mark_commands(document)
+    _fill_responds(document)
     errors.extend(marking or check_commands(document) + check_detectors(document))
     return sorted(errors, key=lambda error: error.record_id)
+
+
+def _fill_responds(document: dict[str, Any]) -> None:
+    """Write the value a responding status plays where its seed leaves it out.
+
+    The value is the one label of the status that is not its ``idle``, and
+    ``simulation.responds.value`` is recorded in the channel's
+    ``provenance.defaults``. A status without exactly one such label is left
+    as it is.
+    """
+    from osprey_facility.pairing import labels_of
+
+    for channel in document.get("channels", []):
+        simulation = channel.get("simulation")
+        responds = simulation.get("responds") if isinstance(simulation, dict) else None
+        if not isinstance(responds, dict) or "value" in responds:
+            continue
+        others = [label for label in labels_of(channel) or () if label != channel.get("idle")]
+        if len(others) != 1:
+            continue
+        responds["value"] = others[0]
+        channel["provenance"] = add_defaults(
+            channel.get("provenance", {}), ("simulation.responds.value",)
+        )
 
 
 def _mark_commands(document: dict[str, Any]) -> list[FacilityBuildError]:

@@ -104,7 +104,23 @@ def _built_stop(tmp_path: Path, tree: dict[str, Any]) -> str:
 
 
 def test_a_status_states_responds_to_its_command(tmp_path: Path) -> None:
-    assert _seed(_build(tmp_path, _tree())) == {"responds": {"to": COMMAND, "for_s": FOR_S}}
+    (status,) = [c for c in _build(tmp_path, _tree())["channels"] if c["id"] == STATUS]
+
+    assert status["simulation"] == {"responds": {"to": COMMAND, "for_s": FOR_S, "value": "ON"}}
+    assert "simulation.responds.value" in status["provenance"]["defaults"]
+
+
+def test_a_stated_value_is_no_default(tmp_path: Path) -> None:
+    tree = _tree(
+        **{
+            COMMAND: THREE,
+            STATUS: {**THREE, "idle": "IDLE", "simulation": _responds(value="RAMPING")},
+        }
+    )
+    (status,) = [c for c in _build(tmp_path, tree)["channels"] if c["id"] == STATUS]
+
+    assert status["simulation"]["responds"]["value"] == "RAMPING"
+    assert "simulation.responds.value" not in status["provenance"]["defaults"]
 
 
 def test_a_three_label_status_states_its_value(tmp_path: Path) -> None:
