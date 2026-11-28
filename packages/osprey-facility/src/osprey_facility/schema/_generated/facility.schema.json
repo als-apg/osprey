@@ -329,6 +329,19 @@
           ],
           "default": null
         },
+        "start_window_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a command that states `timeout_s`: how soon its status leaves `idle` after a write, in seconds, at most `timeout_s`; absent, `timeout_s`.",
+          "title": "Start Window S"
+        },
         "started_by": {
           "anyOf": [
             {

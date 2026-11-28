@@ -50,6 +50,7 @@ RECORD_FACTS: frozenset[str] = frozenset(
         "shape",
         "signal",
         "simulation",
+        "start_window_s",
         "started_by",
         "stopped_by",
         "tags",

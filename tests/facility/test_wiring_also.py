@@ -323,6 +323,7 @@ _STATED: dict[str, Any] = {
     "attributes": {"slot": 2},
     "simulation": {"nominal": 1.0},
     "timeout_s": 2.0,
+    "start_window_s": 1.0,
     "idle": 0,
     "started_by": "QF:SP",
     "stopped_by": "QF:SP",
