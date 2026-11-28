@@ -22,6 +22,7 @@
  * @module preview-content
  */
 
+import { renderState } from '/design-system/js/panel-state.js';
 import { fileUrl } from './state.js';
 import { escapeHtml } from './types.js';
 import { renderMathInMarkdown, renderMarkdownInto } from './md-render.js';
@@ -38,7 +39,7 @@ export { renderMathInMarkdown };
  * @returns {Promise<void>}
  */
 export async function renderMarkdownView(container, artifact) {
-  container.innerHTML = '<div style="padding:16px;color:var(--text-muted)">Loading...</div>';
+  renderState(container, { loading: true, message: 'Loading the document' });
   try {
     const url = fileUrl(artifact);
     const resp = await fetch(url);
@@ -128,7 +129,7 @@ export function renderJsonHtml(obj, depth) {
  * @returns {Promise<void>}
  */
 export async function renderJsonView(container, artifact) {
-  container.innerHTML = '<div style="padding:16px;color:var(--text-muted)">Loading...</div>';
+  renderState(container, { loading: true, message: 'Loading the data' });
   try {
     const url = fileUrl(artifact);
     const resp = await fetch(url);
