@@ -55,6 +55,7 @@ from osprey.apps.boundary import check_apps, checked_apps
 from osprey.apps.errors import AppManifestError, AppsRefusedError, Violation, refusal_lines
 from osprey.apps.loader import ROOT_LOGIN, DeploymentApps, check_deployment
 from osprey.deployment.compose_generator import TEMPLATE_FILENAME
+from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.members import WORKSPACE_MEMBERS
 from osprey.deployment.wheel_build import (
     DEPLOYMENT_PACKAGES_DIRNAME,
@@ -131,6 +132,7 @@ from .build_persistence import (
     _resolve_context_roster,
 )
 from .build_profile_presets import bundled_service_names, bundled_services_dir
+from .precondition_refusal import render_precondition_refusal
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 from .templates.manager import TemplateManager
 
@@ -4831,6 +4833,11 @@ def _build_repo(
         raise click.Abort() from e
     except FacilityError:
         raise
+    except DeploymentPreconditionError as e:
+        # A refusal, not a crash: its reason and fix line, through the renderer
+        # the deploy verbs use. The phase it left through printed the ✗.
+        render_precondition_refusal(e, mark=False)
+        raise click.Abort() from e
     except Exception as e:
         logger.error("✗ Unexpected error: %s", e)
         import traceback
