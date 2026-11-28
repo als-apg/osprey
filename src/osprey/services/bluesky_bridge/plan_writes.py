@@ -204,17 +204,17 @@ def _close_quietly(plan: Any) -> None:
 
 
 def held_to_declaration(
-    plan_name: str, declares_writes: bool | None, plan: Any
+    plan_name: str, declares_writes: bool, plan: Any
 ) -> Generator[Any, Any, Any]:
     """Forward ``plan`` as ``yield from plan`` would, refusing what it may not write.
 
     Every message is read through :func:`message_writes` before it is yielded,
     so a refusal lands before the write it names reaches the RunEngine. With
     ``declares_writes`` False, the first message that writes closes ``plan``
-    and raises :class:`UndeclaredWriteError`; with ``None`` (a plan with no
-    authoring metadata) only the statement itself is checked. Both refusals
-    are raised out of this generator and never thrown into ``plan``, so a plan
-    body cannot catch the refusal and carry on.
+    and raises :class:`UndeclaredWriteError`; a write its device does not
+    state raises :class:`UnstatedWriteError` whatever the declaration. Both
+    refusals are raised out of this generator and never thrown into ``plan``,
+    so a plan body cannot catch the refusal and carry on.
 
     Replies, thrown exceptions and ``close`` are forwarded exactly as
     ``yield from`` forwards them, and the plan's return value is this
@@ -228,7 +228,7 @@ def held_to_declaration(
         except UnstatedWriteError:
             _close_quietly(iterator)
             raise
-        if writes and declares_writes is False:
+        if writes and not declares_writes:
             _close_quietly(iterator)
             raise UndeclaredWriteError(
                 f"plan {plan_name!r} does not declare writes: true and this launch writes "

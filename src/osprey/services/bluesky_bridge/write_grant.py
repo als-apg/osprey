@@ -675,7 +675,7 @@ def withdraw_leftover_requests() -> tuple[str, ...]:
 
 def run_under_grant(
     plan_name: str,
-    declares_writes: bool | None,
+    declares_writes: bool,
     build: Callable[[], Iterable[Any]],
     plan: Iterable[Any],
 ) -> Generator[Any, Any, Any]:

@@ -669,9 +669,9 @@ def test_a_write_that_failed_rather_than_was_refused_earns_no_line(
 #
 # Both wrappers run the plan through the one guard that reads each message's
 # device-stated writes before the RunEngine sees it. A plan that does not
-# declare `writes: true` is refused at its first write, and that write is never
-# sent; a plan that declares it, or a catalog plan with no authoring metadata,
-# runs its write.
+# declare `writes: true` (a catalog plan with no authoring metadata included)
+# is refused at its first write, and that write is never sent; a plan that
+# declares it runs its write.
 
 _UNDECLARED_SOURCE = _WRITE_SOURCE.replace('"writes": True', '"writes": False')
 
@@ -693,14 +693,24 @@ def _session_declaring_wrapper(device: ConnectorSettable, source: str) -> Any:
     return install_session_plan(namespace, _PLAN_NAME, source)
 
 
-@pytest.mark.parametrize("kind", ["catalog", "session"])
-def test_both_wrappers_refuse_an_undeclared_write_before_it_is_sent(kind: str) -> None:
+@pytest.mark.parametrize(
+    ("kind", "declaration"),
+    [
+        ("catalog", SimpleNamespace(writes=False)),
+        ("catalog", None),
+        ("session", _UNDECLARED_SOURCE),
+    ],
+    ids=["catalog-writes-false", "catalog-no-metadata", "session-undeclared"],
+)
+def test_both_wrappers_refuse_an_undeclared_write_before_it_is_sent(
+    kind: str, declaration: Any
+) -> None:
     connector = FakeConnector(readbacks={_CHANNEL: 0.0})
     device = _device(connector)
     if kind == "catalog":
-        plan_function = _catalog_declaring_wrapper(device, SimpleNamespace(writes=False))
+        plan_function = _catalog_declaring_wrapper(device, declaration)
     else:
-        plan_function = _session_declaring_wrapper(device, _UNDECLARED_SOURCE)
+        plan_function = _session_declaring_wrapper(device, declaration)
 
     with pytest.raises(UndeclaredWriteError) as refusal:
         RunEngine(context_managers=[])(plan_function())
@@ -714,8 +724,8 @@ def test_both_wrappers_refuse_an_undeclared_write_before_it_is_sent(kind: str) -
 
 @pytest.mark.parametrize(
     ("kind", "declaration"),
-    [("catalog", SimpleNamespace(writes=True)), ("catalog", None), ("session", _WRITE_SOURCE)],
-    ids=["catalog-writes-true", "catalog-no-metadata", "session-writes-true"],
+    [("catalog", SimpleNamespace(writes=True)), ("session", _WRITE_SOURCE)],
+    ids=["catalog-writes-true", "session-writes-true"],
 )
 def test_both_wrappers_run_a_declared_write(kind: str, declaration: Any) -> None:
     connector = FakeConnector(readbacks={_CHANNEL: 0.0})

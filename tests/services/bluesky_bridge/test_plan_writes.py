@@ -220,10 +220,9 @@ def test_a_plan_not_declaring_writes_is_refused_at_its_first_write() -> None:
     )
 
 
-def test_a_declared_or_undeclared_plan_runs_its_stated_writes() -> None:
-    for declared in (True, None):
-        guard = held_to_declaration("loud_plan", declared, _moving_plan(_StatedSettable()))
-        assert [m.command for m in _drain(guard)] == ["open_run", "set", "set", "close_run"]
+def test_a_declared_plan_runs_its_stated_writes() -> None:
+    guard = held_to_declaration("loud_plan", True, _moving_plan(_StatedSettable()))
+    assert [m.command for m in _drain(guard)] == ["open_run", "set", "set", "close_run"]
 
 
 def test_an_undeclared_plan_that_writes_nothing_runs() -> None:
@@ -235,8 +234,9 @@ def test_an_undeclared_plan_that_writes_nothing_runs() -> None:
     assert len(_drain(held_to_declaration("reader", False, plan()))) == 3
 
 
-def test_metadata_none_still_refuses_an_unstated_write() -> None:
-    guard = held_to_declaration("anon", None, _moving_plan(_SilentSettable()))
+@pytest.mark.parametrize("declared", [True, False])
+def test_an_unstated_write_is_refused_whatever_the_declaration(declared: bool) -> None:
+    guard = held_to_declaration("anon", declared, _moving_plan(_SilentSettable()))
 
     with pytest.raises(UnstatedWriteError):
         _drain(guard)
