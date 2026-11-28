@@ -157,7 +157,8 @@ waits until **Start**.
 Abort itself does not drive hardware back to a starting position. Whether the
 hardware comes back is up to the plan. ``orm`` and ``orbit_bump_sweep`` put
 their correctors back on every exit path, an abort included. A plan that makes
-no such promise leaves the machine **wherever the plan left it**.
+no such promise leaves the machine **wherever the plan left it**. A device with
+a stop command is sent it when you abort; one without keeps moving to its target.
 
 .. dropdown:: What happened behind the scenes
    :color: info
