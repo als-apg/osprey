@@ -157,6 +157,10 @@ class MemoryGallery {
     const mine = this.life;
     /** @type {HTMLElement} */ (this.loadingEl).style.display = 'flex';
     /** @type {HTMLElement} */ (this.errorEl).style.display = 'none';
+    // The first listing has nothing to search yet: the loading state stands
+    // alone, and the search bar does not jump up when it goes.
+    const first = !this.loaded && this.currentView !== 'detail';
+    if (first && this.galleryView) this.galleryView.style.display = 'none';
 
     try {
       const data = await fetchMemoryFilesShared();
@@ -175,6 +179,7 @@ class MemoryGallery {
     } catch (e) {
       /** @type {HTMLElement} */ (this.loadingEl).style.display = 'none';
       if (!mine.isCurrent()) return;
+      if (first && this.galleryView) this.galleryView.style.display = '';
       /** @type {HTMLElement} */ (this.errorEl).style.display = 'flex';
       /** @type {HTMLElement} */ (this.errorEl).textContent =
         `Failed to load memory files: ${/** @type {Error} */ (e).message}`;
