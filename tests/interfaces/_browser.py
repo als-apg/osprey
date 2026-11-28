@@ -22,7 +22,9 @@ page stores it after a connect, not with the render. ``record_toasts`` installs
 a recorder that keeps every shared toast a page shows, since a toast hides
 itself after ``TOAST_TIMEOUT_MS``: ``wait_for_toast`` waits until the record
 holds a message, and ``toasts`` reads the record, for a test that asserts none
-was shown once the page has reached its end state. ``open_hub_page`` is the
+was shown once the page has reached its end state. ``send_prompt`` sends one
+prompt from the operator composer and waits until the composer has taken it.
+``open_hub_page`` is the
 hub's own entry point — it opens the page and waits through it — and
 ``rail_entry`` builds the locator for one of that rail's buttons.
 """
@@ -540,6 +542,55 @@ def wait_for_toast(
         raise AssertionError(
             f"no toast {wanted} was shown {_TOAST_SHOWN_TIMEOUT_MS} ms after the wait "
             f"began; the page showed {toasts(target)!r}"
+        ) from None
+
+
+#: The operator composer's message box.
+COMPOSER = '#operator-container textarea[aria-label="Message the agent"]'
+#: The composer's Stop button, on screen while a turn streams.
+STOP_BUTTON = "#operator-container .op-stop-btn"
+
+
+def send_prompt(page: Page, text: str, *, timeout_ms: int) -> None:
+    """Send *text* from the operator composer and wait until the composer takes it.
+
+    The composer is disabled while a hand-off binds, so the send waits for it to
+    be enabled. A slash command stays in the box while a turn streams, so one is
+    sent only once the Stop button has hidden. A command that is one token is
+    typed with a trailing space, the shape accepting a suggestion leaves, so the
+    suggestion list (which opens once its commands load) never takes the Enter;
+    the composer trims the space. Enter is pressed once; the composer has taken
+    the text when its box is empty.
+
+    Args:
+        page: The web-terminal page.
+        text: The prompt or slash command.
+        timeout_ms: The ceiling of each wait, from the caller's own page-settling
+            constant.
+
+    Raises:
+        AssertionError: The box did not clear within *timeout_ms*; the message
+            names *text*, what the box holds, whether it is disabled and whether
+            a turn is streaming.
+    """
+    box = page.locator(COMPOSER)
+    stop = page.locator(STOP_BUTTON)
+    expect(box).to_be_enabled(timeout=timeout_ms)
+    typed = text
+    if text.startswith("/"):
+        expect(stop).to_be_hidden(timeout=timeout_ms)
+        if not any(c.isspace() for c in text):
+            typed = f"{text} "
+    box.fill(typed)
+    box.press("Enter")
+    try:
+        expect(box).to_have_value("", timeout=timeout_ms)
+    except AssertionError:
+        state = box.evaluate("(el) => ({value: el.value, disabled: el.disabled})")
+        turn = "streaming" if stop.is_visible() else "not streaming"
+        raise AssertionError(
+            f"the composer did not take {text!r} within {timeout_ms} ms: the box holds "
+            f"{state['value']!r}, disabled={state['disabled']}, a turn is {turn}"
         ) from None
 
 

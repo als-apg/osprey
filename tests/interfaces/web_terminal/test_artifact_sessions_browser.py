@@ -41,6 +41,8 @@ from docs.screenshots.contact_sheet import (
 )
 
 from tests.interfaces._browser import (
+    COMPOSER,
+    send_prompt,
     wait_for_last_active,
     wait_for_page_ready,
     wait_for_pointer,
@@ -246,19 +248,6 @@ def _menu(page: Page, row, item: str) -> None:
     page.get_by_role("menuitem", name=item).click()
 
 
-def _send(page: Page, prompt: str) -> None:
-    """Send *prompt* from the composer; a composer still binding keeps the text, so
-    Enter is pressed until the composer takes it."""
-    box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
-    box.fill(prompt)
-    for _ in range(20):
-        box.press("Enter")
-        with suppress(AssertionError):
-            expect(box).to_have_value("", timeout=500)
-            return
-    raise AssertionError(f"the composer never sent {prompt!r}")
-
-
 # --- writers ------------------------------------------------------------------------
 
 
@@ -432,7 +421,7 @@ def test_entering_an_older_transcript_keeps_its_save_and_a_terminal_clear_shows_
     entered = wait_for_pointer(page, other_than=before)
     assert entered and entered != _RF_FIRST.session_key, "entering must mint a new key"
 
-    _send(page, "Plot the cavity temperatures.")
+    send_prompt(page, "Plot the cavity temperatures.", timeout_ms=_TIMEOUT_MS)
     expect(_session(page, _RF_FIRST.transcript_id).locator(".osprey-tree-n")).to_have_text(
         "1", timeout=_TIMEOUT_MS
     )
@@ -505,14 +494,14 @@ def test_unowned_dispatch_and_watchdog_artifacts_are_absent(hub, page):
 def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tmp_path):
     _boot(page, hub)
     # A prompt first, so the pre-/clear transcript is a session row of its own.
-    _send(page, "Check the beam current.")
+    send_prompt(page, "Check the beam current.", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.prompt == "Check the beam current." for t in hub.chat.turns))
     (first,) = [t for t in hub.chat.turns if t.prompt == "Check the beam current."]
     before = first.transcript_id
     # The new session's first summary is read before the upload and answered only
     # after the upload's frames reached the tree: an answer older than the frames.
     held = _hold_first_summary(page, known={before, *(s.transcript_id for s in SEEDED_SESSIONS)})
-    _send(page, "/clear")
+    send_prompt(page, "/clear", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.prompt.startswith("/clear") for t in hub.chat.turns))
     (cleared,) = [t for t in hub.chat.turns if t.prompt.startswith("/clear")]
     _until_held(page, held)
@@ -521,13 +510,13 @@ def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tm
     png.write_bytes(_PNG)
     # A file picked while the /clear turn still runs is refused (the composer is
     # disabled), so attach only once the composer takes input again, and see the chip.
-    box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
+    box = page.locator(COMPOSER)
     expect(box).to_be_enabled(timeout=_TIMEOUT_MS)
     page.locator("#operator-container input[type=file]").set_input_files(str(png))
     expect(page.locator("#operator-container .op-attach-chip")).to_have_count(
         1, timeout=_TIMEOUT_MS
     )
-    _send(page, "What does this screen show?")
+    send_prompt(page, "What does this screen show?", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.uploads for t in hub.chat.turns))
     (upload,) = [e for e in _store(hub).list_entries() if e.tool_source == "upload"]
 
@@ -779,7 +768,7 @@ def test_a_session_click_while_streaming_asks_and_another_session_never_opens_in
     expect(_active(page)).to_have_attribute("data-session-id", before)
 
     hub.chat.delay_s = 30.0
-    _send(page, "Scan the corrector currents.")
+    send_prompt(page, "Scan the corrector currents.", timeout_ms=_TIMEOUT_MS)
     expect(page.locator("#operator-container")).to_have_class(
         _re(r"\bstreaming\b"), timeout=_TIMEOUT_MS
     )
@@ -843,7 +832,7 @@ def test_a_panel_closed_in_one_session_is_back_on_returning_to_another(hub, page
 def test_a_name_arrives_live_and_rename_reverts_and_the_switcher_switches(hub, page):
     _boot(page, hub)
     hub.naming.delay_s = 3.0
-    _send(page, "Measure the beam lifetime now.")
+    send_prompt(page, "Measure the beam lifetime now.", timeout_ms=_TIMEOUT_MS)
     row = _active(page)
     expect(row).to_contain_text("naming…", timeout=_TIMEOUT_MS)
     title = row.locator(".osprey-tree-title")
