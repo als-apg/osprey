@@ -28,6 +28,23 @@ import {
 /** @typedef {import('./state.js').Comp} Comp */
 /** @typedef {import('./state.js').DrillNode} DrillNode */
 
+/** @type {{ text: string, el: HTMLElement } | null} */
+let waiting = null;
+
+/**
+ * The line that says the card waits, with the loading bar. The card is built
+ * again whenever the drawer is; while the line says the same thing it is the
+ * same element, so its status is not a new live region each time.
+ * @param {string} text
+ * @returns {HTMLElement}
+ */
+function waitRow(text) {
+  if (waiting?.text !== text) {
+    waiting = { text, el: h('div', { class: 'meta wait', role: 'status' }, text, loadingBar()) };
+  }
+  return waiting.el;
+}
+
 /** @param {Comp} c @param {string} sev */
 export function mcpCard(c, sev) {
   const st = mcpTileState();
@@ -37,14 +54,7 @@ export function mcpCard(c, sev) {
   if ((c.rows || []).length) body.push(...rowsBlock(c.rows || []));
   if (mcp.loading && !mcp.data) {
     const n = ((store.env && store.env.mcp && store.env.mcp.configured) || []).length;
-    body.push(
-      h(
-        'div',
-        { class: 'meta wait', role: 'status' },
-        'introspecting ' + n + (n === 1 ? ' server' : ' servers'),
-        loadingBar()
-      )
-    );
+    body.push(waitRow('introspecting ' + n + (n === 1 ? ' server' : ' servers')));
   } else if (mcp.error && !mcp.data) {
     body.push(
       h(

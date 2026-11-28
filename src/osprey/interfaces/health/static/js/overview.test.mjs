@@ -83,4 +83,19 @@ describe('scan line and states', () => {
     renderError('HTTP 502');
     expect(document.getElementById('bands')?.textContent).toContain('HTTP 502');
   });
+
+  test('the polls of a first scan leave the loading state on view as it is', () => {
+    store.env = { ...store.env, warming: true };
+    renderWarming();
+    const state = document.querySelector('#bands > .osprey-loading');
+    expect(state).not.toBeNull();
+    renderWarming();
+    renderWarming();
+    expect(document.querySelector('#bands > .osprey-loading')).toBe(state);
+    expect(document.getElementById('bands')?.childElementCount).toBe(1);
+    // After bands or an error it is drawn again.
+    renderError('HTTP 502');
+    renderWarming();
+    expect(document.getElementById('bands')?.textContent).toBe('Scanning');
+  });
 });

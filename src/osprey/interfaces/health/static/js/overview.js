@@ -216,7 +216,12 @@ export function renderWarming() {
   const p = must('headline');
   p.textContent = 'first scan in progress';
   renderScan();
-  renderState(must('bands'), { loading: true, message: 'Scanning' });
+  // Every poll of the first scan comes through here. The state that is
+  // already on view stays: built again, its bar would start its sweep anew
+  // and its status line would be announced again.
+  const bands = must('bands');
+  if (bands.querySelector(':scope > .osprey-loading')) return;
+  renderState(bands, { loading: true, message: 'Scanning' });
 }
 
 /** @param {string} message */
