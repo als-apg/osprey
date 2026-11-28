@@ -217,12 +217,12 @@ From 80 percent it suggests ``/compact`` or a new conversation.
 On the same line, a tag shows the name of the model that answers in the chat.
 Hover over the tag to see the full model ID.
 
-To change the model, select the tag and pick another from the list of models
-the provider serves. The first entry is the deployment's default. The chat
-answers on the new model from your next message, and every open tab shows it.
-You can switch only between turns. The choice lasts for the current
-conversation: a new conversation starts on the default model. When the
-provider serves only one model, the tag shows its name and opens no list.
+The tag also switches the model, say to a faster one for quick questions:
+click it and pick from the models the provider serves, the deployment's
+default first. The chat answers on the new model from your next message, in
+every open tab. You can switch only between turns. A new conversation, or a
+trip to the terminal and back, starts the chat on the default model again.
+With only one model served, the tag opens no list.
 
 Attaching a file
 ~~~~~~~~~~~~~~~~
