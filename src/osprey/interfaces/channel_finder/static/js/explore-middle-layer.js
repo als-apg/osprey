@@ -7,6 +7,7 @@
  * `osprey build`.
  */
 
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 import { fetchJSON } from './api.js';
 import { esc, messageOf } from './utils.js';
 import { groupFieldChannels, placeChips } from './explore-grouping.js';
@@ -51,7 +52,7 @@ export async function mountMiddleLayer(container) {
       <div class="column-panel" id="ml-systems">
         <div class="column-panel-header">Systems</div>
         <div class="column-panel-body" id="ml-systems-body">
-          <div class="loading-center"><div class="loading-spinner"></div></div>
+          ${loadingStateHtml('Loading systems')}
         </div>
       </div>
       <div class="column-panel" id="ml-families">
@@ -139,7 +140,7 @@ async function selectSystem(system) {
 async function loadFamilies() {
   const body = document.getElementById('ml-families-body');
   if (!body || !selectedSystem) return;
-  body.innerHTML = '<div class="loading-center"><div class="loading-spinner"></div></div>';
+  body.innerHTML = loadingStateHtml('Loading families');
 
   try {
     const data = await fetchJSON(
@@ -190,7 +191,7 @@ async function selectFamily(family) {
   // Load fields then channels
   const body = document.getElementById('ml-channels-body');
   if (!body) return;
-  body.innerHTML = '<div class="loading-center"><div class="loading-spinner"></div></div>';
+  body.innerHTML = loadingStateHtml('Loading channels');
 
   try {
     // Fetch fields and device info in parallel
