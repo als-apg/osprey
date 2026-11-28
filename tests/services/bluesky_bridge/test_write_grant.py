@@ -147,7 +147,11 @@ def _read_only(devices: Any, params: Any) -> Iterator[Any]:
 
 def _plan_function(plan: Any, device: Any, *, schema: type[BaseModel] = _Params) -> Any:
     spec = SimpleNamespace(
-        name="quad_scan", schema=schema, plan=plan, description="", metadata=None
+        name="quad_scan",
+        schema=schema,
+        plan=plan,
+        description="",
+        metadata=SimpleNamespace(writes=True),
     )
     return qserver_startup._make_plan_function(spec, devices={device.name: device})
 

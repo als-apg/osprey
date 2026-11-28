@@ -51,6 +51,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -327,7 +328,7 @@ def _catalog_wrapper(device: ConnectorSettable) -> Callable[..., Iterator[Any]]:
             "schema": _Params,
             "plan": staticmethod(_two_step_write_plan),
             "description": "A stub plan that drives one channel twice.",
-            "metadata": None,
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})

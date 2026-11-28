@@ -562,7 +562,7 @@ def _catalog_write_wrapper(device: ConnectorSettable) -> Any:
         schema=_DeviceParams,
         plan=_write_plan,
         description="A stub plan that drives one channel.",
-        metadata=None,
+        metadata=SimpleNamespace(writes=True),
     )
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})
 
@@ -962,7 +962,7 @@ def test_both_wrappers_stop_unfinished_moves_before_they_re_raise(kind: str) -> 
             schema=_DeviceParams,
             plan=_move_then_fail,
             description="A stub plan that fails mid-move.",
-            metadata=None,
+            metadata=SimpleNamespace(writes=True),
         )
         plan_function = qserver_startup._make_plan_function(
             spec, devices={_DEVICE_NAME: positioner}

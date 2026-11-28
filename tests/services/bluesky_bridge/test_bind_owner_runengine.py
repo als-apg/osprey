@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -214,7 +215,7 @@ def _catalog_wrapper(device: ConnectorSettable) -> Callable[..., Iterator[Any]]:
             "schema": _Params,
             "plan": staticmethod(_write_probe_plan),
             "description": "A stub plan that drives one channel.",
-            "metadata": None,
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     return qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: device})
@@ -406,7 +407,7 @@ def _trigger_wrapper(kind: str, device: ConnectorTriggerable) -> Callable[..., I
             "schema": _TriggerParams,
             "plan": staticmethod(_trigger_probe_plan),
             "description": "A stub plan that triggers one command.",
-            "metadata": None,
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     return qserver_startup._make_plan_function(spec, devices={_DETECTOR_NAME: device})
@@ -550,7 +551,7 @@ def test_an_abort_with_a_refused_stop_ends_the_run_naming_it(control_context_tre
             "schema": _Params,
             "plan": staticmethod(move_then_pause),
             "description": "A stub plan that pauses mid-move.",
-            "metadata": None,
+            "metadata": SimpleNamespace(writes=True),
         },
     )()
     plan_function = qserver_startup._make_plan_function(spec, devices={_DEVICE_NAME: positioner})
