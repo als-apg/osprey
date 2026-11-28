@@ -735,8 +735,8 @@ async def choose_chat_model(chat_id: str, body: ModelChoice, request: Request) -
 
     A chat with an agent switches at once and every tab is told with a
     ``model`` frame. A chat with none yet keeps the choice, and its first
-    prompt starts the agent on it. The choice lasts for the conversation: a
-    new one starts on the deployment's model.
+    prompt starts the agent on it. A new conversation, or a new agent for the
+    chat (a trip to the terminal and back), starts on the deployment's model.
 
     400 ``unknown_model`` for a model the provider does not serve; 409
     ``turn_in_progress`` while the agent is answering; 502

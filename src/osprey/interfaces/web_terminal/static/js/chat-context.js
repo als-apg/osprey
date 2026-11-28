@@ -17,7 +17,8 @@
  * next prompt on. A chat with no agent yet starts its agent on the pick. The
  * switch waits while the agent answers, so the button is disabled while this
  * tab streams; a turn started elsewhere answers the pick with a notice. The
- * pick lasts for the conversation: a new one starts on the deployment's model.
+ * pick lasts for the conversation: a new one, or a trip to the terminal and
+ * back, starts on the deployment's model.
  *
  * A replayed frame is history being redrawn, not something that happened now,
  * so it never changes the meter or the tag.

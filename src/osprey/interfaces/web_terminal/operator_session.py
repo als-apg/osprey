@@ -1007,6 +1007,8 @@ class OperatorSession:
         # The model that answers in this chat, as a tab is shown it: the
         # deployment's default until the child reports the one it runs on.
         self._model: str | None = None
+        # The deployment's model, which a new conversation in this chat starts on.
+        self._default_model: str | None = None
         # Monotonic timestamp of the last turn boundary. Initialized at
         # creation and re-stamped when a turn's reader completes; the chat
         # registry (issue: chat-registry) uses it as its idle predicate.
@@ -1130,8 +1132,9 @@ class OperatorSession:
         # project's settings and hooks raise reaches ``_can_use_tool``, which
         # puts it in front of the operator on a write-enabled render.
         self._render = await asyncio.to_thread(_read_render, self._cwd)
+        self._default_model = await asyncio.to_thread(default_chat_model, self._cwd)
         if self._model is None:
-            self._model = await asyncio.to_thread(default_chat_model, self._cwd)
+            self._model = self._default_model
         # The side-effect surface, read from the render the child runs in, plus every
         # prefix the render's approval hook asks about: the hook asks on each call, so
         # a standing allow there would do nothing or skip its ask. If either cannot be
@@ -1581,6 +1584,7 @@ class OperatorSession:
                         # result so the turn's consumer sees it too, and the
                         # page draws the boundary where the old log ends.
                         await self._emit({"type": "session_reset"})
+                        await self._restore_default_model(agent)
                     if frame["type"] == "result":
                         saw_result = True
                         if self._background and self._turn_open:
@@ -1674,6 +1678,24 @@ class OperatorSession:
         )
         self._transcript_id = reported
         return moved
+
+    async def _restore_default_model(self, agent: AgentSession) -> None:
+        """Put a conversation the child started on its own (``/clear``) on the default model.
+
+        A model picked with :meth:`set_model` lasts for the conversation it was
+        picked in; the child outlives that conversation, so the pick is undone
+        here. A switch the CLI refuses leaves the pick and is logged.
+        """
+        default = self._default_model
+        if default is None or default == self._model:
+            return
+        try:
+            await agent.set_model(default)
+        except Exception:
+            logger.warning("Could not restore the default model %s", default, exc_info=True)
+            return
+        self._model = default
+        await self._emit({"type": "model", "model": default})
 
     async def _emit_context(self, agent: AgentSession) -> None:
         """Send the context window's reading as a response ends, when the CLI gives one.
@@ -1828,8 +1850,9 @@ class OperatorSession:
         """Switch the model that answers in this chat, between turns.
 
         The conversation goes on with *model* from the next prompt, and every
-        feed is told with a ``model`` frame. The choice lasts as long as this
-        child: a new conversation starts on the deployment's model.
+        feed is told with a ``model`` frame. A conversation the child moves to
+        on its own (``/clear``) goes back to the deployment's model (see
+        :meth:`_restore_default_model`), and so does a new child.
 
         Args:
             model: The model id to answer with.
