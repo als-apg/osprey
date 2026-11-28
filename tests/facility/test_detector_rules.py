@@ -27,17 +27,10 @@ ACQUIRE, BUSY, COUNTS, SPECTRUM = "MCA1:ACQ", "MCA1:BUSY", "MCA1:COUNTS", "MCA1:
 #: A readback on the detector it does not record, and a setpoint on it.
 TEMPERATURE, GAIN = "MCA1:TEMP", "MCA1:GAIN"
 
-_SIGNALS = [
-    {"name": "acquire_command", "description": "Command that starts one acquisition."},
-    {"name": "acquire_status", "description": "Whether an acquisition runs."},
-    {"name": "move_command", "description": "Command that starts a move."},
-]
-
 
 def _tree(device: dict[str, Any] | None = None, **changes: dict[str, Any]) -> dict[str, Any]:
     """The plain tree with detector ``MCA1``; ``device`` edits its record, ``changes`` channels."""
     tree = plain_tree()
-    tree[source_tree.path("signals")] = list(_SIGNALS)
     on = {"device": DETECTOR}
     record = {"id": DETECTOR, "acquire": ACQUIRE, "results": [COUNTS, SPECTRUM]}
     record.update(device or {})
