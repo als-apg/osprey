@@ -549,12 +549,13 @@ class ConnectorPositioner(ConnectorSettable):
        as :class:`ConnectorSettable` does;
     3. it fires the start command with :data:`PRESS_VALUE` through
        ``osprey_connectors.command.fire``, which waits for the status to leave
-       idle and return within the act's bound. A failure of ``fire`` fails the
-       move with a note that the setpoint now holds the target;
-    4. when the status never leaves idle, the readback is read once: within
-       its settle bound of the target the move is done, the stage was already
-       there; elsewhere, or with no separate readback, the move fails, the
-       start had no effect;
+       idle within the start window, ``start_s`` or else the act's
+       ``timeout_s``, and return within the act's bound. A failure of ``fire``
+       fails the move with a note that the setpoint now holds the target;
+    4. when the status has not left idle once the start window has passed,
+       the readback is read once: within its settle bound of the target the
+       move is done, the stage was already there; elsewhere, or with no
+       separate readback, the move fails, the start had no effect;
     5. after a completed act, a separate readback settles as a settable's
        does, its budget counted from the act's end; with none, the act's end
        is the move's confirmation and nothing is polled.
@@ -587,11 +588,13 @@ class ConnectorPositioner(ConnectorSettable):
         *,
         started_by: CommandAct,
         stopped_by: str | None = None,
+        start_s: float | None = None,
         **settable: Any,
     ) -> None:
         super().__init__(connector, setpoint_pv, readback_pv, **settable)
         self._started_by = started_by
         self._stopped_by = stopped_by
+        self._start_s = start_s
         self._move: asyncio.Task[Any] | None = None
         self._move_context: contextvars.Context | None = None
         self._unfinished = False
@@ -651,7 +654,7 @@ class ConnectorPositioner(ConnectorSettable):
         await self._osprey_connector.write_channel_checked(target.address, target.value)
         landing = self._landing(value)
         try:
-            await fire(self._watched(), self._started_by, start.value)
+            await fire(self._watched(), self._started_by, start.value, start_s=self._start_s)
         except CommandNoEffectError as no_effect:
             await self._already_there(no_effect, landing)
         except Exception as failed:
@@ -834,11 +837,13 @@ class ConnectorReadable(StandardReadable):
 
 
 class _Firing:
-    """One command fired through a connector, and the trigger still running, if any."""
+    """One command fired through a connector, how soon its status leaves idle
+    (``None`` is the act's ``timeout_s``), and the trigger still running, if any."""
 
-    def __init__(self, connector: Any, act: CommandAct) -> None:
+    def __init__(self, connector: Any, act: CommandAct, start_s: float | None = None) -> None:
         self.connector = connector
         self.act = act
+        self.start_s = start_s
         self.pending: asyncio.Task[Any] | None = None
 
     @property
@@ -891,9 +896,10 @@ class ConnectorTriggerable(StandardReadable):
         name: str = "",
         value_type: str | None = None,
         options: Sequence[str] | None = None,
+        start_s: float | None = None,
     ) -> None:
         self._osprey_connector = connector
-        self._firing = _Firing(connector, CommandAct(command, status, idle, timeout_s))
+        self._firing = _Firing(connector, CommandAct(command, status, idle, timeout_s), start_s)
         self._value_type = value_type
         self._options = options
         super().__init__(name=name)
@@ -912,7 +918,10 @@ class ConnectorTriggerable(StandardReadable):
             return AsyncStatus(
                 _refuse(RuntimeError(f"{self.name}: the previous trigger is still running"))
             )
-        status = AsyncStatus(fire(self._firing.connector, self._firing.act, PRESS_VALUE))
+        firing = self._firing
+        status = AsyncStatus(
+            fire(firing.connector, firing.act, PRESS_VALUE, start_s=firing.start_s)
+        )
         self._firing.pending = status.task
         return status
 
@@ -992,9 +1001,10 @@ class ConnectorDetector(ConnectorTriggerable):
         *,
         results: Sequence[ReadableSpec],
         name: str = "",
+        start_s: float | None = None,
     ) -> None:
         self._results = tuple(results)
-        super().__init__(connector, command, status, idle, timeout_s, name=name)
+        super().__init__(connector, command, status, idle, timeout_s, name=name, start_s=start_s)
 
     def channel_addresses(self) -> tuple[str, ...]:
         """The addresses a run of this device touches: the acquire command, its
@@ -1109,6 +1119,7 @@ async def build_devices(
                 settable_spec.readback_pv,
                 started_by=settable_spec.started_by,
                 stopped_by=settable_spec.stopped_by,
+                start_s=settable_spec.start_s,
                 **settable,
             )
         else:
@@ -1135,6 +1146,7 @@ async def build_devices(
             name=triggerable_spec.name,
             value_type=triggerable_spec.value_type,
             options=triggerable_spec.options,
+            start_s=triggerable_spec.start_s,
         )
     for detector_spec in detectors:
         devices[detector_spec.name] = ConnectorDetector(
@@ -1145,5 +1157,6 @@ async def build_devices(
             detector_spec.timeout_s,
             results=detector_spec.results,
             name=detector_spec.name,
+            start_s=detector_spec.start_s,
         )
     return await connect_all(devices)
