@@ -3,7 +3,11 @@
 A clone without the member's tags builds it as ``0.0.postN``. The refusal adds
 one line for the two checkouts that cause it: a shallow clone must unshallow
 (``git fetch --tags`` alone reaches no tag there), a full clone with no tag
-must fetch them. A checkout that reaches its tag adds nothing.
+must fetch them. A checkout that reaches its tag adds nothing, and a git that
+does not answer in time is named.
+
+Git is answered by a fake wherever git is not the subject; one test pins the
+argv against a real git.
 """
 
 from __future__ import annotations
@@ -16,8 +20,7 @@ import pytest
 
 from osprey.deployment import wheel_build as wb
 from osprey.deployment.errors import DevModeUnavailableError
-
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="builds git checkouts")
+from tests._scoped_stdlib import scoped
 
 REQUIREMENT = "osprey-connectors>=2026.11.11"
 
@@ -47,6 +50,26 @@ def _repo(path: Path, *, tag: bool) -> Path:
     return path
 
 
+def _fake_git(monkeypatch, *, shallow: str | None, describes: bool) -> None:
+    """Answer the hint's two git questions without a child process.
+
+    ``shallow`` is what ``rev-parse --is-shallow-repository`` prints; ``None``
+    answers it with git's exit status for a path that is no checkout.
+    """
+
+    def run(argv, **kwargs):
+        verb = argv[3]
+        if verb == "rev-parse":
+            if shallow is None:
+                return subprocess.CompletedProcess(argv, 128, "", "not a git repository")
+            return subprocess.CompletedProcess(argv, 0, f"{shallow}\n", "")
+        if verb == "describe":
+            return subprocess.CompletedProcess(argv, 0 if describes else 128, "", "")
+        raise AssertionError(f"the hint asked git something else: {argv}")
+
+    scoped(monkeypatch, wb, "subprocess", run=run)
+
+
 def _refusal(member_root: Path, monkeypatch) -> str:
     monkeypatch.setattr(wb, "_wheel_base_requirements", lambda wheel: [REQUIREMENT])
     monkeypatch.setattr(wb, "_describe_glob", lambda root: "osprey-connectors-v*")
@@ -60,18 +83,14 @@ def _refusal(member_root: Path, monkeypatch) -> str:
 
 
 def test_a_shallow_clone_is_told_to_unshallow(tmp_path, monkeypatch):
-    origin = _repo(tmp_path / "origin", tag=True)
-    clone = tmp_path / "clone"
-    subprocess.run(
-        ["git", "clone", "-q", "--depth", "1", f"file://{origin}", str(clone)],
-        check=True,
-        capture_output=True,
-    )
-    text = _refusal(clone, monkeypatch)
-    assert f"git -C {clone} fetch --unshallow --tags" in text
+    _fake_git(monkeypatch, shallow="true", describes=False)
+    text = _refusal(tmp_path, monkeypatch)
+    assert f"git -C {tmp_path} fetch --unshallow --tags" in text
     assert "Fetch the tags:  git fetch --tags" in text, "the existing text is kept"
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="builds a git checkout")
+@pytest.mark.xdist_group("real-git-probe")
 def test_a_full_clone_without_tags_is_told_to_fetch_them(tmp_path, monkeypatch):
     clone = _repo(tmp_path / "clone", tag=False)
     text = _refusal(clone, monkeypatch)
@@ -80,11 +99,26 @@ def test_a_full_clone_without_tags_is_told_to_fetch_them(tmp_path, monkeypatch):
 
 
 def test_a_checkout_that_reaches_its_tag_adds_no_line(tmp_path, monkeypatch):
-    clone = _repo(tmp_path / "clone", tag=True)
-    text = _refusal(clone, monkeypatch)
-    assert f"git -C {clone}" not in text
+    _fake_git(monkeypatch, shallow="false", describes=True)
+    text = _refusal(tmp_path, monkeypatch)
+    assert f"git -C {tmp_path}" not in text
 
 
 def test_a_path_git_cannot_read_adds_no_line(tmp_path, monkeypatch):
+    _fake_git(monkeypatch, shallow=None, describes=False)
     text = _refusal(tmp_path / "missing", monkeypatch)
     assert "git -C" not in text
+
+
+def test_a_git_that_does_not_answer_is_named(tmp_path, monkeypatch):
+    def run(argv, **kwargs):
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    scoped(monkeypatch, wb, "subprocess", run=run)
+    text = _refusal(tmp_path, monkeypatch)
+    assert (
+        "Could not check this checkout's tags:  "
+        f"git did not answer within {wb._GIT_HINT_TIMEOUT_S} s" in text
+    )
+    assert wb._GIT_HINT_TIMEOUT_S == 10
+    assert "Fetch the tags:  git fetch --tags" in text, "the existing text is kept"
