@@ -810,6 +810,62 @@ the note under <a class="reference internal" href="#adding-your-own-panel">Addin
 callers that way cannot be driven as a panel, themed or not.</p></li>
 </ul>
 </section>
+<section id="the-loading-bar-on-a-tile">
+<h2>The loading bar on a tile<a class="headerlink" href="#the-loading-bar-on-a-tile" title="Link to this heading">#</a></h2>
+<p>From the moment a panel’s frame is created, and again when the panel is
+reloaded, its tile shows a thin loading bar along its top edge. A tile that is
+still blank after 0.4 s also shows <em>Loading</em> and the panel’s name; once the
+page’s document is parsed and on view only the bar remains, over the panel,
+even while an image or a stream in the page is still arriving. A tile that is
+still blank after 8 s says that the load takes longer than usual. A panel the
+terminal may not read (one at an opaque origin, a proxied service’s own
+interface) shows the bar alone, with no text over it.</p>
+<p>The bar ends when the panel says it can be driven. A panel that calls
+<code class="docutils literal notranslate"><span class="pre">markPageReady()</span></code> needs nothing more: <code class="docutils literal notranslate"><span class="pre">page-ready.js</span></code> posts the end state
+to the terminal. A page that does not use that script can post the same
+message itself:</p>
+<div class="highlight-javascript notranslate"><div class="highlight"><pre><span></span><span class="nb">window</span><span class="p">.</span><span class="nx">parent</span><span class="p">.</span><span class="nx">postMessage</span><span class="p">(</span>
+<span class="w">  </span><span class="p">{</span><span class="w"> </span><span class="nx">type</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;osprey-page-ready&#39;</span><span class="p">,</span><span class="w"> </span><span class="nx">state</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;ready&#39;</span><span class="w"> </span><span class="p">},</span><span class="w">  </span><span class="c1">// or &#39;failed&#39;</span>
+<span class="w">  </span><span class="nb">window</span><span class="p">.</span><span class="nx">location</span><span class="p">.</span><span class="nx">origin</span><span class="p">,</span>
+<span class="p">);</span>
+</pre></div>
+</div>
+<p>The terminal takes the message only from the frame that is loading, at its
+own origin or, for a panel at an opaque origin, at the origin <code class="docutils literal notranslate"><span class="pre">null</span></code>. It
+reads <code class="docutils literal notranslate"><span class="pre">canopy-host-page-ready</span></code> with the same payload as the same thing.
+<code class="docutils literal notranslate"><span class="pre">failed</span></code> ends the bar as well and leaves the panel’s own error in view. A
+page that never reports still ends the bar: a page with no
+<code class="docutils literal notranslate"><span class="pre">data-page-ready</span></code> mark, or one the terminal may not read, is done when its
+frame has loaded, and over a page that is on view the bar ends without a word
+after 20 s. If the page has not arrived after 15 s, on a first load or a
+reload, the tile’s <em>not answering</em> notice replaces the bar.</p>
+</section>
+<section id="loading-inside-a-panel">
+<h2>Loading inside a panel<a class="headerlink" href="#loading-inside-a-panel" title="Link to this heading">#</a></h2>
+<p>Loading has the same look in every panel as on the tile: the mark, one line
+of text and the same bar. One call of the design system makes it, in the pane
+that waits:</p>
+<div class="highlight-javascript notranslate"><div class="highlight"><pre><span></span><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">renderState</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s1">&#39;/design-system/js/panel-state.js&#39;</span><span class="p">;</span>
+
+<span class="nx">renderState</span><span class="p">(</span><span class="nx">pane</span><span class="p">,</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">loading</span><span class="o">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nx">message</span><span class="o">:</span><span class="w"> </span><span class="s1">&#39;Loading entries&#39;</span><span class="w"> </span><span class="p">});</span>
+</pre></div>
+</div>
+<p>Three rules go with the call:</p>
+<ul class="simple">
+<li><p>A region that waits for its first data (it loads, connects, searches or
+starts) shows the loading state. A panel draws no spinner of its own and
+writes no bare <em>Loading…</em> line.</p></li>
+<li><p>A region that already shows data keeps it while it reads again. It shows
+nothing, or at most the bar on its top edge
+(<code class="docutils literal notranslate"><span class="pre">loadingBar({</span> <span class="pre">edge:</span> <span class="pre">true</span> <span class="pre">})</span></code> from <code class="docutils literal notranslate"><span class="pre">/design-system/js/loading.js</span></code>). It
+is never blanked.</p></li>
+<li><p>A result is called empty only after its load has finished. Until then the
+region is loading.</p></li>
+</ul>
+<p>A pane that is built as one string takes the same element from
+<code class="docutils literal notranslate"><span class="pre">loadingStateHtml('Loading</span> <span class="pre">entries')</span></code>. The design system’s own reference,
+<code class="docutils literal notranslate"><span class="pre">DESIGN.md</span></code> section 12.3, has the full rule.</p>
+</section>
 <section id="handing-keyboard-focus-back">
 <h2>Handing keyboard focus back<a class="headerlink" href="#handing-keyboard-focus-back" title="Link to this heading">#</a></h2>
 <p>A frame cannot move focus in the page around it, so a panel whose own Tab
@@ -1207,6 +1263,8 @@ shape of it.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#when-a-panel-stops-answering">When a panel stops answering</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#panels-backed-by-a-url">Panels backed by a URL</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#theming-a-url-backed-panel">Theming a URL-backed panel</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-loading-bar-on-a-tile">The loading bar on a tile</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#loading-inside-a-panel">Loading inside a panel</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#handing-keyboard-focus-back">Handing keyboard focus back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#controls-in-the-tile-bar">Controls in the tile bar</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-roster-panel">The Roster panel</a></li>

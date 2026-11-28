@@ -901,7 +901,17 @@ loads <code class="docutils literal notranslate"><span class="pre">/design-syste
 and <code class="docutils literal notranslate"><span class="pre">panel.js</span></code> imports <code class="docutils literal notranslate"><span class="pre">markPageReady</span></code> from it and calls it once the first
 refresh has drawn, error or not. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">check</span></code> refuses a panel that
 lacks any of the three, or that loads a module of its own <code class="docutils literal notranslate"><span class="pre">async</span></code>. The wait
-ends at <code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">failed</span></code>; <code class="docutils literal notranslate"><span class="pre">failed</span></code> means the page cannot be driven.</p>
+ends at <code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">failed</span></code>; <code class="docutils literal notranslate"><span class="pre">failed</span></code> means the page cannot be driven.
+The same call ends the loading bar the terminal draws on the panel’s tile
+from the moment the tile opens: <code class="docutils literal notranslate"><span class="pre">page-ready.js</span></code> tells the terminal, and the
+panel does nothing more for it.</p>
+<p>Inside the panel, loading has one look as well, and the template shows it.
+While <code class="docutils literal notranslate"><span class="pre">panel.js</span></code> waits for its first state it calls
+<code class="docutils literal notranslate"><span class="pre">renderState(pane,</span> <span class="pre">{</span> <span class="pre">loading:</span> <span class="pre">true,</span> <span class="pre">message:</span> <span class="pre">'Loading'</span> <span class="pre">})</span></code> from
+<code class="docutils literal notranslate"><span class="pre">/design-system/js/panel-state.js</span></code>, which draws the same mark and bar as the
+tile. A refresh of a value that is on view shows nothing and keeps the value.
+Do not draw a spinner of your own; the rule is in <em>Loading inside a panel</em> of
+the Web Terminal’s panel guide.</p>
 <p><code class="docutils literal notranslate"><span class="pre">tests/panel.test.js</span></code> is a Vitest test of the page’s functions in a DOM;
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">check</span></code> runs it. A JavaScript library the panel needs is not
 committed: list it under <code class="docutils literal notranslate"><span class="pre">vendor</span></code> with its exact version and SHA-256, and the

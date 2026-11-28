@@ -1387,10 +1387,11 @@ declares none.</p></li>
 <p>A render’s simulator view, opened from its directory.</p>
 <p><code class="docutils literal notranslate"><span class="pre">addresses.json</span></code> is read when the view opens; every other file is read
 once, on first use, and each is refused when its <code class="docutils literal notranslate"><span class="pre">schema</span></code> is not the
-one this OSPREY reads.</p>
+one this OSPREY reads. <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.warm" title="osprey_connectors.simulation.view.SimulatorView.warm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">warm()</span></code></a> reads all of it at once.</p>
 <p><a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.open" title="osprey_connectors.simulation.view.SimulatorView.open"><code class="xref py py-meth docutils literal notranslate"><span class="pre">open()</span></code></a>, and so <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.of_render" title="osprey_connectors.simulation.view.SimulatorView.of_render"><code class="xref py py-meth docutils literal notranslate"><span class="pre">of_render()</span></code></a>, <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.of_project" title="osprey_connectors.simulation.view.SimulatorView.of_project"><code class="xref py py-meth docutils literal notranslate"><span class="pre">of_project()</span></code></a> and
-<a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.find" title="osprey_connectors.simulation.view.SimulatorView.find"><code class="xref py py-meth docutils literal notranslate"><span class="pre">find()</span></code></a>, answer one view per directory for the life of the process:
-a second call is given the view the first one read, for as long as the
+<a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.find" title="osprey_connectors.simulation.view.SimulatorView.find"><code class="xref py py-meth docutils literal notranslate"><span class="pre">find()</span></code></a>, answer one view per directory for the life of the process,
+however its path is spelled, and the view’s <code class="docutils literal notranslate"><span class="pre">path</span></code> is the resolved
+one: a second call is given the view the first one read, for as long as the
 stat of each view file (inode, size and modification time) is the one it
 was read under. A file that changed, appeared or went drops it, and the
 call reads the directory again; so does a file written in the two seconds
@@ -1510,6 +1511,47 @@ the view’s file-name constants.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><em>Mapping</em>[str, object]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.view.SimulatorView.warm_project">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">warm_project</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">project_dir</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#SimulatorView.warm_project"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.SimulatorView.warm_project" title="Link to this definition">#</a></dt>
+<dd><p>The view of <code class="docutils literal notranslate"><span class="pre">project_dir</span></code>’s render, read whole and held; <code class="docutils literal notranslate"><span class="pre">None</span></code> when it has none.</p>
+<p>The call a process that answers requests from the view makes once as
+it starts. <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.open" title="osprey_connectors.simulation.view.SimulatorView.open"><code class="xref py py-meth docutils literal notranslate"><span class="pre">open()</span></code></a> does not hold a view whose files were written
+in the last two seconds, and warming a view no later caller is given
+would be thrown away; so a view just built is waited for, once, and
+opened again before it is read. A view still being rewritten after
+that is warmed as it is, and the next caller reads it again.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><a class="reference internal" href="#osprey_connectors.simulation.view.ViewSchemaError" title="osprey_connectors.simulation.view.ViewSchemaError"><strong>ViewSchemaError</strong></a> – as <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.find" title="osprey_connectors.simulation.view.SimulatorView.find"><code class="xref py py-meth docutils literal notranslate"><span class="pre">find()</span></code></a> and <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.warm" title="osprey_connectors.simulation.view.SimulatorView.warm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">warm()</span></code></a> raise it.</p></li>
+<li><p><strong>OSError</strong> – as <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.warm" title="osprey_connectors.simulation.view.SimulatorView.warm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">warm()</span></code></a> raises it.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView" title="osprey_connectors.simulation.view.SimulatorView"><em>SimulatorView</em></a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.view.SimulatorView.warm">
+<span class="sig-name descname"><span class="pre">warm</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/view.html#SimulatorView.warm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.view.SimulatorView.warm" title="Link to this definition">#</a></dt>
+<dd><p>Read now everything the view otherwise reads on first use.</p>
+<p>Each file of the view that is there, the models, the channel records
+and the served addresses of the further ones. A second call reads
+nothing. <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.warm_project" title="osprey_connectors.simulation.view.SimulatorView.warm_project"><code class="xref py py-meth docutils literal notranslate"><span class="pre">warm_project()</span></code></a> is the call a starting process makes.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><a class="reference internal" href="#osprey_connectors.simulation.view.ViewSchemaError" title="osprey_connectors.simulation.view.ViewSchemaError"><strong>ViewSchemaError</strong></a> – as <a class="reference internal" href="#osprey_connectors.simulation.view.SimulatorView.document" title="osprey_connectors.simulation.view.SimulatorView.document"><code class="xref py py-meth docutils literal notranslate"><span class="pre">document()</span></code></a> raises it.</p></li>
+<li><p><strong>OSError</strong> – a file went while it was read, or <code class="docutils literal notranslate"><span class="pre">variables.json</span></code> is
+    not there.</p></li>
+</ul>
 </dd>
 </dl>
 </dd></dl>
@@ -3066,7 +3108,7 @@ active, and answers again, with its current value, once it is not.</p>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -4551,6 +4593,8 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.of_project"><code class="docutils literal notranslate"><span class="pre">SimulatorView.of_project()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.find"><code class="docutils literal notranslate"><span class="pre">SimulatorView.find()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.document"><code class="docutils literal notranslate"><span class="pre">SimulatorView.document()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.warm_project"><code class="docutils literal notranslate"><span class="pre">SimulatorView.warm_project()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.warm"><code class="docutils literal notranslate"><span class="pre">SimulatorView.warm()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.code"><code class="docutils literal notranslate"><span class="pre">SimulatorView.code</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.models"><code class="docutils literal notranslate"><span class="pre">SimulatorView.models()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.view.SimulatorView.model"><code class="docutils literal notranslate"><span class="pre">SimulatorView.model()</span></code></a></li>

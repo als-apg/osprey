@@ -669,6 +669,8 @@
 <span class="c1">#: its content: a second write inside the file system&#39;s timestamp step leaves</span>
 <span class="c1">#: the same size and time on a different file.</span>
 <span class="n">_SETTLE_NS</span> <span class="o">=</span> <span class="mi">2_000_000_000</span>
+<span class="c1">#: How long past that :meth:`SimulatorView.warm_project` waits before it opens again.</span>
+<span class="n">_SETTLE_MARGIN_S</span> <span class="o">=</span> <span class="mf">0.05</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_signature</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">_FileStat</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
@@ -877,11 +879,12 @@
 
 <span class="sd">    ``addresses.json`` is read when the view opens; every other file is read</span>
 <span class="sd">    once, on first use, and each is refused when its ``schema`` is not the</span>
-<span class="sd">    one this OSPREY reads.</span>
+<span class="sd">    one this OSPREY reads. :meth:`warm` reads all of it at once.</span>
 
 <span class="sd">    :meth:`open`, and so :meth:`of_render`, :meth:`of_project` and</span>
-<span class="sd">    :meth:`find`, answer one view per directory for the life of the process:</span>
-<span class="sd">    a second call is given the view the first one read, for as long as the</span>
+<span class="sd">    :meth:`find`, answer one view per directory for the life of the process,</span>
+<span class="sd">    however its path is spelled, and the view&#39;s ``path`` is the resolved</span>
+<span class="sd">    one: a second call is given the view the first one read, for as long as the</span>
 <span class="sd">    stat of each view file (inode, size and modification time) is the one it</span>
 <span class="sd">    was read under. A file that changed, appeared or went drops it, and the</span>
 <span class="sd">    call reads the directory again; so does a file written in the two seconds</span>
@@ -925,18 +928,26 @@
 <span class="sd">            ViewSchemaError: its ``addresses.json`` is not schema</span>
 <span class="sd">                :data:`ADDRESSES_SCHEMA`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">view_dir</span><span class="p">)</span>
+        <span class="n">spelled</span> <span class="o">=</span> <span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="n">view_dir</span><span class="p">))</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">spelled</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
         <span class="k">with</span> <span class="n">_OPENED_LOCK</span><span class="p">:</span>
+            <span class="c1"># A spelling that names another directory than it did (a link</span>
+            <span class="c1"># moved to a new render) leaves the old one&#39;s view to no caller.</span>
+            <span class="n">before</span> <span class="o">=</span> <span class="n">_SPELLED</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">spelled</span><span class="p">)</span>
+            <span class="n">_SPELLED</span><span class="p">[</span><span class="n">spelled</span><span class="p">]</span> <span class="o">=</span> <span class="n">key</span>
+            <span class="k">if</span> <span class="n">before</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">before</span> <span class="o">!=</span> <span class="n">key</span> <span class="ow">and</span> <span class="n">before</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_SPELLED</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
+                <span class="n">_OPENED</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">before</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
             <span class="n">started_ns</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time_ns</span><span class="p">()</span>
             <span class="n">signature</span> <span class="o">=</span> <span class="n">_signature</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-            <span class="n">held</span> <span class="o">=</span> <span class="n">_OPENED</span><span class="o">.</span><span class="n">get</span><span class="p">((</span><span class="bp">cls</span><span class="p">,</span> <span class="n">path</span><span class="p">))</span>
+            <span class="n">held</span> <span class="o">=</span> <span class="n">_OPENED</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">held</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">signature</span><span class="p">:</span>
                 <span class="k">return</span> <span class="n">held</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
-            <span class="n">_OPENED</span><span class="o">.</span><span class="n">pop</span><span class="p">((</span><span class="bp">cls</span><span class="p">,</span> <span class="n">path</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="n">_OPENED</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
             <span class="n">view</span> <span class="o">=</span> <span class="bp">cls</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
             <span class="n">newest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">stat</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">stat</span> <span class="ow">in</span> <span class="n">signature</span> <span class="k">if</span> <span class="n">stat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">signature</span> <span class="o">==</span> <span class="n">_signature</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="ow">and</span> <span class="n">newest</span> <span class="o">+</span> <span class="n">_SETTLE_NS</span> <span class="o">&lt;</span> <span class="n">started_ns</span><span class="p">:</span>
-                <span class="n">_OPENED</span><span class="p">[(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">path</span><span class="p">)]</span> <span class="o">=</span> <span class="p">(</span><span class="n">signature</span><span class="p">,</span> <span class="n">view</span><span class="p">)</span>
+                <span class="n">_OPENED</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">signature</span><span class="p">,</span> <span class="n">view</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">view</span></div>
 
 
@@ -1119,6 +1130,59 @@
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `responds`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
+
+<div class="viewcode-block" id="SimulatorView.warm_project">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.warm_project">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">warm_project</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">project_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SimulatorView</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The view of ``project_dir``&#39;s render, read whole and held; ``None`` when it has none.</span>
+
+<span class="sd">        The call a process that answers requests from the view makes once as</span>
+<span class="sd">        it starts. :meth:`open` does not hold a view whose files were written</span>
+<span class="sd">        in the last two seconds, and warming a view no later caller is given</span>
+<span class="sd">        would be thrown away; so a view just built is waited for, once, and</span>
+<span class="sd">        opened again before it is read. A view still being rewritten after</span>
+<span class="sd">        that is warmed as it is, and the next caller reads it again.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ViewSchemaError: as :meth:`find` and :meth:`warm` raise it.</span>
+<span class="sd">            OSError: as :meth:`warm` raises it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">view</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">project_dir</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">view</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">project_dir</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">view</span><span class="p">:</span>
+            <span class="n">newest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">stat</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">stat</span> <span class="ow">in</span> <span class="n">_signature</span><span class="p">(</span><span class="n">view</span><span class="o">.</span><span class="n">path</span><span class="p">)</span> <span class="k">if</span> <span class="n">stat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+            <span class="n">unsettled_ns</span> <span class="o">=</span> <span class="n">newest</span> <span class="o">+</span> <span class="n">_SETTLE_NS</span> <span class="o">-</span> <span class="n">time</span><span class="o">.</span><span class="n">time_ns</span><span class="p">()</span>
+            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">unsettled_ns</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">/</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="n">_SETTLE_MARGIN_S</span><span class="p">)</span>
+            <span class="n">view</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">project_dir</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">view</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">view</span><span class="o">.</span><span class="n">warm</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">view</span></div>
+
+
+<div class="viewcode-block" id="SimulatorView.warm">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.warm">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">warm</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Read now everything the view otherwise reads on first use.</span>
+
+<span class="sd">        Each file of the view that is there, the models, the channel records</span>
+<span class="sd">        and the served addresses of the further ones. A second call reads</span>
+<span class="sd">        nothing. :meth:`warm_project` is the call a starting process makes.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ViewSchemaError: as :meth:`document` raises it.</span>
+<span class="sd">            OSError: a file went while it was read, or ``variables.json`` is</span>
+<span class="sd">                not there.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">SCHEMAS</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span> <span class="ow">or</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">models</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">record_address</span><span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">)</span></div>
+
 
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_parsed</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;variables.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">VariablesDocument</span><span class="p">:</span> <span class="o">...</span>
@@ -1433,9 +1497,11 @@
 
 
 
-<span class="c1">#: The view :meth:`SimulatorView.open` last read for each directory, with the</span>
-<span class="c1">#: stat signature it was read under.</span>
+<span class="c1">#: The view :meth:`SimulatorView.open` last read for each directory, by its</span>
+<span class="c1">#: resolved path, with the stat signature it was read under.</span>
 <span class="n">_OPENED</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="n">_FileStat</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">SimulatorView</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+<span class="c1">#: The resolved directory each path :meth:`SimulatorView.open` was given last named.</span>
+<span class="n">_SPELLED</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="n">Path</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="n">_OPENED_LOCK</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
 
 
