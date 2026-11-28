@@ -406,7 +406,7 @@ export function createPanel({ api, doc = document, setTimer, clearTimer, now = D
     renderApproval(
       els.approval,
       {
-        loading: !state.polled,
+        loading: !state.polled && !state.approval.config,
         approval: state.approval,
         env: loaded ? state.approvalEnv.details : null,
         models: loaded ? state.approvalEnv.models : null,
