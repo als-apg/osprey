@@ -295,6 +295,69 @@ templates.env.globals["favicon_url"] = _favicon_url()
 logger = __import__("logging").getLogger(__name__)
 
 
+#: The directory backend that answers from the simulator view, as
+#: ``service_targets`` names it.
+_SIMULATOR_DIRECTORY_TYPE = "simulator_view"
+
+#: Seconds the start-up read of the simulator directory's rows may take.
+_SIMULATOR_DIRECTORY_WARM_S = 60.0
+
+
+def _warm_simulator_view() -> None:
+    """Read the project's simulator view, if it has one, before anything is served.
+
+    The view is held once per process and each part of it is read on first
+    use; on a large facility that first read is seconds of parsing. The panel
+    servers run as threads of this process and share the view, so reading it
+    here, before they are launched, keeps that work out of the first page a
+    browser loads. The rows the simulator's channel directory answers from are
+    built with it, when a target's directory is that one.
+
+    Never raises: a project without a view is left alone, and a view that
+    cannot be read is logged and left to its first reader, which answers why.
+    """
+    try:
+        from osprey_connectors.simulation.view import SimulatorView
+        from osprey_connectors.workspace import (
+            load_osprey_config,
+            repo_root_for_config,
+            resolve_config_path,
+        )
+
+        config_path = resolve_config_path()
+        view = SimulatorView.find(repo_root_for_config(config_path))
+        # Asked for by name: connectors older than the shared view hold
+        # nothing to read ahead, and their view has no such method.
+        warm = getattr(view, "warm", None)
+        if warm is None:
+            return
+        warm()
+        specs = _simulator_directory_specs(load_osprey_config())
+        if specs:
+            asyncio.run(_build_simulator_directory_rows(specs[0], config_path.parent))
+    except Exception:
+        logger.warning("Could not read the simulator view at startup; continuing.", exc_info=True)
+
+
+def _simulator_directory_specs(config: object) -> list[Any]:
+    """The targets' directory backends that answer from the simulator view; often none."""
+    from osprey_connectors.service_targets import service_targets
+
+    return [
+        spec
+        for spec in service_targets(config)["directory"].values()
+        if spec is not None and spec.type == _SIMULATOR_DIRECTORY_TYPE
+    ]
+
+
+async def _build_simulator_directory_rows(spec: Any, project_dir: Path) -> None:
+    """Build the simulator directory's rows by probing it once; the view's readers share them."""
+    from osprey_connectors.factory import ConnectorFactory
+
+    backend: Any = await ConnectorFactory.create_service(spec, project_dir=project_dir)
+    await backend.probe(_SIMULATOR_DIRECTORY_WARM_S)
+
+
 def _launch_enabled_panel_servers(app: FastAPI, enabled_panels: set[str]) -> None:
     """Launch the companion server behind every enabled built-in panel.
 
@@ -2226,6 +2289,10 @@ def _create_lifespan(
         app.state.sidecar_start_tasks = {}
         app.state.sidecars_closing = False
 
+        # Before the panel servers: they are threads of this process, and the
+        # first health refresh or directory search would otherwise read the
+        # view while a browser's first page load competes for the interpreter.
+        await asyncio.to_thread(_warm_simulator_view)
         _launch_enabled_panel_servers(app, enabled_panels)
         await _launch_enabled_sidecars(app, enabled_panels)
 
