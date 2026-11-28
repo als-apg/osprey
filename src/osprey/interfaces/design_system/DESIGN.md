@@ -480,7 +480,7 @@ The JS modules (ES modules unless noted; each has a `.test.mjs` in
 | `collapsible.js` | `initCollapsible({attribute, storageKey, toggle, controls, shortcut})` → `{isCollapsed, toggle, set}` | State on `<html>[attribute]` (`collapsed` or `expanded`; absent = expanded). The toggle button carries `aria-expanded` (true while the labels show) and `aria-controls` (`controls`, default `sidebar`) with a label that flips between Hide and Show. The button, Cmd+\ (macOS) or Ctrl+\ and `set()` change the state; it is stored under `scopedStorageKey(storageKey)` and announced as `osprey-collapsible-change` `{attribute, state}` on `document`. |
 | `sidebar-boot.js` | none (non-module pre-paint script) | Stamps `data-sidebar="collapsed"` on `<html>` from the scoped `osprey-sidebar` key, and `--sidebar-user-width` from the scoped `osprey-sidebar-width` key (the web terminal's resize handle), so the sidebar never flashes the other width. Same inline scope rule as `theme-boot.js`; no fallback to the bare key on a scoped page. |
 | `panel-sidebar.js` | `initPanelSidebar({sidebar, handle, toggle, storageKey, defaultOpen, min, max, width, narrowQuery, root})` → `{open, close, toggle, isOpen, setDefaultOpen, applyDefault, resetWidth, destroy}` | The panel sidebar of §12.2 on `splitter.js`. Mirrors the state to `[data-open]` on the sidebar and the panel root, and to the toggle's `aria-expanded`, `aria-controls` and title. Stores `{size, collapsed}` under `scopedStorageKey(storageKey)`: only the operator's gestures (the toggle, and a drag, nudge, double-click or Enter on the handle) are stored, a toggle only where `defaultOpen` is true on a wide panel. Calls from code, `applyDefault()` and the narrow rule are never stored. At a panel width that matches `narrowQuery` (a ResizeObserver on the panel root) it is an overlay with a scrim: it starts closed and closes on Escape and on a press outside it. |
-| `panel-state.js` | `renderState(host, {icon, message, detail, action: {label, onClick}})` → the `.osprey-state` root, `clearState(host)` | Replaces the content of `host` with the centred state of §12.3; `icon` is an `icons.js` name. `clearState` removes only the state. |
+| `panel-state.js` | `renderState(host, {icon, message, detail, action: {label, onClick}})`, or `renderState(host, {loading: true, message, detail, action})` for a pane that waits for its first data, `loadingStateHtml(message, detail)`, → the `.osprey-state` root, `clearState(host)` | Replaces the content of `host` with the centred state of §12.3; `icon` is an `icons.js` name. `clearState` removes only the state. |
 | `loading.js` | `loadingBar({label, edge})`, `setLoadingProgress(bar, fraction \| null)`, `loadingState({text, bar, compact})`, `LOADING_MARK_PATH` | Builds the loading bar and the loading state of the row above. A bar with a `label` is a `progressbar`; without one it is decoration beside text that says the same. `setLoadingProgress` makes a bar fill, and `null` returns it to the sweep. The caller places the state and owns its live region. |
 | `info-popover.js` | `openInfoPopover(anchor, {title, text, rows: [{label, value, copy}]})` → `{close}` | One body-level info popover per page on `popover.js` (`below-end`, `role=dialog`). Rows are a definition list; `copy: true` adds a Copy button (`clipboard.js`) that shows a check mark for a moment. A second open on the same anchor closes it. |
 | `content-strip.js` | `createContentStrip(host, {groups: [{id, items: [{id, icon, title, detail, mode, pressed}]}], onAction, label})` → `{show, hide, setPressed, destroy}` | Renders the strip into `host` (made `position: relative` when it is static). `show()` makes it visible for about 3 s. A mode toggles `aria-pressed`, one per group, and calls `onAction(id, pressed)`; an action calls `onAction(id)`. A mode marked `pressed` is its group's default, and that group is a radio set. While a mode other than the default is pressed, the strip stays visible. `setPressed` follows the content without a callback. |
@@ -660,15 +660,38 @@ chrome") and the modules below. Do not make a local copy.
 
 ### 12.3 States
 
-- Loading, connecting, empty, error and unreachable use one centred look,
-  from `renderState()` ([`panel-state.js`](static/js/panel-state.js)): an
-  icon, one message, an optional second line and at most one action (Retry,
-  or the one obvious next step).
+- Empty, error and unreachable use one centred look, from `renderState()`
+  ([`panel-state.js`](static/js/panel-state.js)): an icon, one message, an
+  optional second line and at most one action (Retry, or the one obvious next
+  step).
 - Do not show a blank pane.
-- A wait whose end is the content itself (a list that is being fetched, a
-  view that is being built) shows the loading bar or the loading state from
-  [`loading.js`](static/js/loading.js): the same bar the web terminal shows at
-  start-up and on a tile whose panel is loading. Do not draw another spinner.
+
+Loading has one look in every panel, and one call makes it:
+
+```js
+renderState(pane, { loading: true, message: 'Loading entries' });
+```
+
+That call fills the pane with the loading state of
+[`loading.js`](static/js/loading.js): the mark, the message and the 2 px
+sweep bar. It is the bar the web terminal shows at start-up and on a tile
+whose panel is loading. Three rules go with it:
+
+- **First data.** A region that waits for its first data (loading,
+  connecting, searching, starting) shows the loading state. Do not draw a
+  spinner, and do not write a bare "Loading..." line.
+- **Refresh.** A region that already shows data keeps it while it reads
+  again. It shows nothing, or at most the bar on its top edge
+  (`loadingBar({edge: true})`). Do not blank a region that has data.
+- **Empty.** Say that a result is empty only after the load has finished. A
+  region whose load is still running is loading, not empty.
+
+A pane whose template is one string takes the same element as markup:
+`loadingStateHtml('Loading entries')`.
+
+A wait that is inside a control (a button that saves, a chip that checks)
+stays in the control: change its label, and do not add a bar.
+
 - Put logs and technical details (an env var name, an exit code) in an info
   popover or in the panel's menu. Do not print them on the page.
 
