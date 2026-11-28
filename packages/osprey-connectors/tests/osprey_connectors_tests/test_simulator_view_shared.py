@@ -274,6 +274,52 @@ def test_two_spellings_of_one_directory_open_one_view(tmp_path: Path, parses: li
     assert len(view_module._OPENED) == 1
 
 
+def test_a_view_opened_through_a_link_names_the_directory_itself(tmp_path: Path) -> None:
+    view_dir = _write(tmp_path / "render" / "data" / "simulator")
+    (tmp_path / "link").symlink_to(tmp_path / "render", target_is_directory=True)
+
+    view = SimulatorView.open(tmp_path / "link" / "data" / "simulator")
+
+    assert view.path == view_dir.resolve()
+    assert view.render_root == (tmp_path / "render").resolve()
+    assert SimulatorView.open(view_dir).render_root == view.render_root
+
+
+def test_a_link_moved_to_another_directory_lets_the_old_view_go(tmp_path: Path) -> None:
+    _write(tmp_path / "one")
+    _write(tmp_path / "two", code="OTHER")
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "one", target_is_directory=True)
+    first = SimulatorView.open(link)
+
+    link.unlink()
+    link.symlink_to(tmp_path / "two", target_is_directory=True)
+    second = SimulatorView.open(link)
+
+    assert first.code == "FAC"
+    assert second.code == "OTHER"
+    assert SimulatorView.open(link) is second
+    assert [key[1] for key in view_module._OPENED] == [(tmp_path / "two").resolve()]
+
+
+def test_a_directory_still_opened_by_its_own_name_is_kept_when_a_link_moves(
+    tmp_path: Path,
+) -> None:
+    one = _write(tmp_path / "one")
+    _write(tmp_path / "two", code="OTHER")
+    link = tmp_path / "link"
+    link.symlink_to(one, target_is_directory=True)
+    first = SimulatorView.open(link)
+    assert SimulatorView.open(one) is first
+
+    link.unlink()
+    link.symlink_to(tmp_path / "two", target_is_directory=True)
+    SimulatorView.open(link)
+
+    assert SimulatorView.open(one) is first
+    assert len(view_module._OPENED) == 2
+
+
 def test_a_changed_file_is_read_again_under_either_spelling(tmp_path: Path) -> None:
     view_dir = _write(tmp_path / "view")
     spelled = tmp_path / "view" / ".." / "view"
@@ -374,3 +420,41 @@ def test_warm_refuses_a_file_of_another_schema(tmp_path: Path, schema: str | Non
 
     with pytest.raises(view_module.ViewSchemaError, match="rebuild"):
         view.warm()
+
+
+def test_warm_project_reads_the_view_of_a_project_whole(tmp_path: Path, parses: list[str]) -> None:
+    _write_whole(tmp_path / VIEW_RELPATH)
+
+    view = SimulatorView.warm_project(tmp_path)
+
+    assert view is SimulatorView.find(tmp_path)
+    assert len(parses) == 4
+    assert view is not None
+    assert view.models() is view.models()
+    view.warm()
+    assert len(parses) == 4
+
+
+def test_warm_project_of_a_project_without_a_view_is_none(tmp_path: Path) -> None:
+    assert SimulatorView.warm_project(tmp_path) is None
+
+
+def test_warm_project_waits_for_a_view_just_built_and_warms_the_one_held(
+    tmp_path: Path, parses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A stat is trusted 0.2 s after the write here, so the wait is short.
+    monkeypatch.setattr(view_module, "_SETTLE_NS", 200_000_000)
+    view_dir = tmp_path / VIEW_RELPATH
+    _write(view_dir, settled=False)
+    assert SimulatorView.find(tmp_path) is not SimulatorView.find(tmp_path)
+    parses.clear()
+    started = time.monotonic()
+
+    view = SimulatorView.warm_project(tmp_path)
+
+    assert time.monotonic() - started < 2.0
+    assert view is not None
+    assert view is SimulatorView.find(tmp_path)
+    read = len(parses)
+    assert view.channel("FAC:MAG:01:SP").unit == "A"
+    assert len(parses) == read

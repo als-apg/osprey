@@ -230,6 +230,8 @@ _FileStat = tuple[int, int, int] | None
 #: its content: a second write inside the file system's timestamp step leaves
 #: the same size and time on a different file.
 _SETTLE_NS = 2_000_000_000
+#: How long past that :meth:`SimulatorView.warm_project` waits before it opens again.
+_SETTLE_MARGIN_S = 0.05
 
 
 def _signature(path: Path) -> tuple[_FileStat, ...]:
@@ -425,7 +427,8 @@ class SimulatorView:
 
     :meth:`open`, and so :meth:`of_render`, :meth:`of_project` and
     :meth:`find`, answer one view per directory for the life of the process,
-    however its path is spelled: a second call is given the view the first one read, for as long as the
+    however its path is spelled, and the view's ``path`` is the resolved
+    one: a second call is given the view the first one read, for as long as the
     stat of each view file (inode, size and modification time) is the one it
     was read under. A file that changed, appeared or went drops it, and the
     call reads the directory again; so does a file written in the two seconds
@@ -464,9 +467,16 @@ class SimulatorView:
             ViewSchemaError: its ``addresses.json`` is not schema
                 :data:`ADDRESSES_SCHEMA`.
         """
-        path = Path(view_dir)
-        key = (cls, path.resolve())
+        spelled = (cls, Path(view_dir))
+        path = spelled[1].resolve()
+        key = (cls, path)
         with _OPENED_LOCK:
+            # A spelling that names another directory than it did (a link
+            # moved to a new render) leaves the old one's view to no caller.
+            before = _SPELLED.get(spelled)
+            _SPELLED[spelled] = key
+            if before is not None and before != key and before not in _SPELLED.values():
+                _OPENED.pop(before, None)
             started_ns = time.time_ns()
             signature = _signature(path)
             held = _OPENED.get(key)
@@ -644,13 +654,40 @@ class SimulatorView:
                     f"but {refusal}: rebuild with osprey build"
                 )
 
+    @classmethod
+    def warm_project(cls, project_dir: Path | str) -> SimulatorView | None:
+        """The view of ``project_dir``'s render, read whole and held; ``None`` when it has none.
+
+        The call a process that answers requests from the view makes once as
+        it starts. :meth:`open` does not hold a view whose files were written
+        in the last two seconds, and warming a view no later caller is given
+        would be thrown away; so a view just built is waited for, once, and
+        opened again before it is read. A view still being rewritten after
+        that is warmed as it is, and the next caller reads it again.
+
+        Raises:
+            ViewSchemaError: as :meth:`find` and :meth:`warm` raise it.
+            OSError: as :meth:`warm` raises it.
+        """
+        view = cls.find(project_dir)
+        if view is None:
+            return None
+        if cls.find(project_dir) is not view:
+            newest = max((stat[2] for stat in _signature(view.path) if stat is not None), default=0)
+            unsettled_ns = newest + _SETTLE_NS - time.time_ns()
+            time.sleep(max(unsettled_ns, 0) / 1e9 + _SETTLE_MARGIN_S)
+            view = cls.find(project_dir)
+            if view is None:
+                return None
+        view.warm()
+        return view
+
     def warm(self) -> None:
         """Read now everything the view otherwise reads on first use.
 
         Each file of the view that is there, the models, the channel records
         and the served addresses of the further ones. A second call reads
-        nothing. A process that answers requests from the view warms it once
-        as it starts, so that no request pays for the first read.
+        nothing. :meth:`warm_project` is the call a starting process makes.
 
         Raises:
             ViewSchemaError: as :meth:`document` raises it.
@@ -931,6 +968,8 @@ class SimulatorView:
 #: The view :meth:`SimulatorView.open` last read for each directory, by its
 #: resolved path, with the stat signature it was read under.
 _OPENED: dict[tuple[type, Path], tuple[tuple[_FileStat, ...], SimulatorView]] = {}
+#: The resolved directory each path :meth:`SimulatorView.open` was given last named.
+_SPELLED: dict[tuple[type, Path], tuple[type, Path]] = {}
 _OPENED_LOCK = threading.Lock()
 
 
