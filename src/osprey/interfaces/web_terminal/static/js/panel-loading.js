@@ -67,6 +67,13 @@ const PAGE_READY_ATTRIBUTE = 'data-page-ready';
 /** The message types a panel reports its end state with. */
 const READY_MESSAGES = new Set(['osprey-page-ready', 'canopy-host-page-ready']);
 
+/**
+ * The event a frame gets each time a load of it begins, the first one and
+ * every reload. Whoever watches the load for a page that never arrives
+ * (panel-iframe-factory.js) starts its clock again on it.
+ */
+export const PANEL_LOAD_BEGIN = 'osprey-panel-load-begin';
+
 const ELEMENT_CLASS = 'tile-loading';
 
 /**
@@ -156,6 +163,7 @@ export function beginPanelLoad(panelId, iframe, title = panelId) {
   wireReadyMessages();
   const previous = loads.get(panelId);
   if (previous) discard(panelId, previous);
+  iframe.dispatchEvent(new Event(PANEL_LOAD_BEGIN));
 
   const el = document.createElement('div');
   el.className = ELEMENT_CLASS;

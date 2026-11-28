@@ -12,7 +12,7 @@
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { sendThemeToIframe, sendSessionToIframe, buildEmbedSrc } from './panel-iframe-sync.js';
 import { adoptIframe, setPanelReachable } from './dock-iframe.js';
-import { beginPanelLoad, panelDocumentLoaded } from './panel-loading.js';
+import { PANEL_LOAD_BEGIN, beginPanelLoad, panelDocumentLoaded } from './panel-loading.js';
 import { clockTime } from './panel-rail.js';
 import { withPrefix } from './api.js';
 import { panelUiUrl } from './panel-queries.js';
@@ -222,13 +222,22 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   if (dock) beginPanelLoad(panelId, iframe, title);
   framePanel(panel, panelId, iframe, targetUrl, state.url);
 
-  // Cleared by the first load; the notice it raised, if any, goes with it.
-  const loadStartedAt = Date.now();
+  // Cleared by the load it watches; the notice it raised, if any, goes with
+  // it. A reload is watched like the first load, so one that never arrives
+  // ends in the notice too.
   let stalled = false;
-  const stallTimer = setTimeout(() => {
-    stalled = true;
-    setPanelReachable(panelId, false, clockTime(loadStartedAt));
-  }, LOAD_NOTICE_MS);
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let stallTimer;
+  const watchLoad = () => {
+    const loadStartedAt = Date.now();
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      stalled = true;
+      setPanelReachable(panelId, false, clockTime(loadStartedAt));
+    }, LOAD_NOTICE_MS);
+  };
+  watchLoad();
+  iframe.addEventListener(PANEL_LOAD_BEGIN, watchLoad);
 
   iframe.addEventListener('load', () => {
     // The about:blank an src-less iframe fires on attach is not the panel.

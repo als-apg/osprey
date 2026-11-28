@@ -24,9 +24,10 @@ import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 // directly; where the adapter then mounts the element is dock-iframe's own
 // contract. The factory is the only module on this graph that imports it.
 const adopted = vi.hoisted(() => vi.fn());
+const reachable = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/dock-iframe.js', () => ({
   adoptIframe: adopted,
-  setPanelReachable: vi.fn(),
+  setPanelReachable: reachable,
 }));
 
 const FACTORY_PATH =
@@ -227,6 +228,26 @@ describe('createPanelIframe', () => {
       expect(iframe.classList.contains('loaded')).toBe(true);
       expect(el.dataset.phase).toBe('done');
       expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    test('a reload that never loads ends in the not-answering notice, like a first load', async () => {
+      const { iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { beginPanelLoad } =
+        await import('../../../src/osprey/interfaces/web_terminal/static/js/panel-loading.js');
+      iframe.dispatchEvent(new Event('load'));
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reachable).not.toHaveBeenCalled();
+
+      // What reloadPanel does to the tile; the watch starts its clock again.
+      beginPanelLoad('tuning', iframe, 'Tuning');
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(reachable).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reachable).toHaveBeenCalledWith('tuning', false, expect.any(String));
+
+      iframe.dispatchEvent(new Event('load'));
+      expect(reachable).toHaveBeenLastCalledWith('tuning', true);
     });
 
     test('a frame built for a window of its own has no tile and begins no load', async () => {
