@@ -11,7 +11,8 @@ Behaviors under test, per the proposal's route-test criteria:
   ``stale/warming/interval_s/title``; the suite always runs ``full=False``,
   ``categories=None``; plugin-diagnostic and restart-notice rows are appended.
 - **Start-up run:** ``warm`` starts the first run with no request, shares the
-  single flight, and never leaves the first requested refresh suppressed.
+  single flight, never leaves the first requested refresh suppressed, and keeps
+  no report from a run whose probes were cut short.
 - **Circuit breaker:** a wedged sync phase (real ``offload`` timeout leaving a
   live daemon thread) trips suppression; a completing phase does not; suppression
   resumes on a disk-signature change or after the backoff.
@@ -28,10 +29,11 @@ from typing import Any
 
 import pytest
 
+from osprey.health import offload
 from osprey.health.config import HealthSettings
 from osprey.health.lifecycle import RESTART_NOTICE_MESSAGE, HealthRuntimeLifecycle
 from osprey.health.loader import LoadedHealthConfig
-from osprey.health.models import CheckResult, Status
+from osprey.health.models import CheckReport, CheckResult, Status
 from osprey.interfaces.health.engine import HealthCheckEngine
 
 
@@ -214,6 +216,65 @@ async def test_a_start_up_run_that_leaves_threads_behind_does_not_suppress_the_f
         assert engine.warm() is None
     finally:
         loader.release.set()
+
+
+async def test_a_start_up_report_whose_probes_were_cut_short_is_not_served(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A probe that timed out while the process was starting says nothing of the system."""
+    release = threading.Event()
+    suites = 0
+
+    async def suite(_records: Any, **_kwargs: Any) -> CheckReport:
+        nonlocal suites
+        suites += 1
+        if suites == 1:
+            # The start-up run: one probe does not answer in its time.
+            with pytest.raises(TimeoutError):
+                await offload.run_sync(release.wait, timeout_s=0.01)
+            release.set()
+            return CheckReport(results=[CheckResult("probe", "c", Status.ERROR, "timed out")])
+        return CheckReport(results=[CheckResult("probe", "c", Status.OK, "fine")])
+
+    monkeypatch.setattr("osprey.health.refresh.run_health_suite", suite)
+    loader = _FakeLoader(_loaded(_settings()))
+    engine, _ = _engine(loader, settings=_settings())
+
+    with caplog.at_level(logging.INFO, logger="osprey.interfaces.health.engine"):
+        engine.warm()
+        await _drain(engine)
+
+    assert any("its report is not kept" in r.message for r in caplog.records)
+    # The first request is told the report is on its way, and starts a run.
+    env = engine.get_checks()
+    assert env["warming"] is True
+    assert env["results"] == []
+    await _drain(engine)
+    env = engine.get_checks()
+    assert env["warming"] is False
+    assert [row["message"] for row in env["results"]] == ["fine"]
+    assert suites == 2
+
+
+async def test_a_start_up_report_that_only_reached_the_suite_deadline_is_served(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dead backends reach the deadline every run; a second run would only double the wait."""
+
+    async def suite(_records: Any, **_kwargs: Any) -> CheckReport:
+        return CheckReport(deadline_hit=True)
+
+    monkeypatch.setattr("osprey.health.refresh.run_health_suite", suite)
+    loader = _FakeLoader(_loaded(_settings()))
+    engine, _ = _engine(loader, settings=_settings())
+
+    engine.warm()
+    await _drain(engine)
+
+    env = engine.get_checks()
+    assert env["warming"] is False
+    assert env["deadline_hit"] is True
+    assert loader.calls == 1
 
 
 # -- envelope + unfiltered serving ---------------------------------------------

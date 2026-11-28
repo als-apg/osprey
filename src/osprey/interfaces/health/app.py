@@ -37,6 +37,7 @@ refresh and disconnects the connector on that loop, then unregisters the hook.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,6 +48,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from osprey.health.config import parse_health_config
 from osprey.health.models import CheckReport
+from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 
 if TYPE_CHECKING:
@@ -155,6 +157,12 @@ def _degraded_envelope() -> dict[str, Any]:
     return base
 
 
+async def _refresh_once_the_host_is_ready(engine: HealthCheckEngine) -> None:
+    """Start the engine's first refresh when the hosting process has started."""
+    await _host_start.wait()
+    engine.warm()
+
+
 def create_app(config_path: str | Path | None = None) -> FastAPI:
     """Create the System Health panel FastAPI application.
 
@@ -179,13 +187,20 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
         # The first refresh, in a task of its own so the suite never delays the
         # app: plugin imports, the connector's construction and a first probe's
         # timeout are paid while nothing is asking, and the first ``/checks``
-        # finds a report or shares the run. Shutdown cancels it with any other
-        # in-flight refresh.
-        if engine is not None:
-            engine.warm()
+        # finds a report or shares the run. Inside a web terminal it waits for
+        # the terminal to be ready, so its probes do not compete with the
+        # start of the other panel servers and its rows describe a terminal
+        # that is up. Shutdown cancels it with any other in-flight refresh.
+        first_refresh = (
+            asyncio.create_task(_refresh_once_the_host_is_ready(engine))
+            if engine is not None
+            else None
+        )
         try:
             yield
         finally:
+            if first_refresh is not None:
+                first_refresh.cancel()
             # Shutdown: cancel any in-flight refresh, disconnect on this loop,
             # and unregister the atexit hook (so stacked TestClients don't leak).
             if lifecycle is not None:

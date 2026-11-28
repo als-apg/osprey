@@ -28,9 +28,11 @@ envelope and the single background first run; concurrent cold callers share it.
 **Start-up run.** :meth:`HealthCheckEngine.warm` starts that first run as the
 serving process comes up, before any request: plugin imports, the connector's
 construction and a first probe's timeout are then paid while nothing is asking.
-It is one more caller of the single flight, with one difference: a breaker trip
-its own cycle causes is lifted when the cycle ends, so the first run a request
-asks for is never the one that is suppressed.
+It is one more caller of the single flight, with one difference: a run that was
+cut short (a worker thread abandoned) is not kept.
+The process has only just started then, and a probe that lost the interpreter
+to that says nothing about the system; its report is dropped and a breaker trip it
+caused is lifted, so the first request starts a run of its own.
 
 **Circuit breaker (liveness-keyed).** After every cycle, if any abandoned worker
 thread is still alive (:func:`~osprey.health.offload.abandoned_alive_count`),
@@ -198,14 +200,20 @@ class HealthCheckEngine:
     def warm(self) -> asyncio.Task[None] | None:
         """Start the first refresh now, ahead of the first ``/checks`` request.
 
-        Called once from the serving app's start-up, on the running loop, and
-        never awaited there: start-up does not wait for the suite. A request
+        Called once as the serving app starts (inside a web terminal, once the
+        terminal is ready), on the running loop, and never awaited there:
+        start-up does not wait for the suite. A request
         that arrives while the run is in flight shares it.
 
-        The run must not cost the first request its own: a circuit-breaker
-        trip this cycle causes is lifted as the cycle ends, so the next
-        ``/checks`` may start one refresh whatever this one left behind. Any
-        trip that refresh causes holds as usual.
+        The run happens while the process has only just started, and probes
+        that compete with that for the interpreter can time out with nothing
+        wrong behind them. So a run that abandoned a worker thread is not kept: its
+        report is dropped and a circuit-breaker trip it caused is lifted, and
+        the first ``/checks`` answers ``warming`` and starts a refresh of its
+        own, as it does without a start-up run. Any trip that refresh causes
+        holds as usual. A run that only reached the suite deadline is kept:
+        a system with dead backends reaches it every time, and running the
+        suite twice would double the wait for the first report.
 
         Returns:
             The task of the run, or ``None`` when a report is already held, a
@@ -223,15 +231,19 @@ class HealthCheckEngine:
         return task
 
     async def _warm(self) -> None:
+        events_before = offload.abandoned_count()
         await self._refresh()
-        if self._suppressed_until is not None:
-            logger.info(
-                "health refresh: the start-up run left worker threads behind; "
-                "the first requested refresh is not suppressed"
-            )
-            self._suppressed_until = None
-            self._suppressed_sig = None
-            self._breaker_trips = 0
+        cut_short = offload.abandoned_count() > events_before
+        if not cut_short and self._suppressed_until is None:
+            return
+        logger.info(
+            "health refresh: the start-up run was cut short; its report is not kept "
+            "and the first requested refresh is not suppressed"
+        )
+        self._report = None
+        self._suppressed_until = None
+        self._suppressed_sig = None
+        self._breaker_trips = 0
 
     # -- envelope ---------------------------------------------------------------
 
