@@ -48,7 +48,7 @@ refuses it.
 ``follows``, which a setpoint's ``pair`` in ``variables.json`` already carries;
 a seed of ``follows`` alone is not listed. A seed stating ``responds`` carries
 the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
-value}``, ``value`` the label that is not ``idle`` where the seed leaves it out.
+value}``.
 ``follows.json`` says for each pair, a setpoint whose ``pair`` names another
 channel, whether the simulation follows it: ``pairs`` lists ``{setpoint,
 readback, follow, why, copy?, labels?}`` sorted by readback, then setpoint,
@@ -456,20 +456,13 @@ def _seeds_document(doc: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _responding(channel: Mapping[str, Any], responds: Mapping[str, Any]) -> dict[str, Any]:
-    """A responding status's ``nominal``, its ``idle``, and its ``responds`` with a ``value``.
+    """A responding status's ``nominal``, its ``idle``, and its ``responds`` with its ``value``.
 
-    A ``value`` left out is the one label of the status that is not ``idle``.
+    The build writes ``value`` into every responding status's row.
     """
-    from osprey_facility.pairing import labels_of
-
-    idle = channel["idle"]
-    if "value" in responds:
-        value = responds["value"]
-    else:
-        (value,) = [label for label in labels_of(channel) or () if label != idle]
     return {
-        "nominal": copy.deepcopy(idle),
-        "responds": {"to": responds["to"], "for_s": responds["for_s"], "value": value},
+        "nominal": copy.deepcopy(channel["idle"]),
+        "responds": {"to": responds["to"], "for_s": responds["for_s"], "value": responds["value"]},
     }
 
 
