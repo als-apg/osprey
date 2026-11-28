@@ -725,7 +725,7 @@ def test_the_demo_view_states_each_waveform_as_an_array_of_its_length(
 
 
 #: The SHA-256 of the example facility's device document, JSON-dumped.
-EXAMPLE_DEVICES_DIGEST = "d631d807817196d0692223f9128bc4395a3daf47f8dbab8bab04df58b2de334e"
+EXAMPLE_DEVICES_DIGEST = "5f53b5a139bee589b38217b02f432ded15f82681f3e2d68d85032ed1adab8c5a"
 
 
 @pytest.mark.slow

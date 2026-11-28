@@ -2554,6 +2554,7 @@
   role: setpoint
   pair: ES1:MOT:STAGE:01:STATUS:MOVE
   timeout_s: 10.0
+  start_window_s: 1.0
   'on':
     device: ES1/STAGE01
   signal: move_command

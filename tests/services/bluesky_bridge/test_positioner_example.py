@@ -82,6 +82,7 @@ def stage(
     specs = specs_from_file(built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE)
     (spec,) = [spec for spec in specs.settables if spec.name == POSITION]
     assert spec.started_by is not None and spec.settle_tolerance is not None
+    assert spec.start_s == 1.0
     # A hang ceiling: every call here ends within one act's bound.
     hang_s = 2 * spec.started_by.timeout_s
     run_engine = RunEngine(context_managers=[])
