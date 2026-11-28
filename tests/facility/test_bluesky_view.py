@@ -589,7 +589,9 @@ def test_a_setpoint_started_by_a_command_is_a_positioner(tmp_path: Path) -> None
     completion = RosterResult(records=tuple(records), source=source).completion(command)
     assert completion is not None
     assert positioner.name == "ES1:STAGE:POS:SP"
-    assert positioner.started_by == CommandAct(*completion)
+    assert positioner.started_by == CommandAct(
+        completion.command, completion.status, completion.idle, completion.timeout_s
+    )
     assert found.triggerables == []
 
 

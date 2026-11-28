@@ -254,6 +254,7 @@ class TestTheRecords:
                 "role": "setpoint",
                 "signal": "power_on_command",
                 "timeout_s": 5.0,
+                "start_window_s": 1.0,
                 **switch,
             },
             {"id": "Q1:STATE", "signal": "power_on_status", "idle": "OFF", **switch},
@@ -265,9 +266,11 @@ class TestTheRecords:
 
         command, status = records["Q1:ON"], records["Q1:STATE"]
         assert (command.command, command.readback, command.timeout_s) == (True, "Q1:STATE", 5.0)
+        assert command.start_s == 1.0
         assert (status.command, status.idle) == (False, "OFF")
         assert records["Q1:SP"].command is False
-        assert roster.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0)
+        assert records["Q1:SP"].start_s is None
+        assert roster.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, 1.0)
 
     def test_a_setpoint_carries_the_command_that_starts_it(self, tmp_path: Path) -> None:
         from tests.facility.test_positioner_rules import GO, POSITION
@@ -473,15 +476,17 @@ class TestFurtherAddresses:
         _marking(monkeypatch, SETPOINT)
         tree = _tree()
         (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
-        setpoint["timeout_s"] = 2.0
+        setpoint.update(timeout_s=2.0, start_window_s=0.5)
         tree["records/channels.yaml"].append(
             {"id": "QD:BUSY", "value_type": "int", "idle": 0, "on": {"device": "SR/QD"}}
         )
 
-        roster = _further_roster(tmp_path, tree, "QD:BUSY")["roster"]
+        records = _further_roster(tmp_path, tree, "QD:BUSY")
+        roster = records["roster"]
 
-        assert roster.completion(SETPOINT) == (SETPOINT, "QD:BUSY", 0, 2.0)
-        assert roster.completion(FURTHER) == (FURTHER, "QD:BUSY", 0, 2.0)
+        assert records[SETPOINT].start_s == records[FURTHER].start_s == 0.5
+        assert roster.completion(SETPOINT) == (SETPOINT, "QD:BUSY", 0, 2.0, 0.5)
+        assert roster.completion(FURTHER) == (FURTHER, "QD:BUSY", 0, 2.0, 0.5)
 
     def test_a_further_address_carries_its_records_start_command(self, tmp_path: Path) -> None:
         from tests.facility.test_wiring_also import _tree
