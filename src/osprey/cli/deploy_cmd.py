@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import click
 
 from osprey.cli import output
+from osprey.cli.precondition_refusal import render_precondition_refusal
 from osprey.cli.styles import Styles, console
 from osprey.deployment.errors import DeploymentPreconditionError, DeployStepFailedError
 from osprey_connectors.config import load_project_config
@@ -144,26 +145,13 @@ def _abort_unmet_precondition(
     nothing_done: str | None = None,
     mark: bool = True,
 ) -> NoReturn:
-    """Render an unmet deploy precondition: what is not true, then the one fix.
+    """Render an unmet deploy precondition, then stop.
 
-    Every :class:`~osprey.deployment.errors.DeploymentPreconditionError` carries
-    the same three fields, so ONE renderer serves all of them: no verb
-    hand-writes a per-error string, and a new precondition needs no new handler
-    here. The fields land on :func:`_abort`'s three in order, which is why the
-    error type was given them.
-
-    Args:
-        exc: The refusal, carrying ``summary``/``reason``/``remedy``.
-        nothing_done: What is unchanged as a result ("Nothing was started."),
-            for the verbs that act. ``None`` for the read-only verbs, which
-            changed nothing whether they refused or not.
-        mark: ``False`` where the refusal left through an open phase, whose ``✗``
-            is already the run's one failure marker. Decided by the CALLER, not
-            here: this same renderer serves the read-only verbs, which refuse
-            outside any phase and so have no marker to continue.
+    The shape is :func:`~osprey.cli.precondition_refusal.render_precondition_refusal`'s,
+    whose arguments these are; the ``click.Abort`` is what ends the run.
     """
-    cause = exc.reason if nothing_done is None else f"{exc.reason}\n{nothing_done}"
-    _abort(exc.summary, cause, exc.remedy, mark=mark)
+    render_precondition_refusal(exc, nothing_done=nothing_done, mark=mark)
+    raise click.Abort()
 
 
 def _end_on_failed_step(failure: DeployStepFailedError) -> NoReturn:
