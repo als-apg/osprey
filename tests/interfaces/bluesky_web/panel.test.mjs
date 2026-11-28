@@ -2702,7 +2702,8 @@ describe('abortControl', () => {
     const control = abortControl(stateWith({ runningItem: item() }));
     expect(control.running).toBe(true);
     expect(control.note).toContain('the rest of the running plan is dropped');
-    expect(control.note).toContain('hardware stays where it is');
+    expect(control.note).toContain('one without keeps moving to its target');
+    expect(control.note).not.toContain('stays where it is');
   });
 
   test('an unreadable manager summary says the abort is still sent', () => {
@@ -2778,7 +2779,8 @@ describe('abort button label and class', () => {
 describe('abortSuccessMessage', () => {
   test('leads with the consequence, not a congratulation', () => {
     const message = abortSuccessMessage({ aborted: true, abort_pending: false });
-    expect(message).toContain('Hardware is left wherever the plan stopped');
+    expect(message).toContain('one without keeps moving to its target');
+    expect(message).not.toContain('stopped where it was');
     expect(abortOutcomeTone()).toBe('warn');
   });
 
