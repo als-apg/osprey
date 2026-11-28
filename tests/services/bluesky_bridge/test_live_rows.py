@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from osprey.services.bluesky_bridge import live_rows
-from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder, RunSnapshot
 
 
 def _start_doc(uid: str = "run-1") -> dict:
@@ -39,16 +39,27 @@ def test_unknown_run_uid_returns_none() -> None:
     assert live_rows.get("does-not-exist") is None
 
 
+def test_get_returns_a_run_snapshot_without_a_run_uid() -> None:
+    """The live buffer answers with the one snapshot type; it holds no record of
+    the RunEngine's uid, so ``run_uid`` is ``None``."""
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+
+    buf = live_rows.get("run-1")
+    assert isinstance(buf, RunSnapshot)
+    assert buf.run_uid is None
+
+
 def test_start_doc_creates_an_empty_partial_buffer() -> None:
     recorder = LiveRowRecorder()
     recorder("start", _start_doc("run-1"))
 
     buf = live_rows.get("run-1")
     assert buf is not None
-    assert buf["columns"] == []
-    assert buf["rows"] == []
-    assert buf["partial"] is True
-    assert buf["total_seen"] == 0
+    assert buf.columns == []
+    assert buf.rows == []
+    assert buf.partial is True
+    assert buf.total_seen == 0
 
 
 def test_event_docs_append_rows_in_column_order() -> None:
@@ -58,10 +69,10 @@ def test_event_docs_append_rows_in_column_order() -> None:
     recorder("event", _event_doc({"x": 3.0, "y": 4.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["columns"] == ["x", "y"]
-    assert buf["rows"] == [[1.0, 2.0], [3.0, 4.0]]
-    assert buf["total_seen"] == 2
-    assert buf["partial"] is True
+    assert buf.columns == ["x", "y"]
+    assert buf.rows == [[1.0, 2.0], [3.0, 4.0]]
+    assert buf.total_seen == 2
+    assert buf.partial is True
 
 
 def test_stop_doc_flips_partial_to_false() -> None:
@@ -71,8 +82,8 @@ def test_stop_doc_flips_partial_to_false() -> None:
     recorder("stop", _stop_doc("run-1"))
 
     buf = live_rows.get("run-1")
-    assert buf["partial"] is False
-    assert buf["rows"] == [[1.0]]
+    assert buf.partial is False
+    assert buf.rows == [[1.0]]
 
 
 def test_completed_run_stays_readable_after_stop() -> None:
@@ -85,8 +96,8 @@ def test_completed_run_stays_readable_after_stop() -> None:
     # No new run has started; the completed run's buffer must still be there.
     buf = live_rows.get("run-1")
     assert buf is not None
-    assert buf["partial"] is False
-    assert buf["total_seen"] == 1
+    assert buf.partial is False
+    assert buf.total_seen == 1
 
 
 # =========================================================================
@@ -101,8 +112,8 @@ def test_new_column_appearing_mid_run_backfills_earlier_rows_with_none() -> None
     recorder("event", _event_doc({"x": 2.0, "y": 5.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["columns"] == ["x", "y"]
-    assert buf["rows"] == [[1.0, None], [2.0, 5.0]]
+    assert buf.columns == ["x", "y"]
+    assert buf.rows == [[1.0, None], [2.0, 5.0]]
 
 
 def test_event_missing_an_already_known_column_records_none() -> None:
@@ -112,7 +123,7 @@ def test_event_missing_an_already_known_column_records_none() -> None:
     recorder("event", _event_doc({"x": 3.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[1.0, 2.0], [3.0, None]]
+    assert buf.rows == [[1.0, 2.0], [3.0, None]]
 
 
 # =========================================================================
@@ -134,8 +145,8 @@ def test_the_byte_cap_stops_storing_but_total_seen_keeps_counting(
         recorder("event", _event_doc({"x": float(i)}))
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[0.0], [1.0], [2.0]]
-    assert buf["total_seen"] == 5
+    assert buf.rows == [[0.0], [1.0], [2.0]]
+    assert buf.total_seen == 5
 
 
 def test_the_byte_cap_is_resolved_at_the_start_document_not_per_event(
@@ -153,8 +164,8 @@ def test_the_byte_cap_is_resolved_at_the_start_document_not_per_event(
         recorder("event", _event_doc({"x": float(i)}))
 
     buf = live_rows.get("run-1")
-    assert len(buf["rows"]) == 3
-    assert buf["total_seen"] == 6
+    assert len(buf.rows) == 3
+    assert buf.total_seen == 6
 
 
 @pytest.mark.parametrize(("slack", "stored"), [(0, 1), (-1, 0)])
@@ -170,7 +181,7 @@ def test_a_row_counts_32_bytes_a_value_and_a_strings_length(
     recorder("start", _start_doc("run-1"))
     recorder("event", _event_doc(row))
 
-    assert len(live_rows.get("run-1")["rows"]) == stored
+    assert len(live_rows.get("run-1").rows) == stored
 
 
 def test_a_row_wider_than_the_cap_is_counted_and_not_stored(
@@ -186,8 +197,8 @@ def test_a_row_wider_than_the_cap_is_counted_and_not_stored(
     recorder("event", _event_doc({"wave": np.arange(1.0)}))
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[[0.0, 1.0]]]
-    assert buf["total_seen"] == 3
+    assert buf.rows == [[[0.0, 1.0]]]
+    assert buf.total_seen == 3
 
 
 # =========================================================================
@@ -244,7 +255,7 @@ def test_malformed_event_doc_does_not_raise() -> None:
     recorder("event", {"data": 42})
 
     buf = live_rows.get("run-1")
-    assert buf["total_seen"] == 0  # exception raised before total_seen incremented
+    assert buf.total_seen == 0  # exception raised before total_seen incremented
 
 
 def test_event_before_any_start_is_ignored_without_raising() -> None:
@@ -265,7 +276,7 @@ def test_unknown_document_name_is_ignored() -> None:
     recorder("descriptor", {"data_keys": {"x": {}}})  # not handled, must not raise
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == []
+    assert buf.rows == []
 
 
 # =========================================================================
@@ -279,12 +290,12 @@ def test_get_returns_a_copy_not_a_live_reference() -> None:
     recorder("event", _event_doc({"x": 1.0}))
 
     snapshot = live_rows.get("run-1")
-    snapshot["rows"].append([999.0])
-    snapshot["columns"].append("bogus")
+    snapshot.rows.append([999.0])
+    snapshot.columns.append("bogus")
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[1.0]]
-    assert buf["columns"] == ["x"]
+    assert buf.rows == [[1.0]]
+    assert buf.columns == ["x"]
 
 
 # =========================================================================
@@ -298,7 +309,7 @@ def test_an_array_cell_is_stored_as_a_plain_list() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("event", _event_doc({"wave": np.arange(3.0), "image": np.arange(4.0).reshape(2, 2)}))
 
-    wave, image = live_rows.get("run-1")["rows"][0]
+    wave, image = live_rows.get("run-1").rows[0]
 
     assert wave == [0.0, 1.0, 2.0]
     assert type(wave) is list
@@ -323,7 +334,7 @@ def test_a_numpy_scalar_cell_is_stored_as_a_python_scalar(value: object, stored_
     recorder("start", _start_doc("run-1"))
     recorder("event", _event_doc({"x": value}))
 
-    (cell,) = live_rows.get("run-1")["rows"][0]
+    (cell,) = live_rows.get("run-1").rows[0]
 
     assert type(cell) is stored_type
     assert cell == value
@@ -415,7 +426,7 @@ def test_a_live_cell_with_no_time_is_empty() -> None:
     recorder("event", _event_doc({"x": 1.0, "taken": pd.NaT}))
     recorder("event", _event_doc({"x": 2.0, "taken": np.datetime64("NaT")}))
 
-    assert live_rows.get("run-1")["rows"] == [[1.0, None], [2.0, None]]
+    assert live_rows.get("run-1").rows == [[1.0, None], [2.0, None]]
 
 
 def test_json_cell_serves_a_tuple_as_a_list() -> None:
@@ -430,8 +441,8 @@ def test_a_refused_cell_is_stored_and_its_row_kept() -> None:
 
     buf = live_rows.get("run-1")
 
-    assert buf["rows"] == [[1.5, {"refused": "not text"}]]
-    assert buf["total_seen"] == 1
+    assert buf.rows == [[1.5, {"refused": "not text"}]]
+    assert buf.total_seen == 1
 
 
 # =========================================================================
@@ -447,7 +458,7 @@ def test_a_start_doc_opens_an_empty_unit_map() -> None:
     recorder = LiveRowRecorder()
     recorder("start", _start_doc("run-1"))
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
 
 
 def test_a_descriptor_records_each_declared_unit_by_column() -> None:
@@ -456,7 +467,7 @@ def test_a_descriptor_records_each_declared_unit_by_column() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc(declared))
 
-    assert live_rows.get("run-1")["units"] == {
+    assert live_rows.get("run-1").units == {
         column: key["units"] for column, key in declared.items()
     }
 
@@ -470,7 +481,7 @@ def test_a_data_key_without_a_usable_unit_declares_none(units: object) -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc({"x": key}))
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
 
 
 def test_a_later_descriptor_adds_units_and_never_clears_them() -> None:
@@ -479,7 +490,7 @@ def test_a_later_descriptor_adds_units_and_never_clears_them() -> None:
     recorder("descriptor", _descriptor_doc({"x": {"units": "u-x"}}))
     recorder("descriptor", _descriptor_doc({"y": {"units": "u-y"}, "z": {}}))
 
-    assert live_rows.get("run-1")["units"] == {"x": "u-x", "y": "u-y"}
+    assert live_rows.get("run-1").units == {"x": "u-x", "y": "u-y"}
 
 
 def test_a_descriptor_records_each_declared_shape() -> None:
@@ -502,7 +513,7 @@ def test_a_descriptor_records_each_declared_shape() -> None:
         ),
     )
 
-    assert live_rows.get("run-1")["shapes"] == {
+    assert live_rows.get("run-1").shapes == {
         "x": [],
         "wave": [1024],
         "image": [2, 3],
@@ -522,7 +533,7 @@ def test_a_shape_stated_in_numpy_integers_is_declared() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc(data_keys))
 
-    recorded = live_rows.get("run-1")["shapes"]
+    recorded = live_rows.get("run-1").shapes
     declared = live_rows.declared_shapes(_descriptor_doc(data_keys))
 
     assert recorded == expected
@@ -548,7 +559,7 @@ def test_a_later_descriptor_adds_shapes_and_never_clears_them() -> None:
     recorder("descriptor", _descriptor_doc({"x": {"shape": []}}))
     recorder("descriptor", _descriptor_doc({"wave": {"shape": [8]}, "z": {}}))
 
-    assert live_rows.get("run-1")["shapes"] == {"x": [], "wave": [8]}
+    assert live_rows.get("run-1").shapes == {"x": [], "wave": [8]}
 
 
 def test_get_returns_a_copy_of_the_shapes() -> None:
@@ -556,9 +567,9 @@ def test_get_returns_a_copy_of_the_shapes() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc({"wave": {"shape": [8]}}))
 
-    live_rows.get("run-1")["shapes"]["wave"].append(9)
+    live_rows.get("run-1").shapes["wave"].append(9)
 
-    assert live_rows.get("run-1")["shapes"] == {"wave": [8]}
+    assert live_rows.get("run-1").shapes == {"wave": [8]}
 
 
 def test_get_returns_a_copy_of_the_units() -> None:
@@ -566,9 +577,9 @@ def test_get_returns_a_copy_of_the_units() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc({"x": {"units": "u-x"}}))
 
-    live_rows.get("run-1")["units"]["x"] = "bogus"
+    live_rows.get("run-1").units["x"] = "bogus"
 
-    assert live_rows.get("run-1")["units"] == {"x": "u-x"}
+    assert live_rows.get("run-1").units == {"x": "u-x"}
 
 
 def test_a_malformed_descriptor_does_not_raise() -> None:
@@ -577,7 +588,7 @@ def test_a_malformed_descriptor_does_not_raise() -> None:
     recorder("descriptor", {"data_keys": ["not", "a", "mapping"]})
     recorder("descriptor", {"data_keys": {"x": "not a mapping"}})
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
 
 
 def test_a_descriptor_states_which_device_recorded_each_column() -> None:
@@ -589,10 +600,10 @@ def test_a_descriptor_states_which_device_recorded_each_column() -> None:
     recorder("descriptor", {"data_keys": {}, "object_keys": {"det": [counts], "sp1": ["sp1"]}})
     recorder("descriptor", {"data_keys": {}, "object_keys": {"det": [spectrum, counts]}})
 
-    objects = live_rows.get("run-1")["objects"]
+    objects = live_rows.get("run-1").objects
     objects["det"].append("bogus")
 
-    assert live_rows.get("run-1")["objects"] == {"det": [counts, spectrum], "sp1": ["sp1"]}
+    assert live_rows.get("run-1").objects == {"det": [counts, spectrum], "sp1": ["sp1"]}
 
 
 @pytest.mark.parametrize(
@@ -604,7 +615,7 @@ def test_a_malformed_object_keys_declares_nothing(object_keys: object) -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", {"data_keys": {}, "object_keys": object_keys})
 
-    assert live_rows.get("run-1")["objects"] == {}
+    assert live_rows.get("run-1").objects == {}
     assert live_rows.declared_objects(object_keys) == {}
 
 

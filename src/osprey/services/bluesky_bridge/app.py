@@ -56,6 +56,7 @@ from .figure import (
     rows_from_columnar,
 )
 from .history_removals import removed_runs
+from .live_rows import RunSnapshot
 from .models import (
     PlanSessionWriteRequest,
     PlanValidateRequest,
@@ -1893,7 +1894,7 @@ def _stream_objects(stream: Any) -> dict[str, list[str]]:
     return declared
 
 
-def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
+def _tiled_run_snapshot(run_id: str) -> RunSnapshot | None:
     """One run's full stored state, read from the durable Tiled catalog.
 
     The single Tiled read in this module: `_from_tiled` windows this for the
@@ -1973,17 +1974,17 @@ def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
         shapes = _stream_shapes(run_node["primary"], columns)
         objects = _stream_objects(run_node["primary"])
 
-    return {
-        "columns": columns,
-        "rows": rows,
-        "total_seen": total_seen,
-        "units": units,
-        "shapes": shapes,
-        "objects": objects,
-        "partial": metadata.get("stop") is None,
-        "plan": start.get(PLAN_META_KEY),
-        "run_uid": start.get("uid"),
-    }
+    return RunSnapshot(
+        columns=columns,
+        rows=rows,
+        total_seen=total_seen,
+        units=units,
+        shapes=shapes,
+        objects=objects,
+        partial=metadata.get("stop") is None,
+        plan=start.get(PLAN_META_KEY),
+        run_uid=start.get("uid"),
+    )
 
 
 def _compute_analysis(
@@ -2066,7 +2067,7 @@ def _run_analysis(
 
 
 def _data_response(
-    held: Mapping[str, Any],
+    held: RunSnapshot,
     *,
     run_id: str,
     run_uid: str | None,
@@ -2078,14 +2079,12 @@ def _data_response(
 ) -> dict[str, Any]:
     """`get_run_data`'s body, built from whichever source is holding the run.
 
-    *held* is everything one source knows about the run — ``columns``,
-    ``rows``, ``total_seen``, ``partial``, ``units``, ``shapes``, ``objects`` (the
-    columns each device recorded) and the ``plan`` stamp — as the live
-    buffer (`live_rows.get`) and the catalog snapshot (`_tiled_run_snapshot`)
-    both spell it. That shared spelling is what lets one function shape both
-    answers, and shaping both here is the point: the route's promise is that a
-    run reads the same whichever source served it, and a promise kept by two
-    copies of the same code is kept only until one of them is edited.
+    *held* is the `RunSnapshot` of whichever source holds the run — the live
+    buffer (`live_rows.get`) or the catalog snapshot (`_tiled_run_snapshot`).
+    That shared type is what lets one function shape both answers, and
+    shaping both here is the point: the route's promise is that a run reads
+    the same whichever source served it, and a promise kept by two copies of
+    the same code is kept only until one of them is edited.
 
     The rules the two sources must not diverge on:
 
@@ -2112,24 +2111,22 @@ def _data_response(
     occupant's peak.
     """
     result: dict[str, Any] = {"run_uid": run_uid}
-    result.update(
-        _window(held["columns"], held["rows"], held["total_seen"], max_rows, offset, tail)
-    )
-    units, shapes = held["units"], held["shapes"]
+    result.update(_window(held.columns, held.rows, held.total_seen, max_rows, offset, tail))
+    units, shapes = held.units, held.shapes
     result["columns"] = [
         {"name": column, "unit": units.get(column), "shape": shapes.get(column)}
         for column in result["columns"]
     ]
-    if held["partial"]:
+    if held.partial:
         result["partial"] = True
     result["analysis"] = _run_analysis(
         run_id=run_id,
-        columns=held["columns"],
-        rows=held["rows"],
-        total_seen=held["total_seen"],
-        partial=bool(held["partial"]),
-        plan_stamp=held["plan"],
-        objects=held["objects"],
+        columns=held.columns,
+        rows=held.rows,
+        total_seen=held.total_seen,
+        partial=bool(held.partial),
+        plan_stamp=held.plan,
+        objects=held.objects,
         source=source,
         generation=generation,
     )
@@ -2155,7 +2152,7 @@ def _from_tiled(
     return _data_response(
         snapshot,
         run_id=run_id,
-        run_uid=snapshot["run_uid"],
+        run_uid=snapshot.run_uid,
         source="tiled",
         generation=generation,
         max_rows=max_rows,
@@ -2841,25 +2838,25 @@ def get_run_figure(run_id: str) -> dict:
 
     buf = live_rows.get(run_id)
     if buf is not None:
-        plan_stamp = buf["plan"]
-        partial = bool(buf["partial"])
+        plan_stamp = buf.plan
+        partial = bool(buf.partial)
         key = figure_cache.make_key(run_id, _stamp_name(plan_stamp), "live")
         if not partial:
             cached = figure_cache.get(key)
-            if isinstance(cached, _CachedFigure) and cached.total_seen == buf["total_seen"]:
+            if isinstance(cached, _CachedFigure) and cached.total_seen == buf.total_seen:
                 return cached.figure.model_dump()
         figure, cacheable = _compose_figure(
-            columns=buf["columns"],
-            rows=buf["rows"],
-            total_seen=buf["total_seen"],
+            columns=buf.columns,
+            rows=buf.rows,
+            total_seen=buf.total_seen,
             plan_stamp=plan_stamp,
             partial=partial,
             source="live",
-            units=buf["units"],
-            objects=buf["objects"],
+            units=buf.units,
+            objects=buf.objects,
         )
         if not partial and cacheable:
-            figure_cache.put(key, _CachedFigure(figure, buf["total_seen"], None), generation)
+            figure_cache.put(key, _CachedFigure(figure, buf.total_seen, None), generation)
         return figure.model_dump()
 
     cached = figure_cache.get_for_source(run_id, "tiled")
@@ -2889,21 +2886,21 @@ def get_run_figure(run_id: str) -> dict:
     if snapshot is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
 
-    plan_stamp = snapshot["plan"]
+    plan_stamp = snapshot.plan
     figure, cacheable = _compose_figure(
-        columns=snapshot["columns"],
-        rows=snapshot["rows"],
-        total_seen=snapshot["total_seen"],
+        columns=snapshot.columns,
+        rows=snapshot.rows,
+        total_seen=snapshot.total_seen,
         plan_stamp=plan_stamp,
-        partial=snapshot["partial"],
+        partial=snapshot.partial,
         source="tiled",
-        units=snapshot["units"],
-        objects=snapshot["objects"],
+        units=snapshot.units,
+        objects=snapshot.objects,
     )
-    if not snapshot["partial"] and cacheable:
+    if not snapshot.partial and cacheable:
         figure_cache.put(
             figure_cache.make_key(run_id, _stamp_name(plan_stamp), "tiled"),
-            _CachedFigure(figure, snapshot["total_seen"], snapshot["run_uid"]),
+            _CachedFigure(figure, snapshot.total_seen, snapshot.run_uid),
             generation,
         )
     return figure.model_dump()

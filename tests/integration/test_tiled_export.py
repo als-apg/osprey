@@ -447,7 +447,7 @@ def test_the_stored_run_gives_back_the_units_its_descriptor_declared(
     snapshot = app_module._tiled_run_snapshot(UNITS_RUN)
 
     assert snapshot is not None
-    assert snapshot["units"] == declared
+    assert snapshot.units == declared
 
 
 @pytest.mark.usefixtures("bridge")

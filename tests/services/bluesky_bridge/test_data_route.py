@@ -83,7 +83,7 @@ import xarray as xr
 
 from osprey.services.bluesky_bridge import analysis, live_rows
 from osprey.services.bluesky_bridge import app as app_module
-from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder, RunSnapshot
 
 _TILED_URI_ENV = "BLUESKY_TILED_URI"
 _TILED_API_KEY_ENV = "BLUESKY_TILED_API_KEY"
@@ -458,6 +458,20 @@ def test_matching_run_projects_away_seq_num_time_and_ts_columns(
     assert "partial" not in result  # this run's stop document landed
 
 
+def test_the_stored_snapshot_is_a_run_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The catalog answers with the same snapshot type the live buffer does,
+    carrying the start document's uid."""
+    run_node = _run_node_with_events(
+        run_uid="bluesky-uid-s", run_id="run-s", rows=[{"motor": 1.0, "det": 10}]
+    )
+    _configured(monkeypatch, "run-s", run_node)
+
+    snapshot = app_module._tiled_run_snapshot("run-s")
+
+    assert isinstance(snapshot, RunSnapshot)
+    assert snapshot.run_uid == "bluesky-uid-s"
+
+
 def _descriptor(data_keys: dict) -> dict:
     """A stored descriptor document carrying *data_keys*."""
     return {"uid": "desc", "name": "primary", "run_start": "uid", "data_keys": data_keys}
@@ -482,7 +496,7 @@ def test_the_snapshot_carries_the_units_the_stored_descriptors_declare(
     snapshot = app_module._tiled_run_snapshot("run-u")
 
     assert snapshot is not None
-    assert snapshot["units"] == {
+    assert snapshot.units == {
         "motor": first["motor"]["units"],
         "det": later["det"]["units"],
     }
@@ -525,12 +539,12 @@ def test_a_tiled_run_carries_the_devices_its_descriptors_name(
     snapshot = app_module._tiled_run_snapshot("run-o")
 
     assert snapshot is not None
-    assert snapshot["objects"] == {"motor": ["motor"], "det": [counts, spectrum]}
+    assert snapshot.objects == {"motor": ["motor"], "det": [counts, spectrum]}
     live = LiveRowRecorder()
     live("start", {"uid": "run-live"})
     for descriptor in descriptors:
         live("descriptor", descriptor)
-    assert live_rows.get("run-live")["objects"] == snapshot["objects"]
+    assert live_rows.get("run-live").objects == snapshot.objects
 
 
 def test_the_data_body_carries_the_declared_units_of_its_columns(
@@ -645,7 +659,7 @@ def test_a_run_with_no_primary_stream_declares_no_units(monkeypatch: pytest.Monk
     snapshot = app_module._tiled_run_snapshot("run-n")
 
     assert snapshot is not None
-    assert snapshot["units"] == {}
+    assert snapshot.units == {}
 
 
 def test_matching_run_pagination_delegates_to_window(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -865,10 +879,10 @@ def test_data_and_figure_routes_read_one_snapshot(monkeypatch: pytest.MonkeyPatc
     windowed = app_module._from_tiled("run-parity", max_rows=100, offset=None, tail=False)
 
     assert snapshot is not None
-    assert _names(windowed) == snapshot["columns"]
-    assert windowed["rows"] == snapshot["rows"]
-    assert windowed["row_count"] == snapshot["total_seen"]
-    assert windowed["partial"] is snapshot["partial"] is True
+    assert _names(windowed) == snapshot.columns
+    assert windowed["rows"] == snapshot.rows
+    assert windowed["row_count"] == snapshot.total_seen
+    assert windowed["partial"] is snapshot.partial is True
 
 
 # =========================================================================
