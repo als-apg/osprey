@@ -367,6 +367,14 @@ The same call ends the loading bar the terminal draws on the panel's tile
 from the moment the tile opens: ``page-ready.js`` tells the terminal, and the
 panel does nothing more for it.
 
+Inside the panel, loading has one look as well, and the template shows it.
+While ``panel.js`` waits for its first state it calls
+``renderState(pane, { loading: true, message: 'Loading' })`` from
+``/design-system/js/panel-state.js``, which draws the same mark and bar as the
+tile. A refresh of a value that is on view shows nothing and keeps the value.
+Do not draw a spinner of your own; the rule is in *Loading inside a panel* of
+the Web Terminal's panel guide.
+
 ``tests/panel.test.js`` is a Vitest test of the page's functions in a DOM;
 ``osprey app check`` runs it. A JavaScript library the panel needs is not
 committed: list it under ``vendor`` with its exact version and SHA-256, and the

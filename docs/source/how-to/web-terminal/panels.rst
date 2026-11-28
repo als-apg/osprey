@@ -321,6 +321,35 @@ panel at an opaque origin, a proxied service's own interface), is done when
 its frame has loaded. If the page has not arrived after 15 s, the tile's
 *not answering* notice replaces the bar.
 
+Loading inside a panel
+----------------------
+
+Loading has the same look in every panel as on the tile: the mark, one line
+of text and the same bar. One call of the design system makes it, in the pane
+that waits:
+
+.. code-block:: javascript
+
+   import { renderState } from '/design-system/js/panel-state.js';
+
+   renderState(pane, { loading: true, message: 'Loading entries' });
+
+Three rules go with the call:
+
+- A region that waits for its first data (it loads, connects, searches or
+  starts) shows the loading state. A panel draws no spinner of its own and
+  writes no bare *Loading...* line.
+- A region that already shows data keeps it while it reads again. It shows
+  nothing, or at most the bar on its top edge
+  (``loadingBar({ edge: true })`` from ``/design-system/js/loading.js``). It
+  is never blanked.
+- A result is called empty only after its load has finished. Until then the
+  region is loading.
+
+A pane that is built as one string takes the same element from
+``loadingStateHtml('Loading entries')``. The design system's own reference,
+``DESIGN.md`` section 12.3, has the full rule.
+
 Handing keyboard focus back
 ---------------------------
 
