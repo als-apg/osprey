@@ -231,11 +231,11 @@ The file has four lists:
   status never leaves ``idle`` and the readback already sits at the target,
   the move is done. When the readback is elsewhere, or the positioner has no
   separate readback, the move fails: the start had no effect. Either way, the
-  start counts as having had no effect only once the command's ``timeout_s``
-  has passed with the status still ``idle``, so a move to where the stage
-  already sits takes that long before it passes. The command is
-  no device of its own, and neither is the command it names as
-  ``stopped_by``.
+  start counts as having had no effect once the start window has passed with
+  the status still ``idle``: the command's ``start_window_s``, or its
+  ``timeout_s`` when it states none, so an already-there move ends after the
+  start window. The command is no device of its own, and neither is the
+  command it names as ``stopped_by``.
 - **Triggerables** are commands a plan fires and waits for. There is one per
   command whose status states ``idle`` and which states ``timeout_s``; such a
   command is no settable. A plan triggers it and never sets it, and it records

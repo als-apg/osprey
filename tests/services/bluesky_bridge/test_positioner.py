@@ -44,6 +44,8 @@ STOP = "ES:STAGE:STOP"
 IDLE, MOVING = 0, 1
 #: The act's bound, which is also how long ``fire`` waits for the status to leave idle.
 TIMEOUT_S = 0.2
+#: A start window the act states, shorter than its bound.
+START_S = TIMEOUT_S / 4
 #: Where every test's stage starts, and the target of a move away from it.
 START, TARGET = 0.0, 2.0
 #: The readback's settle bound around the target.
@@ -99,7 +101,11 @@ class _Stage(FakeConnector):
 
 
 def _positioner(
-    connector: FakeConnector, *, separate_readback: bool = True, stopped_by: str | None = None
+    connector: FakeConnector,
+    *,
+    separate_readback: bool = True,
+    stopped_by: str | None = None,
+    start_s: float | None = None,
 ) -> ConnectorPositioner:
     return ConnectorPositioner(
         connector,
@@ -107,6 +113,7 @@ def _positioner(
         READBACK if separate_readback else None,
         started_by=CommandAct(COMMAND, STATUS, IDLE, TIMEOUT_S),
         stopped_by=stopped_by,
+        start_s=start_s,
         name=SETPOINT,
         settle_tolerance=TOLERANCE,
     )
@@ -218,6 +225,35 @@ async def test_an_already_there_move_passes_only_after_the_acts_whole_bound() ->
 
     assert status.success
     assert elapsed >= TIMEOUT_S
+
+
+@pytest.mark.asyncio
+async def test_a_stated_start_window_judges_no_effect() -> None:
+    stage = _Stage()
+    del stage.responses[COMMAND]
+    stage.moves = False
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await _positioner(stage, start_s=START_S).set(TARGET)
+
+    assert failed.value.start_s == START_S
+
+
+@pytest.mark.asyncio
+async def test_an_already_there_move_ends_after_the_start_window() -> None:
+    stage = _Stage()
+    stage.readbacks[READBACK] = TARGET + TOLERANCE / 2
+    stage.readbacks[SETPOINT] = TARGET + TOLERANCE / 2
+    del stage.responses[COMMAND]
+    loop = asyncio.get_running_loop()
+
+    started = loop.time()
+    status = _positioner(stage, start_s=START_S).set(TARGET)
+    await status
+    elapsed = loop.time() - started
+
+    assert status.success
+    assert elapsed >= START_S
 
 
 @pytest.mark.asyncio

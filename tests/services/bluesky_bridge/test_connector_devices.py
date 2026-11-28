@@ -1032,6 +1032,45 @@ async def test_a_status_that_never_moves_fails_the_trigger() -> None:
     assert [address for address, _value, _kwargs in fake.write_calls] == [_COMMAND]
 
 
+async def test_a_trigger_with_no_effect_is_judged_after_its_start_window() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    device = ConnectorTriggerable(
+        fake,
+        _COMMAND,
+        _STATUS,
+        idle=0,
+        timeout_s=_ACT_TIMEOUT_S,
+        name="mca",
+        start_s=_UNANSWERED_ACT_TIMEOUT_S,
+    )
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await device.trigger()
+
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
+async def test_an_acquisition_with_no_effect_is_judged_after_its_start_window() -> None:
+    from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector
+
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    device = ConnectorDetector(
+        fake,
+        _COMMAND,
+        _STATUS,
+        0,
+        _ACT_TIMEOUT_S,
+        results=[ReadableSpec("C", "C")],
+        name="det",
+        start_s=_UNANSWERED_ACT_TIMEOUT_S,
+    )
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await device.trigger()
+
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
 def _holding() -> FakeConnector:
     """A connector whose status read waits until the trigger reading it is cancelled."""
     fake = _acting()
@@ -1118,12 +1157,28 @@ async def test_build_devices_builds_a_triggerable_from_its_spec() -> None:
     assert devices["mca"].trigger_writes() == (ChannelWrite(_COMMAND, 1),)
 
 
-async def test_build_devices_builds_a_positioner_for_a_started_spec() -> None:
-    act = CommandAct(_COMMAND, _STATUS, 0, 5.0)
-    started = SettableSpec("stage", "STAGE:SP", "STAGE:RB", started_by=act)
-    plain = SettableSpec("quad", "QUAD:SP")
+async def test_build_devices_gives_a_triggerable_its_start_window() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    spec = TriggerableSpec(
+        "mca", _COMMAND, _STATUS, 0, _ACT_TIMEOUT_S, start_s=_UNANSWERED_ACT_TIMEOUT_S
+    )
 
-    devices = await build_devices([started, plain], connector=FakeConnector())
+    devices = await build_devices(connector=fake, triggerables=[spec])
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await devices["mca"].trigger()
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
+async def test_build_devices_builds_a_positioner_for_a_started_spec() -> None:
+    act = CommandAct(_COMMAND, _STATUS, 0, _ACT_TIMEOUT_S)
+    started = SettableSpec(
+        "stage", "STAGE:SP", "STAGE:RB", started_by=act, start_s=_UNANSWERED_ACT_TIMEOUT_S
+    )
+    plain = SettableSpec("quad", "QUAD:SP")
+    fake = FakeConnector(readbacks={_STATUS: 0, "STAGE:SP": 0.0, "STAGE:RB": 0.0})
+
+    devices = await build_devices([started, plain], connector=fake)
 
     assert isinstance(devices["stage"], ConnectorPositioner)
     assert type(devices["quad"]) is ConnectorSettable
@@ -1131,6 +1186,9 @@ async def test_build_devices_builds_a_positioner_for_a_started_spec() -> None:
         ChannelWrite("STAGE:SP", 2.0),
         ChannelWrite(_COMMAND, PRESS_VALUE),
     )
+    with pytest.raises(CommandNoEffectError) as failed:
+        await devices["stage"].set(2.0)
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
 
 
 def _five_devices() -> list[Any]:
