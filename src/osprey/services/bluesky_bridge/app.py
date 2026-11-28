@@ -2070,7 +2070,6 @@ def _data_response(
     held: RunSnapshot,
     *,
     run_id: str,
-    run_uid: str | None,
     source: str,
     generation: int,
     max_rows: int,
@@ -2110,7 +2109,7 @@ def _data_response(
     entry that can never match again rather than one holding the previous
     occupant's peak.
     """
-    result: dict[str, Any] = {"run_uid": run_uid}
+    result: dict[str, Any] = {"run_uid": held.run_uid}
     result.update(_window(held.columns, held.rows, held.total_seen, max_rows, offset, tail))
     units, shapes = held.units, held.shapes
     result["columns"] = [
@@ -2152,7 +2151,6 @@ def _from_tiled(
     return _data_response(
         snapshot,
         run_id=run_id,
-        run_uid=snapshot.run_uid,
         source="tiled",
         generation=generation,
         max_rows=max_rows,
@@ -2229,7 +2227,6 @@ def get_run_data(
         return _data_response(
             buf,
             run_id=run_id,
-            run_uid=None,
             source="live",
             generation=generation,
             max_rows=max_rows,
