@@ -25,6 +25,13 @@ its age crosses ``interval_s − suite_timeout_s``, kicks a background refresh
 reported only once age exceeds ``interval_s``. A cold caller gets a ``warming``
 envelope and the single background first run; concurrent cold callers share it.
 
+**Start-up run.** :meth:`HealthCheckEngine.warm` starts that first run as the
+serving process comes up, before any request: plugin imports, the connector's
+construction and a first probe's timeout are then paid while nothing is asking.
+It is one more caller of the single flight, with one difference: a breaker trip
+its own cycle causes is lifted when the cycle ends, so the first run a request
+asks for is never the one that is suppressed.
+
 **Circuit breaker (liveness-keyed).** After every cycle, if any abandoned worker
 thread is still alive (:func:`~osprey.health.offload.abandoned_alive_count`),
 refreshes are suppressed — the cache keeps serving — until ``config.yml``/``.env``
@@ -187,6 +194,44 @@ class HealthCheckEngine:
         if age > interval_s - self._settings.suite_timeout_s:
             self._maybe_kick()
         return self._envelope(self._report, warming=False, stale=age > interval_s)
+
+    def warm(self) -> asyncio.Task[None] | None:
+        """Start the first refresh now, ahead of the first ``/checks`` request.
+
+        Called once from the serving app's start-up, on the running loop, and
+        never awaited there: start-up does not wait for the suite. A request
+        that arrives while the run is in flight shares it.
+
+        The run must not cost the first request its own: a circuit-breaker
+        trip this cycle causes is lifted as the cycle ends, so the next
+        ``/checks`` may start one refresh whatever this one left behind. Any
+        trip that refresh causes holds as usual.
+
+        Returns:
+            The task of the run, or ``None`` when a report is already held, a
+            refresh is in flight or refreshes are suppressed.
+        """
+        if (
+            self._report is not None
+            or self.current_refresh_task() is not None
+            or self._is_suppressed()
+        ):
+            return None
+        task = asyncio.ensure_future(self._warm())
+        task.add_done_callback(self._on_refresh_done)
+        self._refresh_task = task
+        return task
+
+    async def _warm(self) -> None:
+        await self._refresh()
+        if self._suppressed_until is not None:
+            logger.info(
+                "health refresh: the start-up run left worker threads behind; "
+                "the first requested refresh is not suppressed"
+            )
+            self._suppressed_until = None
+            self._suppressed_sig = None
+            self._breaker_trips = 0
 
     # -- envelope ---------------------------------------------------------------
 

@@ -176,6 +176,13 @@ def create_app(config_path: str | Path | None = None) -> FastAPI:
         if lifecycle is not None:
             lifecycle.bind_loop()
             lifecycle.register_atexit()
+        # The first refresh, in a task of its own so the suite never delays the
+        # app: plugin imports, the connector's construction and a first probe's
+        # timeout are paid while nothing is asking, and the first ``/checks``
+        # finds a report or shares the run. Shutdown cancels it with any other
+        # in-flight refresh.
+        if engine is not None:
+            engine.warm()
         try:
             yield
         finally:

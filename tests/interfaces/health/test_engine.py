@@ -10,6 +10,8 @@ Behaviors under test, per the proposal's route-test criteria:
 - **Envelope + unfiltered serving:** ``CheckReport.to_dict()`` plus
   ``stale/warming/interval_s/title``; the suite always runs ``full=False``,
   ``categories=None``; plugin-diagnostic and restart-notice rows are appended.
+- **Start-up run:** ``warm`` starts the first run with no request, shares the
+  single flight, and never leaves the first requested refresh suppressed.
 - **Circuit breaker:** a wedged sync phase (real ``offload`` timeout leaving a
   live daemon thread) trips suppression; a completing phase does not; suppression
   resumes on a disk-signature change or after the backoff.
@@ -144,6 +146,74 @@ async def test_concurrent_cold_callers_share_one_run() -> None:
 
     await _drain(engine)
     assert loader.calls == 1  # exactly one suite run, not one per caller
+
+
+# -- start-up run --------------------------------------------------------------
+
+
+async def test_warm_runs_the_first_refresh_before_any_request() -> None:
+    loader = _FakeLoader(_loaded(_settings()))
+    engine, _ = _engine(loader, settings=_settings())
+
+    task = engine.warm()
+
+    assert task is not None
+    assert engine.current_refresh_task() is task
+    await _drain(engine)
+    assert loader.calls == 1
+    # The first request finds the report and starts nothing.
+    env = engine.get_checks()
+    assert env["warming"] is False
+    assert engine.current_refresh_task() is None
+    assert loader.calls == 1
+    # A report is held: a second call starts nothing.
+    assert engine.warm() is None
+
+
+async def test_a_request_during_the_start_up_run_shares_it() -> None:
+    loader = _FakeLoader(_loaded(_settings()))
+    engine, _ = _engine(loader, settings=_settings())
+
+    task = engine.warm()
+    assert engine.warm() is None
+    env = engine.get_checks()
+
+    assert env["warming"] is True
+    assert engine.current_refresh_task() is task
+    await _drain(engine)
+    assert loader.calls == 1
+
+
+async def test_a_start_up_run_that_leaves_threads_behind_does_not_suppress_the_first_request(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = _FakeClock()
+    loader = _HangingLoader()
+    settings = _settings(suite_timeout_s=0.05, interval_s=0.1)
+    engine, _ = _engine(loader, settings=settings, clock=clock, backoff_factor=1000.0)
+
+    try:
+        with caplog.at_level(logging.INFO, logger="osprey.interfaces.health.engine"):
+            engine.warm()
+            await _drain(engine)  # times out, thread abandoned and alive: the cycle trips
+
+        assert loader.calls == 1
+        assert any("suppressing refreshes" in r.message for r in caplog.records)
+        assert any("first requested refresh is not suppressed" in r.message for r in caplog.records)
+
+        # The first request gets a refresh of its own.
+        assert engine.get_checks()["warming"] is True
+        assert engine.current_refresh_task() is not None
+        await _drain(engine)
+        assert loader.calls == 2
+
+        # That one's trip holds: the breaker is as it is after any wedged cycle.
+        engine.get_checks()
+        assert engine.current_refresh_task() is None
+        assert loader.calls == 2
+        assert engine.warm() is None
+    finally:
+        loader.release.set()
 
 
 # -- envelope + unfiltered serving ---------------------------------------------

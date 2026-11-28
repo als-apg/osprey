@@ -68,15 +68,23 @@ def test_routes_registered() -> None:
     assert {"/", "/health", "/checks", "/mcp", "/mcp/probe", "/reprobe", "/ping"} <= paths
 
 
-def test_health_is_constant_time_and_executes_no_checks(tmp_path: Path) -> None:
+def test_health_is_constant_time_and_executes_no_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+    kicks: list[str] = []
+    # Start-up's own first run is not this route's doing; keep it out.
+    monkeypatch.setattr(engine, "warm", lambda: None)
+    monkeypatch.setattr(engine, "_maybe_kick", lambda: kicks.append("kick"))
     with TestClient(app) as client:
         resp = client.get("/health")
         assert resp.status_code == 200
         body = resp.json()
         assert body == {"status": "ok", "service": "system-health", "configured": False}
         # /health must not have kicked a refresh (no suite executed for liveness).
-        assert app.state.engine.current_refresh_task() is None
+        assert kicks == []
+        assert engine.current_refresh_task() is None
 
 
 def test_root_serves_dashboard_index(tmp_path: Path) -> None:
@@ -177,6 +185,21 @@ def test_lifespan_registers_then_unregisters_atexit_hook(tmp_path: Path) -> None
 
     # Clean shutdown unregistered it, so stacked TestClients never leak hooks.
     assert lifecycle.atexit_registered is False
+
+
+async def test_startup_runs_the_first_refresh_without_a_request(tmp_path: Path) -> None:
+    app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+
+    async with app.router.lifespan_context(app):
+        # Started, not awaited: start-up does not wait for the suite.
+        assert engine.current_refresh_task() is not None
+        await _drain(app)
+        async with _asgi_client(app) as client:
+            first = (await client.get("/checks")).json()
+
+    assert first["warming"] is False
+    assert first["total"] > 0
 
 
 # -- layout, MCP, re-probe, ping -------------------------------------------------
