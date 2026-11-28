@@ -321,6 +321,48 @@ describe('two-phase search: a superseded phase 2 must not repaint', () => {
   });
 });
 
+describe('a run shows that it is loading', () => {
+  test('a first search shows the loading state; the same search again keeps the rows', async () => {
+    const { store, searchMock } = await loadModules(hybridCapabilities(false));
+    const first = deferred();
+    const again = deferred();
+    const other = deferred();
+    searchMock
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => again.promise)
+      .mockImplementationOnce(() => other.promise);
+
+    search(store, 'alpha');
+    await flush();
+    expect(results().querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
+    expect(results().querySelector('.osprey-state-message')?.textContent).toBe('Searching');
+    first.resolve(searchResponse({ entries: [entry('ALPHA-1')] }));
+    await settled();
+    expect(results().querySelector('.osprey-loading-bar')).toBeNull();
+
+    // The same question again: the rows stay under the bar on the top edge.
+    search(store, 'alpha');
+    await flush();
+    expect(results().textContent).toContain('ALPHA-1');
+    expect(results().querySelector('.osprey-state')).toBeNull();
+    expect(results().firstElementChild?.className).toBe(
+      'osprey-loading-bar osprey-loading-bar--edge ariel-list-refresh'
+    );
+    again.resolve(searchResponse({ entries: [entry('ALPHA-2')] }));
+    await settled();
+    expect(results().textContent).toContain('ALPHA-2');
+    expect(results().querySelector('.osprey-loading-bar')).toBeNull();
+
+    // Another question waits for its first data.
+    search(store, 'beta');
+    await flush();
+    expect(results().textContent).not.toContain('ALPHA-2');
+    expect(results().querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
+    other.resolve(searchResponse({ entries: [] }));
+    await settled();
+  });
+});
+
 describe('two-phase search: a phase-2 failure keeps the fast results', () => {
   test('an HTTP rejection leaves phase 1 on screen behind a warning', async () => {
     const { store, searchMock } = await loadModules(hybridCapabilities(true));
