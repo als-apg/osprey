@@ -421,7 +421,7 @@ class SimulatorView:
 
     ``addresses.json`` is read when the view opens; every other file is read
     once, on first use, and each is refused when its ``schema`` is not the
-    one this OSPREY reads.
+    one this OSPREY reads. :meth:`warm` reads all of it at once.
 
     :meth:`open`, and so :meth:`of_render`, :meth:`of_project` and
     :meth:`find`, answer one view per directory for the life of the process,
@@ -643,6 +643,26 @@ class SimulatorView:
                     f"{self.path / SEEDS_FILE}: the seed of {address!r} states `responds`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
+
+    def warm(self) -> None:
+        """Read now everything the view otherwise reads on first use.
+
+        Each file of the view that is there, the models, the channel records
+        and the served addresses of the further ones. A second call reads
+        nothing. A process that answers requests from the view warms it once
+        as it starts, so that no request pays for the first read.
+
+        Raises:
+            ViewSchemaError: as :meth:`document` raises it.
+            OSError: a file went while it was read, or ``variables.json`` is
+                not there.
+        """
+        for name in SCHEMAS:
+            if name in self._documents or (self.path / name).is_file():
+                self.document(name)
+        self.models()
+        self._channels()
+        self.record_address("")
 
     @overload
     def _parsed(self, name: Literal["variables.json"]) -> VariablesDocument: ...

@@ -18,6 +18,10 @@ from osprey_connectors.simulation import view as view_module
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
+    SCENARIOS_FILE,
+    SCENARIOS_SCHEMA,
+    SEEDS_FILE,
+    SEEDS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     VIEW_RELPATH,
@@ -282,3 +286,91 @@ def test_a_changed_file_is_read_again_under_either_spelling(tmp_path: Path) -> N
     assert second.code == "OTHER"
     assert SimulatorView.open(view_dir) is second
     assert len(view_module._OPENED) == 1
+
+
+def _write_whole(view_dir: Path) -> Path:
+    """A view with its seeds and scenarios beside the two files ``_write`` writes."""
+    _write(view_dir)
+    documents = {
+        SEEDS_FILE: {"schema": SEEDS_SCHEMA, "seeds": {"FAC:MAG:01:SP": {"value": 1.0}}},
+        SCENARIOS_FILE: {"schema": SCENARIOS_SCHEMA, "scenarios": []},
+    }
+    for name, document in documents.items():
+        (view_dir / name).write_text(json.dumps(document), encoding="utf-8")
+        _settle(view_dir / name)
+    return view_dir
+
+
+def test_warm_reads_every_layer_once(
+    tmp_path: Path, parses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = SimulatorView.open(_write_whole(tmp_path))
+
+    view.warm()
+
+    assert sorted(parses) == sorted(
+        [ADDRESSES_SCHEMA, VARIABLES_SCHEMA, SEEDS_SCHEMA, SCENARIOS_SCHEMA]
+    )
+    held = (view.document(VARIABLES_FILE), view.models(), view._channels())
+
+    # Nothing is left to read: the files may go and every reader still answers.
+    for name in (ADDRESSES_FILE, VARIABLES_FILE, SEEDS_FILE, SCENARIOS_FILE):
+        (tmp_path / name).unlink()
+    froze: list[object] = []
+    real_freeze = view_module._freeze
+    monkeypatch.setattr(
+        view_module, "_freeze", lambda value: (froze.append(value), real_freeze(value))[1]
+    )
+    view.warm()
+
+    assert len(parses) == 4
+    assert froze == []
+    assert (view.document(VARIABLES_FILE), view.models(), view._channels()) == held
+    assert view.models() is held[1]
+    assert view.code == "FAC"
+    assert view.channel("FAC:MAG:01:SP").unit == "A"
+    assert view.record_address("FAC:MAG:01:SP") == "FAC:MAG:01:SP"
+    assert view.seed("FAC:MAG:01:SP") == {"value": 1.0}
+    assert view.scenarios() == ()
+    assert dict(view.status_addresses()) == {"RING": "FAC:SIM:RING:STATUS"}
+
+
+def test_warm_reads_a_view_that_lacks_the_optional_files(tmp_path: Path, parses: list[str]) -> None:
+    view = SimulatorView.open(_write(tmp_path))
+
+    view.warm()
+
+    assert parses == [ADDRESSES_SCHEMA, VARIABLES_SCHEMA]
+    assert [model.name for model in view.models()] == ["RING"]
+
+
+async def test_a_directory_of_a_warmed_view_builds_its_rows_without_reading(
+    tmp_path: Path, parses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_whole(tmp_path / VIEW_RELPATH)
+    view = SimulatorView.find(tmp_path)
+    assert view is not None
+    view.warm()
+    assert len(parses) == 4
+
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("a warmed view was parsed again")
+
+    monkeypatch.setattr(view_module.json, "loads", refuse)
+    directory = SimulatorDirectory(
+        BackendSpec(
+            kind="directory", type="simulator_view", target="va", settings={}, rehearsal=False
+        ),
+        project_dir=tmp_path,
+    )
+
+    assert await directory.probe(1.0) == "simulator view read: 2 PVs"
+
+
+@pytest.mark.parametrize("schema", ["another/1", None])
+def test_warm_refuses_a_file_of_another_schema(tmp_path: Path, schema: str | None) -> None:
+    view = SimulatorView.open(_write_whole(tmp_path))
+    (tmp_path / SEEDS_FILE).write_text(json.dumps({"schema": schema}), encoding="utf-8")
+
+    with pytest.raises(view_module.ViewSchemaError, match="rebuild"):
+        view.warm()
