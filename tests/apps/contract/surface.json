@@ -208,6 +208,7 @@
     ],
     "page_ready": [
       "PAGE_READY_ATTRIBUTE",
+      "PAGE_READY_MESSAGE",
       "markPageReady",
       "markPageReadyOnceParsed"
     ],

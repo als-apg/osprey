@@ -29,6 +29,11 @@
  * Ready means "can be driven", not "has data". A test that needs data waits for
  * the data. `failed` means the page cannot be driven: a waiter stops there.
  *
+ * A framed page also tells its parent, once, when it reaches an end state:
+ * `{type: 'osprey-page-ready', state: 'ready' | 'failed'}`, posted to its own
+ * origin. The web terminal ends a tile's loading bar on it. A page that is not
+ * framed posts nothing.
+ *
  * @module page-ready
  */
 
@@ -41,6 +46,28 @@ const PENDING = 'pending';
 /** The value the writer sets when a pending page failed before it marked itself. */
 const FAILED = 'failed';
 
+/** The `type` of the message a framed page posts to its parent at an end state. */
+export const PAGE_READY_MESSAGE = 'osprey-page-ready';
+
+/**
+ * Tell the window that frames `doc` which end state it reached. Posted to the
+ * page's own origin, so only a parent of that origin receives it; a page at
+ * an opaque origin has no origin to name and stays silent, and its parent
+ * goes by the frame's `load`. Nothing is posted from a page that is not
+ * framed.
+ * @param {Document} doc
+ * @param {'ready' | 'failed'} state
+ */
+function tellParent(doc, state) {
+  try {
+    const view = doc.defaultView;
+    if (!view || !view.parent || view.parent === view) return;
+    view.parent.postMessage({ type: PAGE_READY_MESSAGE, state }, view.location.origin);
+  } catch {
+    /* an opaque origin, or a parent this page may not reach */
+  }
+}
+
 /**
  * Mark the document ready to drive. Idempotent, and an end state stands: a
  * second call, or a call on a page already marked failed, changes nothing.
@@ -51,6 +78,7 @@ export function markPageReady(doc = document) {
   const value = root.getAttribute(PAGE_READY_ATTRIBUTE);
   if (value === 'true' || value === FAILED) return;
   root.setAttribute(PAGE_READY_ATTRIBUTE, 'true');
+  tellParent(doc, 'ready');
 }
 
 /**
@@ -63,6 +91,7 @@ function attestFailure() {
   const root = document.documentElement;
   if (root.getAttribute(PAGE_READY_ATTRIBUTE) !== PENDING) return;
   root.setAttribute(PAGE_READY_ATTRIBUTE, FAILED);
+  tellParent(document, FAILED);
 }
 
 /**
