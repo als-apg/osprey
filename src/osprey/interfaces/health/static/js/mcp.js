@@ -5,6 +5,7 @@
  * raw schema).
  */
 
+import { loadingBar } from '/design-system/js/loading.js';
 import { rowsBlock } from './rows.js';
 
 import { argTree, firstLine, fmtDur, mdBlocks, tagOf } from './helpers.js';
@@ -39,9 +40,9 @@ export function mcpCard(c, sev) {
     body.push(
       h(
         'div',
-        { class: 'meta wait' },
-        h('i', { class: 'spin' }),
-        ' introspecting ' + n + (n === 1 ? ' server' : ' servers')
+        { class: 'meta wait', role: 'status' },
+        'introspecting ' + n + (n === 1 ? ' server' : ' servers'),
+        loadingBar()
       )
     );
   } else if (mcp.error && !mcp.data) {

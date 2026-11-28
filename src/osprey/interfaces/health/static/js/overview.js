@@ -4,6 +4,7 @@
  * layer bands with their component tiles.
  */
 
+import { renderState } from '/design-system/js/panel-state.js';
 import { fmtAge, fmtClock, headline, worstSev } from './helpers.js';
 import { poll } from './actions.js';
 import { h, led, must, now, svg } from './dom.js';
@@ -215,11 +216,7 @@ export function renderWarming() {
   const p = must('headline');
   p.textContent = 'first scan in progress';
   renderScan();
-  const host = must('bands');
-  host.textContent = '';
-  host.append(
-    h('div', { class: 'ld' }, h('i', { class: 'spin' }), h('span', { text: 'scanning' }))
-  );
+  renderState(must('bands'), { loading: true, message: 'Scanning' });
 }
 
 /** @param {string} message */

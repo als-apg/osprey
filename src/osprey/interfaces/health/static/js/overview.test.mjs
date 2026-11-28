@@ -78,7 +78,8 @@ describe('scan line and states', () => {
   test('warming and error states replace the bands', () => {
     store.env = { ...store.env, warming: true };
     renderWarming();
-    expect(document.getElementById('bands')?.textContent).toBe('scanning');
+    expect(document.getElementById('bands')?.textContent).toBe('Scanning');
+    expect(document.querySelector('#bands .osprey-state .osprey-loading-bar')).not.toBeNull();
     renderError('HTTP 502');
     expect(document.getElementById('bands')?.textContent).toContain('HTTP 502');
   });
