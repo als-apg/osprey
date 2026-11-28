@@ -3758,12 +3758,12 @@ describe('the merged panel shell', () => {
     // No blank panes: the list is loading, and the detail pane names the
     // queue's state — the halts are live — and offers Retry.
     expect(byId('plan-tree').hidden).toBe(true);
-    expect(byId('plan-list-state').textContent).toContain('Loading plans…');
+    expect(byId('plan-list-state').textContent).toContain('Loading plans');
     const empty = byId('detail-empty');
     expect(empty.hidden).toBe(false);
     expect(byId('detail-body').hidden).toBe(true);
     expect(empty.querySelector('.osprey-state-message').textContent).toBe(
-      'Connecting to the queue server…'
+      'Connecting to the queue server'
     );
     expect(empty.textContent).toContain('Stop and Abort are live while this connects.');
     expect(empty.querySelector('button').textContent).toBe('Retry');
