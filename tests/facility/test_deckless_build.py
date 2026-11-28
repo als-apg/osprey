@@ -244,7 +244,7 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 #: file plus the ``length`` and ``periodic`` each deck model now carries, and the
 #: ``/4`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
 #: provenance naming the models and decks by their ``simulation/`` source paths.
-LATTICE_ONLY_DIGEST = "05d70a5c0117c93c8fe318cfd44fe5145e86ff9cd55f043d6e6245e52c61f88a"
+LATTICE_ONLY_DIGEST = "7817df85d3b773abb17a09e082e09f03c7efee7c20db703da50cc98754e9eaef"
 
 
 def _lattice_tree() -> dict[str, Any]:

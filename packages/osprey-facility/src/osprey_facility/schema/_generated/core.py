@@ -638,6 +638,34 @@ class SignalRoleEnum(str, Enum):
     """
     Deflection angle of a corrector magnet, as read back.
     """
+    position_setpoint = "position_setpoint"
+    """
+    Commanded position of a stage.
+    """
+    position_readback = "position_readback"
+    """
+    Measured position of a stage.
+    """
+    move_command = "move_command"
+    """
+    Command that starts a move to the position setpoint.
+    """
+    move_status = "move_status"
+    """
+    Whether a move runs, has ended or failed.
+    """
+    stop_command = "stop_command"
+    """
+    Command that ends a running move.
+    """
+    acquire_command = "acquire_command"
+    """
+    Command that starts one acquisition of a detector.
+    """
+    acquire_status = "acquire_status"
+    """
+    Whether an acquisition runs.
+    """
 
 
 class PropertyNameEnum(str, Enum):

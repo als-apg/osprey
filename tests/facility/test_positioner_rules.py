@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 
-from osprey_facility import source_tree
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.validate import run_stages
@@ -32,17 +31,10 @@ POSITION, READBACK, GO, MOVING = "Q1:SP", "Q1:RB", "Q1:GO", "Q1:MOVING"
 #: A command that is its own pair, with no completion.
 STOP = "Q1:STOP"
 
-_SIGNALS = [
-    {"name": "move_command", "description": "Command that starts a move."},
-    {"name": "move_status", "description": "Whether a move runs."},
-    {"name": "stop_command", "description": "Command that ends a move."},
-]
-
 
 def _tree(**changes: dict[str, Any]) -> dict[str, Any]:
     """The plain tree with ``POSITION`` started by ``GO``; ``changes`` edit by address."""
     tree = plain_tree()
-    tree[source_tree.path("signals")] = list(_SIGNALS)
     tree["records/channels.yaml"] += [
         {
             "id": GO,
