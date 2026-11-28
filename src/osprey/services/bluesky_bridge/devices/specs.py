@@ -44,7 +44,8 @@ class SettableSpec:
     only once that command is written; ``None`` for a setpoint that moves on
     its own write. ``stopped_by`` is the command a run writes to stop that
     move while it is unfinished; ``None`` for a positioner without one and for
-    every other setpoint.
+    every other setpoint. ``start_s`` is how soon the act's status leaves idle;
+    ``None`` is the act's ``timeout_s``.
     """
 
     name: str
@@ -61,6 +62,7 @@ class SettableSpec:
     setpoint_value_type: str | None = None
     options: tuple[str, ...] | None = None
     setpoint_options: tuple[str, ...] | None = None
+    start_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -90,7 +92,8 @@ class TriggerableSpec:
     longest one act may take, in seconds. The device records ``status`` under
     ``name``; ``value_type`` is the status's facility value type, ``None`` when
     the facility states none (a float), and ``options`` the words of an enum
-    status, ``None`` when the facility lists none.
+    status, ``None`` when the facility lists none. ``start_s`` is how soon the
+    act's status leaves idle; ``None`` is the act's ``timeout_s``.
     """
 
     name: str
@@ -100,6 +103,7 @@ class TriggerableSpec:
     timeout_s: float
     value_type: str | None = None
     options: tuple[str, ...] | None = None
+    start_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +114,8 @@ class DetectorSpec:
     ``command``, ``status``, ``idle`` and ``timeout_s`` are the acquire command's
     act, as on a :class:`TriggerableSpec`. ``results`` are the channels the
     detector records, in order, each recorded under its own address; the status
-    is not recorded.
+    is not recorded. ``start_s`` is how soon the act's status leaves idle;
+    ``None`` is the act's ``timeout_s``.
     """
 
     name: str
@@ -119,6 +124,7 @@ class DetectorSpec:
     idle: str | int | float | bool
     timeout_s: float
     results: tuple[ReadableSpec, ...]
+    start_s: float | None = None
 
 
 @dataclass(frozen=True)

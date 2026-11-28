@@ -119,6 +119,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
     SETTABLES_KEY,
     SETTLE_TOLERANCE_KEY,
     SHAPE_KEY,
+    START_WINDOW_KEY,
     STARTED_BY_KEY,
     STATUS_KEY,
     STOPPED_BY_KEY,
@@ -134,13 +135,17 @@ from osprey_facility.plan_names import is_plan_name
 
 
 def _act(completion: CommandCompletion) -> dict[str, Any]:
-    """A command's completion signal as the device file states it."""
-    return {
+    """A command's completion signal as the device file states it, its start
+    window only when the command states one."""
+    act: dict[str, Any] = {
         COMMAND_KEY: completion.command,
         STATUS_KEY: completion.status,
         IDLE_KEY: completion.idle,
         TIMEOUT_KEY: float(completion.timeout_s),
     }
+    if completion.start_s is not None:
+        act[START_WINDOW_KEY] = float(completion.start_s)
+    return act
 
 
 def _value_type(
