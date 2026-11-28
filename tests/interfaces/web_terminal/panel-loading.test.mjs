@@ -9,12 +9,16 @@
  *
  *   - the bar is there at once; the mark and "Loading <title>" only for a
  *     tile still blank after VEIL_DELAY_MS, and they go when the document has
- *     loaded; the slow line comes after SLOW_NOTICE_MS;
+ *     been parsed, which may be long before the frame's `load`; the slow line
+ *     comes after SLOW_NOTICE_MS, over a blank tile only;
+ *   - a frame this page may not read gets the bar and nothing drawn over it;
  *   - the panel's message ends the load, under either name, and only from
- *     the hub's own origin and the window of a frame that is loading;
+ *     the window of a frame that is loading, at the hub's origin or an
+ *     opaque one; the document a reload replaces is not heard;
  *   - a load always ends: a document already marked, one with no mark, one
- *     this page may not read, a mark that changes with no message, and the
- *     not-answering notice, which takes the tile at once;
+ *     this page may not read, a mark that changes with no message, the cap
+ *     over a painted page, the removal of the frame, and the not-answering
+ *     notice, which takes the tile at once;
  *   - the element lives inside the panel's `.tile-notice`, takes no role of
  *     its own, and marks the frame `aria-busy` for as long as the load runs.
  *
@@ -26,13 +30,13 @@
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
 const MODULE = '../../../src/osprey/interfaces/web_terminal/static/js/panel-loading.js';
-const SLOW_TEXT = 'Still loading. The connection to this server is slow.';
+const SLOW_TEXT = 'Still loading. This is taking longer than usual.';
 
 /** @type {any} */
 let mod;
 
 beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.resetModules();
   document.body.innerHTML = '';
   mod = await import(MODULE);
@@ -73,6 +77,41 @@ function opaqueFrame() {
     },
   });
   return el;
+}
+
+/**
+ * A frame at an address of the hub's own origin, whose document the test
+ * steers: `page.arrive()` puts a new document in the frame, still being
+ * parsed; `page.parsed()` ends the parsing. The frame's `load` is the
+ * caller's to report, as in a browser where one image holds it back.
+ * @param {{ sandbox?: string, src?: string }} [options]
+ */
+function pageFrame({ sandbox, src = '/panel/channels/' } = {}) {
+  const iframe = document.createElement('iframe');
+  if (sandbox !== undefined) iframe.setAttribute('sandbox', sandbox);
+  iframe.setAttribute('src', src);
+  /** @type {any} */
+  let doc = null;
+  Object.defineProperty(iframe, 'contentDocument', { get: () => doc });
+  Object.defineProperty(iframe, 'contentWindow', { value: {} });
+  document.body.appendChild(iframe);
+  return {
+    iframe,
+    /** @param {string | null} [mark] */
+    arrive(mark = 'pending') {
+      const root = document.createElement('html');
+      if (mark !== null) root.setAttribute('data-page-ready', mark);
+      doc = {
+        URL: 'http://localhost/panel/channels/',
+        readyState: 'loading',
+        documentElement: root,
+      };
+      return root;
+    },
+    parsed() {
+      doc.readyState = 'interactive';
+    },
+  };
 }
 
 /** The tile's notice element, as dock-iframe.js builds it. */
@@ -197,21 +236,45 @@ describe('the four steps of a load', () => {
     expect(indicator('channels')).toBeNull();
   });
 
-  test('after 8 s without an end the slow line shows, in the start-up words', () => {
-    const { iframe } = begin();
-    mod.panelDocumentLoaded('channels', iframe);
+  test('a tile still blank after 8 s says so, and names no cause', () => {
+    begin();
     expect(mod.SLOW_NOTICE_MS).toBe(8000);
     expect(mod.SLOW_NOTICE_TEXT).toBe(SLOW_TEXT);
     vi.advanceTimersByTime(7999);
     expect(shown('channels')).toMatchObject({ slow: false, slowText: '' });
     vi.advanceTimersByTime(1);
-    expect(shown('channels')).toMatchObject({ phase: 'painted', slow: true, slowText: SLOW_TEXT });
+    expect(shown('channels')).toMatchObject({
+      phase: 'blank',
+      veil: true,
+      slow: true,
+      slowText: SLOW_TEXT,
+    });
   });
 
-  test('the slow line shows over a tile that is still blank, too', () => {
-    begin();
-    vi.advanceTimersByTime(8000);
-    expect(shown('channels')).toMatchObject({ phase: 'blank', veil: true, slow: true });
+  test('over a page that is on view there is never a slow line, and the line goes with the blank tile', () => {
+    const { iframe } = begin();
+    vi.advanceTimersByTime(9000);
+    expect(shown('channels')?.slow).toBe(true);
+    mod.panelDocumentLoaded('channels', iframe);
+    expect(shown('channels')).toMatchObject({ phase: 'painted', slow: false });
+
+    notice('logbook');
+    const other = frame();
+    mod.beginPanelLoad('logbook', other, 'Logbook');
+    mod.panelDocumentLoaded('logbook', other);
+    vi.advanceTimersByTime(9000);
+    expect(shown('logbook')).toMatchObject({ phase: 'painted', slow: false, slowText: '' });
+  });
+
+  test('the bar over a painted page ends without a word at the cap', () => {
+    const { iframe } = begin();
+    mod.panelDocumentLoaded('channels', iframe);
+    expect(mod.PAINTED_CAP_MS).toBe(20000);
+    vi.advanceTimersByTime(19999);
+    expect(shown('channels')).toMatchObject({ phase: 'painted', slow: false });
+    vi.advanceTimersByTime(1);
+    expect(shown('channels')).toMatchObject({ phase: 'done', slow: false, veil: false });
+    expect(iframe.hasAttribute('aria-busy')).toBe(false);
   });
 
   test('a load that ended says nothing later', () => {
@@ -269,11 +332,20 @@ describe('the ready message', () => {
       { type: 'osprey-page-ready', state: 'ready' },
       { source: iframe.contentWindow, origin: 'https://elsewhere.example' }
     );
+    expect(shown('channels')?.phase).toBe('painted');
+  });
+
+  test('a sandboxed panel reports from the origin "null", and is heard from its own window', () => {
+    notice('custom');
+    const page = pageFrame({ sandbox: 'allow-scripts' });
+    mod.beginPanelLoad('custom', page.iframe, 'Custom');
+    post({ type: 'osprey-page-ready', state: 'ready' }, { source: {}, origin: 'null' });
+    expect(shown('custom')?.phase).toBe('blank');
     post(
       { type: 'osprey-page-ready', state: 'ready' },
-      { source: iframe.contentWindow, origin: 'null' }
+      { source: page.iframe.contentWindow, origin: 'null' }
     );
-    expect(shown('channels')?.phase).toBe('painted');
+    expect(shown('custom')?.phase).toBe('done');
   });
 
   test('a message from a window that is no loading frame is ignored', () => {
@@ -308,6 +380,107 @@ describe('the ready message', () => {
     post({ type: 'osprey-page-ready', state: 'ready' }, { source: other.contentWindow });
     expect(shown('logbook')?.phase).toBe('done');
     expect(shown('channels')?.phase).toBe('painted');
+  });
+});
+
+describe('the tile is blank until the document is parsed, not until the frame has loaded', () => {
+  test('a parsed document ends the blank step while its load is still held back', () => {
+    notice('channels');
+    const page = pageFrame();
+    mod.beginPanelLoad('channels', page.iframe, 'Channels');
+    vi.advanceTimersByTime(500);
+    expect(shown('channels')).toMatchObject({ phase: 'blank', veil: true });
+
+    page.arrive();
+    vi.advanceTimersByTime(300);
+    expect(shown('channels')).toMatchObject({ phase: 'blank', veil: true });
+    page.parsed();
+    vi.advanceTimersByTime(100);
+    // No load event was reported: one sub-resource never finished.
+    expect(shown('channels')).toMatchObject({ phase: 'painted', veil: false });
+    vi.advanceTimersByTime(8000);
+    expect(shown('channels')).toMatchObject({ phase: 'painted', veil: false, slow: false });
+  });
+
+  test('a document parsed within 400 ms never shows the mark and text', () => {
+    notice('channels');
+    const page = pageFrame();
+    mod.beginPanelLoad('channels', page.iframe, 'Channels');
+    page.arrive();
+    page.parsed();
+    vi.advanceTimersByTime(5000);
+    expect(shown('channels')).toMatchObject({ phase: 'painted', veil: false, text: '' });
+  });
+
+  test('a parsed document already marked ready ends the load; its mark is watched from then', async () => {
+    notice('channels');
+    const page = pageFrame();
+    mod.beginPanelLoad('channels', page.iframe, 'Channels');
+    page.arrive('true');
+    page.parsed();
+    vi.advanceTimersByTime(100);
+    expect(shown('channels')?.phase).toBe('done');
+
+    notice('logbook');
+    const other = pageFrame();
+    mod.beginPanelLoad('logbook', other.iframe, 'Logbook');
+    const root = other.arrive('pending');
+    other.parsed();
+    vi.advanceTimersByTime(100);
+    expect(shown('logbook')?.phase).toBe('painted');
+    root.setAttribute('data-page-ready', 'failed');
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown('logbook')?.phase).toBe('done');
+  });
+
+  test('a parsed document with no mark keeps the bar until the frame has loaded', () => {
+    notice('channels');
+    const page = pageFrame();
+    mod.beginPanelLoad('channels', page.iframe, 'Channels');
+    page.arrive(null);
+    page.parsed();
+    vi.advanceTimersByTime(100);
+    expect(shown('channels')).toMatchObject({ phase: 'painted', veil: false });
+    mod.panelDocumentLoaded('channels', page.iframe);
+    expect(shown('channels')?.phase).toBe('done');
+  });
+});
+
+describe('a frame this page may not read gets the bar alone', () => {
+  test.each([
+    ['sandboxed to an opaque origin', { sandbox: 'allow-scripts allow-popups' }],
+    ['at a foreign address', { src: 'https://elsewhere.example/app/' }],
+  ])('%s: no surface, no text, no slow line, until its load', (_name, options) => {
+    notice('custom');
+    const page = pageFrame(options);
+    mod.beginPanelLoad('custom', page.iframe, 'Custom');
+    vi.advanceTimersByTime(10000);
+    expect(shown('custom')).toEqual({
+      phase: 'blank',
+      veil: false,
+      slow: false,
+      text: '',
+      slowText: '',
+    });
+    expect(indicator('custom')?.querySelector('.tile-loading-bar')).not.toBeNull();
+    mod.panelDocumentLoaded('custom', page.iframe);
+    expect(shown('custom')?.phase).toBe('done');
+  });
+
+  test('a frame the hub has not classified yet is blank; classified opaque, it loses the text', () => {
+    notice('custom');
+    const page = pageFrame({ sandbox: 'allow-scripts' });
+    page.iframe.removeAttribute('src');
+    page.iframe.dataset.panelFrame = 'pending';
+    mod.beginPanelLoad('custom', page.iframe, 'Custom');
+    vi.advanceTimersByTime(500);
+    expect(shown('custom')).toMatchObject({ phase: 'blank', veil: true });
+
+    page.iframe.dataset.panelFrame = 'opaque';
+    page.iframe.setAttribute('src', '/svc/custom/?cap=1');
+    vi.advanceTimersByTime(100);
+    expect(shown('custom')).toMatchObject({ phase: 'blank', veil: false, slow: false });
   });
 });
 
@@ -360,12 +533,57 @@ describe('a load always ends', () => {
     expect(host.querySelector('.tile-loading')).toBeNull();
   });
 
+  test('a frame that is removed ends its load at once', () => {
+    const { iframe } = begin();
+    vi.advanceTimersByTime(9000);
+    mod.endPanelLoad('channels', { atOnce: true });
+    expect(indicator('channels')).toBeNull();
+    expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    vi.advanceTimersByTime(30000);
+    expect(indicator('channels')).toBeNull();
+  });
+
   test('a load event for a panel with no load, or for another frame, does nothing', () => {
     const { iframe } = begin();
     expect(() => mod.panelDocumentLoaded('ghost', iframe)).not.toThrow();
     mod.panelDocumentLoaded('channels', frame('true'));
     expect(shown('channels')?.phase).toBe('blank');
     expect(() => mod.endPanelLoad('ghost')).not.toThrow();
+  });
+});
+
+describe('a reload does not hear the document it replaces', () => {
+  test('a readable frame: ready from the old document is dropped, from the new one it counts', () => {
+    notice('channels');
+    const page = pageFrame();
+    mod.beginPanelLoad('channels', page.iframe, 'Channels');
+    page.arrive('true');
+    page.parsed();
+    vi.advanceTimersByTime(1000);
+    expect(indicator('channels')).toBeNull();
+
+    // Reload: the old document is alive until the navigation commits.
+    const source = page.iframe.contentWindow;
+    mod.beginPanelLoad('channels', page.iframe, 'Channels', { reload: true });
+    vi.advanceTimersByTime(200);
+    expect(shown('channels')?.phase).toBe('blank');
+    post({ type: 'osprey-page-ready', state: 'ready' }, { source });
+    expect(shown('channels')?.phase).toBe('blank');
+
+    page.arrive('pending');
+    post({ type: 'osprey-page-ready', state: 'ready' }, { source });
+    expect(shown('channels')?.phase).toBe('done');
+  });
+
+  test('a frame this page may not read: nothing is heard until its load', () => {
+    notice('custom');
+    const page = pageFrame({ sandbox: 'allow-scripts' });
+    const from = { source: page.iframe.contentWindow, origin: 'null' };
+    mod.beginPanelLoad('custom', page.iframe, 'Custom', { reload: true });
+    post({ type: 'osprey-page-ready', state: 'ready' }, from);
+    expect(shown('custom')?.phase).toBe('blank');
+    mod.panelDocumentLoaded('custom', page.iframe);
+    expect(shown('custom')?.phase).toBe('done');
   });
 });
 

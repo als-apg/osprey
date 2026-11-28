@@ -10,29 +10,45 @@
  * --------------------
  *   begin    the design system's loading bar (loading.js) sweeps along the
  *            top edge of the tile body; the frame is `aria-busy`.
- *   +400 ms  the tile is still blank (its document has not loaded): the mark
- *            and "Loading <title>" fade in, centred, on the tile's surface.
- *   load     the document has loaded: mark and text fade out, the bar stays
- *            over the panel.
+ *   +400 ms  the tile is still blank (its document has not been parsed): the
+ *            mark and "Loading <title>" fade in, centred, on the tile's
+ *            surface.
+ *   painted  the document has been parsed and the page is on view: mark and
+ *            text fade out, the bar stays over the panel. This is the
+ *            document's `interactive` state, not the frame's `load`, which
+ *            one image or stream that never finishes holds back while the
+ *            page is already in use.
  *   end      the panel is ready (or failed, and shows its own error): the bar
  *            fades out and the element leaves the page.
- * After SLOW_NOTICE_MS without an end, one line says the connection is slow,
- * in the start-up screen's words (shell-boot.js).
+ * A tile still blank after SLOW_NOTICE_MS says so in one line. Over a page
+ * that is on view there is only the bar, and it ends without a word
+ * PAINTED_CAP_MS after the page was painted if the panel has not reported.
+ *
+ * A FRAME THIS PAGE MAY NOT READ
+ * ------------------------------
+ * Whether the document of a foreign or sandboxed page has been painted
+ * cannot be seen from here, and a surface drawn over it could hide a page
+ * that is in use. Such a tile shows the bar alone, until its page reports or
+ * its frame has loaded.
  *
  * WHAT ENDS A LOAD
  * ----------------
  *   - the panel's message: `{type: 'osprey-page-ready', state: 'ready' |
  *     'failed'}` (design-system page-ready.js posts it), or the same payload
- *     as `canopy-host-page-ready`. Taken only from the hub's own origin, and
- *     only from the window of a frame that is loading;
- *   - at the frame's `load`: a document whose `<html data-page-ready>` already
- *     reads `true` or `failed`; a document with no such mark, or one this page
- *     may not read (a third-party page, a panel at an opaque origin), which
- *     will never report and so is done once loaded;
- *   - after `load`, the mark of a readable document changing to an end state,
- *     for a page that writes the mark and posts nothing;
+ *     as `canopy-host-page-ready`. Taken only from the window of a frame
+ *     that is loading, at the hub's own origin or at an opaque one (a
+ *     sandboxed panel's messages carry the origin "null"). A message from
+ *     the document a reload is replacing is not the new document's and is
+ *     dropped;
+ *   - once painted: a document whose `<html data-page-ready>` reads `true`
+ *     or `failed`, at that moment or when the mark changes later, for a page
+ *     that writes the mark and posts nothing;
+ *   - at the frame's `load`: a document with no such mark, or one this page
+ *     may not read, which will never report and so is done once loaded;
+ *   - the cap, for a page whose start-up never settles;
  *   - the tile's not-answering notice (dock-iframe.js): it takes the tile
- *     over, and the indicator leaves at once so the two never overlap.
+ *     over, and the indicator leaves at once so the two never overlap;
+ *   - the removal of the frame ({@link endPanelLoad} from whoever removes it).
  *
  * WHERE IT IS DRAWN
  * -----------------
@@ -52,11 +68,17 @@ import { loadingBar, loadingState } from '/design-system/js/loading.js';
 /** How long a tile may stay blank before the mark and the text appear. */
 export const VEIL_DELAY_MS = 400;
 
-/** How long a load may take before the tile says the connection is slow. */
+/** How long a tile may stay blank before it says the load is slow. */
 export const SLOW_NOTICE_MS = 8000;
 
-/** The slow line; the start-up screen's sentence (shell-boot.js). */
-export const SLOW_NOTICE_TEXT = 'Still loading. The connection to this server is slow.';
+/** The slow line. It names no cause: none is known here. */
+export const SLOW_NOTICE_TEXT = 'Still loading. This is taking longer than usual.';
+
+/** How long the bar may stay over a painted page that has not reported. */
+export const PAINTED_CAP_MS = 20000;
+
+/** How often a blank tile's frame is asked whether its document is parsed. */
+const DOCUMENT_POLL_MS = 100;
 
 /** How long the element stays in the page after its load ended, to fade out. */
 export const FADE_OUT_MS = 300;
@@ -83,7 +105,12 @@ const ELEMENT_CLASS = 'tile-loading';
  * @property {HTMLElement} el            the `.tile-loading` element
  * @property {'blank' | 'painted' | 'done'} phase
  * @property {Array<ReturnType<typeof setTimeout>>} timers
+ * @property {ReturnType<typeof setInterval> | undefined} poll
  * @property {MutationObserver | null} markObserver
+ * @property {Document | null} replaced  the document on view when the load
+ *   began: a reload's old one, which is not the one that is loading
+ * @property {boolean} awaitsLoad  a reload of a frame this page may not read,
+ *   until its `load`: the old document cannot be told from the new one
  */
 
 /** @type {Map<string, PanelLoad>} panel id → its load, until the fade-out is over */
@@ -91,39 +118,83 @@ const loads = new Map();
 let wired = false;
 
 /**
- * Hear the panels' end-state messages. Only a message from the hub's own
- * origin counts, and only from the window of a frame whose load is running:
- * any other same-origin window, and a frame nested inside a panel, is ignored.
+ * Hear the panels' end-state messages. Only a message from the window of a
+ * frame whose load is running counts: any other window, and a frame nested
+ * inside a panel, is ignored. Its origin is the hub's own, or "null" for a
+ * panel sandboxed to an opaque origin. The message of a document that a
+ * reload is replacing is dropped.
  */
 function wireReadyMessages() {
   if (wired) return;
   wired = true;
   window.addEventListener('message', (e) => {
-    if (e.origin !== window.location.origin) return;
+    if (e.origin !== window.location.origin && e.origin !== 'null') return;
     const data = e.data;
     if (!data || !READY_MESSAGES.has(data.type) || !e.source) return;
     if (data.state !== 'ready' && data.state !== 'failed') return;
     for (const [panelId, load] of loads) {
-      if (load.phase !== 'done' && load.iframe.contentWindow === e.source) {
-        endPanelLoad(panelId);
-        return;
-      }
+      if (load.phase === 'done' || load.iframe.contentWindow !== e.source) continue;
+      if (!showsReplacedDocument(load)) endPanelLoad(panelId);
+      return;
     }
   });
 }
 
 /**
- * The `<html>` element of the document a frame shows, or null for a document
- * this page may not read (an opaque or foreign origin).
+ * The document a frame shows, or null for one this page may not read (an
+ * opaque or foreign origin) and for a frame that shows none yet.
  * @param {HTMLIFrameElement} iframe
- * @returns {HTMLElement | null}
+ * @returns {Document | null}
  */
-function readableRoot(iframe) {
+function frameDocument(iframe) {
   try {
-    return iframe.contentDocument?.documentElement ?? null;
+    return iframe.contentDocument;
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether this page may read the document the frame is loading: `no` for a
+ * frame sandboxed without `allow-same-origin` and for a foreign address,
+ * `unknown` while the frame has no address yet (panel-iframe-factory.js
+ * frames a panel only once the hub has said what it is).
+ * @param {HTMLIFrameElement} iframe
+ * @returns {'yes' | 'no' | 'unknown'}
+ */
+function readable(iframe) {
+  const src = iframe.getAttribute('src');
+  if (iframe.dataset.panelFrame === 'pending' || src === null) return 'unknown';
+  if (iframe.hasAttribute('sandbox') && !iframe.sandbox.contains('allow-same-origin')) return 'no';
+  try {
+    return new URL(src, window.location.href).origin === window.location.origin ? 'yes' : 'no';
+  } catch {
+    return 'no';
+  }
+}
+
+/**
+ * Whether the frame still shows the document that the load is replacing, so
+ * that what it says is not about the document that is loading.
+ * @param {PanelLoad} load
+ * @returns {boolean}
+ */
+function showsReplacedDocument(load) {
+  if (readable(load.iframe) !== 'yes') return load.awaitsLoad;
+  return load.replaced !== null && frameDocument(load.iframe) === load.replaced;
+}
+
+/**
+ * The parsed document a blank tile's frame has arrived at, or null while it
+ * shows none, the blank one it was created with, the one a reload replaces,
+ * or one that is still being parsed.
+ * @param {PanelLoad} load
+ * @returns {Document | null}
+ */
+function parsedDocument(load) {
+  const doc = frameDocument(load.iframe);
+  if (!doc || doc === load.replaced || doc.URL === 'about:blank') return null;
+  return doc.readyState === 'loading' ? null : doc;
 }
 
 /** @param {string | null} mark @returns {boolean} */
@@ -136,6 +207,8 @@ const isEndState = (mark) => mark === 'true' || mark === 'failed';
 function release(load) {
   for (const timer of load.timers) clearTimeout(timer);
   load.timers = [];
+  clearInterval(load.poll);
+  load.poll = undefined;
   load.markObserver?.disconnect();
   load.markObserver = null;
 }
@@ -158,8 +231,10 @@ function discard(panelId, load) {
  * @param {string} panelId
  * @param {HTMLIFrameElement} iframe
  * @param {string} [title] the tile's title, for "Loading <title>"
+ * @param {{ reload?: boolean }} [options] `reload`: the frame shows a document
+ *   that this load replaces
  */
-export function beginPanelLoad(panelId, iframe, title = panelId) {
+export function beginPanelLoad(panelId, iframe, title = panelId, { reload = false } = {}) {
   wireReadyMessages();
   const previous = loads.get(panelId);
   if (previous) discard(panelId, previous);
@@ -180,23 +255,46 @@ export function beginPanelLoad(panelId, iframe, title = panelId) {
   el.append(veil, slow, bar);
 
   /** @type {PanelLoad} */
-  const load = { iframe, el, phase: 'blank', timers: [], markObserver: null };
+  const load = {
+    iframe,
+    el,
+    phase: 'blank',
+    timers: [],
+    poll: undefined,
+    markObserver: null,
+    replaced: reload ? frameDocument(iframe) : null,
+    awaitsLoad: reload,
+  };
   loads.set(panelId, load);
   iframe.setAttribute('aria-busy', 'true');
 
+  // Both say the tile is blank, which is known only of a frame this page may
+  // read; they are written when they show, so the live region announces them.
+  const stillBlank = () => load.phase === 'blank' && readable(iframe) !== 'no';
   load.timers.push(
     setTimeout(() => {
-      if (load.phase !== 'blank') return;
-      // Written when it shows, so the live region announces it then.
+      if (!stillBlank()) return;
       /** @type {HTMLElement} */ (state.querySelector('.osprey-loading-text')).textContent =
         `Loading ${title}`;
       el.dataset.veil = '';
     }, VEIL_DELAY_MS),
     setTimeout(() => {
+      if (!stillBlank()) return;
       slow.textContent = SLOW_NOTICE_TEXT;
       el.dataset.slow = '';
     }, SLOW_NOTICE_MS)
   );
+  // No event of a framed document reaches this page before `load`, so the
+  // frame is asked. A frame that turns out not to be readable (the hub's
+  // answer came after the text showed) loses the text: bar only.
+  load.poll = setInterval(() => {
+    if (readable(iframe) === 'no') {
+      delete el.dataset.veil;
+      delete el.dataset.slow;
+    } else if (parsedDocument(load)) {
+      documentPainted(panelId, load);
+    }
+  }, DOCUMENT_POLL_MS);
 
   // A tile already on screen (a reload) has its notice; a new tile's notice
   // takes the element when the adapter first paints it.
@@ -208,31 +306,52 @@ export function beginPanelLoad(panelId, iframe, title = panelId) {
 }
 
 /**
- * The frame's document has loaded: the tile is no longer blank. Ends the load
- * for a document that is ready, has failed, or will never report; otherwise
- * the bar stays until the panel reports.
+ * The page is on view: the tile is no longer blank. The text and the slow
+ * line go, the bar stays until the panel reports, its mark reads an end
+ * state, or the cap is reached.
+ * @param {string} panelId
+ * @param {PanelLoad} load  a load in its `blank` phase, of a readable frame
+ */
+function documentPainted(panelId, load) {
+  release(load);
+  load.phase = 'painted';
+  load.el.dataset.phase = 'painted';
+  delete load.el.dataset.veil;
+  delete load.el.dataset.slow;
+  load.timers.push(setTimeout(() => endPanelLoad(panelId), PAINTED_CAP_MS));
+
+  const root = frameDocument(load.iframe)?.documentElement;
+  if (!root) return;
+  if (isEndState(root.getAttribute(PAGE_READY_ATTRIBUTE))) {
+    endPanelLoad(panelId);
+    return;
+  }
+  // The message ends the load. A page that writes the mark and posts nothing
+  // is heard on the mark itself.
+  load.markObserver = new MutationObserver(() => {
+    if (isEndState(root.getAttribute(PAGE_READY_ATTRIBUTE))) endPanelLoad(panelId);
+  });
+  load.markObserver.observe(root, { attributes: true, attributeFilter: [PAGE_READY_ATTRIBUTE] });
+}
+
+/**
+ * The frame has loaded. Ends the load for a document that will never report:
+ * one this page may not read, or one with no page-ready mark. A document
+ * whose mark is pending keeps the bar until it reports or the cap is reached.
  * @param {string} panelId
  * @param {HTMLIFrameElement} iframe
  */
 export function panelDocumentLoaded(panelId, iframe) {
   const load = loads.get(panelId);
-  if (!load || load.iframe !== iframe || load.phase !== 'blank') return;
-  load.phase = 'painted';
-  load.el.dataset.phase = 'painted';
-  delete load.el.dataset.veil;
-
-  const root = readableRoot(iframe);
-  const mark = root ? root.getAttribute(PAGE_READY_ATTRIBUTE) : null;
-  if (!root || mark === null || isEndState(mark)) {
+  if (!load || load.iframe !== iframe || load.phase === 'done') return;
+  load.awaitsLoad = false;
+  load.replaced = null;
+  const root = frameDocument(iframe)?.documentElement ?? null;
+  if (!root || root.getAttribute(PAGE_READY_ATTRIBUTE) === null) {
     endPanelLoad(panelId);
     return;
   }
-  // Pending: the message ends the load. A page that writes the mark and posts
-  // nothing is heard on the mark itself.
-  load.markObserver = new MutationObserver(() => {
-    if (isEndState(root.getAttribute(PAGE_READY_ATTRIBUTE))) endPanelLoad(panelId);
-  });
-  load.markObserver.observe(root, { attributes: true, attributeFilter: [PAGE_READY_ATTRIBUTE] });
+  if (load.phase === 'blank') documentPainted(panelId, load);
 }
 
 /**

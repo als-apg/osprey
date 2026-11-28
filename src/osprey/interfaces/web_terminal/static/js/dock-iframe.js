@@ -561,7 +561,7 @@ export function reloadPanel(panelId) {
     if (src === null) return false;
     iframe.src = src;
   }
-  beginPanelLoad(panelId, iframe, entry.title);
+  beginPanelLoad(panelId, iframe, entry.title, { reload: true });
   return true;
 }
 

@@ -250,6 +250,31 @@ describe('createPanelIframe', () => {
       expect(reachable).toHaveBeenLastCalledWith('tuning', true);
     });
 
+    test('a frame that is removed takes its load and the watch on it along', async () => {
+      const { notice, iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { removePanelIframe } = await import(FACTORY_PATH);
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(notice.querySelector('.tile-loading')).not.toBeNull();
+
+      removePanelIframe('tuning', iframe);
+      expect(iframe.isConnected).toBe(false);
+      expect(notice.querySelector('.tile-loading')).toBeNull();
+      // No not-answering notice for a frame that no longer exists.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(reachable).not.toHaveBeenCalled();
+    });
+
+    test('removing a frame whose load had stalled clears the notice it raised', async () => {
+      const { iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { removePanelIframe } = await import(FACTORY_PATH);
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reachable).toHaveBeenLastCalledWith('tuning', false, expect.any(String));
+      removePanelIframe('tuning', iframe);
+      expect(reachable).toHaveBeenLastCalledWith('tuning', true);
+    });
+
     test('a frame built for a window of its own has no tile and begins no load', async () => {
       const { notice, iframe } = await create(
         { configEndpoint: '/api/tuning/config' },

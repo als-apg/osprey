@@ -12,7 +12,12 @@
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { sendThemeToIframe, sendSessionToIframe, buildEmbedSrc } from './panel-iframe-sync.js';
 import { adoptIframe, setPanelReachable } from './dock-iframe.js';
-import { PANEL_LOAD_BEGIN, beginPanelLoad, panelDocumentLoaded } from './panel-loading.js';
+import {
+  PANEL_LOAD_BEGIN,
+  beginPanelLoad,
+  endPanelLoad,
+  panelDocumentLoaded,
+} from './panel-loading.js';
 import { clockTime } from './panel-rail.js';
 import { withPrefix } from './api.js';
 import { panelUiUrl } from './panel-queries.js';
@@ -175,6 +180,24 @@ export function framePanel(panel, panelId, iframe, targetUrl, baseUrl) {
  */
 const LOAD_NOTICE_MS = 15000;
 
+/** @type {WeakMap<HTMLIFrameElement, () => void>} a frame → stop the watch on its load */
+const loadWatches = new WeakMap();
+
+/**
+ * Take a panel's frame out of the page for good. What ran for it ends with
+ * it: its tile's loading indicator, and the watch on its load, which would
+ * otherwise say of a frame that no longer exists that its backend is not
+ * answering, a notice no later load of that panel could clear.
+ * @param {string} panelId
+ * @param {HTMLIFrameElement} iframe
+ */
+export function removePanelIframe(panelId, iframe) {
+  loadWatches.get(iframe)?.();
+  loadWatches.delete(iframe);
+  endPanelLoad(panelId, { atOnce: true });
+  iframe.remove();
+}
+
 /**
  * Structural subset of panel-manager's records this factory needs. `state` is
  * mutated in place: `pendingUrl` is consumed and `iframe` is assigned.
@@ -238,6 +261,12 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   };
   watchLoad();
   iframe.addEventListener(PANEL_LOAD_BEGIN, watchLoad);
+  loadWatches.set(iframe, () => {
+    clearTimeout(stallTimer);
+    iframe.removeEventListener(PANEL_LOAD_BEGIN, watchLoad);
+    if (stalled) setPanelReachable(panelId, true);
+    stalled = false;
+  });
 
   iframe.addEventListener('load', () => {
     // The about:blank an src-less iframe fires on attach is not the panel.

@@ -297,8 +297,11 @@ The loading bar on a tile
 From the moment a panel's frame is created, and again when the panel is
 reloaded, its tile shows a thin loading bar along its top edge. A tile that is
 still blank after 0.4 s also shows *Loading* and the panel's name; once the
-page has loaded only the bar remains, over the panel. After 8 s the tile says
-the connection is slow.
+page's document is parsed and on view only the bar remains, over the panel,
+even while an image or a stream in the page is still arriving. A tile that is
+still blank after 8 s says that the load takes longer than usual. A panel the
+terminal may not read (one at an opaque origin, a proxied service's own
+interface) shows the bar alone, with no text over it.
 
 The bar ends when the panel says it can be driven. A panel that calls
 ``markPageReady()`` needs nothing more: ``page-ready.js`` posts the end state
@@ -312,14 +315,15 @@ message itself:
      window.location.origin,
    );
 
-The terminal takes the message only from its own origin and only from the
-frame that is loading, and reads ``canopy-host-page-ready`` with the same
-payload as the same thing. ``failed`` ends the bar as well and leaves the
-panel's own error in view. A page that never reports still ends the bar: a
-page with no ``data-page-ready`` mark, or one the terminal may not read (a
-panel at an opaque origin, a proxied service's own interface), is done when
-its frame has loaded. If the page has not arrived after 15 s, the tile's
-*not answering* notice replaces the bar.
+The terminal takes the message only from the frame that is loading, at its
+own origin or, for a panel at an opaque origin, at the origin ``null``. It
+reads ``canopy-host-page-ready`` with the same payload as the same thing.
+``failed`` ends the bar as well and leaves the panel's own error in view. A
+page that never reports still ends the bar: a page with no
+``data-page-ready`` mark, or one the terminal may not read, is done when its
+frame has loaded, and over a page that is on view the bar ends without a word
+after 20 s. If the page has not arrived after 15 s, on a first load or a
+reload, the tile's *not answering* notice replaces the bar.
 
 Loading inside a panel
 ----------------------

@@ -264,7 +264,10 @@ describe('a framed page tells its parent', () => {
     expect(doc.documentElement.getAttribute('data-page-ready')).toBe('true');
   });
 
-  test('a parent that refuses the message does not stop the mark', () => {
+  // A `srcdoc` or `data:` page: its address names no origin to post to. (A
+  // page sandboxed to an opaque origin at an http address does post, to that
+  // address's origin; its parent receives it with the origin "null".)
+  test('a page whose address has no origin cannot post, and is marked all the same', () => {
     const { doc, postMessage } = framedDocument({ origin: 'null' });
     postMessage.mockImplementation(() => {
       throw new SyntaxError("Invalid target origin 'null'");

@@ -30,9 +30,9 @@
  * the data. `failed` means the page cannot be driven: a waiter stops there.
  *
  * A framed page also tells its parent, once, when it reaches an end state:
- * `{type: 'osprey-page-ready', state: 'ready' | 'failed'}`, posted to its own
- * origin. The web terminal ends a tile's loading bar on it. A page that is not
- * framed posts nothing.
+ * `{type: 'osprey-page-ready', state: 'ready' | 'failed'}`, posted to the
+ * origin of its own address. The web terminal ends a tile's loading bar on
+ * it. A page that is not framed posts nothing.
  *
  * @module page-ready
  */
@@ -51,10 +51,12 @@ export const PAGE_READY_MESSAGE = 'osprey-page-ready';
 
 /**
  * Tell the window that frames `doc` which end state it reached. Posted to the
- * page's own origin, so only a parent of that origin receives it; a page at
- * an opaque origin has no origin to name and stays silent, and its parent
- * goes by the frame's `load`. Nothing is posted from a page that is not
- * framed.
+ * origin of the page's address, so only a parent served from there receives
+ * it. A page sandboxed to an opaque origin posts too: its address still names
+ * the origin it was served from, and its parent receives the message with the
+ * origin "null". Only a page whose address names no origin (a `srcdoc` or
+ * `data:` document) cannot post; its parent goes by the frame's `load`.
+ * Nothing is posted from a page that is not framed.
  * @param {Document} doc
  * @param {'ready' | 'failed'} state
  */
@@ -64,7 +66,7 @@ function tellParent(doc, state) {
     if (!view || !view.parent || view.parent === view) return;
     view.parent.postMessage({ type: PAGE_READY_MESSAGE, state }, view.location.origin);
   } catch {
-    /* an opaque origin, or a parent this page may not reach */
+    /* an address with no origin, or a parent this page may not reach */
   }
 }
 

@@ -538,18 +538,21 @@ of every other module and deferred script, and loads no own module `async`, so
 the writer hears every one of them. A waiter stops on either end state.
 
 A framed page also tells its parent, once, when it reaches an end state. The
-writer posts it to the page's own origin, so a page that is not framed, or
-that runs at an opaque origin, says nothing:
+writer posts it to the origin of the page's address, so a page that is not
+framed says nothing. A page sandboxed to an opaque origin posts as well, and
+its parent receives the message with the origin `null`:
 
 | Message | Payload | Receiver |
 |---|---|---|
-| `osprey-page-ready` | `{state: 'ready' \| 'failed'}` | The web terminal's tile loading indicator (`web_terminal/static/js/panel-loading.js`): it ends the tile's loading bar. It takes the message from its own origin and from the window of a frame that is loading, and reads `canopy-host-page-ready` with the same payload as the same thing |
+| `osprey-page-ready` | `{state: 'ready' \| 'failed'}` | The web terminal's tile loading indicator (`web_terminal/static/js/panel-loading.js`): it ends the tile's loading bar. It takes the message only from the window of a frame that is loading, at its own origin or at the origin `null`, and reads `canopy-host-page-ready` with the same payload as the same thing |
 
 The tile's bar runs from the creation of the frame (and from a reload) until
-that message. A frame whose page will never send it still ends the bar: at
-the frame's `load` when the mark already reads `true` or `failed`, when the
-page has no mark, or when the hub may not read the page; and on the mark
-itself when it changes later with no message.
+that message. A frame whose page never sends it still ends the bar: once the
+document is parsed, when its mark reads `true` or `failed` or changes to one
+of them later; at the frame's `load`, when the page has no mark or the hub may
+not read the page; and 20 s after the page was painted in any case. The text
+over a blank tile goes when the document is parsed, not at `load`, and a
+frame the hub may not read gets the bar alone.
 
 `pending` is markup, never a call: only the markup is early enough to stop the
 shared start-up marking the page first. Ready means "can be driven", not "has

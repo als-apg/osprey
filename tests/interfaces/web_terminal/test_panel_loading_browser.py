@@ -5,17 +5,19 @@ until the panel says it can be driven (``panel-loading.js``). The steps and
 their timers are pinned in ``panel-loading.test.mjs``; what only a real
 browser can show is pinned here:
 
-  * the real frame, the real ``load`` event and the real message a panel's
+  * the real frame, its real document and the real message a panel's
     ``page-ready.js`` posts to the terminal drive the indicator through its
     steps, on a page the terminal proxies;
+  * a page that is parsed and on view is uncovered while its ``load`` event
+    is still held back by an image that has not arrived;
   * the indicator sits over the tile body, takes no pointer event, and its
     bar is the start-up screen's bar: same height, same colours, same sweep;
   * a page that never arrives hands the tile to the not-answering notice,
     and the two are never on the tile together;
   * a reload of the panel runs the indicator again.
 
-The panel's backend is a stub whose page and whose first data are each held
-behind a gate, so every step is on screen for as long as the test needs it.
+The panel's backend is a stub whose page, one image in it and its first data
+are each held behind a gate, so every step is on screen for as long as the test needs it.
 The waits are the indicator's own (0.4 s, 8 s, 15 s): faking the page clock
 would also fake the dock's timers.
 
@@ -27,6 +29,7 @@ Skips cleanly when the chromium headless binary is not installed.
 
 from __future__ import annotations
 
+import re
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,7 +50,7 @@ except ImportError:  # pragma: no cover
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
-SLOW_TEXT = "Still loading. The connection to this server is slow."
+SLOW_TEXT = "Still loading. This is taking longer than usual."
 
 # A late page, as the panel rules ask for one: ``pending`` in the markup, the
 # page-ready writer first, and ``markPageReady()`` once the first data is in.
@@ -64,19 +67,28 @@ _PANEL_HTML = b"""<!doctype html>
 </script>
 </head><body style="margin:0;font:14px sans-serif;color:#888">
 <p id="layout" style="margin:16px">Slow panel layout</p><p id="rows" style="margin:16px"></p>
+<img src="held-image" alt="" width="1" height="1">
 <button id="under" style="position:fixed;inset:40% 40%" onclick="this.dataset.hit='1'">Under</button>
 </body></html>"""
 
 
+_PIXEL = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00"
+    b",\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+)
+
+
 class _Gates:
-    """The stub's two gates: the page itself, and the page's first data."""
+    """The stub's gates: the page itself, an image in it, and the page's first data."""
 
     def __init__(self) -> None:
         self.page = threading.Event()
+        self.image = threading.Event()
         self.data = threading.Event()
 
     def open(self) -> None:
         self.page.set()
+        self.image.set()
         self.data.set()
 
 
@@ -89,6 +101,9 @@ def _slow_panel_backend(gates: _Gates):
             if self.path.startswith("/first-data"):
                 gates.data.wait(timeout=60)
                 body, kind = b"{}", "application/json"
+            elif self.path.startswith("/held-image"):
+                gates.image.wait(timeout=60)
+                body, kind = _PIXEL, "image/gif"
             else:
                 gates.page.wait(timeout=60)
                 body, kind = _PANEL_HTML, "text/html"
@@ -160,7 +175,7 @@ def _frame(page: Page):
 
 
 def test_tile_shows_the_load_until_the_panel_reports(tmp_path, chromium_browser):
-    """Bar at once; mark and text on a blank tile; bar over the panel; slow line; gone."""
+    """Bar at once; mark and text on a blank tile; bar alone over the panel; gone."""
     gates = _Gates()
     with _hub_with_slow_panel(tmp_path, gates) as base_url:
         page = open_hub_page(chromium_browser, base_url)
@@ -216,15 +231,21 @@ def test_tile_shows_the_load_until_the_panel_reports(tmp_path, chromium_browser)
         assert tile_bar.pop("pointer") == "none", tile_bar
         assert tile_bar == boot_bar, (tile_bar, boot_bar)
 
-        # 3. The document arrives: mark and text go, the bar stays over the panel.
+        # 3. The document arrives and is parsed: mark and text go, the bar stays
+        #    over the panel. Its image is still held, so the frame has not
+        #    fired `load`; the page is on view all the same.
         gates.page.set()
         expect(indicator).to_have_attribute("data-phase", "painted", timeout=10_000)
         expect(veil).to_be_hidden(timeout=3_000)
         expect(bar).to_be_visible()
+        expect(frame).not_to_have_class(re.compile(r"\bloaded\b"))
         panel = page.frame_locator('.dock-iframe-overlay iframe[data-panel-id="slow"]')
         expect(panel.locator("#layout")).to_be_visible()
         expect(panel.locator("#rows")).to_have_text("")
         expect(frame).to_have_attribute("aria-busy", "true")
+        gates.image.set()
+        expect(frame).to_have_class(re.compile(r"\bloaded\b"), timeout=10_000)
+        expect(indicator).to_have_attribute("data-phase", "painted")
 
         # The indicator never takes a click meant for the panel under it.
         under = panel.locator("#under")
@@ -233,10 +254,13 @@ def test_tile_shows_the_load_until_the_panel_reports(tmp_path, chromium_browser)
         page.mouse.click(ubox["x"] + ubox["width"] / 2, ubox["y"] + ubox["height"] / 2)
         expect(under).to_have_attribute("data-hit", "1")
 
-        # 4. Eight seconds in, still no first data: the slow line.
+        # 4. Past eight seconds with no first data: still the bar alone. The
+        #    slow line is for a blank tile, never drawn over a page on view.
+        page.wait_for_timeout(8_500)
         slow = indicator.locator(".tile-loading-slow")
-        expect(slow).to_be_visible(timeout=12_000)
-        expect(slow).to_have_text(SLOW_TEXT)
+        expect(slow).to_be_hidden()
+        expect(slow).to_have_text("")
+        expect(bar).to_be_visible()
         expect(page.locator('.tile-notice[data-panel="slow"][data-unreachable]')).to_have_count(0)
 
         # 5. First data: page-ready.js tells the terminal, and the indicator goes.
@@ -272,7 +296,9 @@ def test_a_page_that_never_arrives_hands_the_tile_to_the_notice(tmp_path, chromi
         _open_slow_panel(page)
 
         indicator = _indicator(page)
-        expect(indicator.locator(".tile-loading-slow")).to_be_visible(timeout=12_000)
+        slow = indicator.locator(".tile-loading-slow")
+        expect(slow).to_be_visible(timeout=12_000)
+        expect(slow).to_have_text(SLOW_TEXT)
 
         notice = page.locator('.tile-notice[data-panel="slow"][data-unreachable]')
         expect(notice).to_be_visible(timeout=12_000)
