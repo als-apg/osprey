@@ -306,6 +306,10 @@ child of an existing class:
      parent: Magnet
      aliases: [insertion device, ID]
 
+The vocabulary names a stage's ``position_setpoint``, ``position_readback``,
+``move_command``, ``move_status`` and ``stop_command``, and a detector's ``acquire_command``
+and ``acquire_status``; a facility states its own only for what it lacks.
+
 ``vocabulary/signals.yaml`` adds signal roles the vocabulary lacks; one it already has is
 refused:
 
