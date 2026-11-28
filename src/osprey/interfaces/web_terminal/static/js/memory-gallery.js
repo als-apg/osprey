@@ -20,6 +20,7 @@ import { fetchJSON, apiRequest } from './api.js';
 import { formatBytes } from './activity-log-format.js';
 import { escapeHtml, el as _el, debounce } from '/design-system/js/dom.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { renderState } from '/design-system/js/panel-state.js';
 
 // ---- Shared Fetch Cache ---- //
 
@@ -94,7 +95,7 @@ class MemoryGallery {
 
     // Loading
     this.loadingEl = _el('div', 'memory-loading');
-    this.loadingEl.textContent = 'Loading memory files...';
+    renderState(this.loadingEl, { loading: true, message: 'Loading memory files' });
     this.loadingEl.style.display = 'none';
     this.container.appendChild(this.loadingEl);
 
@@ -404,7 +405,7 @@ class MemoryGallery {
 
   async renderDetailContent() {
     if (!this.detailContentEl || !this.selectedFile) return;
-    this.detailContentEl.innerHTML = '<div class="memory-loading-inline">Loading...</div>';
+    renderState(this.detailContentEl, { loading: true, message: 'Loading the file' });
 
     try {
       const data = await fetchJSON(
