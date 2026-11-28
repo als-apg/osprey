@@ -4324,7 +4324,7 @@ def test_dev_wheel_build_is_reproducible(tmp_path: Path) -> None:
             try:
                 assert _copy_local_framework_for_override(str(out_dir))
             except DevModeUnavailableError as exc:
-                raise pytest.fail.Exception(f"{exc}\n\n{exc.remedy}") from exc
+                raise pytest.fail.Exception(str(exc)) from None
             staged = {w.name.split("-")[0]: w for w in out_dir.glob("*.whl")}
             assert sorted(staged) == sorted(
                 ["osprey_framework"] + [m.replace("-", "_") for m in WORKSPACE_MEMBERS]
