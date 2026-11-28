@@ -32,7 +32,8 @@ def test_the_list_pane_shows_loading_while_capabilities_are_awaited(
         page = chromium_browser.new_page()
         try:
             page.route("**/api/capabilities", lambda route: held.append(route))
-            page.goto(url, wait_until="domcontentloaded")
+            # The subject is what the page shows before it is ready.
+            page.goto(url, wait_until="domcontentloaded")  # page-ready: the state before it
 
             state = page.locator("#ariel-list > .osprey-loading.osprey-state")
             state.wait_for(state="visible", timeout=10_000)
