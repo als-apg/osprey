@@ -2552,7 +2552,7 @@ def _unreleased_pin_problem(
     try:
         _resolve_pip_spec(dev_mode=False)
     except UnreleasedVersionPinError as exc:
-        return (f"{exc.summary}: {exc.reason}", exc.remedy)
+        return (exc.head, exc.remedy)
     return None
 
 
