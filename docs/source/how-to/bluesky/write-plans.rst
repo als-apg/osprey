@@ -191,6 +191,7 @@ mounts that file unchanged.
          status: ES1:MOT:STAGE:01:STATUS:MOVE
          idle: DONE
          timeout_s: 10.0
+         start_window_s: 1.0
        stopped_by: ES1:MOT:STAGE:01:STOP:SP
        value_type: float
        unit: mm
