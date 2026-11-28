@@ -462,7 +462,7 @@ def _make_plan_function(
     RunEngine sees it, a device that can write but states nothing refuses the
     launch, and a plan whose metadata does not say ``writes: true`` is refused
     at its first write, before that write is sent. A plan with no authoring
-    metadata is held only to every write being stated. The run's write
+    metadata declares no writes and is refused the same way. The run's write
     authorization is surveyed from the same statements, after the declaration
     check (``write_grant.run_under_grant``), so a launch refused for a write
     asks nobody.
@@ -497,7 +497,7 @@ def _make_plan_function(
     from osprey.services.bluesky_bridge.write_grant import run_under_grant
     from osprey_connectors.posture_store import bind_owner, current_owner
 
-    declares_writes = None if spec.metadata is None else spec.metadata.writes
+    declares_writes = spec.metadata is not None and spec.metadata.writes
 
     def plan_function(**kwargs: Any) -> Generator[Any, Any, Any]:
         with bind_owner(kwargs) as clean:
