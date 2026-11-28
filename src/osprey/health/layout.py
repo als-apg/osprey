@@ -539,6 +539,15 @@ RULES: tuple[Rule, ...] = (
     # panels
     Rule(
         "web_panels",
+        "web_panels.event_loop",
+        "panels",
+        "event loop",
+        "stall count, last hour",
+        group=_panel_group,
+        display=_after_colon,
+    ),
+    Rule(
+        "web_panels",
         "web_panels.*",
         "panels",
         "HTTP /health",
