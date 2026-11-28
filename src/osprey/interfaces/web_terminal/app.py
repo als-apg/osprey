@@ -7,12 +7,14 @@ via PTY) on the left and a live workspace file viewer on the right.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import importlib
 import json
 import os
 import shlex
 import sys
+import threading
 from collections import deque
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -28,6 +30,7 @@ from markupsafe import Markup, escape
 
 from osprey.apps.manifest import help_page_refusal, launch_token_env
 from osprey.cli.scaffold_cmd import ScaffoldClaimError
+from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
 from osprey.interfaces._loop_delay import watch_loop_delay
@@ -293,6 +296,107 @@ templates.env.globals["stylesheet_bundle"] = _stylesheet_bundle
 templates.env.globals["favicon_url"] = _favicon_url()
 
 logger = __import__("logging").getLogger(__name__)
+
+
+#: The directory backend type that answers from the simulator view.
+_SIMULATOR_DIRECTORY_TYPE = "simulator_view"
+
+#: How long start-up waits for the simulator view to be read. A read that takes
+#: longer (a stalled mount) is left running on its daemon thread and start-up
+#: goes on without it; the view's first reader then waits for it instead.
+_VIEW_WARM_TIMEOUT_S = 20.0
+
+
+async def _warm_simulator_view_within(timeout_s: float | None = None) -> None:
+    """Read the simulator view off the event loop, for at most *timeout_s*.
+
+    Without one the wait is :data:`_VIEW_WARM_TIMEOUT_S`.
+
+    The read runs on a daemon thread, so one that never returns neither keeps
+    the terminal from becoming ready nor holds the interpreter at exit. A
+    thread left behind is the terminal's own to report: it stays out of the
+    health panel's count of abandoned probe threads.
+    """
+    from osprey.health import offload
+
+    if timeout_s is None:
+        timeout_s = _VIEW_WARM_TIMEOUT_S
+
+    def left_running(_thread: threading.Thread) -> None:
+        logger.warning(
+            "Reading the simulator view took longer than %.0f s; starting without it. "
+            "The first request that needs the view waits for the read.",
+            timeout_s,
+        )
+
+    with contextlib.suppress(TimeoutError):
+        await offload.run_sync(_warm_simulator_view, timeout_s=timeout_s, on_abandon=left_running)
+
+
+def _warm_simulator_view() -> None:
+    """Read the project's simulator view, if it serves one, before anything is served.
+
+    The view is held once per process and each part of it is read on first
+    use; on a large facility that first read is seconds of parsing. The panel
+    servers run as threads of this process and share the view, so reading it
+    here, before they are launched, keeps that work out of the first page a
+    browser loads. The rows the simulator's channel directory answers from are
+    built with it, when a target's directory is that one.
+
+    Only a project whose configuration has a simulator is read: a view left on
+    disk by an earlier build is nobody's to answer from.
+
+    Never raises: a project without a view is left alone, and a view that
+    cannot be read is logged and left to its first reader, which answers why.
+    """
+    try:
+        from osprey_connectors.simulation.view import SimulatorView
+        from osprey_connectors.simulator import has_simulator
+        from osprey_connectors.workspace import (
+            load_osprey_config,
+            repo_root_for_config,
+            resolve_config_path,
+        )
+
+        config = load_osprey_config()
+        if not has_simulator(config):
+            return
+        # Asked for by name: connectors older than the shared view hold
+        # nothing to read ahead, and their view has no such method.
+        warm_project = getattr(SimulatorView, "warm_project", None)
+        if warm_project is None:
+            return
+        config_path = resolve_config_path()
+        if warm_project(repo_root_for_config(config_path)) is None:
+            return
+        specs = _simulator_directory_specs(config)
+        if specs:
+            asyncio.run(_build_simulator_directory_rows(specs[0], config_path.parent))
+    except Exception:
+        logger.warning("Could not read the simulator view at startup; continuing.", exc_info=True)
+
+
+def _simulator_directory_specs(config: object) -> list[Any]:
+    """The targets' directory backends that answer from the simulator view; often none."""
+    from osprey_connectors.service_targets import service_targets
+
+    return [
+        spec
+        for spec in service_targets(config)["directory"].values()
+        if spec is not None and spec.type == _SIMULATOR_DIRECTORY_TYPE
+    ]
+
+
+async def _build_simulator_directory_rows(spec: Any, project_dir: Path) -> None:
+    """Build the rows the simulator's directory answers from, as its first call would.
+
+    The backend takes a deadline and does not use one: the rows are built in
+    one pass over the view. The bound on this work is the caller's wait.
+    """
+    from osprey_connectors.factory import ConnectorFactory
+
+    backend: Any = await ConnectorFactory.create_service(spec, project_dir=project_dir)
+    await backend.probe(_VIEW_WARM_TIMEOUT_S)
 
 
 def _launch_enabled_panel_servers(app: FastAPI, enabled_panels: set[str]) -> None:
@@ -1489,6 +1593,10 @@ def _create_lifespan(
         from osprey.agent_runner.launcher import build_claude_launch_argv
         from osprey.utils.shell_resolver import normalize_shell_command
 
+        # The panel servers launched below start inside this start-up; what
+        # they hold back until the terminal is ready waits on this.
+        _host_start.begin()
+
         config = _load_web_config(config_path)
 
         import uuid
@@ -2226,6 +2334,10 @@ def _create_lifespan(
         app.state.sidecar_start_tasks = {}
         app.state.sidecars_closing = False
 
+        # Before the panel servers: they are threads of this process, and the
+        # first health refresh or directory search would otherwise read the
+        # view while a browser's first page load competes for the interpreter.
+        await _warm_simulator_view_within()
         _launch_enabled_panel_servers(app, enabled_panels)
         await _launch_enabled_sidecars(app, enabled_panels)
 
@@ -2278,6 +2390,8 @@ def _create_lifespan(
         # `control_context_owner` — the roster renders read-only, the write
         # routes answer 503 — and the task retries on its next tick.
         app.state.control_context_task = await start_control_context_owner(app)
+
+        _host_start.done()
 
         yield
 

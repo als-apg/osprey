@@ -228,6 +228,11 @@ Application Contract*; this skill does not restate it.
   check` refuses a panel that lacks any of the three. Whatever drives the panel
   (a test, a recording, your own script) waits until `data-page-ready` is
   `true` or `failed`; `failed` means the page cannot be driven: stop there.
+- The panel says when it waits. Until its first state is in, it shows the
+  shared loading state: `renderState(el, { loading: true, message })` from
+  `/design-system/js/panel-state.js`, cleared with `clearState(el)`. A refresh
+  of a state that is on view keeps the value and shows nothing. Say "empty"
+  only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
 - Export the functions that render state and test them in

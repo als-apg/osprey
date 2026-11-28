@@ -248,3 +248,50 @@ describe('a listing from before a close', () => {
     expect(names).toEqual(['newer.md']);
   });
 });
+
+describe('the first listing', () => {
+  test('shows the loading state alone, then the search bar with the files', async () => {
+    /** @type {(value: unknown) => void} */
+    let answer = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise((resolve) => (answer = resolve)))
+    );
+    initMemoryGallery();
+    document.getElementById('tab-memory')?.dispatchEvent(new Event('drawer:tab-activate'));
+    await flush();
+
+    const loading = /** @type {HTMLElement} */ (document.querySelector('.memory-loading'));
+    const gallery = /** @type {HTMLElement} */ (document.querySelector('.memory-gallery-view'));
+    expect(loading.style.display).toBe('flex');
+    expect(loading.querySelector('.osprey-loading')).not.toBeNull();
+    // Nothing to search yet, and nothing below the state that would jump up.
+    expect(gallery.style.display).toBe('none');
+
+    answer({
+      ok: true,
+      json: async () => ({ files: [FILE], line_limit: 200, line_warning: 180 }),
+    });
+    await flush();
+
+    expect(loading.style.display).toBe('none');
+    expect(gallery.style.display).toBe('');
+    expect(document.querySelectorAll('.memory-file-name')).toHaveLength(1);
+  });
+
+  test('gives the search bar back when the listing fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline');
+      })
+    );
+    initMemoryGallery();
+    document.getElementById('tab-memory')?.dispatchEvent(new Event('drawer:tab-activate'));
+    await flush();
+
+    const gallery = /** @type {HTMLElement} */ (document.querySelector('.memory-gallery-view'));
+    expect(gallery.style.display).toBe('');
+    expect(document.querySelector('.memory-error')?.textContent).toContain('offline');
+  });
+});

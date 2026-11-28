@@ -276,3 +276,22 @@ test('no draft: a plain empty state, no Start', () => {
   );
   expect(root.querySelector('#start-btn')).toBeNull();
 });
+
+test('before the first read is back the card is loading, not empty', () => {
+  const root = document.createElement('div');
+  renderApproval(
+    root,
+    {
+      loading: true,
+      approval: approvalInit(),
+      env: null,
+      models: null,
+      gate: { enabled: false, reason: null, warnings: [] },
+      status: null,
+    },
+    { onStart: vi.fn(), onReviewed: vi.fn() }
+  );
+  expect(root.querySelector('.osprey-state-message')?.textContent).toBe('Loading the draft');
+  expect(root.querySelector('.osprey-loading-bar')).not.toBeNull();
+  expect(root.textContent).not.toContain('No draft');
+});

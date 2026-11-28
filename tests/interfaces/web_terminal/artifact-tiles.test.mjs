@@ -60,6 +60,8 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/panel-menu-policy
 }));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/panel-iframe-factory.js', () => ({
   createPanelIframe: createFrame,
+  removePanelIframe: (/** @type {string} */ _id, /** @type {HTMLIFrameElement} */ iframe) =>
+    iframe.remove(),
 }));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/session-model.js', () => ({
   activeRow: () => ({ transcript_id: m.activeTranscript }),

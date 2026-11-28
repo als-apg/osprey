@@ -24,9 +24,10 @@ import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 // directly; where the adapter then mounts the element is dock-iframe's own
 // contract. The factory is the only module on this graph that imports it.
 const adopted = vi.hoisted(() => vi.fn());
+const reachable = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/dock-iframe.js', () => ({
   adoptIframe: adopted,
-  setPanelReachable: vi.fn(),
+  setPanelReachable: reachable,
 }));
 
 const FACTORY_PATH =
@@ -176,6 +177,114 @@ describe('createPanelIframe', () => {
     expect(sandboxTokens(iframe)).toEqual(tokens(OPAQUE));
     expect(sandboxTokens(iframe)).toContain('allow-downloads');
     expect(sandboxTokens(iframe)).not.toContain('allow-same-origin');
+  });
+
+  describe('the loading indicator (panel-loading.js)', () => {
+    /** The tile's notice, as the stubbed adapter would have placed it. */
+    function tileNotice() {
+      const el = document.createElement('div');
+      el.className = 'tile-notice';
+      el.dataset.panel = 'tuning';
+      document.body.appendChild(el);
+      return el;
+    }
+
+    /** @param {{ configEndpoint?: string }} [spec] @param {{ dock?: boolean }} [options] */
+    async function create(spec = {}, options) {
+      const notice = tileNotice();
+      const { createPanelIframe } = await load();
+      createPanelIframe(
+        { id: 'tuning', label: 'Tuning', ...spec },
+        'tuning',
+        state,
+        document.createElement('div'),
+        options
+      );
+      const iframe = /** @type {HTMLIFrameElement} */ (state.iframe);
+      return { notice, iframe };
+    }
+
+    test('begins with the frame, while the hub has not yet said what the panel is', async () => {
+      stubCaps(() => jsonOk({ id: 'tuning', opaque: false, cap_url: null }));
+      const { notice, iframe } = await create();
+      expect(iframe.dataset.panelFrame).toBe('pending');
+      expect(iframe.getAttribute('src')).toBeNull();
+      expect(iframe.getAttribute('aria-busy')).toBe('true');
+      const el = /** @type {HTMLElement} */ (notice.querySelector('.tile-loading'));
+      expect(el.dataset.phase).toBe('blank');
+
+      // The blank document an src-less frame loads is not the panel.
+      iframe.dispatchEvent(new Event('load'));
+      expect(el.dataset.phase).toBe('blank');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(el.querySelector('.osprey-loading-text')?.textContent).toBe('Loading Tuning');
+    });
+
+    test("the panel's load ends the blank step; a page with no mark ends the load", async () => {
+      const { notice, iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const el = /** @type {HTMLElement} */ (notice.querySelector('.tile-loading'));
+      expect(el.dataset.phase).toBe('blank');
+      iframe.dispatchEvent(new Event('load'));
+      expect(iframe.classList.contains('loaded')).toBe(true);
+      expect(el.dataset.phase).toBe('done');
+      expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    test('a reload that never loads ends in the not-answering notice, like a first load', async () => {
+      const { iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { beginPanelLoad } =
+        await import('../../../src/osprey/interfaces/web_terminal/static/js/panel-loading.js');
+      iframe.dispatchEvent(new Event('load'));
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(reachable).not.toHaveBeenCalled();
+
+      // What reloadPanel does to the tile; the watch starts its clock again.
+      beginPanelLoad('tuning', iframe, 'Tuning');
+      await vi.advanceTimersByTimeAsync(14_000);
+      expect(reachable).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reachable).toHaveBeenCalledWith('tuning', false, expect.any(String));
+
+      iframe.dispatchEvent(new Event('load'));
+      expect(reachable).toHaveBeenLastCalledWith('tuning', true);
+    });
+
+    test('a frame that is removed takes its load and the watch on it along', async () => {
+      const { notice, iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { removePanelIframe } = await import(FACTORY_PATH);
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(notice.querySelector('.tile-loading')).not.toBeNull();
+
+      removePanelIframe('tuning', iframe);
+      expect(iframe.isConnected).toBe(false);
+      expect(notice.querySelector('.tile-loading')).toBeNull();
+      // No not-answering notice for a frame that no longer exists.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(reachable).not.toHaveBeenCalled();
+    });
+
+    test('removing a frame whose load had stalled clears the notice it raised', async () => {
+      const { iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const { removePanelIframe } = await import(FACTORY_PATH);
+      reachable.mockClear();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(reachable).toHaveBeenLastCalledWith('tuning', false, expect.any(String));
+      removePanelIframe('tuning', iframe);
+      expect(reachable).toHaveBeenLastCalledWith('tuning', true);
+    });
+
+    test('a frame built for a window of its own has no tile and begins no load', async () => {
+      const { notice, iframe } = await create(
+        { configEndpoint: '/api/tuning/config' },
+        {
+          dock: false,
+        }
+      );
+      expect(notice.querySelector('.tile-loading')).toBeNull();
+      expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    });
   });
 
   test('builds no iframe before the panel has a URL', async () => {
