@@ -118,6 +118,13 @@ a:hover { color: var(--color-accent-light); }
   padding: 0;
 }
 
+/* A view that waits for its first data: the loading state sits in the middle
+   of the pane, not under the toolbar. */
+.view-container:has(> .osprey-loading.osprey-state) {
+  height: 100%;
+  box-sizing: border-box;
+}
+
 .view-container > * {
   animation: fadeIn 0.25s ease; /* hygiene-allow-scale: off-scale legacy value, designer to rationalize */
 }
