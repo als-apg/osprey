@@ -20,6 +20,7 @@ import threading
 from collections.abc import Coroutine, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -96,7 +97,7 @@ class _Station:
                 "schema": _Params,
                 "plan": staticmethod(_count),
                 "description": "Count the detector once.",
-                "metadata": None,
+                "metadata": SimpleNamespace(writes=True),
             },
         )()
         return qserver_startup._make_plan_function(spec, devices={DETECTOR: self.detector})
