@@ -695,7 +695,7 @@ def test_stop_run_renders_the_abort_prompt_end_to_end(
         reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "stop_run"))
 
     assert "ABORTS THE PLAN THAT IS RUNNING NOW" in reason
-    assert "left wherever the plan moved it" in reason
+    assert "one without keeps moving to its target" in reason
 
 
 def test_queue_start_with_an_unreachable_bridge_says_the_queue_is_unseen(

@@ -1048,9 +1048,10 @@ def test_stop_describers_state_the_limit_and_name_the_tool_that_has_none(approva
 
 def test_stop_run_describer_states_what_an_abort_costs(approval, fake_bridge):
     """The abort's own approval prompt. It has to be honest in both
-    directions: not a routine stop (the plan's remainder is discarded and the
-    machine stays where it stopped), and not something to hesitate over when a
-    machine needs stopping — which is why it also names what is running."""
+    directions: not a routine stop (the plan's remainder is discarded and a
+    device without a stop command keeps moving), and not something to
+    hesitate over when a machine needs stopping — which is why it also names
+    what is running."""
     fake_bridge(
         {
             "/queue": {
@@ -1063,7 +1064,7 @@ def test_stop_run_describer_states_what_an_abort_costs(approval, fake_bridge):
     lines = approval._describe_stop_run({}, {})
 
     assert "ABORTS THE PLAN THAT IS RUNNING NOW" in lines[0]
-    assert "left wherever the plan moved it" in lines[0]
+    assert "one without keeps moving to its target" in lines[0]
     assert "data" in lines[0], "what survives an abort matters as much as what does not"
     # The shared activity lines still run, so the approver sees what is running.
     assert any("A PLAN IS ALREADY RUNNING" in line for line in lines)
