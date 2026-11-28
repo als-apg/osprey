@@ -148,6 +148,17 @@ opened again until its backend answers.
 If the agent points a panel that is not answering at a new page, the page
 loads on the backend's next answer.
 
+When the whole page froze
+-------------------------
+
+The built-in panels run in the web terminal's own process, so work that holds
+it stalls every request of that login at once. The terminal counts each such
+stall longer than half a second. The Health panel shows the count for the last
+hour and the longest stall as the **Web terminal** entry of its panels tile,
+and the terminal's log has one line per stall with its time and length.
+``osprey health`` on the command line runs in another process and does not
+show the entry.
+
 Panels backed by a URL
 ----------------------
 
