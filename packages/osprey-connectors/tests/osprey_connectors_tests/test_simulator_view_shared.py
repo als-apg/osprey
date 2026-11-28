@@ -251,3 +251,34 @@ async def test_two_directories_build_the_rows_of_one_view_once(
     assert answers == ["simulator view read: 2 PVs"] * 2
     assert len(built) == 1
     assert parses == [ADDRESSES_SCHEMA, VARIABLES_SCHEMA]
+
+
+def test_two_spellings_of_one_directory_open_one_view(tmp_path: Path, parses: list[str]) -> None:
+    view_dir = _write(tmp_path / "render" / "view")
+    (tmp_path / "link").symlink_to(tmp_path / "render", target_is_directory=True)
+
+    first = SimulatorView.open(view_dir)
+    by_parent = SimulatorView.open(tmp_path / "render" / "view" / ".." / "view")
+    by_link = SimulatorView.open(tmp_path / "link" / "view")
+    by_name = SimulatorView.open(str(view_dir))
+
+    assert by_parent is first
+    assert by_link is first
+    assert by_name is first
+    assert first.path == view_dir
+    assert parses == [ADDRESSES_SCHEMA]
+    assert len(view_module._OPENED) == 1
+
+
+def test_a_changed_file_is_read_again_under_either_spelling(tmp_path: Path) -> None:
+    view_dir = _write(tmp_path / "view")
+    spelled = tmp_path / "view" / ".." / "view"
+    first = SimulatorView.open(view_dir)
+
+    _write(view_dir, code="OTHER")
+    second = SimulatorView.open(spelled)
+
+    assert second is not first
+    assert second.code == "OTHER"
+    assert SimulatorView.open(view_dir) is second
+    assert len(view_module._OPENED) == 1

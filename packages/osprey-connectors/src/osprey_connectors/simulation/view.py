@@ -424,8 +424,8 @@ class SimulatorView:
     one this OSPREY reads.
 
     :meth:`open`, and so :meth:`of_render`, :meth:`of_project` and
-    :meth:`find`, answer one view per directory for the life of the process:
-    a second call is given the view the first one read, for as long as the
+    :meth:`find`, answer one view per directory for the life of the process,
+    however its path is spelled: a second call is given the view the first one read, for as long as the
     stat of each view file (inode, size and modification time) is the one it
     was read under. A file that changed, appeared or went drops it, and the
     call reads the directory again; so does a file written in the two seconds
@@ -465,17 +465,18 @@ class SimulatorView:
                 :data:`ADDRESSES_SCHEMA`.
         """
         path = Path(view_dir)
+        key = (cls, path.resolve())
         with _OPENED_LOCK:
             started_ns = time.time_ns()
             signature = _signature(path)
-            held = _OPENED.get((cls, path))
+            held = _OPENED.get(key)
             if held is not None and held[0] == signature:
                 return held[1]
-            _OPENED.pop((cls, path), None)
+            _OPENED.pop(key, None)
             view = cls(path)
             newest = max((stat[2] for stat in signature if stat is not None), default=0)
             if signature == _signature(path) and newest + _SETTLE_NS < started_ns:
-                _OPENED[(cls, path)] = (signature, view)
+                _OPENED[key] = (signature, view)
             return view
 
     @classmethod
@@ -907,8 +908,8 @@ class SimulatorView:
         return self.path / SCENARIOS_DIR / name
 
 
-#: The view :meth:`SimulatorView.open` last read for each directory, with the
-#: stat signature it was read under.
+#: The view :meth:`SimulatorView.open` last read for each directory, by its
+#: resolved path, with the stat signature it was read under.
 _OPENED: dict[tuple[type, Path], tuple[tuple[_FileStat, ...], SimulatorView]] = {}
 _OPENED_LOCK = threading.Lock()
 
