@@ -686,7 +686,8 @@ export function abortControl(state) {
   }
   return {
     note: running
-      ? 'Click again to abort: the rest of the running plan is dropped, and hardware stays where it is.'
+      ? 'Click again to abort: the rest of the running plan is dropped. ' +
+        'A device with a stop command is sent it; one without keeps moving to its target.'
       : 'No plan is running in the last frame seen; the abort is still sent and the bridge answers.',
     running,
   };
@@ -892,8 +893,8 @@ export function abortButtonClass(confirmArmed) {
  *
  * `writeOutcomeTone` reserves green for outcomes that cannot move hardware,
  * which an abort technically satisfies — and green would still be wrong. A
- * successful abort means a plan was destroyed and the machine is sitting at
- * whatever position it stopped at; that is a moment to register, not to
+ * successful abort means a plan was destroyed and a device without a stop
+ * command may still be moving; that is a moment to register, not to
  * celebrate.
  *
  * @returns {'warn'}
@@ -918,8 +919,9 @@ export function abortOutcomeTone() {
  */
 export function abortSuccessMessage(body) {
   const parts = [
-    'Abort sent — the running plan was stopped where it was. Hardware is left ' +
-      'wherever the plan stopped; check positions before anything else runs.',
+    'Abort sent — the rest of the running plan was dropped. A device with a stop ' +
+      'command is sent it; one without keeps moving to its target. Check positions ' +
+      'before anything else runs.',
   ];
   if (body && typeof body === 'object' && body.abort_pending === true) {
     parts.push('The manager is still unwinding the run.');
