@@ -39,6 +39,7 @@ from osprey.agent_runner import (
 )
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice
 from osprey.agent_runner.clean_env import add_panel_token, build_clean_env
+from osprey.agent_runner.primitives import resolve_chat_models
 from osprey.agent_runner.sdk_context import (
     PermissionResultAllow,
     PermissionResultDeny,
@@ -439,6 +440,19 @@ def default_chat_model(project_dir: str) -> str | None:
     except Exception:
         logger.debug("Could not resolve the default model of %s", project_dir, exc_info=True)
         return None
+
+
+def chat_models(project_dir: str) -> list[str]:
+    """The models a chat in *project_dir* can switch to. BLOCKING; never raises.
+
+    See :func:`~osprey.agent_runner.primitives.resolve_chat_models`. Empty when
+    the config cannot be read: the chat then offers no switch.
+    """
+    try:
+        return resolve_chat_models(Path(project_dir))
+    except Exception:
+        logger.debug("Could not resolve the chat models of %s", project_dir, exc_info=True)
+        return []
 
 
 def _read_render(project_dir: str) -> _RenderFacts:
@@ -1027,6 +1041,11 @@ class OperatorSession:
             self._active_token = None
             return True
         return False
+
+    @property
+    def model(self) -> str | None:
+        """The model that answers in this chat; ``None`` until one is known."""
+        return self._model
 
     @property
     def in_flight(self) -> bool:
@@ -1804,6 +1823,41 @@ class OperatorSession:
         if token in self._consumers or token == self._orphan_token:
             return
         self.release_turn(token)
+
+    async def set_model(self, model: str, *, turn_token: int | None = None) -> None:
+        """Switch the model that answers in this chat, between turns.
+
+        The conversation goes on with *model* from the next prompt, and every
+        feed is told with a ``model`` frame. The choice lasts as long as this
+        child: a new conversation starts on the deployment's model.
+
+        Args:
+            model: The model id to answer with.
+            turn_token: The guard of a turn the caller holds and has not yet
+                run: the switch then goes ahead of that turn's prompt.
+
+        Raises:
+            TurnInProgressError: When a turn is in flight or the CLI is
+                answering on its own; the switch waits for the agent to be idle.
+            RuntimeError: When no agent runs for the chat.
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        agent = self._connected_agent
+        if agent is None:
+            raise RuntimeError("no agent runs for this chat")
+        if self._turn_open or self._pending_turn or self._in_response:
+            raise TurnInProgressError("a turn is in flight for this session")
+        if turn_token is not None and turn_token == self._active_token:
+            await agent.set_model(model)
+        else:
+            # The guard keeps a prompt from starting while the switch is on its way.
+            token = self.acquire_turn()
+            try:
+                await agent.set_model(model)
+            finally:
+                self.release_turn(token)
+        self._model = model
+        await self._emit({"type": "model", "model": model})
 
     async def interrupt(self) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.

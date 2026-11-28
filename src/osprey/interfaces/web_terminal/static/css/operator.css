@@ -2534,6 +2534,30 @@ html:not([data-agent-surface="terminal"]) .terminal-card > .terminal-header {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+/* A provider that serves a choice makes the tag a menu button: it underlines
+   on hover, and while the agent answers it reads as inert. */
+.op-context-model[aria-haspopup]:not(:disabled) {
+  cursor: pointer;
+}
+
+.op-context-model[aria-haspopup]:not(:disabled):hover,
+.op-context-model[aria-expanded="true"] {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.op-context-model:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-xs);
 }
 
 /* From the warning level up the bar and the figure take the warning colour; the

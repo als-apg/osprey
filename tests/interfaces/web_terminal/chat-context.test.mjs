@@ -19,14 +19,37 @@ import {
   contextLevel,
   initChatContext,
   modelLabel,
+  modelMenuItems,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-context.js';
 
 /** @type {Array<() => void>} */
 let stops = [];
 
+/** The models the stubbed server serves; a test sets it before mounting. */
+let served = /** @type {string[]} */ ([]);
+/** The answer the stubbed server gives a switch, by status and error slug. */
+let switchAnswer = { status: 200, error: '' };
+/** The switches the page asked for: [url, body]. */
+let switches = /** @type {Array<[string, any]>} */ ([]);
+
 beforeEach(() => {
   vi.stubGlobal('marked', { parse: /** @param {string} t */ (t) => t });
   vi.stubGlobal('DOMPurify', { sanitize: /** @param {string} h */ (h) => h });
+  served = [];
+  switchAnswer = { status: 200, error: '' };
+  switches = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (/** @type {string} */ url, /** @type {RequestInit} */ init = {}) => {
+      if (String(url).endsWith('/api/chat/models')) {
+        return new Response(JSON.stringify({ models: served, default: served[0] ?? null }));
+      }
+      switches.push([String(url), JSON.parse(String(init.body))]);
+      const { status, error } = switchAnswer;
+      const body = status === 200 ? { model: 'x' } : { detail: { error } };
+      return new Response(JSON.stringify(body), { status });
+    })
+  );
 });
 
 afterEach(() => {
@@ -44,7 +67,7 @@ afterEach(() => {
  * @returns {import('../../../src/osprey/interfaces/web_terminal/static/js/chat-features.js').ChatFeatureContext}
  */
 function contextOf(messages, inputArea, renderer) {
-  return /** @type {any} */ ({ messages, inputArea, renderer });
+  return /** @type {any} */ ({ messages, inputArea, renderer, getKey: () => 'chat-1' });
 }
 
 /** A chat's log, its composer and the meter the feature puts in the composer. */
@@ -246,5 +269,93 @@ describe('the model tag', () => {
     expect(bar.hidden).toBe(true);
     expect(meter.hidden).toBe(false);
     expect(tagOf(meter).textContent).toBe('Sonnet-4-5');
+  });
+});
+
+describe('the model menu', () => {
+  /** Mount once the served list has loaded; the tag of the line. */
+  async function mountServed(/** @type {string[]} */ models) {
+    served = models;
+    const mounted = mount();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    const tag = /** @type {HTMLButtonElement} */ (mounted.meter.querySelector('.op-context-model'));
+    return { ...mounted, tag };
+  }
+
+  /** The rows of the open menu. */
+  function rows() {
+    return [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map(
+      (el) => /** @type {HTMLElement} */ (el)
+    );
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test('rows read as the tag does, the current one checked, the default marked', () => {
+    const items = modelMenuItems(
+      ['claude-sonnet-5', 'claude-opus-5-5'],
+      'claude-opus-5-5',
+      () => {}
+    );
+    expect(items[0]).toEqual({ heading: 'Model' });
+    expect(items.slice(1).map((i) => [i.label, i.hint, i.checked, i.tip])).toEqual([
+      ['Sonnet-5', 'default', false, 'claude-sonnet-5'],
+      ['Opus-5-5', undefined, true, 'claude-opus-5-5'],
+    ]);
+  });
+
+  test('models that would read alike are named by their full ids', () => {
+    const items = modelMenuItems(['claude-haiku-4-5', 'claude-haiku-4-5-20251001'], null, () => {});
+    expect(items.slice(1).map((i) => i.label)).toEqual([
+      'claude-haiku-4-5',
+      'claude-haiku-4-5-20251001',
+    ]);
+  });
+
+  test('one served model leaves the tag a name, not a menu button', async () => {
+    const { tag } = await mountServed(['claude-sonnet-5']);
+    emitChat('model', { model: 'claude-sonnet-5' });
+    expect(tag.disabled).toBe(true);
+    expect(tag.hasAttribute('aria-haspopup')).toBe(false);
+  });
+
+  test('a pick posts the switch and the tag names the new model', async () => {
+    const { tag } = await mountServed(['claude-sonnet-5', 'claude-opus-5-5']);
+    emitChat('model', { model: 'claude-sonnet-5' });
+    expect(tag.disabled).toBe(false);
+    expect(tag.getAttribute('aria-haspopup')).toBe('menu');
+
+    tag.click();
+    const opus = rows().find((r) => r.textContent?.includes('Opus-5-5'));
+    opus?.click();
+
+    await vi.waitFor(() => expect(tag.textContent).toBe('Opus-5-5'));
+    expect(switches).toEqual([['/api/chat/chat-1/model', { model: 'claude-opus-5-5' }]]);
+  });
+
+  test('the tag is inert while this tab streams', async () => {
+    const { tag } = await mountServed(['claude-sonnet-5', 'claude-opus-5-5']);
+    emitChat('model', { model: 'claude-sonnet-5' });
+    emitChat('busy', { busy: true });
+    expect(tag.disabled).toBe(true);
+    emitChat('busy', { busy: false });
+    expect(tag.disabled).toBe(false);
+  });
+
+  test('a switch refused while another tab runs a turn says so in the log', async () => {
+    const { tag, messages } = await mountServed(['claude-sonnet-5', 'claude-opus-5-5']);
+    emitChat('model', { model: 'claude-sonnet-5' });
+    switchAnswer = { status: 409, error: 'turn_in_progress' };
+
+    tag.click();
+    rows()
+      .find((r) => r.textContent?.includes('Opus-5-5'))
+      ?.click();
+
+    await vi.waitFor(() => expect(messages.textContent).toContain('once the agent has answered'));
+    expect(tag.textContent).toBe('Sonnet-5');
   });
 });

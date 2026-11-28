@@ -30,6 +30,9 @@ const SESSION_CHAT_ENDPOINT = '/api/session-chat';
 /** The project's slash commands, backing the chat's suggestions. */
 const COMMANDS_ENDPOINT = '/api/chat/commands';
 
+/** The models a chat can switch to, backing the model tag's menu. */
+const MODELS_ENDPOINT = '/api/chat/models';
+
 /** The project's MCP servers with their tools, backing the chat's `/mcp`. */
 const MCP_SERVERS_ENDPOINT = '/api/mcp-servers';
 
@@ -461,6 +464,38 @@ export async function fetchHistory(key) {
 export async function fetchCommands() {
   const body = await fetchJSON(COMMANDS_ENDPOINT);
   return Array.isArray(body?.commands) ? body.commands : [];
+}
+
+/**
+ * Read the models a chat can switch to: the ones the provider serves, the
+ * deployment's main model first. A body without a list yields an empty one; a
+ * transport failure or a non-2xx status rejects.
+ * @returns {Promise<string[]>}
+ */
+export async function fetchChatModels() {
+  const body = await fetchJSON(MODELS_ENDPOINT);
+  return Array.isArray(body?.models)
+    ? body.models.filter((/** @type {unknown} */ m) => typeof m === 'string')
+    : [];
+}
+
+/**
+ * Switch the model that answers in *chatId*, from its next prompt on. A chat
+ * with no agent yet keeps the choice for its first prompt. Rejects with a
+ * {@link TransportError}: 409 `turn_in_progress` while the agent is
+ * answering, 400 `unknown_model`, 502 `model_switch_failed`.
+ * @param {string} chatId
+ * @param {string} model
+ * @returns {Promise<Response>}
+ */
+export async function chooseChatModel(chatId, model) {
+  const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/model`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  if (!res.ok) throw await transportError(res);
+  return res;
 }
 
 /**

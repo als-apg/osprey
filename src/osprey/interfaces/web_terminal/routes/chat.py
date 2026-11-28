@@ -50,6 +50,7 @@ from osprey.interfaces.web_terminal.operator_session import (
     TurnInProgressError,
     TurnSilenceTimeout,
     build_operator_child_env,
+    chat_models,
     default_chat_model,
     is_terminal_event,
     mark_turn_end,
@@ -107,6 +108,17 @@ class ChatRequest(BaseModel):
 
     prompt: str
     chat_id: str
+
+
+class ModelChoice(BaseModel):
+    """Body of ``POST /api/chat/{chat_id}/model``: one of ``GET /api/chat/models``."""
+
+    model: str
+
+
+#: How many chats with no agent yet can hold a model choice. The ids are the
+#: client's own, so the oldest choice goes when a new one would pass this.
+_PENDING_MODELS_MAX = 256
 
 
 class PermissionAnswer(BaseModel):
@@ -355,6 +367,22 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
                 "message": "A turn is already in flight for this chat.",
             },
         ) from None
+
+    pending = _pending_models(request).pop(chat_id, None)
+    if pending is not None and pending != session.model:
+        # Chosen before the chat had an agent: it answers from this first prompt.
+        try:
+            await session.set_model(pending, turn_token=token)
+        except Exception:
+            session.release_turn(token)
+            logger.warning("Could not switch chat %s to %s", chat_id, pending, exc_info=True)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": "model_switch_failed",
+                    "message": f"The agent could not switch to {pending}.",
+                },
+            ) from None
 
     return session, token, result.spawned and result.resume_id is None
 
@@ -679,6 +707,80 @@ async def _default_model(request: Request) -> str | None:
     return cast("str | None", state.chat_default_model)
 
 
+def _pending_models(request: Request) -> dict[str, str]:
+    """Model choices made for chats that have no agent yet, by chat id."""
+    state = request.app.state
+    if not hasattr(state, "chat_pending_models"):
+        state.chat_pending_models = {}
+    return cast("dict[str, str]", state.chat_pending_models)
+
+
+async def _chat_models(request: Request) -> list[str]:
+    """The models a chat can switch to, resolved once per app, off the event loop."""
+    state = request.app.state
+    if not hasattr(state, "chat_models"):
+        state.chat_models = await asyncio.to_thread(chat_models, state.project_cwd)
+    return cast("list[str]", state.chat_models)
+
+
+@router.get("/api/chat/models")
+async def list_chat_models(request: Request) -> dict[str, Any]:
+    """The models a chat can switch to, and the deployment's default."""
+    return {"models": await _chat_models(request), "default": await _default_model(request)}
+
+
+@router.post("/api/chat/{chat_id}/model")
+async def choose_chat_model(chat_id: str, body: ModelChoice, request: Request) -> dict[str, str]:
+    """Switch the model that answers in the chat, from its next prompt on.
+
+    A chat with an agent switches at once and every tab is told with a
+    ``model`` frame. A chat with none yet keeps the choice, and its first
+    prompt starts the agent on it. The choice lasts for the conversation: a
+    new one starts on the deployment's model.
+
+    400 ``unknown_model`` for a model the provider does not serve; 409
+    ``turn_in_progress`` while the agent is answering; 502
+    ``model_switch_failed`` when the agent does not take the switch.
+    """
+    models = await _chat_models(request)
+    if body.model not in models:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "unknown_model",
+                "message": f"{body.model} is not a model this deployment serves.",
+            },
+        )
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    if session is None or not session.is_active:
+        pending = _pending_models(request)
+        pending.pop(chat_id, None)
+        if len(pending) >= _PENDING_MODELS_MAX:
+            pending.pop(next(iter(pending)))
+        pending[chat_id] = body.model
+        return {"model": body.model}
+    try:
+        await session.set_model(body.model)
+    except TurnInProgressError:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "turn_in_progress",
+                "message": "The model can be switched once the agent has answered.",
+            },
+        ) from None
+    except Exception:
+        logger.warning("Could not switch chat %s to %s", chat_id, body.model, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "model_switch_failed",
+                "message": f"The agent could not switch to {body.model}.",
+            },
+        ) from None
+    return {"model": body.model}
+
+
 @router.get("/api/chat/{chat_id}/events")
 async def chat_events(chat_id: str, request: Request) -> Response:
     """A live feed of everything the chat's agent does, for any tab bound to it.
@@ -696,7 +798,7 @@ async def chat_events(chat_id: str, request: Request) -> Response:
     registry = request.app.state.operator_registry
     session = registry.get_chat_session(chat_id)
     if session is None or not session.is_active:
-        model = await _default_model(request)
+        model = _pending_models(request).get(chat_id) or await _default_model(request)
         return Response(status_code=204, headers={CHAT_MODEL_HEADER: model} if model else None)
     feed, hello = session.subscribe()
 
@@ -733,6 +835,7 @@ async def delete_chat(chat_id: str, request: Request) -> Response:
     hard-torn-down regardless. An unknown ``chat_id`` is a no-op. Always 204.
     """
     registry = request.app.state.operator_registry
+    _pending_models(request).pop(chat_id, None)
     await registry.terminate_chat_session(chat_id)
     return Response(status_code=204)
 

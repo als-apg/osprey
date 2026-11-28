@@ -11,7 +11,13 @@
  * The same line names the model that answers in the chat, short (see
  * {@link modelLabel}), with the full id in its title. The live feed's snapshot
  * names the model (the `model` chat event), and so does each `init` frame.
- * The tag only shows the model: it is not a control.
+ *
+ * The tag is a button when the provider serves more than one model: it opens a
+ * menu of them, the current one checked, and a pick switches the chat from its
+ * next prompt on. A chat with no agent yet starts its agent on the pick. The
+ * switch waits while the agent answers, so the button is disabled while this
+ * tab streams; a turn started elsewhere answers the pick with a notice. The
+ * pick lasts for the conversation: a new one starts on the deployment's model.
  *
  * A replayed frame is history being redrawn, not something that happened now,
  * so it never changes the meter or the tag.
@@ -19,8 +25,10 @@
  * @module chat-context
  */
 
+import { openContextMenu } from '/design-system/js/context-menu.js';
+import { chooseChatModel, fetchChatModels } from './chat-client.js';
 import { elem } from './chat-dom.js';
-import { onChat } from './chat-events.js';
+import { emitChat, onChat } from './chat-events.js';
 
 /** The share of the context window, in percent, from which the meter warns. */
 export const CONTEXT_WARN_PERCENT = 80;
@@ -55,6 +63,34 @@ export function modelLabel(model) {
 }
 
 /**
+ * The menu's rows for *models*, *current* checked. Each row reads as the tag
+ * does; models that would read alike are named by their full ids instead.
+ * @param {string[]} models - the deployment's main model first
+ * @param {string | null} current
+ * @param {(model: string) => void} choose
+ * @returns {import('/design-system/js/context-menu.js').MenuItem[]}
+ */
+export function modelMenuItems(models, current, choose) {
+  const labels = models.map(modelLabel);
+  return [
+    { heading: 'Model' },
+    ...models.map((id, i) => ({
+      label: labels.indexOf(labels[i]) === labels.lastIndexOf(labels[i]) ? labels[i] : id,
+      hint: i === 0 ? 'default' : undefined,
+      tip: id,
+      checked: id === current,
+      run: () => choose(id),
+    })),
+  ];
+}
+
+/** What the log says when a switch is refused, by the server's error slug. */
+const SWITCH_REFUSED = {
+  turn_in_progress: 'The model can be switched once the agent has answered.',
+  unknown_model: 'That model is not served by this deployment.',
+};
+
+/**
  * A reading's percentage as the meter states it: a whole number from 0 to 100.
  * @param {unknown} value
  * @returns {number}
@@ -85,15 +121,67 @@ export function initChatContext(ctx) {
   const hint = elem('span', 'op-context-hint', CONTEXT_HINT);
   hint.id = `op-context-hint-${nextHintId++}`;
   hint.hidden = true;
-  // The tag starts the line; the meter follows it (see operator.css).
-  const tag = elem('span', 'op-context-model');
-  tag.setAttribute('role', 'note');
+  // The tag starts the line; the meter follows it (see operator.css). It is a
+  // button that stays inert until the provider is known to serve a choice.
+  const tag = /** @type {HTMLButtonElement} */ (elem('button', 'op-context-model'));
+  tag.type = 'button';
   tag.hidden = true;
+  tag.disabled = true;
   root.append(tag, bar, label, hint);
   ctx.inputArea.append(root);
 
   /** Whether the meter has a reading to show. */
   let reading = false;
+  /** The model the tag names; null while none is known. */
+  let current = /** @type {string | null} */ (null);
+  /** The models the chat can switch to; fewer than two leaves the tag inert. */
+  let models = /** @type {string[]} */ ([]);
+  /** Whether this tab's console is streaming or handing over. */
+  let busy = false;
+
+  function syncButton() {
+    const choice = models.length > 1;
+    tag.disabled = !choice || busy;
+    if (choice) tag.setAttribute('aria-haspopup', 'menu');
+    else tag.removeAttribute('aria-haspopup');
+  }
+
+  /** @param {string} model */
+  async function choose(model) {
+    if (model === current) return;
+    try {
+      await chooseChatModel(ctx.getKey(), model);
+      showModel(model);
+    } catch (err) {
+      const slug = /** @type {{ slug?: string }} */ (err).slug ?? '';
+      const text =
+        SWITCH_REFUSED[/** @type {keyof typeof SWITCH_REFUSED} */ (slug)] ??
+        `Could not switch to ${modelLabel(model)}.`;
+      ctx.messages.append(elem('div', 'op-system', text));
+      emitChat('notice', { text });
+    }
+  }
+
+  tag.addEventListener('click', () => {
+    if (tag.disabled) return;
+    openContextMenu({
+      x: 0,
+      y: 0,
+      triggerEl: tag,
+      anchorEl: ctx.inputArea,
+      ariaLabel: 'Model',
+      items: modelMenuItems(models, current, (model) => void choose(model)),
+    });
+  });
+
+  fetchChatModels()
+    .then((list) => {
+      models = list;
+      syncButton();
+    })
+    .catch(() => {
+      /* no list: the tag only names the model */
+    });
 
   /** The line shows while the meter has a reading or the tag names a model. */
   function syncLine() {
@@ -138,6 +226,7 @@ export function initChatContext(ctx) {
   /** @param {unknown} model - the model id the server names; anything else hides the tag */
   function showModel(model) {
     const id = typeof model === 'string' ? model.trim() : '';
+    current = id || null;
     tag.hidden = !id;
     tag.textContent = id ? modelLabel(id) : '';
     if (id) {
@@ -160,6 +249,10 @@ export function initChatContext(ctx) {
     // frames, which say when the chat's model changes, not the log.
     onChat('reset', clear),
     onChat('model', ({ model }) => showModel(model)),
+    onChat('busy', ({ busy: on }) => {
+      busy = on;
+      syncButton();
+    }),
   ];
 
   return () => {
