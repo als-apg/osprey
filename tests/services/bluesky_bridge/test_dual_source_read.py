@@ -356,9 +356,9 @@ def test_live_and_tiled_snapshots_of_one_run_agree_on_its_units(
     stored = app_module._tiled_run_snapshot("run-units")
 
     assert live is not None and stored is not None
-    assert live["units"] == stored["units"]
+    assert live.units == stored.units
     declared = descriptor["data_keys"]
-    assert live["units"] == {
+    assert live.units == {
         key: entry["units"] for key, entry in declared.items() if "units" in entry
     }
 
@@ -401,7 +401,7 @@ def test_live_and_tiled_snapshots_of_one_run_agree_on_its_shapes(
     stored = app_module._tiled_run_snapshot("run-shapes")
 
     assert live is not None and stored is not None
-    assert live["shapes"] == stored["shapes"] == {"x": [], "wave": [2]}
+    assert live.shapes == stored.shapes == {"x": [], "wave": [2]}
 
 
 # =========================================================================

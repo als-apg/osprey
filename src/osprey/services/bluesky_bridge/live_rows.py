@@ -77,7 +77,7 @@ import sys
 from collections import OrderedDict
 from datetime import UTC, date, datetime
 from threading import Lock
-from typing import Any
+from typing import Any, NamedTuple
 
 from osprey.config_guards import require_positive_int_str
 
@@ -157,36 +157,66 @@ def _cell_bytes(cell: Any) -> int:
 
 
 _lock = Lock()
-# Each buffer is keyed by run uid and holds the run's "columns" and "rows",
-# whether it is "partial", how many events it has seen ("total_seen"), its
-# "plan" stamp, each column's declared "units" and "shapes", and "objects",
-# the columns each device recorded.
+# Each buffer is keyed by run uid and holds the fields of a `RunSnapshot`
+# other than ``run_uid``.
 _buffers: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
 
-def get(run_uid: str) -> dict[str, Any] | None:
-    """A snapshot of the live buffer for *run_uid* (or None if unknown).
+class RunSnapshot(NamedTuple):
+    """Everything one source knows about a run.
 
-    ``columns``, ``rows``, ``units``, ``shapes`` and ``objects`` are copies, so a caller cannot reach
-    back into the buffer through them. A cell that is a list is not copied: it
-    is shared with the buffer, and a caller must not mutate it. ``plan`` is
-    whatever the recorder was handed and is returned by reference — this module
-    never inspects or mutates it, and neither may a caller.
+    The live buffer (`get`) and the durable catalog both answer with this, and
+    the data and figure routes read either the same way.
+
+    ``columns`` is the run's column names, in the order every row's values
+    follow. ``rows`` is the stored rows, each cell a JSON reading value or a
+    refusal (`json_cell`). ``total_seen`` is how many events the run has
+    produced, which can exceed ``len(rows)`` when storage stopped at its cap.
+    ``partial`` is true until the run's stop document lands. ``plan`` is the
+    stamp the enqueue path recorded for the run; nothing here inspects it.
+    ``units`` and ``shapes`` are each column's unit and shape as the run's
+    descriptors declare them; a column they do not name declared none.
+    ``objects`` is the columns each device recorded, by device name.
+    ``run_uid`` is the RunEngine's own uid, or ``None`` when the source does
+    not know it.
+    """
+
+    columns: list[str]
+    rows: list[list[Any]]
+    total_seen: int
+    partial: bool
+    plan: Any
+    units: dict[str, str]
+    shapes: dict[str, list[int | None]]
+    objects: dict[str, list[str]]
+    run_uid: str | None = None
+
+
+def get(run_uid: str) -> RunSnapshot | None:
+    """A `RunSnapshot` of the live buffer for *run_uid* (or None if unknown).
+
+    The buffer holds no record of the RunEngine's uid, so ``run_uid`` is
+    ``None``. ``columns``, ``rows``, ``units``, ``shapes`` and ``objects`` are
+    copies, so a caller cannot reach back into the buffer through them. A cell
+    that is a list is not copied: it is shared with the buffer, and a caller
+    must not mutate it. ``plan`` is whatever the recorder was handed and is
+    returned by reference — this module never inspects or mutates it, and
+    neither may a caller.
     """
     with _lock:
         buf = _buffers.get(run_uid)
         if buf is None:
             return None
-        return {
-            "columns": list(buf["columns"]),
-            "rows": [list(row) for row in buf["rows"]],
-            "partial": buf["partial"],
-            "total_seen": buf["total_seen"],
-            "plan": buf["plan"],
-            "units": dict(buf["units"]),
-            "shapes": {column: list(shape) for column, shape in buf["shapes"].items()},
-            "objects": {device: list(keys) for device, keys in buf["objects"].items()},
-        }
+        return RunSnapshot(
+            columns=list(buf["columns"]),
+            rows=[list(row) for row in buf["rows"]],
+            partial=buf["partial"],
+            total_seen=buf["total_seen"],
+            plan=buf["plan"],
+            units=dict(buf["units"]),
+            shapes={column: list(shape) for column, shape in buf["shapes"].items()},
+            objects={device: list(keys) for device, keys in buf["objects"].items()},
+        )
 
 
 def declared_units(descriptor: Any) -> dict[str, str]:

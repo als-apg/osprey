@@ -58,7 +58,7 @@ from osprey.services.bluesky_bridge.figure import (
 from osprey.services.bluesky_bridge.figure import (
     BarsMark as FigBarsMark,
 )
-from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder, RunSnapshot
 from osprey.services.bluesky_bridge.plan_fields import (
     OptionalMovableChannel,
     TriggeredChannel,
@@ -511,16 +511,16 @@ def test_malformed_source_snapshot_is_params_mismatch(
     monkeypatch.setattr(
         live_rows,
         "get",
-        lambda run_id: {
-            "columns": ["m"],
-            "rows": [[1.0], [2.0]],
-            "partial": True,
-            "total_seen": 1,  # fewer than the rows physically present: impossible
-            "plan": None,
-            "units": {},
-            "shapes": {},
-            "objects": {},
-        },
+        lambda run_id: RunSnapshot(
+            columns=["m"],
+            rows=[[1.0], [2.0]],
+            partial=True,
+            total_seen=1,  # fewer than the rows physically present: impossible
+            plan=None,
+            units={},
+            shapes={},
+            objects={},
+        ),
     )
 
     body = _get_figure(client, "run-1")
@@ -577,16 +577,16 @@ def test_render_is_handed_the_window_with_the_sources_completeness(
     monkeypatch.setattr(
         live_rows,
         "get",
-        lambda run_id: {
-            "columns": ["m"],
-            "rows": [[1.0], [2.0]],
-            "partial": True,
-            "total_seen": total_seen,
-            "plan": {"name": "watcher", "kwargs": {}},
-            "units": {},
-            "shapes": {},
-            "objects": {},
-        },
+        lambda run_id: RunSnapshot(
+            columns=["m"],
+            rows=[[1.0], [2.0]],
+            partial=True,
+            total_seen=total_seen,
+            plan={"name": "watcher", "kwargs": {}},
+            units={},
+            shapes={},
+            objects={},
+        ),
     )
 
     assert _get_figure(client, "run-1")["reason"] is None
@@ -770,17 +770,17 @@ def test_settled_hit_revalidates_total_seen_against_the_buffer(
     calls: list[list[dict[str, Any]]] = []
     _install_catalog(monkeypatch, _spec("echo", render=_counting_render(calls)))
 
-    def snapshot(total_seen: int, value: float) -> dict[str, Any]:
-        return {
-            "columns": ["m"],
-            "rows": [[value]] * total_seen,
-            "partial": False,
-            "total_seen": total_seen,
-            "plan": {"name": "echo", "kwargs": {}},
-            "units": {},
-            "shapes": {},
-            "objects": {},
-        }
+    def snapshot(total_seen: int, value: float) -> RunSnapshot:
+        return RunSnapshot(
+            columns=["m"],
+            rows=[[value]] * total_seen,
+            partial=False,
+            total_seen=total_seen,
+            plan={"name": "echo", "kwargs": {}},
+            units={},
+            shapes={},
+            objects={},
+        )
 
     monkeypatch.setattr(live_rows, "get", lambda run_id: snapshot(2, 1.0))
     _get_figure(client, "run-1")

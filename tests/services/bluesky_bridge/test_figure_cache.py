@@ -383,7 +383,7 @@ def test_the_rows_are_already_the_new_runs_when_the_generation_is_bumped(
     router("descriptor", {"uid": "desc-1", "run_start": "uid-1"})
     router("event", {"descriptor": "desc-1", "data": {"x": 1.0}})
     router("stop", {"run_start": "uid-1"})
-    assert live_rows.get("run-1")["total_seen"] == 1
+    assert live_rows.get("run-1").total_seen == 1
 
     observed: list[int] = []
 
@@ -397,7 +397,7 @@ def test_the_rows_are_already_the_new_runs_when_the_generation_is_bumped(
             self._inner(name, doc)
             if name == "start":
                 observed.append(figure_cache.snapshot_generation("run-1"))
-                observed.append(live_rows.get("run-1")["total_seen"])
+                observed.append(live_rows.get("run-1").total_seen)
 
     before = figure_cache.snapshot_generation("run-1")
     monkeypatch.setattr(document_plane, "LiveRowRecorder", _WatchingRecorder)

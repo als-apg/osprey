@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 from osprey.services.bluesky_bridge import analysis, figure_cache, live_rows
 from osprey.services.bluesky_bridge import app as app_module
 from osprey.services.bluesky_bridge.app import app
+from osprey.services.bluesky_bridge.live_rows import RunSnapshot
 from osprey.services.bluesky_bridge.plan_fields import (
     MovableChannel,
     ReadableChannels,
@@ -627,17 +628,17 @@ def test_a_run_read_back_from_storage_carries_the_same_statistics(
     """`_from_tiled` analyses the snapshot it already read, not a second read."""
     _install_catalog(monkeypatch, _spec())
     rows = [[x, y] for x, y in _gaussian_rows()]
-    snapshot = {
-        "columns": ["motor", "det"],
-        "rows": rows,
-        "total_seen": len(rows),
-        "partial": False,
-        "plan": _stamp(axis="motor", monitors=["det"]),
-        "run_uid": "engine-stored",
-        "units": {},
-        "shapes": {},
-        "objects": {},
-    }
+    snapshot = RunSnapshot(
+        columns=["motor", "det"],
+        rows=rows,
+        total_seen=len(rows),
+        partial=False,
+        plan=_stamp(axis="motor", monitors=["det"]),
+        run_uid="engine-stored",
+        units={},
+        shapes={},
+        objects={},
+    )
     monkeypatch.setattr(app_module, "_tiled_run_snapshot", lambda run_id: snapshot)
 
     result = app_module._from_tiled("run-stored", max_rows=2, offset=None, tail=False)
@@ -654,17 +655,17 @@ def test_a_stored_run_still_in_flight_after_a_restart_is_not_fitted(
 ) -> None:
     _install_catalog(monkeypatch, _spec())
     rows = [[x, y] for x, y in _gaussian_rows()]
-    snapshot = {
-        "columns": ["motor", "det"],
-        "rows": rows,
-        "total_seen": len(rows),
-        "partial": True,  # no stop document in the catalog
-        "plan": _stamp(axis="motor", monitors=["det"]),
-        "run_uid": "engine-stored",
-        "units": {},
-        "shapes": {},
-        "objects": {},
-    }
+    snapshot = RunSnapshot(
+        columns=["motor", "det"],
+        rows=rows,
+        total_seen=len(rows),
+        partial=True,  # no stop document in the catalog
+        plan=_stamp(axis="motor", monitors=["det"]),
+        run_uid="engine-stored",
+        units={},
+        shapes={},
+        objects={},
+    )
     monkeypatch.setattr(app_module, "_tiled_run_snapshot", lambda run_id: snapshot)
 
     result = app_module._from_tiled("run-stored", max_rows=100, offset=None, tail=False)

@@ -170,8 +170,8 @@ def progress(run_id: str) -> dict[str, Any] | None:
     if buffer is None and expected is None:
         return None
 
-    rows_seen = int(buffer["total_seen"]) if buffer is not None else 0
-    complete = bool(buffer is not None and not buffer["partial"])
+    rows_seen = int(buffer.total_seen) if buffer is not None else 0
+    complete = bool(buffer is not None and not buffer.partial)
     fraction: float | None = None
     if expected:
         fraction = min(1.0, rows_seen / expected)

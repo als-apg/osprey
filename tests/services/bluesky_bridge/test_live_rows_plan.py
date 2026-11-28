@@ -50,7 +50,7 @@ def test_snapshot_carries_the_plan_the_recorder_was_given() -> None:
     recorder = LiveRowRecorder(plan=_STAMP)
     recorder("start", _start_doc())
 
-    assert live_rows.get("run-1")["plan"] == _STAMP
+    assert live_rows.get("run-1").plan == _STAMP
 
 
 def test_plan_is_none_when_the_recorder_was_given_none() -> None:
@@ -59,8 +59,8 @@ def test_plan_is_none_when_the_recorder_was_given_none() -> None:
     recorder("start", _start_doc())
 
     snapshot = live_rows.get("run-1")
-    assert "plan" in snapshot
-    assert snapshot["plan"] is None
+    assert snapshot is not None
+    assert snapshot.plan is None
 
 
 def test_plan_survives_events_and_the_stop_document() -> None:
@@ -71,9 +71,9 @@ def test_plan_survives_events_and_the_stop_document() -> None:
     recorder("stop", _stop_doc())
 
     snapshot = live_rows.get("run-1")
-    assert snapshot["plan"] == _STAMP
-    assert snapshot["partial"] is False
-    assert snapshot["rows"] == [[1.0]]
+    assert snapshot.plan == _STAMP
+    assert snapshot.partial is False
+    assert snapshot.rows == [[1.0]]
 
 
 def test_the_plan_value_is_never_interpreted() -> None:
@@ -86,15 +86,15 @@ def test_the_plan_value_is_never_interpreted() -> None:
     recorder = LiveRowRecorder(plan="not-a-mapping")
     recorder("start", _start_doc())
 
-    assert live_rows.get("run-1")["plan"] == "not-a-mapping"
+    assert live_rows.get("run-1").plan == "not-a-mapping"
 
 
 def test_each_run_keeps_its_own_plan() -> None:
     LiveRowRecorder(plan=_STAMP)("start", _start_doc("run-1"))
     LiveRowRecorder(plan={"name": "orm", "kwargs": {}})("start", _start_doc("run-2"))
 
-    assert live_rows.get("run-1")["plan"] == _STAMP
-    assert live_rows.get("run-2")["plan"] == {"name": "orm", "kwargs": {}}
+    assert live_rows.get("run-1").plan == _STAMP
+    assert live_rows.get("run-2").plan == {"name": "orm", "kwargs": {}}
 
 
 def test_a_restarted_buffer_takes_the_new_recorders_plan() -> None:
@@ -102,7 +102,7 @@ def test_a_restarted_buffer_takes_the_new_recorders_plan() -> None:
     LiveRowRecorder(plan=_STAMP)("start", _start_doc("run-1"))
     LiveRowRecorder(plan={"name": "orm", "kwargs": {}})("start", _start_doc("run-1"))
 
-    assert live_rows.get("run-1")["plan"] == {"name": "orm", "kwargs": {}}
+    assert live_rows.get("run-1").plan == {"name": "orm", "kwargs": {}}
 
 
 def test_plan_is_recorded_under_the_explicit_key() -> None:
@@ -111,7 +111,7 @@ def test_plan_is_recorded_under_the_explicit_key() -> None:
     recorder("start", _start_doc("engine-uid"))
 
     assert live_rows.get("engine-uid") is None
-    assert live_rows.get("osprey-run-7")["plan"] == _STAMP
+    assert live_rows.get("osprey-run-7").plan == _STAMP
 
 
 # =========================================================================
@@ -126,7 +126,7 @@ def test_router_records_the_plan_stamped_on_the_start_document() -> None:
         _start_doc("engine-uid", osprey_run_id="osprey-run-1", **{PLAN_META_KEY: _STAMP}),
     )
 
-    assert live_rows.get("osprey-run-1")["plan"] == _STAMP
+    assert live_rows.get("osprey-run-1").plan == _STAMP
 
 
 def test_router_records_no_plan_when_the_start_document_carries_no_stamp() -> None:
@@ -136,7 +136,7 @@ def test_router_records_no_plan_when_the_start_document_carries_no_stamp() -> No
 
     snapshot = live_rows.get("engine-uid")
     assert snapshot is not None
-    assert snapshot["plan"] is None
+    assert snapshot.plan is None
 
 
 def test_router_keeps_the_stamps_of_interleaved_runs_apart() -> None:
@@ -146,8 +146,8 @@ def test_router_keeps_the_stamps_of_interleaved_runs_apart() -> None:
     router("start", _start_doc("uid-a", osprey_run_id="run-a", **{PLAN_META_KEY: _STAMP}))
     router("start", _start_doc("uid-b", osprey_run_id="run-b", **{PLAN_META_KEY: orm}))
 
-    assert live_rows.get("run-a")["plan"] == _STAMP
-    assert live_rows.get("run-b")["plan"] == orm
+    assert live_rows.get("run-a").plan == _STAMP
+    assert live_rows.get("run-b").plan == orm
 
 
 # =========================================================================
