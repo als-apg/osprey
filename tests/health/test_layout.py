@@ -176,3 +176,20 @@ def test_panels_group_by_panel_and_count_up_panels():
     assert [g["name"] for g in tile["groups"]] == ["Logbook", "Canopy", "Knowledge"]
     assert tile["issue"] == "Knowledge HTTP /health: unreachable"
     assert rows[1]["display"] == "started — not probed"
+
+
+def test_the_event_loop_row_sits_with_the_panels_under_the_web_terminal():
+    rows = [
+        _row("web_panels.ariel", "web_panels", value="up", message="LOGBOOK: reachable"),
+        _row(
+            "web_panels.event_loop",
+            "web_panels",
+            "warning",
+            value="3 stalls, longest 3.4 s",
+            message="Web terminal: 3 stalls in the last 60 min, longest 3.4 s",
+        ),
+    ]
+    tile = _components(build_layers(rows, {}))["panels"]
+
+    assert [g["name"] for g in tile["groups"]] == ["Logbook", "Web terminal"]
+    assert tile["issue"] == "Web terminal event loop: 3 stalls, longest 3.4 s"
