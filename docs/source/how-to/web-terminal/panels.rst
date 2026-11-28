@@ -291,6 +291,36 @@ Two boundaries are worth saying out loud:
   the note under `Adding your own panel`_. A service that authenticates its own
   callers that way cannot be driven as a panel, themed or not.
 
+The loading bar on a tile
+-------------------------
+
+From the moment a panel's frame is created, and again when the panel is
+reloaded, its tile shows a thin loading bar along its top edge. A tile that is
+still blank after 0.4 s also shows *Loading* and the panel's name; once the
+page has loaded only the bar remains, over the panel. After 8 s the tile says
+the connection is slow.
+
+The bar ends when the panel says it can be driven. A panel that calls
+``markPageReady()`` needs nothing more: ``page-ready.js`` posts the end state
+to the terminal. A page that does not use that script can post the same
+message itself:
+
+.. code-block:: javascript
+
+   window.parent.postMessage(
+     { type: 'osprey-page-ready', state: 'ready' },  // or 'failed'
+     window.location.origin,
+   );
+
+The terminal takes the message only from its own origin and only from the
+frame that is loading, and reads ``canopy-host-page-ready`` with the same
+payload as the same thing. ``failed`` ends the bar as well and leaves the
+panel's own error in view. A page that never reports still ends the bar: a
+page with no ``data-page-ready`` mark, or one the terminal may not read (a
+panel at an opaque origin, a proxied service's own interface), is done when
+its frame has loaded. If the page has not arrived after 15 s, the tile's
+*not answering* notice replaces the bar.
+
 Handing keyboard focus back
 ---------------------------
 

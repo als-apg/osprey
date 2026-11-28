@@ -537,6 +537,20 @@ A late page loads the writer by its own tag,
 of every other module and deferred script, and loads no own module `async`, so
 the writer hears every one of them. A waiter stops on either end state.
 
+A framed page also tells its parent, once, when it reaches an end state. The
+writer posts it to the page's own origin, so a page that is not framed, or
+that runs at an opaque origin, says nothing:
+
+| Message | Payload | Receiver |
+|---|---|---|
+| `osprey-page-ready` | `{state: 'ready' \| 'failed'}` | The web terminal's tile loading indicator (`web_terminal/static/js/panel-loading.js`): it ends the tile's loading bar. It takes the message from its own origin and from the window of a frame that is loading, and reads `canopy-host-page-ready` with the same payload as the same thing |
+
+The tile's bar runs from the creation of the frame (and from a reload) until
+that message. A frame whose page will never send it still ends the bar: at
+the frame's `load` when the mark already reads `true` or `failed`, when the
+page has no mark, or when the hub may not read the page; and on the mark
+itself when it changes later with no message.
+
 `pending` is markup, never a call: only the markup is early enough to stop the
 shared start-up marking the page first. Ready means "can be driven", not "has
 data". The hub marks itself once its rail, direct visit and dock grid are up;
@@ -651,6 +665,10 @@ chrome") and the modules below. Do not make a local copy.
   icon, one message, an optional second line and at most one action (Retry,
   or the one obvious next step).
 - Do not show a blank pane.
+- A wait whose end is the content itself (a list that is being fetched, a
+  view that is being built) shows the loading bar or the loading state from
+  [`loading.js`](static/js/loading.js): the same bar the web terminal shows at
+  start-up and on a tile whose panel is loading. Do not draw another spinner.
 - Put logs and technical details (an env var name, an exit code) in an info
   popover or in the panel's menu. Do not print them on the page.
 
