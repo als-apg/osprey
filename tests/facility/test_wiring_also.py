@@ -26,7 +26,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
     UNIT_KEY,
 )
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_facility import RECORD_FACTS, TEXTURE
+from osprey_facility import RECORD_FACTS, TEXTURE, source_tree
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 from tests.facility._injection_fixture import FIXTURE as INJECTION
@@ -145,7 +145,7 @@ def test_a_further_address_of_a_bool_record_is_built_with_its_records_labels(
 ) -> None:
     tree = {
         rel: yaml.safe_load((INJECTION / rel).read_text(encoding="utf-8"))
-        for rel in ("models.yaml", "limits.yaml", "records/channels.yaml")
+        for rel in (source_tree.path(name) for name in ("models", "limits", "channels"))
     }
     tree["records/channels.yaml"][0].update(value_type="bool", options=["Idle", "Fire"])
     tree["records/channels.yaml"].append({"id": "INJ:RACK:REQ"})
@@ -217,7 +217,7 @@ def test_a_further_address_that_is_no_channel_stops_the_build(tmp_path: Path) ->
     _record(tree, READING)["also"] = ["RACK3:UNIT9:X"]
 
     assert _stop(tmp_path, tree) == (
-        "facility: reference-missing: wiring SR/BPM1:X — models.yaml `also` names channel "
+        "facility: reference-missing: wiring SR/BPM1:X — simulation/models.yaml `also` names channel "
         "RACK3:UNIT9:X, which does not exist; fix: add channel RACK3:UNIT9:X or correct `also`"
     )
 
@@ -265,7 +265,7 @@ def test_a_unit_on_a_further_address_stops_the_build(tmp_path: Path, unit: str) 
 
 def test_a_seed_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    tree["seeds.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
+    tree["simulation/seeds.yaml"] = {READING_ALSO: {"noise": {"absolute": 0.1}}}
 
     assert _stop(tmp_path, tree) == (
         "facility: seed-invalid: channel RACK3:UNIT1:X — `simulation` on RACK3:UNIT1:X, which "
@@ -420,13 +420,13 @@ def test_a_scenario_block_keyed_by_a_further_address_is_written_under_the_record
             for address in (SETPOINT, SETPOINT_ALSO)
         ]
     }
-    tree["scenarios/shifted.yaml"] = {
+    tree["simulation/scenarios/shifted.yaml"] = {
         "name": "shifted",
         "overrides": {SETPOINT_ALSO: -90.0},
         "noise": {READING_ALSO: {"absolute": 0.2}},
         "channel_faults": {READING_ALSO: "frozen"},
     }
-    tree["scenarios/quiet.yaml"] = {"name": "quiet", "still": [READING_ALSO]}
+    tree["simulation/scenarios/quiet.yaml"] = {"name": "quiet", "still": [READING_ALSO]}
 
     scenarios = _scenarios(tmp_path, tree)
 
@@ -441,7 +441,7 @@ def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
 ) -> None:
     """A model the render does not serve leaves its further addresses to the texture model."""
     tree = _tree()
-    tree["scenarios/shifted.yaml"] = {
+    tree[source_tree.keyed_file("scenarios", "shifted")] = {
         "name": "shifted",
         "noise": {READING_ALSO: {"absolute": 0.2}},
     }
@@ -455,7 +455,7 @@ def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
 
 def test_a_fault_variable_is_keyed_by_the_records_address(tmp_path: Path) -> None:
     tree = _tree()
-    tree["scenarios/offset.yaml"] = {
+    tree["simulation/scenarios/offset.yaml"] = {
         "name": "offset",
         "faults": {"SR": {f"{READING}/offset": 0.1}},
     }
@@ -467,7 +467,7 @@ def test_a_fault_variable_is_keyed_by_the_records_address(tmp_path: Path) -> Non
 
 def test_a_fault_variable_keyed_by_a_further_address_stops_the_build(tmp_path: Path) -> None:
     tree = _tree()
-    tree["scenarios/offset.yaml"] = {
+    tree["simulation/scenarios/offset.yaml"] = {
         "name": "offset",
         "faults": {"SR": {f"{READING_ALSO}/offset": 0.1}},
     }

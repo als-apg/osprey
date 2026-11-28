@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from osprey_facility import source_tree
 from osprey_facility.build import LATER_STAGES, build_facility
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.validate import run_stages
@@ -41,7 +42,7 @@ _SIGNALS = [
 def _tree(**changes: dict[str, Any]) -> dict[str, Any]:
     """The plain tree with ``POSITION`` started by ``GO``; ``changes`` edit by address."""
     tree = plain_tree()
-    tree["signals.yaml"] = list(_SIGNALS)
+    tree[source_tree.path("signals")] = list(_SIGNALS)
     tree["records/channels.yaml"] += [
         {
             "id": GO,
