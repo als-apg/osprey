@@ -245,8 +245,8 @@ def channel_record(
 
     A further address of a wiring record (under ``also``) is that record under
     another name, read through :meth:`FacilityRecords.channel`: its readback,
-    kind, ``timeout_s``, ``idle``, ``started_by``, ``stopped_by``, ``unit`` and
-    ``tolerance`` are the record's.
+    kind, ``timeout_s``, ``start_window_s``, ``idle``, ``started_by``,
+    ``stopped_by``, ``unit`` and ``tolerance`` are the record's.
 
     Args:
         channel: The channel record.
@@ -282,6 +282,7 @@ def channel_record(
         shape=_shape(read.get("shape")),
         command=read.get("command") is True,
         timeout_s=read.get("timeout_s"),
+        start_s=read.get("start_window_s"),
         idle=read.get("idle"),
         started_by=read.get("started_by"),
         stopped_by=read.get("stopped_by"),

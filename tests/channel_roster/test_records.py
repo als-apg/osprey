@@ -208,15 +208,22 @@ class TestRosterResult:
         result = RosterResult(
             records=(
                 _record("Q1:ON", "write", readback="Q1:STATE", command=True, timeout_s=5.0),
-                _record("Q1:RESET", "write", readback="Q1:STATE", command=True, timeout_s=1.0),
+                _record(
+                    "Q1:RESET",
+                    "write",
+                    readback="Q1:STATE",
+                    command=True,
+                    timeout_s=1.0,
+                    start_s=0.25,
+                ),
                 _record("Q1:STATE", "read", idle="OFF"),
             ),
             source=_FACILITY,
         )
 
-        assert CommandCompletion._fields == ("command", "status", "idle", "timeout_s")
-        assert result.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0)
-        assert result.completion("Q1:RESET") == ("Q1:RESET", "Q1:STATE", "OFF", 1.0)
+        assert CommandCompletion._fields == ("command", "status", "idle", "timeout_s", "start_s")
+        assert result.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, None)
+        assert result.completion("Q1:RESET") == ("Q1:RESET", "Q1:STATE", "OFF", 1.0, 0.25)
 
     def test_completion_is_none_without_a_bound_or_an_idle_status(self) -> None:
         result = RosterResult(
