@@ -202,6 +202,11 @@ command starts, such as a stage's target and its GO, names the command as
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
        take, in seconds. A command and its status state the two together.
+   * - ``start_window_s``
+     - On a command that states ``timeout_s``: how soon its status leaves
+       ``idle`` after a write, in seconds, at most ``timeout_s``. A status
+       still ``idle`` after it means the act had no effect; absent, that is
+       known only once ``timeout_s`` has passed.
    * - ``started_by``
      - On a setpoint whose move a command starts, such as a stage's GO: the
        command's address. The command states ``timeout_s``, its status states

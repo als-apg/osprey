@@ -102,6 +102,7 @@ RECORD_FACTS: Mapping[str, str] = MappingProxyType(
         "attributes": "value-invalid",
         "simulation": "seed-invalid",
         "timeout_s": "command-invalid",
+        "start_window_s": "command-invalid",
         "idle": "command-invalid",
         "started_by": "command-invalid",
         "stopped_by": "command-invalid",

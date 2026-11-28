@@ -561,6 +561,9 @@ classes:
       timeout_s:
         range: float
         description: "On a command whose status states `idle`: the longest one act may take, in seconds."
+      start_window_s:
+        range: float
+        description: "On a command that states `timeout_s`: how soon its status leaves `idle` after a write, in seconds, at most `timeout_s`; absent, `timeout_s`."
       started_by:
         description: >-
           On a setpoint whose move a command starts: the command's address. The

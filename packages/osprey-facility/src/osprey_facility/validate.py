@@ -1276,12 +1276,14 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     states ``idle``; a command whose status states ``idle`` states
     ``timeout_s``. ``idle`` sits only on a readback a command pairs with and is
     typed by that channel; ``timeout_s`` sits only on a command and is a finite
-    number > 0. A limits record states no ``confirm: true`` on a command with
-    ``timeout_s``: the wait for its status confirms the write. A status that
-    states ``idle`` states no ``follows`` naming a setpoint; the simulation never
-    follows it. These stop with ``command-invalid``. A further address of a
-    wiring record (under ``also``) takes its record's ``timeout_s`` and
-    ``idle``; :func:`check_records` stops one that states either.
+    number > 0. ``start_window_s`` sits only beside ``timeout_s`` and is a
+    finite number > 0 no greater than it. A limits record states no
+    ``confirm: true`` on a command with ``timeout_s``: the wait for its status
+    confirms the write. A status that states ``idle`` states no ``follows``
+    naming a setpoint; the simulation never follows it. These stop with
+    ``command-invalid``. A further address of a wiring record (under ``also``)
+    takes its record's ``timeout_s``, ``start_window_s`` and ``idle``;
+    :func:`check_records` stops one that states any of them.
 
     A status whose seed states ``responds`` is an unwired bool, enum, int or
     string channel that states ``idle`` and no value of its own;
@@ -1478,6 +1480,7 @@ class _Records:
             if address in further:
                 continue
             yield from self._bound(address, channel, status_of.get(address))
+            yield from self._start_window(address, channel)
             idle_refused = False
             if "idle" in channel:
                 idle_errors = list(self._idle(address, channel, awaited))
@@ -1618,6 +1621,44 @@ class _Records:
                 files,
                 f"`timeout_s` on a command whose status {status} states no `idle`",
                 f"state `idle` on {status}",
+            )
+
+    def _start_window(
+        self, address: str, channel: Mapping[str, Any]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``start_window_s`` sits beside ``timeout_s`` and is at most that long."""
+        if "start_window_s" not in channel:
+            return
+        window: Any = channel["start_window_s"]
+        bound: Any = channel.get("timeout_s")
+        files = stating_files(channel, "start_window_s")
+        if "timeout_s" not in channel:
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                "`start_window_s` on a channel that states no `timeout_s`",
+                "state `timeout_s` beside it, or remove `start_window_s`",
+            )
+        elif not (_finite(window) and window > 0):
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                f"`start_window_s` {window!r} is not a finite number > 0",
+                "state `start_window_s` as how soon the status leaves `idle` after a write, "
+                "in seconds",
+            )
+        elif _finite(bound) and window > bound:
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                f"`start_window_s` {window} is longer than `timeout_s` {bound}",
+                "state at most `timeout_s`, or remove `start_window_s`",
             )
 
     def _started_by(self, status_of: Mapping[str, str]) -> Iterator[FacilityBuildError]:
