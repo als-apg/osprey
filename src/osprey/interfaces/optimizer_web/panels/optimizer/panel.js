@@ -37,7 +37,7 @@ import {
 } from './approval-model.js';
 import { approvalGateFor, fetchApprovalEnv, readApprovalReadbacks } from './approval-env.js';
 import { renderApproval, updateApprovalReadbacks } from './approval-view.js';
-import { renderDraftForm } from './draft-form.js';
+import { renderDraftForm, renderNoForm } from './draft-form.js';
 import { buildConfig, formFromConfig, formFromEnv, savedMessage } from './draft-model.js';
 import { renderLivePlot, rethemeLivePlot } from './live-plot.js';
 import { renderRunStatus } from './run-view.js';
@@ -110,6 +110,8 @@ export function createPanel({ api, doc = document, setTimer, clearTimer, now = D
     approvalReadAt: 0,
     /** Whether a readback read is in flight: at most one at a time. */
     approvalReading: false,
+    /** Whether the first read of the current job is back (or failed). */
+    polled: false,
     /** The account `relay/session` named; `ownerKnown` is null until it answers. */
     owner: /** @type {string|null} */ (null),
     ownerKnown: /** @type {boolean|null} */ (null),
@@ -364,17 +366,8 @@ export function createPanel({ api, doc = document, setTimer, clearTimer, now = D
   }
 
   function renderForm() {
-    if (!state.env || !state.form) {
-      const text =
-        state.formMessage?.text ||
-        (state.environment
-          ? 'Loading environment…'
-          : 'Pick a control target and an environment to draft a run.');
-      return replaceChildren(
-        els.form,
-        h('p', { class: state.formMessage ? 'banner banner-err' : 'muted', text })
-      );
-    }
+    if (!state.env || !state.form)
+      return renderNoForm(els.form, state.formMessage, state.environment);
     const status = state.job?.status;
     const draft = status === 'created' ? state.job : null;
     renderDraftForm(
@@ -413,6 +406,7 @@ export function createPanel({ api, doc = document, setTimer, clearTimer, now = D
     renderApproval(
       els.approval,
       {
+        loading: !state.polled,
         approval: state.approval,
         env: loaded ? state.approvalEnv.details : null,
         models: loaded ? state.approvalEnv.models : null,
@@ -555,7 +549,11 @@ export function createPanel({ api, doc = document, setTimer, clearTimer, now = D
     await selectEnvironment(config.environment_name || '', config);
   }
 
-  const poller = createPoller({ tick, setTimer, clearTimer });
+  // The first read of the current job, back or failed, ends the card's loading state.
+  const firstPolled = () => {
+    if (!state.polled) ((state.polled = true), renderApprovalCard());
+  };
+  const poller = createPoller({ tick: () => tick().finally(firstPolled), setTimer, clearTimer });
 
   replaceChildren(
     els.target,
