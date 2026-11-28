@@ -962,6 +962,39 @@ def test_a_malformed_triggerable_is_skipped_and_reported(
     assert f"triggerables[0]: {problem}" in validate_device_document(doc)
 
 
+def test_a_triggerable_reads_its_start_window(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        {"triggerables": [{**_TRIGGERABLE, "start_window_s": 5.0}, {**_TRIGGERABLE, "name": "b"}]},
+    )
+
+    windowed, plain = specs_from_file(path).triggerables
+
+    assert (windowed.timeout_s, windowed.start_s) == (5.0, 5.0)
+    assert plain.start_s is None
+    assert validate_device_document(yaml.safe_load(path.read_text())) == []
+
+
+@pytest.mark.parametrize("window", [0, "1", 6.0])
+def test_a_malformed_start_window_is_skipped_and_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, window: Any
+) -> None:
+    doc = {
+        "triggerables": [{**_TRIGGERABLE, "name": "bad", "start_window_s": window}, _TRIGGERABLE]
+    }
+    path = _write(tmp_path, doc)
+
+    with caplog.at_level("WARNING"):
+        found = specs_from_file(path)
+
+    assert [spec.name for spec in found.triggerables] == ["ES1:MCA01:ACQ"]
+    assert "'bad'" in caplog.text
+    assert validate_device_document(doc) == [
+        "triggerables[0]: 'start_window_s' must be a finite number > 0 and at most "
+        "'timeout_s' when present"
+    ]
+
+
 def test_a_document_without_triggerables_still_loads(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
@@ -1026,8 +1059,21 @@ def test_a_settable_reads_its_start_act(tmp_path: Path) -> None:
         {key: value for key, value in _START_ACT.items() if key != "status"},
         {**_START_ACT, "command": ""},
         {**_START_ACT, "timeout_s": 0},
+        {**_START_ACT, "start_window_s": 0},
+        {**_START_ACT, "start_window_s": "1"},
+        {**_START_ACT, "start_window_s": 11.0},
+        {**_START_ACT, "unstated": 1.0},
     ],
-    ids=["not-a-mapping", "missing-subkey", "empty-address", "non-positive-bound"],
+    ids=[
+        "not-a-mapping",
+        "missing-subkey",
+        "empty-address",
+        "non-positive-bound",
+        "non-positive-window",
+        "text-window",
+        "window-past-the-bound",
+        "unknown-subkey",
+    ],
 )
 def test_a_malformed_start_act_is_refused_by_the_build_and_skipped_by_the_loader(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, bad: Any
@@ -1042,6 +1088,20 @@ def test_a_malformed_start_act_is_refused_by_the_build_and_skipped_by_the_loader
     assert "'bad'" in caplog.text
     (problem,) = validate_device_document(doc)
     assert problem.startswith("settables[0]: 'started_by' must be a mapping of")
+
+
+def test_a_settable_reads_its_start_window(tmp_path: Path) -> None:
+    windowed = {**_POSITIONER, "started_by": {**_START_ACT, "start_window_s": 1.0}}
+    path = _write(
+        tmp_path, {"settables": [windowed, {**_POSITIONER, "name": "m", "setpoint": "A"}]}
+    )
+
+    positioner, plain = specs_from_file(path).settables
+
+    assert positioner.started_by == CommandAct("ES1:STAGE:MOVE", "ES1:STAGE:STATUS", "Done", 10.0)
+    assert positioner.start_s == 1.0
+    assert plain.start_s is None
+    assert validate_device_document(yaml.safe_load(path.read_text())) == []
 
 
 def test_a_settable_reads_its_stop_channel(tmp_path: Path) -> None:
@@ -1114,6 +1174,33 @@ def test_a_detector_entry_parses_with_its_results(tmp_path: Path) -> None:
     assert validate_device_document(yaml.safe_load(path.read_text())) == []
 
 
+def test_a_triggered_readable_reads_its_start_window(tmp_path: Path) -> None:
+    path = _write(tmp_path, {"triggered_readables": [{**_DETECTOR, "start_window_s": 0.5}]})
+
+    (detector,) = specs_from_file(path).detectors
+
+    assert (detector.timeout_s, detector.start_s) == (5.0, 0.5)
+    assert validate_device_document(yaml.safe_load(path.read_text())) == []
+
+
+def test_a_malformed_start_window_skips_its_detector(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    bad = {**_DETECTOR, "name": "bad", "start_window_s": 6.0}
+    doc = {"triggered_readables": [bad, _DETECTOR]}
+    path = _write(tmp_path, doc)
+
+    with caplog.at_level("WARNING"):
+        found = specs_from_file(path)
+
+    assert [spec.name for spec in found.detectors] == ["ES1-MCA01"]
+    assert "'bad'" in caplog.text
+    assert validate_device_document(doc) == [
+        "triggered_readables[0]: 'start_window_s' must be a finite number > 0 and at most "
+        "'timeout_s' when present"
+    ]
+
+
 def test_a_detector_result_reads_the_words_of_an_enum_channel(tmp_path: Path) -> None:
     state = {"pv": "ES1:MCA01:STATE", "value_type": "enum", "options": ["OK", "LOW"]}
     path = _write(tmp_path, {"triggered_readables": [{**_DETECTOR, "results": [state]}]})
@@ -1178,7 +1265,7 @@ def test_validate_reports_each_detector_problem_by_index() -> None:
     assert validate_device_document(doc) == [
         "triggered_readables[1]: 'timeout_s' must be a finite number > 0",
         "triggered_readables[1]: unknown key(s) ['extra']; expected only ['command', 'idle', 'name', "
-        "'results', 'status', 'timeout_s']",
+        "'results', 'start_window_s', 'status', 'timeout_s']",
         "triggered_readables[1].results[0]: 'shape' must be a list of one int >= 1 when present",
         "triggered_readables[1].results[1]: 'pv' must be a non-empty string",
         "triggered_readables[1].results[1]: unknown key(s) ['colour']; expected only ['options', "

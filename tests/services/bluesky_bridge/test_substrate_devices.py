@@ -99,7 +99,7 @@ class TestDevicesDocument:
     def test_a_command_with_a_completion_is_a_triggerable_and_no_settable(self) -> None:
         command, status = "ES1:DET:MCA:01:ACQUIRE:SP", "ES1:DET:MCA:01:STATUS:ACQUIRE"
         records = (
-            _write(command, readback=status, command=True, timeout_s=5.0),
+            _write(command, readback=status, command=True, timeout_s=5.0, start_s=0.5),
             _read(status, idle="FALSE"),
         )
 
@@ -114,6 +114,7 @@ class TestDevicesDocument:
                     "status": status,
                     "idle": "FALSE",
                     "timeout_s": 5.0,
+                    "start_window_s": 0.5,
                 }
             ],
             "readables": [{"name": status, "pv": status}],
@@ -132,17 +133,23 @@ class TestDevicesDocument:
     _POSITION, _POSITION_RB = "ES1:MOT:STAGE:01:POSITION:SP", "ES1:MOT:STAGE:01:POSITION:RB"
     _MOVE, _MOVE_STATUS = "ES1:MOT:STAGE:01:MOVE:SP", "ES1:MOT:STAGE:01:STATUS:MOVE"
 
-    def _stage(self, **position: Any) -> tuple[ChannelRecord, ...]:
+    def _stage(self, start_s: float | None = None, **position: Any) -> tuple[ChannelRecord, ...]:
         """A setpoint started by its move command, the command and both readbacks."""
         return (
             _write(self._POSITION, readback=self._POSITION_RB, started_by=self._MOVE, **position),
-            _write(self._MOVE, readback=self._MOVE_STATUS, command=True, timeout_s=10.0),
+            _write(
+                self._MOVE,
+                readback=self._MOVE_STATUS,
+                command=True,
+                timeout_s=10.0,
+                start_s=start_s,
+            ),
             _read(self._POSITION_RB),
             _read(self._MOVE_STATUS, idle="DONE"),
         )
 
     def test_a_positioner_carries_its_start_act(self) -> None:
-        document = devices_document(_roster(*self._stage(tolerance={"absolute": 0.01})))
+        document = devices_document(_roster(*self._stage(start_s=1, tolerance={"absolute": 0.01})))
 
         (entry,) = document["settables"]
         assert entry == {
@@ -154,11 +161,27 @@ class TestDevicesDocument:
                 "status": self._MOVE_STATUS,
                 "idle": "DONE",
                 "timeout_s": 10.0,
+                "start_window_s": 1.0,
             },
             "settle_tolerance": 0.01,
         }
         assert list(entry).index("started_by") == list(entry).index("readback") + 1
         assert validate_device_document(document) == []
+
+    def test_an_act_without_a_start_window_writes_none(self) -> None:
+        command, status = "ES1:DET:MCA:01:ACQUIRE:SP", "ES1:DET:MCA:01:STATUS:ACQUIRE"
+        records = (
+            *self._stage(),
+            _write(command, readback=status, command=True, timeout_s=5.0),
+            _read(status, idle="FALSE"),
+        )
+
+        document = devices_document(_roster(*records))
+
+        (positioner,) = document["settables"]
+        (triggerable,) = document["triggerables"]
+        assert "start_window_s" not in positioner["started_by"]
+        assert "start_window_s" not in triggerable
 
     def test_the_start_command_a_positioner_names_is_no_device(self) -> None:
         document = devices_document(_roster(*self._stage()))
@@ -243,6 +266,17 @@ class TestDevicesDocument:
             }
         ]
         assert document["settables"] == [] and document["triggerables"] == []
+        assert validate_device_document(document) == []
+
+    def test_a_detector_carries_its_start_window(self) -> None:
+        acquire, *rest = self._detector()
+        records = (replace(acquire, start_s=2.5), *rest)
+        detector = ("ES1-MCA01", self._ACQUIRE, [self._COUNTS])
+
+        document = devices_document(_roster(*records), detectors=[detector])
+
+        (entry,) = document["triggered_readables"]
+        assert (entry["timeout_s"], entry["start_window_s"]) == (5.0, 2.5)
         assert validate_device_document(document) == []
 
     def test_a_word_result_carries_its_words(self) -> None:

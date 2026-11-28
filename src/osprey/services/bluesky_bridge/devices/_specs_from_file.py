@@ -186,16 +186,23 @@ non-null scalar (text, a number or a bool)."""
 TIMEOUT_KEY = "timeout_s"
 """Required triggerable key: the longest one act may take, a finite number of
 seconds > 0."""
+START_WINDOW_KEY = "start_window_s"
+"""Optional act key, on a triggerable, a detector and a start act: how soon the
+status leaves idle after the command's write, a finite number of seconds > 0 and
+at most ``timeout_s``; absent, the act's ``timeout_s``."""
+_ACT_WINDOWS = (START_WINDOW_KEY,)
 _TRIGGERABLE_REQUIRED = ("name", "command", "status")
 _TRIGGERABLE_SCALARS = (IDLE_KEY,)
 _TRIGGERABLE_POSITIVES = (TIMEOUT_KEY,)
 STARTED_BY_KEY = "started_by"
 """Optional settable key: the command that starts the setpoint's move.
 
-A mapping of exactly ``command`` and ``status`` (non-empty addresses), ``idle``
-(a non-null scalar) and ``timeout_s`` (a finite number of seconds > 0): the
-command a move writes, the status that reports the move, what the status reads
-while no move runs and the longest one move may take."""
+A mapping of ``command`` and ``status`` (non-empty addresses), ``idle`` (a
+non-null scalar) and ``timeout_s`` (a finite number of seconds > 0): the command
+a move writes, the status that reports the move, what the status reads while no
+move runs and the longest one move may take; and optionally ``start_window_s``
+(a finite number of seconds > 0, at most ``timeout_s``), how soon the status
+leaves idle after the write."""
 COMMAND_KEY = "command"
 """A start act's key: the command a move writes."""
 STATUS_KEY = "status"
@@ -204,8 +211,9 @@ _START_ACT_KEYS = (COMMAND_KEY, STATUS_KEY, IDLE_KEY, TIMEOUT_KEY)
 _SETTABLE_ACT_OPTIONAL = (STARTED_BY_KEY,)
 _STOP_WITHOUT_START = f"{STOPPED_BY_KEY!r} is present without {STARTED_BY_KEY!r}"
 _START_ACT_TEXT = (
-    "'command' and 'status' (non-empty strings), 'idle' (a non-null scalar) "
-    "and 'timeout_s' (a finite number > 0)"
+    "'command' and 'status' (non-empty strings), 'idle' (a non-null scalar), "
+    "'timeout_s' (a finite number > 0) and optionally 'start_window_s' (a finite "
+    "number > 0, at most 'timeout_s')"
 )
 
 
@@ -344,14 +352,25 @@ def _positive_seconds(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
-def _start_act(value: Any) -> CommandAct | None:
-    """Return a ``started_by`` block as a :class:`CommandAct`, or ``None`` if malformed.
+def _window(value: Any, timeout_s: float) -> float | None:
+    """A stated start window as seconds, or ``None`` when it is not a finite
+    number > 0 at most ``timeout_s``."""
+    window = _positive_seconds(value)
+    return window if window is not None and window <= timeout_s else None
 
-    The block is a mapping of exactly the four act keys, its addresses
-    non-empty strings, its ``idle`` a non-null scalar and its ``timeout_s`` a
-    finite number > 0.
+
+def _start_act(value: Any) -> tuple[CommandAct, float | None] | None:
+    """Return a ``started_by`` block as a :class:`CommandAct` and its start
+    window, or ``None`` if malformed.
+
+    The block is a mapping of the four act keys and optionally
+    ``start_window_s``, its addresses non-empty strings, its ``idle`` a non-null
+    scalar, its ``timeout_s`` a finite number > 0 and its window a finite number
+    > 0 at most ``timeout_s``; the window is ``None`` when the block states none.
     """
-    if not isinstance(value, dict) or set(value) != set(_START_ACT_KEYS):
+    if not isinstance(value, dict):
+        return None
+    if not set(_START_ACT_KEYS) <= set(value) <= {*_START_ACT_KEYS, START_WINDOW_KEY}:
         return None
     command = _clean(value[COMMAND_KEY])
     status = _clean(value[STATUS_KEY])
@@ -359,7 +378,12 @@ def _start_act(value: Any) -> CommandAct | None:
     timeout_s = _positive_seconds(value[TIMEOUT_KEY])
     if command is None or status is None or idle is None or timeout_s is None:
         return None
-    return CommandAct(command, status, idle, timeout_s)
+    window: float | None = None
+    if START_WINDOW_KEY in value:
+        window = _window(value[START_WINDOW_KEY], timeout_s)
+        if window is None:
+            return None
+    return CommandAct(command, status, idle, timeout_s), window
 
 
 def _settle(value: Any) -> tuple[float | None, float | None] | None:
@@ -495,9 +519,10 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
             continue
 
         started_by: CommandAct | None = None
+        start_s: float | None = None
         if entry.get(STARTED_BY_KEY) is not None:
-            started_by = _start_act(entry[STARTED_BY_KEY])
-            if started_by is None:
+            start = _start_act(entry[STARTED_BY_KEY])
+            if start is None:
                 logger.warning(
                     "skipping %s (%r): %r is present but not a mapping of %s",
                     where,
@@ -506,6 +531,7 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
                     _START_ACT_TEXT,
                 )
                 continue
+            started_by, start_s = start
         if units[STOPPED_BY_KEY] is not None and started_by is None:
             logger.warning("skipping %s (%r): %s", where, name, _STOP_WITHOUT_START)
             continue
@@ -526,6 +552,7 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
                 setpoint_value_type=kinds[SETPOINT_VALUE_TYPE_KEY],
                 options=words[OPTIONS_KEY],
                 setpoint_options=words[SETPOINT_OPTIONS_KEY],
+                start_s=start_s,
             )
         )
     return specs
@@ -597,12 +624,15 @@ def _parse_readables(section: Any) -> list[ReadableSpec]:
     return specs
 
 
-def _act_entry(entry: dict[str, Any], where: str) -> tuple[str, CommandAct] | None:
-    """The name and the act an entry states, or ``None`` when either is malformed.
+def _act_entry(entry: dict[str, Any], where: str) -> tuple[str, CommandAct, float | None] | None:
+    """The name, the act and the start window an entry states, or ``None`` when
+    any is malformed.
 
     The entry needs a non-empty ``name``, ``command`` and ``status``, an ``idle``
     that is a non-null scalar and a ``timeout_s`` that is a finite number > 0;
-    a malformed one is warned about by name.
+    a ``start_window_s``, when present, is a finite number > 0 at most
+    ``timeout_s``, and the window is ``None`` when the entry states none. A
+    malformed one is warned about by name.
     """
     name = _clean(entry.get("name"))
     command = _clean(entry.get(COMMAND_KEY))
@@ -624,7 +654,20 @@ def _act_entry(entry: dict[str, Any], where: str) -> tuple[str, CommandAct] | No
     if timeout_s is None:
         logger.warning("skipping %s (%r): %r must be a finite number > 0", where, name, TIMEOUT_KEY)
         return None
-    return name, CommandAct(command, status, idle, timeout_s)
+
+    window: float | None = None
+    if entry.get(START_WINDOW_KEY) is not None:
+        window = _window(entry[START_WINDOW_KEY], timeout_s)
+        if window is None:
+            logger.warning(
+                "skipping %s (%r): %r must be a finite number > 0 and at most %r",
+                where,
+                name,
+                START_WINDOW_KEY,
+                TIMEOUT_KEY,
+            )
+            return None
+    return name, CommandAct(command, status, idle, timeout_s), window
 
 
 def _parse_triggerables(section: Any) -> list[TriggerableSpec]:
@@ -644,7 +687,7 @@ def _parse_triggerables(section: Any) -> list[TriggerableSpec]:
         stated = _act_entry(entry, where)
         if stated is None:
             continue
-        name, act = stated
+        name, act, start_s = stated
 
         kinds = _value_types(entry, _ONE_VALUE_TYPE, where, name)
         if kinds is None:
@@ -662,6 +705,7 @@ def _parse_triggerables(section: Any) -> list[TriggerableSpec]:
                 timeout_s=act.timeout_s,
                 value_type=kinds[VALUE_TYPE_KEY],
                 options=words[OPTIONS_KEY],
+                start_s=start_s,
             )
         )
     return specs
@@ -713,7 +757,7 @@ def _parse_detectors(section: Any) -> list[DetectorSpec]:
         stated = _act_entry(entry, where)
         if stated is None:
             continue
-        name, act = stated
+        name, act, start_s = stated
 
         results = _results(entry.get(RESULTS_KEY), where, name)
         if results is None:
@@ -727,6 +771,7 @@ def _parse_detectors(section: Any) -> list[DetectorSpec]:
                 idle=act.idle,
                 timeout_s=act.timeout_s,
                 results=results,
+                start_s=start_s,
             )
         )
     return specs
@@ -823,6 +868,7 @@ def _validate_section(
     scalars: tuple[str, ...] = (),
     positives: tuple[str, ...] = (),
     acts: tuple[str, ...] = (),
+    windows: tuple[str, ...] = (),
     value_types: tuple[str, ...] = (),
     options: tuple[str, ...] = (),
     nested: tuple[str, ...] = (),
@@ -834,7 +880,8 @@ def _validate_section(
     <number >= 0>}`` when present; ``shapes`` keys are lists of one int >= 1
     when present. ``scalars`` keys are required non-null scalars, and
     ``positives`` keys required finite numbers > 0. ``acts`` keys are start
-    acts (see ``_start_act``) when present. ``value_types`` keys are one of
+    acts (see ``_start_act``) when present. ``windows`` keys are finite numbers
+    > 0 at most the entry's ``timeout_s`` when present. ``value_types`` keys are one of
     :data:`VALUE_TYPES` when present, and ``options`` keys non-empty lists of
     non-empty strings. ``nested`` keys are known here and checked by the
     caller.
@@ -853,6 +900,7 @@ def _validate_section(
         | set(scalars)
         | set(positives)
         | set(acts)
+        | set(windows)
         | set(value_types)
         | set(options)
         | set(nested)
@@ -903,6 +951,14 @@ def _validate_section(
             for field in acts
             if entry.get(field) is not None and _start_act(entry[field]) is None
         )
+        bound = _positive_seconds(entry.get(TIMEOUT_KEY))
+        problems.extend(
+            f"{where}: {field!r} must be a finite number > 0 and at most {TIMEOUT_KEY!r} "
+            "when present"
+            for field in windows
+            if entry.get(field) is not None
+            and (bound is None or _window(entry[field], bound) is None)
+        )
         problems.extend(
             f"{where}: {field!r} must be one of {list(VALUE_TYPES)!r} when present"
             for field in value_types
@@ -945,6 +1001,7 @@ def _detector_problems(section: Any) -> list[str]:
         (),
         scalars=_TRIGGERABLE_SCALARS,
         positives=_TRIGGERABLE_POSITIVES,
+        windows=_ACT_WINDOWS,
         nested=(RESULTS_KEY,),
     )
     if not isinstance(section, list):
@@ -1044,6 +1101,7 @@ def validate_device_document(doc: Any) -> list[str]:
         (),
         scalars=_TRIGGERABLE_SCALARS,
         positives=_TRIGGERABLE_POSITIVES,
+        windows=_ACT_WINDOWS,
         value_types=_ONE_VALUE_TYPE,
         options=_ONE_OPTIONS,
     )
