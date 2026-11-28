@@ -2083,7 +2083,8 @@ html[data-sidebar-resizing] {
   /* grey wash over the whole page; text underneath stays readable */
   background: color-mix(in srgb, var(--bg-primary) 35%, transparent);
 }
-.tile-notice-text {
+.tile-notice-text,
+.tile-loading-slow {
   display: block;
   padding: 4px 8px;
   background: color-mix(in srgb, var(--color-warning) 12%, var(--bg-elevated));
@@ -2095,6 +2096,70 @@ html[data-sidebar-resizing] {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Loading indicator of a tile (panel-loading.js), drawn inside the tile's
+   notice element and so placed, clipped and hidden with it. The design
+   system's loading bar sweeps along the top edge from the moment the frame is
+   created. A tile still blank after 400 ms gets the veil: the mark and
+   "Loading <title>" on the tile's own surface, which goes when the document
+   has loaded and leaves the bar over the panel. A long load adds one line in
+   the notice's own strip, so the not-answering notice that may follow it
+   appears in the same place. Nothing here takes a pointer event: the notice
+   element states that for all of it. */
+.tile-loading {
+  position: absolute;
+  inset: 0;
+}
+
+.tile-loading-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  transition: opacity var(--duration-base) ease-out;
+}
+
+.tile-loading[data-phase="done"] .tile-loading-bar {
+  opacity: 0;
+}
+
+.tile-loading-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  background: var(--surface-card);
+}
+
+.tile-loading-slow {
+  position: absolute;
+  inset: 0 0 auto;
+  margin: 0;
+}
+
+.tile-loading-veil,
+.tile-loading-slow {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--duration-base) ease-out,
+    visibility 0s linear var(--duration-base);
+}
+
+.tile-loading[data-veil] .tile-loading-veil,
+.tile-loading[data-slow] .tile-loading-slow {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-loading-bar,
+  .tile-loading-veil,
+  .tile-loading-slow {
+    transition: none;
+  }
 }
 
 /* ---- Attached pop-out window ----

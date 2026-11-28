@@ -12,6 +12,7 @@
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { sendThemeToIframe, sendSessionToIframe, buildEmbedSrc } from './panel-iframe-sync.js';
 import { adoptIframe, setPanelReachable } from './dock-iframe.js';
+import { beginPanelLoad, panelDocumentLoaded } from './panel-loading.js';
 import { clockTime } from './panel-rail.js';
 import { withPrefix } from './api.js';
 import { panelUiUrl } from './panel-queries.js';
@@ -215,6 +216,10 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   // navigation is what the document gets, so it is set before any src.
   // framePanel loosens it for a panel the hub says is first-party.
   iframe.sandbox = OPAQUE_SANDBOX;
+  const title = panel?.label || panelId;
+  // The tile shows the load from here on, the wait for the hub's answer
+  // included. A frame built for a window of its own has no tile to show it on.
+  if (dock) beginPanelLoad(panelId, iframe, title);
   framePanel(panel, panelId, iframe, targetUrl, state.url);
 
   // Cleared by the first load; the notice it raised, if any, goes with it.
@@ -234,6 +239,7 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
       setPanelReachable(panelId, true);
     }
     iframe.classList.add('loaded');
+    panelDocumentLoaded(panelId, iframe);
     // Sync theme + session immediately so there's no flash of the wrong theme
     // and the embedded app scopes to the active session.
     sendThemeToIframe(iframe);
@@ -245,7 +251,6 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   // the iframe's geometry from here; panel-manager keeps owning its src, sandbox,
   // health and the theme/session postMessage protocol above.
   state.iframe = iframe;
-  const title = panel?.label || panelId;
   adoptIframe(panelId, iframe, dock ? { title } : { title, dock });
 
   // Forward resize events to the iframe so embedded apps re-render. Observing

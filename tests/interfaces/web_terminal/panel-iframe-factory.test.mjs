@@ -178,6 +178,69 @@ describe('createPanelIframe', () => {
     expect(sandboxTokens(iframe)).not.toContain('allow-same-origin');
   });
 
+  describe('the loading indicator (panel-loading.js)', () => {
+    /** The tile's notice, as the stubbed adapter would have placed it. */
+    function tileNotice() {
+      const el = document.createElement('div');
+      el.className = 'tile-notice';
+      el.dataset.panel = 'tuning';
+      document.body.appendChild(el);
+      return el;
+    }
+
+    /** @param {{ configEndpoint?: string }} [spec] @param {{ dock?: boolean }} [options] */
+    async function create(spec = {}, options) {
+      const notice = tileNotice();
+      const { createPanelIframe } = await load();
+      createPanelIframe(
+        { id: 'tuning', label: 'Tuning', ...spec },
+        'tuning',
+        state,
+        document.createElement('div'),
+        options
+      );
+      const iframe = /** @type {HTMLIFrameElement} */ (state.iframe);
+      return { notice, iframe };
+    }
+
+    test('begins with the frame, while the hub has not yet said what the panel is', async () => {
+      stubCaps(() => jsonOk({ id: 'tuning', opaque: false, cap_url: null }));
+      const { notice, iframe } = await create();
+      expect(iframe.dataset.panelFrame).toBe('pending');
+      expect(iframe.getAttribute('src')).toBeNull();
+      expect(iframe.getAttribute('aria-busy')).toBe('true');
+      const el = /** @type {HTMLElement} */ (notice.querySelector('.tile-loading'));
+      expect(el.dataset.phase).toBe('blank');
+
+      // The blank document an src-less frame loads is not the panel.
+      iframe.dispatchEvent(new Event('load'));
+      expect(el.dataset.phase).toBe('blank');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(el.querySelector('.osprey-loading-text')?.textContent).toBe('Loading Tuning');
+    });
+
+    test("the panel's load ends the blank step; a page with no mark ends the load", async () => {
+      const { notice, iframe } = await create({ configEndpoint: '/api/tuning/config' });
+      const el = /** @type {HTMLElement} */ (notice.querySelector('.tile-loading'));
+      expect(el.dataset.phase).toBe('blank');
+      iframe.dispatchEvent(new Event('load'));
+      expect(iframe.classList.contains('loaded')).toBe(true);
+      expect(el.dataset.phase).toBe('done');
+      expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    test('a frame built for a window of its own has no tile and begins no load', async () => {
+      const { notice, iframe } = await create(
+        { configEndpoint: '/api/tuning/config' },
+        {
+          dock: false,
+        }
+      );
+      expect(notice.querySelector('.tile-loading')).toBeNull();
+      expect(iframe.hasAttribute('aria-busy')).toBe(false);
+    });
+  });
+
   test('builds no iframe before the panel has a URL', async () => {
     const { createPanelIframe } = await load();
     state.url = null;
