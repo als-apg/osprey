@@ -26,7 +26,8 @@ facility-added class: ``count`` devices, the ``aliases`` the vocabulary and
 sorted ids of the groups holding one of its devices. ``vocabulary`` counts the
 channels by role and by signal, with each signal's description from the
 document's signal-role table, the setpoints paired with a readback and the
-channels that carry no signal.
+channels that carry no signal; each channel is counted as its wiring record
+states it, so a further address counts with its record's signal and pair.
 ``models`` lists every model with its ``engine``, whether the render serves it
 and its engine's ``solve`` setting. ``measurement_models`` holds one record per
 pyAML view the render carries, ``{path, sha256, files, kinds, names,
@@ -284,10 +285,12 @@ def _vocabulary(records: FacilityRecords) -> dict[str, Any]:
     roles: dict[str, int] = defaultdict(int)
     signals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     paired = unsigned = 0
-    for channel in records.of_kind("channel"):
+    for row in records.of_kind("channel"):
+        channel = records.channel(str(row["id"])) or row
         role = str(channel.get("role") or DEFAULT_ROLE)
         roles[role] += 1
-        if role == "setpoint" and channel.get("pair") not in (None, channel["id"]):
+        own = records.record_address(str(row["id"]))
+        if role == "setpoint" and channel.get("pair") not in (None, own):
             paired += 1
         signal = channel.get("signal")
         if signal is None:
