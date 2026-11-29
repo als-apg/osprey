@@ -861,12 +861,17 @@ def _write_build_config(build: Path, relative: str, document: Mapping[str, Any])
 
 
 def test_a_service_copy_is_compared_without_its_login_map(tmp_path: Path) -> None:
-    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them."""
+    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them.
+
+    The lane's copy holds the highest tier a login in the map holds, the worker's
+    the root's own; each is the root's document otherwise.
+    """
     root = {"project_name": PROJECT_NAME, "control_system": {"writes": "allowed"}}
     staged = {**root, "control_system": {"writes": "allowed", "login_tiers": {"a": "never"}}}
+    lane = {**root, "control_system": {"writes": "never", "login_tiers": {"a": "never"}}}
     build = tmp_path / "build"
     _write_build_config(build, "config.yml", root)
-    _write_build_config(build, "services/bluesky/config.yml", staged)
+    _write_build_config(build, "services/bluesky/config.yml", lane)
     _write_build_config(build, "services/dispatch_worker/config.yml", staged)
 
     assert verify_capture_is_complete(tmp_path, {"root": root}) == [

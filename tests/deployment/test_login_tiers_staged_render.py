@@ -426,6 +426,7 @@ def _expected_staged_render(repo: Path, service: str, case: Case) -> dict[str, A
 
 def _assert_staged_maps(repo: Path, staged_root: Path, case: Case) -> None:
     """Every tree-bound container's staged config under *staged_root* obeys the contract."""
+    from osprey.deployment.web_terminals.login_tiers import shared_container_tier
     from osprey_connectors.types import tier_writes
 
     build = repo / "build"
@@ -479,12 +480,19 @@ def _assert_staged_maps(repo: Path, staged_root: Path, case: Case) -> None:
             assert case.build_account not in login_tiers, staged_path
 
         render = _load(_container_render(repo, service, case))
-        assert _without_map(staged) == _expected_staged_render(repo, service, case), staged_path
+        # A container that answers for the logins it serves carries the highest
+        # tier one of them holds; the worker keeps the tier of the render it runs.
+        writes = render["control_system"].get("writes")
+        if service != "dispatch_worker":
+            writes = shared_container_tier(render["control_system"], login_tiers)
+        expected_render = _expected_staged_render(repo, service, case)
+        expected_render["control_system"] = {**expected_render["control_system"], "writes": writes}
+        assert _without_map(staged) == expected_render, staged_path
         if service == "bluesky":
             # The exemplar deploys machines at loopback: the readdressing is not a no-op.
             assert _expected_staged_render(repo, service, case) != render, staged_path
-        assert staged["control_system"].get("writes") == render["control_system"].get("writes")
-        assert tier_writes(staged["control_system"]) == tier_writes(render["control_system"])
+        assert staged["control_system"].get("writes") == writes
+        assert tier_writes(staged["control_system"]) == writes
 
     if case.worker_tier is not None:
         # The tiered worker runs its tier's posture, not the root's.
