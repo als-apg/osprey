@@ -577,6 +577,24 @@ class TestTolerancesAndMotionBands:
         assert "SR:DIAG:MASK:SP" not in {entry["name"] for entry in document["settables"]}
         assert len(document["settables"]) == 2
 
+    def test_a_waveform_settable_carries_its_shape(self) -> None:
+        """A confirmed 1-D setpoint that reads itself back is a settable whose
+        ``shape: [n]`` follows its unit."""
+        table = _write("W:TABLE", value_type="waveform", unit="A", shape=(5,))
+
+        document = devices_document(_roster(*_RECORDS, table))
+
+        settables = {entry["name"]: entry for entry in document["settables"]}
+        assert settables["W:TABLE"] == {
+            "name": "W:TABLE",
+            "setpoint": "W:TABLE",
+            "value_type": "waveform",
+            "unit": "A",
+            "shape": [5],
+        }
+        assert "shape" not in settables["SR:RF:CAV:01:VOLTAGE:SP"]
+        assert validate_device_document(document) == []
+
     def test_no_mapping_writes_the_same_bytes(self, tmp_path: Path) -> None:
         """Roster-derived callers pass no mapping and see the file they always did."""
         plain = tmp_path / "plain.yml"

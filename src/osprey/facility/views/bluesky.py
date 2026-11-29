@@ -8,6 +8,8 @@ Written to ``<render>/data/bluesky_devices.yml``::
       - {name: <setpoint>, setpoint: <setpoint>, readback: <pair>, settle_tolerance: <x>,
          unit: <pair's unit>, setpoint_unit: <setpoint's unit>}
       - {name: <setpoint>, setpoint: <setpoint>, readback: <pair>, motion_band: <band>}
+      - {name: <waveform>, setpoint: <waveform>, value_type: waveform, unit: <unit>,
+         shape: [<n>]}
       - {name: <setpoint>, setpoint: <setpoint>, readback: <pair>,
          started_by: {command: <command>, status: <its pair>, idle: <idle>, timeout_s: <bound>},
          stopped_by: <stop command>}
@@ -48,8 +50,9 @@ also carries ``setpoint_unit``. A device whose channel states no unit carries
 no unit key. Beside each unit, a device carries the ``value_type`` its
 channel's record states, and a paired settable ``setpoint_value_type``.
 
-A readable on a waveform channel of one dimension carries ``shape: [<n>]``,
-the channel's ``shape``, and each run records it as an array of that length.
+A settable or readable on a waveform channel of one dimension carries
+``shape: [<n>]``, the channel's ``shape``, and each run records it as an array
+of that length.
 A setpoint or readback of more than one dimension is no device, nor is a
 channel whose address holds ``.`` or ``/``: writing the view warns, once per
 build, naming each one.

@@ -183,7 +183,8 @@ def _write_entry(
     record a settable. A settable
     whose ``started_by`` command has a completion signal carries it as
     ``started_by``, after its ``readback``, and its ``stopped_by`` right after
-    that.
+    that. A settable reporting a waveform of one dimension under its name
+    carries its ``shape`` after its ``unit``.
     """
     if record.address in carried or not is_plan_name(record.address):
         return None
@@ -217,6 +218,8 @@ def _write_entry(
     entry.update(_value_type(reported))
     if reported is not None and reported.unit is not None:
         entry[UNIT_KEY] = reported.unit
+    if reported is not None and reported.shape is not None:
+        entry[SHAPE_KEY] = list(reported.shape)
     if readback != record.address:
         entry.update(_value_type(record, SETPOINT_VALUE_TYPE_KEY, SETPOINT_OPTIONS_KEY))
         if record.unit is not None:
@@ -290,8 +293,9 @@ def devices_document(
     carries ``setpoint_unit``, its setpoint record's unit. Each key is written
     only for a record that carries a unit, after every other key.
 
-    A readable on a waveform channel of one dimension carries ``shape: [n]``,
-    the length the facility states, after its ``unit``. A record of more than
+    A settable or readable on a waveform channel of one dimension carries
+    ``shape: [n]``, the length the facility states of the value it reports
+    under its name, after its ``unit``. A record of more than
     one dimension, read or write, becomes no device: a run records each
     reading as one cell of its table, which holds a 1-D array but not an
     image.
