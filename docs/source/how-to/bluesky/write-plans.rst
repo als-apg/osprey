@@ -230,7 +230,7 @@ The file has four lists:
   There is one per command whose status states ``idle`` and which states
   ``timeout_s``. A plan triggers it and never sets it, and the run records its
   status under the command's address.
-- **Triggered readables** are detectors: a plan names the detector's id, the
+- **Triggered readables** are detectors. A plan names the detector's id, the
   trigger fires its acquire command and waits for its status, and each result
   is recorded under its own address. Each result is also a readable; a plan
   that declares both a detector and one of its results is refused before it
