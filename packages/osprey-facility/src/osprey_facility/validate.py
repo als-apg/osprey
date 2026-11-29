@@ -43,7 +43,14 @@ from osprey_connectors.settle import declared_tolerance
 from osprey_connectors.simulation import GATED_TYPES, LABELLED_TYPES
 from osprey_connectors.simulation.servers import TEXTURE_SERVER, served_servers
 from osprey_connectors.simulation.values import is_waveform
-from osprey_facility import DEFAULT_ROLE, STILL_ALL, fold_code, source_tree, wiring_addresses
+from osprey_facility import (
+    DEFAULT_ROLE,
+    RECORD_FACTS,
+    STILL_ALL,
+    fold_code,
+    source_tree,
+    wiring_addresses,
+)
 from osprey_facility.combine import FIXES_FILE, CombineResult, combine
 from osprey_facility.errors import (
     FacilityBuildError,
@@ -62,6 +69,7 @@ from osprey_facility.pairing import (
     same_type,
     seed_follows,
 )
+from osprey_facility.plan_names import is_plan_name
 from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
@@ -77,15 +85,19 @@ __all__ = [
     "StageReport",
     "Validated",
     "check_commands",
+    "check_detectors",
     "check_measurement",
     "check_records",
     "check_references",
     "check_schema",
     "known_classes",
+    "limit_records",
+    "missing_text",
     "need",
     "ordered_slots",
     "paired_nominal_error",
     "record_missing",
+    "record_range",
     "record_writable",
     "relation_types",
     "run_stages",
@@ -130,6 +142,7 @@ _TABLE_ROWS: tuple[tuple[str, ...], ...] = (
     ("class-unknown",),
     ("pair-invalid",),
     ("command-invalid",),
+    ("detector-invalid",),
     ("value-invalid",),
     ("seed-invalid", "seed-missing"),
     ("limit-invalid",),
@@ -142,6 +155,8 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
 _OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse")
+#: The value types of a start command: a move writes it 1.
+_START_TYPES = frozenset({"bool", "int", "float"})
 
 #: The largest number of labels a bool or enum channel carries.
 _MAX_OPTIONS = 16
@@ -151,14 +166,6 @@ _MAX_LABEL = 25
 #: than 17 significant digits.
 _MAX_PRECISION = 17
 
-#: The channel slots every address of one wiring record states alike, each with
-#: the value a channel stating none has.
-_SAME_VARIABLE_SLOTS: dict[str, Any] = {
-    "role": DEFAULT_ROLE,
-    "value_type": "float",
-    "options": None,
-    "shape": None,
-}
 #: How ``idle`` is typed by its status; the schema description and the docs row say the same.
 _IDLE_TYPING = (
     "a label on a bool or enum channel, an integer on an int, a number on a float, "
@@ -977,6 +984,12 @@ class _References:
                 yield from self._missing(
                     "channel", address, files, "pair", "channel", channel["pair"]
                 )
+            for slot in ("started_by", "stopped_by"):
+                if slot in channel:
+                    files = stating_files(channel, slot)
+                    yield from self._missing(
+                        "channel", address, files, slot, "channel", channel[slot]
+                    )
             for device in channel.get("endpoint_of") or []:
                 files = stating_files(channel, "endpoint_of")
                 yield from self._missing("channel", address, files, "endpoint_of", "device", device)
@@ -988,6 +1001,16 @@ class _References:
                     yield from self._missing(
                         "channel", address, files, "simulation.linear", "channel", source
                     )
+            responds = simulation.get("responds") if isinstance(simulation, dict) else None
+            if isinstance(responds, dict) and "to" in responds:
+                yield from self._missing(
+                    "channel",
+                    address,
+                    self._seed_files(channel),
+                    "simulation.responds.to",
+                    "channel",
+                    responds["to"],
+                )
             yield from self._seed_inputs(address, channel)
             signal = channel.get("signal")
             if signal is not None and signal not in roles:
@@ -1233,8 +1256,9 @@ def check_records(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     ``pair-invalid``, ``value-invalid``, ``limit-invalid`` and ``seed-invalid``
     (all but the nominal band, which needs the computed operating point), and
     ``relation-invalid`` for a relation claim whose shape breaks a rule.
-    A further address of a wiring record (under ``also``) states no
-    ``tolerance``: the record's holds under each of its addresses.
+    A further address of a wiring record (under ``also``) states no record
+    fact (:data:`osprey_facility.RECORD_FACTS`): the record's holds under each
+    of its addresses, and stating one stops with the code that list names.
 
     Args:
         document: The document S3 validated.
@@ -1252,13 +1276,31 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     states ``idle``; a command whose status states ``idle`` states
     ``timeout_s``. ``idle`` sits only on a readback a command pairs with and is
     typed by that channel; ``timeout_s`` sits only on a command and is a finite
-    number > 0. A limits record states no ``confirm: true`` on a command with
-    ``timeout_s``: the wait for its status confirms the write. A status that
-    states ``idle`` states no ``follows`` naming a setpoint; the simulation never
-    follows it. A further address of a wiring record (under ``also``) states
-    neither ``timeout_s`` nor ``idle``: the record's own hold under each of
-    its addresses. Runs once commands are marked, so the stop is
-    ``command-invalid`` alone.
+    number > 0. ``start_window_s`` sits only beside ``timeout_s`` and is a
+    finite number > 0 no greater than it. A limits record states no
+    ``confirm: true`` on a command with ``timeout_s``: the wait for its status
+    confirms the write. A status that states ``idle`` states no ``follows``
+    naming a setpoint; the simulation never follows it. These stop with
+    ``command-invalid``. A further address of a wiring record (under ``also``)
+    takes its record's ``timeout_s``, ``start_window_s`` and ``idle``;
+    :func:`check_records` stops one that states any of them.
+
+    A status whose seed states ``responds`` is an unwired bool, enum, int or
+    string channel that states ``idle`` and no value of its own;
+    ``responds.to`` names, by its record's address, a command paired with that
+    status; ``for_s`` is a finite number > 0; ``value`` is typed by the
+    channel, differs from ``idle``, and is left out only on a status of two
+    labels. These stop with ``seed-invalid`` for what the seed sits beside or
+    names and ``value-invalid`` for a type or a number.
+
+    A setpoint that states ``started_by`` names, by its record's address, a
+    bool, int or float command other than itself and its pair, which states
+    ``timeout_s``, whose status states ``idle``, and which no other setpoint
+    names; these stop with ``command-invalid``. A setpoint that states
+    ``started_by`` may state ``stopped_by``: by its record's address, a bool,
+    int or float command other than itself, its pair and its start command;
+    several setpoints may name one. ``stopped_by`` without ``started_by``
+    stops with ``command-invalid`` too. Runs once commands are marked.
 
     Args:
         document: The combined document, its commands marked ``command: true``.
@@ -1267,6 +1309,127 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
         Every error found.
     """
     return list(_Records(document).commands())
+
+
+def check_detectors(document: Mapping[str, Any]) -> list[FacilityBuildError]:
+    """Check each device that states ``acquire`` and ``results``: a detector.
+
+    A device states the two together. ``acquire`` names, by its address, a
+    command on this device that states ``timeout_s`` (its status then states
+    ``idle``), so no other device names it, and no setpoint names it under
+    ``started_by``. ``results`` lists each readback on this device it records
+    once, none of more than one dimension. A detector's id is its plan name and
+    a run records each result under its address, so each is a plan name under
+    event-model's grammar (:func:`~osprey_facility.plan_names.is_plan_name`: no
+    ``/`` or ``.``); the id is no channel's address. These stop with
+    ``detector-invalid``. Runs once commands are marked.
+
+    Args:
+        document: The combined document, its commands marked ``command: true``.
+
+    Returns:
+        Every error found.
+    """
+    channels = _by_key(document.get("channels"), "id")
+    starts = {
+        str(channel["started_by"]) for channel in channels.values() if "started_by" in channel
+    }
+    records = _by_key(document.get("devices"), "id")
+    errors: list[FacilityBuildError] = []
+    for device_id, device in sorted(records.items()):
+        if "acquire" not in device and "results" not in device:
+            continue
+
+        def stop(
+            detail: str, remedy: str, slot: str, device_id: str = device_id, device: Any = device
+        ) -> None:
+            errors.append(
+                FacilityBuildError(
+                    "detector-invalid",
+                    device_id,
+                    stating_files(device, slot),
+                    remedy,
+                    record_kind="device",
+                    detail=detail,
+                )
+            )
+
+        if "acquire" not in device or "results" not in device:
+            stated, missing = (
+                ("acquire", "results") if "acquire" in device else ("results", "acquire")
+            )
+            stop(
+                f"`{stated}` without `{missing}`", "state `acquire` and `results` together", stated
+            )
+            continue
+        if not is_plan_name(device_id):
+            stop(
+                "a detector's id is its plan name, and a run cannot name a device whose id "
+                "holds `/` or `.`",
+                "give the device an id without them",
+                "id",
+            )
+        if device_id in channels:
+            stop(
+                f"detector {device_id} has the address of a channel as its id",
+                f"give device {device_id} an id that is no channel address",
+                "id",
+            )
+        own = {"device": device_id}
+        command = str(device["acquire"])
+        channel = channels.get(command)
+        if channel is None or channel.get("on") != own:
+            stop(
+                f"`acquire` names {command}, which is no channel on {device_id}",
+                f"name a command on {device_id}",
+                "acquire",
+            )
+        elif channel.get("command") is not True or "timeout_s" not in channel:
+            stop(
+                f"`acquire` names {command}, which is no command that states `timeout_s`",
+                f"state `timeout_s` on {command} and `idle` on its status",
+                "acquire",
+            )
+        elif command in starts:
+            stop(
+                f"`acquire` names {command}, which a setpoint names under `started_by`",
+                "a command starts a positioner or acquires a detector, not both",
+                "acquire",
+            )
+        results = device["results"]
+        listed = [str(result) for result in results] if isinstance(results, list) else []
+        if not listed or len(set(listed)) != len(listed):
+            stop(
+                "`results` is empty" if not listed else "`results` repeats an address",
+                "list each result once",
+                "results",
+            )
+        for address in dict.fromkeys(listed):
+            result = channels.get(address)
+            if (
+                result is None
+                or result.get("on") != own
+                or result.get("role", DEFAULT_ROLE) != "readback"
+            ):
+                stop(
+                    f"`results` lists {address}, which is no readback on {device_id}",
+                    f"list a readback on {device_id}",
+                    "results",
+                )
+            elif len(result.get("shape") or ()) > 1:
+                stop(
+                    f"`results` lists {address}, a waveform of {len(result['shape'])} dimensions",
+                    f"list a readback of one dimension on {device_id}",
+                    "results",
+                )
+            elif not is_plan_name(address):
+                stop(
+                    f"`results` lists {address}, and a run cannot record an address that holds "
+                    "`/` or `.`",
+                    "list a readback whose address holds neither",
+                    "results",
+                )
+    return errors
 
 
 class _Records:
@@ -1285,18 +1448,16 @@ class _Records:
         for address, channel in sorted(self.index.channels.items()):
             yield from self._value_shape(address, channel)
         for address, channel in sorted(self.index.channels.items()):
-            yield from self._seed(address, channel)
+            if address not in self._borrowing:
+                yield from self._seed(address, channel)
         yield from self._linear_cycles()
         yield from self._gate_cycles()
         yield from self._pairs()
+        yield from self._further_facts()
         for address, channel in sorted(self.index.channels.items()):
             if "tolerance" not in channel:
                 continue
-            if address in self._further:
-                yield from self._on_further(
-                    "value-invalid", ("tolerance",), address, channel, *self._further[address]
-                )
-            elif address not in self.broken:
+            if address not in self._further and address not in self.broken:
                 yield from self._tolerance(address, channel)
         yield from self._wiring()
         yield from self._limits()
@@ -1317,13 +1478,19 @@ class _Records:
         further = self._further
         for address, channel in sorted(channels.items()):
             if address in further:
-                yield from self._on_further(
-                    "command-invalid", ("timeout_s", "idle"), address, channel, *further[address]
-                )
                 continue
             yield from self._bound(address, channel, status_of.get(address))
+            yield from self._start_window(address, channel)
+            idle_refused = False
             if "idle" in channel:
-                yield from self._idle(address, channel, awaited)
+                idle_errors = list(self._idle(address, channel, awaited))
+                idle_refused = bool(idle_errors)
+                yield from idle_errors
+            seed = channel.get("simulation")
+            if isinstance(seed, dict) and isinstance(seed.get("responds"), dict):
+                yield from self._responds(address, channel, status_of, idle_refused=idle_refused)
+        yield from self._started_by(status_of)
+        yield from self._stopped_by(status_of)
         for record in self.index.limits:
             address = str(record.get("address"))
             own = further[address][1] if address in further else address
@@ -1355,26 +1522,40 @@ class _Records:
                     further.setdefault(name, (str(entry.get("id")), own))
         return further
 
-    def _on_further(
-        self,
-        code: str,
-        keys: tuple[str, ...],
-        address: str,
-        channel: Mapping[str, Any],
-        wid: str,
-        own: str,
-    ) -> Iterator[FacilityBuildError]:
-        """A record fact is stated on a wiring record's ``address`` only."""
-        for key in keys:
-            if key in channel:
-                yield self._error(
-                    code,
-                    "channel",
-                    address,
-                    stating_files(channel, key),
-                    f"`{key}` on {address}, which wiring record {wid} states under `also`",
-                    f"state `{key}` on {own} only; it holds under each of its addresses",
-                )
+    @cached_property
+    def _borrowing(self) -> dict[str, tuple[str, str]]:
+        """The further addresses that read their record's facts, as :attr:`_further` names them.
+
+        An address that is also a record's own ``address`` is left out: the
+        compute stage stops it (``wiring-conflict``).
+        """
+        owned = {str(entry.get("address")) for _, entry in self.index.wiring}
+        return {
+            address: named
+            for address, named in self._further.items()
+            if address in self.index.channels and address not in owned
+        }
+
+    def _further_facts(self) -> Iterator[FacilityBuildError]:
+        """A record fact is stated on a wiring record's ``address`` only.
+
+        A further address states none of :data:`osprey_facility.RECORD_FACTS`;
+        the kind the build wrote on it from its record is no statement.
+        """
+        for address, (wid, own) in sorted(self._borrowing.items()):
+            channel = self.index.channels[address]
+            provenance = channel.get("provenance")
+            filled = provenance.get("defaults", ()) if isinstance(provenance, dict) else ()
+            for key in RECORD_FACTS:
+                if key in channel and key not in filled:
+                    yield self._error(
+                        RECORD_FACTS[key],
+                        "channel",
+                        address,
+                        stating_files(channel, key),
+                        f"`{key}` on {address}, which wiring record {wid} states under `also`",
+                        f"state `{key}` on {own} only; it holds under each of its addresses",
+                    )
 
     def _bound(
         self, address: str, channel: Mapping[str, Any], status: str | None
@@ -1442,6 +1623,179 @@ class _Records:
                 f"state `idle` on {status}",
             )
 
+    def _start_window(
+        self, address: str, channel: Mapping[str, Any]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``start_window_s`` sits beside ``timeout_s`` and is at most that long."""
+        if "start_window_s" not in channel:
+            return
+        window: Any = channel["start_window_s"]
+        bound: Any = channel.get("timeout_s")
+        files = stating_files(channel, "start_window_s")
+        if "timeout_s" not in channel:
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                "`start_window_s` on a channel that states no `timeout_s`",
+                "state `timeout_s` beside it, or remove `start_window_s`",
+            )
+        elif not (_finite(window) and window > 0):
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                f"`start_window_s` {window!r} is not a finite number > 0",
+                "state `start_window_s` as how soon the status leaves `idle` after a write, "
+                "in seconds",
+            )
+        elif _finite(bound) and window > bound:
+            yield self._error(
+                "command-invalid",
+                "channel",
+                address,
+                files,
+                f"`start_window_s` {window} is longer than `timeout_s` {bound}",
+                "state at most `timeout_s`, or remove `start_window_s`",
+            )
+
+    def _started_by(self, status_of: Mapping[str, str]) -> Iterator[FacilityBuildError]:
+        """A setpoint's ``started_by`` names a command that starts it alone.
+
+        The command is named by its record's address, is a bool, int or float
+        channel, states ``timeout_s`` and its status ``idle``, and no other
+        setpoint names it. A further address states no ``started_by``;
+        :func:`check_records` stops one that does.
+        """
+        channels = self.index.channels
+        starters: dict[str, list[str]] = {}
+        for address, channel in sorted(channels.items()):
+            if "started_by" not in channel or address in self._further:
+                continue
+            command = str(channel["started_by"])
+            files = stating_files(channel, "started_by")
+
+            def stop(
+                detail: str, remedy: str, address: str = address, files: list[str] = files
+            ) -> FacilityBuildError:
+                return self._error("command-invalid", "channel", address, files, detail, remedy)
+
+            role = channel.get("role", DEFAULT_ROLE)
+            status = status_of.get(command)
+            if role != "setpoint":
+                yield stop(
+                    f"`started_by` on a {role} channel",
+                    "remove `started_by`; only a setpoint's move is started by a command",
+                )
+            elif address in status_of:
+                yield stop(
+                    f"`started_by` on command {address}",
+                    "remove `started_by`; a command is fired, never started by another",
+                )
+            elif command == address:
+                yield stop(
+                    f"`started_by` names {command}, the setpoint itself",
+                    f"name the command that starts {address}'s move",
+                )
+            elif command == channel.get("pair"):
+                yield stop(
+                    f"`started_by` names {command}, the setpoint's own pair",
+                    f"name the command that starts {address}'s move",
+                )
+            elif command in self._further:
+                wid, own = self._further[command]
+                yield stop(
+                    f"`started_by` names {command}, which wiring record {wid} states under `also`",
+                    f"name {own}",
+                )
+            elif status is None:
+                yield stop(
+                    f"`started_by` names {command}, which is no command",
+                    f"name a command; give {command} a command signal",
+                )
+            elif (
+                status == command
+                or "timeout_s" not in channels[command]
+                or "idle" not in channels[status]
+            ):
+                yield stop(
+                    f"`started_by` names command {command}, which states no `timeout_s` or "
+                    "whose status states no `idle`",
+                    f"state `timeout_s` on {command} and `idle` on its status",
+                )
+            elif (value_type := self._type(command)) not in _START_TYPES:
+                yield stop(
+                    f"`started_by` names {value_type} channel {command}",
+                    "name a bool, int or float command; a move writes it 1",
+                )
+            else:
+                starters.setdefault(command, []).append(address)
+        for command, setpoints in sorted(starters.items()):
+            for index, address in enumerate(setpoints[1:], start=1):
+                others = setpoints[:index]
+                yield self._error(
+                    "command-invalid",
+                    "channel",
+                    address,
+                    stating_files(channels[address], "started_by"),
+                    f"`started_by` names {command}, which {', '.join(others)} "
+                    f"{'names' if len(others) == 1 else 'name'} too",
+                    f"each start command starts one setpoint; give {address} its own command",
+                )
+
+    def _stopped_by(self, status_of: Mapping[str, str]) -> Iterator[FacilityBuildError]:
+        """A positioner's ``stopped_by`` names a command that stops its move.
+
+        Only a setpoint that states ``started_by`` states it. The command is
+        named by its record's address, is a bool, int or float channel, and is
+        neither the setpoint, its pair nor its start command; several setpoints
+        may name one. A further address states no ``stopped_by``;
+        :func:`check_records` stops one that does.
+        """
+        for address, channel in sorted(self.index.channels.items()):
+            if "stopped_by" not in channel or address in self._further:
+                continue
+            command = str(channel["stopped_by"])
+            files = stating_files(channel, "stopped_by")
+
+            def stop(
+                detail: str, remedy: str, address: str = address, files: list[str] = files
+            ) -> FacilityBuildError:
+                return self._error("command-invalid", "channel", address, files, detail, remedy)
+
+            own_move = f"name the command that stops {address}'s move"
+            if "started_by" not in channel:
+                yield stop(
+                    "`stopped_by` on a channel that states no `started_by`",
+                    "state `started_by`, or remove `stopped_by`; only a positioner names a stop",
+                )
+            elif command == address:
+                yield stop(f"`stopped_by` names {command}, the setpoint itself", own_move)
+            elif command == channel.get("pair"):
+                yield stop(f"`stopped_by` names {command}, the setpoint's own pair", own_move)
+            elif command == str(channel["started_by"]):
+                yield stop(
+                    f"`stopped_by` names {command}, the command that starts its move", own_move
+                )
+            elif command in self._further:
+                wid, own = self._further[command]
+                yield stop(
+                    f"`stopped_by` names {command}, which wiring record {wid} states under `also`",
+                    f"name {own}",
+                )
+            elif command not in status_of:
+                yield stop(
+                    f"`stopped_by` names {command}, which is no command",
+                    f"name a command; give {command} a command signal",
+                )
+            elif (value_type := self._type(command)) not in _START_TYPES:
+                yield stop(
+                    f"`stopped_by` names {value_type} channel {command}",
+                    "name a bool, int or float command; a stop writes it 1",
+                )
+
     def _idle(
         self, address: str, channel: Mapping[str, Any], awaited: set[str]
     ) -> Iterator[FacilityBuildError]:
@@ -1489,12 +1843,119 @@ class _Records:
                     f"type `idle` by the channel: {_IDLE_TYPING}",
                 )
 
-    def _idle_problem(self, address: str, idle: Any) -> str | None:
-        """Why ``idle`` does not fit its channel's type, or ``None``."""
+    def _responds(
+        self,
+        address: str,
+        channel: Mapping[str, Any],
+        status_of: Mapping[str, str],
+        *,
+        idle_refused: bool,
+    ) -> Iterator[FacilityBuildError]:
+        """A status's ``responds`` names its command and plays a value other than its ``idle``.
+
+        The first rule that fails ends the checks: what serves the status, its
+        type, its ``idle``, what the seed sits beside, ``for_s``, the command
+        ``to`` names, then ``value``.
+        """
+        seed = channel["simulation"]
+        responds = seed["responds"]
+        files = self._seed_files(channel)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        wired = self.index.wired.get(address)
+        value_type = self._type(address)
+        beside = [key for key in ("nominal", *_OWN_VALUE_KEYS) if key in seed]
+        for_s = responds.get("for_s")
+        to = str(responds.get("to"))
+        if wired:
+            models = ", ".join(sorted(wired))
+            yield stop(
+                "seed-invalid",
+                f"`responds` on a channel model {models} wires",
+                f"remove `responds`; model `{models}` serves {address}",
+            )
+        elif value_type == "float" or is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `responds`",
+                "state `responds` on a bool, enum, int or string status",
+            )
+        elif "idle" not in channel:
+            yield stop(
+                "seed-invalid",
+                "`responds` on a status that states no `idle`",
+                f"state `idle` on {address}",
+            )
+        elif beside:
+            yield stop(
+                "seed-invalid",
+                f"`responds` beside {quoted_slots(beside)}",
+                f"remove {quoted_slots(beside)}; a responding status reads its `idle` when no "
+                "act runs",
+            )
+        elif not (_finite(for_s) and for_s > 0):
+            yield stop(
+                "value-invalid",
+                f"`responds.for_s` {for_s!r} is not a finite number > 0",
+                "state `responds.for_s` as the seconds the status reads its act",
+            )
+        elif to in self._further:
+            wid, own = self._further[to]
+            yield stop(
+                "seed-invalid",
+                f"`responds.to` names {to}, which wiring record {wid} states under `also`",
+                f"name {own}; a command is named by its record's address",
+            )
+        elif to not in status_of:
+            yield stop(
+                "seed-invalid",
+                f"`responds.to` names {to}, which is no command",
+                f"name in `responds.to` a command whose `pair` is {address}",
+            )
+        elif status_of[to] != address:
+            yield stop(
+                "seed-invalid",
+                f"`responds.to` names command {to}, whose `pair` is {status_of[to]}",
+                f"name in `responds.to` a command whose `pair` is {address}",
+            )
+        elif "value" in responds:
+            yield from self._responds_value(address, channel, responds["value"], stop, idle_refused)
+        elif len(labels_of(channel) or ()) != 2:
+            yield stop(
+                "seed-invalid",
+                "`responds` states no `value` on a status without exactly two labels",
+                "state `responds.value`",
+            )
+
+    def _responds_value(
+        self,
+        address: str,
+        channel: Mapping[str, Any],
+        value: Any,
+        stop: Callable[[str, str, str], FacilityBuildError],
+        idle_refused: bool,
+    ) -> Iterator[FacilityBuildError]:
+        """A stated ``responds.value`` is typed like ``idle`` and differs from it."""
+        problem = self._idle_problem(address, value, "responds.value")
+        if problem is not None:
+            yield stop("value-invalid", problem, "type `responds.value` by the channel, as `idle`")
+        elif not idle_refused and (
+            self._coerce(address, value)[0] == self._coerce(address, channel["idle"])[0]
+        ):
+            yield stop(
+                "seed-invalid",
+                f"`responds.value` {value!r} is the status's `idle`",
+                "state as `responds.value` a value other than `idle`",
+            )
+
+    def _idle_problem(self, address: str, idle: Any, slot: str = "idle") -> str | None:
+        """Why ``idle``, or a value ``slot`` types like it, does not fit its channel, or ``None``."""
         value_type = self._type(address)
         if is_waveform(value_type):
-            return f"`idle` on waveform channel {address}; a waveform channel is never a status"
-        prefix = f"`idle` of {value_type} channel {address} is {idle!r}"
+            return f"`{slot}` on waveform channel {address}; a waveform channel is never a status"
+        prefix = f"`{slot}` of {value_type} channel {address} is {idle!r}"
         if value_type == "string":
             if not isinstance(idle, str):
                 return f"{prefix}, not text"
@@ -2386,50 +2847,28 @@ class _Records:
                     )
 
     def _also(self, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
-        """Each `also` name is a channel like the record's own, with no motion of its own."""
+        """No channel names an `also` name as its ``pair``; the record's ``address`` is the pair."""
         address, *further = wiring_addresses(entry)
-        channel = self.index.channels[address]
         files = stating_files(entry, "also")
         for name in further:
             if name == address:
                 # Named twice by one record: the compute stage's wiring-conflict.
                 continue
-            other = self.index.channels[name]
-            differing = [
-                slot
-                for slot, default in _SAME_VARIABLE_SLOTS.items()
-                if channel.get(slot, default) != other.get(slot, default)
-            ]
-            unit, theirs = channel.get("unit"), other.get("unit")
-            if unit and theirs and unit != theirs:
-                differing.append("unit")
-            if differing:
+            for setpoint in self._named_as_pair.get(name, ()):
+                fields = self.index.channels[setpoint]
                 yield self._error(
                     "pair-invalid",
-                    "wiring",
-                    wid,
-                    files,
-                    f"`also` names {name}, which differs from {address} in "
-                    f"{quoted_slots(differing)}",
-                    f"give {address} and {name} the same {quoted_slots(differing)}, or remove "
-                    f"{name} from `also`",
+                    "channel",
+                    setpoint,
+                    sorted({*stating_files(fields, "pair"), *files}),
+                    f"`pair` names {name}, which wiring record {wid} states under `also`",
+                    _pair_remedy(setpoint, fields, f"name {address} as the pair"),
                 )
-            elif other.get("simulation") is not None:
-                yield self._error(
-                    "seed-invalid",
-                    "wiring",
-                    wid,
-                    sorted({*files, *self._seed_files(other)}),
-                    f"`also` names {name}, which carries a seed",
-                    f"remove the seed of {name}; it serves the value of {address}, motion included",
-                )
-            else:
-                yield from self._also_pair(wid, files, address, channel, name, other)
 
     @cached_property
     def _named_as_pair(self) -> dict[str, list[str]]:
         """The channels naming each address as their ``pair``, sorted, less the
-        further addresses of wiring records, whose own stop names their ``pair``."""
+        further addresses of wiring records, which state no ``pair``."""
         further = {name for _, entry in self.index.wiring for name in wiring_addresses(entry)[1:]}
         named: dict[str, list[str]] = {}
         for address, fields in sorted(self.index.channels.items()):
@@ -2437,61 +2876,6 @@ class _Records:
             if isinstance(pair, str) and pair != address and address not in further:
                 named.setdefault(pair, []).append(address)
         return named
-
-    def _also_pair(
-        self,
-        wid: str,
-        files: list[str],
-        address: str,
-        channel: Mapping[str, Any],
-        name: str,
-        other: Mapping[str, Any],
-    ) -> Iterator[FacilityBuildError]:
-        """A record's pair is stated on its ``address`` and names a record's ``address``.
-
-        The build pairs channels by the names they state, so a pair stated on a
-        further address, or naming one, would leave the record unpaired.
-        """
-        pair = channel.get("pair", address)
-        theirs = other.get("pair", name)
-        if theirs != name:
-            pair_files = sorted({*files, *stating_files(other, "pair")})
-            if theirs == pair:
-                # Several setpoints may name one readback, which the simulation
-                # then follows from none; two addresses of one record are one setpoint.
-                detail = (
-                    f"`also` names {name}, whose `pair` is {pair} as {address}'s is, so {pair} "
-                    "would count as shared by two setpoints and follow neither"
-                )
-                remedy = (
-                    f"remove `pair` from {name}; {pair} follows the record under each of its "
-                    "addresses"
-                )
-            elif pair == address:
-                detail = (
-                    f"`also` names {name}, whose `pair` is {theirs}, while {address} states none"
-                )
-                remedy = f"state `pair: {theirs}` on {address} and remove `pair` from {name}"
-            else:
-                detail = (
-                    f"`also` names {name}, whose `pair` is {theirs}, while {address}'s is {pair}"
-                )
-                remedy = f"remove `pair` from {name}; the record's pair is the one {address} states"
-            if _derived_pair(other):
-                remedy = (
-                    f"state `pair: {name}` on {name}; the record's pair is the one {address} states"
-                )
-            yield self._error("pair-invalid", "wiring", wid, pair_files, detail, remedy)
-        for setpoint in self._named_as_pair.get(name, ()):
-            fields = self.index.channels[setpoint]
-            yield self._error(
-                "pair-invalid",
-                "channel",
-                setpoint,
-                sorted({*stating_files(fields, "pair"), *files}),
-                f"`pair` names {name}, which wiring record {wid} states under `also`",
-                _pair_remedy(setpoint, fields, f"name {address} as the pair"),
-            )
 
     # --- limits --------------------------------------------------------------------
 
@@ -2518,9 +2902,8 @@ class _Records:
                     "limit",
                     address,
                     files,
-                    f"`writable: true` on a {value_type} setpoint without both `min_value` and "
-                    "`max_value`",
-                    "state `min_value` and `max_value`",
+                    f"`writable: true` on a {value_type} setpoint without {quoted_slots(missing)}",
+                    f"state {quoted_slots(missing)}",
                 )
             if bounds and value_type not in _NUMERIC_TYPES:
                 yield self._error(
@@ -3527,6 +3910,54 @@ def tolerance_warnings(
             f"floor {floor:g}{listed}" + (f"\nand {more} more" if more > 0 else "")
         )
     return lines
+
+
+def limit_records(document: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    """The limits records of a built facility document, keyed by address.
+
+    Args:
+        document: A built facility document.
+
+    Returns:
+        Each record of ``limits.records`` under its address, sorted by
+        address; empty when the document states no limits records.
+    """
+    limits = document.get("limits")
+    rows = limits.get("records") if isinstance(limits, Mapping) else None
+    keyed = {str(row["address"]): row for row in rows or ()}
+    return dict(sorted(keyed.items()))
+
+
+def record_range(record: Mapping[str, Any]) -> tuple[float, float] | None:
+    """The range a limits record states: ``(min_value, max_value)`` as floats.
+
+    Args:
+        record: A limits record.
+
+    Returns:
+        Both edges as floats; None when the record leaves either unstated.
+    """
+    low, high = (record.get(edge) for edge in _LIMIT_EDGES)
+    if low is None or high is None:
+        return None
+    return float(low), float(high)
+
+
+def missing_text(record: Mapping[str, Any], missing: Iterable[str]) -> str:
+    """What a limits record states and lacks, as one phrase.
+
+    Args:
+        record: A limits record.
+        missing: The slots it lacks, as :func:`record_missing` answers them.
+
+    Returns:
+        Each bound the record states as ``<slot> <value>`` in
+        :data:`LIMIT_BOUNDS` order, then each missing slot as ``no <slot>``
+        (``no writable: true`` for ``writable``), joined by ``, ``.
+    """
+    stated = [f"{slot} {record[slot]}" for slot in LIMIT_BOUNDS if record.get(slot) is not None]
+    lacks = ["no writable: true" if slot == "writable" else f"no {slot}" for slot in missing]
+    return ", ".join([*stated, *lacks])
 
 
 def record_missing(record: Mapping[str, Any], role: str, value_type: str) -> tuple[str, ...] | None:

@@ -406,6 +406,20 @@ enums:
         annotations:
           title: Kick
         aliases: [kick readback, kick angle readback, corrector angle readback, deflection readback]
+      position_setpoint:
+        description: Commanded position of a stage.
+      position_readback:
+        description: Measured position of a stage.
+      move_command:
+        description: Command that starts a move to the position setpoint.
+      move_status:
+        description: Whether a move runs, has ended or failed.
+      stop_command:
+        description: Command that ends a running move.
+      acquire_command:
+        description: Command that starts one acquisition of a detector.
+      acquire_status:
+        description: Whether an acquisition runs.
 
   property_name_enum:
     description: >-
