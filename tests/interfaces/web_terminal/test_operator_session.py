@@ -2643,6 +2643,33 @@ class TestTheConversationMoves:
         assert [unnumbered(f) for f in cleared][1] == {"type": "session_reset"}
 
     @pytest.mark.asyncio
+    async def test_a_model_picked_in_the_old_conversation_does_not_follow_it(self):
+        """A pick lasts for its conversation: the new one is back on the default model."""
+
+        class _Switching(_TurnScriptedClient):
+            def __init__(self, *turns) -> None:
+                super().__init__(*turns)
+                self.models: list[str] = []
+
+            async def set_model(self, model=None):
+                self.models.append(model)
+
+        client = _Switching(
+            [system_message("init", {"session_id": "t-1"}), result_message(session_id="t-1")],
+            [result_message(session_id="t-2")],
+        )
+        default = "osprey.interfaces.web_terminal.operator_session.default_chat_model"
+        with patch(default, return_value="claude-sonnet-5"):
+            async with _started_session(client) as session:
+                await collect_turn(session, "hello")
+                await session.set_model("claude-opus-5-5")
+                cleared = await collect_turn(session, "/clear")
+                assert session.model == "claude-sonnet-5"
+        assert client.models == ["claude-opus-5-5", "claude-sonnet-5"]
+        assert [f["type"] for f in cleared] == ["turn_start", "session_reset", "model", "result"]
+        assert unnumbered(cleared[2]) == {"type": "model", "model": "claude-sonnet-5"}
+
+    @pytest.mark.asyncio
     async def test_a_result_on_the_same_transcript_is_not_a_move(self):
         client = _TurnScriptedClient(
             [system_message("init", {"session_id": "t-1"}), result_message(session_id="t-1")],

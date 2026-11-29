@@ -436,6 +436,26 @@ def resolve_default_model(project_dir: Path, *, provider: str | None = None) -> 
     return _FALLBACK_MODEL
 
 
+def resolve_chat_models(project_dir: Path) -> list[str]:
+    """The model ids the project's agent can be switched to, main model first.
+
+    The ids the provider entry lists as served. A provider that lists none
+    offers the models Claude Code's three aliases resolve to. The main model
+    is always offered, first, so the list names the model a chat starts on.
+
+    Args:
+        project_dir: Path to an initialized OSPREY project.
+
+    Returns:
+        Distinct model ids, in the provider's order after the main model.
+    """
+    spec = _resolve_project_spec(project_dir)
+    if spec is None:
+        return [_FALLBACK_MODEL]
+    offered = spec.served_models or list(spec.alias_models.values())
+    return list(dict.fromkeys([spec.default_model_id, *offered]))
+
+
 def sdk_env(project_dir: Path | None = None, *, provider: str | None = None) -> dict[str, str]:
     """Return env overrides for the SDK subprocess.
 
