@@ -35,6 +35,9 @@ BUILD = ("uv", "build", "--package", "osprey-facility", "--wheel")
 #: The compatibility classifier the schema test reads, as a wheel member.
 COMPAT_MODULE = "osprey_facility/schema/compat.py"
 
+#: The typed-record codec, as a wheel member: the MATLAB side's format lives in it.
+RECORD_MODULE = "osprey_facility/layers/mml/record.py"
+
 #: The directory the installed ``osprey_facility`` package sits in.
 _SITE = Path(osprey_facility.__file__).resolve().parent.parent
 
@@ -96,6 +99,10 @@ def test_the_wheel_ships_each_published_schema_where_the_accessor_resolves(
 
 def test_the_wheel_ships_the_compat_module(members: dict[str, bytes]) -> None:
     assert COMPAT_MODULE in members, f"the wheel ships no {COMPAT_MODULE}"
+
+
+def test_the_wheel_ships_the_record_codec(members: dict[str, bytes]) -> None:
+    assert RECORD_MODULE in members, f"the wheel ships no {RECORD_MODULE}"
 
 
 def test_the_wheel_ships_nothing_from_the_repository_checks(members: dict[str, bytes]) -> None:

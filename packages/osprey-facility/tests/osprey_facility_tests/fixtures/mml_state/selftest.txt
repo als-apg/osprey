@@ -1,0 +1,135 @@
+# The state recorders self-test. Written by mml_state_selftest.m; do not edit.
+matlab: 26.1.0.3276743 (R2026a) Update 3
+pass the state record reads back as a 1x1 struct
+pass the state record has its parts in order
+pass the session names the mode key
+pass the session names the operational mode
+pass the session date is UTC
+pass the session section is returned
+pass AO in full
+pass AD in full
+pass THERING in full
+pass every global
+pass every application-data key
+pass mask plain
+pass mask URL-encoded
+pass mask base64
+pass mask base64 of user:secret
+pass mask user:secret
+pass mask a char matrix whole
+pass mask a cell element
+pass mask a string array whole
+pass mask a map value
+pass mask a map that cannot hold the marker whole
+pass a near miss is kept
+pass a clean value is kept
+pass no form of a secret is left in the record
+pass the live state is unchanged
+pass the recorder adds no global
+pass the recorder adds no application data
+pass a missing mask table is refused
+pass a form the mask cannot replace is refused
+pass the lattice record has its parts in order
+pass the lattice session names the mode key
+pass the lattice in full
+pass the lattice keeps the element order
+pass the data file record has its parts in order
+pass the data file format -v7
+pass the variables in file order
+pass attributes double_row
+pass value double_row
+pass attributes double_nan
+pass value double_nan
+pass attributes single_row
+pass value single_row
+pass attributes single_nan
+pass value single_nan
+pass attributes int8
+pass value int8
+pass attributes uint8
+pass value uint8
+pass attributes int16
+pass value int16
+pass attributes uint16
+pass value uint16
+pass attributes int32
+pass value int32
+pass attributes uint32
+pass value uint32
+pass attributes int64
+pass value int64
+pass attributes uint64
+pass value uint64
+pass attributes logical
+pass value logical
+pass attributes complex_double
+pass value complex_double
+pass attributes complex_zero_imag
+pass value complex_zero_imag
+pass attributes complex_int16
+pass value complex_int16
+pass attributes nd_double
+pass value nd_double
+pass attributes sparse_double
+pass value sparse_double
+pass attributes sparse_complex
+pass value sparse_complex
+pass attributes sparse_logical
+pass value sparse_logical
+pass attributes sparse_empty
+pass value sparse_empty
+pass attributes char_row
+pass value char_row
+pass attributes char_padded
+pass value char_padded
+pass attributes char_nd
+pass value char_nd
+pass attributes char_non_ascii
+pass value char_non_ascii
+pass attributes char_empty_0x0
+pass value char_empty_0x0
+pass attributes char_empty_1x0
+pass value char_empty_1x0
+pass attributes char_empty_3x0
+pass value char_empty_3x0
+pass attributes string
+pass value string
+pass attributes string_empty
+pass value string_empty
+pass attributes handle
+pass value handle
+pass attributes name
+pass value name
+pass attributes anonymous
+pass value anonymous
+pass attributes struct_ordered
+pass value struct_ordered
+pass attributes struct_array
+pass value struct_array
+pass attributes struct_empty
+pass value struct_empty
+pass attributes struct_no_fields
+pass value struct_no_fields
+pass attributes cell
+pass value cell
+pass attributes cell_empty
+pass value cell_empty
+pass attributes map_char
+pass value map_char
+pass attributes map_double
+pass value map_double
+pass attributes map_empty
+pass value map_empty
+pass attributes datetime
+pass value datetime
+pass attributes datetime_empty
+pass value datetime_empty
+pass attributes object
+pass value object
+pass attributes credential
+pass value credential
+pass the data file format -v6
+pass the data file format -v7.3
+pass an unrecordable variable is refused with its class and path
+checks: 131
+failed: 0

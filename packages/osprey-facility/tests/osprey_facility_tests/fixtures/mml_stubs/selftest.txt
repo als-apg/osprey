@@ -1,0 +1,12 @@
+# The stand-ins' self-test. Written by mml_stub_selftest.py; do not edit.
+pass the main session ends by itself
+pass the main session exits 0
+pass the main session ran to its end
+pass the shadow session ends by itself
+pass the shadow session exits 8
+pass the shadow check stopped its session
+pass the defaults session ends by itself
+pass the defaults session exits 0
+pass the defaults session ran to its end
+checks: 9
+failed: 0

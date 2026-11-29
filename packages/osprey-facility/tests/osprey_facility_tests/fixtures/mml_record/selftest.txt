@@ -1,0 +1,250 @@
+# The record self-test. Written by mml_record_selftest.m; do not edit.
+matlab: 26.1.0.3276743 (R2026a) Update 3
+pass the record reads back as a 1x1 struct
+pass the record keeps the order of the values
+pass class double_row
+pass shape double_row
+pass isequaln double_row
+pass bits double_row
+pass complexity double_row
+pass sparsity double_row
+pass class double_nan
+pass shape double_nan
+pass isequaln double_nan
+pass bits double_nan
+pass complexity double_nan
+pass sparsity double_nan
+pass class single_row
+pass shape single_row
+pass isequaln single_row
+pass bits single_row
+pass complexity single_row
+pass sparsity single_row
+pass class single_nan
+pass shape single_nan
+pass isequaln single_nan
+pass bits single_nan
+pass complexity single_nan
+pass sparsity single_nan
+pass class int8
+pass shape int8
+pass isequaln int8
+pass bits int8
+pass complexity int8
+pass sparsity int8
+pass class uint8
+pass shape uint8
+pass isequaln uint8
+pass bits uint8
+pass complexity uint8
+pass sparsity uint8
+pass class int16
+pass shape int16
+pass isequaln int16
+pass bits int16
+pass complexity int16
+pass sparsity int16
+pass class uint16
+pass shape uint16
+pass isequaln uint16
+pass bits uint16
+pass complexity uint16
+pass sparsity uint16
+pass class int32
+pass shape int32
+pass isequaln int32
+pass bits int32
+pass complexity int32
+pass sparsity int32
+pass class uint32
+pass shape uint32
+pass isequaln uint32
+pass bits uint32
+pass complexity uint32
+pass sparsity uint32
+pass class int64
+pass shape int64
+pass isequaln int64
+pass bits int64
+pass complexity int64
+pass sparsity int64
+pass class uint64
+pass shape uint64
+pass isequaln uint64
+pass bits uint64
+pass complexity uint64
+pass sparsity uint64
+pass class logical
+pass shape logical
+pass isequaln logical
+pass bits logical
+pass complexity logical
+pass sparsity logical
+pass class complex_double
+pass shape complex_double
+pass isequaln complex_double
+pass bits complex_double
+pass complexity complex_double
+pass sparsity complex_double
+pass class complex_zero_imag
+pass shape complex_zero_imag
+pass isequaln complex_zero_imag
+pass bits complex_zero_imag
+pass complexity complex_zero_imag
+pass sparsity complex_zero_imag
+pass class complex_int16
+pass shape complex_int16
+pass isequaln complex_int16
+pass bits complex_int16
+pass complexity complex_int16
+pass sparsity complex_int16
+pass class nd_double
+pass shape nd_double
+pass isequaln nd_double
+pass bits nd_double
+pass complexity nd_double
+pass sparsity nd_double
+pass class sparse_double
+pass shape sparse_double
+pass isequaln sparse_double
+pass bits sparse_double
+pass complexity sparse_double
+pass sparsity sparse_double
+pass class sparse_complex
+pass shape sparse_complex
+pass isequaln sparse_complex
+pass bits sparse_complex
+pass complexity sparse_complex
+pass sparsity sparse_complex
+pass class sparse_logical
+pass shape sparse_logical
+pass isequaln sparse_logical
+pass bits sparse_logical
+pass complexity sparse_logical
+pass sparsity sparse_logical
+pass class sparse_empty
+pass shape sparse_empty
+pass isequaln sparse_empty
+pass bits sparse_empty
+pass complexity sparse_empty
+pass sparsity sparse_empty
+pass class char_row
+pass shape char_row
+pass isequaln char_row
+pass class char_padded
+pass shape char_padded
+pass isequaln char_padded
+pass class char_nd
+pass shape char_nd
+pass isequaln char_nd
+pass class char_non_ascii
+pass shape char_non_ascii
+pass isequaln char_non_ascii
+pass class char_empty_0x0
+pass shape char_empty_0x0
+pass isequaln char_empty_0x0
+pass class char_empty_1x0
+pass shape char_empty_1x0
+pass isequaln char_empty_1x0
+pass class char_empty_3x0
+pass shape char_empty_3x0
+pass isequaln char_empty_3x0
+pass class string
+pass shape string
+pass isequaln string
+pass class string_empty
+pass shape string_empty
+pass isequaln string_empty
+pass class handle
+pass shape handle
+pass isequaln handle
+pass class name
+pass shape name
+pass isequaln name
+pass class anonymous
+pass shape anonymous
+pass isequaln anonymous
+pass the anonymous function computes with the captured value
+pass class struct_ordered
+pass shape struct_ordered
+pass isequaln struct_ordered
+pass class struct_array
+pass shape struct_array
+pass isequaln struct_array
+pass class struct_empty
+pass shape struct_empty
+pass isequaln struct_empty
+pass class struct_no_fields
+pass shape struct_no_fields
+pass isequaln struct_no_fields
+pass class cell
+pass shape cell
+pass isequaln cell
+pass class cell_empty
+pass shape cell_empty
+pass isequaln cell_empty
+pass class map_char
+pass shape map_char
+pass isequaln map_char
+pass class map_double
+pass shape map_double
+pass isequaln map_double
+pass class map_empty
+pass shape map_empty
+pass isequaln map_empty
+pass class datetime
+pass shape datetime
+pass isequaln datetime
+pass class datetime_empty
+pass shape datetime_empty
+pass isequaln datetime_empty
+pass class object
+pass shape object
+pass isequaln object
+pass class credential
+pass shape credential
+pass isequaln credential
+pass -0 double
+pass -0 single
+pass -0 in a complex real part
+pass NaN payloads double
+pass NaN payloads single
+pass infinities
+pass complex with zero imaginary part stays complex
+pass complex int16
+pass column-major N-D order
+pass sparse stored elements in find order
+pass integer class int8
+pass integer class uint8
+pass integer class int16
+pass integer class uint16
+pass integer class int32
+pass integer class uint32
+pass integer class int64
+pass integer class uint64
+pass logical
+pass a handle reads back as a function handle
+pass a name reads back as a char
+pass field order of a struct
+pass field order of a struct array
+pass field order of an object
+pass char padding kept
+pass char code units
+pass a missing string
+pass empty char_empty_0x0
+pass empty char_empty_1x0
+pass empty char_empty_3x0
+pass empty string_empty
+pass empty struct_empty
+pass empty cell_empty
+pass empty sparse_empty
+pass empty datetime_empty
+pass empty struct keeps its fields
+pass struct with no fields
+pass empty map
+pass datetime format and zone
+pass the credential marker
+pass the read value writes the same bytes
+pass an unlisted class is refused
+checks: 246
+failed: 0

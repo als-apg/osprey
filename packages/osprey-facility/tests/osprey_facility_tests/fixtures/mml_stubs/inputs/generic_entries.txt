@@ -1,0 +1,3 @@
+# Generic-setter entries of the synthetic copy, as startup_walk.py writes generic_entries.txt.
+generic/stb_setpv.m
+generic/stb_setsp.m

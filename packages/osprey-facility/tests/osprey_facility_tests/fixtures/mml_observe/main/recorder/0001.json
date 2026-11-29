@@ -1,0 +1,69 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "record_point:machine/obs_record.m:4"
+     ],
+     "size": [
+      1,
+      35
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "record_point"
+     ],
+     "size": [
+      1,
+      12
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/obs_record.m:4"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "mode"
+       ],
+       "size": [
+        1,
+        4
+       ]
+      }
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "breakpoint",
+   "kind",
+   "site",
+   "workspace"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

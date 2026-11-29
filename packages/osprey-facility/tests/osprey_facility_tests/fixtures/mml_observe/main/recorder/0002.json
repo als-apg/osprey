@@ -1,0 +1,79 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/obs_gen_set.m"
+     ],
+     "size": [
+      1,
+      35
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry"
+     ],
+     "size": [
+      1,
+      13
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/obs_gen_set.m:3"
+     ],
+     "size": [
+      1,
+      30
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "a"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "b"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "breakpoint",
+   "kind",
+   "site",
+   "workspace"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}
