@@ -1065,6 +1065,16 @@ config from the roster. A write there needs the container’s tier, the
 owner’s mapped tier and the owner’s switch; an owner the map does not name
 is refused <code class="docutils literal notranslate"><span class="pre">owner_unknown</span></code>. Nothing at run time writes the map: rebuild
 after a roster change.</p></li>
+<li><p><strong>A shared container’s tier is its logins’.</strong> A container that answers for
+the logins it serves (a Bluesky lane, the optimizer, an application backend
+that sets <code class="docutils literal notranslate"><span class="pre">drives_target</span></code>) is staged at the highest tier a login in the map
+holds, not at the root render’s <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>. The root’s tier is
+the ceiling of the root agent alone, so a root at <code class="docutils literal notranslate"><span class="pre">never</span></code> no longer stops a
+login at <code class="docutils literal notranslate"><span class="pre">asked</span></code> or <code class="docutils literal notranslate"><span class="pre">allowed</span></code> from writing through such a container, and
+a root at <code class="docutils literal notranslate"><span class="pre">allowed</span></code> arms none whose logins are all <code class="docutils literal notranslate"><span class="pre">never</span></code>. Each write is
+still held to its owner’s own tier and switch. The dispatch worker is not
+one of them: it runs an agent of one render and keeps that render’s tier. A
+map that names nobody leaves the container at the root’s tier.</p></li>
 </ul>
 </section>
 <section id="the-write-door">

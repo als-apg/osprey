@@ -695,7 +695,9 @@ A backend whose container declares ``drives_target`` judges a write by the
 tier of the owner the request names. ``serve`` gives it that tier the way a
 build does, as ``control_system.login_tiers`` of the served configuration:
 each owner the panel's grant admits (``served.secrets``), at the login's write
-ceiling. So the owner of a backend served on a login at ``asked`` or
+ceiling. The backend's own ``control_system.writes`` is the highest tier in
+that map, in a deployment and under ``serve`` alike: the root render's tier
+is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
 ``allowed`` may write, with no configuration written by the test;
 ``served.tiers`` is the map. A write also needs the owner's switch for the
 target at ``asked`` or ``allowed``. The position is in the owner's record,
