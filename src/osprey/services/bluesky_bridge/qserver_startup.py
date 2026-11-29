@@ -67,6 +67,8 @@ import asyncio
 import inspect
 import logging
 import os
+import shutil
+import tempfile
 from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from typing import Any
@@ -1102,9 +1104,6 @@ def stage_startup_script() -> Path:
     A directory holding only the copy gives upstream nothing to drop, so the
     worker keeps one copy of every module.
     """
-    import shutil
-    import tempfile
-
     source = Path(__file__)
     directory = Path(tempfile.mkdtemp(prefix="osprey-qserver-startup-"))
     return Path(shutil.copy2(source, directory / source.name))
