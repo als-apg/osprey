@@ -15,6 +15,9 @@
  *    has no dialog to offer.
  */
 
+import { readFileSync } from 'node:fs';
+import { cwd } from 'node:process';
+
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
@@ -82,6 +85,18 @@ describe('csvField', () => {
 
   test('a gap inside an array is written null, never blank', () => {
     expect(csvField([0, 1.5, null])).toBe('"[0,1.5,null]"');
+  });
+
+  test('every cell the bridge’s run export pins is spelled the same here', () => {
+    // tests/fixtures/csv_cells.json is read by the bridge's test too. It holds
+    // each field's unquoted text, so the quoted field is unquoted here: fewer
+    // lines than pulling line 2 out of a whole `toCsv` document.
+    const pairs = JSON.parse(readFileSync(`${cwd()}/tests/fixtures/csv_cells.json`, 'utf-8'));
+    for (const [wire, field] of pairs) {
+      const quoted = csvField(wire);
+      const text = quoted.startsWith('"') ? quoted.slice(1, -1).replaceAll('""', '"') : quoted;
+      expect(text).toBe(field);
+    }
   });
 });
 
