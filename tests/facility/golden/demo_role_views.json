@@ -1,5 +1,5 @@
 {
-  "_reproduce": "Frozen: no command rewrites this golden; it was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's.",
+  "_reproduce": "No command rewrites this golden. It was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's, and is edited by hand in the commit that changes the example facility's records (the transfer line taken out, end station ES1 added); see tests/facility/test_facility_document_tables.py.",
   "_description": "What the facts view and the channel-finder role descriptions give for the demo build. A build that writes the effective signal-role table into the document must give the same.",
   "facts": {
     "channel_count": 4775,
