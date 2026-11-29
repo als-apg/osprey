@@ -772,6 +772,16 @@ filters the file’s own channel records and names a model or a place.</p>
 <td></td>
 <td><p>The address itself for an address no record names under <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel(address)</span></code></p></td>
+<td><p>The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its record’s <code class="docutils literal notranslate"><span class="pre">address</span></code>.</p></td>
+<td></td>
+<td><p>The channel’s own row for an address no record names under <code class="docutils literal notranslate"><span class="pre">also</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> for no channel.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">wiring_model(address)</span></code></p></td>
+<td><p>The model whose wiring names an address, as a record’s <code class="docutils literal notranslate"><span class="pre">address</span></code> or under <code class="docutils literal notranslate"><span class="pre">also</span></code>.</p></td>
+<td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code> for an address no model wires.</p></td>
+</tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">resolve(target)</span></code></p></td>
 <td><p>The channel and device records a reference target names, by exact id.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">LINK_KINDS</span></code>: channel, then device.</p></td>
