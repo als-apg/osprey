@@ -87,7 +87,11 @@ def test_a_cell_that_is_not_text_is_written_as_its_refusal() -> None:
 
 
 def test_an_integer_column_keeps_its_integers_next_to_a_float_column() -> None:
-    """A run of only numeric columns spells each column by its own dtype."""
+    """A run of only numeric columns spells each column by its own dtype.
+
+    An integer keeps every digit, past 2**53 too, where the panel's export
+    cannot; an integral float is spelled as the panel spells it, ``2``.
+    """
     import numpy as np
     import pandas as pd
 
@@ -100,7 +104,7 @@ def test_an_integer_column_keeps_its_integers_next_to_a_float_column() -> None:
 
     document = app_module._csv_document(["seq_num", "x"], app_module._json_rows(frame))
 
-    assert document == "seq_num,x\r\n1,0.5\r\n9007199254740993,2.0\r\n"
+    assert document == "seq_num,x\r\n1,0.5\r\n9007199254740993,2\r\n"
 
 
 def test_the_csv_export_quotes_text_and_writes_an_array_as_one_field() -> None:
@@ -119,5 +123,5 @@ def test_the_csv_export_quotes_text_and_writes_an_array_as_one_field() -> None:
             )
 
     assert app_module._csv_export(_Node()) == (
-        'seq_num,note,spec\r\n1,"a, ""b""","[0.0,1.5,null]"\r\n'
+        'seq_num,note,spec\r\n1,"a, ""b""","[0,1.5,null]"\r\n'
     )
