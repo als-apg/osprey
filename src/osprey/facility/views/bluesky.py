@@ -225,12 +225,13 @@ def _unconfirmable(roster: Any, unconfirmed: frozenset[str]) -> str | None:
     or ``None``."""
     from osprey.services.bluesky_bridge.substrate_devices import move_unconfirmable
 
+    kinds = {record.address: record for record in roster.records}
     addresses = [
         record.address
         for record in roster.records
         if record.direction == "write"
         and roster.completion(record.address) is None
-        and move_unconfirmable(record, unconfirmed)
+        and move_unconfirmable(record, unconfirmed, kinds)
     ]
     if not addresses:
         return None

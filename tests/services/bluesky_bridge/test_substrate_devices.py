@@ -607,6 +607,18 @@ class TestTolerancesAndMotionBands:
         assert "W:TABLE:SP" not in {entry["name"] for entry in document["settables"]}
         assert "W:TABLE:RB" in {entry["name"] for entry in document["readables"]}
 
+    def test_a_scalar_setpoint_with_a_waveform_readback_is_no_settable(self) -> None:
+        """Its move would wait on a settle check that compares one number with an array."""
+        records = (
+            _write("W:SCALAR:SP", readback="W:SCALAR:RB"),
+            _read("W:SCALAR:RB", value_type="waveform", shape=(5,)),
+        )
+
+        document = devices_document(_roster(*_RECORDS, *records))
+
+        assert "W:SCALAR:SP" not in {entry["name"] for entry in document["settables"]}
+        assert "W:SCALAR:RB" in {entry["name"] for entry in document["readables"]}
+
     def test_an_unconfirmed_waveform_setpoint_is_no_settable(self) -> None:
         """A setpoint whose write is unconfirmed would wait on the same settle check;
         an unconfirmed scalar setpoint stays a settable."""
