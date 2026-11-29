@@ -630,7 +630,9 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
     compose network that drives the target is compared with the captures
     readdressed as the build readdresses it
     (:func:`osprey.deployment.compose_generator.in_network_gateways`), and only
-    with those.
+    with those. The copy of a container that answers for the logins it serves is
+    compared with the captures at the tier the build stages it at
+    (:func:`osprey.deployment.compose_generator.with_shared_container_tier`).
 
     Args:
         project: The deployment repo.
@@ -642,7 +644,11 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
     Raises:
         RuntimeError: If some ``config.yml`` matches no captured document.
     """
-    from osprey.deployment.compose_generator import in_network_gateways
+    from osprey.deployment.compose_generator import (
+        answers_for_logins,
+        in_network_gateways,
+        with_shared_container_tier,
+    )
 
     build = project / "build"
     root_path = build / "config.yml"
@@ -657,9 +663,13 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
         document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         candidates = list(masked.values())
         if _is_service_copy(path.relative_to(build)):
-            document, _ = split_login_tiers(document)
+            document, login_tiers = split_login_tiers(document)
             if _is_bridged_target_driver(root, path.parent):
                 candidates = readdressed
+            if login_tiers is not None and answers_for_logins(root, path.parent.name):
+                candidates = [
+                    with_shared_container_tier(captured, login_tiers) for captured in candidates
+                ]
         document = mask_document(document)
         relative = str(path.relative_to(build))
         if any(document == captured for captured in candidates):
