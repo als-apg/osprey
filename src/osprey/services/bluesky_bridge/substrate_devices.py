@@ -165,16 +165,24 @@ def _value_type(
     return kind
 
 
-def move_unconfirmable(record: ChannelRecord, unconfirmed: Collection[str]) -> bool:
-    """Whether ``record`` is a waveform setpoint of one dimension whose move a run
-    cannot confirm: it has a separate readback, or its address is in
-    ``unconfirmed``, the write addresses whose writes are not confirmed.
+def move_unconfirmable(
+    record: ChannelRecord,
+    unconfirmed: Collection[str],
+    kinds: Mapping[str, ChannelRecord],
+) -> bool:
+    """Whether ``record`` is a setpoint whose move a run cannot confirm: a 1-D
+    waveform setpoint with a separate readback or in ``unconfirmed``, the write
+    addresses whose writes are not confirmed, or a scalar setpoint whose
+    readback is a 1-D waveform. ``kinds`` maps each address to its record.
 
-    Either move waits on the settle check, which compares one number. No I/O.
+    Each such move waits on the settle check, which compares one number. No I/O.
     """
-    if record.shape is None or len(record.shape) != 1:
-        return False
     paired = record.readback is not None and record.readback != record.address
+    if record.shape is None:
+        readback = kinds.get(record.readback) if record.readback is not None and paired else None
+        return readback is not None and readback.shape is not None and len(readback.shape) == 1
+    if len(record.shape) != 1:
+        return False
     return paired or record.address in unconfirmed
 
 
@@ -199,8 +207,8 @@ def _write_entry(
     detector's acquire -- is no device, nor is a record whose address a run
     cannot record (:func:`is_plan_name`) or one of more than one dimension; any
     other command with a completion signal is a triggerable. A setpoint paired
-    with a readback of more than one dimension is no device, nor is a waveform
-    setpoint whose move cannot be confirmed (:func:`move_unconfirmable`); every
+    with a readback of more than one dimension is no device, nor is a setpoint
+    whose move cannot be confirmed (:func:`move_unconfirmable`); every
     other write record is a settable. A settable
     whose ``started_by`` command has a completion signal carries it as
     ``started_by``, after its ``readback``, and its ``stopped_by`` right after
@@ -220,7 +228,7 @@ def _write_entry(
         }
     if _beyond_one_dimension(kinds.get(record.readback or record.address)):
         return None
-    if move_unconfirmable(record, unconfirmed):
+    if move_unconfirmable(record, unconfirmed, kinds):
         return None
     entry: dict[str, Any] = {"name": record.address, "setpoint": record.address}
     readback = record.address
@@ -326,11 +334,12 @@ def devices_document(
     readback: a run records each reading as one cell of its table, which holds
     a 1-D array but not an image.
 
-    A waveform setpoint of one dimension whose move cannot be confirmed
-    becomes no device (:func:`move_unconfirmable`): one with a separate
-    readback, or one in ``unconfirmed``, the write addresses whose writes are
-    not confirmed. A move to it would wait on the settle check, which compares
-    one number, until the timeout.
+    A setpoint whose move cannot be confirmed becomes no device
+    (:func:`move_unconfirmable`): a waveform setpoint of one dimension with a
+    separate readback, or one in ``unconfirmed``, the write addresses whose
+    writes are not confirmed, and a scalar setpoint whose readback is a
+    waveform of one dimension. A move to it would wait on the settle check,
+    which compares one number, until the timeout.
 
     A record whose address holds ``.`` or ``/`` becomes no device: a run
     records a device under its name, and refuses such a name as a data key. A
