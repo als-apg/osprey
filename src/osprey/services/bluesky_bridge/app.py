@@ -2572,9 +2572,11 @@ def _csv_field(cell: Any) -> str:
     The spelling the panel's own CSV export writes for the same wire value: no
     value is an empty field, a refusal is ``refused: <reason>``, text is
     itself, and anything else is its JSON — an array as its whole list, a gap
-    inside it ``null``, a boolean ``true``/``false``. NaN and infinity are
-    ``null`` in JSON, as the data route encodes them, so a scalar one is an
-    empty field like any other missing value.
+    inside it ``null``, a boolean ``true``/``false``. The panel names a
+    non-finite number only when it holds one, and the data route never hands
+    it one: its encoder writes NaN and infinity as ``null``, the value the
+    panel receives. So both files write a non-finite scalar as an empty field
+    and a non-finite sample inside an array as ``null``.
     """
     from pydantic_core import to_json
 
