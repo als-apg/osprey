@@ -878,6 +878,16 @@ class TestEnvironments:
         assert "CANOPY_WAVEFORM_DEFAULT_QUERY" not in CONDITIONAL_FRONT_CANOPY_VARS
         assert "CANOPY_WAVEFORM_DEFAULT_QUERY" not in sidecar.data_env()
 
+    def test_the_pv_details_url_is_rendered_verbatim(self, deployment):
+        url = "https://directory.example.org/#/channel/{pv}"
+        deployment.write_config({"web": {"panels": {"canopy": {"pv_details_url": url}}}})
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        assert sidecar.front_env()["CANOPY_PV_DETAILS_URL"] == url
+        assert "CANOPY_PV_DETAILS_URL" in EXPECTED_FRONT_CANOPY_VARS
+        assert "CANOPY_PV_DETAILS_URL" not in CONDITIONAL_FRONT_CANOPY_VARS
+        assert "CANOPY_PV_DETAILS_URL" not in sidecar.data_env()
+
     def test_the_drafts_dir_is_the_personal_store_with_or_without_a_library(self, deployment):
         """The library is a second root; it never takes the personal store's place."""
         sidecar = deployment.sidecar()
@@ -924,11 +934,11 @@ class TestEnvironments:
         assert {subpath[0] for subpath in subpaths} == {"canopy"}
 
     def test_the_library_subpath_is_relative(self):
-        assert LIBRARY_SUBPATH == Path("data/canopy/library")
+        assert LIBRARY_SUBPATH == Path("web/canopy/library")
         assert not LIBRARY_SUBPATH.is_absolute()
 
     def test_the_facility_collections_subpath_is_relative_beside_the_library(self):
-        assert FACILITY_COLLECTIONS_SUBPATH == Path("data/canopy/collections")
+        assert FACILITY_COLLECTIONS_SUBPATH == Path("web/canopy/collections")
         assert not FACILITY_COLLECTIONS_SUBPATH.is_absolute()
         assert FACILITY_COLLECTIONS_SUBPATH.parent == LIBRARY_SUBPATH.parent
 
@@ -1006,6 +1016,7 @@ class TestEnvironments:
             "CANOPY_TRACE_DEFAULT_QUERY": "pv=SR:DIAG:BPM:03:POSITION:X",
             "CANOPY_CORRELATION_DEFAULT_QUERY": "x=SR:MAG:HCM:01:CURRENT:SP&dt=1",
             "CANOPY_WAVEFORM_DEFAULT_QUERY": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM",
+            "CANOPY_PV_DETAILS_URL": "",
             "CANOPY_CHANNELS_FILE": "/etc/osprey/channels.json",
             "CANOPY_HOST_STYLESHEETS": (
                 "design-system/css/tokens.css static/fonts/fonts.css"
@@ -1024,6 +1035,7 @@ class TestEnvironments:
         assert sidecar.front_env()["CANOPY_TRACE_DEFAULT_QUERY"] == ""
         assert sidecar.front_env()["CANOPY_CORRELATION_DEFAULT_QUERY"] == ""
         assert sidecar.front_env()["CANOPY_WAVEFORM_DEFAULT_QUERY"] == ""
+        assert sidecar.front_env()["CANOPY_PV_DETAILS_URL"] == ""
 
     def test_the_channel_catalog_path_is_the_one_every_web_container_mounts(self, deployment):
         """FRONT is told the constant path whether or not the build staged a catalog.
@@ -1432,3 +1444,31 @@ class TestPreflight:
     def test_the_payload_is_found_beside_the_config(self, deployment):
         sidecar = CanopySidecar(deployment.root, "", None)
         assert sidecar.payload_dir == deployment.payload
+
+    @staticmethod
+    def _payload_for(config: Path, monkeypatch) -> Path:
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setenv("OSPREY_CONFIG", str(config))
+        return CanopySidecar(config.parent / "agent-data", "", None).payload_dir
+
+    def test_a_host_deployment_render_finds_the_payload_the_build_staged(
+        self, tmp_path, monkeypatch
+    ):
+        repo = tmp_path / "repo"
+        (repo / "build" / "canopy_payload").mkdir(parents=True)
+        (repo / "canopy_payload").mkdir()  # an older build's root copy loses
+        found = self._payload_for(repo / "build" / "config.yml", monkeypatch)
+        assert found == repo / "build" / "canopy_payload"
+
+    def test_a_host_tier_render_finds_the_deployments_payload(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        (repo / "build" / "canopy_payload").mkdir(parents=True)
+        found = self._payload_for(repo / "build" / "demo-readonly" / "config.yml", monkeypatch)
+        assert found == repo / "build" / "canopy_payload"
+
+    def test_an_image_finds_the_payload_at_its_context_root(self, tmp_path, monkeypatch):
+        image = tmp_path / "app" / "demo"
+        (image / "canopy_payload").mkdir(parents=True)
+        found = self._payload_for(image / "build" / "config.yml", monkeypatch)
+        assert found == image / "canopy_payload"

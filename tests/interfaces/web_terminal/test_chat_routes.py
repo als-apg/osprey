@@ -337,9 +337,13 @@ class _FakeAgent:
 
     def __init__(self):
         self.interrupts = 0
+        self.models: list[str] = []
 
     async def interrupt(self):
         self.interrupts += 1
+
+    async def set_model(self, model):
+        self.models.append(model)
 
 
 class _FakeChatSession(OperatorSession):
@@ -907,6 +911,101 @@ class TestChatEventsRoute:
 
         assert frames[0]["type"] == "hello"
         assert frames[0]["model"] == "claude-sonnet-4-5"
+
+
+_SERVED = ["claude-sonnet-5", "claude-opus-5-5", "claude-haiku-4-5"]
+
+
+class _LazyRegistry(_FakeRegistry):
+    """A registry whose chat has no agent until its first prompt spawns one."""
+
+    def get_chat_session(self, chat_id):
+        return self.pooled.get(chat_id)
+
+
+def _model_app(registry) -> FastAPI:
+    """A chat app whose provider serves :data:`_SERVED`, the first being the default."""
+    app = _make_chat_app(registry)
+    app.state.chat_models = list(_SERVED)
+    app.state.chat_default_model = _SERVED[0]
+    return app
+
+
+class TestChatModelRoutes:
+    """GET /api/chat/models and POST /api/chat/{chat_id}/model."""
+
+    def test_the_models_are_the_served_ones_with_the_default(self):
+        client = TestClient(_model_app(_FakeRegistry(session=None)))
+
+        body = client.get("/api/chat/models").json()
+
+        assert body == {"models": _SERVED, "default": "claude-sonnet-5"}
+
+    def test_a_live_chat_switches_at_once_and_its_feeds_are_told(self):
+        session = _FakeChatSession([])
+        session._model = "claude-sonnet-5"
+        feed, _hello = session.subscribe()
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+
+        assert resp.status_code == 200
+        assert session._agent.models == ["claude-opus-5-5"]
+        assert session.model == "claude-opus-5-5"
+        frame = feed.get_nowait()
+        assert (frame["type"], frame["model"]) == ("model", "claude-opus-5-5")
+        # The switch held the guard only while it was on its way.
+        assert session.in_flight is False
+
+    def test_a_model_the_provider_does_not_serve_is_refused(self):
+        session = _FakeChatSession([])
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "gpt-4o"})
+
+        assert resp.status_code == 400
+        assert resp.json()["detail"]["error"] == "unknown_model"
+        assert session._agent.models == []
+
+    def test_a_switch_waits_while_the_agent_answers(self):
+        session = _FakeChatSession([])
+        session.acquire_turn()
+        session._turn_open = True
+        client = TestClient(_model_app(_FakeRegistry(session=session, pooled_key="c1")))
+
+        resp = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+
+        assert resp.status_code == 409
+        assert resp.json()["detail"]["error"] == "turn_in_progress"
+        assert session._agent.models == []
+
+    def test_a_chat_with_no_agent_starts_its_agent_on_the_pick(self):
+        """Picked before the first prompt: the feed names it, and the prompt runs on it."""
+        session = _FakeChatSession([{"type": "result", "is_error": False}])
+        session._model = "claude-sonnet-5"
+        client = TestClient(_model_app(_LazyRegistry(session=session)))
+
+        picked = client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+        polled = client.get("/api/chat/c1/events")
+        sent = client.post("/api/chat", json={"prompt": "hello", "chat_id": "c1"})
+
+        assert picked.status_code == 200
+        assert polled.status_code == 204
+        assert polled.headers[chat_module.CHAT_MODEL_HEADER] == "claude-opus-5-5"
+        assert sent.status_code == 200
+        assert session._agent.models == ["claude-opus-5-5"]
+        assert session.prompts == ["hello"]
+        # The pick is spent: another chat, or this one after a new start, gets the default.
+        assert client.app.state.chat_pending_models == {}
+
+    def test_a_pick_for_a_deleted_chat_is_forgotten(self):
+        client = TestClient(_model_app(_LazyRegistry(session=None)))
+
+        client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
+        client.delete("/api/chat/c1")
+        polled = client.get("/api/chat/c1/events")
+
+        assert polled.headers[chat_module.CHAT_MODEL_HEADER] == "claude-sonnet-5"
 
 
 # ===========================================================================

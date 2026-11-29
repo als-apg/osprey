@@ -36,6 +36,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
+  fetchChatModels: async () => [],
+  chooseChatModel: async () => undefined,
   fetchHistory: mocks.fetchHistory,
   sendPrompt: vi.fn(() => ({ abort: () => {}, aborted: false })),
   interrupt: vi.fn(async () => undefined),

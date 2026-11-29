@@ -1,14 +1,18 @@
 """The Bluesky devices view: the facility's channels as the worker's device file.
 
-``data/bluesky_devices.yml`` opens with ``schema: osprey.facility.bluesky_devices/1``
+``data/bluesky_devices.yml`` opens with ``schema: osprey.facility.bluesky_devices/2``
 and holds one settable per setpoint (its readback the pair when the pair is
-another channel) and one readable per readback; a channel whose role is
-``none`` is no device, and a device's name is its address. A render carries
-the view when it runs a Bluesky lane.
+another channel), one readable per readback and one detector per device that
+states ``acquire`` and ``results``; a channel whose role is ``none`` is no
+device, and a device's name is its address, a detector's its device id. A
+render carries the view when it runs a Bluesky lane.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +30,9 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
     specs_from_file,
     validate_device_document,
 )
+from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
+from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import FACILITY_V4
 from tests.facility.test_cf_view_parity import load_golden, served_fingerprint_rows
 
@@ -64,7 +70,9 @@ def test_a_setpoint_is_a_settable_reading_its_pair_back() -> None:
 
     assert document == {
         "settables": [{"name": "A:SP", "setpoint": "A:SP", "readback": "A:RB"}],
+        "triggerables": [],
         "readables": [{"name": "A:RB", "pv": "A:RB"}],
+        "triggered_readables": [],
     }
 
 
@@ -119,17 +127,32 @@ def test_a_further_setpoint_settles_within_its_records_tolerance() -> None:
 def test_an_unpaired_readback_is_a_readable() -> None:
     document = bluesky_document(FacilityRecords({"channels": [_channel("T:01", "readback")]}))
 
-    assert document == {"settables": [], "readables": [{"name": "T:01", "pv": "T:01"}]}
+    assert document == {
+        "settables": [],
+        "triggerables": [],
+        "readables": [{"name": "T:01", "pv": "T:01"}],
+        "triggered_readables": [],
+    }
 
 
 def test_a_channel_with_role_none_is_no_device() -> None:
     document = bluesky_document(FacilityRecords({"channels": [_channel("S:01", "none")]}))
 
-    assert document == {"settables": [], "readables": []}
+    assert document == {
+        "settables": [],
+        "triggerables": [],
+        "readables": [],
+        "triggered_readables": [],
+    }
 
 
 def test_no_channel_is_an_empty_document() -> None:
-    assert bluesky_document(FacilityRecords({"channels": []})) == {"settables": [], "readables": []}
+    assert bluesky_document(FacilityRecords({"channels": []})) == {
+        "settables": [],
+        "triggerables": [],
+        "readables": [],
+        "triggered_readables": [],
+    }
 
 
 def test_a_seeded_readback_writes_its_motion_band_for_its_settable() -> None:
@@ -208,6 +231,149 @@ def test_each_device_states_the_unit_its_channels_declare() -> None:
     assert readables["A:RB"]["unit"] == unit["A:RB"]
     assert "unit" not in readables["D:RB"] and "unit" not in readables["E:RB"]
     assert validate_device_document(document) == []
+
+
+def _waveform(id_: str, shape: list[int]) -> dict[str, Any]:
+    return {**_channel(id_, "readback"), "value_type": "waveform", "shape": shape}
+
+
+def test_a_waveform_readable_states_its_shape() -> None:
+    document = bluesky_document(
+        FacilityRecords({"channels": [{**_waveform("W:TRACE", [500]), "unit": "A"}]})
+    )
+
+    assert document["readables"] == [
+        {"name": "W:TRACE", "pv": "W:TRACE", "value_type": "waveform", "unit": "A", "shape": [500]}
+    ]
+    assert validate_device_document(document) == []
+
+
+def test_a_readable_of_more_than_one_dimension_is_left_out_and_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = {
+        "channels": [
+            _waveform("CAM1:IMAGE", [4, 8]),
+            _waveform("CAM2:IMAGE", [2, 2, 3]),
+            _waveform("W:TRACE", [500]),
+        ]
+    }
+    reported: set[str] = set()
+    for render in ("one", "two"):
+        write_bluesky_view(
+            tmp_path / render, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", reported)
+        )
+
+    err = capsys.readouterr().err
+    summary = "2 readback channel(s) of more than one dimension are no plan device"
+    assert err.count(summary) == 1
+    assert "CAM1:IMAGE" in err and "CAM2:IMAGE" in err
+    assert "W:TRACE" not in err
+    readables = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE).readables
+    assert [(spec.name, spec.shape) for spec in readables] == [("W:TRACE", (500,))]
+
+
+def test_a_channel_a_run_cannot_name_is_left_out_and_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = {
+        "channels": [
+            _channel("SR:MOT:01.VAL", "setpoint"),
+            _channel("ES1/MCA01", "readback"),
+            _channel("SR:MOT:02", "setpoint"),
+        ]
+    }
+    reported: set[str] = set()
+    for render in ("one", "two"):
+        write_bluesky_view(
+            tmp_path / render, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", reported)
+        )
+
+    err = capsys.readouterr().err
+    summary = "2 channel(s) whose address holds `.` or `/` are no plan device"
+    assert err.count(summary) == 1
+    assert "SR:MOT:01.VAL" in err and "ES1/MCA01" in err
+    assert "SR:MOT:02" not in err
+    specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
+    assert [spec.name for spec in specs.settables] == ["SR:MOT:02"]
+    assert specs.readables == []
+
+
+def test_a_setpoint_of_more_than_one_dimension_is_no_settable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = {
+        "channels": [
+            {**_channel("CAM1:MASK", "setpoint"), "value_type": "waveform", "shape": [4, 8]},
+            _waveform("CAM1:IMAGE", [4, 8]),
+            {**_channel("W:TABLE", "setpoint"), "value_type": "waveform", "shape": [500]},
+        ]
+    }
+    reported: set[str] = set()
+    for render in ("one", "two"):
+        write_bluesky_view(
+            tmp_path / render, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", reported)
+        )
+
+    err = capsys.readouterr().err
+    assert err.count("1 setpoint channel(s) of more than one dimension are no plan device") == 1
+    assert err.count("1 readback channel(s) of more than one dimension are no plan device") == 1
+    assert "CAM1:MASK" in err and "W:TABLE" not in err
+    specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
+    assert [(s.name, s.shape) for s in specs.settables] == [("W:TABLE", (500,))]
+
+
+def _table(id_: str, pair: str | None = None) -> dict[str, Any]:
+    return {**_channel(id_, "setpoint", pair), "value_type": "waveform", "shape": [5]}
+
+
+def test_a_waveform_settable_states_its_shape(tmp_path: Path) -> None:
+    doc = {"channels": [{**_table("W:TABLE"), "unit": "A"}]}
+
+    write_bluesky_view(tmp_path, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", set()))
+
+    specs = specs_from_file(tmp_path / BLUESKY_DEVICES_FILE)
+    assert [(s.name, s.value_type, s.unit, s.shape) for s in specs.settables] == [
+        ("W:TABLE", "waveform", "A", (5,))
+    ]
+
+
+def test_a_waveform_setpoint_whose_move_cannot_be_confirmed_is_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A waveform setpoint with a separate readback, or with an unconfirmed write,
+    and a scalar setpoint whose readback is a waveform, are no plan device; a
+    confirmed waveform setpoint that reads itself back stays one."""
+    doc = {
+        "channels": [
+            _table("W:PAIRED:SP", "W:PAIRED:RB"),
+            {**_channel("W:PAIRED:RB", "readback"), "value_type": "waveform", "shape": [5]},
+            _table("W:UNCONFIRMED"),
+            _table("W:CONFIRMED"),
+            _channel("W:SCALAR:SP", "setpoint", "W:SCALAR:RB"),
+            {**_channel("W:SCALAR:RB", "readback"), "value_type": "waveform", "shape": [5]},
+        ],
+        "limits": {
+            "records": [
+                {"address": "W:UNCONFIRMED", "writable": True, "confirm": False},
+                {"address": "W:CONFIRMED", "writable": True},
+            ]
+        },
+    }
+    reported: set[str] = set()
+    for render in ("one", "two"):
+        write_bluesky_view(
+            tmp_path / render, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", reported)
+        )
+
+    err = capsys.readouterr().err
+    summary = "3 setpoint channel(s) whose move cannot be confirmed are no plan device"
+    assert err.count(summary) == 1
+    assert "W:PAIRED:SP" in err and "W:UNCONFIRMED" in err and "W:SCALAR:SP" in err
+    assert "W:CONFIRMED" not in err
+    specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
+    assert [(s.name, s.shape) for s in specs.settables] == [("W:CONFIRMED", (5,))]
+    assert sorted(r.name for r in specs.readables) == ["W:PAIRED:RB", "W:SCALAR:RB"]
 
 
 def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -355,13 +521,116 @@ def test_the_file_opens_with_its_schema_and_loads_in_full(tmp_path: Path) -> Non
     assert written == [target]
     text = target.read_text(encoding="utf-8")
     assert text.split("\n", 1)[0] == f"schema: {BLUESKY_DEVICES_SCHEMA}"
-    assert "data/facility/" in text
+    assert "change the channels under facility/" in text
     assert "osprey build" in text
     loaded = yaml.safe_load(text)
     assert validate_device_document(loaded) == []
-    settables, readables = specs_from_file(target)
+    found = specs_from_file(target)
+    settables, readables = found.settables, found.readables
     assert [(s.name, s.setpoint_pv, s.readback_pv) for s in settables] == [("A:SP", "A:SP", "A:RB")]
     assert [(r.name, r.read_pv) for r in readables] == [("A:RB", "A:RB")]
+
+
+def test_the_view_carries_a_triggerable_command(tmp_path: Path) -> None:
+    command, status = "ES1:DET:01:ACQUIRE:SP", "ES1:DET:01:STATUS"
+    inputs = _inputs(
+        [
+            {
+                **_channel(command, "setpoint", status),
+                "command": True,
+                "timeout_s": 5.0,
+                "value_type": "bool",
+            },
+            {**_channel(status, "readback"), "value_type": "bool", "idle": "FALSE"},
+            _channel("ES1:STOP:SP", "setpoint"),
+        ]
+    )
+
+    write_bluesky_view(tmp_path, inputs)
+
+    found = specs_from_file(tmp_path / BLUESKY_DEVICES_FILE)
+    assert [(t.name, t.command, t.status, t.idle, t.timeout_s) for t in found.triggerables] == [
+        (command, command, status, "FALSE", 5.0)
+    ]
+    assert [spec.name for spec in found.settables] == ["ES1:STOP:SP"]
+    assert [spec.name for spec in found.readables] == [status]
+
+
+#: A detector: its acquire command, the command's status and two results.
+_ACQUIRE, _BUSY = "ES1:DET:ACQ:SP", "ES1:DET:STATUS"
+_COUNTS, _SPECTRUM = "ES1:DET:COUNTS:RB", "ES1:DET:SPECTRUM:WAVEFORM"
+
+
+def _detector_records() -> FacilityRecords:
+    on = {"device": "ES1-MCA01"}
+    return FacilityRecords(
+        {
+            "devices": [
+                {"id": "ES1-MCA01", "acquire": _ACQUIRE, "results": [_COUNTS, _SPECTRUM]},
+                {"id": "ES1-OTHER"},
+            ],
+            "channels": [
+                {
+                    **_channel(_ACQUIRE, "setpoint", _BUSY),
+                    "command": True,
+                    "timeout_s": 5.0,
+                    "value_type": "bool",
+                    "on": on,
+                },
+                {**_channel(_BUSY, "readback"), "value_type": "bool", "idle": "FALSE", "on": on},
+                {**_channel(_COUNTS, "readback"), "unit": "counts", "on": on},
+                {**_waveform(_SPECTRUM, [1024]), "on": on},
+            ],
+        }
+    )
+
+
+def test_a_detector_is_named_by_its_device_and_carries_its_act_and_results() -> None:
+    """The acquire command is no device of its own; each result stays a readable of its own."""
+    document = bluesky_document(_detector_records())
+
+    (detector,) = document["triggered_readables"]
+    assert detector["name"] == "ES1-MCA01"
+    assert {key: detector[key] for key in ("command", "status", "idle", "timeout_s")} == {
+        "command": _ACQUIRE,
+        "status": _BUSY,
+        "idle": "FALSE",
+        "timeout_s": 5.0,
+    }
+    counts, spectrum = detector["results"]
+    assert (counts["pv"], counts["unit"]) == (_COUNTS, "counts")
+    assert spectrum == {"pv": _SPECTRUM, "value_type": "waveform", "shape": [1024]}
+    assert document["settables"] == document["triggerables"] == []
+    assert [entry["name"] for entry in document["readables"]] == [_BUSY, _COUNTS, _SPECTRUM]
+    assert validate_device_document(document) == []
+
+
+def test_a_setpoint_started_by_a_command_is_a_positioner(tmp_path: Path) -> None:
+    from osprey.channel_roster import RosterResult, RosterSource, RosterSourceKind, channel_record
+    from osprey_connectors.command import CommandAct
+
+    command, status = "ES1:STAGE:MOVE:SP", "ES1:STAGE:STATUS:MOVE"
+    channels = [
+        {**_channel(command, "setpoint", status), "command": True, "timeout_s": 10.0},
+        {**_channel(status, "readback"), "idle": "DONE"},
+        {**_channel("ES1:STAGE:POS:SP", "setpoint", "ES1:STAGE:POS:RB"), "started_by": command},
+        _channel("ES1:STAGE:POS:RB", "readback"),
+    ]
+    inputs = _inputs(channels)
+
+    write_bluesky_view(tmp_path, inputs)
+
+    found = specs_from_file(tmp_path / BLUESKY_DEVICES_FILE)
+    (positioner,) = found.settables
+    source = RosterSource(kind=RosterSourceKind.FACILITY, path=tmp_path, spelled="facility")
+    records = [channel_record(c, source, inputs.records) for c in inputs.records.of_kind("channel")]
+    completion = RosterResult(records=tuple(records), source=source).completion(command)
+    assert completion is not None
+    assert positioner.name == "ES1:STAGE:POS:SP"
+    assert positioner.started_by == CommandAct(
+        completion.command, completion.status, completion.idle, completion.timeout_s
+    )
+    assert found.triggerables == []
 
 
 def test_the_file_is_world_readable(tmp_path: Path) -> None:
@@ -456,14 +725,62 @@ def test_the_demo_view_holds_every_setpoint_and_readback(
     rows = served_fingerprint_rows() + load_golden("demo_fingerprint_additions.json")["rows"]
     setpoints = sorted(row["address"] for row in rows if row["role"] == "setpoint")
     readbacks = sorted(row["address"] for row in rows if row["role"] == "readback")
-    assert len(setpoints) == 677
+    assert len(setpoints) == 681
 
-    settables, readables = specs_from_file(built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE)
+    found = specs_from_file(built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE)
+    settables, readables = found.settables, found.readables
 
-    assert sorted(spec.name for spec in settables) == setpoints
+    # A command with a completion signal is a triggerable, not a settable;
+    # its status stays a readable. A command a positioner starts or stops its
+    # move with is that positioner's, one a detector acquires with is that
+    # detector's, and none is a device.
+    started = {spec.started_by.command for spec in settables if spec.started_by is not None}
+    stopped = {spec.stopped_by for spec in settables if spec.stopped_by is not None}
+    assert started == {"ES1:MOT:STAGE:01:MOVE:SP"}
+    assert stopped == {"ES1:MOT:STAGE:01:STOP:SP"}
+    (detector,) = found.detectors
+    assert (detector.name, detector.command) == ("ES1-MCA01", "ES1:DET:MCA:01:ACQUIRE:SP")
+    devices = sorted(spec.name for spec in (*settables, *found.triggerables))
+    assert devices == sorted(set(setpoints) - started - stopped - {detector.command})
+    assert {spec.status for spec in (*found.triggerables, detector)} <= set(readbacks)
+    assert {result.read_pv for result in detector.results} <= set(readbacks)
     assert sorted(spec.name for spec in readables) == readbacks
     assert all(spec.name == spec.setpoint_pv for spec in settables)
     assert all(spec.name == spec.read_pv for spec in readables)
+
+
+@pytest.mark.slow
+def test_the_demo_view_states_each_waveform_as_an_array_of_its_length(
+    built_demo: BuiltProject,
+) -> None:
+    readables = specs_from_file(built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE).readables
+
+    shaped = {spec.name: spec.shape for spec in readables if spec.shape is not None}
+    assert shaped == {
+        "ES1:DET:MCA:01:SPECTRUM:WAVEFORM": (1024,),
+        "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM": (500,),
+    }
+
+
+#: The SHA-256 of the example facility's device document, JSON-dumped.
+EXAMPLE_DEVICES_DIGEST = "5f53b5a139bee589b38217b02f432ded15f82681f3e2d68d85032ed1adab8c5a"
+
+
+@pytest.mark.slow
+def test_the_example_device_document_is_unchanged(tmp_path: Path) -> None:
+    """The example facility's device document holds the digest pinned here.
+
+    A change to the example's devices retakes the digest, and its commit says why.
+    """
+    example = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
+    facility_dir = tmp_path / "data" / "facility"
+    shutil.copytree(example, facility_dir)
+    document = build_facility(facility_dir, project_name="example", extra_checks=FRAMEWORK_CHECKS)
+
+    devices = bluesky_document(FacilityRecords(document))
+
+    digest = hashlib.sha256(json.dumps(devices).encode("utf-8")).hexdigest()
+    assert digest == EXAMPLE_DEVICES_DIGEST
 
 
 _WRITE_PLANS_DOC = (
@@ -497,9 +814,9 @@ def test_the_guide_shows_devices_as_the_demo_build_writes_them(
     built = yaml.safe_load((built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE).read_text())
 
     assert documented["schema"] == built["schema"]
-    for kind in ("settables", "readables"):
+    for kind in ("settables", "triggerables", "readables", "triggered_readables"):
         by_name = {device["name"]: device for device in built[kind]}
-        assert documented[kind]
+        assert bool(documented[kind]) == bool(built[kind]), kind
         for device in documented[kind]:
             emitted = by_name[device["name"]]
             assert {key: emitted.get(key) for key in device} == device

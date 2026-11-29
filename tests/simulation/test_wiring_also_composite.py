@@ -65,11 +65,14 @@ TURN_X_ALSO = "RACK3:UNIT1:TBT:X"
 
 
 def _tree(*, also: bool = True) -> dict[str, Any]:
-    """The measured tree with the two second addresses, wired under ``also`` or not at all."""
+    """The measured tree with the two second addresses, wired under ``also`` or not at all.
+
+    Unwired, the second setpoint address states its role; under ``also`` it is its record's.
+    """
     tree = measured_tree()
     tree["records/channels.yaml"] += [
         {"id": READING_ALSO, "on": {"device": "SR/BPM1"}},
-        {"id": SETPOINT_ALSO, "role": "setpoint", "on": {"device": "SR/QD"}},
+        {"id": SETPOINT_ALSO, "on": {"device": "SR/QD"}, **({} if also else {"role": "setpoint"})},
     ]
     tree["limits.yaml"] = {
         "records": [
@@ -77,7 +80,7 @@ def _tree(*, also: bool = True) -> dict[str, Any]:
             for address in (SETPOINT, SETPOINT_ALSO)
         ]
     }
-    tree["seeds.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
+    tree["simulation/seeds.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
     if also:
         for record in model(tree, "SR")["wiring"]:
             if record["address"] == READING:
@@ -169,7 +172,10 @@ def test_a_further_address_stands_in_its_records_readout_group(view: Path) -> No
 
 def test_a_channel_fault_on_the_record_shows_under_both_addresses(tmp_path: Path) -> None:
     tree = _tree()
-    tree["scenarios/stuck.yaml"] = {"name": "stuck", "channel_faults": {READING_ALSO: "frozen"}}
+    tree["simulation/scenarios/stuck.yaml"] = {
+        "name": "stuck",
+        "channel_faults": {READING_ALSO: "frozen"},
+    }
     clock = _Clock()
     composite = _composite(_view(tmp_path, tree), clock, state_dir=tmp_path / "state")
     live = composite.get(READING)
@@ -241,13 +247,9 @@ def _turn_by_turn_view(root: Path) -> Path:
     shutil.copytree(FIXTURE, facility_dir)
     channels = facility_dir / "records" / "channels.yaml"
     listed = yaml.safe_load(channels.read_text(encoding="utf-8"))
-    shape = next(c for c in listed if c["id"] == TURN_X[MONITOR])["shape"]
-    listed += [
-        {"id": ARM_ALSO, "role": "setpoint"},
-        {"id": TURN_X_ALSO, "value_type": "waveform", "shape": shape},
-    ]
+    listed += [{"id": ARM_ALSO}, {"id": TURN_X_ALSO}]
     channels.write_text(yaml.safe_dump(listed), encoding="utf-8")
-    models = facility_dir / "models.yaml"
+    models = facility_dir / "simulation" / "models.yaml"
     document = yaml.safe_load(models.read_text(encoding="utf-8"))
     ring = next(entry for entry in document if entry["name"] == RING)
     for record in ring["wiring"]:

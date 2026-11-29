@@ -209,7 +209,7 @@ describe('tile body states', () => {
   test('starting shows the one message, no action', () => {
     tell('jupyter', 'starting', 'Jupyter is starting');
     const host = /** @type {HTMLElement} */ (paintedBody());
-    expect(host.querySelector('.osprey-state-message')?.textContent).toBe('Starting JupyterLab…');
+    expect(host.querySelector('.osprey-state-message')?.textContent).toBe('Starting JupyterLab');
     expect(host.querySelector('.osprey-state-detail')).toBeNull();
     expect(host.querySelector('button')).toBeNull();
   });

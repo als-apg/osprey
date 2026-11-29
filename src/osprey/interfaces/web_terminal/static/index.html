@@ -73,14 +73,10 @@
   <!-- FOUC prevention: applies data-sidebar="collapsed" before any CSS loads -->
   <script src="{{ prefixed('/design-system/js/sidebar-boot.js') }}"></script>
 
-  <!-- Design system tokens and shared primitives -->
-  <link rel="stylesheet" href="{{ prefixed('/design-system/css/tokens.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/design-system/css/base.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/design-system/css/primitives.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/design-system/css/highlight.css') }}">
-
-  <!-- Fonts (self-hosted, no external CDN) -->
-  <link rel="stylesheet" href="{{ prefixed('/static/fonts/fonts.css') }}">
+  <!-- Design system tokens, shared primitives and the self-hosted fonts: one
+       request. The sheets and their order are SHELL_STYLE_BUNDLES['base'] in
+       app.py; they come before the vendored sheets below. -->
+  {{ stylesheet_bundle('base') }}
 
   <!-- xterm.js (CDN by default; local in OSPREY_OFFLINE mode) -->
   <link rel="stylesheet" href="{{ prefixed(vendor_url('xterm.css', '/static/vendor/xterm.min.css')) }}">
@@ -110,29 +106,12 @@
   <!-- dockview: docking workspace. UMD global window['dockview-core']. CSS before
        the OSPREY styles below so our theming can override the base dockview rules. -->
   <link rel="stylesheet" href="{{ prefixed(vendor_url('dockview-core css', '/static/vendor/dockview.css')) }}">
-  <!-- OSPREY theme bridge: remaps dockview's --dv-* onto design tokens. Must load
-       AFTER dockview.css so these overrides win the cascade. -->
-  <link rel="stylesheet" href="{{ prefixed('/static/css/dockview-overrides.css') }}">
+  <!-- OSPREY theme bridge (remaps dockview's --dv-* onto design tokens; must
+       load AFTER dockview.css so these overrides win the cascade), then the
+       OSPREY styles: one request. The sheets and their order are
+       SHELL_STYLE_BUNDLES['shell'] in app.py. -->
+  {{ stylesheet_bundle('shell') }}
   <script defer src="{{ prefixed(vendor_url('dockview-core', '/static/vendor/dockview-core.min.js')) }}"></script>
-
-  <!-- OSPREY styles -->
-  <link rel="stylesheet" href="{{ prefixed('/static/css/terminal.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/sidebar-artifacts.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/files.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/operator.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/md-rendered.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/drawer.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/palette.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/feedback-modal.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/watchdog-alert.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/sessions.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/settings.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/tour.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/login-nudge.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/undo-notice.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/scaffold/10-prompt-gallery.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/scaffold/20-memory-gallery.css') }}">
-  <link rel="stylesheet" href="{{ prefixed('/static/css/scaffold/30-config-structured-renderers.css') }}">
 
   <!-- The whole module graph, named up front so the browser fetches every
        import level in parallel instead of one level per round trip. Last in
@@ -292,12 +271,14 @@
       <!-- The loading veil: covers the workspace while <html data-boot> is
            "loading" and lifts in one step at the reveal (shell-reveal.js).
            shell-boot.js changes its words when the wait is long or a file of
-           the page cannot be fetched. Styled by terminal.css, "Loading shell". -->
-      <div class="boot-veil" id="boot-veil" role="status" aria-live="polite">
-        <svg class="boot-veil-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"/></svg>
-        <p class="boot-veil-status" data-boot-status>Loading workspace</p>
-        <div class="boot-veil-bar" data-boot-bar role="progressbar" aria-label="Loading workspace" aria-valuemin="0" aria-valuemax="100"></div>
-        <p class="boot-veil-detail" data-boot-detail hidden></p>
+           the page cannot be fetched. Its mark, words and bar are the design
+           system's loading state (.osprey-loading); terminal.css, "Loading
+           shell", places it. -->
+      <div class="boot-veil osprey-loading" id="boot-veil" role="status" aria-live="polite">
+        <svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"/></svg>
+        <p class="osprey-loading-text" data-boot-status>Loading workspace</p>
+        <div class="osprey-loading-bar" data-boot-bar role="progressbar" aria-label="Loading workspace" aria-valuemin="0" aria-valuemax="100"></div>
+        <p class="osprey-loading-detail" data-boot-detail hidden></p>
         <button class="osprey-btn sm" type="button" data-boot-reload hidden>Reload</button>
       </div>
 
@@ -510,7 +491,7 @@
           <button class="settings-mode-btn" data-mode="raw">Raw YAML</button>
         </div>
         <div class="drawer-body" style="position: relative;">
-          <div id="settings-loading" class="settings-loading" style="display: none;">Loading config...</div>
+          <div id="settings-loading" class="settings-loading" style="display: none;"><div class="osprey-loading osprey-loading--compact osprey-state" role="status"><svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"></path></svg><p class="osprey-loading-text osprey-state-message">Loading the configuration</p><div class="osprey-loading-bar" aria-hidden="true"></div></div></div>
           <div id="settings-error" class="settings-error" style="display: none;"></div>
           <div id="settings-form-view">
             <div id="settings-form" class="settings-form"></div>

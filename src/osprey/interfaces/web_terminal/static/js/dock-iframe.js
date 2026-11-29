@@ -70,7 +70,8 @@
  * wherever the iframe is hidden, and takes no pointer events. Reachability is
  * held per panel id, so it survives a tile closing and is shown again when the
  * tile returns. In fallback mode the host carries one notice for whichever
- * panel it is showing.
+ * panel it is showing. A panel's loading indicator (panel-loading.js) is drawn
+ * inside its notice element, so it is placed and hidden with it.
  *
  * BODY STATE: a panel may also get a `.tile-body-state` sibling, drawn over
  * its tile body with the same geometry while the hub shows a centred state
@@ -97,6 +98,7 @@ import { artifactTileStays } from './artifact-tiles.js';
 import { keysOf } from '/static/vendor/dock-engine.mjs';
 import { flashElement } from '/design-system/js/highlight.js';
 import { sizeFrame } from './pane-zoom.js';
+import { beginPanelLoad, mountTileLoading } from './panel-loading.js';
 
 /**
  * One tracked service panel: its cached iframe (created/owned by panel-manager),
@@ -231,6 +233,17 @@ export function setIframePointerShield(on) {
  * it, because the overlay is outside the card and its `overflow: hidden` clip.
  */
 const TILE_BODY_RADIUS = '0 0 var(--radius-xl) var(--radius-xl)';
+
+/**
+ * Copy a rectangle onto an overlay element, relative to the overlay's origin.
+ * @param {HTMLElement} el @param {DOMRect} r @param {DOMRect} origin
+ */
+function placeRect(el, r, origin) {
+  el.style.left = Math.round(r.left - origin.left) + 'px';
+  el.style.top = Math.round(r.top - origin.top) + 'px';
+  el.style.width = Math.round(r.width) + 'px';
+  el.style.height = Math.round(r.height) + 'px';
+}
 
 /** @param {HTMLIFrameElement} iframe */
 function styleOverlayIframe(iframe) {
@@ -466,13 +479,6 @@ function applyGeometry() {
   const maximized = api.hasMaximizedGroup?.()
     ? (api.groups.find((/** @type {any} */ g) => g.api.isMaximized()) ?? null)
     : null;
-  /** @param {HTMLElement} el @param {DOMRect} r @param {DOMRect} origin */
-  const place = (el, r, origin) => {
-    el.style.left = Math.round(r.left - origin.left) + 'px';
-    el.style.top = Math.round(r.top - origin.top) + 'px';
-    el.style.width = Math.round(r.width) + 'px';
-    el.style.height = Math.round(r.height) + 'px';
-  };
   for (const [panelId, entry] of managed) {
     // In a window of its own: there is no tile to follow, and the window sizes it.
     if (isDetached(panelId)) {
@@ -499,7 +505,7 @@ function applyGeometry() {
     shown.style.display = bodyStates.has(panelId) ? 'none' : '';
     // The notice spans the whole content rectangle: that is what the wash covers.
     const notice = ensureNoticeEl(panelId, entry, overlayEl);
-    place(notice, r, base);
+    placeRect(notice, r, base);
     notice.style.display = '';
     paintNotice(notice, panelId);
     if (entry.lastW !== w || entry.lastH !== h) {
@@ -519,7 +525,7 @@ function applyGeometry() {
       continue;
     }
     if (el.parentElement !== overlayEl) overlayEl.appendChild(el);
-    place(el, content.getBoundingClientRect(), base);
+    placeRect(el, content.getBoundingClientRect(), base);
     el.style.display = '';
   }
 }
@@ -539,13 +545,15 @@ export function managedIframe(panelId) {
 /**
  * Load a panel's frame again: the tile ⋯ Reload row, and any panel chrome with
  * a Reload of its own. A frame this page may not read reloads by being pointed
- * at its own `src`. The panel's server, if any, keeps running.
+ * at its own `src`. The panel's server, if any, keeps running. The tile shows
+ * the load like a first one (panel-loading.js).
  * @param {string} panelId
  * @returns {boolean} false when the panel has no frame
  */
 export function reloadPanel(panelId) {
-  const iframe = managed.get(panelId)?.iframe;
-  if (!iframe) return false;
+  const entry = managed.get(panelId);
+  const iframe = entry?.iframe;
+  if (!entry || !iframe) return false;
   try {
     /** @type {Window} */ (iframe.contentWindow).location.reload();
   } catch {
@@ -553,6 +561,7 @@ export function reloadPanel(panelId) {
     if (src === null) return false;
     iframe.src = src;
   }
+  beginPanelLoad(panelId, iframe, entry.title, { reload: true });
   return true;
 }
 
@@ -779,13 +788,8 @@ function flashTileGlow(panelId) {
   const group = panel?.group;
   const content = group?.element?.querySelector('.dv-content-container');
   if (!panel || !content || group.activePanel !== panel) return;
-  const base = overlayEl.getBoundingClientRect();
-  const r = content.getBoundingClientRect();
   const el = ensureGlowEl(entry);
-  el.style.left = Math.round(r.left - base.left) + 'px';
-  el.style.top = Math.round(r.top - base.top) + 'px';
-  el.style.width = Math.round(r.width) + 'px';
-  el.style.height = Math.round(r.height) + 'px';
+  placeRect(el, content.getBoundingClientRect(), overlayEl.getBoundingClientRect());
   flashElement(el);
 }
 
@@ -843,6 +847,8 @@ function ensureNoticeEl(panelId, entry, parent) {
 /**
  * Write a panel's reachability onto a notice element: the time and message
  * while it is not answering, empty (but still laid out) while it answers.
+ * The panel's loading indicator, if one runs, is drawn inside the element
+ * (panel-loading.js), and gives way to the message.
  * @param {HTMLElement} el
  * @param {string | null} panelId
  */
@@ -856,6 +862,7 @@ function paintNotice(el, panelId) {
     delete el.dataset.unreachable;
     text.textContent = '';
   }
+  mountTileLoading(el, panelId);
 }
 
 /**

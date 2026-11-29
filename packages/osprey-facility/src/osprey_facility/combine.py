@@ -21,7 +21,9 @@ defaults are filled and recorded in each record's provenance: a channel that
 states no description but names a signal is given one composed from its
 owner, its signal and its unit, recorded as a default; a setpoint that
 states no ``pair`` is paired by the rule of ``pairing.py``, else with itself,
-recorded as a default.
+recorded as a default. A further address of a wiring record (under ``also``)
+is given its record's kind (``role``, ``value_type``, ``options``, ``shape``),
+each recorded as a default, and no other default: no ``pair``, no description.
 
 ``fixes.yaml``::
 
@@ -62,7 +64,7 @@ from typing import Any
 import yaml
 
 from osprey_connectors.simulation.values import DEFAULT_BOOL_OPTIONS, DEFAULT_VALUE_TYPE
-from osprey_facility import DEFAULT_ROLE, TEXTURE
+from osprey_facility import ADDRESS_KIND, DEFAULT_ROLE, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError, FacilityBuildWarning, quoted_slots
 from osprey_facility.pairing import PAIR_RULE, derive_pairs
 from osprey_facility.provenance import Stating, add_defaults, build_provenance
@@ -91,7 +93,7 @@ __all__ = [
     "combine",
 ]
 
-FIXES_FILE = "fixes.yaml"
+FIXES_FILE = source_tree.path("fixes")
 
 #: The header fixes.yaml carries.
 FIXES_HEADER = "osprey.facility.fixes/1"
@@ -471,11 +473,11 @@ class _Combiner:
         for address, seed in sorted(self.sources.seeds.items()):
             target = self.records.get(("channel", address))
             if target is not None:
-                self._state(target, AUTHORED, "seeds.yaml", {"simulation": seed})
+                self._state(target, AUTHORED, source_tree.path("seeds"), {"simulation": seed})
         for model, measurement in sorted(self.sources.measurement.items()):
             target = self.records.get(("model", model))
             if target is not None:
-                rel = f"measurement/{model}.yaml"
+                rel = source_tree.keyed_file("measurement", model)
                 self._state(target, AUTHORED, rel, {"measurement": measurement})
 
     # --- fixes ------------------------------------------------------------------
@@ -495,8 +497,8 @@ class _Combiner:
                     "fix-duplicate",
                     fix,
                     [FIXES_FILE],
-                    f"fixes.yaml has {ops} for it",
-                    "keep one fix per record in fixes.yaml",
+                    f"{FIXES_FILE} has {ops} for it",
+                    f"keep one fix per record in {FIXES_FILE}",
                 )
         return kept
 
@@ -539,7 +541,7 @@ class _Combiner:
                     fix,
                     [FIXES_FILE],
                     f"model {model} does not exist",
-                    "add the model or remove the fix from fixes.yaml",
+                    f"add the model or remove the fix from {FIXES_FILE}",
                 )
                 return
         for entry in wiring if isinstance(wiring, list) else []:
@@ -592,7 +594,7 @@ class _Combiner:
                 fix,
                 [FIXES_FILE, *files],
                 f"`{fix.op}` targets a record only {AUTHORED} sources state",
-                f"edit data/facility/{files[0]}",
+                f"edit {source_tree.display_path(files[0])}",
             )
             return None
         return target
@@ -617,7 +619,7 @@ class _Combiner:
                 fix,
                 [FIXES_FILE],
                 f"no {fix.kind} {fix.id} exists",
-                "remove the fix from fixes.yaml",
+                f"remove the fix from {FIXES_FILE}",
             )
             return
         self._error(
@@ -765,9 +767,9 @@ class _Combiner:
             for scenario in self.sources.scenarios:
                 faults = scenario.get("faults")
                 if isinstance(faults, dict) and rid in faults:
-                    yield f"scenarios/{scenario['name']}.yaml (faults)"
+                    yield f"{source_tree.keyed_file('scenarios', scenario['name'])} (faults)"
             if rid in self.sources.measurement:
-                yield f"measurement/{rid}.yaml"
+                yield source_tree.keyed_file("measurement", rid)
         elif kind == "group":
             for model, measurement in sorted(self.sources.measurement.items()):
                 groups = measurement.get("groups")
@@ -776,7 +778,7 @@ class _Combiner:
                     and isinstance(groups, dict)
                     and any(rid in group_families(value) for value in groups.values())
                 ):
-                    yield f"measurement/{model}.yaml (groups)"
+                    yield f"{source_tree.keyed_file('measurement', model)} (groups)"
             yield from self._relation_referrers("group", rid)
 
     def _relation_referrers(self, kind: str, rid: str) -> Iterator[str]:
@@ -815,7 +817,7 @@ class _Combiner:
                         "layer-conflict",
                         record.id,
                         record.files(),
-                        f"add a `set` fix for `{name}` to fixes.yaml",
+                        f"add a `set` fix for `{name}` to {FIXES_FILE}",
                         record_kind=record.kind,
                         detail=f"`{name}` differs: {shown}",
                     )
@@ -837,7 +839,7 @@ class _Combiner:
                     record.id,
                     record.files(),
                     f"state `{name}.{key}` alike in each source, or add a `set` fix for "
-                    f"`{name}` to fixes.yaml",
+                    f"`{name}` to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=f"`{name}.{key}` differs: {shown}",
                 )
@@ -854,7 +856,7 @@ class _Combiner:
                     record.id,
                     record.files(),
                     f"state the entry alike in each source, or add a `set` fix for `{name}` "
-                    "to fixes.yaml",
+                    f"to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=f"`{name}` states two contents for key {key}: {layers}",
                 )
@@ -882,7 +884,7 @@ class _Combiner:
                 ),
                 remedy=(
                     "state the same members in each source, or add a `set` fix for "
-                    "`members` to fixes.yaml"
+                    f"`members` to {FIXES_FILE}"
                 ),
             )
         )
@@ -924,17 +926,27 @@ class _Combiner:
     def _emit(self) -> dict[str, Any]:
         merged = {key: self._merged(record) for key, record in sorted(self.records.items())}
         devices = {rid: fields for (kind, rid), (fields, _) in merged.items() if kind == "device"}
-        for (kind, _rid), (fields, defaults) in merged.items():
-            if kind == "channel":
+        further = _further_addresses(merged)
+        for (kind, rid), (fields, defaults) in merged.items():
+            if kind == "channel" and rid not in further:
                 _channel_defaults(fields, defaults)
                 _channel_description(fields, defaults, devices)
             elif kind == "group" and "kind" not in fields:
                 fields["kind"] = DEFAULT_GROUP_KIND
                 defaults.add("kind")
-        channels = {rid: fields for (kind, rid), (fields, _) in merged.items() if kind == "channel"}
+        for rid, own in further.items():
+            fields, defaults = merged[("channel", rid)]
+            _further_kind(fields, defaults, merged[("channel", own)][0])
+        channels = {
+            rid: fields
+            for (kind, rid), (fields, _) in merged.items()
+            if kind == "channel" and rid not in further
+        }
         derived = derive_pairs(channels)
         for (kind, rid), (fields, defaults) in merged.items():
-            if kind == "channel" and fields["role"] == "setpoint" and "pair" not in fields:
+            if kind != "channel" or rid in further:
+                continue
+            if fields["role"] == "setpoint" and "pair" not in fields:
                 fields["pair"] = derived.get(rid, rid)
                 defaults.add("pair")
         rules = {("channel", rid): [(PAIR_RULE, ("pair",))] for rid in derived}
@@ -1023,7 +1035,7 @@ class _Combiner:
         if hand is not None and not isinstance(hand, dict):
             return
         hand = hand or {}
-        files = [f"measurement/{name}.yaml"]
+        files = [source_tree.keyed_file("measurement", name)]
         listed = {str(kind) for kind in model["measurement"]["kinds"]}
         patched: dict[str, tuple[str, Any]] = {}
         stopped = False
@@ -1125,6 +1137,38 @@ def _by_name(table: str, added: Iterable[Mapping[str, Any]] = ()) -> list[dict[s
 
     rows = [*vocabulary()[table], *added]
     return sorted(copy.deepcopy(rows), key=lambda row: str(row.get("name")))
+
+
+def _further_addresses(
+    merged: Mapping[tuple[str, str], tuple[dict[str, Any], set[str]]],
+) -> dict[str, str]:
+    """Each further address of a wiring record (under ``also``), mapped to the record's ``address``.
+
+    Only a name that is a channel and no record's own ``address``, of a record
+    whose ``address`` is a channel, is mapped; the first record naming it wins.
+    """
+    wiring = [fields for (kind, _rid), (fields, _) in merged.items() if kind == "wiring"]
+    owned = {fields.get("address") for fields in wiring}
+    further: dict[str, str] = {}
+    for fields in wiring:
+        addresses = wiring_addresses(fields)
+        if not addresses or ("channel", addresses[0]) not in merged:
+            continue
+        own, *names = addresses
+        for name in names:
+            if name not in owned and ("channel", name) in merged:
+                further.setdefault(name, str(own))
+    return further
+
+
+def _further_kind(fields: dict[str, Any], defaults: set[str], record: Mapping[str, Any]) -> None:
+    """Write a further address's kind from its record's channel, each slot recorded as a default."""
+    for slot in ADDRESS_KIND:
+        if slot not in fields and slot in record:
+            fields[slot] = copy.deepcopy(record[slot])
+            defaults.add(slot)
+    if "on" not in fields:
+        defaults.add("on")
 
 
 def _channel_defaults(fields: dict[str, Any], defaults: set[str]) -> None:

@@ -30,8 +30,8 @@ it (:func:`served_settings`), ``wiring`` is
 when the model declares one, so a model without inputs is written as under
 ``/3``. Its
 ``channels`` are every channel, sorted by address, as ``{address, role, pair,
-value_type, options?, shape?, unit, description, writable, value_range,
-owner, on}``: ``role`` defaults to ``readback`` and ``value_type`` to ``float``
+value_type, options?, shape?, started_by?, unit, description, writable,
+value_range, owner, on}``: ``role`` defaults to ``readback`` and ``value_type`` to ``float``
 as in the facility file; ``pair`` is a setpoint's readback (itself when it names none) and
 null on any other role; ``owner`` is the model wiring the address, as a record's
 ``address`` or under its ``also``, else ``texture``; ``on`` is the node the facility record puts the channel on,
@@ -39,11 +39,16 @@ null on any other role; ``owner`` is the model wiring the address, as a record's
 record (``value_range`` = ``[min_value, max_value]`` when it states both, else
 null); a setpoint without a record is writable only when the simulated
 target's limits mode is ``optional``, and every other channel without a record
-is not writable.
+is not writable. ``started_by`` is the command whose write moves a setpoint's
+readback, under each address of its record; on a setpoint a served physics
+model wires the render stops (``command-invalid``), as the runtime's reader
+refuses it.
 
 ``seeds.json`` maps each channel carrying a seed record to that record, less
 ``follows``, which a setpoint's ``pair`` in ``variables.json`` already carries;
-a seed of ``follows`` alone is not listed.
+a seed of ``follows`` alone is not listed. A seed stating ``responds`` carries
+the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
+value}``.
 ``follows.json`` says for each pair, a setpoint whose ``pair`` names another
 channel, whether the simulation follows it: ``pairs`` lists ``{setpoint,
 readback, follow, why, copy?, labels?}`` sorted by readback, then setpoint,
@@ -67,7 +72,7 @@ scenario is one of the render's ``simulation.default_scenarios``;
 selections resolve to; a scenario named ``still`` that stills every float
 reading is listed when no file defines one. Each
 file a logbook entry's ``attachments`` names, relative to the facility's
-``scenarios/<name>/``, is copied to the same path under the view's
+``simulation/scenarios/<name>/``, is copied to the same path under the view's
 ``scenarios/<name>/``, so the entries read back against the view's copy.
 
 ``simulator_wiring`` gives one model's wiring entries: each wired address with
@@ -106,10 +111,16 @@ from osprey_connectors.simulation.view import (
     VARIABLES_SCHEMA,
     SimulatorView,
 )
-from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, wiring_addresses
+from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenarios import scenario_logbook
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
+from osprey_facility.validate import (
+    limit_records,
+    record_range,
+    record_writable,
+    stating_files,
+)
 
 __all__ = [
     "ADDRESSES_FILE",
@@ -144,7 +155,7 @@ FOLLOWS_SCHEMA = "osprey.facility.follows/1"
 INACTIVE_UNSERVED = "model not served"
 
 #: The channel keys ``variables.json`` carries only when the record states them.
-_CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision")
+_CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
 
 #: The scenario blocks ``scenarios.json`` carries verbatim when stated.
 _SCENARIO_BLOCKS = (
@@ -326,8 +337,6 @@ def unlisted_setpoints_writable(rendered_config: Mapping[str, Any]) -> bool:
 
 
 def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
-    from osprey.facility.views.limits import limits_document
-
     doc = inputs.records.document
     models = sorted(doc.get("models", []), key=lambda model: str(model["name"]))
     owners: dict[str, str] = {}
@@ -335,7 +344,7 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
         for record in model.get("wiring", []):
             for address in wiring_addresses(record):
                 owners.setdefault(address, str(model["name"]))
-    limits = limits_document(inputs.records)
+    limits = limit_records(doc)
     unlisted_writable = unlisted_setpoints_writable(inputs.rendered_config)
 
     from osprey_facility.pairing import simulated_pairs
@@ -346,15 +355,29 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
             {str(c["id"]): c for c in doc.get("channels", [])}
         ).items()
     }
+    serving = {
+        str(model["name"])
+        for model in models
+        if model["name"] in inputs.served
+        and model["name"] != TEXTURE
+        and model.get("engine") != TEXTURE
+    }
     channels: list[dict[str, Any]] = []
-    for record in sorted(doc.get("channels", []), key=lambda channel: str(channel["id"])):
-        address = str(record["id"])
+    for row in sorted(doc.get("channels", []), key=lambda channel: str(channel["id"])):
+        address = str(row["id"])
+        record = inputs.records.channel(address) or row
+        if (
+            "started_by" in row
+            and owners.get(address) in serving
+            and inputs.records.record_address(address) == address
+        ):
+            raise _started_on_a_model(address, row, owners[address])
         role = record.get("role", DEFAULT_ROLE)
+        value_type = record.get("value_type", DEFAULT_VALUE_TYPE)
         entry = limits.get(address)
         if entry is not None:
-            writable = bool(entry["writable"])
-            bounds = (entry.get("min_value"), entry.get("max_value"))
-            value_range = list(bounds) if None not in bounds else None
+            writable = record_writable(entry, role, value_type)
+            value_range = list(span) if (span := record_range(entry)) else None
         else:
             writable = role == SETPOINT and unlisted_writable
             value_range = None
@@ -362,7 +385,7 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
             "address": address,
             "role": role,
             "pair": followed.get(address, address) if role == SETPOINT else None,
-            "value_type": record.get("value_type", DEFAULT_VALUE_TYPE),
+            "value_type": value_type,
             "unit": record.get("unit"),
             "description": record.get("description"),
             "writable": writable,
@@ -381,6 +404,25 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
         "models": [_model_entry(inputs, model) for model in models],
         "channels": channels,
     }
+
+
+def _started_on_a_model(address: str, row: Mapping[str, Any], model: str) -> Exception:
+    """The stop for ``started_by`` on a setpoint the served physics ``model`` wires.
+
+    The runtime's view reader refuses such a channel; only the render knows
+    which models it serves, so the render stops before it writes one.
+    """
+    from osprey_facility.errors import FacilityBuildError
+
+    return FacilityBuildError(
+        "command-invalid",
+        address,
+        stating_files(row, "started_by"),
+        f"serve {address} from the texture in this render, or remove `started_by`; "
+        "a model's setpoint is not started by a command in the simulation",
+        record_kind="channel",
+        detail=f"`started_by` on {address}, which served model {model} wires",
+    )
 
 
 def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]:
@@ -406,9 +448,22 @@ def _seeds_document(doc: Mapping[str, Any]) -> dict[str, Any]:
         if seed is None:
             continue
         kept = {key: copy.deepcopy(value) for key, value in seed.items() if key != "follows"}
+        if "responds" in kept:
+            kept.update(_responding(channel, kept["responds"]))
         if kept:
             seeds[str(channel["id"])] = kept
     return {"schema": SEEDS_SCHEMA, "seeds": seeds}
+
+
+def _responding(channel: Mapping[str, Any], responds: Mapping[str, Any]) -> dict[str, Any]:
+    """A responding status's ``nominal``, its ``idle``, and its ``responds`` with its ``value``.
+
+    The build writes ``value`` into every responding status's row.
+    """
+    return {
+        "nominal": copy.deepcopy(channel["idle"]),
+        "responds": {"to": responds["to"], "for_s": responds["for_s"], "value": responds["value"]},
+    }
 
 
 def _follows_document(doc: Mapping[str, Any]) -> dict[str, Any]:
@@ -459,7 +514,7 @@ def _split_stopped_servers(
         raise FacilityBuildError(
             "value-invalid",
             name,
-            [f"{SCENARIOS_DIR}/{name}.yaml"],
+            [source_tree.keyed_file("scenarios", name)],
             f"serve the model in this render, remove `{unserved[0]}` from `stopped_servers`, "
             f"or drop `{name}` from `simulation.default_scenarios`; "
             f"this render serves {', '.join(f'`{ioc}`' for ioc in sorted(known))}",
@@ -470,21 +525,19 @@ def _split_stopped_servers(
     return stopped, dict.fromkeys(unserved, INACTIVE_UNSERVED)
 
 
-def _record_addresses(document: Mapping[str, Any], served: Iterable[str]) -> dict[str, str]:
+def _record_addresses(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
     """Each address a served model's wiring record names under ``also``, mapped to its ``address``.
 
     A model the render does not serve leaves every address of its wiring to
     the texture model, each a channel of its own.
     """
     served = set(served)
-    return {
-        further: address
-        for model in document.get("models", [])
-        if model.get("name") in served
-        for record in model.get("wiring", [])
-        for address, *also in [wiring_addresses(record)]
-        for further in also
-    }
+    record_of: dict[str, str] = {}
+    for address in sorted(records.ids("channel")):
+        own = records.record_address(address)
+        if own != address and records.wiring_model(address) in served:
+            record_of[address] = own
+    return record_of
 
 
 def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
@@ -501,7 +554,7 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
 
 
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
-    record_of = _record_addresses(inputs.records.document, inputs.served)
+    record_of = _record_addresses(inputs.records, inputs.served)
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -550,7 +603,7 @@ def _copy_scenario_files(root: Path, inputs: ViewInputs) -> list[Path]:
     copies: dict[Path, Path] = {}
     for scenario in inputs.records.document.get("scenarios", []):
         name = str(scenario["name"])
-        source = inputs.facility_dir / SCENARIOS_DIR / name
+        source = inputs.facility_dir / source_tree.keyed_dir("scenarios", name)
         scenario_logbook(scenario, source)
         for entry in scenario.get("logbook") or []:
             for item in entry.get("attachments") or []:

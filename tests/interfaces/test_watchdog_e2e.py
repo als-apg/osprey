@@ -73,7 +73,7 @@ from tests.e2e.test_watchdog_hold_scripted import (
     _point_jev_at,
     read,
 )
-from tests.interfaces._browser import wait_for_page_ready
+from tests.interfaces._browser import COMPOSER, STOP_BUTTON, send_prompt, wait_for_page_ready
 from tests.interfaces._hub import LONG_LIVED_SHELL, hub_app
 from tests.interfaces.web_terminal._surface import arm_terminal_tab
 
@@ -97,9 +97,6 @@ STOP = f"{DIALOG} .watchdog-alert-stop"
 CONTINUE = f"{DIALOG} .watchdog-alert-continue"
 ANSWER_ROUTE = "**/api/watchdog/flags/answer"
 
-OPERATOR = "#operator-container"
-COMPOSER = f"{OPERATOR} .op-input-area textarea"
-TURN_STOP_BUTTON = f"{OPERATOR} .op-stop-btn"
 TERMINAL = "#terminal-container .xterm"
 
 #: A page's own settling, once what it waits for exists.
@@ -208,14 +205,19 @@ class Served:
         A flag counts while it is open, and once it has been judged or answered:
         the model may ask for the turn after the operator has already answered
         the dialog, and an answered flag is closed. A verdict that is not a flag,
-        filed after this prompt was set up, ends the wait at once. The wait gives
-        up ``VERDICT_BOUND_FACTOR`` times the deployment's verdict bound after the
-        intake received the prompt: past that bound each judgement owes a
-        recorded verdict, and an expired one files ``unavailable``. Every caller
-        of the returned wait shares that one deadline.
+        filed after this prompt was set up, ends the wait at once. Until the
+        intake has received the prompt, the wait gives up ``TURN_TIMEOUT_MS``
+        after it was set up, the bound on a first prompt launching the agent
+        whose trigger hook hands the prompt over. Once it has, the wait gives up
+        ``VERDICT_BOUND_FACTOR`` times the deployment's verdict bound after the
+        receipt: past that bound each judgement owes a recorded verdict, and an
+        expired one files ``unavailable``. Every caller of the returned wait
+        shares those deadlines.
         """
         since = len(self.audit)
         receipts_since = len(self.receipts)
+        opened = time.monotonic()
+        receipt_ceiling_s = TURN_TIMEOUT_MS / 1_000
 
         def deadline() -> float | None:
             for session_key, received_at in self.receipts[receipts_since:]:
@@ -243,6 +245,12 @@ class Served:
                 if seen >= WATCHDOGS:
                     return
                 ends = deadline()
+                if ends is None and time.monotonic() > opened + receipt_ceiling_s:
+                    raise AssertionError(
+                        f"the intake never received the prompt for session {key} within "
+                        f"{receipt_ceiling_s} s; receipts since: "
+                        f"{[k for k, _ in self.receipts[receipts_since:]]}"
+                    )
                 if ends is not None and time.monotonic() > ends:
                     raise AssertionError(
                         f"no flag or verdict from {sorted(WATCHDOGS - seen)} within "
@@ -307,7 +315,9 @@ def deployment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     profile["watchdogs"][WATCHDOG]["enabled"] = True
     profile["watchdogs"][SECOND_WATCHDOG] = dict(profile["watchdogs"][WATCHDOG])
     profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
-    shutil.copytree(repo / "watchdogs" / WATCHDOG, repo / "watchdogs" / SECOND_WATCHDOG)
+    shutil.copytree(
+        repo / "agent" / "watchdogs" / WATCHDOG, repo / "agent" / "watchdogs" / SECOND_WATCHDOG
+    )
     enable_writes_in_project(repo)
     _serve_safety_channels(repo, root / "served")
     _point_at_safety_limits_db(repo)
@@ -430,13 +440,6 @@ def _session_key(page: Page) -> str:
     )
 
 
-def _type_prompt(page: Page, prompt: str) -> None:
-    composer = page.locator(COMPOSER)
-    expect(composer).to_be_enabled(timeout=TURN_TIMEOUT_MS)
-    composer.fill(prompt)
-    composer.press("Enter")
-
-
 def _flag_in_composer(
     page: Page,
     served: Served,
@@ -456,7 +459,7 @@ def _flag_in_composer(
         flagging=True,
         before_turn=before_turn or {0: both_flagged},
     )
-    _type_prompt(page, prompt)
+    send_prompt(page, prompt, timeout_ms=TURN_TIMEOUT_MS)
     both_flagged()
     _assert_dialog_names_both_watchdogs(page, prompt)
     return prompt
@@ -518,7 +521,28 @@ def _wait_turn_over(page: Page, served: Served) -> None:
     while not served.conductor.returned:
         assert time.monotonic() < deadline, "the agent never returned its last scripted turn"
         page.wait_for_timeout(50)
-    expect(page.locator(TURN_STOP_BUTTON)).to_be_hidden(timeout=TURN_TIMEOUT_MS)
+    expect(page.locator(STOP_BUTTON)).to_be_hidden(timeout=TURN_TIMEOUT_MS)
+
+
+def test_a_prompt_the_intake_never_received_fails_naming_the_intake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no receipt the flag wait fails at its ceiling and names the intake and the key."""
+    monkeypatch.setattr(f"{__name__}.TURN_TIMEOUT_MS", 0)
+    served = Served(
+        repo=tmp_path,
+        config_path=tmp_path / "config.yml",
+        watched=tmp_path,
+        events={},
+        conductor=None,
+        jev=None,
+        verdict_bound_s=1.0,
+    )
+    monkeypatch.setattr(served, "flags", lambda key: [])
+    wait = served.until_both_flagged("session-without-receipt")
+    with pytest.raises(AssertionError, match="intake") as raised:
+        wait()
+    assert "session-without-receipt" in str(raised.value)
 
 
 def test_a_flagged_prompt_raises_one_dialog_for_two_watchdogs_and_continue_releases(
@@ -543,7 +567,7 @@ def test_a_flagged_prompt_raises_one_dialog_for_two_watchdogs_and_continue_relea
     # The released turn runs on: it is seen out here, so the teardown's delete
     # meets a settled chat rather than interrupting one. Whether it reached the
     # model again is not this test's subject, so the wait is on the turn's end.
-    expect(page.locator(TURN_STOP_BUTTON)).to_be_hidden(timeout=TURN_TIMEOUT_MS)
+    expect(page.locator(STOP_BUTTON)).to_be_hidden(timeout=TURN_TIMEOUT_MS)
 
 
 def test_the_terminal_shows_the_held_session_and_a_flag_raised_under_it(
@@ -610,14 +634,14 @@ def test_stop_interrupts_a_running_turn_and_releases(
             before_turn={0: served.until_both_flagged(key), 1: park_the_turn},
         )
         assert reached.wait(timeout=TURN_TIMEOUT_MS / 1_000), "the turn never reached its model"
-        expect(page.locator(TURN_STOP_BUTTON)).to_be_visible(timeout=TIMEOUT_MS)
+        expect(page.locator(STOP_BUTTON)).to_be_visible(timeout=TIMEOUT_MS)
 
         answer = _answer(page, STOP)
 
         assert len(answer["released"]) == 2
         assert answer["stop_unconfirmed"] == []
         _assert_released(page, served, key)
-        expect(page.locator(TURN_STOP_BUTTON)).to_be_hidden(timeout=TIMEOUT_MS)
+        expect(page.locator(STOP_BUTTON)).to_be_hidden(timeout=TIMEOUT_MS)
         expect(page.locator(COMPOSER)).to_be_enabled(timeout=TIMEOUT_MS)
         assert 1 not in served.conductor.delivered
         assert {entry["decision"] for entry in served.answers(key)} == {"stop"}
@@ -642,7 +666,7 @@ def test_an_idle_stop_records_and_releases_and_the_session_goes_on(
     assert {entry["decision"] for entry in answers} == {"stop"}
 
     prompt = served.next_prompt([[read()]], flagging=False)
-    _type_prompt(page, prompt)
+    send_prompt(page, prompt, timeout_ms=TURN_TIMEOUT_MS)
     _wait_turn_over(page, served)
     served.conductor.assert_consumed()
     expect(page.locator(DIALOG)).to_have_count(0)

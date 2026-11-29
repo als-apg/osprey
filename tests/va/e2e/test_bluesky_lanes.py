@@ -462,7 +462,8 @@ def _staged_devices(repo: Path) -> tuple[dict[str, tuple[str, str]], dict[str, s
     back) and ``{name: pv}`` for the readables.
     """
     staged = repo / "build" / "services" / LANE_ONE / BLUESKY_DEVICES_FILENAME
-    settables, readables = specs_from_file(staged)
+    found = specs_from_file(staged)
+    settables, readables = found.settables, found.readables
     return (
         {s.name: (s.setpoint_pv, s.readback_pv or s.setpoint_pv) for s in settables},
         {r.name: r.read_pv for r in readables},
@@ -1198,8 +1199,8 @@ def test_each_lane_holds_only_its_own_curve_material(stack: LaneStack) -> None:
     )
 
     certificate_dirs = {
-        LANE_VA: stack.repo / "data" / ".runtime" / "bluesky_curve",
-        LANE_LIVE: stack.repo / "data" / ".runtime" / "bluesky_live_curve",
+        LANE_VA: stack.repo / "var" / "runtime" / "bluesky_curve",
+        LANE_LIVE: stack.repo / "var" / "runtime" / "bluesky_live_curve",
     }
     for lane, directory in certificate_dirs.items():
         assert directory.is_dir(), f"lane {lane!r} got no document-plane certificate directory"

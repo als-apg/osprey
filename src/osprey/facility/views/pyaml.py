@@ -1,7 +1,7 @@
 """The pyAML view: one pyAML configuration per measured model.
 
 Written to ``<render>/data/pyaml/<model>/`` for every model the render serves
-that names a deck and has a ``measurement/<model>.yaml``::
+that names a deck and has a ``simulation/measurement/<model>.yaml``::
 
     configuration.yaml   the pyAML accelerator: its design simulator, the
                          ``live`` OSPREY control system, one device per magnet,
@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.facility.views import ViewInputs, report_note
 from osprey.facility.views.facts import CONFIGURATION_FILE, PYAML_DIR
-from osprey_facility import TEXTURE
+from osprey_facility import TEXTURE, source_tree
 from osprey_facility.measurement_groups import (
     GROUP_ROLES,
     ROLE_PLANES,
@@ -75,7 +75,7 @@ __all__ = [
 ]
 
 #: The file a model record is named in when no source states it.
-_MODELS_FILE = "models.yaml"
+_MODELS_FILE = source_tree.path("models")
 
 #: The deck's copy beside the configuration.
 LATTICE_FILE = "lattice.json"
@@ -165,7 +165,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         if not model.get("deck"):
             omitted[name] = "the model names no deck"
         elif not model.get("measurement"):
-            omitted[name] = f"no measurement/{name}.yaml"
+            omitted[name] = f"no {source_tree.keyed_file('measurement', name)}"
         else:
             written.append(name)
     return written, omitted
@@ -598,6 +598,7 @@ def _configuration(
         out for want of a pyAML magnet model and those left out because their
         slices mix zero-length and thick elements, each in group order.
     """
+    from osprey_facility.validate import limit_records
     from pyaml_cs_osprey.names import (
         RF_PLANT_NAME,
         TUNE_MONITOR_NAME,
@@ -613,8 +614,7 @@ def _configuration(
     groups_named = measurement.get("groups") or {}
     instruments = measurement.get("instruments") or {}
     kinds = list(measurement.get("kinds") or [])
-    limit_rows = (records.document.get("limits") or {}).get("records") or []
-    limits = {str(row["address"]): row for row in limit_rows}
+    limits = limit_records(records.document)
 
     magnets = _magnets(records, model, groups)
     bpms = _bpms(records, model, groups.get("bpm", ()))

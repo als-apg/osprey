@@ -37,10 +37,6 @@ tags.
   published floor under HEAD's framework.
 - **Schema `$id`.** The `$id` of the schema for format version N names the
   newest additive form of N; a change that is not additive bumps N.
-- **Bumping N.** A facility release that first writes `/N+1` is cut only after
-  an `osprey-panels` release whose `reads` includes `/N+1` is on PyPI. The
-  facility package does not know panels exists; this is release order, not a
-  check.
 
 ## Public API
 
@@ -56,6 +52,10 @@ readers. `osprey_facility.schema.published_schema()` returns the shipped JSON
 Schema: the current one, or `published_schema(4)` for a format version's floor.
 `osprey_facility.__version__` is the installed distribution's version, or
 `0.0.0+unbuilt` in a source tree with no install.
+`osprey_facility.retired` finds and refuses a facility tree still laid out at
+retired paths, and its move machinery assumes nothing about the facility tree:
+`place_moves` reports how `(old, new)` paths under any root move or clash, and
+`render_script` renders `Move`s, `LineEdit`s and deletions as a shell script.
 
 | Module | Consumer |
 |---|---|
@@ -74,10 +74,12 @@ Schema: the current one, or `published_schema(4)` for a format version's floor.
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |
+| `osprey_facility.plan_names` | framework job: `osprey.facility.views`, `osprey.services.bluesky_bridge` |
 | `osprey_facility.reading` | fork/tool |
 | `osprey_facility.records` | framework job: `osprey.apps.sdk`, `osprey.channel_roster`, `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.interfaces`, `osprey.mcp_server`, `osprey.runtime`, `osprey.services.ariel_search` |
 | `osprey_facility.references` | framework job: `osprey.interfaces.ariel`, `osprey.interfaces.okf_panel`, `osprey.mcp_server.ariel`, `osprey.services.ariel_search` |
 | `osprey_facility.relations` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.views` |
+| `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
@@ -85,6 +87,7 @@ Schema: the current one, or `published_schema(4)` for a format version's floor.
 | `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.simulated` | framework job: `osprey.facility.views` |
+| `osprey_facility.source_tree` | framework job: `osprey.cli`, `osprey.facility`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.simulation` |
 | `osprey_facility.sources` | framework job: `osprey.facility.views` |
 | `osprey_facility.start` | framework job: `osprey.facility.settings` |
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |

@@ -34,10 +34,11 @@ from osprey.utils.workspace import RETIRED_LAYER_DIRS
 from osprey_connectors.errors import BuildProfileError
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import (
-    ENABLE_ORBIT_BUMP,
     EXEMPLAR_DIRNAME,
+    LISTED_APP,
     SHARED_LOGIN_PRESETS,
     TIER_PRESETS,
+    add_scaffold_app,
     exemplar_source_files,
 )
 
@@ -252,11 +253,10 @@ def test_only_the_logins_the_roster_names_are_written(runner: CliRunner, tmp_pat
         shared=["logbook"],
     )
 
-    result = _new(runner, target, "demo", *edit, "--set", ENABLE_ORBIT_BUMP)
+    result = _new(runner, target, "demo", *edit)
 
     assert result.exit_code == 0, result.output
     assert _layer_names(target, "tiers") == {"readonly", "logbook"}
-    assert _layer_names(target, "apps") == {"orbit-bump"}
 
 
 def test_the_default_tier_is_written_even_when_nobody_runs_on_it_yet(
@@ -271,11 +271,10 @@ def test_the_default_tier_is_written_even_when_nobody_runs_on_it_yet(
         shared=[],
     )
 
-    result = _new(runner, target, "demo", *edit, "--set", ENABLE_ORBIT_BUMP)
+    result = _new(runner, target, "demo", *edit)
 
     assert result.exit_code == 0, result.output
     assert _layer_names(target, "tiers") == {"readonly", "readwrite"}
-    assert _layer_names(target, "apps") == {"orbit-bump"}
 
 
 def test_role_and_dispatch_tiers_are_named_too() -> None:
@@ -332,19 +331,12 @@ def test_a_backend_only_deployment_writes_and_builds_its_dispatch_tier(
     init writes that tier's file, and the build renders it and names it."""
 
     target = tmp_path / "backend-only"
-    result = _new(
-        runner,
-        target,
-        "demo",
-        "--set",
-        "config.modules.web_terminals.enabled=false",
-        "--set",
-        ENABLE_ORBIT_BUMP,
-    )
+    result = _new(runner, target, "demo", "--set", "config.modules.web_terminals.enabled=false")
 
     assert result.exit_code == 0, result.output
     assert _layer_names(target, "tiers") == {"readonly"}
-    assert _layer_names(target, "apps") == {"orbit-bump"}
+    add_scaffold_app(target)
+    assert _layer_names(target, "apps") == {LISTED_APP}
 
     built = invoke_build(target)
 
@@ -596,56 +588,39 @@ def test_an_unreadable_access_value_is_refused_rather_than_raised(
 
 
 # ---------------------------------------------------------------------------
-# Build exhaust never travels with the data tree (wheel/source parity)
+# Build exhaust never travels with the packaged content (wheel/source parity)
 # ---------------------------------------------------------------------------
-
-
-def test_data_copy_ignore_drops_only_the_named_subtree(tmp_path: Path) -> None:
-    """``benchmarks/results`` is dropped; a same-named directory anywhere else,
-    and its sibling staging dirs, are not."""
-    import shutil
-
-    from osprey.cli.profile_cmd import _data_copy_ignore
-
-    source = tmp_path / "src"
-    for rel in ("benchmarks/results", "benchmarks/cross_paradigm", "results", "raw/results"):
-        (source / rel).mkdir(parents=True)
-        (source / rel / "f.txt").write_text("x", encoding="utf-8")
-
-    shutil.copytree(source, tmp_path / "dst", ignore=_data_copy_ignore(source))
-
-    dst = tmp_path / "dst"
-    assert not (dst / "benchmarks" / "results").exists()
-    assert (dst / "benchmarks" / "cross_paradigm" / "f.txt").is_file()
-    assert (dst / "results" / "f.txt").is_file()
-    assert (dst / "raw" / "results" / "f.txt").is_file()
 
 
 def test_benchmark_results_in_a_source_checkout_are_not_materialized(
     runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A source checkout that has run the channel-finder benchmark holds
-    ``data/benchmarks/results/``; a wheel install never does. Emission must be
-    the same tree either way, so the copy drops it.
+    ``data/benchmarks/results/`` exhaust in the app template; a wheel install
+    never does. Emission must be the same tree either way: the template's
+    ``data/`` is never copied.
 
     The checkout is a copy of the shipped template tree: other tests read the
     real one while this runs beside them."""
     import shutil
 
+    from osprey import repo_layout
     from osprey.cli.templates.manager import TemplateManager
 
     root = tmp_path / "templates"
     shutil.copytree(
         TemplateManager().template_root, root, ignore=shutil.ignore_patterns("__pycache__")
     )
-    results = root / "apps" / "demo" / "data" / "benchmarks" / "results"
-    results.mkdir(parents=True, exist_ok=True)
+    app = root / "apps" / "demo"
+    results = app / "data" / "benchmarks" / "results"
+    results.mkdir(parents=True)
     (results / "run-from-a-test.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(TemplateManager, "_get_template_root", lambda self: root)
 
     target = tmp_path / "my-facility"
     assert _new(runner, target, "demo").exit_code == 0
 
-    assert not (target / "data" / "benchmarks" / "results").exists()
+    assert not (target / "data").exists()
     # The sibling staging dir the bundle really ships still comes across.
-    assert (target / "data" / "facility" / "benchmarks" / "cross_paradigm").is_dir()
+    facility = target / repo_layout.entry("facility").path
+    assert (facility / "benchmarks" / "channel_finder").is_dir()

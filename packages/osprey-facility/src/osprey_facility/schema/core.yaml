@@ -5,7 +5,7 @@ description: >-
   One facility, described once: its places, devices, channels and groups, the
   models that simulate it and how each model is wired to channels, the write
   limits and the scenarios. `osprey build` combines the sources under
-  data/facility/ into one file of this shape. Every list whose order carries
+  facility/ into one file of this shape. Every list whose order carries
   meaning sets `list_elements_ordered`; a multivalued slot without it is a set,
   compared and written sorted by its string form, or by its key when its
   entries are keyed (`scheme_names` by name and scheme, `citations` by
@@ -333,7 +333,7 @@ classes:
         required: true
       file:
         required: true
-        description: Relative to data/facility/.
+        description: Relative to facility/.
       fields:
         multivalued: true
         list_elements_ordered: true
@@ -427,6 +427,16 @@ classes:
       attributes:
         range: Any
         description: A free string to scalar or list map, carried verbatim.
+      acquire:
+        description: >-
+          The command that acquires: a command on this device whose status states
+          `idle`; stated with `results`, it makes the device a detector.
+      results:
+        multivalued: true
+        list_elements_ordered: true
+        description: >-
+          The readbacks on this device a detector records, in the order its data
+          lists them; stated with `acquire`.
       model:
         description: >-
           The model whose deck `s` and `length` are measured in; computed when the
@@ -551,6 +561,18 @@ classes:
       timeout_s:
         range: float
         description: "On a command whose status states `idle`: the longest one act may take, in seconds."
+      start_window_s:
+        range: float
+        description: "On a command that states `timeout_s`: how soon its status leaves `idle` after a write, in seconds, at most `timeout_s`; absent, `timeout_s`."
+      started_by:
+        description: >-
+          On a setpoint whose move a command starts: the command's address. The
+          command's status states `idle`, the command states `timeout_s`, and no
+          other setpoint names it.
+      stopped_by:
+        description: >-
+          On a setpoint that states `started_by`: the address of the command
+          that stops its move; several setpoints may name one.
       provenance:
         range: Provenance
         inlined: true
@@ -605,6 +627,12 @@ classes:
           simulation copies a write from into this readback, or `none` for
           no setpoint. Without it the simulation follows the readback when
           exactly one setpoint names it and the two hold values of one type.
+      responds:
+        range: Responds
+        inlined: true
+        description: >-
+          On a status: after each write to the command `to` the simulated
+          channel reads `value` for `for_s` seconds, then its `idle`.
 
   Topoff:
     description: >-
@@ -662,6 +690,26 @@ classes:
           The value while gated, typed by the gated channel: a factor > 0 on a
           float channel, a label on a bool or enum channel, an integer on an
           int channel.
+
+  Responds:
+    description: >-
+      The act a status reads after each write to its command: `value` for
+      `for_s` seconds, then the status's `idle`.
+    attributes:
+      to:
+        required: true
+        description: The address of the command whose write starts the act.
+      for_s:
+        range: float
+        required: true
+        description: The seconds the status reads `value`; above 0.
+      value:
+        range: Any
+        description: >-
+          The value while the act runs, typed by the channel like `idle`;
+          left out on a status of two labels, the build writes the label that
+          is not `idle` and records `simulation.responds.value` in
+          `provenance.defaults`.
 
   GateInput:
     attributes:
@@ -990,7 +1038,8 @@ classes:
         range: boolean
         description: >-
           Absent means true on a float or int setpoint carrying both
-          `min_value` and `max_value`, false otherwise. A setpoint of any other
+          `min_value` and `max_value`, false otherwise. Stating true on a float
+          or int setpoint without both stops the build. A setpoint of any other
           value_type carries no bounds and is writable only when this is true;
           its value is not checked against this record.
       confirm:
@@ -1058,7 +1107,7 @@ classes:
           extra?, attachments?}]`, the entries the scenario narrates.
           `attachments` lists the entry's pictures, each `{path: <picture
           file>}` or `{plot: <plot spec .json>}`, relative to the scenario's
-          own directory `scenarios/<name>/`.
+          own directory `simulation/scenarios/<name>/`.
       sessions:
         range: Any
         multivalued: true

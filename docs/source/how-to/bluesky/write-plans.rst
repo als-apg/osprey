@@ -82,7 +82,9 @@ Two ways to add a plan
       Facility plans are trusted at **facility** tier. They need no
       per-session validation, and they are available in every deployment
       built from the profile. They are listed in BLUESKY's Plans view and the
-      agent's catalog like the shipped plans.
+      agent's catalog like the shipped plans. Agent code run through the
+      python executor may not write into the plan directory; see
+      :ref:`python-executor-protected-paths`.
 
       To *remove* a plan from the catalog, shipped or otherwise, list it
       under ``excluded_plans`` in the same block. The plan becomes invisible
@@ -95,7 +97,8 @@ Two ways to add a plan
    A plan file is a small Python module with three parts:
 
    - **Metadata**: the plan's name, a human description, and whether it
-     moves anything on the machine. Two optional keys shape the form
+     writes to the machine; a launch that would write while its plan says
+     otherwise is refused before the write. Two optional keys shape the form
      BLUESKY's Plans view builds from the parameters. ``layout`` lists rows
      of parameter names: the parameters of one row share a row of the form,
      and the rest follow. ``summary`` is the one-line readout above the
@@ -136,7 +139,9 @@ Two ways to add a plan
       directly is rejected. These checks finish before a single line runs.
    2. **A dry run**: the plan is executed against mock devices in an
       isolated process, with all control-system access switched off. It has
-      to run to completion there.
+      to run to completion there. A plan that writes during the dry run
+      without stating ``writes: true`` in its metadata fails there, with the
+      sentence the launch would refuse it with.
 
    A pass is recorded against the exact content of the file, its
    fingerprint. The fingerprint is what makes the "exact bytes" rule
@@ -169,43 +174,103 @@ mounts that file unchanged.
 .. code-block:: yaml
 
    # build/data/bluesky_devices.yml
-   schema: osprey.facility.bluesky_devices/1
+   schema: osprey.facility.bluesky_devices/2
    settables:
      - name: SR:MAG:HCM:01:CURRENT:SP
        setpoint: SR:MAG:HCM:01:CURRENT:SP
        readback: SR:MAG:HCM:01:CURRENT:RB
+       value_type: float
        unit: A
+       setpoint_value_type: float
        setpoint_unit: A
+     - name: ES1:MOT:STAGE:01:POSITION:SP
+       setpoint: ES1:MOT:STAGE:01:POSITION:SP
+       readback: ES1:MOT:STAGE:01:POSITION:RB
+       started_by:
+         command: ES1:MOT:STAGE:01:MOVE:SP
+         status: ES1:MOT:STAGE:01:STATUS:MOVE
+         idle: DONE
+         timeout_s: 10.0
+         start_window_s: 1.0
+       stopped_by: ES1:MOT:STAGE:01:STOP:SP
+       value_type: float
+       unit: mm
+       setpoint_value_type: float
+   triggerables: []
    readables:
      - name: SR:MAG:HCM:01:CURRENT:RB
        pv: SR:MAG:HCM:01:CURRENT:RB
+       value_type: float
        unit: A
      - name: SR:DIAG:BPM:01:POSITION:X
        pv: SR:DIAG:BPM:01:POSITION:X
+       value_type: float
        unit: mm
+   triggered_readables:
+     - name: ES1-MCA01
+       command: ES1:DET:MCA:01:ACQUIRE:SP
+       status: ES1:DET:MCA:01:STATUS:ACQUIRE
+       idle: 'FALSE'
+       timeout_s: 5.0
+       results:
+         - pv: ES1:DET:MCA:01:COUNTS:RB
+           value_type: float
+         - pv: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+           value_type: waveform
+           shape: [1024]
 
-The file has two lists:
+The file has four lists:
 
 - **Settables** are devices a plan may drive. There is one per setpoint
   channel of the facility file. A settable is written to that channel and read
   back from the channel it is paired with. A setpoint the facility pairs with
-  no readback reads its own setpoint.
+  no readback reads its own setpoint. A stage that moves only when told to go
+  is a settable too, a *positioner* (see below).
+- **Triggerables** are commands a plan fires and waits for, such as a reset.
+  There is one per command whose status states ``idle`` and which states
+  ``timeout_s``. A plan triggers it and never sets it, and the run records its
+  status under the command's address.
+- **Triggered readables** are detectors. A plan names the detector's id, the
+  trigger fires its acquire command and waits for its status, and each result
+  is recorded under its own address. Each result is also a readable; a plan
+  that declares both a detector and one of its results is refused before it
+  writes.
 - **Readables** are recorded and never written. There is one per readback
   channel.
 
-A device's name is its address, which is also the column heading in the run's
-data.
+A waveform channel carries its ``shape``, and each run records it as an array
+of that length. A device's name is its address, which is also its column
+heading in the run's data; a detector is named by its id, and the run's figure
+and ``get_run_data`` find its results under that id.
 
-A device carries the ``unit`` its channel states in the facility file. A
-settable with a separate readback also carries its setpoint's unit, as
-``setpoint_unit``. Every run records them, so ``get_run_data`` and the run's
-figure state each column's unit.
+Some channels are no plan device. The build names each one, and it stays
+readable and writable outside plans:
+
+- an address that holds ``.`` or ``/`` (an EPICS field such as ``.RBV``),
+  since a run cannot record that name;
+- a waveform of more than one dimension;
+- a setpoint whose move a run cannot confirm, since the settle check compares
+  one number: a waveform setpoint with a separate readback or whose limits
+  record states ``confirm: false``, and a setpoint whose readback is a
+  waveform;
+- the command that starts or stops a positioner, and a detector's acquire
+  command.
+
+A device carries the ``value_type`` and the ``unit`` its channel states in the
+facility file, and an enum channel its ``options``, the words it reads. A
+settable with a separate readback also carries its setpoint's, as
+``setpoint_value_type``, ``setpoint_options`` and ``setpoint_unit``. Every run
+records them, so ``get_run_data`` and the run's figure state each column's
+unit, and an array column its shape. An enum channel is recorded as its word,
+for example ``DONE``, the same word on every control system.
 
 Don't edit this file: the build rewrites it every time. To change the device
-set, change the channels under ``data/facility/`` and build again.
+set, change the channels under ``facility/`` and build again.
 
 A plan the agent writes during a session names channels from this same set.
-``list_devices`` reads it. When the queue worker is running, two checks refuse
+``list_devices`` reads it, and states each device's kind (``settable``,
+``readable``, ``triggerable`` or ``detector``) and, for a detector, the columns
+it records as its ``records``. When the queue worker is running, two checks refuse
 a device the file does not declare, and both answer ``unknown_device``:
 
 - validation refuses such a device in the sample arguments;
@@ -240,6 +305,25 @@ bound after ``bluesky.settle_timeout_s`` (default 5.0 seconds), the move fails
 and the plan aborts. pyAML measurement steps wait for their readbacks by the
 same rule, without the floor.
 
+A **positioner** is a stage whose target is written first and whose move a
+separate GO command starts; the facility file names that command on the
+setpoint as ``started_by``. A move writes the target, writes 1 to the command
+and waits until its status leaves ``idle`` and comes back within the command's
+``timeout_s``; then its readback settles as above. If the status is still
+``idle`` once the start window has passed (the command's ``start_window_s``,
+else its ``timeout_s``), the start had no effect: the move is done when the
+readback already sits at the target, and fails otherwise or when the
+positioner has no separate readback.
+
+**What an abort stops.** Aborting a run cancels a positioner's unfinished move
+and an unfinished trigger: nothing more of either is written. A device with a stop command is sent it; one
+without keeps moving to its target. A positioner's stop command is the one it
+names as ``stopped_by``; when that stop is refused or fails, the run ends with
+an error naming the positioner, which may still be moving. A command or
+acquisition already written finishes its act by itself. OSPREY pauses a run
+only to abort it; a run resumed by hand after a pause fails at the move or
+trigger the pause cut.
+
 The build warns:
 
 - once per live or stand-in lane, with the count of setpoints that declare no
@@ -261,7 +345,7 @@ fault, and the build says so in its output.
 .. note::
 
    **The limits database is not the channel list.** The limits are the
-   records of ``data/facility/limits.yaml``. ``osprey build`` renders them
+   records of ``facility/limits.yaml``. ``osprey build`` renders them
    into ``build/data/channel_limits.json``. The connector's reference monitor
    and the runtime's limits check enforce that file on every write.
 
@@ -302,8 +386,8 @@ used to surface mid-plan, as a connection error out of the first read, with
 setpoints already applied. The worker now asks that question one message
 earlier. Before the plan is constructed, the worker probes every address the
 run's declared devices touch: each setpoint, each readback, each recorded
-channel. It probes on that lane's own connector, and refuses the run if any
-address does not answer.
+channel, each command and its status. It probes on that lane's own connector,
+and refuses the run if any address does not answer.
 
 .. code-block:: text
 
@@ -368,11 +452,12 @@ A plan says what it touches
 ===========================
 
 A plan's parameters name channels, but a list of names on its own does not say
-whether the plan *drives* those channels or only *records* them. Every plan
-file answers that outright. A parameter holding channel names is marked as
-one of:
+whether the plan *drives* those channels, *triggers* them or only *records*
+them. Every plan file answers that outright. A parameter holding channel names
+is marked as one of:
 
 - **movable**: the plan drives it to a value;
+- **triggered**: the plan fires it, waits for its act to end, and records it;
 - **readable**: the plan records it without changing it.
 
 The rest of OSPREY works from that one marking. It decides:
@@ -388,15 +473,17 @@ says it once, and everything reads the same answer.
 .. raw:: html
    :file: ../../_diagrams/plan-parameter-marking.html
 
-Two consequences you will notice:
+Consequences you will notice:
 
 - **The names are yours.** Call the parameters whatever your facility calls
   them: correctors, BPMs, setpoints, monitors. The marking carries the
   meaning, so nothing downstream depends on the spelling.
-- **A plan that moves the machine has to show what it moves.** If a plan's
-  metadata says it writes but the plan marks nothing as movable, the catalog
-  refuses the plan when it loads it. The refusal message says exactly that,
-  and the plan never appears.
+- **A plan that moves the machine has to show what it moves or triggers.** If
+  a plan's metadata says it writes but the plan marks nothing as movable or
+  triggered, the catalog refuses the plan when it loads it. Triggering a
+  device writes to it, so a plan whose metadata says it does not write and
+  that marks a channel as triggered is refused too. The refusal message says
+  exactly that, and the plan never appears.
 
   Such a plan must also open a run and state how many points that run will
   take. Live progress counts against that number. A plan built on top of one
@@ -408,6 +495,16 @@ Two consequences you will notice:
   watches the rehearsal. It refuses a plan that moves a channel without ever
   recording it alongside its readings, because such a run would finish with
   no record of what each reading was taken at.
+- **A command is triggered, never moved.** The queue worker refuses a run
+  that marks a triggerable as movable or readable, before anything is written.
+
+**What the approval prompt shows.** The prompt steps through the plan, writing
+nothing, with the parameters about to be queued, and states how many values it
+writes to how many channels, or that it writes nothing. It lists every write
+per channel with its value and count, and the moves in order. A second list,
+**May be written if the run stops mid-move**, names each positioner's stop
+command and its value. A plan that branches on its readings is stepped through
+with no readings.
 
 Give a plan its own view
 ========================
@@ -417,6 +514,8 @@ you. The **default view** plots every numeric column the run recorded against
 the channel the plan drives. When a plan drives more than one channel, the
 default view plots the columns in the order the readings were taken. For a straightforward
 measurement, the default view is honest and enough.
+A column that holds an array per row is not drawn; the view names it and the
+data table plots it.
 
 A plan that measures something the raw columns cannot show can bring its own
 view instead. The view is a small ``render`` function. It receives the run's

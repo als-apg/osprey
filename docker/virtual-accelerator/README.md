@@ -44,7 +44,7 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   (`VA_DATA_DIR` names a different root): `served_models.json`,
   `addresses.json`, `variables.json`, `seeds.json`, `scenarios.json` and the
   decks of the lattice-backed models, re-rendered from the project's
-  `data/facility/` on every build. Read-only; the IOC never writes it, and a
+  `facility/` on every build. Read-only; the IOC never writes it, and a
   missing view file refuses the boot by its path.
 - **Set `VA_INSTANCE`** to `virtual_accelerator` or `live_standin`.
   **Required** — a missing or unknown value refuses the boot. The value is
@@ -170,6 +170,14 @@ report and would fail outright. The host resolves the version and passes it as
 `src/osprey/_version.py`, which is what `osprey.__version__` reports inside the
 container. A build that omits the arg still succeeds but honestly reports an
 unknown version rather than a plausible wrong one.
+
+`osprey-connectors` and `osprey-facility` release on their own calendar tags,
+and the framework requires each at a floor on that stream, so each needs its
+own number: `--build-arg OSPREY_CONNECTORS_VERSION=...` and
+`--build-arg OSPREY_FACILITY_VERSION=...`, as printed by
+`scripts/va/member_version.py osprey-connectors` and
+`scripts/va/member_version.py osprey-facility`. The build refuses to start the
+member install without them.
 
 The VA modules under `src/osprey/services/virtual_accelerator/` ship with the
 `src/` copy and the `osprey-connectors` workspace member with the `packages/`

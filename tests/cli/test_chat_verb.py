@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from osprey import repo_layout
 from osprey.agent_runner import launcher
 from osprey.cli.chat_cmd import chat
 from tests._scoped_stdlib import patch_subprocess
@@ -237,7 +238,7 @@ class TestLaunch:
     ):
         """No --repo: chat acts on the repo enclosing wherever the operator is."""
         build = stub_build(lifecycle_repo)
-        monkeypatch.chdir(lifecycle_repo / "data")
+        monkeypatch.chdir(lifecycle_repo / repo_layout.entry("facility").path)
 
         result = runner.invoke(chat, [])
 
@@ -546,6 +547,20 @@ class TestDriftWarning:
         assert result.exit_code == 0
         assert "rendered by osprey 2000.1.0" in result.output
         assert DRIFT_HEADLINE not in result.output
+        assert len(launches) == 1
+
+    def test_build_without_the_protected_path_list_states_the_consequence(
+        self, runner, launches, lifecycle_repo
+    ):
+        """A start verb refuses here; chat warns what the executor will do, and launches."""
+        stub_build(lifecycle_repo, protected_paths=None)
+
+        result = runner.invoke(chat, ["--repo", str(lifecycle_repo)])
+
+        # Joined first: the message carries a path, so Rich may wrap it anywhere.
+        said = " ".join(result.output.split())
+        assert result.exit_code == 0
+        assert "the python executor refuses agent code until `osprey build`" in said
         assert len(launches) == 1
 
 

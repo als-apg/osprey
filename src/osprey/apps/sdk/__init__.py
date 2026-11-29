@@ -1,9 +1,9 @@
 """The application SDK: what an application's tool server and backend import from OSPREY.
 
-Stability promise: every name in ``__all__`` keeps its name, its import path
-(``from osprey.apps.sdk import <name>``) and its meaning across releases; a
-change to one is a breaking change of the application contract, announced in
-the changelog. Application code imports OSPREY only through this module (and
+The names in ``__all__`` are part of the application contract, whose terms and
+version history are at
+https://als-apg.github.io/osprey/reference/contracts/app-contract.html.
+Application code imports OSPREY only through this module (and
 ``osprey_facility.kinds`` and the public ``osprey_connectors`` modules); the
 framework modules behind these names are internal and may move.
 
@@ -23,16 +23,9 @@ from osprey.apps.sdk._approval import (
     input_digest,
 )
 from osprey.apps.sdk._bridges import bridges_for_target
+from osprey.apps.sdk._corpus import Corpus, CorpusHit, CorpusUnavailable, corpus
 from osprey.apps.sdk._facts import facility_file, read_facts, tool_keys
-from osprey.apps.sdk._limits import WriteVerdictView, prewrite_verdict
-from osprey.apps.sdk._model import (
-    Member,
-    ModelMembers,
-    ResponseMatrix,
-    closed_orbit_models,
-    model_members,
-    model_response_matrix,
-)
+from osprey.apps.sdk._model import ResponseMatrix, model_response_matrix
 from osprey.apps.sdk._serve import serve_tools
 from osprey.apps.sdk._target import owner_target
 from osprey.apps.sdk._wrappers import (
@@ -79,14 +72,14 @@ __all__ = [
     "ActionContext",
     "ApprovalRefused",
     "BoundState",
+    "Corpus",
+    "CorpusHit",
+    "CorpusUnavailable",
     "GuardedRunDirError",
-    "Member",
-    "ModelMembers",
     "OspreyRunBusy",
     "OspreyWriteRefused",
     "ResponseMatrix",
     "WriteVerdict",
-    "WriteVerdictView",
     "agent_panel_headers",
     "armed_contract",
     "audit_surface",
@@ -96,9 +89,9 @@ __all__ = [
     "caller_from_header",
     "caller_kind",
     "check_approved_call",
-    "closed_orbit_models",
     "command_write",
     "configure_app",
+    "corpus",
     "current_tool_use_id",
     "facility_file",
     "guarded_run_dir",
@@ -107,14 +100,12 @@ __all__ = [
     "load_by_path",
     "lock",
     "make_error",
-    "model_members",
     "model_response_matrix",
     "non_negative_seconds",
     "owner_from_header",
     "owner_target",
     "port_layout",
     "positive_seconds",
-    "prewrite_verdict",
     "queue_is_active",
     "raw_put_block",
     "read_facts",

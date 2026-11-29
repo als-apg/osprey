@@ -464,6 +464,7 @@ high-contrast themes have no hue.
 | `.osprey-chip` (`--ok`, `--warn`, `--err`, `--info`, `--connecting`), `.osprey-chip-label` | 22 px status chip: a dot and a short label in the state colour; `--connecting` has a hollow dot that pulses, and stops when the operator asks for reduced motion. `button.osprey-chip` when it has detail; put a long label in `.osprey-chip-label` |
 | `.osprey-panel-sidebar`, `.osprey-panel-sidebar-scrim` | Panel sidebar (`panel-sidebar.js`): `--osprey-panel-sidebar-width` (260 px), a hairline on its right; `[data-open="false"]` hides it and the `.osprey-splitter` after it; `[data-overlay]` puts it over the content, above the scrim |
 | `.osprey-state` (`-message`, `-detail`) | Centred state (`panel-state.js`): a 28 px muted icon, one message, an optional second line and at most one `.osprey-btn` |
+| `.osprey-loading-bar` (`--edge`), `.osprey-loading` (`--compact`, `-mark`, `-text`, `-detail`) | Loading bar (`loading.js`): 2 px, a hairline track and an accent sweep while the length of the wait is unknown; `[data-progress]` and `--osprey-loading-progress` (0 to 1) make it fill; `--edge` is full width with no track, for the top edge of what is loading. With reduced motion the sweep stands still. Loading state: the centred mark, one line of text, an optional bar and an optional second line; `--compact` inside a tile |
 | `.osprey-info-popover` (`-title`, `-text`, `-rows`, `-value`, `-copyable`) | Info popover (`info-popover.js`) on the `.osprey-popover` surface: a title, a paragraph and label/value rows; a copyable value is mono, beside an `.osprey-mini` Copy |
 | `.osprey-content-strip` (`-group`, `-host`) | Content strip (`content-strip.js`) at the top-right corner of the content; groups split by a hairline; visible on hover or focus in the host, with `[data-visible]` and with `[data-pinned]` |
 
@@ -479,7 +480,8 @@ The JS modules (ES modules unless noted; each has a `.test.mjs` in
 | `collapsible.js` | `initCollapsible({attribute, storageKey, toggle, controls, shortcut})` → `{isCollapsed, toggle, set}` | State on `<html>[attribute]` (`collapsed` or `expanded`; absent = expanded). The toggle button carries `aria-expanded` (true while the labels show) and `aria-controls` (`controls`, default `sidebar`) with a label that flips between Hide and Show. The button, Cmd+\ (macOS) or Ctrl+\ and `set()` change the state; it is stored under `scopedStorageKey(storageKey)` and announced as `osprey-collapsible-change` `{attribute, state}` on `document`. |
 | `sidebar-boot.js` | none (non-module pre-paint script) | Stamps `data-sidebar="collapsed"` on `<html>` from the scoped `osprey-sidebar` key, and `--sidebar-user-width` from the scoped `osprey-sidebar-width` key (the web terminal's resize handle), so the sidebar never flashes the other width. Same inline scope rule as `theme-boot.js`; no fallback to the bare key on a scoped page. |
 | `panel-sidebar.js` | `initPanelSidebar({sidebar, handle, toggle, storageKey, defaultOpen, min, max, width, narrowQuery, root})` → `{open, close, toggle, isOpen, setDefaultOpen, applyDefault, resetWidth, destroy}` | The panel sidebar of §12.2 on `splitter.js`. Mirrors the state to `[data-open]` on the sidebar and the panel root, and to the toggle's `aria-expanded`, `aria-controls` and title. Stores `{size, collapsed}` under `scopedStorageKey(storageKey)`: only the operator's gestures (the toggle, and a drag, nudge, double-click or Enter on the handle) are stored, a toggle only where `defaultOpen` is true on a wide panel. Calls from code, `applyDefault()` and the narrow rule are never stored. At a panel width that matches `narrowQuery` (a ResizeObserver on the panel root) it is an overlay with a scrim: it starts closed and closes on Escape and on a press outside it. |
-| `panel-state.js` | `renderState(host, {icon, message, detail, action: {label, onClick}})` → the `.osprey-state` root, `clearState(host)` | Replaces the content of `host` with the centred state of §12.3; `icon` is an `icons.js` name. `clearState` removes only the state. |
+| `panel-state.js` | `renderState(host, {icon, message, detail, action: {label, onClick}})`, or `renderState(host, {loading: true, message, detail, action})` for a pane that waits for its first data, `loadingStateHtml(message, detail)`, → the `.osprey-state` root, `clearState(host)` | Replaces the content of `host` with the centred state of §12.3; `icon` is an `icons.js` name. `clearState` removes only the state. |
+| `loading.js` | `loadingBar({label, edge})`, `setLoadingProgress(bar, fraction \| null)`, `loadingState({text, bar, compact})`, `LOADING_MARK_PATH` | Builds the loading bar and the loading state of the row above. A bar with a `label` is a `progressbar`; without one it is decoration beside text that says the same. `setLoadingProgress` makes a bar fill, and `null` returns it to the sweep. The caller places the state and owns its live region. |
 | `info-popover.js` | `openInfoPopover(anchor, {title, text, rows: [{label, value, copy}]})` → `{close}` | One body-level info popover per page on `popover.js` (`below-end`, `role=dialog`). Rows are a definition list; `copy: true` adds a Copy button (`clipboard.js`) that shows a check mark for a moment. A second open on the same anchor closes it. |
 | `content-strip.js` | `createContentStrip(host, {groups: [{id, items: [{id, icon, title, detail, mode, pressed}]}], onAction, label})` → `{show, hide, setPressed, destroy}` | Renders the strip into `host` (made `position: relative` when it is static). `show()` makes it visible for about 3 s. A mode toggles `aria-pressed`, one per group, and calls `onAction(id, pressed)`; an action calls `onAction(id)`. A mode marked `pressed` is its group's default, and that group is a radio set. While a mode other than the default is pressed, the strip stays visible. `setPressed` follows the content without a callback. |
 
@@ -534,6 +536,23 @@ A late page loads the writer by its own tag,
 `<script type="module" src="/design-system/js/page-ready.js"></script>`, ahead
 of every other module and deferred script, and loads no own module `async`, so
 the writer hears every one of them. A waiter stops on either end state.
+
+A framed page also tells its parent, once, when it reaches an end state. The
+writer posts it to the origin of the page's address, so a page that is not
+framed says nothing. A page sandboxed to an opaque origin posts as well, and
+its parent receives the message with the origin `null`:
+
+| Message | Payload | Receiver |
+|---|---|---|
+| `osprey-page-ready` | `{state: 'ready' \| 'failed'}` | The web terminal's tile loading indicator (`web_terminal/static/js/panel-loading.js`): it ends the tile's loading bar. It takes the message only from the window of a frame that is loading, at its own origin or at the origin `null`, and reads `canopy-host-page-ready` with the same payload as the same thing |
+
+The tile's bar runs from the creation of the frame (and from a reload) until
+that message. A frame whose page never sends it still ends the bar: once the
+document is parsed, when its mark reads `true` or `failed` or changes to one
+of them later; at the frame's `load`, when the page has no mark or the hub may
+not read the page; and 20 s after the page was painted in any case. The text
+over a blank tile goes when the document is parsed, not at `load`, and a
+frame the hub may not read gets the bar alone.
 
 `pending` is markup, never a call: only the markup is early enough to stop the
 shared start-up marking the page first. Ready means "can be driven", not "has
@@ -644,11 +663,38 @@ chrome") and the modules below. Do not make a local copy.
 
 ### 12.3 States
 
-- Loading, connecting, empty, error and unreachable use one centred look,
-  from `renderState()` ([`panel-state.js`](static/js/panel-state.js)): an
-  icon, one message, an optional second line and at most one action (Retry,
-  or the one obvious next step).
+- Empty, error and unreachable use one centred look, from `renderState()`
+  ([`panel-state.js`](static/js/panel-state.js)): an icon, one message, an
+  optional second line and at most one action (Retry, or the one obvious next
+  step).
 - Do not show a blank pane.
+
+Loading has one look in every panel, and one call makes it:
+
+```js
+renderState(pane, { loading: true, message: 'Loading entries' });
+```
+
+That call fills the pane with the loading state of
+[`loading.js`](static/js/loading.js): the mark, the message and the 2 px
+sweep bar. It is the bar the web terminal shows at start-up and on a tile
+whose panel is loading. Three rules go with it:
+
+- **First data.** A region that waits for its first data (loading,
+  connecting, searching, starting) shows the loading state. Do not draw a
+  spinner, and do not write a bare "Loading..." line.
+- **Refresh.** A region that already shows data keeps it while it reads
+  again. It shows nothing, or at most the bar on its top edge
+  (`loadingBar({edge: true})`). Do not blank a region that has data.
+- **Empty.** Say that a result is empty only after the load has finished. A
+  region whose load is still running is loading, not empty.
+
+A pane whose template is one string takes the same element as markup:
+`loadingStateHtml('Loading entries')`.
+
+A wait that is inside a control (a button that saves, a chip that checks)
+stays in the control: change its label, and do not add a bar.
+
 - Put logs and technical details (an env var name, an exit code) in an info
   popover or in the panel's menu. Do not print them on the page.
 

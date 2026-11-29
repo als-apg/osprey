@@ -454,7 +454,7 @@ Every build wipes and re-renders ``build/``, and preserves what you own:
 
 ``data/`` in the *build zone* (``build/``) is re-materialized from the profile.
 A build never touches the *source zone*: the files you author, such as
-``profile.yml`` and ``data/`` at the repository root.
+``profile.yml``, ``facility/`` and ``agent/`` at the repository root.
 
 Three guards keep ``osprey up`` from starting something you did not mean to:
 
@@ -473,8 +473,8 @@ Three guards keep ``osprey up`` from starting something you did not mean to:
   the profile now describes. Rebuild with ``--build``, or start the old render
   knowingly with ``--as-built``.
 
-  The fingerprint covers ``profile.yml``, the profile's data tree and its
-  convention directories (see :doc:`/how-to/build-profiles`). So regenerating
+  The fingerprint covers ``profile.yml``, ``facility/``, the ``web/`` content
+  and the convention directories (see :doc:`/how-to/build-profiles`). So regenerating
   a channel database or adding a rule trips it too. ``osprey status`` reports
   the same comparison without acting on it.
 * **Endpoint summary** — every ``osprey up`` ends with a summary of the
@@ -569,14 +569,14 @@ an already-running container.
    uv pip install build   # or: pip install build
 
 It also needs the checkout's release tags. Each wheel takes its version from
-git tags: the framework from ``v*``, and ``osprey-connectors``,
-``osprey-facility`` and ``osprey-panels`` each from their own
+git tags: the framework from ``v*``, and ``osprey-connectors`` and
+``osprey-facility`` each from their own
 ``<package>-v*``. A checkout with no tag of a package reachable builds that
 package as ``0.0.postN``. Where the framework's requirement on it refuses that
 version, ``--dev`` stops before staging and says so.
 
 To fix it, run ``git fetch --tags``. A fork or an internal mirror must sync the
-``osprey-connectors-v*``, ``osprey-facility-v*`` and ``osprey-panels-v*`` tags
+``osprey-connectors-v*`` and ``osprey-facility-v*`` tags
 as well as the ``v*`` ones.
 
 A dev build installs third-party packages at the versions the checkout's

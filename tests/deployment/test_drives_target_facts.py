@@ -22,15 +22,16 @@ import osprey.templates
 from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.deployment.compose_generator import (
     _inject_project_metadata,
+    answers_for_logins,
     drives_target_write_posture,
     guarded_run_relpath,
     setup_build_dir,
+    with_shared_container_tier,
 )
 from osprey.deployment.errors import DeploymentPreconditionError
 
 KEY = "knob_backend"
-IDENTITY = "app-orbit-bump"
-LOGIN_TIERS = {"alice": "allowed"}
+IDENTITY = "app-corrector-trim"
 LIMITS_MOUNT = {
     "source": "./build/data/channel_limits.json",
     "target": "/app/project/data/channel_limits.json",
@@ -46,7 +47,7 @@ def _row(**overrides: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         "path": f"services/{KEY}",
         "template": "osprey.app_runtime",
-        "app": "orbit-bump",
+        "app": "corrector-trim",
         "port": 10950,
         "drives_target": True,
         "control_identity": False,
@@ -85,8 +86,16 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return repo
 
 
-def _render(repo: Path, config: dict[str, Any]) -> tuple[dict[str, Any], Path]:
-    """Render through the build's own entry, as ``osprey build`` does."""
+def _render(
+    repo: Path, config: dict[str, Any], login_tiers: dict[str, str] | None = None
+) -> tuple[dict[str, Any], Path]:
+    """Render through the build's own entry, as ``osprey build`` does.
+
+    With no map handed in, the one login holds the root's own tier, so a case
+    that states only the root's tier renders at it.
+    """
+    if login_tiers is None:
+        login_tiers = {"alice": config["control_system"].get("writes", "never")}
     config = {
         **copy.deepcopy(config),
         "project_root": str(repo),
@@ -97,7 +106,7 @@ def _render(repo: Path, config: dict[str, Any]) -> tuple[dict[str, Any], Path]:
         f"services/{KEY}/docker-compose.yml.j2",
         config,
         config["services"][KEY],
-        login_tiers=LOGIN_TIERS,
+        login_tiers=login_tiers,
         service_key=KEY,
     )
     return yaml.safe_load(Path(composed).read_text())["services"][KEY], Path(composed).parent
@@ -164,7 +173,8 @@ def test_an_armed_render_binds_everything_an_owned_write_is_judged_by(
         f"{metadata['osprey_container_spool_dir']}/{IDENTITY}",
     }
     staged = yaml.safe_load((out_dir / "config.yml").read_text())
-    assert staged["control_system"]["login_tiers"] == LOGIN_TIERS
+    assert staged["control_system"]["login_tiers"] == {"alice": writes}
+    assert staged["control_system"]["writes"] == writes
 
 
 def test_a_tiered_worker_keeps_its_root_and_the_container_keeps_its_own(repo: Path) -> None:
@@ -224,6 +234,78 @@ def test_a_never_render_binds_the_control_tree_read_only(repo: Path) -> None:
         f"{metadata['osprey_spool_mount_source']}/{IDENTITY}:"
         f"{metadata['osprey_container_spool_dir']}/{IDENTITY}",
     }
+
+
+def _write_gateways(writes: str) -> dict[str, Any]:
+    gateways = {"read_only": READ_GATEWAY, "write_access": WRITE_GATEWAY}
+    return {"type": "epics", "writes": writes, "connector": {"epics": {"gateways": gateways}}}
+
+
+@pytest.mark.parametrize(
+    ("root", "login_tiers", "tier"),
+    [
+        ("never", {"alice": "allowed", "bob": "never"}, "allowed"),
+        ("never", {"alice": "asked", "bob": "never"}, "asked"),
+        ("never", {"alice": "asked", "bob": "allowed"}, "allowed"),
+        ("allowed", {"alice": "never", "bob": "never"}, "never"),
+        ("allowed", {"alice": "asked"}, "asked"),
+        ("never", {}, "never"),
+        ("allowed", {}, "allowed"),
+    ],
+    ids=[
+        "never-root-allowed-login",
+        "never-root-asked-login",
+        "never-root-highest-login",
+        "allowed-root-no-writing-login",
+        "allowed-root-asked-login",
+        "never-root-nobody-named",
+        "allowed-root-nobody-named",
+    ],
+)
+def test_a_container_that_answers_for_logins_carries_their_highest_tier(
+    repo: Path, root: str, login_tiers: dict[str, str], tier: str
+) -> None:
+    """The root's tier is the root agent's; this container's is its logins'.
+
+    The staged config and the compose section agree on it: the gateway the
+    container is addressed to is the one that tier selects.
+    """
+    svc, out_dir = _render(repo, _config(_write_gateways(root)), login_tiers)
+
+    staged = yaml.safe_load((out_dir / "config.yml").read_text())["control_system"]
+    # The fixture's config on disk states no tier, which reads as ``never``.
+    assert staged.get("writes", "never") == (tier if login_tiers else "never")
+    assert staged["login_tiers"] == login_tiers
+    gateway = READ_GATEWAY if tier == "never" else WRITE_GATEWAY
+    assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == (
+        f"{gateway['address']}:{gateway['port']}"
+    )
+
+
+def test_the_shared_tier_lifts_no_login() -> None:
+    """Only the container's own tier moves; every login keeps the word it had."""
+    login_tiers = {"alice": "allowed", "bob": "never"}
+    document = {"control_system": {"writes": "never", "login_tiers": dict(login_tiers)}}
+
+    staged = with_shared_container_tier(document, login_tiers)
+
+    assert staged["control_system"] == {"writes": "allowed", "login_tiers": login_tiers}
+    assert document["control_system"]["writes"] == "never"
+
+
+@pytest.mark.parametrize(
+    ("key", "answers"),
+    [
+        *[(lane, True) for lane in LANE_KEYS],
+        ("optimizer", True),
+        (KEY, True),
+        ("dispatch_worker", False),
+        ("virtual_accelerator", False),
+    ],
+)
+def test_the_dispatch_worker_keeps_the_tier_of_the_render_it_runs(key: str, answers: bool) -> None:
+    """The worker runs an agent of one render; that render's tier is its ceiling."""
+    assert answers_for_logins(_config(_section("never")), key) is answers
 
 
 def test_an_armed_render_never_binds_the_limits_file(repo: Path) -> None:

@@ -6,30 +6,33 @@ that does not exist yet, opening it with the facility import's header
 (:data:`osprey_facility.layers.HEADER`). A file that exists is never rewritten,
 whoever wrote it.
 
-What :func:`seed_once` writes, relative to ``data/facility/``:
+What :func:`seed_once` writes, relative to ``facility/``:
 
 * ``limits.yaml``: one record per setpoint whose field states a ``Range``,
-  holding the band as stated (:func:`band`). A setpoint a model wires carries
-  ``writable: true`` beside a band with both edges; every other setpoint
-  carries its band only. The band is never widened to reach a nominal: a
-  nominal outside it is the build's ``seed-invalid`` stop. A wired setpoint
-  whose ``Range`` lacks a finite edge carries ``writable: false`` beside
-  whichever edge is stated, and the import names it: the channel is refused
-  until a person bands it.
-* ``seeds.yaml``: the nominal the export states for each channel no model
+  holding the band as stated (:func:`band`). The import writes float
+  setpoints only: a write field naming a tune address stops the import. A
+  setpoint a model wires carries ``writable`` as
+  :func:`~osprey_facility.validate.record_writable` answers for its record
+  and its channel's value type; every other setpoint carries its band only.
+  The band is never widened to reach a nominal: a nominal outside it is the
+  build's ``seed-invalid`` stop. A wired setpoint whose record lacks a slot
+  carries ``writable: false``, and the import names what it lacks in the
+  words of the validate report, ``limits not writable: <address>: <what it
+  lacks>``: the channel is refused until a person states it.
+* ``simulation/seeds.yaml``: the nominal the export states for each channel no model
   wires. A wired channel starts from its deck, so its nominal is not written
   and the import says how many it skipped.
-* ``measurement/<model>.yaml``: for each model that carries wiring, the groups
+* ``simulation/measurement/<model>.yaml``: for each model that carries wiring, the groups
   and instruments its wiring names, every measurement kind they allow
   (:func:`osprey_facility.kinds.builtin_kinds`) and pyAML's step and
   settle keys (:data:`TUNING`). ``quad`` and ``sext`` list the families the
   export tags as tune and chromaticity correctors; the import names the
   wired families each leaves out, and a role it does not write.
-* ``classes.yaml``: one row per class of the mapping the vocabulary lacks,
+* ``vocabulary/classes.yaml``: one row per class of the mapping the vocabulary lacks,
   each declared branch ahead of the classes that extend it.
 * ``identity.yaml``: the mapping's ``facility:`` block, which is then removed
   from ``mapping.yaml``; every other line of the mapping stays as written.
-* ``scenarios/readout.yaml``: the readout the export states for each device's
+* ``simulation/scenarios/readout.yaml``: the readout the export states for each device's
   ``Monitor`` reading, as a scenario a deployer applies by choice (:func:`_readout`).
   A value at its identity (gain 1, offset 0, roll 0, crunch 0, polarity 1) is
   not written. An offset the family's ``monitor_inverse`` is seen to hold is
@@ -52,11 +55,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from osprey_facility import source_tree
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers import HEADER
 from osprey_facility.layers.mml.decks import FREQUENCY, KICK
 from osprey_facility.layers.mml.mapping import (
-    LAYER_DIR,
     MAPPING_FILE,
     MONITOR_FIELD,
     PHYSICS_UNITS,
@@ -86,14 +89,15 @@ __all__ = [
     "seed_once",
 ]
 
-LIMITS_FILE = "limits.yaml"
-READOUT_FILE = "scenarios/readout.yaml"
-SEEDS_FILE = "seeds.yaml"
-CLASSES_FILE = "classes.yaml"
-IDENTITY_FILE = "identity.yaml"
+#: The files the import seeds once, each where its slot is authored.
+LIMITS_FILE = source_tree.path("limits")
+READOUT_FILE = source_tree.keyed_file("scenarios", "readout")
+SEEDS_FILE = source_tree.path("seeds")
+CLASSES_FILE = source_tree.path("classes")
+IDENTITY_FILE = source_tree.path("identity")
 
 #: The directory of the per-model measurement files.
-MEASUREMENT_DIR = "measurement"
+MEASUREMENT_DIR = source_tree.path("measurement")
 
 #: pyAML's step and settle keys: counts, the fit order, sleeps in s, and the
 #: corrector (rad), quadrupole (1/m), sextupole (1/m**2) and RF (Hz) steps.
@@ -188,30 +192,34 @@ def seed_once(
     Args:
         exports: What the import read.
         mapping: The layer's mapping, every slot decided.
-        facility_dir: The ``data/facility`` directory.
+        facility_dir: The ``facility`` directory.
         views: The judged families that carry channel records, in the order
             the importer wrote their channels.
 
     Returns:
         The files written and the lines to print.
     """
-    models = _load(facility_dir / LAYER_DIR / "models.yaml") or []
-    group_of = _group_of(_load(facility_dir / LAYER_DIR / "groups.yaml") or [])
+    models = _load(facility_dir / source_tree.layer_entry("mml", "models")) or []
+    group_of = _group_of(_load(facility_dir / source_tree.layer_entry("mml", "groups")) or [])
     wired = {str(record["address"]) for model in models for record in model.get("wiring") or ()}
+    value_types = {
+        str(channel["id"]): str(channel.get("value_type") or "float")
+        for channel in _load(facility_dir / source_tree.layer_entry("mml", "channels")) or []
+    }
     claims = _claims(views, mapping)
     seeded = Seeded()
 
-    records, unbanded = _limit_records(claims, wired)
+    records, not_writable = _limit_records(claims, wired, value_types)
     seeded.lines.extend(_misaligned_tables(claims))
     limits = facility_dir / LIMITS_FILE
     if limits.exists():
         existing = _load(limits)
-        seeded.lines.extend(_differences(existing, records))
-        seeded.lines.extend(_unrecorded(existing, records))
+        seeded.lines.extend(_differences(existing, records, value_types))
+        seeded.lines.extend(_unrecorded(existing, records, value_types))
     else:
         if records:
             seeded.written.append(_write(limits, {"records": records}))
-        seeded.lines.extend(unbanded)
+        seeded.lines.extend(not_writable)
 
     seeds = facility_dir / SEEDS_FILE
     if not seeds.exists():
@@ -228,7 +236,7 @@ def seed_once(
         carried.setdefault(view.system, set()).add(view.raw_name)
     for entry in models:
         model = by_name.get(str(entry.get("name")))
-        path = facility_dir / MEASUREMENT_DIR / f"{entry.get('name')}.yaml"
+        path = facility_dir / source_tree.keyed_file("measurement", str(entry.get("name")))
         if model is None or not entry.get("wiring") or path.exists():
             continue
         document, lines = _measurement(
@@ -347,25 +355,29 @@ def band(declared: Any, indices: Sequence[int], devices: int) -> tuple[float | N
 
 
 def _limit_records(
-    claims: dict[str, _Claim], wired: set[str]
+    claims: dict[str, _Claim], wired: set[str], value_types: dict[str, str]
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """One record per setpoint its field bands or a model wires, and one line per locked one.
 
+    Args:
+        claims: The claimed fields by address.
+        wired: The addresses a model wires.
+        value_types: Each channel's value type by address.
+
     Returns:
         The records, sorted by address, and a line for each wired setpoint
-        whose band lacks an edge, whose record is locked.
+        whose record lacks a slot to be writable, naming what it lacks.
     """
+    from osprey_facility.validate import missing_text, record_missing
+
     records: list[dict[str, Any]] = []
-    unbanded: list[str] = []
+    not_writable: list[str] = []
     for address in sorted(claims):
         claim = claims[address]
         if claim.role != SETPOINT_ROLE:
             continue
         low, high = band(claim.fld.body.get(_RANGE_KEY), claim.indices, claim.view.n_devices)
-        banded = low is not None and high is not None
-        if address in wired and not banded:
-            unbanded.append(f"limits unbanded: {address} export [{_edge(low)},{_edge(high)}]")
-        elif low is None and high is None:
+        if address not in wired and low is None and high is None:
             continue
         record: dict[str, Any] = {"address": address}
         if low is not None:
@@ -373,18 +385,28 @@ def _limit_records(
         if high is not None:
             record["max_value"] = high
         if address in wired:
-            record["writable"] = banded
+            missing = record_missing(record, SETPOINT_ROLE, value_types[address])
+            record["writable"] = missing == ()
+            if missing:
+                not_writable.append(
+                    f"limits not writable: {address}: {missing_text(record, missing)}"
+                )
         records.append(record)
-    return records, unbanded
+    return records, not_writable
 
 
-def _edge(value: Any) -> str:
-    number = exported_number(value)
-    return "-" if number is None else f"{number:g}"
+def _record_text(record: dict[str, Any], value_type: str) -> str:
+    """What a setpoint's limits record states and lacks, in the validate report's words."""
+    from osprey_facility.validate import missing_text, record_missing
+
+    return missing_text(record, record_missing(record, SETPOINT_ROLE, value_type) or ())
 
 
-def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
-    """One line per record of an existing file whose band is not the export's."""
+def _differences(
+    document: Any, records: list[dict[str, Any]], value_types: dict[str, str]
+) -> list[str]:
+    """One line per record of an existing file whose band is not the export's,
+    naming what each side states and lacks."""
     rows = document.get("records") if isinstance(document, dict) else None
     stated = {
         str(row.get("address")): row
@@ -399,10 +421,10 @@ def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
         ours = (exported_number(record.get("min_value")), exported_number(record.get("max_value")))
         theirs = (exported_number(row.get("min_value")), exported_number(row.get("max_value")))
         if ours != theirs:
+            value_type = value_types[record["address"]]
             lines.append(
-                f"limits differ: {record['address']} "
-                f"file [{_edge(theirs[0])},{_edge(theirs[1])}] "
-                f"export [{_edge(ours[0])},{_edge(ours[1])}]"
+                f"limits differ: {record['address']}: file {_record_text(row, value_type)}; "
+                f"export {_record_text(record, value_type)}"
             )
     return lines
 
@@ -411,10 +433,13 @@ def _differences(document: Any, records: list[dict[str, Any]]) -> list[str]:
 NAMED_ADDRESSES = 10
 
 
-def _unrecorded(document: Any, records: list[dict[str, Any]]) -> list[str]:
+def _unrecorded(
+    document: Any, records: list[dict[str, Any]], value_types: dict[str, str]
+) -> list[str]:
     """The setpoints the export bands that an existing ``limits.yaml`` has no record
     for, as one count line and the first :data:`NAMED_ADDRESSES` addresses with
-    their band. The file is authored, so the import names them and writes nothing."""
+    what each record states and lacks. The file is authored, so the import names
+    them and writes nothing."""
     rows = document.get("records") if isinstance(document, dict) else None
     stated = {
         str(row.get("address"))
@@ -429,8 +454,8 @@ def _unrecorded(document: Any, records: list[dict[str, Any]]) -> list[str]:
         f"record in {LIMITS_FILE}; the import writes none of them"
     ]
     for record in missing[:NAMED_ADDRESSES]:
-        low, high = record.get("min_value"), record.get("max_value")
-        lines.append(f"  {record['address']} export [{_edge(low)},{_edge(high)}]")
+        address = record["address"]
+        lines.append(f"  {address}: {_record_text(record, value_types[address])}")
     if len(missing) > NAMED_ADDRESSES:
         lines.append(f"  and {len(missing) - NAMED_ADDRESSES} more")
     return lines

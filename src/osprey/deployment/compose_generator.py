@@ -28,6 +28,7 @@ from typing import Any, NamedTuple
 import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, Undefined, UndefinedError
 
+from osprey import repo_layout
 from osprey.agent_record.config import HISTORY_SERVICE, history_page_deployed
 from osprey.agent_runner.claude_state import (
     CLAUDE_CONFIG_VOLUME_SUFFIX,
@@ -91,8 +92,12 @@ from osprey_connectors.control_system import LIMITS_DATABASE_CONFIG_KEY
 from osprey_connectors.log_filter import quiet_logger
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import SHARED_DIR_MODE, atomic_replace
+from osprey_facility import source_tree
 
 logger = get_logger("deployment.compose")
+
+#: The limits file a build renders the limits database from, as a remedy names it.
+_LIMITS_SOURCE_DISPLAY = repo_layout.display_path("facility", source_tree.path("limits"))
 
 
 def _report_fact(message: str) -> None:
@@ -1138,7 +1143,7 @@ def resolve_limits_mount(config, config_dir, deployed_config_dir):
                 remedy=(
                     "Rebuild with `osprey build`; it names data/channel_limits.json as "
                     f"{LIMITS_DATABASE_CONFIG_KEY}, which it renders from "
-                    "data/facility/limits.yaml, whenever the profile states a limits "
+                    f"{_LIMITS_SOURCE_DISPLAY}, whenever the profile states a limits "
                     "block.\n"
                     "Or turn limits checking off for that target — "
                     "limits_checking.enabled: false, deployment-wide or in that "
@@ -1188,7 +1193,7 @@ def resolve_limits_mount(config, config_dir, deployed_config_dir):
                 ),
                 remedy=(
                     "Rebuild with `osprey build`; it writes data/channel_limits.json "
-                    "from data/facility/limits.yaml and names it as "
+                    f"from {_LIMITS_SOURCE_DISPLAY} and names it as "
                     f"{LIMITS_DATABASE_CONFIG_KEY}, so a file absent here usually "
                     "means the build has not been re-run. To deploy without one, set limits_checking.enabled: false for "
                     "that target — a target that checks no limits opens no "
@@ -2127,9 +2132,12 @@ def resolve_image_defaults(config):
 def drives_target_write_posture(services, control_system):
     """Whether writes are armed for each service that drives the target, by key.
 
-    The render's login tier decides (:func:`~osprey_connectors.types.tier_allows`
-    over ``control_system.writes``), not the service's target: the tier is a
-    ceiling, not a selection, so an ``asked`` or ``allowed`` render arms every
+    The tier of the config the service renders from decides
+    (:func:`~osprey_connectors.types.tier_allows` over ``control_system.writes``),
+    not the service's target. For a service that answers for the logins it
+    serves that is the highest tier a login holds
+    (:func:`with_shared_container_tier`), for the dispatch worker the root's.
+    The tier is a ceiling, not a selection, so an ``asked`` or ``allowed`` render arms every
     such service — each one binds the limits database and the control-context
     tree its writes are judged against — and a ``never`` render arms none (an
     application container binds the tree on every render: its reads need it). Which
@@ -2534,12 +2542,63 @@ def with_login_tiers(document, login_tiers):
     return staged
 
 
+def answers_for_logins(config, service_key):
+    """Whether the service *service_key* judges writes for the logins it serves.
+
+    Every service that drives the target (:func:`service_role`) does, except the
+    dispatch worker: it runs an agent of one render, the root's or a tier's, and
+    that render's own tier is its ceiling.
+
+    :param config: Deploy config.
+    :type config: dict
+    :param service_key: A ``services:`` key.
+    :type service_key: str
+    :rtype: bool
+    """
+    if service_key == "dispatch_worker":
+        return False
+    return service_role(config, service_key, SERVICE_ROLE_DRIVES_TARGET)
+
+
+def with_shared_container_tier(document, login_tiers):
+    """A copy of config *document* at the tier a shared container's config carries.
+
+    ``control_system.writes`` becomes the highest tier a login of *login_tiers*
+    holds
+    (:func:`~osprey.deployment.web_terminals.login_tiers.shared_container_tier`).
+    The root render's tier is the root agent's ceiling; a container that
+    answers for every login is held to theirs, and each write still to its
+    owner's own. A document already at that tier, as with a map that names
+    nobody, is copied as it is. Nothing else in the document changes.
+
+    :param document: A parsed ``config.yml``, or a deploy config.
+    :type document: dict
+    :param login_tiers: The map (:func:`staged_login_tiers`), or ``None``.
+    :type login_tiers: dict[str, str] or None
+    :rtype: dict
+    """
+    from osprey.deployment.web_terminals.login_tiers import shared_container_tier
+    from osprey_connectors.types import WRITES_KEY, tier_writes
+
+    staged = dict(document) if isinstance(document, dict) else {}
+    section = staged.get("control_system")
+    tier = shared_container_tier(section, login_tiers)
+    if tier == tier_writes(section):
+        return staged
+    section = dict(section) if isinstance(section, dict) else {}
+    section[WRITES_KEY.rpartition(".")[2]] = tier
+    staged["control_system"] = section
+    return staged
+
+
 def _stage_login_tiers(config, source_dir, out_dir, login_tiers, service_key=None):
     """Add the login→tier map to the ``config.yml`` staged into *out_dir*.
 
     Applies to every context whose service drives the target
     (:func:`service_role`), after whichever branch staged the file — the root flatten or its verbatim-copy
-    fallback. The tiered worker's copy is not touched here: it is the tier's
+    fallback. A service that answers for the logins it serves
+    (:func:`answers_for_logins`) also gets their tier in place of the root's
+    (:func:`with_shared_container_tier`). The tiered worker's copy is not touched here: it is the tier's
     render, written by ``osprey build``. A context with no staged file is left
     alone.
 
@@ -2563,7 +2622,15 @@ def _stage_login_tiers(config, source_dir, out_dir, login_tiers, service_key=Non
         return
     if not _stages_runtime_config(config, source_dir):
         return
-    _rewrite_staged_config(out_dir, lambda document: with_login_tiers(document, login_tiers))
+    key = service_key or _service_key(source_dir)
+
+    def staged(document):
+        document = with_login_tiers(document, login_tiers)
+        if answers_for_logins(config, key):
+            document = with_shared_container_tier(document, login_tiers)
+        return document
+
+    _rewrite_staged_config(out_dir, staged)
 
 
 def _rewrite_staged_config(out_dir, transform):
@@ -3149,6 +3216,21 @@ def _inject_project_metadata(config):
     # a wildcard. One derivation for every template that sets such an address.
     config_with_labels["osprey_host_dial_address"] = _host_dial_address(config)
 
+    # Each projected application container's declared corpora, as the
+    # per-service fact its runtime template binds (:func:`app_corpus_mounts`),
+    # from the one corpus list and the one host address derived just above.
+    # Copy-on-write, as for ``state_mounts``.
+    corpus_mounts = app_corpus_mounts(
+        config_with_labels,
+        config_with_labels["osprey_qmd"]["corpora"],
+        config_with_labels["osprey_host_dial_address"],
+    )
+    if corpus_mounts:
+        services = dict(config_with_labels["services"])
+        for key, mounts in corpus_mounts.items():
+            services[key] = {**services[key], "corpus_mounts": mounts}
+        config_with_labels["services"] = services
+
     # The archive service's sources — the volumes it reads, derived from the
     # same roster, worker and lane inputs their owner templates render from —
     # and its two binds. Injected unconditionally, like every derived key here.
@@ -3403,6 +3485,9 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     ),
     "osprey_container_guarded_run_dir": "the guarded-run directory inside the project image",
     "services.<k>.state_mounts": "the declared state directories, `[{source, target}]`",
+    "services.<k>.corpus_mounts": (
+        "the declared qmd corpora, `[{name, source, target, url_env, url}]`"
+    ),
     "services.<k>.stop_grace_period": "the grace compose gives the container to stop",
     "services.<k>.ca_env": "the Channel Access addressing block",
 }
@@ -4404,7 +4489,7 @@ def ensure_shared_corpus_dir(path, relative_to=None):
     :param relative_to: Root to spell the directory against in the INFO line
         below. The default view carries exactly one absolute path — the tree the
         build wrote — and a second one wraps a normal terminal and buries it, so
-        this line names ``data/facility/knowledge`` rather than 90 characters of
+        this line names ``facility/knowledge`` rather than 90 characters of
         ``/private/var/folders/...``. Affects the message only; the directory
         acted on is always *path*.
     :type relative_to: str | pathlib.Path | None
@@ -4749,6 +4834,77 @@ def app_state_mounts(config, container_project_dir):
                 "target": _app_state_target(container_project_dir, key, declared),
             }
         ]
+    return mounts
+
+
+#: Directory an application container's declared corpora are bound under, read
+#: only. Each lands at ``<root>/<name>``, the path the SDK's ``corpus(name)``
+#: answers.
+APP_CORPUS_ROOT = "/osprey/corpora"
+
+
+def app_corpus_mounts(config, qmd_corpora, host_dial_address):
+    """Each projected service's ``corpus_mounts``, by service key.
+
+    One entry per name in a projected ``services.<k>.corpora``:
+    ``{name, source, target, url_env, url}``. The source is the sidecar's own
+    bind source, taken from *qmd_corpora* so the container reads the directory
+    the sidecar indexes; the target is ``<APP_CORPUS_ROOT>/<name>``. ``url`` is
+    where this container dials the corpus's sidecar, under the variable
+    :func:`~osprey.deployment.qmd_service.corpus_url_env` names: the sidecar's
+    compose service name from the bridge, and the published address (its
+    container port is the published one) from the host network or when this
+    deployment does not run the sidecar itself. The application runtime
+    template binds each entry and names it in ``OSPREY_APP_CORPORA``.
+
+    Only a service named in ``deployed_services`` counts, as for
+    :func:`app_state_mounts`.
+
+    :param config: The build config, ``services.<k>`` as projected
+    :type config: dict
+    :param qmd_corpora: The deployment's corpora, from :func:`_resolve_qmd_corpora`
+    :type qmd_corpora: list[dict]
+    :param host_dial_address: Where a published port is dialled, from
+        :func:`_host_dial_address`
+    :type host_dial_address: str
+    :return: The mounts, keyed by service; services declaring no corpus are absent
+    :rtype: dict[str, list[dict[str, str]]]
+    :raises ValueError: If a service names a corpus the deployment does not
+        declare, or one declared without a source
+    """
+    from osprey.deployment.qmd_service import QMD_SERVICE_NAME, corpus_url_env
+
+    services = config.get("services")
+    if not isinstance(services, dict):
+        return {}
+    deployed = {str(n) for n in config.get("deployed_services") or []}
+    by_name = {corpus["collection"]: corpus for corpus in qmd_corpora}
+    mounts = {}
+    for key, block in services.items():
+        if str(key) not in deployed or not isinstance(block, dict) or not block.get("app"):
+            continue
+        on_bridge = (block.get("network") or "bridge") != "host"
+        entries = []
+        for name in block.get("corpora") or []:
+            corpus = by_name.get(name)
+            if corpus is None or not corpus["source"]:
+                raise ValueError(
+                    f"services.{key}.corpora names {name!r}, which services.qmd.corpora "
+                    "does not declare with a `source`"
+                )
+            in_network = on_bridge and QMD_SERVICE_NAME in deployed
+            host = corpus["service"] if in_network else host_dial_address
+            entries.append(
+                {
+                    "name": name,
+                    "source": corpus["source"],
+                    "target": f"{APP_CORPUS_ROOT}/{name}",
+                    "url_env": corpus_url_env(name),
+                    "url": f"http://{host}:{corpus['port']}",
+                }
+            )
+        if entries:
+            mounts[key] = entries
     return mounts
 
 
@@ -6246,28 +6402,24 @@ def _discard_staged_devices(staged_path):
 
 
 def _document_counts(document):
-    """Entry counts ``(settables, readables)`` for a parsed device document.
+    """Entry counts per device section of a parsed device document.
 
-    Tolerates every shape :func:`validate_device_document` calls valid,
-    including the empty document and one carrying only a single section.
+    One ``(section, count)`` pair per device section, in the order of
+    ``TOP_LEVEL_KEYS``; a missing or non-list section counts 0. Tolerates every
+    shape :func:`validate_device_document` calls valid, including the empty
+    document and one carrying only a single section.
 
     :param document: Parsed device document
-    :return: Settable and readable entry counts
-    :rtype: tuple[int, int]
+    :return: Each section's name and entry count
+    :rtype: list[tuple[str, int]]
     """
-    from osprey.services.bluesky_bridge.devices._specs_from_file import (
-        READABLES_KEY,
-        SETTABLES_KEY,
-    )
-
-    if not isinstance(document, dict):
-        return 0, 0
+    from osprey.services.bluesky_bridge.devices._specs_from_file import TOP_LEVEL_KEYS
 
     def count(key):
-        section = document.get(key)
+        section = document.get(key) if isinstance(document, dict) else None
         return len(section) if isinstance(section, list) else 0
 
-    return count(SETTABLES_KEY), count(READABLES_KEY)
+    return [(key, count(key)) for key in TOP_LEVEL_KEYS]
 
 
 def _write_staged_devices(source, staged_path):
@@ -6347,10 +6499,9 @@ def _stage_bluesky_devices(config, source_dir, out_dir):
         return False
 
     _write_staged_devices(view, staged_path)
-    settables, readables = _document_counts(yaml_loader.safe_load(view.read_text(encoding="utf-8")))
-    _report_fact(
-        f"bluesky plan devices: {settables} settable / {readables} readable from {view_path}"
-    )
+    counts = _document_counts(yaml_loader.safe_load(view.read_text(encoding="utf-8")))
+    stated = " / ".join(f"{count} {section.removesuffix('s')}" for section, count in counts)
+    _report_fact(f"bluesky plan devices: {stated} from {view_path}")
     logger.debug(f"Staged the bluesky devices view {view} to {staged_path}")
     return True
 
@@ -6496,8 +6647,8 @@ def service_render_context(
     return {
         **config,
         "service_key": key,
-        # Injected, because the render's per-service facts (`state_mounts`) are part of
-        # what the service's template reads.
+        # Injected, because the render's per-service facts (`state_mounts`,
+        # `corpus_mounts`) are part of what the service's template reads.
         "service": as_dict(as_dict(_inject_project_metadata(config).get("services")).get(key)),
         "panel_grant": _panel_grant(config, key, layer_root),
         "dev_mode": dev_mode,
@@ -6612,6 +6763,10 @@ def setup_build_dir(
     source_dir = os.path.relpath(os.path.dirname(template_path), os.getcwd())
     # The render's one key, read by the context and both role-keyed stagers.
     service_key = service_key or _service_key(source_dir)
+    # A container that answers for the logins it serves renders at their tier,
+    # the same one its staged config carries (:func:`_stage_login_tiers`).
+    if login_tiers is not None and answers_for_logins(config, service_key):
+        config = with_shared_container_tier(config, login_tiers)
 
     # Extract service name from the path for container path resolution
     # e.g., "services/qmd" -> "qmd", "src/osprey/templates/services/pipelines" -> "pipelines"
@@ -6894,6 +7049,9 @@ def _incremental_setup_build_dir(
     """
     source_dir = os.path.relpath(os.path.dirname(template_path), os.getcwd())
     service_key = service_key or _service_key(source_dir)
+    # As in setup_build_dir: the render and the staged config share one tier.
+    if login_tiers is not None and answers_for_logins(config, service_key):
+        config = with_shared_container_tier(config, login_tiers)
 
     # Ensure output directory exists
     os.makedirs(out_dir, exist_ok=True)

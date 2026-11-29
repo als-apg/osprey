@@ -9,6 +9,20 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+#: What opens the fix line of an error that carries one. The CLI's own remedy
+#: glyph, so a log line and the terminal read the same; this module sits below
+#: the CLI and cannot import it, and a test pins the two equal.
+_REMEDY_GLYPH = "→"
+
+
+def _with_fix_line(head: str, remedy: str | None) -> str:
+    """``head``, then the fix line when there is a remedy to name.
+
+    The remedy is kept verbatim, its own line breaks included, so a multi-line
+    remedy (a command and its output) reads as it was written.
+    """
+    return f"{head}\n{_REMEDY_GLYPH} {remedy}" if remedy else head
+
 
 class DeploymentError(Exception):
     """Base class for deployment failures."""
@@ -121,7 +135,7 @@ class DeployStepFailedError(DeploymentError):
         self.step = step
         self.cause = cause
         self.remedy = remedy
-        super().__init__(f"{step} failed: {cause}")
+        super().__init__(_with_fix_line(f"{step} failed: {cause}", remedy))
 
 
 class DeploymentPreconditionError(DeploymentError):
@@ -134,8 +148,11 @@ class DeploymentPreconditionError(DeploymentError):
     ``remedy`` says what makes it true (a command, possibly multi-line). A CLI
     handler renders the pair and never has to know which precondition failed.
 
-    ``summary`` is the subclass's one-line lead-in, so ``str(exc)`` reads as
-    ``"{summary}: {reason}"``.
+    ``summary`` is the subclass's one-line lead-in, and :attr:`head` is
+    ``"{summary}: {reason}"``. ``str(exc)`` is the whole refusal: the head, then
+    the ``→`` fix line when there is a remedy, so a log line or a test report
+    carries the fix too. The CLI formats the same fields through its own
+    renderer and never prints ``str(exc)``.
 
     Every unmet-precondition refusal on a deploy path belongs here, so that
     ``except DeploymentPreconditionError`` means exactly "the deploy refused,
@@ -148,7 +165,12 @@ class DeploymentPreconditionError(DeploymentError):
     def __init__(self, reason: str, remedy: str) -> None:
         self.reason = reason
         self.remedy = remedy
-        super().__init__(f"{self.summary}: {reason}")
+        super().__init__(_with_fix_line(self.head, remedy))
+
+    @property
+    def head(self) -> str:
+        """The refusal's one line without its fix: ``"{summary}: {reason}"``."""
+        return f"{self.summary}: {self.reason}"
 
 
 class DevModeUnavailableError(DeploymentPreconditionError):
@@ -163,7 +185,8 @@ class DevModeUnavailableError(DeploymentPreconditionError):
     the deployment was meant to test.
 
     So this is an error rather than a warning. It carries a ``remedy`` describing
-    how to satisfy the precondition, which the CLI renders beneath the reason.
+    how to satisfy the precondition, which its text and the CLI both show as the
+    fix line beneath the reason.
     """
 
     summary = "--dev cannot be honored"
@@ -179,7 +202,8 @@ class UnreleasedVersionPinError(DeploymentPreconditionError):
     nothing in the logs saying the two differ; emitting no pin at all would leave
     the image tracking whatever PyPI resolves to that day.
 
-    So this refuses, and carries a ``remedy`` the CLI renders beneath the reason.
+    So this refuses, and carries a ``remedy`` that its text and the CLI both
+    show as the fix line beneath the reason.
     """
 
     summary = "Cannot pin osprey-framework"

@@ -330,7 +330,7 @@ boundary with limits enforcement and timeout protection, not a sandbox; see
 - ``execute_file`` -- Execute a Python file from the workspace with the same safety envelope as ``execute``.
 
 Two more tools are registered only when the render's facility facts record a pyAML view
-(see :doc:`/how-to/measure-with-pyaml`):
+(see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` -- Measure a response matrix or the chromaticity with pyAML on the
   control target. It steps setpoints, so it is a write: see :ref:`A pyAML tool
@@ -563,8 +563,9 @@ decides whether the operator is asked. See :doc:`/how-to/bluesky/queue`.
 - ``get_run`` -- Read one run's lifecycle status.
 - ``get_run_data`` -- Read a bounded window of a run's data.
 - ``get_run_figure`` -- Read a run's figure, bounded to a fixed point budget.
-- ``stop_run`` -- Abort the running plan now. Data collected so far is kept and the
-  hardware stays where the plan left it (requires human approval).
+- ``stop_run`` -- Abort the running plan now. Data collected so far is kept. A device
+  with a stop command is sent it; one without keeps moving to its target
+  (requires human approval).
 
 
 Health

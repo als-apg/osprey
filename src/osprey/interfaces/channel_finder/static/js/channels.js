@@ -227,7 +227,7 @@ async function runSearch() {
   const token = current.searches.begin();
   current.valueReads.cancel();
   if (!current.answer) {
-    renderState(body(), { icon: 'search', message: 'Searching' });
+    renderState(body(), { loading: true, message: 'Searching' });
   }
   const filters = currentFilters();
   /** @type {DirectoryPage} */

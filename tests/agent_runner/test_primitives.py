@@ -937,3 +937,43 @@ class TestBuildAgentOptions:
         assert primitives.resolve_default_model(tmp_path) == "anthropic-main"
         assert primitives.resolve_default_model(tmp_path, provider="argo") == "argo-main"
         assert seen == [None, "argo"]
+
+
+class TestResolveChatModels:
+    """The models a chat can switch to: the served ids, main model first."""
+
+    @staticmethod
+    def _spec(**fields: Any) -> Any:
+        from osprey.agent_runner.provider_env import ClaudeCodeModelSpec
+
+        return ClaudeCodeModelSpec(provider="gw", default_model_id="claude-sonnet-5", **fields)
+
+    def test_the_main_model_leads_the_served_ids_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = self._spec(served_models=["claude-opus-5-5", "claude-sonnet-5", "gpt-6-sol"])
+        monkeypatch.setattr(primitives, "_resolve_project_spec", lambda *_a, **_k: spec)
+
+        assert primitives.resolve_chat_models(tmp_path) == [
+            "claude-sonnet-5",
+            "claude-opus-5-5",
+            "gpt-6-sol",
+        ]
+
+    def test_a_provider_that_lists_none_offers_the_alias_models(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = self._spec(
+            alias_models={
+                "haiku": "claude-haiku-4-5",
+                "sonnet": "claude-sonnet-5",
+                "opus": "claude-opus-5",
+            }
+        )
+        monkeypatch.setattr(primitives, "_resolve_project_spec", lambda *_a, **_k: spec)
+
+        assert primitives.resolve_chat_models(tmp_path) == [
+            "claude-sonnet-5",
+            "claude-haiku-4-5",
+            "claude-opus-5",
+        ]

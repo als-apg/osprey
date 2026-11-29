@@ -195,7 +195,7 @@ Setting one up
 --------------
 
 A watchdog is an entry in the profile's ``watchdogs:`` block plus an instructions file at
-``watchdogs/<name>/instructions.md``, and ``enabled: true`` and a rebuild turn it on. Run
+``agent/watchdogs/<name>/instructions.md``, and ``enabled: true`` and a rebuild turn it on. Run
 ``osprey watchdog replay`` over labelled prompts before enabling one: the thresholds are not
 calibrated for any facility. A decision watchdog sends session history to TypeSafe (hosted in
 the US) or OpenRouter; an agent watchdog uses the deployment's own LLM provider. Each adds its
@@ -251,7 +251,7 @@ or a chromaticity routine; pyAML, the Python accelerator middle layer, calls the
 --- on the control target. It is not how the agent measures: the agent reads channels, runs
 its own Python and queues plans for that. It is the one path on which the executor runs code
 OSPREY ships rather than code the agent wrote: the pyAML view the build rendered from the
-facility description, with the tool's settings from ``data/facility/measurement/``. The call
+facility description, with the tool's settings from ``facility/simulation/measurement/``. The call
 passes the write verdict and the approval prompt. The prompt lists the model, the kind, the
 digest of the view the tool runs on and every setpoint the call steps; a call that would step
 more setpoints than a prompt can list is refused without asking. The tool then runs in the
@@ -259,7 +259,7 @@ same sandbox as the agent's Python, under the same guards, and each setpoint it 
 ordinary write through the connector --- under the target's run lock; the result lists each
 setpoint the call moved with its value before the call
 (:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`). A pyAML write anywhere else,
-``execute`` included, is refused. See :doc:`/how-to/measure-with-pyaml`.
+``execute`` included, is refused. See :doc:`/how-to/pyaml/index`.
 
 A Bluesky plan
 --------------
@@ -274,8 +274,15 @@ with none of the checks in the way. Both then meet the gates the queue holds:
 - **Every channel the plan declares must answer first.** Before a run starts, each channel the
   plan declares it will read or write is asked to respond; if any does not, the run is refused
   before anything is written.
-- **Each write is checked as it happens.** The verdict for the plan's owner on the machine
-  the lane drives, then the limits.
+- **A launch writes only what its plan declares.** Every plan device states the channels its
+  moves and triggers write. A plan whose metadata does not say ``writes: true`` is refused at
+  its first write, before that write is sent, and so is a device that does not state its writes.
+- **With the switch at *asked*, a person approves the run's writes.** Before it writes, the
+  run asks for every write its devices state, and for the stop a positioner may write if the
+  run stops mid-move; it asks again when it needs more.
+- **Each write is checked as it happens**, a positioner's stop included: the verdict for the
+  plan's owner on the machine the lane drives, then the limits. A refused stop is named in
+  the run's error.
 
 Stopping a plan never needs a token, anywhere. See :doc:`/how-to/bluesky/queue` for the token
 and :doc:`/how-to/bluesky/write-plans` for the pre-run check.
@@ -407,7 +414,7 @@ notebook, before it is saved. Nothing else is reviewed: channel writes, plans an
 pyAML tools carry no code of the agent's, and cells a person writes are the person's own.
 
 The reviewer judges by rules the deployment writes itself, in a Markdown file in the project
-(``data/code_review/reviewer.md``): which channels must never be written, when writes need
+(``agent/code_review/reviewer.md``): which channels must never be written, when writes need
 extra care, which procedures a write has to follow. OSPREY ships that file with one worked
 rule for the demo facility and nothing more, so a deployment gets the checks it wrote and
 pays only for those. The reviewer has no tools and takes one turn, and anything

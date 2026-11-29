@@ -253,7 +253,7 @@ def test_the_vocabulary_counts_every_channel(built_demo: BuiltProject) -> None:
         for channel in channels
         if channel.get("role") == "setpoint" and channel.get("pair") not in (None, channel["id"])
     )
-    described = {row["name"]: row.get("description") for row in vocabulary()["signal_roles"]}
+    described = {row["name"]: row.get("description") for row in facility["signals"]}
     assert used["signals"]
     for name, entry in used["signals"].items():
         assert entry["description"] == described.get(name)
@@ -347,7 +347,7 @@ def test_a_facility_added_class_reaches_the_facts_with_its_aliases(tmp_path: Pat
         "parent": QUAD,
         "aliases": ["Skew Quad", " skew quad ", "skew"],
     }
-    tree["classes.yaml"] = [declared, {"class": "Spare", "parent": QUAD}]
+    tree["vocabulary/classes.yaml"] = [declared, {"class": "Spare", "parent": QUAD}]
     devices = tree["records/devices.yaml"]
     quad = next(device for device in devices if device["class"] == QUAD)
     quad["class"] = "SkewQuad"

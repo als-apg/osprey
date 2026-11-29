@@ -73,6 +73,9 @@ const transport = vi.hoisted(() => ({
   requestHandoff: vi.fn(),
   // The message box's slash-command list loads through it.
   fetchCommands: vi.fn(() => Promise.resolve([])),
+  // The model tag loads the models it offers through it.
+  fetchChatModels: vi.fn(() => Promise.resolve([])),
+  chooseChatModel: vi.fn(),
   followChat: vi.fn(() => ({ close: () => {} })),
 }));
 

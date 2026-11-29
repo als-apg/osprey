@@ -11,7 +11,7 @@ import { demoEnvelope, demoApi } from './demo.js';
 import { DEMO_MCP } from './demo-mcp.js';
 import { store, mcp, S, DS, MCP_ID, indexModel, indexMcp } from './state.js';
 import { renderBands } from './overview.js';
-import { openTile } from './drawer.js';
+import { openTile, rerenderDrawer } from './drawer.js';
 import { serverTable, serverInfo, toolDetail, loadMcp, probeServer } from './mcp.js';
 
 beforeEach(() => {
@@ -72,6 +72,18 @@ describe('toolDetail', () => {
 });
 
 describe('introspection', () => {
+  test('the waiting line is one element however often the drawer is drawn', () => {
+    openTile(MCP_ID);
+    const line = () => document.querySelector('.dcard .meta.wait[role="status"]');
+    const first = line();
+    expect(first?.textContent).toMatch(/^introspecting \d+ servers?$/);
+    expect(first?.querySelector('.osprey-loading-bar')).not.toBeNull();
+    rerenderDrawer(true);
+    rerenderDrawer(true);
+    expect(document.querySelectorAll('.dcard .meta.wait')).toHaveLength(1);
+    expect(line()).toBe(first);
+  });
+
   test('opening the tile loads the servers once; probe re-stamps them', async () => {
     openTile(MCP_ID);
     expect(mcp.loading).toBe(true);

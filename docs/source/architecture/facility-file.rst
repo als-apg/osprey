@@ -5,7 +5,7 @@ Facility File and Its Views
 ===========================
 
 OSPREY keeps one description of a facility and derives everything else from
-it. The sources under ``data/facility/`` are combined by ``osprey build`` into
+it. The sources under ``facility/`` are combined by ``osprey build`` into
 the *facility file*, and each service reads a *view* of that file, a file in
 the shape the service needs. No service keeps a channel list of its own, so
 the channel finder, the limits check, the simulator and the knowledge graph
@@ -125,6 +125,14 @@ filters the file's own channel records and names a model or a place.
      - The address of the wiring record naming an address under ``also``.
      -
      - The address itself for an address no record names under ``also``.
+   * - ``channel(address)``
+     - The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its record's ``address``.
+     -
+     - The channel's own row for an address no record names under ``also``; ``None`` for no channel.
+   * - ``wiring_model(address)``
+     - The model whose wiring names an address, as a record's ``address`` or under ``also``.
+     -
+     - ``None`` for an address no model wires.
    * - ``resolve(target)``
      - The channel and device records a reference target names, by exact id.
      - ``LINK_KINDS``: channel, then device.
@@ -179,7 +187,7 @@ stages and a stage runs only when every earlier one is clean:
        build may write.
    * - combine
      - Merges the layers field by field, stops on two layers that disagree,
-       applies ``fixes.yaml`` and fills the defaults.
+       applies ``provenance/fixes.yaml`` and fills the defaults.
    * - schema
      - Holds the combined file to the facility-agnostic schema.
    * - references
@@ -190,9 +198,10 @@ stages and a stage runs only when every earlier one is clean:
    * - wiring
      - Fills each wiring record's direction, unit, value range and start
        value from its model's engine, and marks each command channel; then
-       checks each command's ``timeout_s`` and its status's ``idle`` as
-       :doc:`/how-to/describe-your-facility` states them, and stops with
-       ``command-invalid`` when one is wrong.
+       checks each command's ``timeout_s`` and its status's ``idle``, each
+       setpoint's ``started_by`` and ``stopped_by``, each detector's ``acquire`` and
+       ``results`` as :doc:`/how-to/describe-your-facility` states them, and
+       stops with ``command-invalid`` or ``detector-invalid`` when one is wrong.
    * - compute
      - Positions, places, ordinals and groups, read off the decks, and the
        checks only a deck can answer.
@@ -255,9 +264,10 @@ derived keys where a stated value is not refused.
      - when ``true`` with no path, have that file in the tree
    * - ``ariel.vocabulary.path``
      - the key
-     - the shipped ``data/facility/ariel/vocabulary.yml``
-     - while the vocabulary is on, name a file, resolved against the project
-       root
+     - the render's copy of the shipped file,
+       ``data/facility/ariel/vocabulary.yml``
+     - while the vocabulary is on, name a file: in the render's facility tree
+       it is the render's copy, elsewhere it resolves against the project root
    * - ``channel_finder.benchmark.dataset_path``
      - the key
      - ``data/benchmarks/queries.json`` when the tree ships benchmark query
@@ -309,7 +319,7 @@ The views
    * - benchmarks
      - ``data/<dataset_path>``, by default ``data/benchmarks/queries.json``
      - ``channel_finder.benchmark.dataset_path`` is stated and the facility
-       ships query sources under ``benchmarks/cross_paradigm/queries/``
+       ships query sources under ``benchmarks/channel_finder/``
      - ``osprey channel-finder benchmark``.
    * - pyaml
      - ``data/pyaml/<model>/configuration.yaml`` and the files it names
@@ -349,9 +359,13 @@ use and the models. It is how an agent knows the facility's own words without
 a prompt written by hand.
 
 **Bluesky.** One settable per setpoint and one readable per readback. A
-settable reads back its pair when the pair is another channel, and settles
-within the setpoint's ``tolerance``, else within the motion its readback's
-seed declares, else within the profile's floor.
+command whose status states ``idle`` and which states ``timeout_s`` is one
+triggerable and no settable. A device that states ``acquire`` and ``results``
+is one detector, named by its id. A command that a setpoint names under
+``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
+device of its own. A settable reads back its pair when the pair is another
+channel, and settles within the setpoint's ``tolerance``, else within the
+motion its readback's seed declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth
@@ -386,10 +400,10 @@ optional relation slots are not carried; relations are claims
 .. raw:: html
    :file: ../_diagrams/facility-vocabulary.html
 
-A facility adds device classes in ``classes.yaml``, each under a vocabulary
+A facility adds device classes in ``vocabulary/classes.yaml``, each under a vocabulary
 class or one it added earlier; they reach the facts view and the graph with their aliases. A
 channel's ``signal`` is a role the vocabulary lists or one the facility adds in
-``signals.yaml``. The build pairs setpoints with readbacks by the quantity their signals name, so a
+``vocabulary/signals.yaml``. The build pairs setpoints with readbacks by the quantity their signals name, so a
 quantity the vocabulary lacks pairs only through an explicit ``pair``. The
 roles a measurement kind and an engine use are in
 :doc:`/reference/contracts/facility-kinds`.

@@ -12,17 +12,30 @@ property nothing outside this module supplies.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 import pytest
+from pydantic import BaseModel
 
+from osprey.services.bluesky_bridge import preflight
+from osprey.services.bluesky_bridge.plan_fields import (
+    MovableChannels,
+    ReadableChannels,
+    TriggeredChannels,
+)
+from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
 from osprey.services.bluesky_bridge.preflight import (
     PROBE_BUDGET_MAX_S,
     PROBE_BUDGET_S,
     PROBE_CONCURRENCY,
     PROBE_TIMEOUT_S,
     ProbeOutcome,
+    cancel_unfinished_triggers,
+    data_key_collisions,
     probe_addresses,
+    refuse_colliding_data_keys,
+    refuse_misdeclared_triggers,
     sweep_budget,
 )
 
@@ -347,3 +360,341 @@ async def test_a_large_healthy_but_slow_sweep_is_not_refused():
     assert outcome.all_responded is True
     assert outcome.budget_exhausted is False
     assert elapsed < sweep_budget(len(addresses), concurrency=8)
+
+
+# ---------------------------------------------------------------------------
+# A device a plan triggers is declared under a triggered field and no other
+# ---------------------------------------------------------------------------
+
+
+class _Fires:
+    """A device whose trigger states one write, and which can cancel it."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.cancelled = 0
+
+    def trigger_writes(self) -> tuple[ChannelWrite, ...]:
+        return (ChannelWrite(f"{self.name}:CMD", 1),)
+
+    def cancel_trigger(self) -> None:
+        self.cancelled += 1
+
+
+class _ReadsOnTrigger:
+    """A device whose trigger states no write: a plain readable."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def trigger_writes(self) -> tuple[ChannelWrite, ...]:
+        return ()
+
+
+class _AllRoles(BaseModel):
+    correctors: MovableChannels = []
+    detectors: TriggeredChannels = []
+    monitors: ReadableChannels = []
+
+
+@pytest.mark.parametrize(
+    ("field", "role", "verb"),
+    [("correctors", "movable", "set"), ("monitors", "readable", "read")],
+)
+def test_a_triggerable_named_as_movable_or_readable_is_refused(
+    field: str, role: str, verb: str
+) -> None:
+    params = {field: ["MCA1"]}
+    declared = {"MCA1": _Fires("MCA1")}
+
+    with pytest.raises(ValueError) as raised:
+        refuse_misdeclared_triggers("shots", _AllRoles, params, declared)
+
+    assert str(raised.value) == (
+        f"plan 'shots' names 'MCA1' as a {role} channel; 'MCA1' is triggered, not {verb} "
+        "— declare it under a triggered field"
+    )
+
+
+def test_a_triggerable_named_under_a_triggered_field_and_another_is_refused() -> None:
+    params = {"detectors": ["MCA1"], "monitors": ["MCA1"]}
+
+    with pytest.raises(ValueError, match="as a readable channel"):
+        refuse_misdeclared_triggers("shots", _AllRoles, params, {"MCA1": _Fires("MCA1")})
+
+
+class _StatesAListOfWrites:
+    """A device whose trigger statement is not the tuple the protocol asks for."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def trigger_writes(self) -> list[ChannelWrite]:
+        return [ChannelWrite(f"{self.name}:CMD", 1)]
+
+
+def test_a_malformed_trigger_statement_counts_as_a_write() -> None:
+    params = {"monitors": ["MCA1"]}
+
+    with pytest.raises(ValueError, match="as a readable channel"):
+        refuse_misdeclared_triggers(
+            "shots", _AllRoles, params, {"MCA1": _StatesAListOfWrites("MCA1")}
+        )
+
+
+def test_a_device_stating_no_trigger_write_may_be_triggered() -> None:
+    params = {"detectors": ["BPM1", "MCA1"], "monitors": ["BPM2"], "correctors": ["COR1"]}
+    declared = {
+        "BPM1": _ReadsOnTrigger("BPM1"),
+        "BPM2": _ReadsOnTrigger("BPM2"),
+        "MCA1": _Fires("MCA1"),
+        "COR1": object(),
+    }
+
+    assert refuse_misdeclared_triggers("shots", _AllRoles, params, declared) is None
+
+
+def test_cancel_reaches_every_declared_device_that_can_cancel() -> None:
+    first, second = _Fires("MCA1"), _Fires("MCA2")
+
+    cancel_unfinished_triggers({"MCA1": first, "BPM1": _ReadsOnTrigger("BPM1"), "MCA2": second})
+
+    assert (first.cancelled, second.cancelled) == (1, 1)
+
+
+class _CannotCancel(_Fires):
+    """A device whose cancel raises."""
+
+    def cancel_trigger(self) -> None:
+        raise RuntimeError("the cancel write failed")
+
+
+def test_a_cancel_that_raises_is_logged_and_the_next_device_is_still_cancelled(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, last = _Fires("MCA1"), _Fires("MCA3")
+    declared = {"MCA1": first, "MCA2": _CannotCancel("MCA2"), "MCA3": last}
+
+    with caplog.at_level(logging.WARNING, logger=preflight.logger.name):
+        cancel_unfinished_triggers(declared)
+
+    assert (first.cancelled, last.cancelled) == (1, 1)
+    [record] = [r for r in caplog.records if r.name == preflight.logger.name]
+    assert record.getMessage() == "could not cancel the trigger of 'MCA2'"
+    assert record.exc_info is not None
+    assert str(record.exc_info[1]) == "the cancel write failed"
+
+
+# ---------------------------------------------------------------------------
+# What each device asks the probe to reach
+# ---------------------------------------------------------------------------
+
+
+_STAGE = ("ES1:STAGE:POS:SP", "ES1:STAGE:POS:RB", "ES1:STAGE:MOVE", "ES1:STAGE:STATUS")
+_MCA = ("ES1:MCA01:ACQ", "ES1:MCA01:STATUS")
+
+
+def _device_of(kind: str, connector: StubConnector) -> object:
+    from osprey.services.bluesky_bridge.devices.connector import (
+        ConnectorDetector,
+        ConnectorPositioner,
+        ConnectorReadable,
+        ConnectorSettable,
+        ConnectorTriggerable,
+    )
+    from osprey.services.bluesky_bridge.devices.specs import ReadableSpec
+    from osprey_connectors.command import CommandAct
+
+    act = CommandAct("ES1:STAGE:MOVE", "ES1:STAGE:STATUS", 0, 5.0)
+    results = [
+        ReadableSpec("ES1:MCA01:COUNTS", "ES1:MCA01:COUNTS"),
+        ReadableSpec("ES1:MCA01:SPECTRUM", "ES1:MCA01:SPECTRUM", shape=(4,)),
+    ]
+    builders = {
+        "settable": lambda: ConnectorSettable(connector, "COR:SP", readback_pv="COR:RB"),
+        "readable": lambda: ConnectorReadable(connector, "BPM:X"),
+        "triggerable": lambda: ConnectorTriggerable(connector, *_MCA, idle=0, timeout_s=5.0),
+        "detector": lambda: ConnectorDetector(connector, *_MCA, 0, 5.0, results=results),
+        "positioner": lambda: ConnectorPositioner(connector, *_STAGE[:2], started_by=act),
+        "stopping positioner": lambda: ConnectorPositioner(
+            connector, *_STAGE[:2], started_by=act, stopped_by="ES1:STAGE:STOP"
+        ),
+    }
+    return builders[kind]()
+
+
+@pytest.mark.parametrize(
+    ("kind", "addresses"),
+    [
+        ("settable", ("COR:SP", "COR:RB")),
+        ("readable", ("BPM:X",)),
+        ("triggerable", _MCA),
+        ("detector", (*_MCA, "ES1:MCA01:COUNTS", "ES1:MCA01:SPECTRUM")),
+        ("positioner", _STAGE),
+        ("stopping positioner", (*_STAGE, "ES1:STAGE:STOP")),
+    ],
+)
+def test_a_run_probes_every_address_its_device_touches(
+    kind: str, addresses: tuple[str, ...]
+) -> None:
+    """Each device states every address a run of it touches, in order, and the
+    pre-flight finds the device's connector and refuses the run on a dead one.
+
+    A device that states nothing contributes nothing.
+    """
+    from bluesky import RunEngine
+
+    from osprey.services.bluesky_bridge.preflight import _declared_addresses, probe_before_motion
+
+    connector = StubConnector({addresses[-1]: []})
+    device = _device_of(kind, connector)
+
+    assert _declared_addresses({kind: device, "bare": object()}) == list(addresses)
+
+    def plan():
+        yield from probe_before_motion("scan", {kind: device})
+
+    with pytest.raises(ConnectionError, match=addresses[-1]):
+        RunEngine(context_managers=[])(plan())
+    assert set(connector.calls) == set(addresses)
+
+
+def test_stop_unfinished_moves_names_each_refused_stop() -> None:
+    from types import SimpleNamespace
+
+    from osprey.services.bluesky_bridge.devices.connector import StopOutcome
+    from osprey.services.bluesky_bridge.preflight import (
+        PositionerStopError,
+        stop_unfinished_moves,
+    )
+
+    def refused(setpoint: str) -> StopOutcome:
+        return StopOutcome(setpoint, f"{setpoint}:STOP", "refused", "writes are off")
+
+    moving = SimpleNamespace(move_unfinished=True, stop_outcome=None)
+    stopped = SimpleNamespace(move_unfinished=False, stop_outcome=refused("B:SP"))
+    failed = SimpleNamespace(
+        move_unfinished=False, stop_outcome=StopOutcome("C:SP", "C:STOP", "failed", "no answer")
+    )
+    written = SimpleNamespace(
+        move_unfinished=False, stop_outcome=StopOutcome("D:SP", "D:STOP", "written")
+    )
+    declared = {"a": moving, "b": stopped, "c": failed, "d": written, "e": object()}
+
+    plan = stop_unfinished_moves("stage_scan", declared)
+    message = next(plan)
+    assert (message.command, message.obj) == ("stop", moving)
+    moving.move_unfinished, moving.stop_outcome = False, refused("A:SP")
+
+    with pytest.raises(PositionerStopError) as error:
+        plan.send(None)
+
+    assert str(error.value) == (
+        "A:SP may still be moving: its stop A:SP:STOP was refused: writes are off; "
+        "B:SP may still be moving: its stop B:SP:STOP was refused: writes are off; "
+        "C:SP may still be moving: its stop C:STOP failed: no answer"
+    )
+
+
+def test_a_device_declared_under_two_names_is_stopped_once_and_reported_once() -> None:
+    from types import SimpleNamespace
+
+    from osprey.services.bluesky_bridge.devices.connector import StopOutcome
+    from osprey.services.bluesky_bridge.preflight import (
+        PositionerStopError,
+        stop_unfinished_moves,
+    )
+
+    stage = SimpleNamespace(move_unfinished=True, stop_outcome=None)
+    plan = stop_unfinished_moves("stage_scan", {"stage": stage, "ES1:STAGE:POS:SP": stage})
+
+    message = next(plan)
+    assert (message.command, message.obj) == ("stop", stage)
+    stage.move_unfinished = False
+    stage.stop_outcome = StopOutcome("ES1:STAGE:POS:SP", "ES1:STAGE:STOP", "refused", "off")
+
+    # A second stop of the same device would come back here as a message.
+    with pytest.raises(PositionerStopError) as error:
+        plan.send(None)
+
+    assert str(error.value) == (
+        "ES1:STAGE:POS:SP may still be moving: its stop ES1:STAGE:STOP was refused: off"
+    )
+
+
+def test_stopping_unfinished_moves_reports_only_the_stops_of_this_run() -> None:
+    from types import SimpleNamespace
+
+    from osprey.services.bluesky_bridge.devices.connector import StopOutcome
+    from osprey.services.bluesky_bridge.preflight import stopping_unfinished_moves
+
+    earlier = StopOutcome("A:SP", "A:STOP", "refused", "writes are off")
+    stage = SimpleNamespace(move_unfinished=False, stop_outcome=earlier)
+
+    def plan():
+        yield "read"
+        return "done"
+
+    run = stopping_unfinished_moves("stage_scan", {"stage": stage}, plan())
+
+    assert next(run) == "read"
+    with pytest.raises(StopIteration) as finished:
+        run.send(None)
+    assert finished.value.value == "done"
+
+
+# ---------------------------------------------------------------------------
+# Two declared devices that record one data key
+# ---------------------------------------------------------------------------
+
+
+class _Records:
+    def __init__(self, *keys: str) -> None:
+        self.keys = keys
+
+    def data_keys(self) -> tuple[str, ...]:
+        return self.keys
+
+
+def _example_detector() -> dict[str, object]:
+    from osprey.services.bluesky_bridge.devices.connector import (
+        ConnectorDetector,
+        ConnectorReadable,
+    )
+    from osprey.services.bluesky_bridge.devices.specs import ReadableSpec
+
+    results = [
+        ReadableSpec("ES1:COUNTS", "ES1:COUNTS"),
+        ReadableSpec("ES1:SPECTRUM", "ES1:SPECTRUM"),
+    ]
+    return {
+        "ES1-MCA01": ConnectorDetector(
+            StubConnector(), "ES1:ACQ", "ES1:STATUS", 0, 5.0, results=results, name="ES1-MCA01"
+        ),
+        "ES1:SPECTRUM": ConnectorReadable(StubConnector(), "ES1:SPECTRUM", name="ES1:SPECTRUM"),
+    }
+
+
+def test_a_detector_and_a_readable_of_its_result_collide() -> None:
+    declared = _example_detector()
+
+    assert data_key_collisions(declared) == [("ES1:SPECTRUM", "ES1-MCA01", "ES1:SPECTRUM")]
+    with pytest.raises(ValueError) as raised:
+        refuse_colliding_data_keys("count", declared)
+    assert str(raised.value) == (
+        "refusing plan 'count' before it writes anything: devices 'ES1-MCA01' and "
+        "'ES1:SPECTRUM' both record 'ES1:SPECTRUM'; declare one of them"
+    )
+
+
+def test_devices_that_record_distinct_keys_pass() -> None:
+    declared = {"a": _Records("A", "A_setpoint"), "b": _Records("B")}
+
+    assert data_key_collisions(declared) == []
+    assert refuse_colliding_data_keys("scan", declared) is None
+
+
+def test_a_device_without_data_keys_contributes_nothing() -> None:
+    declared = {"a": _Records("A"), "bare": object(), "b": _Records("B")}
+
+    assert data_key_collisions(declared) == []

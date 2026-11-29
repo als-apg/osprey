@@ -11,8 +11,8 @@ declares, what the build judges, what it writes for the runtime, and the
 facility words a kind leans on: signal roles, engine record words and
 scenario stops. Writing the measurement file itself is in
 :doc:`/how-to/describe-your-facility`; running a measurement is in
-:doc:`/how-to/measure-with-pyaml`; registering a kind step by step is in
-:doc:`/how-to/register-a-measurement-kind`.
+:doc:`/how-to/pyaml/index`; registering a kind step by step is in
+:doc:`/how-to/pyaml/register-a-measurement-kind`.
 
 The worked example throughout is the deployment package under
 ``tests/facility/fixtures/fixture_kind/``: the kind ``fixture_kind`` and the
@@ -227,7 +227,7 @@ Signal roles, engine words and scenarios
 ========================================
 
 **Signal roles.** A channel's ``signal`` is a role the vocabulary lists or one
-the facility adds in ``signals.yaml`` (:doc:`/how-to/describe-your-facility`).
+the facility adds in ``vocabulary/signals.yaml`` (:doc:`/how-to/describe-your-facility`).
 
 **Engine record words.** An engine's ``describe(record)`` states
 ``engine_role``, ``plane``, ``refresh`` and optional ``marks`` for each wiring
@@ -247,7 +247,6 @@ no command. The engine contract is in :doc:`/contributing/extending-osprey`.
 Stability
 =========
 
-Every name in ``osprey_facility.kinds.__all__`` keeps its name, its import
-path and its meaning across releases, as do the measurement-file and facts
-keys this page names; a change to one is a breaking change of the kind
-contract, announced in the changelog.
+The names in ``osprey_facility.kinds.__all__`` are part of the
+application contract (:doc:`app-contract`). The measurement-file and facts keys this page names keep
+their name and meaning across releases.

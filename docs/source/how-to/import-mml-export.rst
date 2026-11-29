@@ -1,13 +1,13 @@
 .. _how-to-import-mml-export:
 
-==============================
-Import a Middle Layer export
-==============================
+===================================
+Import a MATLAB Middle Layer export
+===================================
 
 ``osprey facility import mml`` reads a MATLAB Middle Layer (MML) export and
 writes it as sources of your facility description, under
-``data/facility/imported/mml/``. ``osprey build`` merges those sources with
-everything else under ``data/facility/``; the import itself builds nothing.
+``facility/imported/mml/``. ``osprey build`` merges those sources with
+everything else under ``facility/``; the import itself builds nothing.
 
 Export from MATLAB
 ==================
@@ -22,7 +22,7 @@ once per sub-machine:
 Each run writes six files that share a stem. The import is given the
 ``<stem>.ao.json`` and reads the other five from beside it.
 ``osprey facility import mml --help`` lists the six files and what a run needs
-of the Middle Layer.
+of the MML.
 
 What the files contain
 ----------------------
@@ -37,7 +37,7 @@ needed rather than the columns it built.
 
 Each file opens with an ``_export`` block recording the exporter version, the
 MATLAB version, the machine, the sub-machine and when the export ran. After it
-come the AO families (or the AD fields) as the Middle Layer holds them, with a
+come the AO families (or the AD fields) as the MML holds them, with a
 few values rewritten so JSON can carry them faithfully:
 
 - function handles become ``{"$fn": "<name>", "file": "<path>"}``;
@@ -47,10 +47,10 @@ few values rewritten so JSON can carry them faithfully:
 - logicals become ``0``/``1``, and the ``Handles`` field (plot handles) is left
   out.
 
-Everything else is written as is. The script only reads from the Middle Layer;
+Everything else is written as is. The script only reads from the MML;
 it sets nothing on the machine.
 
-``va.json`` is the part the Middle Layer cannot state as stored data. It opens
+``va.json`` is the part the MML cannot state as stored data. It opens
 with a fingerprint of the lattice the file belongs to: element count, a digest
 of the family names in lattice order, the model energy, and where any parameter
 element sits. The importer recomputes it from the lattice file: a lattice that
@@ -59,7 +59,7 @@ reported. Then one block per family: the Setpoint's and the Monitor's own
 hardware-to-physics calibrations, and the Monitor's physics-to-hardware
 inverse, each sampled through the facility's own conversion functions rather
 than read out of their stored parameters; whether the Setpoint's conversion
-carries the beam's rigidity; the per-device nominal the Middle Layer's model
+carries the beam's rigidity; the per-device nominal the MML's model
 read gives; what the family's own readings are corrected by, where it states
 it; and, for a family the beam energy is read from, the energy table its
 current maps to. The exporter's own header lists every key.
@@ -76,7 +76,7 @@ physics units of the conversion beside it. A number the facility states nowhere
 is left out rather than defaulted, and one written in a shape that is not one
 per device is refused by name and costs that family only that number.
 
-The numbers are looked up in the three places the Middle Layer looks: the
+The numbers are looked up in the three places the MML looks: the
 family's ``Monitor`` field, the family itself, then the facility's physics data
 file, which a facility fills from an orbit fit and copies into the Accelerator
 Objects at operating-mode set-up. Run the export from a session where that
@@ -89,9 +89,9 @@ device.
 A family whose conversions refuse a sample keeps the facts already in hand and
 records the MATLAB message under ``refused``; it costs the export nothing else.
 The same holds for the response matrix. A file the Accelerator Data names but
-the Middle Layer cannot find ends in its own measurement of the model, and so
+the MML cannot find ends in its own measurement of the model, and so
 does an Accelerator Data that names no file at all: naming nothing is the one
-state the Middle Layer answers with a file-chooser dialog, and an export runs
+state the MML answers with a file-chooser dialog, and an export runs
 unattended, so the measurement is asked for directly instead. Each block's
 ``origin`` says whether the matrix was measured on the machine or computed from
 a model, which is not the same question as whether a file answered, since a
@@ -100,7 +100,7 @@ from a model says nothing about the machine: ``osprey facility validate`` then
 compares a deck against a deck.
 
 The ``<stem>.model.json`` file is not imported: it is what a check of OSPREY's
-model against the Middle Layer's reads.
+model against the MML's reads.
 
 Run the import
 ==============
@@ -110,7 +110,7 @@ Run the import
    osprey facility import mml mymachine.storagering.ao.json mymachine.booster.ao.json
 
 The first run finds no mapping, writes a draft to
-``data/facility/imported/mml/mapping.yaml`` and stops with
+``facility/imported/mml/mapping.yaml`` and stops with
 ``import mml: mapping-draft``. No record is written. Review the draft, then
 run the same command again.
 
@@ -200,9 +200,9 @@ The optional top-level ``branches:`` block declares classes the shared
 vocabulary lacks, each as ``<class>: {parent, description}``. A family whose
 ``class`` is neither a vocabulary class nor a declared branch names the class
 it extends as its ``branch``. The import writes each class the vocabulary
-lacks to ``classes.yaml``.
+lacks to ``vocabulary/classes.yaml``.
 
-The ``facility:`` block seeds ``data/facility/identity.yaml`` on the first
+The ``facility:`` block seeds ``facility/identity.yaml`` on the first
 import and is then removed from the mapping.
 
 A mapping that disagrees with the exports prints one ``<key>: <message>`` line
@@ -212,21 +212,24 @@ What the import writes
 ======================
 
 A clean run prints one ``wrote <path>`` line per file. The record files under
-``data/facility/imported/mml/`` are rewritten by every import; ``mapping.yaml``
+``facility/imported/mml/`` are rewritten by every import; ``mapping.yaml``
 is yours and is only drafted when absent. The authored files beside them ---
-``limits.yaml``, ``seeds.yaml``, ``identity.yaml``,
-``measurement/<model>.yaml`` and ``scenarios/readout.yaml`` --- are created
+``limits.yaml``, ``simulation/seeds.yaml``, ``identity.yaml``,
+``simulation/measurement/<model>.yaml`` and ``simulation/scenarios/readout.yaml`` --- are created
 only when absent and never rewritten, so your edits to them survive a
 re-import. Beside an existing ``limits.yaml`` the import prints a
-``limits differ: <address> file [..] export [..]`` line for each record whose
-band the export states otherwise, and one ``limits not recorded:`` line
-counting the setpoints the export bands that the file has no record for,
-followed by the first ten with their band; it writes none of them. A
+``limits differ: <address>: file <what it states>; export <what it states>``
+line for each record whose band the export states otherwise, each side worded
+as the validate report words a record (for example ``min_value 0.0, no
+max_value``), and one ``limits not recorded:`` line counting the setpoints the
+export bands that the file has no record for, followed by the first ten, each
+as ``<address>: <what the export states>`` in the same words; it writes none
+of them. A
 ``Range`` given as one row per device whose row count is not the family's
 device count gives no band, and the import prints one ``limits table
-skipped:`` line for that field. ``classes.yaml`` is created when absent; when it exists, the import
+skipped:`` line for that field. ``vocabulary/classes.yaml`` is created when absent; when it exists, the import
 appends only the classes it lacks and leaves its rows as written.
-``measurement/<model>.yaml`` names, as ``quad`` and ``sext``, the families the
+``simulation/measurement/<model>.yaml`` names, as ``quad`` and ``sext``, the families the
 export tags as tune and chromaticity correctors, and lists every kind those
 groups and instruments allow; the import names the wired families it left out.
 
@@ -334,7 +337,7 @@ whose conversion curves the pass cut, and
 whose supplies feed several devices. Both go to stdout and never stop the
 import.
 
-Before it reads an export, the import looks at ``data/facility/``:
+Before it reads an export, the import looks at ``facility/``:
 
 * Hand-written records of a kind this format writes refuse the import, which
   names each file, changes nothing and exits 1. The mml format writes channel,
@@ -345,7 +348,7 @@ Before it reads an export, the import looks at ``data/facility/``:
   ``# Seeded once by the facility import; edit this file by hand.``
   A file that opens with the retired header is read as seeded, and the import
   prints one warning that lists each such file and the line to set.
-  Corrections belong in ``fixes.yaml``.
+  Corrections belong in ``provenance/fixes.yaml``.
 * Once the facility holds an imported layer, records written by hand beside it
   stay and stop no import. They are the facility's own additions, such as a
   model no export states, and the build combines them with the layers.
@@ -353,7 +356,7 @@ Before it reads an export, the import looks at ``data/facility/``:
   ``import mml: replaced the bundled example facility (<n> files)``. The line
   prints before the export is read, so a stop that follows it, such as a mapping
   draft, comes after the replacement.
-* Everything else of your own stays, such as ``fixes.yaml``, your knowledge pages
+* Everything else of your own stays, such as ``provenance/fixes.yaml``, your knowledge pages
   and hand-written records of other kinds.
 
 The import regenerates the knowledge indexes, so your kept pages are listed, and
@@ -387,6 +390,17 @@ left-out line. If you need a more elaborate BPM calibration in the check, open
 an issue.
 
 .. seealso::
+
+   G. Portmann, J. Corbett and A. Terebilo, "An Accelerator Control Middle
+   Layer Using MATLAB", *Proc. PAC 2005*, Knoxville, pp. 4009--4011 ·
+   `doi:10.1109/PAC.2005.1591699 <https://doi.org/10.1109/PAC.2005.1591699>`_.
+
+   :doc:`/how-to/describe-your-facility`
+      The facility description the import writes into.
+
+   :doc:`/how-to/pyaml/index`
+      The Python Accelerator Middle Layer, which measures on the imported
+      models.
 
    :ref:`cli-osprey-facility`
       Every exit and message of ``osprey facility validate`` and

@@ -8,7 +8,9 @@ Every record of the facility file carries::
                                           ``rule`` when the record said its fields
                                           rest on a named rule, absent when stated
       fixes:    [{op, why}]               the fixes applied, in fixes.yaml order
-      defaults: [field]                   the fields the build filled, sorted
+      defaults: [field]                   the fields the build filled, sorted; a
+                                          slot inside a field by its dotted path
+                                          (``slices.device``, ``simulation.responds.value``)
       rules:    [{fields, rule}]          of those, the ones the build derived by a
                                           named rule (absent when none)
       place_from: span | authored | fix | imported | relation   a device's place, when it has one
@@ -30,7 +32,7 @@ class Stating(NamedTuple):
 
     Attributes:
         layer: The layer.
-        file: The file, relative to ``data/facility/``.
+        file: The file, relative to ``facility/``.
         fields: The fields it states.
         basis: ``inferred`` when the record said a named rule derived them, else ``None``.
         rule: That rule.
@@ -62,7 +64,8 @@ def build_provenance(
             and rule, for each source that stated a field; entries naming the
             same layer, file, basis and rule are joined.
         fixes: ``(op, why)`` for each fix applied, in fixes.yaml order.
-        defaults: The fields the build filled.
+        defaults: The fields the build filled; a slot inside a field by its
+            dotted path (``slices.device``, ``simulation.responds.value``).
         place_from: Where a device's place came from, one of ``PLACE_FROM``.
         rules: ``(rule, fields)`` for the fields the build derived by a named rule.
 
@@ -104,7 +107,8 @@ def add_defaults(provenance: dict[str, Any], fields: Iterable[str]) -> dict[str,
 
     Args:
         provenance: A block from ``build_provenance``.
-        fields: The fields the build filled.
+        fields: The fields the build filled; a slot inside a field by its
+            dotted path (``slices.device``, ``simulation.responds.value``).
 
     Returns:
         A new block; ``provenance`` is left as it was.

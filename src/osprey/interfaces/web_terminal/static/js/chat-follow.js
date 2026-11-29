@@ -209,6 +209,11 @@ export function createTurnFollower(host) {
       return;
     }
     if (typeof event.seq === 'number') lastSeq = event.seq;
+    if (event.type === 'model') {
+      // The chat switched models between turns (in any tab): only the tag hears it.
+      emitChat('model', { model: typeof event.model === 'string' ? event.model : null });
+      return;
+    }
     if (event.type === 'turn_start') {
       // A turn starts only once the one before it is over. One still drawn as
       // running lost its end to a dropped feed: it is closed here, and the new

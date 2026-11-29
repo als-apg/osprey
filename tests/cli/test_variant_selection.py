@@ -24,13 +24,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.cli import variant_selection as variant_selection_module
 from osprey.cli.build_profile import compute_profile_hash, resolve_build_document
 from osprey.cli.init_cmd import _repo_gitignore
 from osprey.cli.profile_conventions import unknown_root_entries
 from osprey.cli.repo_resolver import PROFILE_FILENAME
 from osprey.cli.validate_cmd import validate
 from osprey.cli.variant_selection import (
-    _GIT_PROBE_TIMEOUT_S,
     VARIANT_DIRNAME,
     VARIANT_SETTING_FILENAME,
     VARIANT_SETTING_KEY,
@@ -46,8 +46,20 @@ from osprey.deployment.staleness import DriftState, check_drift, profile_fingerp
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 from osprey_connectors.errors import BuildProfileError
-from tests._scoped_stdlib import scoped
+from tests._scoped_stdlib import no_child_process, scoped
 from tests.cli._lifecycle_build import invoke_build_in, rendered_config, stub_build
+
+#: How long git is given to answer the tracked probe here. The probe's own
+#: ceiling is sized for one build on an idle host; under the parallel sweep a
+#: starved host can take longer than that just to start git, which turns an
+#: "untracked" answer into "could not check" and fails a test for the host.
+_GIT_ANSWERS_WITHIN_S = 120.0
+
+
+@pytest.fixture(autouse=True)
+def _git_answers_on_a_loaded_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every probe in this module waits :data:`_GIT_ANSWERS_WITHIN_S` for git."""
+    monkeypatch.setattr(variant_selection_module, "_GIT_PROBE_TIMEOUT_S", _GIT_ANSWERS_WITHIN_S)
 
 
 @pytest.fixture
@@ -68,6 +80,33 @@ def define_variants(repo: Path, *names: str) -> None:
     root.mkdir(exist_ok=True)
     for name in names:
         (root / f"{name}.yml").write_text(f"# {name}\n", encoding="utf-8")
+
+
+#: The tests whose subject is the real git probe; only they start git, serially.
+_REAL_GIT_GROUP = "real-git-probe"
+
+
+@pytest.fixture(autouse=True)
+def _git_answers_untracked(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> list[list[str]]:
+    """Answer the git-tracked probe "untracked" outside the real-git group.
+
+    Returns the argument list of every probe the stand-in answered.
+    """
+    calls: list[list[str]] = []
+    marker = request.node.get_closest_marker("xdist_group")
+    if marker is not None:
+        group = marker.args[0] if marker.args else marker.kwargs.get("name")
+        if group == _REAL_GIT_GROUP:
+            return calls
+
+    def fake(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(list(args))
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+    scoped(monkeypatch, "osprey.cli.variant_selection", "subprocess", run=fake)
+    return calls
 
 
 class TestReadSetting:
@@ -188,6 +227,21 @@ class TestResolution:
         with pytest.raises(BuildProfileError):
             resolve_variant_selection(repo)
 
+    def test_the_overlay_tests_start_no_git(
+        self, repo: Path, _git_answers_untracked: list[list[str]]
+    ) -> None:
+        """Outside the real-git group the probe is answered without a child process."""
+        define_variants(repo, "teststand")
+        write_setting(repo, f"{VARIANT_SETTING_KEY}=teststand\n")
+
+        with no_child_process() as started:
+            selection = resolve_variant_selection(repo)
+
+        assert started == []
+        assert len(_git_answers_untracked) == 1
+        assert _git_answers_untracked[0][:2] == ["git", "ls-files"]
+        assert selection.notices == ()
+
 
 _UNCHECKED = f"could not check whether {VARIANT_SETTING_FILENAME} is tracked by git:"
 
@@ -195,6 +249,7 @@ _UNCHECKED = f"could not check whether {VARIANT_SETTING_FILENAME} is tracked by 
 class TestGitTrackedProbe:
     """The committed-by-accident warning — loud, and never fatal."""
 
+    @pytest.mark.xdist_group(_REAL_GIT_GROUP)
     def test_untracked_setting_is_silent(self, repo: Path) -> None:
         """Git answers "not tracked" (exit 1) inside a real repository."""
         define_variants(repo, "teststand")
@@ -203,6 +258,7 @@ class TestGitTrackedProbe:
 
         assert resolve_variant_selection(repo).notices == ()
 
+    @pytest.mark.xdist_group(_REAL_GIT_GROUP)
     def test_no_repository_is_silent(self, repo: Path) -> None:
         """A repo root no git repository encloses has nothing to commit by accident."""
         if any((ancestor / ".git").exists() for ancestor in (repo, *repo.resolve().parents)):
@@ -212,6 +268,7 @@ class TestGitTrackedProbe:
 
         assert resolve_variant_selection(repo).notices == ()
 
+    @pytest.mark.xdist_group(_REAL_GIT_GROUP)
     def test_tracked_setting_warns_and_still_resolves(
         self, repo: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -256,7 +313,7 @@ class TestGitTrackedProbe:
         write_setting(repo, f"{VARIANT_SETTING_KEY}=teststand\n")
 
         def hang(cmd: list[str], **kwargs: object) -> None:
-            raise subprocess.TimeoutExpired(cmd, _GIT_PROBE_TIMEOUT_S)
+            raise subprocess.TimeoutExpired(cmd, _GIT_ANSWERS_WITHIN_S)
 
         scoped(monkeypatch, "osprey.cli.variant_selection", "subprocess", run=hang)
 
@@ -265,7 +322,7 @@ class TestGitTrackedProbe:
         assert selection.selected
         assert len(selection.notices) == 1
         assert selection.notices[0].startswith(_UNCHECKED)
-        assert f"{_GIT_PROBE_TIMEOUT_S:g} s" in selection.notices[0]
+        assert f"{_GIT_ANSWERS_WITHIN_S:g} s" in selection.notices[0]
 
     def test_an_unexpected_git_exit_inside_a_repo_names_itself(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch

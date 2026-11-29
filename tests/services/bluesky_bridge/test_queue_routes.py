@@ -42,6 +42,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
     MovableChannel,
     MovableChannels,
     ReadableChannels,
+    TriggeredChannels,
     channel_roles,
 )
 from osprey.services.bluesky_bridge.plan_types import PlanSpec
@@ -1334,6 +1335,43 @@ def test_the_refusal_sentence_leads_with_a_movable_channel(client: TestClient, c
     assert detail["devices"] == ["BPM1", "COR1"]
 
 
+class _TriggeringParams(BaseModel):
+    """A plan that triggers one list of channels and records another."""
+
+    detectors: TriggeredChannels
+    monitors: ReadableChannels
+
+
+def test_an_unknown_triggered_device_is_refused_at_enqueue_and_leads_the_sentence(
+    client: TestClient, connector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A triggered channel is written, so a worker lacking it is refused like a
+    movable one, and the sentence quotes it ahead of an unknown readable name
+    that sorts first."""
+    connector("virtual_accelerator")
+    manager = FakeManager(status=status_doc(), devices_allowed=_devices("SOMETHING_ELSE"))
+    install_backend(manager)
+    _register(monkeypatch, _probe_spec(_TriggeringParams, name="shots"))
+    resp = client.patch(
+        "/draft",
+        json={
+            "plan_name": "shots",
+            "plan_args_patch": {"detectors": ["MCA9"], "monitors": ["AAA1"]},
+            "client_id": "test",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+    resp = client.post("/queue/items", json={"draft_revision": resp.json()["revision"]})
+
+    assert resp.status_code == 400, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == "unknown_device"
+    assert "plan 'shots' referenced device 'MCA9'" in detail["detail"]
+    assert detail["devices"] == ["AAA1", "MCA9"]
+    assert "item_add" not in manager.method_names()
+
+
 def test_an_unreadable_device_list_does_not_block_the_enqueue(
     client: TestClient, connector
 ) -> None:
@@ -1472,6 +1510,61 @@ def test_validation_passes_sample_args_drawn_from_the_workers_devices(client: Te
     assert resp.status_code == 200, resp.text
     assert resp.json()["passed"] is True, resp.json()["reasons"]
     assert validation_records.has_passing_record(content_hash) is True
+
+
+def test_validation_rehearses_with_what_the_worker_describes(client: TestClient) -> None:
+    """The route asks the worker to describe every name the sample arguments
+    hold, and a pass whose channels it described names no stand-in."""
+    pytest.importorskip("bluesky")
+    pytest.importorskip("ophyd_async")
+    from osprey.services.bluesky_bridge import qserver_startup
+
+    number = {"source": "connector:X", "dtype": "number", "shape": []}
+    described = {
+        "COR1": {"kind": "settable", "data_keys": {"COR1": number}},
+        "BPM1": {"kind": "readable", "data_keys": {"BPM1": number}},
+    }
+    manager = FakeManager(
+        status=status_doc(),
+        devices_allowed=_devices(*_WORKER_DEVICES),
+        function_execute={"success": True, "task_uid": "t-1"},
+        task_result={
+            "success": True,
+            "status": "completed",
+            "result": {"success": True, "return_value": described},
+        },
+    )
+    install_backend(manager)
+    _write_sweep(client)
+
+    resp = client.post(
+        "/plans/validate",
+        json={"name": _SWEEP_PLAN, "sample_args": {"correctors": ["COR1"], "monitors": ["BPM1"]}},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["passed"] is True, resp.json()["reasons"]
+    assert resp.json()["stand_ins"] == []
+    (call,) = manager.kwargs_for("function_execute")
+    assert call["item"]["name"] == qserver_startup.describe_devices.__name__
+    assert call["item"]["args"] == [["COR1", "BPM1"]]
+
+
+def test_a_validation_no_worker_describes_names_its_stand_ins(client: TestClient) -> None:
+    pytest.importorskip("bluesky")
+    pytest.importorskip("ophyd_async")
+    manager = FakeManager(status=status_doc(), devices_allowed=_devices(*_WORKER_DEVICES))
+    install_backend(manager)
+    _write_sweep(client)
+
+    resp = client.post(
+        "/plans/validate",
+        json={"name": _SWEEP_PLAN, "sample_args": {"correctors": ["COR1"], "monitors": ["BPM1"]}},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["passed"] is True, resp.json()["reasons"]
+    assert resp.json()["stand_ins"] == ["BPM1", "COR1"]
 
 
 def test_validation_stands_when_the_worker_cannot_list_its_devices(client: TestClient) -> None:
