@@ -1107,7 +1107,7 @@ async def test_pause_before_the_write_cancels_and_nothing_is_written() -> None:
     status = device.trigger()
     await fake.read_held_here.wait()
 
-    device.pause()
+    await device.pause()
 
     with pytest.raises(asyncio.CancelledError):
         await status
@@ -1219,3 +1219,36 @@ async def test_data_keys_are_exactly_what_describe_returns(index: int) -> None:
     device = _one_device_of_each_kind()[index]
 
     assert device.data_keys() == tuple(await device.describe())
+
+
+class _SlowToUnsubscribe(FakeConnector):
+    """A fake whose unsubscribe takes several turns of the loop."""
+
+    async def unsubscribe(self, subscription: str) -> None:
+        for _ in range(5):
+            await asyncio.sleep(0)
+        await super().unsubscribe(subscription)
+
+
+async def test_pause_returns_after_the_cut_trigger_has_told_its_watchers() -> None:
+    fake = _SlowToUnsubscribe(readbacks={_STATUS: 0})
+    fake.hold_reads.add(_STATUS)
+    fake.read_held_here = asyncio.Event()
+    device = _triggerable(fake)
+    status = device.trigger()
+    told: list[Any] = []
+    status.add_callback(told.append)
+    await fake.read_held_here.wait()
+
+    await device.pause()
+
+    assert told == [status]
+    assert fake.subscribers == {}
+
+
+async def test_pause_with_no_trigger_running_returns() -> None:
+    device = _triggerable(_acting())
+
+    await device.pause()
+    await device.trigger()
+    await device.pause()
