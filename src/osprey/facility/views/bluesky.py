@@ -54,10 +54,10 @@ A settable or readable on a waveform channel of one dimension carries
 ``shape: [<n>]``, the channel's ``shape``, and each run records it as an array
 of that length. A setpoint or readback of more than one dimension is no device,
 nor is a setpoint paired with such a readback, nor a channel whose address holds
-``.`` or ``/``. A waveform setpoint whose move cannot be confirmed is no device
-either: one with a separate readback, or one whose limits record states
-``confirm: false``, since the settle check compares one number. Writing the view
-warns, once per build, naming each one.
+``.`` or ``/``. A setpoint whose move cannot be confirmed is no device either,
+since the settle check compares one number: a waveform setpoint with a separate
+readback or whose limits record states ``confirm: false``, and a setpoint whose
+readback is a waveform. Writing the view warns, once per build, naming each one.
 
 Writing the view warns, once per build, of each scenario that moves a
 toleranced readback beyond its tolerance, and, per lane that does not serve
@@ -221,8 +221,8 @@ def _beyond_one_dimension(records: Sequence[Any]) -> list[str]:
 
 
 def _unconfirmable(roster: Any, unconfirmed: frozenset[str]) -> str | None:
-    """The warning naming each waveform setpoint whose move cannot be confirmed,
-    or ``None``."""
+    """The warning naming each setpoint whose move cannot be confirmed, or
+    ``None``."""
     from osprey.services.bluesky_bridge.substrate_devices import move_unconfirmable
 
     kinds = {record.address: record for record in roster.records}
@@ -236,8 +236,7 @@ def _unconfirmable(roster: Any, unconfirmed: frozenset[str]) -> str | None:
     if not addresses:
         return None
     summary = (
-        f"{len(addresses)} waveform setpoint channel(s) whose move cannot be confirmed "
-        "are no plan device"
+        f"{len(addresses)} setpoint channel(s) whose move cannot be confirmed are no plan device"
     )
     return "\n".join((summary, *addresses))
 

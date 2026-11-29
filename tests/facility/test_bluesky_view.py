@@ -342,13 +342,16 @@ def test_a_waveform_setpoint_whose_move_cannot_be_confirmed_is_named_once(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A waveform setpoint with a separate readback, or with an unconfirmed write,
-    is no plan device; a confirmed one that reads itself back stays one."""
+    and a scalar setpoint whose readback is a waveform, are no plan device; a
+    confirmed waveform setpoint that reads itself back stays one."""
     doc = {
         "channels": [
             _table("W:PAIRED:SP", "W:PAIRED:RB"),
             {**_channel("W:PAIRED:RB", "readback"), "value_type": "waveform", "shape": [5]},
             _table("W:UNCONFIRMED"),
             _table("W:CONFIRMED"),
+            _channel("W:SCALAR:SP", "setpoint", "W:SCALAR:RB"),
+            {**_channel("W:SCALAR:RB", "readback"), "value_type": "waveform", "shape": [5]},
         ],
         "limits": {
             "records": [
@@ -364,13 +367,13 @@ def test_a_waveform_setpoint_whose_move_cannot_be_confirmed_is_named_once(
         )
 
     err = capsys.readouterr().err
-    summary = "2 waveform setpoint channel(s) whose move cannot be confirmed are no plan device"
+    summary = "3 setpoint channel(s) whose move cannot be confirmed are no plan device"
     assert err.count(summary) == 1
-    assert "W:PAIRED:SP" in err and "W:UNCONFIRMED" in err
+    assert "W:PAIRED:SP" in err and "W:UNCONFIRMED" in err and "W:SCALAR:SP" in err
     assert "W:CONFIRMED" not in err
     specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
     assert [(s.name, s.shape) for s in specs.settables] == [("W:CONFIRMED", (5,))]
-    assert [r.name for r in specs.readables] == ["W:PAIRED:RB"]
+    assert sorted(r.name for r in specs.readables) == ["W:PAIRED:RB", "W:SCALAR:RB"]
 
 
 def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]:
