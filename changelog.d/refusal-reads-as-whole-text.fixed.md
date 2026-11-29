@@ -1,0 +1,1 @@
+`osprey build` now shows a refusal it cannot proceed past (for example `--dev` that cannot build the local wheel) with its reason and fix line, instead of reporting it as an unexpected error; the error's own text, as a log or a test report shows it, now ends with the same `→` fix line.

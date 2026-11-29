@@ -294,8 +294,14 @@ async def dispatch_repoint(prefix: str) -> dict[str, Any]:
         name="crossing",
         source_config={"pv": f"{prefix}:AO", "threshold": 5.0, "cool_down_sec": 0},
     )
+    # The source gives the CA loop a fixed time to connect and arms nothing past
+    # it. This process's first connect also pays for loading Channel Access, so
+    # it is made here, with a slow host's room, and the source's own connect
+    # meets a loop that already runs.
+    await _connect()
     source = EpicsCaSource()
     await source.start([trigger], fire)
+    assert source._watchers, "the source armed no trigger"
     await async_wait_until(
         lambda: bool(source._watchers) and source._watchers[0]._last_value is not None,
         what="the trigger's first read",

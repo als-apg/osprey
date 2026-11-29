@@ -16,6 +16,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from tests._census import census
 from tests.services.channel_finder.graph_index import corpora
 
 from osprey.services.channel_finder.core.exceptions import GraphIndexBuildError
@@ -34,19 +35,19 @@ BINDING = corpora.BINDING
 
 #: Store-verified counts for the demo build's graph view, as
 #: ``tests/integration/test_graph_mcp.py`` pins them against Neo4j.
-#: ``DEMO_DEVICES`` counts every binding owner: the 1024 typed devices and the
+#: ``DEMO_DEVICES`` counts every binding owner: the 1026 typed devices and the
 #: top place ``SR``, which carries the tune, chromaticity, user beam mode
 #: and operation-mode channels itself.
-DEMO_DEVICES = 1025
-DEMO_TYPED_DEVICES = 1024
-DEMO_BINDINGS = 4765
-DEMO_WRITE_ONLY = 677
-DEMO_READ_ONLY = 4083
-DEMO_MAGNETS = 480
-#: 47 ``owl:Class`` subjects less the leaves that pruning drops: ``SemanticSignal``,
-#: ``ChannelBinding`` and the eight infrastructure classes whose devices bind no
-#: channel. Their parent ``Infrastructure`` stays, as the parent of a class.
-DEMO_CLASS_COUNT = 36
+DEMO_DEVICES = census("bound_devices")
+DEMO_TYPED_DEVICES = census("typed_devices")
+DEMO_BINDINGS = census("channels")
+DEMO_WRITE_ONLY = census("setpoints")
+DEMO_READ_ONLY = census("graph_read_only")
+DEMO_MAGNETS = census("bound_magnets")
+#: The demo graph's ``owl:Class`` subjects that survive pruning. Pruning drops
+#: ``SemanticSignal``, ``ChannelBinding`` and every class whose devices bind no
+#: channel; a parent of a kept class stays.
+DEMO_CLASS_COUNT = census("graph_classes")
 #: The channels bound to the top place rather than to a device: no system, no
 #: class.
 DEMO_PLACE_BOUND = frozenset(
@@ -494,12 +495,13 @@ class TestTheBuildsGraphView:
         assert sum(row.direct_devices for row in demo.class_rows) == DEMO_TYPED_DEVICES
 
     def test_censuses(self, demo):
-        assert demo.signal_count == 62
+        assert demo.signal_count == 71
         assert demo.section_codes == frozenset(
             {
                 "SR",
                 "BR",
                 "BTS",
+                "ES1",
                 "GTL",
                 "LN",
                 "LTB",

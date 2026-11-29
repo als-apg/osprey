@@ -220,13 +220,32 @@ class ChannelRecord:
         options: The labels of a labelled (``bool`` or ``enum``) channel, in
             option-index order, as the facility file's ``options`` states them;
             ``None`` when the file states none.
+        shape: The facility file's ``shape`` of a waveform channel, its
+            dimensions in order; ``None`` when the file states none.
         command: Whether the facility file marks the channel a command; its
             status is ``readback``.
         timeout_s: On a command, the longest one act may take, in seconds,
             the wiring record's for a further address; ``None`` when the file
             states none.
+        start_s: On a command, how soon its status leaves ``idle`` after a
+            write, in seconds, as the facility file's ``start_window_s``
+            states it, the wiring record's for a further address; ``None``
+            when the file states none, which is the command's ``timeout_s``.
         idle: On a status, what it reads while no act runs, the wiring
             record's for a further address; ``None`` when the file states none.
+        started_by: On a setpoint whose move a command starts, that command's
+            address; the wiring record's for a further address; ``None``
+            otherwise.
+        stopped_by: On a setpoint that states ``started_by``, the command that
+            stops its move, the wiring record's for a further address;
+            ``None`` otherwise.
+        unit: The facility file's non-empty ``unit`` for the channel, the
+            wiring record's for a further address; ``None`` when the file
+            states none.
+        tolerance: On a setpoint, its settle ``tolerance`` as the facility
+            file states it, exactly one of ``absolute`` and ``relative``, the
+            wiring record's for a further address; ``None`` when the file
+            states none.
 
     Raises:
         ValueError: On an empty address, a direction outside ``"read"``/
@@ -243,9 +262,15 @@ class ChannelRecord:
     description: str | None = None
     on: tuple[str, str] | None = None
     options: tuple[str, ...] | None = None
+    shape: tuple[int, ...] | None = None
     command: bool = False
     timeout_s: float | None = None
+    start_s: float | None = None
     idle: str | int | float | None = None
+    started_by: str | None = None
+    stopped_by: str | None = None
+    unit: str | None = None
+    tolerance: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
         if not self.address:
@@ -264,12 +289,14 @@ class ChannelRecord:
 
 class CommandCompletion(NamedTuple):
     """What waiting for one command's act to end needs: the command, its status,
-    what the status reads while no act runs, and the longest one act may take."""
+    what the status reads while no act runs, the longest one act may take, and
+    how soon the status leaves ``idle`` after a write (``None`` is ``timeout_s``)."""
 
     command: str
     status: str
     idle: str | int | float
     timeout_s: float
+    start_s: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,7 +347,7 @@ class RosterResult:
 
         Returns:
             The command, its status, the status's ``idle`` and the command's
-            ``timeout_s``; ``None`` when ``address`` is no command with a
+            ``timeout_s`` and start window; ``None`` when ``address`` is no command with a
             bound whose status states ``idle``.
         """
         records = {record.address: record for record in self.records}
@@ -330,4 +357,6 @@ class RosterResult:
         status = records.get(command.readback) if command.readback is not None else None
         if status is None or status.idle is None:
             return None
-        return CommandCompletion(address, status.address, status.idle, command.timeout_s)
+        return CommandCompletion(
+            address, status.address, status.idle, command.timeout_s, command.start_s
+        )

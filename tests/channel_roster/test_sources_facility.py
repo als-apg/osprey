@@ -176,6 +176,48 @@ class TestTheRecords:
         assert records["HALL:TEMP"].on == ("place", "HALL")
         assert records["LOOSE"].on is None
 
+    def test_a_waveform_record_carries_its_shape(self, tmp_path: Path) -> None:
+        tree = plain_tree()
+        tree["records/channels.yaml"].append(
+            {
+                "id": "BPM1:TRACE",
+                "on": {"device": "SR/BPM1"},
+                "value_type": "waveform",
+                "shape": [500],
+            }
+        )
+        write_facility_file(tmp_path, tree)
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records["BPM1:TRACE"].shape == (500,)
+
+    def test_a_record_that_states_no_shape_carries_none(self, tmp_path: Path) -> None:
+        write_facility_file(tmp_path, plain_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records["BPM1:X"].shape is None
+
+    def test_a_record_carries_its_unit_and_tolerance(self, tmp_path: Path) -> None:
+        tree = plain_tree()
+        setpoint, readback, _bpm = tree["records/channels.yaml"]
+        setpoint.update(unit="A", tolerance={"absolute": 0.01})
+        readback.update(unit="A")
+        write_facility_file(tmp_path, tree)
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records["Q1:SP"].unit, records["Q1:SP"].tolerance) == ("A", {"absolute": 0.01})
+        assert (records["Q1:RB"].unit, records["Q1:RB"].tolerance) == ("A", None)
+
+    def test_a_record_that_states_neither_carries_none(self, tmp_path: Path) -> None:
+        write_facility_file(tmp_path, plain_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records["Q1:SP"].unit, records["Q1:SP"].tolerance) == (None, None)
+
     def test_the_role_states_the_direction(self, tmp_path: Path) -> None:
         write_facility_file(
             tmp_path, channel_tree(setpoints=["A:SP"], readbacks=["A:RB"], unpaired=["A:NOTE"])
@@ -212,6 +254,7 @@ class TestTheRecords:
                 "role": "setpoint",
                 "signal": "power_on_command",
                 "timeout_s": 5.0,
+                "start_window_s": 1.0,
                 **switch,
             },
             {"id": "Q1:STATE", "signal": "power_on_status", "idle": "OFF", **switch},
@@ -223,9 +266,32 @@ class TestTheRecords:
 
         command, status = records["Q1:ON"], records["Q1:STATE"]
         assert (command.command, command.readback, command.timeout_s) == (True, "Q1:STATE", 5.0)
+        assert command.start_s == 1.0
         assert (status.command, status.idle) == (False, "OFF")
         assert records["Q1:SP"].command is False
-        assert roster.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0)
+        assert records["Q1:SP"].start_s is None
+        assert roster.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, 1.0)
+
+    def test_a_setpoint_carries_the_command_that_starts_it(self, tmp_path: Path) -> None:
+        from tests.facility.test_positioner_rules import GO, POSITION
+        from tests.facility.test_positioner_rules import _tree as positioner_tree
+
+        write_facility_file(tmp_path, positioner_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records[POSITION].started_by == GO
+        assert records[GO].started_by is None
+
+    def test_a_positioner_carries_its_stop_channel(self, tmp_path: Path) -> None:
+        from tests.facility.test_positioner_rules import GO, POSITION, STOP, _stopping
+
+        write_facility_file(tmp_path, _stopping())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records[POSITION].started_by, records[POSITION].stopped_by) == (GO, STOP)
+        assert records[STOP].stopped_by is None
 
     def test_a_models_status_channels_are_never_listed(self, tmp_path: Path) -> None:
         tree = deck_tree()
@@ -410,15 +476,41 @@ class TestFurtherAddresses:
         _marking(monkeypatch, SETPOINT)
         tree = _tree()
         (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
-        setpoint["timeout_s"] = 2.0
+        setpoint.update(timeout_s=2.0, start_window_s=0.5)
         tree["records/channels.yaml"].append(
             {"id": "QD:BUSY", "value_type": "int", "idle": 0, "on": {"device": "SR/QD"}}
         )
 
-        roster = _further_roster(tmp_path, tree, "QD:BUSY")["roster"]
+        records = _further_roster(tmp_path, tree, "QD:BUSY")
+        roster = records["roster"]
 
-        assert roster.completion(SETPOINT) == (SETPOINT, "QD:BUSY", 0, 2.0)
-        assert roster.completion(FURTHER) == (FURTHER, "QD:BUSY", 0, 2.0)
+        assert records[SETPOINT].start_s == records[FURTHER].start_s == 0.5
+        assert roster.completion(SETPOINT) == (SETPOINT, "QD:BUSY", 0, 2.0, 0.5)
+        assert roster.completion(FURTHER) == (FURTHER, "QD:BUSY", 0, 2.0, 0.5)
+
+    def test_a_further_address_carries_its_records_start_command(self, tmp_path: Path) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        switch = {"value_type": "bool", "options": ["OFF", "ON"], "on": {"device": "SR/QD"}}
+        tree = _tree()
+        tree["records/channels.yaml"] += [
+            {"id": PAIRED, "on": {"device": "SR/QD"}},
+            {
+                "id": "QD:ON",
+                "role": "setpoint",
+                "signal": "power_on_command",
+                "pair": "QD:STATE",
+                "timeout_s": 5.0,
+                **switch,
+            },
+            {"id": "QD:STATE", "signal": "power_on_status", "idle": "OFF", **switch},
+        ]
+        (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+        setpoint["started_by"] = "QD:ON"
+
+        records = _further_roster(tmp_path, tree, PAIRED)
+
+        assert records[SETPOINT].started_by == records[FURTHER].started_by == "QD:ON"
 
     def test_a_further_setpoint_reads_back_its_records_pair(self, tmp_path: Path) -> None:
         from tests.facility.test_wiring_also import _tree
@@ -431,6 +523,19 @@ class TestFurtherAddresses:
         assert records[SETPOINT].readback == records[FURTHER].readback == PAIRED
         assert records[FURTHER].command is False
         assert records["roster"].completion(FURTHER) is None
+
+    def test_a_further_address_carries_its_records_unit_and_tolerance(self, tmp_path: Path) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        tree = _tree()
+        tree["records/channels.yaml"].append({"id": PAIRED, "unit": "A", "on": {"device": "SR/QD"}})
+        (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+        setpoint.update(unit="A", tolerance={"absolute": 0.05})
+
+        records = _further_roster(tmp_path, tree, PAIRED)
+
+        assert records[SETPOINT].unit == records[FURTHER].unit == "A"
+        assert records[SETPOINT].tolerance == records[FURTHER].tolerance == {"absolute": 0.05}
 
     def test_a_further_address_of_a_self_paired_record_names_no_readback(
         self, tmp_path: Path

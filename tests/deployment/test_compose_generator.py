@@ -59,7 +59,7 @@ from osprey.deployment.control_identity import (
     CONTROL_IDENTITY_CONTAINER_DIR,
     CONTROL_IDENTITY_CONTAINER_PATH,
 )
-from osprey.deployment.errors import DeploymentPreconditionError
+from osprey.deployment.errors import DeploymentPreconditionError, DevModeUnavailableError
 from osprey.deployment.members import WORKSPACE_MEMBERS
 from osprey.deployment.upstream_images import UPSTREAM_IMAGES
 from osprey.deployment.web_terminals.render import render_web_terminals
@@ -1943,13 +1943,17 @@ def test_bluesky_template_omits_channel_limits_mount_when_writes_disabled() -> N
     assert "channel_limits.json" not in rendered_default
 
 
-def test_bluesky_permissions_file_allows_only_preview_plan(tmp_path: Path) -> None:
-    """The staged ``user_group_permissions.yaml`` must name exactly one
-    allowed function, ``preview_plan`` — the read-only pre-flight trajectory
-    summary — in every user group it defines. Everything else `function_execute`
-    could otherwise reach (arbitrary worker-namespace callables, outside the
-    plan path and the connector's reference monitor) must stay denied; this is
-    the one deliberate, documented exception carved out of that deny-all gate.
+def test_bluesky_permissions_file_allows_only_preview_plan_and_describe_devices(
+    tmp_path: Path,
+) -> None:
+    """The staged ``user_group_permissions.yaml`` must name exactly two
+    allowed functions, ``preview_plan`` (the read-only pre-flight trajectory
+    summary) and ``describe_devices`` (what each plan device is and records,
+    read from its class and its description), in every user group it defines.
+    Everything else `function_execute` could otherwise reach (arbitrary
+    worker-namespace callables, outside the plan path and the connector's
+    reference monitor) must stay denied; these are the two deliberate,
+    documented exceptions carved out of that deny-all gate.
 
     The file is shipped verbatim (not Jinja-rendered) and bind-mounted
     read-only at ``/app/qserver/user_group_permissions.yaml`` (see the
@@ -1958,6 +1962,8 @@ def test_bluesky_permissions_file_allows_only_preview_plan(tmp_path: Path) -> No
     staging ``test_chat_bridge_template_is_bundled_into_a_declaring_project``
     checks for presence.
     """
+    from osprey.services.bluesky_bridge import qserver_startup
+
     _write_config(tmp_path, deployed_services=["bluesky"])
     # bluesky, plus the always-bundled agent record.
     assert _copy_service_templates(tmp_path) == 2
@@ -1966,13 +1972,13 @@ def test_bluesky_permissions_file_allows_only_preview_plan(tmp_path: Path) -> No
     assert permissions_path.is_file()
     permissions = yaml.safe_load(permissions_path.read_text(encoding="utf-8"))
 
+    expected = [qserver_startup.preview_plan.__name__, qserver_startup.describe_devices.__name__]
     user_groups = permissions["user_groups"]
     assert "root" in user_groups, "'root' is queueserver's required preliminary filter"
     for group, entry in user_groups.items():
         allowed_functions = entry["allowed_functions"]
-        assert allowed_functions == ["preview_plan"], (
-            f"'{group}' group must allow exactly one function, 'preview_plan' "
-            f"(the read-only pre-flight trajectory summary) — got {allowed_functions!r}"
+        assert allowed_functions == expected, (
+            f"'{group}' group must allow exactly {expected!r} — got {allowed_functions!r}"
         )
 
 
@@ -2306,7 +2312,7 @@ def test_orm_stack_renders_va_bridge_tiled_and_bluesky_mcp(
     # cannot show: a view that failed to stage leaves a worker that browses
     # plans and runs none.
     staged = _orm_stack.staged_devices_file(project_dir.parent).read_text(encoding="utf-8")
-    assert staged.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/1"
+    assert staged.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/2"
     staged_correctors, staged_bpms = _orm_stack.staged_devices(project_dir.parent)
     assert staged_correctors, "the staged device file must name the correctors the stack drives"
     assert staged_bpms, "the staged device file must name the BPMs the orm plan reads"
@@ -4269,6 +4275,8 @@ def _wheel_difference_report(first: Path, second: Path) -> str:
     return "\n".join(lines) or "  (archives differ only in container-level bytes)"
 
 
+# Every hatch-vcs wheel build of the checkout writes its src/*/_version.py.
+@pytest.mark.xdist_group("real-checkout-wheel")
 def test_dev_wheel_build_is_reproducible(tmp_path: Path) -> None:
     """Two dev-wheel builds from identical source yield identical sha256.
 
@@ -4313,7 +4321,10 @@ def test_dev_wheel_build_is_reproducible(tmp_path: Path) -> None:
             # Reset the memo so the second round is a genuinely fresh build, not
             # a copy of the first round's cached wheel.
             _reset_wheel_build_cache()
-            assert _copy_local_framework_for_override(str(out_dir))
+            try:
+                assert _copy_local_framework_for_override(str(out_dir))
+            except DevModeUnavailableError as exc:
+                raise pytest.fail.Exception(str(exc)) from None
             staged = {w.name.split("-")[0]: w for w in out_dir.glob("*.whl")}
             assert sorted(staged) == sorted(
                 ["osprey_framework"] + [m.replace("-", "_") for m in WORKSPACE_MEMBERS]
@@ -7532,7 +7543,7 @@ VIEW_RELPATH = "data/bluesky_devices.yml"
 
 #: A view as the build writes it: its schema line, one settable, one readable.
 _VIEW_TEXT = """\
-schema: osprey.facility.bluesky_devices/1
+schema: osprey.facility.bluesky_devices/2
 # Generated by OSPREY.
 settables:
 - name: SR:MAG:HCM:01:CURRENT:SP
@@ -7611,7 +7622,10 @@ def test_the_view_is_staged_byte_equal(tmp_path: Path, devices_facts: list[str])
         "the worker reads the file as a container user that is not the host user "
         "who rendered it, so the mode is set rather than inherited"
     )
-    assert devices_facts == [f"bluesky plan devices: 1 settable / 1 readable from {VIEW_RELPATH}"]
+    assert devices_facts == [
+        f"bluesky plan devices: 1 settable / 0 triggerable / 1 readable / 0 triggered_readable from "
+        f"{VIEW_RELPATH}"
+    ]
 
 
 def test_the_view_is_read_from_the_config_directory(tmp_path: Path) -> None:

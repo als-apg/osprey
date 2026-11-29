@@ -19,7 +19,13 @@ import pytest
 import yaml
 
 from osprey.apps.sdk.testing import model
+from osprey.facility.views.bluesky import bluesky_document
+from osprey.facility.views.facts import facts_document
 from osprey.facility.views.simulator import write_simulator_view
+from osprey.services.bluesky_bridge.devices._specs_from_file import (
+    SETTLE_TOLERANCE_KEY,
+    UNIT_KEY,
+)
 from osprey_connectors.simulation.view import SimulatorView
 from osprey_facility import RECORD_FACTS, TEXTURE, source_tree
 from osprey_facility.errors import FacilityBuildError
@@ -155,6 +161,46 @@ def test_a_further_address_of_a_bool_record_is_built_with_its_records_labels(
     )
     assert {"role", "value_type", "options"} <= set(row["provenance"]["defaults"])
     assert "pair" not in row
+
+
+def test_a_further_address_reads_its_records_unit_in_every_reader(tmp_path: Path) -> None:
+    tree = _tree()
+    _channel(tree, SETPOINT)["unit"] = "A"
+    _channel(tree, SETPOINT)["tolerance"] = {"absolute": 0.5}
+    inputs = view_inputs(tmp_path, tree)
+
+    settables = {entry["name"]: entry for entry in bluesky_document(inputs.records)["settables"]}
+    view = tmp_path / "render" / "data" / "simulator"
+    write_simulator_view(view, inputs)
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    units = {channel["address"]: channel["unit"] for channel in variables["channels"]}
+
+    assert settables[SETPOINT_ALSO][UNIT_KEY] == settables[SETPOINT][UNIT_KEY] == "A"
+    assert settables[SETPOINT_ALSO][SETTLE_TOLERANCE_KEY] == 0.5
+    assert units[SETPOINT_ALSO] == units[SETPOINT] == "A"
+
+
+def test_the_facts_count_a_further_address_with_its_records_signal_and_pair(
+    tmp_path: Path,
+) -> None:
+    tree = _tree()
+    _record(tree, "QF:SP")["also"] = _record(tree, SETPOINT).pop("also")
+    _channel(tree, SETPOINT_ALSO)["on"] = {"device": "SR/QF"}
+    _channel(tree, "QF:SP")["signal"] = "current_setpoint"
+    document, _ = built_document(tmp_path / "paired", tree)
+
+    vocabulary = facts_document(FacilityRecords(document), served=[])["vocabulary"]
+
+    assert vocabulary["paired_setpoints"] == 2
+    assert vocabulary["unsigned_channels"] == 12
+    assert vocabulary["signals"]["current_setpoint"]["roles"] == {"setpoint": 2}
+    assert vocabulary["roles"] == {"readback": 8, "setpoint": 6}
+
+    document, _ = built_document(tmp_path / "self", _tree())
+
+    vocabulary = facts_document(FacilityRecords(document), served=[])["vocabulary"]
+
+    assert vocabulary["paired_setpoints"] == 1
 
 
 def test_a_facility_stating_no_also_is_written_as_before(tmp_path: Path) -> None:

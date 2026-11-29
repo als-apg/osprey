@@ -14,6 +14,7 @@ on.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import time
 from typing import Any
@@ -22,11 +23,19 @@ import pytest
 
 from osprey.services.bluesky_bridge.devices import connector as connector_module
 from osprey.services.bluesky_bridge.devices.connector import (
+    ConnectorPositioner,
     ConnectorReadable,
     ConnectorSettable,
+    ConnectorTriggerable,
     build_devices,
 )
-from osprey.services.bluesky_bridge.devices.specs import ReadableSpec, SettableSpec
+from osprey.services.bluesky_bridge.devices.specs import (
+    ReadableSpec,
+    SettableSpec,
+    TriggerableSpec,
+)
+from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
+from osprey_connectors.command import CommandAct, CommandBusyError, CommandNoEffectError
 from osprey_connectors.errors import ChannelWriteBlockedError, ChannelWriteFailedError
 from tests.services.bluesky_bridge._fake_connector import (
     FakeChannelValue,
@@ -468,6 +477,243 @@ async def test_connector_readable_describe_shape() -> None:
     assert described == {"bpm1": {"source": "connector:BPM:1", "dtype": "number", "shape": []}}
 
 
+@pytest.mark.parametrize(
+    ("value_type", "shape", "dtype"),
+    [
+        (None, None, "number"),
+        ("float", None, "number"),
+        ("int", None, "integer"),
+        ("bool", None, "boolean"),
+        ("enum", None, "string"),
+        ("string", None, "string"),
+        ("waveform", (500,), "array"),
+    ],
+)
+async def test_a_readable_describes_its_value_type(
+    value_type: str | None, shape: tuple[int] | None, dtype: str
+) -> None:
+    fake = FakeConnector()
+    device = ConnectorReadable(fake, "C:1", name="c", value_type=value_type, shape=shape)
+
+    (key,) = (await device.describe()).values()
+
+    assert key["dtype"] == dtype
+    assert fake.read_calls == []
+
+
+def test_every_facility_value_type_has_a_dtype() -> None:
+    from osprey_facility.schema import core
+
+    assert sorted(connector_module.DTYPES) == sorted(member.value for member in core.ValueTypeEnum)
+
+
+_WORDS = ("IDLE", "ACQUIRING", "DONE")
+"""The words of an enum channel, in option-index order."""
+
+
+async def test_an_enum_channel_is_described_as_text_with_its_words() -> None:
+    fake = FakeConnector()
+    worded = ConnectorReadable(fake, "E:1", name="e", value_type="enum", options=_WORDS)
+    unworded = ConnectorReadable(fake, "E:2", name="f", value_type="enum")
+
+    (key,) = (await worded.describe()).values()
+    (plain,) = (await unworded.describe()).values()
+
+    assert (key["dtype"], key["choices"]) == ("string", list(_WORDS))
+    assert (plain["dtype"], "choices" in plain) == ("string", False)
+    assert fake.read_calls == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "recorded"),
+    [(2, "DONE"), ("ACQUIRING", "ACQUIRING"), (7, "7"), (None, None)],
+    ids=["index", "word", "index-without-a-word", "no-value"],
+)
+async def test_an_enum_channel_is_recorded_as_its_word(raw: Any, recorded: Any) -> None:
+    device = ConnectorReadable(
+        FakeConnector(readbacks={"E:1": raw}), "E:1", name="e", value_type="enum", options=_WORDS
+    )
+
+    assert (await device.read())["e"]["value"] == recorded
+
+
+async def test_a_switch_and_a_number_are_recorded_as_read() -> None:
+    fake = FakeConnector(readbacks={"B:1": True, "N:1": 2})
+    switch = ConnectorReadable(fake, "B:1", name="b", value_type="bool", options=("OFF", "ON"))
+    number = ConnectorReadable(fake, "N:1", name="n", value_type="int")
+
+    assert (await switch.read())["b"]["value"] is True
+    assert (await switch.describe())["b"]["dtype"] == "boolean"
+    assert "choices" not in (await switch.describe())["b"]
+    assert (await number.read())["n"]["value"] == 2
+
+
+async def test_every_device_records_an_enum_channel_as_its_word() -> None:
+    fake = FakeConnector(readbacks={"SP": 0, "RB": 1, "R": 2, _STATUS: 0})
+    devices = await build_devices(
+        [
+            SettableSpec(
+                "m",
+                "SP",
+                "RB",
+                value_type="enum",
+                options=_WORDS,
+                setpoint_value_type="enum",
+                setpoint_options=_WORDS,
+            )
+        ],
+        [ReadableSpec("r", "R", value_type="enum", options=_WORDS)],
+        fake,
+        triggerables=[
+            TriggerableSpec("go", _COMMAND, _STATUS, 0, 5.0, value_type="enum", options=_WORDS)
+        ],
+    )
+
+    settable = await devices["m"].read()
+    assert (settable["m"]["value"], settable["m_setpoint"]["value"]) == ("ACQUIRING", "IDLE")
+    assert (await devices["m"].describe())["m_setpoint"]["choices"] == list(_WORDS)
+    assert (await devices["r"].read())["r"]["value"] == "DONE"
+    assert (await devices["go"].read())["go"]["value"] == "IDLE"
+    assert (await devices["go"].describe())["go"]["choices"] == list(_WORDS)
+
+
+async def test_the_idle_check_reads_the_raw_value_of_an_enum_status() -> None:
+    fake = _acting()
+    device = ConnectorTriggerable(
+        fake,
+        _COMMAND,
+        _STATUS,
+        idle=0,
+        timeout_s=5.0,
+        name="go",
+        value_type="enum",
+        options=("DONE", "BUSY"),
+    )
+
+    status = device.trigger()
+    await status
+
+    assert status.success
+    assert fake.readbacks[_STATUS] == 0
+    assert (await device.read())["go"]["value"] == "DONE"
+
+
+async def test_build_devices_hands_each_device_its_value_types() -> None:
+    devices = await build_devices(
+        [SettableSpec("m", "SP", "RB", value_type="bool", setpoint_value_type="int")],
+        [ReadableSpec("r", "R", value_type="string")],
+        FakeConnector(),
+        triggerables=[TriggerableSpec("go", _COMMAND, _STATUS, 0, 5.0, value_type="bool")],
+    )
+
+    assert (await devices["m"].describe())["m"]["dtype"] == "boolean"
+    assert (await devices["m"].describe())["m_setpoint"]["dtype"] == "integer"
+    assert (await devices["r"].describe())["r"]["dtype"] == "string"
+    assert (await devices["go"].describe())["go"]["dtype"] == "boolean"
+
+
+async def test_build_devices_hands_each_readable_its_shape() -> None:
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 500, "S:1": 0.0})
+
+    devices = await build_devices(
+        readables=[
+            ReadableSpec(name="w1", read_pv="W:1", shape=(500,)),
+            ReadableSpec(name="s1", read_pv="S:1"),
+        ],
+        connector=fake,
+    )
+
+    assert (await devices["w1"].describe())["w1"]["shape"] == [500]
+    assert (await devices["s1"].describe())["s1"] == {
+        "source": "connector:S:1",
+        "dtype": "number",
+        "shape": [],
+    }
+
+
+def test_a_count_on_a_waveform_readable_records_its_true_shape() -> None:
+    """A real RunEngine records the descriptor the facility states and a cell of its length."""
+    import numpy as np
+    from bluesky import RunEngine
+    from bluesky import plans as bp
+
+    fake = FakeConnector(readbacks={"W:1": np.linspace(0.0, 1.0, 500)})
+    device = ConnectorReadable(fake, "W:1", name="w1", shape=(500,))
+    documents: list[tuple[str, dict[str, Any]]] = []
+
+    RunEngine(context_managers=[])(
+        bp.count([device]), lambda name, doc: documents.append((name, doc))
+    )
+
+    (descriptor,) = [doc for name, doc in documents if name == "descriptor"]
+    (event,) = [doc for name, doc in documents if name == "event"]
+    key = descriptor["data_keys"]["w1"]
+    assert (key["dtype"], key["shape"]) == ("array", [500])
+    assert len(event["data"]["w1"]) == 500
+
+
+async def test_a_settable_with_a_shape_describes_an_array() -> None:
+    """A settable given the facility's length describes the value under its name
+    as an array of that length; a distinct setpoint and a scalar settable stay scalar."""
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5, "W:SP": 0.0, "S:1": 0.0})
+    aliased = ConnectorSettable(fake, "W:1", name="w1", value_type="waveform", shape=(5,))
+    distinct = ConnectorSettable(fake, "W:SP", readback_pv="W:1", name="w2", shape=(5,))
+    scalar = ConnectorSettable(fake, "S:1", name="s1")
+
+    assert await aliased.describe() == {
+        "w1": {"source": "connector:W:1", "dtype": "array", "shape": [5]}
+    }
+    described = await distinct.describe()
+    assert (described["w2"]["dtype"], described["w2"]["shape"]) == ("array", [5])
+    assert (described["w2_setpoint"]["dtype"], described["w2_setpoint"]["shape"]) == (
+        "number",
+        [],
+    )
+    assert (await scalar.describe())["s1"]["shape"] == []
+    assert fake.read_calls == []
+
+
+async def test_build_devices_hands_each_settable_its_shape() -> None:
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5, "S:1": 0.0})
+
+    devices = await build_devices(
+        [
+            SettableSpec("w1", "W:1", value_type="waveform", shape=(5,)),
+            SettableSpec("s1", "S:1"),
+        ],
+        connector=fake,
+    )
+
+    assert (await devices["w1"].describe())["w1"]["shape"] == [5]
+    assert (await devices["s1"].describe())["s1"]["shape"] == []
+
+
+def test_a_run_that_moves_a_waveform_settable_records_its_true_shape() -> None:
+    """A real RunEngine that moves a waveform settable records the descriptor the
+    facility states and a cell of its length."""
+    from bluesky import RunEngine
+    from bluesky import plan_stubs as bps
+    from bluesky import preprocessors as bpp
+
+    demand = [1.0, 2.0, 3.0, 4.0, 5.0]
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5})
+    device = ConnectorSettable(fake, "W:1", name="w1", value_type="waveform", shape=(5,))
+    documents: list[tuple[str, dict[str, Any]]] = []
+
+    @bpp.run_decorator()
+    def move_and_read():
+        yield from bps.mv(device, demand)
+        yield from bps.trigger_and_read([device])
+
+    RunEngine(context_managers=[])(move_and_read(), lambda name, doc: documents.append((name, doc)))
+
+    (descriptor,) = [doc for name, doc in documents if name == "descriptor"]
+    (event,) = [doc for name, doc in documents if name == "event"]
+    key = descriptor["data_keys"]["w1"]
+    assert (key["dtype"], key["shape"]) == ("array", [5])
+    assert list(event["data"]["w1"]) == demand
+
+
 async def test_a_settable_with_a_distinct_readback_reports_its_demand_too() -> None:
     """``<name>`` is where the device is, ``<name>_setpoint`` where it was told to go.
 
@@ -753,3 +999,256 @@ async def test_the_timeout_names_the_bound(monkeypatch: pytest.MonkeyPatch) -> N
 
     with pytest.raises(TimeoutError, match=rf"readback RB did not settle to -3\.0 ± {_BAND:g}"):
         await device.set(-3.0)
+
+
+# --- a command a plan triggers ------------------------------------------------
+
+_COMMAND = "ES1:MCA01:ACQ"
+_STATUS = "ES1:MCA01:ACQ_STATUS"
+
+
+_ACT_TIMEOUT_S = 5.0
+"""The ``timeout_s`` the command states for one act: longer than any act these tests complete."""
+
+_UNANSWERED_ACT_TIMEOUT_S = _ACT_TIMEOUT_S / 100
+"""The ``timeout_s`` stated for a command whose status never moves: the device's own
+bound, which ends that act with ``CommandNoEffectError``; the test waits on the error."""
+
+
+def _triggerable(fake: FakeConnector, timeout_s: float = _ACT_TIMEOUT_S) -> ConnectorTriggerable:
+    return ConnectorTriggerable(fake, _COMMAND, _STATUS, idle=0, timeout_s=timeout_s, name="mca")
+
+
+def _acting() -> FakeConnector:
+    """A connector whose status leaves idle and returns once the command is written."""
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    fake.responses[_COMMAND] = (_STATUS, [1, 0])
+    return fake
+
+
+async def test_trigger_fires_through_the_checked_write_unconfirmed_and_waits_for_the_act() -> None:
+    fake = _acting()
+    device = _triggerable(fake)
+
+    status = device.trigger()
+    await status
+
+    assert status.success
+    assert fake.write_calls == [(_COMMAND, 1, {"confirm": False})]
+    assert fake.readbacks[_STATUS] == 0
+    assert fake.subscribers == {}
+
+
+async def test_a_busy_status_refuses_the_trigger_and_writes_nothing() -> None:
+    fake = _acting()
+    fake.readbacks[_STATUS] = 1
+    device = _triggerable(fake)
+
+    with pytest.raises(CommandBusyError):
+        await device.trigger()
+
+    assert fake.write_calls == []
+
+
+async def test_a_status_that_never_moves_fails_the_trigger() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    device = _triggerable(fake, timeout_s=_UNANSWERED_ACT_TIMEOUT_S)
+
+    with pytest.raises(CommandNoEffectError):
+        await device.trigger()
+
+    assert [address for address, _value, _kwargs in fake.write_calls] == [_COMMAND]
+
+
+async def test_a_trigger_with_no_effect_is_judged_after_its_start_window() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    device = ConnectorTriggerable(
+        fake,
+        _COMMAND,
+        _STATUS,
+        idle=0,
+        timeout_s=_ACT_TIMEOUT_S,
+        name="mca",
+        start_s=_UNANSWERED_ACT_TIMEOUT_S,
+    )
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await device.trigger()
+
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
+def _holding() -> FakeConnector:
+    """A connector whose status read waits until the trigger reading it is cancelled."""
+    fake = _acting()
+    fake.hold_reads.add(_STATUS)
+    fake.read_held_here = asyncio.Event()
+    return fake
+
+
+async def test_a_second_trigger_while_one_runs_is_refused() -> None:
+    fake = _holding()
+    device = _triggerable(fake)
+    first = device.trigger()
+    await fake.read_held_here.wait()
+
+    with pytest.raises(RuntimeError, match="mca: the previous trigger is still running"):
+        await device.trigger()
+
+    device.cancel_trigger()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert fake.write_calls == []
+
+
+async def test_pause_before_the_write_cancels_and_nothing_is_written() -> None:
+    fake = _holding()
+    device = _triggerable(fake)
+    status = device.trigger()
+    await fake.read_held_here.wait()
+
+    await device.pause()
+
+    with pytest.raises(asyncio.CancelledError):
+        await status
+    assert not status.success
+    assert fake.write_calls == []
+    assert fake.subscribers == {}
+    device.resume()
+    assert fake.write_calls == []
+
+
+async def test_trigger_writes_is_what_trigger_sends() -> None:
+    fake = _acting()
+    device = _triggerable(fake)
+
+    stated = device.trigger_writes()
+
+    assert stated == (ChannelWrite(_COMMAND, 1),)
+    assert fake.read_calls == [] and fake.write_calls == []
+    await device.trigger()
+    assert [(address, value) for address, value, _kwargs in fake.write_calls] == [
+        tuple(write) for write in stated
+    ]
+
+
+async def test_a_triggerable_reads_its_status_under_its_name() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    device = _triggerable(fake)
+
+    reading = await device.read()
+    described = await device.describe()
+
+    assert list(reading) == ["mca"]
+    assert reading["mca"]["value"] == 0
+    assert fake.read_calls == [_STATUS]
+    assert list(described) == ["mca"]
+    assert described["mca"]["source"] == f"connector:{_STATUS}"
+    assert device.hints == {"fields": ["mca"]}
+
+
+async def test_build_devices_builds_a_triggerable_from_its_spec() -> None:
+    fake = _acting()
+    spec = TriggerableSpec("mca", _COMMAND, _STATUS, 0, 5.0)
+
+    devices = await build_devices(connector=fake, triggerables=[spec])
+
+    assert isinstance(devices["mca"], ConnectorTriggerable)
+    assert devices["mca"].trigger_writes() == (ChannelWrite(_COMMAND, 1),)
+
+
+async def test_build_devices_gives_a_triggerable_its_start_window() -> None:
+    fake = FakeConnector(readbacks={_STATUS: 0})
+    spec = TriggerableSpec(
+        "mca", _COMMAND, _STATUS, 0, _ACT_TIMEOUT_S, start_s=_UNANSWERED_ACT_TIMEOUT_S
+    )
+
+    devices = await build_devices(connector=fake, triggerables=[spec])
+
+    with pytest.raises(CommandNoEffectError) as failed:
+        await devices["mca"].trigger()
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
+async def test_build_devices_builds_a_positioner_for_a_started_spec() -> None:
+    act = CommandAct(_COMMAND, _STATUS, 0, _ACT_TIMEOUT_S)
+    started = SettableSpec(
+        "stage", "STAGE:SP", "STAGE:RB", started_by=act, start_s=_UNANSWERED_ACT_TIMEOUT_S
+    )
+    plain = SettableSpec("quad", "QUAD:SP")
+    fake = FakeConnector(readbacks={_STATUS: 0, "STAGE:SP": 0.0, "STAGE:RB": 0.0})
+
+    devices = await build_devices([started, plain], connector=fake)
+
+    assert isinstance(devices["stage"], ConnectorPositioner)
+    assert type(devices["quad"]) is ConnectorSettable
+    with pytest.raises(CommandNoEffectError) as failed:
+        await devices["stage"].set(2.0)
+    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
+
+
+def _one_device_of_each_kind() -> list[Any]:
+    from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector
+
+    fake = FakeConnector()
+    act = CommandAct(_COMMAND, _STATUS, 0, 5.0)
+    return [
+        ConnectorSettable(fake, "SP", name="aliased"),
+        ConnectorSettable(fake, "SP", "RB", name="paired"),
+        ConnectorPositioner(fake, "STAGE:SP", "STAGE:RB", started_by=act, name="stage"),
+        ConnectorReadable(fake, "BPM", name="bpm"),
+        _triggerable(fake),
+        ConnectorDetector(
+            fake,
+            _COMMAND,
+            _STATUS,
+            0,
+            5.0,
+            results=[ReadableSpec("C", "C"), ReadableSpec("W", "W", shape=(4,))],
+            name="det",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "index",
+    range(6),
+    ids=["aliased", "paired", "positioner", "readable", "triggerable", "detector"],
+)
+async def test_data_keys_are_exactly_what_describe_returns(index: int) -> None:
+    device = _one_device_of_each_kind()[index]
+
+    assert device.data_keys() == tuple(await device.describe())
+
+
+class _SlowToUnsubscribe(FakeConnector):
+    """A fake whose unsubscribe takes several turns of the loop."""
+
+    async def unsubscribe(self, subscription: str) -> None:
+        for _ in range(5):
+            await asyncio.sleep(0)
+        await super().unsubscribe(subscription)
+
+
+async def test_pause_returns_after_the_cut_trigger_has_told_its_watchers() -> None:
+    fake = _SlowToUnsubscribe(readbacks={_STATUS: 0})
+    fake.hold_reads.add(_STATUS)
+    fake.read_held_here = asyncio.Event()
+    device = _triggerable(fake)
+    status = device.trigger()
+    told: list[Any] = []
+    status.add_callback(told.append)
+    await fake.read_held_here.wait()
+
+    await device.pause()
+
+    assert told == [status]
+    assert fake.subscribers == {}
+
+
+async def test_pause_with_no_trigger_running_returns() -> None:
+    device = _triggerable(_acting())
+
+    await device.pause()
+    await device.trigger()
+    await device.pause()

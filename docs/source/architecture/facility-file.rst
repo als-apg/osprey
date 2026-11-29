@@ -198,9 +198,10 @@ stages and a stage runs only when every earlier one is clean:
    * - wiring
      - Fills each wiring record's direction, unit, value range and start
        value from its model's engine, and marks each command channel; then
-       checks each command's ``timeout_s`` and its status's ``idle`` as
-       :doc:`/how-to/describe-your-facility` states them, and stops with
-       ``command-invalid`` when one is wrong.
+       checks each command's ``timeout_s`` and its status's ``idle``, each
+       setpoint's ``started_by`` and ``stopped_by``, each detector's ``acquire`` and
+       ``results`` as :doc:`/how-to/describe-your-facility` states them, and
+       stops with ``command-invalid`` or ``detector-invalid`` when one is wrong.
    * - compute
      - Positions, places, ordinals and groups, read off the decks, and the
        checks only a deck can answer.
@@ -358,9 +359,13 @@ use and the models. It is how an agent knows the facility's own words without
 a prompt written by hand.
 
 **Bluesky.** One settable per setpoint and one readable per readback. A
-settable reads back its pair when the pair is another channel, and settles
-within the setpoint's ``tolerance``, else within the motion its readback's
-seed declares, else within the profile's floor.
+command whose status states ``idle`` and which states ``timeout_s`` is one
+triggerable and no settable. A device that states ``acquire`` and ``results``
+is one detector, named by its id. A command that a setpoint names under
+``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
+device of its own. A settable reads back its pair when the pair is another
+channel, and settles within the setpoint's ``tolerance``, else within the
+motion its readback's seed declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth

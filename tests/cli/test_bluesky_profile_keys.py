@@ -75,7 +75,7 @@ def test_every_valid_key_is_accepted_and_read() -> None:
             "settle_timeout_s": 30.0,
             "settle_tolerance": 0.001,
             "live_max_runs": 4,
-            "live_max_rows_per_run": 200,
+            "live_max_bytes_per_run": 200,
         },
     }
 
@@ -92,7 +92,7 @@ def test_every_valid_key_is_accepted_and_read() -> None:
         settle_timeout_s=30.0,
         settle_tolerance=0.001,
         live_max_runs=4,
-        live_max_rows_per_run=200,
+        live_max_bytes_per_run=200,
     )
 
 
@@ -127,10 +127,10 @@ def test_empty_block_still_takes_the_defaults() -> None:
         pytest.param("settle_tolerance", -1e-9, id="settle-tolerance-negative"),
         pytest.param("settle_tolerance", True, id="settle-tolerance-bool"),
         pytest.param("settle_tolerance", "abc", id="settle-tolerance-string"),
-        # Retaining zero runs or zero rows evicts everything the moment it lands.
+        # Retaining zero runs or zero bytes evicts everything the moment it lands.
         *(
             pytest.param(key, value, id=f"{key.replace('_', '-')}-{kind}")
-            for key in ("live_max_runs", "live_max_rows_per_run")
+            for key in ("live_max_runs", "live_max_bytes_per_run")
             for value, kind in ((0, "zero"), (-5, "negative"), (True, "bool"), ("abc", "string"))
         ),
     ],
@@ -167,7 +167,7 @@ def test_live_buffer_caps_default_when_unstated() -> None:
 
     assert profile.bluesky is not None
     assert profile.bluesky.live_max_runs == BlueskyConfig.live_max_runs
-    assert profile.bluesky.live_max_rows_per_run == BlueskyConfig.live_max_rows_per_run
+    assert profile.bluesky.live_max_bytes_per_run == BlueskyConfig.live_max_bytes_per_run
 
 
 def test_settle_keys_read_an_authored_integer_as_a_float() -> None:

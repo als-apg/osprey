@@ -48,12 +48,6 @@ def test_the_validator_accepts_these_roles() -> None:
 
 
 def test_the_example_facility_declares_none_of_these_roles() -> None:
-    # An example with no signals file of its own declares no signal role.
-    rows = (
-        yaml.safe_load(EXAMPLE_SIGNALS.read_text(encoding="utf-8"))
-        if EXAMPLE_SIGNALS.is_file()
-        else []
-    )
-    declared = {row["name"] for row in rows}
+    declared = {row["name"] for row in yaml.safe_load(EXAMPLE_SIGNALS.read_text(encoding="utf-8"))}
 
     assert not declared & set(STAGE_AND_ACQUISITION_ROLES)

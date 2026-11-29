@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -36,6 +38,11 @@ from osprey.services.bluesky_bridge.plan_validation import (
     _static_allowlist_check,
     hash_plan_body,
     validate_plan,
+)
+from osprey.services.bluesky_bridge.plan_writes import (
+    ChannelWrite,
+    UndeclaredWriteError,
+    held_to_declaration,
 )
 from osprey_connectors.ipc._host import EPICS_ENV_PREFIXES
 
@@ -583,6 +590,7 @@ _ROLE_MOCK_BODY_HEADER = textwrap.dedent(
         MovableChannel,
         MovableChannels,
         ReadableChannels,
+        TriggeredChannels,
         scan_metadata,
     )
 
@@ -591,6 +599,84 @@ _ROLE_MOCK_BODY_HEADER = textwrap.dedent(
         "description": "Asserts the mock devices the dry-run built for it.",
         "writes": True,
     }
+    """
+)
+
+_COUNTS, _STATE = "ES1:DET:MCA:01:COUNTS:RB", "ES1:DET:MCA:01:STATE"
+
+#: What the worker states for a detector and a readable whose channel is a word
+#: (``qserver_startup.describe_devices``).
+_DESCRIBED = {
+    "ES1-MCA01": {
+        "kind": "detector",
+        "data_keys": {
+            _COUNTS: {"source": f"connector:{_COUNTS}", "dtype": "number", "shape": []},
+            _STATE: {
+                "source": f"connector:{_STATE}",
+                "dtype": "string",
+                "shape": [],
+                "choices": ["OK", "LOW"],
+            },
+        },
+    },
+    "rb1": {
+        "kind": "readable",
+        "data_keys": {
+            "rb1": {
+                "source": "connector:RB1",
+                "dtype": "string",
+                "shape": [],
+                "choices": ["OPEN", "CLOSED"],
+            }
+        },
+    },
+}
+
+_DETECTOR_PARAMS = textwrap.dedent(
+    """\
+    class PARAMS(BaseModel):
+        detectors: TriggeredChannels = Field(..., min_length=1)
+        monitors: ReadableChannels = Field(default_factory=list)
+    """
+)
+
+_DETECTOR_READS_ITS_RESULTS = textwrap.dedent(
+    f"""\
+    def build_plan(devices, params):
+        detector = devices["ES1-MCA01"]
+        monitor = devices["rb1"]
+
+        @bpp.run_decorator(
+            md=scan_metadata(
+                movable=[], readable=params.monitors, points=1, triggered=params.detectors
+            )
+        )
+        def _one():
+            reading = yield from bps.trigger_and_read([detector, monitor])
+            if set(reading) != {{{_COUNTS!r}, {_STATE!r}, "rb1"}}:
+                raise AssertionError(f"recorded columns {{sorted(reading)}}")
+            if reading[{_STATE!r}]["value"] != "OK" or reading["rb1"]["value"] != "OPEN":
+                raise AssertionError("a word channel did not rehearse as its word")
+
+        return _one()
+    """
+)
+
+_DETECTOR_COUNTS_ONCE = textwrap.dedent(
+    """\
+    def build_plan(devices, params):
+        detector = devices["ES1-MCA01"]
+        monitor = devices["rb1"]
+
+        @bpp.run_decorator(
+            md=scan_metadata(
+                movable=[], readable=params.monitors, points=1, triggered=params.detectors
+            )
+        )
+        def _one():
+            yield from bps.trigger_and_read([detector, monitor])
+
+        return _one()
     """
 )
 
@@ -851,6 +937,185 @@ class TestDryRunRoleMocks:
         assert result.readable_channels == tuple(
             sorted(sample_args["readbacks"] + sample_args["monitors"])
         )
+
+    async def test_a_count_on_a_triggered_channel_passes_and_names_it(self):
+        """A triggered channel gets the triggerable stand-in, a plan that only
+        triggers and reads passes, and the pass names the triggered channel
+        apart from the read ones."""
+        body = _role_mock_body(
+            textwrap.dedent(
+                """\
+                class PARAMS(BaseModel):
+                    detectors: TriggeredChannels = Field(..., min_length=1)
+                    readbacks: ReadableChannels = Field(default_factory=list)
+                """
+            ),
+            textwrap.dedent(
+                """\
+                def build_plan(devices, params):
+                    detector = devices["d1"]
+                    readable = devices["b1"]
+                    _assert_mock_kinds(
+                        {"d1": detector, "b1": readable},
+                        {"d1": "MockTriggerable", "b1": "MockReadable"},
+                    )
+
+                    @bpp.stage_decorator([detector, readable])
+                    @bpp.run_decorator(
+                        md=scan_metadata(
+                            movable=[],
+                            readable=params.readbacks,
+                            points=2,
+                            triggered=params.detectors,
+                        )
+                    )
+                    def _count():
+                        for _ in range(2):
+                            yield from bps.trigger_and_read([detector, readable])
+                        if detector.trigger_count != 2:
+                            raise AssertionError(f"triggered {detector.trigger_count} times")
+
+                    return _count()
+                """
+            ),
+        )
+        result = await validate_plan(
+            body,
+            plan_name="role_mocks",
+            sample_args={"detectors": ["d1"], "readbacks": ["b1"]},
+        )
+
+        assert result.passed is True, result.reasons
+        assert result.triggered_channels == ("d1",)
+        assert result.movable_channels == ()
+        assert result.readable_channels == ("b1",)
+
+    async def test_the_triggered_stand_in_records_the_column_the_device_records(self):
+        """The stand-in reports one data key named exactly for the channel, the
+        column a real triggered device records, so what a dry run proves about
+        the run's columns holds for the real run."""
+        body = _role_mock_body(
+            textwrap.dedent(
+                """\
+                class PARAMS(BaseModel):
+                    detectors: TriggeredChannels = Field(..., min_length=1)
+                """
+            ),
+            textwrap.dedent(
+                """\
+                def build_plan(devices, params):
+                    detector = devices["d1"]
+
+                    @bpp.run_decorator(
+                        md=scan_metadata(
+                            movable=[], readable=[], points=1, triggered=params.detectors
+                        )
+                    )
+                    def _one():
+                        reading = yield from bps.trigger_and_read([detector])
+                        if set(reading) != {"d1"}:
+                            raise AssertionError(f"recorded columns {sorted(reading)}")
+                        if detector.trigger_writes()[0].address != "d1":
+                            raise AssertionError("the stand-in states no write to its channel")
+
+                    return _one()
+                """
+            ),
+        )
+        result = await validate_plan(
+            body, plan_name="role_mocks", sample_args={"detectors": ["d1"]}
+        )
+
+        assert result.passed is True, result.reasons
+        assert result.triggered_channels == ("d1",)
+        from osprey.services.bluesky_bridge.devices.mock import build_devices as build_mock_devices
+
+        stand_ins = await build_mock_devices(
+            settable_names=(), readable_names=(), triggered_names=("d1",)
+        )
+        assert set(await stand_ins["d1"].describe()) == {"d1"}
+
+    async def test_a_described_detectors_stand_in_records_the_run_keys(self):
+        """A detector the worker described rehearses with exactly its run's
+        columns, each described as the run describes it, a word as the word."""
+        body = _role_mock_body(_DETECTOR_PARAMS, _DETECTOR_READS_ITS_RESULTS)
+
+        result = await validate_plan(
+            body,
+            plan_name="role_mocks",
+            sample_args={"detectors": ["ES1-MCA01"], "monitors": ["rb1"]},
+            described=_DESCRIBED,
+        )
+
+        assert result.passed is True, result.reasons
+        assert result.triggered_channels == ("ES1-MCA01",)
+        assert result.stand_ins == ()
+
+    async def test_a_described_settable_rehearses_with_its_run_keys(self):
+        """A settable the worker described records its readback and its demand
+        under the run's keys, each holding the value it was moved to."""
+        body = _role_mock_body(
+            textwrap.dedent(
+                """\
+                class PARAMS(BaseModel):
+                    axis: MovableChannel
+                    monitors: ReadableChannels = Field(..., min_length=1)
+                """
+            ),
+            textwrap.dedent(
+                """\
+                def build_plan(devices, params):
+                    axis = devices["sp1"]
+                    monitor = devices["rb1"]
+
+                    @bpp.run_decorator(
+                        md=scan_metadata(movable=[params.axis], readable=params.monitors, points=1)
+                    )
+                    def _one():
+                        yield from bps.mv(axis, 2.5)
+                        reading = yield from bps.trigger_and_read([axis, monitor])
+                        values = {key: reading[key]["value"] for key in ("sp1", "sp1_setpoint")}
+                        if values != {"sp1": 2.5, "sp1_setpoint": 2.5}:
+                            raise AssertionError(f"recorded {values}")
+
+                    return _one()
+                """
+            ),
+        )
+        number = {"source": "connector:SP1", "dtype": "number", "shape": []}
+        described = {
+            "sp1": {"kind": "settable", "data_keys": {"sp1": number, "sp1_setpoint": number}}
+        }
+
+        result = await validate_plan(
+            body,
+            plan_name="role_mocks",
+            sample_args={"axis": "sp1", "monitors": ["rb1"]},
+            described=described,
+        )
+
+        assert result.passed is True, result.reasons
+        assert result.stand_ins == ("rb1",)
+
+    async def test_an_undescribed_detector_is_named_as_a_stand_in(self):
+        """With no worker answering, the stand-in records under its own name:
+        a plan reading the run's columns fails, and a pass names its stand-ins."""
+        failing = await validate_plan(
+            _role_mock_body(_DETECTOR_PARAMS, _DETECTOR_READS_ITS_RESULTS),
+            plan_name="role_mocks",
+            sample_args={"detectors": ["ES1-MCA01"], "monitors": ["rb1"]},
+        )
+        passing = await validate_plan(
+            _role_mock_body(_DETECTOR_PARAMS, _DETECTOR_COUNTS_ONCE),
+            plan_name="role_mocks",
+            sample_args={"detectors": ["ES1-MCA01"], "monitors": ["rb1"]},
+            described={"rb1": _DESCRIBED["rb1"]},
+        )
+
+        assert failing.passed is False
+        assert "recorded columns" in " ".join(failing.reasons)
+        assert passing.passed is True, passing.reasons
+        assert passing.stand_ins == ("ES1-MCA01",)
 
     async def test_a_pass_with_no_declared_role_reports_no_channels(self):
         """The fallback mocks a role-less body is driven against are the dry
@@ -1127,7 +1392,102 @@ class TestDeclaredPointCountGate:
         ],
     )
     def test_the_writes_declaration_is_read_statically_off_the_body(self, body, expected):
-        assert plan_validation._declares_writes(body) is expected
+        assert plan_validation.declares_writes(body) is expected
+
+
+# =========================================================================
+# Stage 3: the dry run is held to the body's own `writes` declaration, the
+# same guard the launch runs, so an undeclared write fails before upload in
+# the launch's own words.
+# =========================================================================
+
+
+def _launch_refusal(plan_name: str, address: str) -> str:
+    """The reason a dry run reports for the launch's refusal of ``address``.
+
+    Built from the launch's own guard over a one-message stub, so the tests
+    pin "the same words as the launch", not a copy of its sentence.
+    """
+
+    class _Stub:
+        name = address
+
+        def set(self, _value):  # pragma: no cover - never driven
+            raise AssertionError("the guard refuses before the write")
+
+        def set_writes(self, value):
+            return (ChannelWrite(address, value),)
+
+    message = SimpleNamespace(command="set", obj=_Stub(), args=(1.0,))
+    with pytest.raises(UndeclaredWriteError) as refused:
+        next(held_to_declaration(plan_name, False, iter([message])))
+    return f"Dry-run failed: UndeclaredWriteError: {refused.value}"
+
+
+def _moving_body(params_source: str = _GATE_PARAMS) -> str:
+    return _role_mock_body(params_source, "def build_plan(devices, params):\n" + _DRIVE_ONE_POINT)
+
+
+_COUNT_ON_A_DETECTOR = textwrap.dedent(
+    """\
+    def build_plan(devices, params):
+        detector = devices[params.detectors[0]]
+
+        @bpp.stage_decorator([detector])
+        @bpp.run_decorator(
+            md=scan_metadata(movable=[], readable=[], points=1, triggered=params.detectors)
+        )
+        def _count():
+            yield from bps.trigger_and_read([detector])
+
+        return _count()
+    """
+)
+
+_DETECTOR_ONLY_PARAMS = textwrap.dedent(
+    """\
+    class PARAMS(BaseModel):
+        detectors: TriggeredChannels = Field(..., min_length=1)
+    """
+)
+
+
+class TestDryRunHeldToDeclaration:
+    async def test_a_plan_that_moves_without_declaring_writes_fails_in_the_launchs_words(self):
+        body = _moving_body().replace('"writes": True', '"writes": False')
+
+        result = await validate_plan(body, plan_name="role_mocks", sample_args=_GATE_SAMPLE_ARGS)
+
+        assert result.passed is False
+        assert result.reasons == [_launch_refusal("role_mocks", "c1")]
+
+    async def test_the_same_plan_declaring_writes_passes(self):
+        result = await validate_plan(
+            _moving_body(), plan_name="role_mocks", sample_args=_GATE_SAMPLE_ARGS
+        )
+
+        assert result.passed is True, result.reasons
+
+    async def test_a_plan_that_triggers_without_declaring_writes_fails(self):
+        body = _role_mock_body(_DETECTOR_ONLY_PARAMS, _COUNT_ON_A_DETECTOR).replace(
+            '"writes": True', '"writes": False'
+        )
+
+        result = await validate_plan(
+            body, plan_name="role_mocks", sample_args={"detectors": ["d1"]}
+        )
+
+        assert result.passed is False
+        assert result.reasons == [_launch_refusal("role_mocks", "d1")]
+
+    async def test_a_body_with_no_plan_metadata_is_held_as_read_only(self):
+        body = re.sub(r"PLAN_METADATA = \{.*?\n\}\n", "", _moving_body(), flags=re.S)
+        assert "PLAN_METADATA" not in body
+
+        result = await validate_plan(body, plan_name="role_mocks", sample_args=_GATE_SAMPLE_ARGS)
+
+        assert result.passed is False
+        assert result.reasons == [_launch_refusal("role_mocks", "c1")]
 
 
 # =========================================================================

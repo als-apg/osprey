@@ -286,13 +286,17 @@ def _describe_glob(member_root: Path) -> str | None:
         return None
 
 
+#: Bounds each git question the tag hint asks, in seconds.
+_GIT_HINT_TIMEOUT_S = 10
+
+
 def _tag_fetch_hint(member_root: Path, glob: str | None) -> str:
     """The command that fetches what *member_root*'s version needs, as one line, or ``""``.
 
     A shallow clone (``git clone --depth 1``) reaches no tag even after
     ``git fetch --tags``, so it is named apart from a full clone that only
-    lacks tags. Asked only on the refusal path; a git that cannot answer adds
-    nothing.
+    lacks tags. Asked only on the refusal path; a git that times out is named,
+    and one that cannot run adds nothing.
     """
 
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -300,7 +304,7 @@ def _tag_fetch_hint(member_root: Path, glob: str | None) -> str:
             ["git", "-C", str(member_root), *args],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=_GIT_HINT_TIMEOUT_S,
         )
 
     try:
@@ -311,6 +315,11 @@ def _tag_fetch_hint(member_root: Path, glob: str | None) -> str:
             return f"This checkout is shallow:  git -C {member_root} fetch --unshallow --tags\n"
         if git("describe", "--tags", *(["--match", glob] if glob else [])).returncode != 0:
             return f"This checkout reaches no tag:  git -C {member_root} fetch --tags\n"
+    except subprocess.TimeoutExpired:
+        return (
+            "Could not check this checkout's tags:  "
+            f"git did not answer within {_GIT_HINT_TIMEOUT_S} s\n"
+        )
     except (OSError, subprocess.SubprocessError):
         pass
     return ""

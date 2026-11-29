@@ -272,6 +272,44 @@ def test_declared_readable_columns_are_drawn_before_the_rest():
     assert [panel.title for panel in figure.panels] == ["bpm1", "temperature"]
 
 
+_COUNTS, _SPECTRUM, _STATE = "DET:COUNTS", "DET:SPECTRUM", "DET:STATE"
+
+
+def test_a_declared_detectors_results_lead_the_panels():
+    """A detector has no column of its own; the columns the run recorded under
+    it lead, in the order it recorded them, and its waveform is not drawn."""
+    figure = default_figure(
+        _window(
+            ["motor1", "temperature", _SPECTRUM, _COUNTS],
+            [[1.0, 300.0, [1.0, 2.0], 5.0], [2.0, 301.0, [3.0, 4.0], 6.0]],
+        ),
+        reason=REASON_NO_RENDER,
+        partial=False,
+        source="live",
+        movable=["motor1"],
+        readable=["DET"],
+        objects={"DET": [_COUNTS, _SPECTRUM], "motor1": ["motor1"]},
+    )
+
+    assert [panel.title for panel in figure.panels] == [_COUNTS, "temperature"]
+    assert all(panel.x_label == "motor1" for panel in figure.panels)
+
+
+def test_a_word_result_of_a_declared_detector_is_not_drawn():
+    """A detector's word column goes the way of any text column: no panel."""
+    figure = default_figure(
+        _window(["motor1", _STATE, _COUNTS], [[1.0, "IDLE", 5.0], [2.0, "BUSY", 6.0]]),
+        reason=REASON_NO_RENDER,
+        partial=False,
+        source="live",
+        movable=["motor1"],
+        readable=["DET"],
+        objects={"DET": [_STATE, _COUNTS]},
+    )
+
+    assert [panel.title for panel in figure.panels] == [_COUNTS]
+
+
 def test_a_channel_read_through_a_child_signal_resolves_to_its_column():
     # A mock device reads back under "<channel>-<signal>"; the connector reads
     # back under the bare channel name. Both must find their column.
@@ -687,3 +725,51 @@ def test_each_axis_states_the_unit_its_column_declares(movable: tuple[str, ...])
             assert panel.x_units == window.units[movable[0]]
         else:
             assert (panel.x_columns, panel.x_units) == (None, None)
+
+
+# --- Array columns -----------------------------------------------------------
+
+
+def test_an_array_column_is_named_and_not_drawn():
+    figure = default_figure(
+        _window(["counts", "spec"], [[812.0, [0.0, 5.0, 2.0]], [790.0, [1.0, None, 0.0]]]),
+        reason=REASON_NO_RENDER,
+        partial=False,
+        source="live",
+    )
+
+    assert [panel.title for panel in figure.panels] == ["counts"]
+    assert figure.panels[0].annotations == [
+        "spec holds an array per row and is not drawn here; "
+        "click one of its cells in the data table to plot it."
+    ]
+
+
+def test_several_array_columns_are_named_in_one_annotation():
+    figure = default_figure(
+        _window(
+            ["wave_a", "counts", "wave_b"],
+            [[[0.0, 1.0], 812.0, [2.0, 3.0]], [None, 790.0, [4.0, 5.0]]],
+        ),
+        reason=REASON_NO_RENDER,
+        partial=False,
+        source="live",
+    )
+
+    assert [panel.title for panel in figure.panels] == ["counts"]
+    assert figure.panels[0].annotations == [
+        "wave_a, wave_b hold an array per row and are not drawn here; "
+        "click one of their cells in the data table to plot them."
+    ]
+
+
+def test_a_run_without_arrays_gains_no_annotation():
+    figure = default_figure(
+        _window(["counts", "status"], [[812.0, "idle"], [790.0, "busy"]]),
+        reason=REASON_NO_RENDER,
+        partial=False,
+        source="live",
+    )
+
+    assert [panel.title for panel in figure.panels] == ["counts"]
+    assert figure.panels[0].annotations == []
