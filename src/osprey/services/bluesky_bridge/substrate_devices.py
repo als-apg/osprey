@@ -93,7 +93,7 @@ only from the host-side deploy/CLI process and from tests.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -165,12 +165,31 @@ def _value_type(
     return kind
 
 
+def move_unconfirmable(record: ChannelRecord, unconfirmed: Collection[str]) -> bool:
+    """Whether ``record`` is a waveform setpoint of one dimension whose move a run
+    cannot confirm: it has a separate readback, or its address is in
+    ``unconfirmed``, the write addresses whose writes are not confirmed.
+
+    Either move waits on the settle check, which compares one number. No I/O.
+    """
+    if record.shape is None or len(record.shape) != 1:
+        return False
+    paired = record.readback is not None and record.readback != record.address
+    return paired or record.address in unconfirmed
+
+
+def _beyond_one_dimension(record: ChannelRecord | None) -> bool:
+    """Whether ``record`` is a channel of more than one dimension."""
+    return record is not None and record.shape is not None and len(record.shape) > 1
+
+
 def _write_entry(
     record: ChannelRecord,
     completions: Mapping[str, CommandCompletion],
     carried: frozenset[str],
     bands: Mapping[str, float],
     kinds: Mapping[str, ChannelRecord],
+    unconfirmed: Collection[str],
 ) -> tuple[str, dict[str, Any]] | None:
     """The device one write-direction record becomes: its device-file section and
     entry, or ``None`` for no device.
@@ -179,8 +198,10 @@ def _write_entry(
     device carries (``carried``) -- a positioner's start act or its stop, a
     detector's acquire -- is no device, nor is a record whose address a run
     cannot record (:func:`is_plan_name`) or one of more than one dimension; any
-    other command with a completion signal is a triggerable, every other write
-    record a settable. A settable
+    other command with a completion signal is a triggerable. A setpoint paired
+    with a readback of more than one dimension is no device, nor is a waveform
+    setpoint whose move cannot be confirmed (:func:`move_unconfirmable`); every
+    other write record is a settable. A settable
     whose ``started_by`` command has a completion signal carries it as
     ``started_by``, after its ``readback``, and its ``stopped_by`` right after
     that. A settable reporting a waveform of one dimension under its name
@@ -188,7 +209,7 @@ def _write_entry(
     """
     if record.address in carried or not is_plan_name(record.address):
         return None
-    if record.shape is not None and len(record.shape) > 1:
+    if _beyond_one_dimension(record):
         return None
     completion = completions.get(record.address)
     if completion is not None:
@@ -197,6 +218,10 @@ def _write_entry(
             **_act(completion),
             **_value_type(kinds.get(completion.status)),
         }
+    if _beyond_one_dimension(kinds.get(record.readback or record.address)):
+        return None
+    if move_unconfirmable(record, unconfirmed):
+        return None
     entry: dict[str, Any] = {"name": record.address, "setpoint": record.address}
     readback = record.address
     if record.readback is not None and record.readback != record.address:
@@ -231,6 +256,7 @@ def devices_document(
     roster: RosterResult,
     motion_bands: Mapping[str, float] | None = None,
     detectors: Sequence[tuple[str, str, Sequence[str]]] = (),
+    unconfirmed: Collection[str] = (),
 ) -> dict[str, list[dict[str, Any]]]:
     """Build the worker's device document from the ``roster``'s records.
 
@@ -295,10 +321,16 @@ def devices_document(
 
     A settable or readable on a waveform channel of one dimension carries
     ``shape: [n]``, the length the facility states of the value it reports
-    under its name, after its ``unit``. A record of more than
-    one dimension, read or write, becomes no device: a run records each
-    reading as one cell of its table, which holds a 1-D array but not an
-    image.
+    under its name, after its ``unit``. A record of more than one dimension,
+    read or write, becomes no device, nor does a setpoint paired with such a
+    readback: a run records each reading as one cell of its table, which holds
+    a 1-D array but not an image.
+
+    A waveform setpoint of one dimension whose move cannot be confirmed
+    becomes no device (:func:`move_unconfirmable`): one with a separate
+    readback, or one in ``unconfirmed``, the write addresses whose writes are
+    not confirmed. A move to it would wait on the settle check, which compares
+    one number, until the timeout.
 
     A record whose address holds ``.`` or ``/`` becomes no device: a run
     records a device under its name, and refuses such a name as a data key. A
@@ -317,6 +349,7 @@ def devices_document(
         motion_bands: Each readback address's motion band, or None.
         detectors: Each detector as ``(device id, acquire address, result
             addresses)``.
+        unconfirmed: The write addresses whose writes are not confirmed.
 
     Returns:
         The device document, ready for :func:`write_devices_file` or the
@@ -360,6 +393,7 @@ def devices_document(
                 started | stops | acquired,
                 bands,
                 kinds,
+                unconfirmed,
             )
             if device is not None:
                 section, entry = device
@@ -435,9 +469,10 @@ def write_devices_file(
     schema: str,
     motion_bands: Mapping[str, float] | None = None,
     detectors: Sequence[tuple[str, str, Sequence[str]]] = (),
+    unconfirmed: Collection[str] = (),
 ) -> dict[str, list[dict[str, Any]]]:
-    """Write the document ``devices_document(roster, motion_bands, detectors)``
-    builds to ``path`` as YAML, and return it.
+    """Write the document ``devices_document(roster, motion_bands, detectors,
+    unconfirmed)`` builds to ``path`` as YAML, and return it.
 
     ``source`` is the roster source the records came from; it is named in the
     file's header via :meth:`~osprey.channel_roster.records.RosterSource.describe`,
@@ -457,7 +492,7 @@ def write_devices_file(
     validate what it just wrote does not have to re-derive or re-read it.
     """
     path = Path(path)
-    document = devices_document(roster, motion_bands, detectors)
+    document = devices_document(roster, motion_bands, detectors, unconfirmed)
     body = yaml_loader.safe_dump(
         document, sort_keys=False, default_flow_style=False, allow_unicode=True
     )

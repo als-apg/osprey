@@ -52,10 +52,12 @@ channel's record states, and a paired settable ``setpoint_value_type``.
 
 A settable or readable on a waveform channel of one dimension carries
 ``shape: [<n>]``, the channel's ``shape``, and each run records it as an array
-of that length.
-A setpoint or readback of more than one dimension is no device, nor is a
-channel whose address holds ``.`` or ``/``: writing the view warns, once per
-build, naming each one.
+of that length. A setpoint or readback of more than one dimension is no device,
+nor is a setpoint paired with such a readback, nor a channel whose address holds
+``.`` or ``/``. A waveform setpoint whose move cannot be confirmed is no device
+either: one with a separate readback, or one whose limits record states
+``confirm: false``, since the settle check compares one number. Writing the view
+warns, once per build, naming each one.
 
 Writing the view warns, once per build, of each scenario that moves a
 toleranced readback beyond its tolerance, and, per lane that does not serve
@@ -132,6 +134,17 @@ def _detectors(records: FacilityRecords) -> list[tuple[str, str, list[str]]]:
     ]
 
 
+def _unconfirmed(records: FacilityRecords) -> frozenset[str]:
+    """The addresses whose writes the limits view states are not confirmed."""
+    from osprey.facility.views.limits import limits_document
+
+    return frozenset(
+        address
+        for address, entry in limits_document(records).items()
+        if isinstance(entry, Mapping) and entry["confirm"] is False
+    )
+
+
 def bluesky_document(records: FacilityRecords) -> dict[str, list[dict[str, Any]]]:
     """The device document of one facility file.
 
@@ -145,7 +158,9 @@ def bluesky_document(records: FacilityRecords) -> dict[str, list[dict[str, Any]]
     from osprey.services.bluesky_bridge.substrate_devices import devices_document
 
     roster = _roster(records, Path(FACILITY_FILE))
-    return devices_document(roster, _motion_bands(records), _detectors(records))
+    return devices_document(
+        roster, _motion_bands(records), _detectors(records), _unconfirmed(records)
+    )
 
 
 def _lanes(inputs: ViewInputs) -> list[tuple[str, bool, float]]:
@@ -205,6 +220,27 @@ def _beyond_one_dimension(records: Sequence[Any]) -> list[str]:
     return warnings
 
 
+def _unconfirmable(roster: Any, unconfirmed: frozenset[str]) -> str | None:
+    """The warning naming each waveform setpoint whose move cannot be confirmed,
+    or ``None``."""
+    from osprey.services.bluesky_bridge.substrate_devices import move_unconfirmable
+
+    addresses = [
+        record.address
+        for record in roster.records
+        if record.direction == "write"
+        and roster.completion(record.address) is None
+        and move_unconfirmable(record, unconfirmed)
+    ]
+    if not addresses:
+        return None
+    summary = (
+        f"{len(addresses)} waveform setpoint channel(s) whose move cannot be confirmed "
+        "are no plan device"
+    )
+    return "\n".join((summary, *addresses))
+
+
 def _unnameable(records: Sequence[Any]) -> str | None:
     """The warning naming each channel whose address a run cannot record, or ``None``."""
     addresses = [
@@ -253,6 +289,7 @@ def write_bluesky_view(root: Path, inputs: ViewInputs) -> list[Path]:
     facility_file = root.parent / FACILITY_FILE
     target = root / BLUESKY_DEVICES_FILE
     roster = _roster(inputs.records, facility_file)
+    unconfirmed = _unconfirmed(inputs.records)
     write_devices_file(
         target,
         roster,
@@ -260,11 +297,15 @@ def write_bluesky_view(root: Path, inputs: ViewInputs) -> list[Path]:
         schema=BLUESKY_DEVICES_SCHEMA,
         motion_bands=_motion_bands(inputs.records),
         detectors=_detectors(inputs.records),
+        unconfirmed=unconfirmed,
     )
     for warning in tolerance_warnings(inputs.records, _lanes(inputs)):
         _warn_once(inputs, warning)
     for left_out in _beyond_one_dimension(roster.records):
         _warn_once(inputs, left_out)
+    unconfirmable = _unconfirmable(roster, unconfirmed)
+    if unconfirmable is not None:
+        _warn_once(inputs, unconfirmable)
     unnamed = _unnameable(roster.records)
     if unnamed is not None:
         _warn_once(inputs, unnamed)
