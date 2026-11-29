@@ -171,6 +171,14 @@ report and would fail outright. The host resolves the version and passes it as
 container. A build that omits the arg still succeeds but honestly reports an
 unknown version rather than a plausible wrong one.
 
+`osprey-connectors` and `osprey-facility` release on their own calendar tags,
+and the framework requires each at a floor on that stream, so each needs its
+own number: `--build-arg OSPREY_CONNECTORS_VERSION=...` and
+`--build-arg OSPREY_FACILITY_VERSION=...`, as printed by
+`scripts/va/member_version.py osprey-connectors` and
+`scripts/va/member_version.py osprey-facility`. The build refuses to start the
+member install without them.
+
 The VA modules under `src/osprey/services/virtual_accelerator/` ship with the
 `src/` copy and the `osprey-connectors` workspace member with the `packages/`
 copy, both of which the `Containerfile` installs, so no extra copy step exists.
