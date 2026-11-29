@@ -686,6 +686,68 @@ def test_a_count_on_a_waveform_readable_records_its_true_shape() -> None:
     assert len(event["data"]["w1"]) == 500
 
 
+async def test_a_settable_with_a_shape_describes_an_array() -> None:
+    """A settable given the facility's length describes the value under its name
+    as an array of that length; a distinct setpoint and a scalar settable stay scalar."""
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5, "W:SP": 0.0, "S:1": 0.0})
+    aliased = ConnectorSettable(fake, "W:1", name="w1", value_type="waveform", shape=(5,))
+    distinct = ConnectorSettable(fake, "W:SP", readback_pv="W:1", name="w2", shape=(5,))
+    scalar = ConnectorSettable(fake, "S:1", name="s1")
+
+    assert await aliased.describe() == {
+        "w1": {"source": "connector:W:1", "dtype": "array", "shape": [5]}
+    }
+    described = await distinct.describe()
+    assert (described["w2"]["dtype"], described["w2"]["shape"]) == ("array", [5])
+    assert (described["w2_setpoint"]["dtype"], described["w2_setpoint"]["shape"]) == (
+        "number",
+        [],
+    )
+    assert (await scalar.describe())["s1"]["shape"] == []
+    assert fake.read_calls == []
+
+
+async def test_build_devices_hands_each_settable_its_shape() -> None:
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5, "S:1": 0.0})
+
+    devices = await build_devices(
+        [
+            SettableSpec("w1", "W:1", value_type="waveform", shape=(5,)),
+            SettableSpec("s1", "S:1"),
+        ],
+        connector=fake,
+    )
+
+    assert (await devices["w1"].describe())["w1"]["shape"] == [5]
+    assert (await devices["s1"].describe())["s1"]["shape"] == []
+
+
+def test_a_run_that_moves_a_waveform_settable_records_its_true_shape() -> None:
+    """A real RunEngine that moves a waveform settable records the descriptor the
+    facility states and a cell of its length."""
+    from bluesky import RunEngine
+    from bluesky import plan_stubs as bps
+    from bluesky import preprocessors as bpp
+
+    demand = [1.0, 2.0, 3.0, 4.0, 5.0]
+    fake = FakeConnector(readbacks={"W:1": [0.0] * 5})
+    device = ConnectorSettable(fake, "W:1", name="w1", value_type="waveform", shape=(5,))
+    documents: list[tuple[str, dict[str, Any]]] = []
+
+    @bpp.run_decorator()
+    def move_and_read():
+        yield from bps.mv(device, demand)
+        yield from bps.trigger_and_read([device])
+
+    RunEngine(context_managers=[])(move_and_read(), lambda name, doc: documents.append((name, doc)))
+
+    (descriptor,) = [doc for name, doc in documents if name == "descriptor"]
+    (event,) = [doc for name, doc in documents if name == "event"]
+    key = descriptor["data_keys"]["w1"]
+    assert (key["dtype"], key["shape"]) == ("array", [5])
+    assert list(event["data"]["w1"]) == demand
+
+
 async def test_a_settable_with_a_distinct_readback_reports_its_demand_too() -> None:
     """``<name>`` is where the device is, ``<name>_setpoint`` where it was told to go.
 

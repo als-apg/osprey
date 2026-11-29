@@ -21,6 +21,10 @@ line naming the document and its version::
         unit: A                    # optional; the unit of the value under `name`
         setpoint_value_type: float # optional; the setpoint's value type, with a readback
         setpoint_unit: A           # optional; the setpoint's unit, with a readback
+      - name: SR:C01:BUMP:TABLE
+        setpoint: SR:C01:BUMP:TABLE
+        value_type: waveform
+        shape: [5]                 # optional; the length of a 1-D array under `name`
       - name: SR:C01:RF:MODE:SP
         setpoint: SR:C01:RF:MODE:SP
         value_type: enum
@@ -130,8 +134,9 @@ UNIT_KEY = "unit"
 """Optional settable and readable key: the unit of the value a device reports
 under its own name, a non-empty string. A device without one declares no unit."""
 SHAPE_KEY = "shape"
-"""Optional readable key: the length of a 1-D array reading, a list of one int
->= 1. A readable without one reads a scalar."""
+"""Optional settable and readable key: the length of a 1-D array reading of the
+value a device reports under its own name, a list of one int >= 1. A device
+without one reports a scalar."""
 SETPOINT_UNIT_KEY = "setpoint_unit"
 """Optional settable key: the unit of the setpoint channel of a device with a
 separate readback, a non-empty string."""
@@ -177,9 +182,9 @@ _SETTABLE_NUMERIC_OPTIONAL = (MOTION_BAND_KEY,)
 _SETTABLE_TOLERANCE_OPTIONAL = (SETTLE_TOLERANCE_KEY,)
 _READABLE_REQUIRED = ("name", "pv")
 _READABLE_OPTIONAL = (UNIT_KEY,)
-_READABLE_SHAPE_OPTIONAL = (SHAPE_KEY,)
 _ONE_VALUE_TYPE = (VALUE_TYPE_KEY,)
 _ONE_OPTIONS = (OPTIONS_KEY,)
+_ONE_SHAPE = (SHAPE_KEY,)
 IDLE_KEY = "idle"
 """Required triggerable key: what the status reads while no act runs, a
 non-null scalar (text, a number or a bool)."""
@@ -336,6 +341,26 @@ def _shape(value: Any) -> tuple[int] | None:
     return (length,)
 
 
+def _optional_shape(entry: dict[str, Any], where: str, name: str) -> tuple[bool, tuple[int] | None]:
+    """Whether ``entry``'s ``shape`` is well formed, and the shape it states.
+
+    Absent or null states a scalar, ``(True, None)``; present but not a list of
+    one int >= 1 is a malformed entry, ``(False, None)``, warned about by name.
+    """
+    if entry.get(SHAPE_KEY) is None:
+        return True, None
+    shape = _shape(entry[SHAPE_KEY])
+    if shape is None:
+        logger.warning(
+            "skipping %s (%r): %r is present but not a list of one int >= 1",
+            where,
+            name,
+            SHAPE_KEY,
+        )
+        return False, None
+    return True, shape
+
+
 def _scalar(value: Any) -> str | int | float | bool | None:
     """Return ``value`` when it is a non-null scalar, else ``None``."""
     return value if isinstance(value, str | int | float | bool) else None
@@ -451,7 +476,8 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
     present but not one of :data:`VALUE_TYPES` is a malformed entry.
     ``options`` and ``setpoint_options`` are optional: absent or null lists no
     words; present but not a non-empty list of non-empty strings is a
-    malformed entry. ``started_by`` is optional: absent or null leaves the
+    malformed entry. ``shape`` is optional, as on a readable (see
+    ``_optional_shape``). ``started_by`` is optional: absent or null leaves the
     setpoint moving on its own write; present but not a well-formed act (see
     ``_start_act``) is a malformed entry. ``stopped_by`` is an optional string, and an entry that
     states it without ``started_by`` is malformed.
@@ -517,6 +543,9 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
         words = _options(entry, _SETTABLE_OPTIONS, where, name)
         if words is None:
             continue
+        shaped, shape = _optional_shape(entry, where, name)
+        if not shaped:
+            continue
 
         started_by: CommandAct | None = None
         start_s: float | None = None
@@ -552,6 +581,7 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
                 setpoint_value_type=kinds[SETPOINT_VALUE_TYPE_KEY],
                 options=words[OPTIONS_KEY],
                 setpoint_options=words[SETPOINT_OPTIONS_KEY],
+                shape=shape,
                 start_s=start_s,
             )
         )
@@ -561,9 +591,8 @@ def _parse_settables(section: Any) -> list[SettableSpec]:
 def _readable(entry: dict[str, Any], where: str, name: str, read_pv: str) -> ReadableSpec | None:
     """The readable ``entry`` states under ``name``, or ``None`` when its kind is malformed.
 
-    ``unit``, ``value_type`` and ``options`` are optional, as on a settable.
-    ``shape`` is optional: absent or null reads a scalar; present but not a
-    list of one int >= 1 is a malformed entry, warned about by name.
+    ``unit``, ``value_type``, ``options`` and ``shape`` are optional, as on a
+    settable.
     """
     units = _optional_strings(entry, (UNIT_KEY,), where, name)
     if units is None:
@@ -574,17 +603,9 @@ def _readable(entry: dict[str, Any], where: str, name: str, read_pv: str) -> Rea
     words = _options(entry, _ONE_OPTIONS, where, name)
     if words is None:
         return None
-    shape: tuple[int] | None = None
-    if entry.get(SHAPE_KEY) is not None:
-        shape = _shape(entry[SHAPE_KEY])
-        if shape is None:
-            logger.warning(
-                "skipping %s (%r): %r is present but not a list of one int >= 1",
-                where,
-                name,
-                SHAPE_KEY,
-            )
-            return None
+    shaped, shape = _optional_shape(entry, where, name)
+    if not shaped:
+        return None
     return ReadableSpec(
         name=name,
         read_pv=read_pv,
@@ -1019,7 +1040,7 @@ def _detector_problems(section: Any) -> list[str]:
             f"{where}.{RESULTS_KEY}",
             ("pv",),
             _READABLE_OPTIONAL,
-            shapes=_READABLE_SHAPE_OPTIONAL,
+            shapes=_ONE_SHAPE,
             value_types=_ONE_VALUE_TYPE,
             options=_ONE_OPTIONS,
         )
@@ -1090,6 +1111,7 @@ def validate_device_document(doc: Any) -> list[str]:
         _SETTABLE_NUMERIC_OPTIONAL,
         _SETTABLE_TOLERANCE_OPTIONAL,
         acts=_SETTABLE_ACT_OPTIONAL,
+        shapes=_ONE_SHAPE,
         value_types=_SETTABLE_VALUE_TYPES,
         options=_SETTABLE_OPTIONS,
     )
@@ -1110,7 +1132,7 @@ def validate_device_document(doc: Any) -> list[str]:
         READABLES_KEY,
         _READABLE_REQUIRED,
         _READABLE_OPTIONAL,
-        shapes=_READABLE_SHAPE_OPTIONAL,
+        shapes=_ONE_SHAPE,
         value_types=_ONE_VALUE_TYPE,
         options=_ONE_OPTIONS,
     )

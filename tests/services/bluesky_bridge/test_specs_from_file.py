@@ -628,6 +628,36 @@ def test_validate_refuses_a_readable_shape_that_is_not_one_positive_int(bad: Any
     ]
 
 
+def test_a_settable_reads_its_shape(tmp_path: Path) -> None:
+    """``shape`` is read onto the settable spec as a tuple; absent leaves ``None``."""
+    waveform = {"name": "w", "setpoint": "W", "value_type": "waveform", "shape": [5]}
+    path = _write(tmp_path, {"settables": [waveform, {"name": "s", "setpoint": "S"}]})
+    settables = specs_from_file(path).settables
+    assert [(s.name, s.shape) for s in settables] == [("w", (5,)), ("s", None)]
+    assert validate_device_document({"settables": [waveform]}) == []
+
+
+@pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
+def test_a_settable_with_a_malformed_shape_is_skipped_with_a_warning(
+    tmp_path: Path, caplog, bad: Any
+) -> None:
+    path = _write(
+        tmp_path, {"settables": [{**_SETTABLE, "shape": bad}, {**_SETTABLE, "name": "ok"}]}
+    )
+    with caplog.at_level("WARNING"):
+        settables = specs_from_file(path).settables
+    assert [s.name for s in settables] == ["ok"]
+    assert "'bad'" in caplog.text
+    assert "shape" in caplog.text
+
+
+@pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
+def test_validate_refuses_a_settable_shape_that_is_not_one_positive_int(bad: Any) -> None:
+    assert validate_device_document({"settables": [{**_SETTABLE, "shape": bad}]}) == [
+        "settables[0]: 'shape' must be a list of one int >= 1 when present"
+    ]
+
+
 # --- validate_device_document ----------------------------------------------
 
 
