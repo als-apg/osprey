@@ -38,7 +38,7 @@ from osprey_facility.layers.mml.mapping import MAPPING_FILE, read_mapping
 from osprey_facility.layers.mml.seed import READOUT_FILE, TUNING, band
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sources import group_families
-from osprey_facility.validate import known_classes, run_stages
+from osprey_facility.validate import known_classes, record_writable, run_stages
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import (
     BUILT,
@@ -390,10 +390,63 @@ def test_a_later_import_reports_each_differing_range_and_applies_none(
 
     lines = [line for line in capsys.readouterr().out.splitlines() if "limits differ" in line]
     assert lines == [
-        "limits differ: QK:IDGAP:1:CUR:SP file [0,60] export [0,80]",
-        "limits differ: QK:IDGAP:2:CUR:SP file [0,60] export [0,80]",
+        "limits differ: QK:IDGAP:1:CUR:SP: file min_value 0.0, max_value 60.0; "
+        "export min_value 0.0, max_value 80.0",
+        "limits differ: QK:IDGAP:2:CUR:SP: file min_value 0.0, max_value 60.0; "
+        "export min_value 0.0, max_value 80.0",
     ]
     assert _authored(facility) == before
+
+
+def test_an_import_line_spells_a_record_in_the_limits_reports_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], imports: Callable[[str], _Imported]
+) -> None:
+    from osprey.facility.views.limits import limits_findings
+
+    facility = imports("synthetic").copy(tmp_path)
+    address = "QK:IDGAP:1:CUR:SP"
+    path = facility / "limits.yaml"
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    (row,) = [r for r in document["records"] if r["address"] == address]
+    assert "writable" not in row
+    del row["max_value"]
+    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+
+    def widen(document: dict[str, Any]) -> None:
+        document["IDGAP"]["Setpoint"]["Range"] = [0, 80]
+
+    ao = _edited(tmp_path, "synthetic", "quokka.sr", widen)
+    capsys.readouterr()
+
+    import_mml([ao], facility)
+
+    head = f"limits differ: {address}: file "
+    (line,) = [line for line in capsys.readouterr().out.splitlines() if line.startswith(head)]
+    phrase = line.removeprefix(head).split("; export ")[0]
+
+    (stated,) = [
+        r
+        for r in yaml.safe_load(path.read_text(encoding="utf-8"))["records"]
+        if r["address"] == address
+    ]
+    (channel,) = [
+        c for c in read_yaml(facility / LAYER_DIR / "channels.yaml") if c["id"] == address
+    ]
+    records = FacilityRecords(
+        {
+            "channels": [
+                {
+                    "id": address,
+                    "role": "setpoint",
+                    "value_type": channel.get("value_type") or "float",
+                }
+            ],
+            "limits": {"records": [stated]},
+        }
+    )
+    reported = f"  {address}: "
+    (listed,) = [entry for entry in limits_findings(records, True) if entry.startswith(reported)]
+    assert phrase == listed.removeprefix(reported)
 
 
 def test_a_later_import_names_each_banded_setpoint_the_file_has_no_record_for(
@@ -418,8 +471,10 @@ def test_a_later_import_names_each_banded_setpoint_the_file_has_no_record_for(
         f"limits not recorded: {len(dropped)} setpoints have a band in the export and no "
         "record in limits.yaml; the import writes none of them"
     )
-    named = [line.split()[0] for line in out[out.index(head) + 1 :][: len(dropped)]]
+    listed = out[out.index(head) + 1 :][: len(dropped)]
+    named = [line.split()[0].rstrip(":") for line in listed]
     assert named == dropped
+    assert listed[0] == f"  {dropped[0]}: min_value 0.0, max_value 60.0"
     assert _authored(facility) == before  # named, never written
 
 
@@ -458,14 +513,14 @@ def test_a_wired_setpoint_without_a_band_on_both_edges_is_reported(
 
     import_mml([ao], facility)
 
-    lines = [line for line in capsys.readouterr().out.splitlines() if "limits unbanded" in line]
+    lines = [line for line in capsys.readouterr().out.splitlines() if "limits not writable" in line]
     wired = _wired(facility)
     quads = sorted(address for address in wired if address.startswith("QK:QF:") and "SP" in address)
     sexts = sorted(address for address in wired if address.startswith("QK:SF:") and "SP" in address)
     assert quads and sexts
     assert lines == sorted(
-        [f"limits unbanded: {address} export [-,-]" for address in quads]
-        + [f"limits unbanded: {address} export [0,-]" for address in sexts]
+        [f"limits not writable: {address}: no min_value, no max_value" for address in quads]
+        + [f"limits not writable: {address}: min_value 0.0, no max_value" for address in sexts]
     )
     limits = _limits(facility)
     for address in quads:
@@ -473,6 +528,14 @@ def test_a_wired_setpoint_without_a_band_on_both_edges_is_reported(
     assert "QK:IDGAP:1:CUR:SP" not in limits
     for address in sexts:
         assert limits[address] == {"address": address, "min_value": 0.0, "writable": False}
+    banded = sorted(
+        address
+        for address in wired
+        if address in limits and "min_value" in limits[address] and "max_value" in limits[address]
+    )
+    assert banded
+    assert limits[banded[0]]["writable"] is True
+    assert not any(banded[0] in line for line in lines)
 
 
 def test_an_import_beside_a_limits_file_reports_no_unbanded_setpoint(
@@ -488,7 +551,26 @@ def test_an_import_beside_a_limits_file_reports_no_unbanded_setpoint(
 
     import_mml([ao], facility)
 
-    assert "limits unbanded" not in capsys.readouterr().out
+    assert "limits not writable" not in capsys.readouterr().out
+
+
+def test_the_seed_writes_what_the_rule_answers(synthetic: Path) -> None:
+    value_types = {
+        channel["id"]: channel.get("value_type", "float")
+        for channel in _load(synthetic / LAYER_DIR / "channels.yaml")
+    }
+    wired = _wired(synthetic)
+    answered = [
+        record
+        for record in _load(synthetic / "limits.yaml")["records"]
+        if record["address"] in wired
+    ]
+    assert answered
+    for record in answered:
+        stated = {slot: value for slot, value in record.items() if slot != "writable"}
+        assert record["writable"] is record_writable(
+            stated, "setpoint", value_types[record["address"]]
+        )
 
 
 # --- seeds.yaml ---------------------------------------------------------------------

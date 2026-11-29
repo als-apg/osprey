@@ -26,9 +26,12 @@ Once the records are described, the stage marks each command channel
 engine marks ``command``, under each address its record names. A channel whose signal is a command word that an
 engine describes without the mark stops (``engine-invalid``). Whatever fires or
 judges a command reads this mark and no rule of its own. With every command
-marked, each command's ``timeout_s`` and its status's ``idle`` are held to the
-command rules (:func:`osprey_facility.validate.check_commands`), which stop
-with ``command-invalid``.
+marked, each command's ``timeout_s`` and its status's ``idle``, and each
+setpoint's ``started_by`` and ``stopped_by``, are held to the command rules
+(:func:`osprey_facility.validate.check_commands`), which stop with
+``command-invalid``, and each detector's ``acquire`` and ``results`` to the
+detector rules (:func:`osprey_facility.validate.check_detectors`), which stop
+with ``detector-invalid``.
 """
 
 from __future__ import annotations
@@ -41,7 +44,15 @@ from typing import Any
 from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.provenance import add_defaults
-from osprey_facility.validate import Validated, check_commands, need, stating_files
+from osprey_facility.validate import (
+    Validated,
+    check_commands,
+    check_detectors,
+    limit_records,
+    need,
+    record_range,
+    stating_files,
+)
 
 __all__ = ["element_stop", "fill_wiring_slots"]
 
@@ -69,7 +80,9 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     * ``engine_role``, ``plane``, ``refresh`` and ``marks``: what the model's engine
       ``describe()`` says the record is; ``plane`` is null for a record that
       steers or reads no plane, and ``marks`` is absent for a record the
-      engine marks with none.
+      engine marks with none;
+    * ``simulation.responds.value`` on a responding status whose seed leaves it
+      out: the one label of the status that is not its ``idle``.
 
     ``default`` waits for a deck or a deckless engine; the description waits for an engine, which every model but a ``texture`` one names. Each filled slot
     is recorded in the record's ``provenance.defaults``. The engine is reached
@@ -91,9 +104,7 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
 
     document: dict[str, Any] = need(validated.document)
     channels: dict[str, dict[str, Any]] = {c["id"]: c for c in document.get("channels", [])}
-    limits: dict[str, dict[str, Any]] = {
-        r["address"]: r for r in (document.get("limits") or {}).get("records", [])
-    }
+    limits = limit_records(document)
     from osprey_facility.pairing import simulated_pairs
 
     setpoint_of = simulated_pairs(channels)
@@ -113,8 +124,33 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
             )
         )
     marking = _mark_commands(document)
-    errors.extend(marking or check_commands(document))
+    _fill_responds(document)
+    errors.extend(marking or check_commands(document) + check_detectors(document))
     return sorted(errors, key=lambda error: error.record_id)
+
+
+def _fill_responds(document: dict[str, Any]) -> None:
+    """Write the value a responding status plays where its seed leaves it out.
+
+    The value is the one label of the status that is not its ``idle``, and
+    ``simulation.responds.value`` is recorded in the channel's
+    ``provenance.defaults``. A status without exactly one such label is left
+    as it is.
+    """
+    from osprey_facility.pairing import labels_of
+
+    for channel in document.get("channels", []):
+        simulation = channel.get("simulation")
+        responds = simulation.get("responds") if isinstance(simulation, dict) else None
+        if not isinstance(responds, dict) or "value" in responds:
+            continue
+        others = [label for label in labels_of(channel) or () if label != channel.get("idle")]
+        if len(others) != 1:
+            continue
+        responds["value"] = others[0]
+        channel["provenance"] = add_defaults(
+            channel.get("provenance", {}), ("simulation.responds.value",)
+        )
 
 
 def _mark_commands(document: dict[str, Any]) -> list[FacilityBuildError]:
@@ -436,8 +472,8 @@ def _fill_record(
         slots["default"] = default
     if "unit" in channel:
         slots["unit"] = channel["unit"]
-    if limit is not None and "min_value" in limit and "max_value" in limit:
-        slots["value_range"] = [float(limit["min_value"]), float(limit["max_value"])]
+    if limit is not None and (span := record_range(limit)) is not None:
+        slots["value_range"] = list(span)
     _write_slots(record, slots)
 
 

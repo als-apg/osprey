@@ -638,6 +638,34 @@ class SignalRoleEnum(str, Enum):
     """
     Deflection angle of a corrector magnet, as read back.
     """
+    position_setpoint = "position_setpoint"
+    """
+    Commanded position of a stage.
+    """
+    position_readback = "position_readback"
+    """
+    Measured position of a stage.
+    """
+    move_command = "move_command"
+    """
+    Command that starts a move to the position setpoint.
+    """
+    move_status = "move_status"
+    """
+    Whether a move runs, has ended or failed.
+    """
+    stop_command = "stop_command"
+    """
+    Command that ends a running move.
+    """
+    acquire_command = "acquire_command"
+    """
+    Command that starts one acquisition of a detector.
+    """
+    acquire_status = "acquire_status"
+    """
+    Whether an acquisition runs.
+    """
 
 
 class PropertyNameEnum(str, Enum):
@@ -1755,6 +1783,8 @@ class Device(ConfiguredBaseModel):
     names: Optional[list[str]] = Field(default=None, description="""Other names a person at the facility uses for the record; a set, compared and written sorted.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Place', 'Device', 'Channel', 'Group']} })
     properties: Optional[list[str]] = Field(default=None, description="""Vocabulary property names.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device'], 'list_elements_ordered': True} })
     attributes: Optional[Any] = Field(default=None, description="""A free string to scalar or list map, carried verbatim.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Place', 'Device', 'Channel', 'Relation']} })
+    acquire: Optional[str] = Field(default=None, description="""The command that acquires: a command on this device whose status states `idle`; stated with `results`, it makes the device a detector.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device']} })
+    results: Optional[list[str]] = Field(default=None, description="""The readbacks on this device a detector records, in the order its data lists them; stated with `acquire`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device'], 'list_elements_ordered': True} })
     model: Optional[str] = Field(default=None, description="""The model whose deck `s` and `length` are measured in; computed when the device is wired, else stated with `s`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Span', 'Device']} })
     s: Optional[float] = Field(default=None, description="""The entrance of the device in metres along its model; computed from the deck when the device is wired, and a source may state it when not. On a periodic deck of length L a stated s is read modulo L, and the device is placed and numbered there; a stated s outside [0, L] builds with one warning per device. On a single-pass deck it lies in [0, L].""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device']} })
     length: Optional[float] = Field(default=None, description="""In metres; computed when the device is wired, and a source may state it when not.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device', 'Model']} })
@@ -1824,6 +1854,9 @@ class Channel(ConfiguredBaseModel):
     simulation: Optional[Seed] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     command: Optional[bool] = Field(default=None, description="""Computed; true on a command, a setpoint fired rather than set: its vocabulary signal is a command word or a model's engine marks its wiring record command. Absent on every other channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     timeout_s: Optional[float] = Field(default=None, description="""On a command whose status states `idle`: the longest one act may take, in seconds.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
+    start_window_s: Optional[float] = Field(default=None, description="""On a command that states `timeout_s`: how soon its status leaves `idle` after a write, in seconds, at most `timeout_s`; absent, `timeout_s`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
+    started_by: Optional[str] = Field(default=None, description="""On a setpoint whose move a command starts: the command's address. The command's status states `idle`, the command states `timeout_s`, and no other setpoint names it.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
+    stopped_by: Optional[str] = Field(default=None, description="""On a setpoint that states `started_by`: the address of the command that stops its move; several setpoints may name one.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     provenance: Optional[Provenance] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Place',
                        'Device',
                        'Channel',
@@ -1849,6 +1882,7 @@ class Seed(ConfiguredBaseModel):
     topoff: Optional[Topoff] = Field(default=None, description="""A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     topoff_lifetime: Optional[TopoffLifetime] = Field(default=None, description="""The lifetime of a `topoff` channel, read as a constant.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     follows: Optional[str] = Field(default=None, description="""On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    responds: Optional[Responds] = Field(default=None, description="""On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
 
 
 class Topoff(ConfiguredBaseModel):
@@ -1889,6 +1923,17 @@ class Gate(ConfiguredBaseModel):
 
     inputs: dict[str, Union[str, GateInput]] = Field(default=..., description="""`{<address>: <blocking_label>}`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model'], 'list_elements_ordered': True} })
     gated: Any = Field(default=..., description="""The value while gated, typed by the gated channel: a factor > 0 on a float channel, a label on a bool or enum channel, an integer on an int channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate']} })
+
+
+class Responds(ConfiguredBaseModel):
+    """
+    The act a status reads after each write to its command: `value` for `for_s` seconds, then the status's `idle`.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    to: str = Field(default=..., description="""The address of the command whose write starts the act.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
+    for_s: float = Field(default=..., description="""The seconds the status reads `value`; above 0.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
+    value: Optional[Any] = Field(default=None, description="""The value while the act runs, typed by the channel like `idle`; left out on a status of two labels, the build writes the label that is not `idle` and records `simulation.responds.value` in `provenance.defaults`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
 
 
 class GateInput(ConfiguredBaseModel):
@@ -2153,7 +2198,7 @@ class LimitRecord(ConfiguredBaseModel):
     min_value: Optional[float] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
     max_value: Optional[float] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
     max_step: Optional[float] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
-    writable: Optional[bool] = Field(default=None, description="""Absent means true on a float or int setpoint carrying both `min_value` and `max_value`, false otherwise. A setpoint of any other value_type carries no bounds and is writable only when this is true; its value is not checked against this record.""", json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
+    writable: Optional[bool] = Field(default=None, description="""Absent means true on a float or int setpoint carrying both `min_value` and `max_value`, false otherwise. Stating true on a float or int setpoint without both stops the build. A setpoint of any other value_type carries no bounds and is writable only when this is true; its value is not checked against this record.""", json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
     confirm: Optional[bool] = Field(default=None, description="""Absent means true, and false on a command that states `timeout_s`, whose status confirms the write; false turns off the re-read after a write.""", json_schema_extra = { "linkml_meta": {'domain_of': ['LimitRecord']} })
 
 
@@ -2377,6 +2422,7 @@ Topoff.model_rebuild()
 TopoffLifetime.model_rebuild()
 Pulse.model_rebuild()
 Gate.model_rebuild()
+Responds.model_rebuild()
 GateInput.model_rebuild()
 Noise.model_rebuild()
 Tolerance.model_rebuild()

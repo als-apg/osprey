@@ -55,6 +55,9 @@ PAIRINGS = {
     ("temperature_hihi_limit_setpoint", "temperature_hihi_limit_readback"),
     ("normalized_strength_setpoint", "normalized_strength_readback"),
     ("kick_angle_setpoint", "kick_angle_readback"),
+    ("position_setpoint", "position_readback"),
+    ("move_command", "move_status"),
+    ("acquire_command", "acquire_status"),
 }
 
 #: The write-side signals no readback of the vocabulary shares a quantity with.
@@ -67,6 +70,7 @@ WRITE_ONLY = {
     "pulsing_command",
     "ramp_rate_setpoint",
     "reset_command",
+    "stop_command",
     "valve_open_command",
 }
 
