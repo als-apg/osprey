@@ -1595,6 +1595,117 @@ def test_startup_script_contains_no_relative_imports_anywhere() -> None:
     )
 
 
+_WORKER_DRIVER = """
+import json
+import os
+import sys
+from pathlib import Path
+
+from bluesky_queueserver.manager.profile_ops import (
+    load_script_into_existing_nspace,
+    load_startup_script,
+)
+from osprey_connectors.factory import ConnectorFactory
+
+
+class _Value:
+    def __init__(self, value):
+        self.value = value
+        self.timestamp = 0.0
+
+
+class _Connector:
+    async def connect(self, _config):
+        return None
+
+    async def read_channel(self, _address, **_kwargs):
+        return _Value(0.0)
+
+
+ConnectorFactory.build_control_system_connector = staticmethod(
+    lambda *_args, **_kwargs: (_Connector(), {})
+)
+
+script = Path(sys.argv[1])
+namespace = load_startup_script(str(script))
+plan_args = {"movable": "corrector_01", "readable": "bpm_01", "targets": [0.0, 0.5]}
+catalog = namespace["preview_plan"]("trajectory_scan", plan_args)
+source = Path(os.environ["SESSION_PLAN_FILE"]).read_text(encoding="utf-8")
+from osprey.services.bluesky_bridge.session_upload import build_upload_script
+
+load_script_into_existing_nspace(
+    script=build_upload_script("session_scan", source),
+    nspace=namespace,
+    script_root_path=str(script.parent),
+)
+session = namespace["preview_plan"]("session_scan", plan_args)
+print(json.dumps({"catalog": catalog, "session": session}))
+"""
+"""Opens a worker environment the way the manager does and previews one catalog
+plan and one uploaded session plan in it: upstream's ``load_startup_script``
+on the script at ``argv[1]``, then the bridge's own upload script through
+upstream's ``load_script_into_existing_nspace``. Only the connector is a
+double, and nothing of the bridge is imported before the script runs, as in
+the worker. Run in a fresh interpreter, because the loader edits
+``sys.modules``."""
+
+
+def test_a_worker_opened_from_the_staged_script_previews_catalog_and_session_plans(
+    tmp_path: Path,
+) -> None:
+    """The worker keeps one copy of the bridge modules it built its devices from.
+
+    Upstream drops from ``sys.modules`` every module loaded from the startup
+    script's directory once the script has run, and again after every upload.
+    Run in place, the script's directory is the bridge package: the pre-flight
+    walk and a session plan's upload would then import a second copy of
+    ``plan_writes``, whose ``ChannelWrite`` the devices' stated writes are no
+    instance of, and both previews would refuse a declared write as unstated.
+    The staged copy, in a directory of its own, is what the manager loads.
+    """
+    import subprocess
+    import sys
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    (plans / "trajectory_scan.py").write_text(_trajectory_plan_source("trajectory_scan"))
+    session_plan = tmp_path / "session_scan.py"
+    session_plan.write_text(_trajectory_plan_source("session_scan"))
+    env = {
+        **os.environ,
+        **_stock_devices_env(tmp_path),
+        _PLAN_DIRS_ENV: str(plans),
+        "SESSION_PLAN_FILE": str(session_plan),
+    }
+
+    script = qserver_startup.stage_startup_script()
+    try:
+        assert script.read_bytes() == Path(qserver_startup.__file__).read_bytes()
+        assert [path.name for path in script.parent.iterdir()] == [script.name]
+        completed = subprocess.run(
+            [sys.executable, "-c", _WORKER_DRIVER, str(script)],
+            env=env,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        script.unlink()
+        script.parent.rmdir()
+
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    previews = json.loads(completed.stdout.strip().splitlines()[-1])
+    for kind in ("catalog", "session"):
+        preview = previews[kind]
+        assert preview["ok"] is True, f"the {kind} plan's preview failed: {preview}"
+        assert preview["total_writes"] == 2, preview
+        assert [write["channel"] for write in preview["writes"]] == [
+            _CORRECTOR_ENTRY["setpoint"]
+        ], preview
+
+
 def test_plan_function_annotations_are_real_objects_not_pep563_strings() -> None:
     """The manager builds each plan's validation model off `inspect.signature`.
 

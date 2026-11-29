@@ -1,7 +1,8 @@
 """The queueserver RE-worker startup script: devices, plans, and the document plane.
 
-This file is mounted into the ``queueserver`` container and handed to
-``start-re-manager`` as its ``--startup-script``. The manager spawns the RE
+A copy of this file, staged in a directory of its own by
+:func:`stage_startup_script`, is handed to ``start-re-manager`` in the
+``queueserver`` container as its ``--startup-script``. The manager spawns the RE
 worker, which ``exec``s this file into the worker's namespace (with
 ``__name__`` patched to ``"__main__"``) and then scans that namespace for the
 ``RE`` instance, the plans, and the devices it will expose over its 0MQ
@@ -1082,6 +1083,31 @@ def _await_on_loop(coro: Any, loop: Any) -> Any:
     except TimeoutError:
         future.cancel()
         raise
+
+
+def stage_startup_script() -> Path:
+    """Copy this script into a new directory of its own; the copy's path.
+
+    The manager is handed the copy, never this file. Upstream treats the
+    directory of a ``--startup-script`` as the root of the script's local
+    imports: after the script runs, and after every ``script_upload``, it drops
+    from ``sys.modules`` every module loaded meanwhile whose file lies in that
+    directory. Run in place, that directory is this package, so the bridge
+    modules the devices and plan wrappers were built from would be dropped,
+    and the next import in the worker -- the pre-flight walk, a session plan's
+    upload -- would load a second copy of each. An object of one copy is no
+    instance of the other copy's classes: a device's stated writes would not
+    be the ``ChannelWrite`` the second copy checks for, and every launch
+    through that copy would be refused as a write its device does not state.
+    A directory holding only the copy gives upstream nothing to drop, so the
+    worker keeps one copy of every module.
+    """
+    import shutil
+    import tempfile
+
+    source = Path(__file__)
+    directory = Path(tempfile.mkdtemp(prefix="osprey-qserver-startup-"))
+    return Path(shutil.copy2(source, directory / source.name))
 
 
 def build_namespace(

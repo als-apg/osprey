@@ -264,16 +264,22 @@ def test_startup_code_is_loaded_as_a_script_never_as_a_module(
     assert "--startup-module" not in argv
 
 
-def test_startup_script_path_is_resolved_from_the_installed_package(
+def test_startup_script_is_staged_from_the_installed_package(
     rendered: dict[str, Any],
 ) -> None:
-    """Hardcoding a site-packages path would break on any interpreter bump and
-    would miss the `--dev` wheel overlay. `$$` is compose's escape for a
-    literal `$`, so the subshell runs in the container, not at render time."""
+    """The manager loads a copy of the installed script, staged in a directory
+    of its own at container start: upstream drops every module loaded from the
+    script's directory once the script has run, and the installed script's
+    directory is the bridge package. Hardcoding a site-packages path would break
+    on any interpreter bump and would miss the `--dev` wheel overlay. `$$` is
+    compose's escape for a literal `$`, so the subshell runs in the container,
+    not at render time."""
     argv = _manager_argv(rendered)
-    assert "$$(python -c" in argv
-    assert "osprey.services.bluesky_bridge.qserver_startup" in argv
-    assert "m.__file__" in argv
+    assert (
+        '--startup-script "$$(python -c '
+        "'from osprey.services.bluesky_bridge.qserver_startup import stage_startup_script; "
+        "print(stage_startup_script())')\""
+    ) in argv
 
 
 def test_queueserver_points_at_the_internal_redis(rendered: dict[str, Any]) -> None:
