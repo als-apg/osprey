@@ -10,12 +10,12 @@ the only place in the suite where the answers come from
 queueserver worker subscribes.
 
 The tag is pinned, deliberately and exactly, to the one
-``docker-compose.yml.j2`` renders for the ``tiled`` service. An export route
-delegates its entire output to the server's serializers, so "which formats does
-this bridge offer" is a fact about that image and not about the `tiled` library:
-the client library registers serializers the server image answers 500 for. The
-first test in this file is that verification, run rather than asserted from the
-registry.
+``docker-compose.yml.j2`` renders for the ``tiled`` service. The export route
+writes CSV itself and relays parquet from the server's serializer, so "which
+binary format does this bridge offer" is a fact about that image and not about
+the `tiled` library: the client library registers serializers the server image
+answers 500 for. The first test in this file is that verification, run rather
+than asserted from the registry.
 
 The server is started with the production command from the compose template,
 including its ``duckdb://`` writable target — `TiledWriter` appends event tables
@@ -417,8 +417,9 @@ def test_a_waveform_column_survives_the_export_and_the_data_route(
     """What a non-scalar data key does to both Tiled-backed answers, for real.
 
     The stored table declares ``det_wave`` as an arrow list column, and neither
-    Tiled-backed route drops it: the export carries it because the server
-    serializes it, and the data route carries it because a list column reads
+    Tiled-backed route drops it: the export carries it because the bridge
+    writes it into the CSV and the server serializes it into parquet, and the
+    data route carries it because a list column reads
     back as a one-dimensional object array, so `_primary_table`'s row-shape rule
     admits the column alongside the scalars.
 
@@ -544,8 +545,8 @@ def test_the_data_route_serves_a_waveform_cell_as_a_json_array(
     it to the array the run actually wrote.
 
     The export route is the agreeing half in the same file: the same value comes
-    back through Tiled's own serializers as a bracketed CSV cell and as a native
-    parquet list. All three now carry the numbers.
+    back as the CSV field the bridge writes and as the native parquet list the
+    server serializes. All three carry the numbers.
     """
     body = bridge.get(f"/runs/{WAVE_RUN}/data").json()
     names = [column["name"] for column in body["columns"]]
