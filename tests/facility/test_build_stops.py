@@ -3733,6 +3733,24 @@ def test_a_fault_polarity_is_one_of_its_options(
     )
 
 
+@pytest.mark.parametrize("for_s", [-1, float("nan")])
+def test_a_responds_time_below_zero_or_not_a_number_stops(tmp_path: Path, for_s: float) -> None:
+    """``value_invalid__responds_for_s`` holds for a negative and a non-finite ``for_s`` too."""
+    tree = _plain(commanded(state=responding(for_s=for_s)))()
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        build_facility(
+            write_tree(tmp_path / "facility", tree),
+            project_name=PROJECT,
+            extra_checks=FRAMEWORK_CHECKS,
+        )
+
+    assert stopped.value.format_message() == (
+        f"facility: value-invalid: channel Q1:STATE — `responds.for_s` {for_s!r} is not a finite "
+        "number > 0; fix: state `responds.for_s` as the seconds the status reads its act"
+    )
+
+
 # --- the table and the cases agree -------------------------------------------------
 
 

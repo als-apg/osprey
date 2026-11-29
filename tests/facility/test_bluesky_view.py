@@ -586,6 +586,7 @@ def _detector_records() -> FacilityRecords:
 
 
 def test_a_detector_is_named_by_its_device_and_carries_its_act_and_results() -> None:
+    """The acquire command is no device of its own; each result stays a readable of its own."""
     document = bluesky_document(_detector_records())
 
     (detector,) = document["triggered_readables"]
@@ -596,28 +597,12 @@ def test_a_detector_is_named_by_its_device_and_carries_its_act_and_results() -> 
         "idle": "FALSE",
         "timeout_s": 5.0,
     }
-    assert [result["pv"] for result in detector["results"]] == [_COUNTS, _SPECTRUM]
-    assert detector["results"][0]["unit"] == "counts"
-    assert validate_device_document(document) == []
-
-
-def test_the_acquire_command_is_no_device_of_its_own() -> None:
-    document = bluesky_document(_detector_records())
-
-    assert document["settables"] == []
-    assert document["triggerables"] == []
-
-
-def test_a_result_stays_a_readable_of_its_own() -> None:
-    document = bluesky_document(_detector_records())
-
+    counts, spectrum = detector["results"]
+    assert (counts["pv"], counts["unit"]) == (_COUNTS, "counts")
+    assert spectrum == {"pv": _SPECTRUM, "value_type": "waveform", "shape": [1024]}
+    assert document["settables"] == document["triggerables"] == []
     assert [entry["name"] for entry in document["readables"]] == [_BUSY, _COUNTS, _SPECTRUM]
-
-
-def test_a_waveform_result_carries_its_shape() -> None:
-    (detector,) = bluesky_document(_detector_records())["triggered_readables"]
-
-    assert detector["results"][1] == {"pv": _SPECTRUM, "value_type": "waveform", "shape": [1024]}
+    assert validate_device_document(document) == []
 
 
 def test_a_setpoint_started_by_a_command_is_a_positioner(tmp_path: Path) -> None:
@@ -783,10 +768,9 @@ EXAMPLE_DEVICES_DIGEST = "5f53b5a139bee589b38217b02f432ded15f82681f3e2d68d85032e
 
 @pytest.mark.slow
 def test_the_example_device_document_is_unchanged(tmp_path: Path) -> None:
-    """The example facility's device document has the digest it had before a
-    channel's unit and settle tolerance came to be read off its roster record.
+    """The example facility's device document holds the digest pinned here.
 
-    A change to the example's devices retakes the digest, and says why.
+    A change to the example's devices retakes the digest, and its commit says why.
     """
     example = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
     facility_dir = tmp_path / "data" / "facility"
