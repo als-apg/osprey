@@ -1077,6 +1077,33 @@ def test_a_run_of_only_scalars_is_untouched_by_the_waveform_conversion(
     assert all(type(cell) is float for row in result["rows"] for cell in row)
 
 
+def test_a_stored_integer_reading_is_served_as_the_integer_beside_a_float_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored run serves an integer reading as the live buffer does: an integer.
+
+    The live buffer keeps a number itself, so a run read back from the catalog
+    serves ``10``, never ``10.0``, even when every other column is a float; an
+    integer past 2**53 keeps every digit.
+    """
+    from fastapi.testclient import TestClient
+
+    run_node = _run_node_with_events(
+        run_uid="bluesky-uid-ints",
+        run_id="run-ints",
+        rows=[{"motor": 1.5, "det": 10}, {"motor": 2.5, "det": 9007199254740993}],
+    )
+    _configured(monkeypatch, "run-ints", run_node)
+
+    response = TestClient(app_module.app).get("/runs/run-ints/data")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    det = _names(body).index("det")
+    assert [row[det] for row in body["rows"]] == [10, 9007199254740993]
+    assert all(type(row[det]) is int for row in body["rows"])
+
+
 def test_a_non_finite_reading_is_null_whether_it_is_scalar_or_inside_a_waveform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
