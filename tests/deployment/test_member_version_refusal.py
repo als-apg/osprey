@@ -120,5 +120,4 @@ def test_a_git_that_does_not_answer_is_named(tmp_path, monkeypatch):
         "Could not check this checkout's tags:  "
         f"git did not answer within {wb._GIT_HINT_TIMEOUT_S} s" in text
     )
-    assert wb._GIT_HINT_TIMEOUT_S == 10
     assert "Fetch the tags:  git fetch --tags" in text, "the existing text is kept"

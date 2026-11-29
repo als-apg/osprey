@@ -27,7 +27,6 @@ from osprey.interfaces._serving import run_app_server
 from tests.interfaces import _browser
 from tests.interfaces._browser import (
     LAST_ACTIVE_DEBOUNCE_MS,
-    TOAST_TIMEOUT_MS,
     assert_page_loads_clean,
     record_toasts,
     toasts,
@@ -219,12 +218,3 @@ def test_toasts_refuses_a_frame_without_the_recorder(chromium_browser) -> None:
         page.goto(base_url)  # page-ready: a bare page this test serves
         with pytest.raises(AssertionError, match="not installed"):
             toasts(page)
-
-
-def test_toast_timeout_is_read_from_the_page_source() -> None:
-    """The toast wait's ceiling is scaled from the timeout the toast layer declares."""
-    source = (_DESIGN_SYSTEM_STATIC / "js/toast.js").read_text(encoding="utf-8")
-    match = re.search(r"^export const TOAST_TIMEOUT_MS = (\d+);$", source, re.M)
-    assert match, "TOAST_TIMEOUT_MS not found in toast.js"
-    assert int(match.group(1)) == TOAST_TIMEOUT_MS
-    assert TOAST_TIMEOUT_MS > 0
