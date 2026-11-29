@@ -561,6 +561,16 @@ Earlier releases armed writes per connector type, with
   owner's mapped tier and the owner's switch; an owner the map does not name
   is refused ``owner_unknown``. Nothing at run time writes the map: rebuild
   after a roster change.
+- **A shared container's tier is its logins'.** A container that answers for
+  the logins it serves (a Bluesky lane, the optimizer, an application backend
+  that sets ``drives_target``) is staged at the highest tier a login in the map
+  holds, not at the root render's ``control_system.writes``. The root's tier is
+  the ceiling of the root agent alone, so a root at ``never`` no longer stops a
+  login at ``asked`` or ``allowed`` from writing through such a container, and
+  a root at ``allowed`` arms none whose logins are all ``never``. Each write is
+  still held to its owner's own tier and switch. The dispatch worker is not
+  one of them: it runs an agent of one render and keeps that render's tier. A
+  map that names nobody leaves the container at the root's tier.
 
 .. _connector-write-door:
 
