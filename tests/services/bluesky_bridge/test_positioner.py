@@ -10,6 +10,7 @@ waits on a control system. Nothing patches the write path.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -32,10 +33,15 @@ from osprey_connectors.command import (
     CommandAct,
     CommandBusyError,
     CommandNoEffectError,
+    CommandStatusError,
     CommandTimeoutError,
 )
-from osprey_connectors.errors import ChannelWriteBlockedError, ChannelWriteFailedError
-from osprey_connectors.settle import SettleReadError
+from osprey_connectors.errors import (
+    ChannelUnreachableError,
+    ChannelWriteBlockedError,
+    ChannelWriteFailedError,
+)
+from osprey_connectors.settle import SettleReadError, SettleTimeoutError
 from tests.services.bluesky_bridge._fake_connector import FakeChannelValue, FakeConnector
 
 SETPOINT, READBACK = "ES:STAGE:POS:SP", "ES:STAGE:POS:RB"
@@ -60,7 +66,8 @@ class _Stage(FakeConnector):
     is how many reads had been made by then. ``arrives_after`` holds the
     readback off the target for that many reads after the start command, as a
     stage still settling does. With ``hold_after_target`` the status's next
-    read after the target write waits until it is cancelled.
+    read after the target write waits until it is cancelled. A read of the
+    status raises ``status_error`` when one is set.
     """
 
     def __init__(self, *, separate_readback: bool = True, hold_after_target: bool = False) -> None:
@@ -76,8 +83,12 @@ class _Stage(FakeConnector):
         self.responses[COMMAND] = (STATUS, [MOVING, IDLE])
         #: Raised by a write to the stop command, as a refusal or a failure would be.
         self.stop_error: Exception | None = None
+        self.status_error: Exception | None = None
 
     async def read_channel(self, channel_address: str, timeout: float | None = None):
+        if channel_address == STATUS and self.status_error is not None:
+            self.read_calls.append(channel_address)
+            raise self.status_error
         if channel_address == READBACK and self.command_written.is_set():
             if self.arrives_after > 0:
                 self.arrives_after -= 1
@@ -106,12 +117,13 @@ def _positioner(
     separate_readback: bool = True,
     stopped_by: str | None = None,
     start_s: float | None = None,
+    idle: int | str = IDLE,
 ) -> ConnectorPositioner:
     return ConnectorPositioner(
         connector,
         SETPOINT,
         READBACK if separate_readback else None,
-        started_by=CommandAct(COMMAND, STATUS, IDLE, TIMEOUT_S),
+        started_by=CommandAct(COMMAND, STATUS, idle, TIMEOUT_S),
         stopped_by=stopped_by,
         start_s=start_s,
         name=SETPOINT,
@@ -160,6 +172,37 @@ async def test_a_busy_status_refuses_the_move_before_anything_is_written() -> No
     assert stage.write_calls == []
 
 
+@pytest.mark.parametrize(
+    ("unreadable", "idle", "reason"),
+    [
+        (
+            lambda stage: setattr(stage, "status_error", ChannelUnreachableError(STATUS)),
+            IDLE,
+            f"ChannelUnreachableError: {STATUS} did not answer",
+        ),
+        (lambda stage: stage.readbacks.__setitem__(STATUS, None), IDLE, "no value"),
+        (
+            lambda _stage: None,
+            "Idle",
+            f"idle is the label 'Idle' and the reading {IDLE} carries no label",
+        ),
+    ],
+    ids=["read-fails", "no-value", "no-label"],
+)
+@pytest.mark.asyncio
+async def test_a_status_that_cannot_be_judged_refuses_the_move_before_anything_is_written(
+    unreadable: Callable[[_Stage], None], idle: int | str, reason: str
+) -> None:
+    stage = _Stage()
+    unreadable(stage)
+
+    with pytest.raises(CommandStatusError) as refused:
+        await _positioner(stage, idle=idle).set(TARGET)
+
+    assert str(refused.value) == f"{STATUS} of {COMMAND} cannot be watched: {reason}"
+    assert stage.write_calls == []
+
+
 @pytest.mark.asyncio
 async def test_a_refused_target_never_fires_the_start_command() -> None:
     stage = _Stage()
@@ -171,89 +214,43 @@ async def test_a_refused_target_never_fires_the_start_command() -> None:
     assert [address for address, _value, _kwargs in stage.write_calls] == [SETPOINT]
 
 
+@pytest.mark.parametrize(("start_s", "window_s"), [(None, TIMEOUT_S), (START_S, START_S)])
 @pytest.mark.asyncio
-async def test_a_move_to_where_the_readback_already_sits_passes_without_an_edge() -> None:
+async def test_a_move_to_where_the_readback_already_sits_passes_after_the_start_window(
+    start_s: float | None, window_s: float
+) -> None:
     stage = _Stage()
     stage.readbacks[READBACK] = TARGET + TOLERANCE / 2
     stage.readbacks[SETPOINT] = TARGET + TOLERANCE / 2
     del stage.responses[COMMAND]
+    loop = asyncio.get_running_loop()
 
-    status = _positioner(stage).set(TARGET)
+    started = loop.time()
+    status = _positioner(stage, start_s=start_s).set(TARGET)
     await status
+    elapsed = loop.time() - started
 
     assert status.success
+    assert elapsed >= window_s
     assert [address for address, _value, _kwargs in stage.write_calls] == [SETPOINT, COMMAND]
-    assert stage.readbacks[STATUS] == IDLE
+    assert stage.reads_at_command is not None
+    assert READBACK in stage.read_calls[stage.reads_at_command :]
 
 
+@pytest.mark.parametrize(("start_s", "window_s"), [(None, TIMEOUT_S), (START_S, START_S)])
 @pytest.mark.asyncio
-async def test_a_start_with_no_effect_fails_when_the_readback_is_elsewhere() -> None:
+async def test_a_start_with_no_effect_fails_after_the_start_window_when_the_readback_is_elsewhere(
+    start_s: float | None, window_s: float
+) -> None:
     stage = _Stage()
     del stage.responses[COMMAND]
     stage.moves = False
 
     with pytest.raises(CommandNoEffectError) as failed:
-        await _positioner(stage).set(TARGET)
+        await _positioner(stage, start_s=start_s).set(TARGET)
 
+    assert failed.value.start_s == window_s
     assert f"start had no effect: {READBACK} reads {START}, target {TARGET}" in _notes(failed.value)
-
-
-@pytest.mark.asyncio
-async def test_a_start_with_no_effect_is_judged_after_the_acts_whole_bound() -> None:
-    stage = _Stage()
-    del stage.responses[COMMAND]
-    stage.moves = False
-
-    with pytest.raises(CommandNoEffectError) as failed:
-        await _positioner(stage).set(TARGET)
-
-    assert failed.value.start_s == TIMEOUT_S
-
-
-@pytest.mark.asyncio
-async def test_an_already_there_move_passes_only_after_the_acts_whole_bound() -> None:
-    stage = _Stage()
-    stage.readbacks[READBACK] = TARGET + TOLERANCE / 2
-    stage.readbacks[SETPOINT] = TARGET + TOLERANCE / 2
-    del stage.responses[COMMAND]
-    loop = asyncio.get_running_loop()
-
-    started = loop.time()
-    status = _positioner(stage).set(TARGET)
-    await status
-    elapsed = loop.time() - started
-
-    assert status.success
-    assert elapsed >= TIMEOUT_S
-
-
-@pytest.mark.asyncio
-async def test_a_stated_start_window_judges_no_effect() -> None:
-    stage = _Stage()
-    del stage.responses[COMMAND]
-    stage.moves = False
-
-    with pytest.raises(CommandNoEffectError) as failed:
-        await _positioner(stage, start_s=START_S).set(TARGET)
-
-    assert failed.value.start_s == START_S
-
-
-@pytest.mark.asyncio
-async def test_an_already_there_move_ends_after_the_start_window() -> None:
-    stage = _Stage()
-    stage.readbacks[READBACK] = TARGET + TOLERANCE / 2
-    stage.readbacks[SETPOINT] = TARGET + TOLERANCE / 2
-    del stage.responses[COMMAND]
-    loop = asyncio.get_running_loop()
-
-    started = loop.time()
-    status = _positioner(stage, start_s=START_S).set(TARGET)
-    await status
-    elapsed = loop.time() - started
-
-    assert status.success
-    assert elapsed >= START_S
 
 
 @pytest.mark.asyncio
@@ -305,6 +302,26 @@ async def test_the_readback_settles_after_the_act() -> None:
     assert stage.arrives_after == 0
     after_the_act = stage.read_calls[stage.read_calls.index(STATUS, 1) + 1 :]
     assert after_the_act.count(READBACK) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_readback_that_never_settles_after_the_act_fails_the_move_and_stop_still_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(connector_module.SETTLE_TIMEOUT_ENV, str(TIMEOUT_S))
+    stage = _Stage()
+    stage.arrives_after = 10**6
+    positioner = _positioner(stage, stopped_by=STOP)
+
+    with pytest.raises(SettleTimeoutError) as failed:
+        await positioner.set(TARGET)
+
+    assert failed.value.landing.readback == READBACK
+    assert positioner.move_unfinished
+    await positioner.stop()
+    assert _stop_writes(stage) == [(STOP, connector_module.PRESS_VALUE, {})]
+    assert positioner.stop_outcome is not None
+    assert positioner.stop_outcome.state == "written"
 
 
 @pytest.mark.asyncio
