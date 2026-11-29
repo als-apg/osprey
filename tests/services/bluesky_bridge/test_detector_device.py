@@ -137,7 +137,7 @@ async def test_pause_after_the_write_ends_the_wait_and_writes_nothing_more() -> 
     status = device.trigger()
     await fake.wrote.wait()
 
-    device.pause()
+    await device.pause()
 
     with pytest.raises(asyncio.CancelledError):
         await status

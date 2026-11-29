@@ -191,3 +191,35 @@ def test_an_abort_during_the_acquisition_writes_nothing_after_it(station: _Stati
     assert station.idle_again.wait(station.hang_s), "the acquisition did not finish by itself"
     assert station.statuses[1:] == ["TRUE", "FALSE"]
     assert station.run_engine.state == "idle"
+
+
+def test_the_run_engine_is_still_pausing_when_the_trigger_its_pause_cut_ends(
+    station: _Station, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connector = station.detector._osprey_connector
+    unsubscribe = connector.unsubscribe
+    states: list[str] = []
+
+    async def unsubscribe_noting_the_state(subscription: str) -> None:
+        states.append(station.run_engine.state)
+        await unsubscribe(subscription)
+
+    monkeypatch.setattr(connector, "unsubscribe", unsubscribe_noting_the_state)
+    interrupted: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            station.run_engine(station.plan()(num=3, **{RESERVED_OWNER_KWARG: _OWNER}))
+        except RunEngineInterrupted as exc:
+            interrupted.append(exc)
+
+    runner = threading.Thread(target=run)
+    runner.start()
+    assert station.busy.wait(station.hang_s), "the acquisition never started"
+    station.run_engine.request_pause(defer=False)
+    runner.join(station.hang_s)
+    assert interrupted, "the pause did not interrupt the run"
+    station.run_engine.abort("aborted during the acquisition")
+
+    assert states == ["pausing"]
+    assert station.run_engine.state == "idle"

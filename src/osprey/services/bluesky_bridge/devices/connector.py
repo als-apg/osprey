@@ -878,8 +878,9 @@ class ConnectorTriggerable(StandardReadable):
     cancelled before its write writes nothing, and a command already written
     runs its act to the end in the hardware while the run stops waiting for
     it. The RunEngine calls :meth:`pause` on every pause and suspend, and it
-    cancels; :meth:`resume` does nothing, so a run resumed after a pause fails
-    at the trigger the pause cut.
+    cancels and waits for the cut trigger to end, so the RunEngine is paused
+    only once it has heard of the cut; :meth:`resume` does nothing, so a run
+    resumed after a pause fails at the trigger the pause cut.
 
     ``read()``/``describe()`` report the status, read fresh through the
     connector, under the device's name: once per trigger, the run records what
@@ -937,9 +938,19 @@ class ConnectorTriggerable(StandardReadable):
         if pending is not None and not pending.done():
             pending.cancel()
 
-    def pause(self) -> None:
-        """Cancel an unfinished trigger: nothing is written after a pause."""
-        self.cancel_trigger()
+    async def pause(self) -> None:
+        """Cancel an unfinished trigger and wait for it to end: nothing is written
+        after a pause.
+
+        Returns once the cut trigger's status has told its watchers, so the
+        RunEngine hears of the cut trigger while it is still pausing and never
+        while it carries out what is asked of it next.
+        """
+        pending = self._firing.pending
+        if pending is None or pending.done():
+            return
+        pending.cancel()
+        await asyncio.wait([pending])
 
     def resume(self) -> None:
         """Do nothing: a trigger cut by a pause is not fired again."""
