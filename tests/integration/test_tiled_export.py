@@ -35,7 +35,9 @@ Skips cleanly when no container runtime is reachable (`is_docker_available`).
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
+import json
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -73,8 +75,14 @@ SCALAR_RUN = "export-scalar-run"
 WAVE_RUN = "export-wave-run"
 BARE_RUN = "export-bare-run"
 UNITS_RUN = "export-units-run"
+ARRAY_RUN = "export-array-run"
 
 WAVEFORM = np.arange(8, dtype=float)
+
+# A spectrum past numpy's 1000-element print threshold, with one gap: the shape
+# of the example detector's 1024-sample readout.
+SPECTRUM = np.arange(1024, dtype=float)
+SPECTRUM[3] = np.nan
 
 
 @pytest.fixture(scope="module")
@@ -139,11 +147,14 @@ def _serving_uri(container: Any, timeout: float = 90.0) -> str:
 
 @pytest.fixture(scope="module")
 def stored_runs(tiled_uri: str) -> dict[str, Any]:
-    """Three real runs in the catalog, written by `TiledWriter` off a RunEngine.
+    """Real runs in the catalog, written off a RunEngine by the worker's own
+    `TiledWriter` (`build_tiled_writer`), so every array reading stays in the
+    run's table at any length.
 
-    One scalar-only run, one carrying a waveform signal, and one that opens and
-    closes without ever emitting an event — the "start doc landed, nothing was
-    recorded" shape the export route has to refuse by name rather than 500 on.
+    One scalar-only run, one carrying a waveform signal, one carrying a
+    1024-sample spectrum, one whose data key declares a unit, and one that opens
+    and closes without ever emitting an event — the "start doc landed, nothing
+    was recorded" shape the export route has to refuse by name rather than 500 on.
 
     Returns the declared column order of each written table, read back off the
     catalog: the assertions about what the bridge serves are made against what
@@ -151,10 +162,11 @@ def stored_runs(tiled_uri: str) -> dict[str, Any]:
     """
     from bluesky import RunEngine
     from bluesky import plan_stubs as bps
-    from bluesky.callbacks.tiled_writer import TiledWriter
     from bluesky.plans import count
     from ophyd.sim import SynSignal, motor
     from tiled.client import from_uri
+
+    from osprey.services.bluesky_bridge.qserver_startup import build_tiled_writer
 
     client = from_uri(tiled_uri, api_key=API_KEY)
 
@@ -162,7 +174,7 @@ def stored_runs(tiled_uri: str) -> dict[str, Any]:
     det_wave = SynSignal(func=lambda: WAVEFORM.copy(), name="det_wave")
 
     engine = RunEngine({})
-    engine.subscribe(TiledWriter(client))
+    engine.subscribe(build_tiled_writer({_TILED_URI_ENV: tiled_uri, _TILED_API_KEY_ENV: API_KEY}))
 
     engine(count([det_scalar, motor], num=3), osprey_run_id=SCALAR_RUN)
     engine(count([det_scalar, det_wave, motor], num=3), osprey_run_id=WAVE_RUN)
@@ -184,9 +196,14 @@ def stored_runs(tiled_uri: str) -> dict[str, Any]:
     det_unit = _DeclaredUnitSignal(func=lambda: 4.56, name="det_unit")
     engine(count([det_unit, det_scalar], num=2), osprey_run_id=UNITS_RUN)
 
+    det_spec = SynSignal(func=lambda: SPECTRUM.copy(), name="det_spec")
+    engine(count([det_spec, motor], num=2), osprey_run_id=ARRAY_RUN)
+
     return {
         "client": client,
-        "columns": {run_id: _stored_columns(client, run_id) for run_id in (SCALAR_RUN, WAVE_RUN)},
+        "columns": {
+            run_id: _stored_columns(client, run_id) for run_id in (SCALAR_RUN, WAVE_RUN, ARRAY_RUN)
+        },
         "described": {**det_unit.describe(), **det_scalar.describe()},
     }
 
@@ -428,6 +445,28 @@ def test_a_waveform_column_survives_the_export_and_the_data_route(
     names = [column["name"] for column in body["columns"]]
     assert names == projected
     assert "det_wave" in names
+
+
+def test_the_csv_export_keeps_every_sample_of_an_array_cell(
+    bridge: TestClient, stored_runs: dict[str, Any]
+) -> None:
+    """An array cell is one field holding its whole JSON list, gaps as ``null``.
+
+    A 1024-sample spectrum is past the length at which numpy prints an array
+    in its shortened ``[0. 1. ... 1023.]`` form, so a file built from the
+    array's text would keep six numbers of 1024. Parsed with `csv.reader`, not
+    pandas, so the assertion is about the field as written.
+    """
+    response = bridge.get(f"/runs/{ARRAY_RUN}/export", params={"format": "csv"})
+    assert response.status_code == 200, response.text
+
+    header, *rows = list(csv.reader(io.StringIO(response.text)))
+    assert header == stored_runs["columns"][ARRAY_RUN]
+    assert len(rows) == 2
+
+    expected = [None if np.isnan(value) else value for value in SPECTRUM.tolist()]
+    for row in rows:
+        assert json.loads(row[header.index("det_spec")]) == expected
 
 
 @pytest.mark.usefixtures("bridge")
