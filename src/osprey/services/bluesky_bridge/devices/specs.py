@@ -37,7 +37,9 @@ class SettableSpec:
     ``setpoint_value_type`` are the facility value types of the same two
     channels, ``None`` when the facility states none (a float); ``options``
     and ``setpoint_options`` are the words of each that is an enum, in
-    option-index order, ``None`` when the facility lists none.
+    option-index order, ``None`` when the facility lists none. ``shape`` is
+    the length of a 1-D array reading of the value reported under ``name``,
+    ``None`` for a scalar.
 
     ``started_by`` is the command that starts the move, its status, the
     status's idle value and the act's bound, for a setpoint the facility moves
@@ -62,6 +64,7 @@ class SettableSpec:
     setpoint_value_type: str | None = None
     options: tuple[str, ...] | None = None
     setpoint_options: tuple[str, ...] | None = None
+    shape: tuple[int] | None = None
     start_s: float | None = None
 
 

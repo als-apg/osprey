@@ -258,7 +258,8 @@ class ConnectorSettable(StandardReadable):
     ``unit`` is the unit of the value reported under ``<name>`` and
     ``setpoint_unit`` the unit of the demand under ``<name>_setpoint``; each is
     stated as the data key's ``units`` in :meth:`describe`, and a key whose
-    unit is ``None`` carries no ``units``.
+    unit is ``None`` carries no ``units``. ``shape`` is the length of a 1-D
+    array reading of the value reported under ``<name>``; ``None`` for a scalar.
 
     The OSPREY connector instance is stored as ``self._osprey_connector``,
     not ``self._connector``: ophyd-async's own ``Device.__init__`` already
@@ -284,6 +285,7 @@ class ConnectorSettable(StandardReadable):
         setpoint_value_type: str | None = None,
         options: Sequence[str] | None = None,
         setpoint_options: Sequence[str] | None = None,
+        shape: tuple[int] | None = None,
     ) -> None:
         self._osprey_connector = connector
         self._setpoint_pv = setpoint_pv
@@ -298,6 +300,7 @@ class ConnectorSettable(StandardReadable):
         self._setpoint_value_type = setpoint_value_type
         self._options = options
         self._setpoint_options = setpoint_options
+        self._shape = shape
         super().__init__(name=name)
 
     def set_writes(self, value: float) -> tuple[ChannelWrite, ...]:
@@ -452,12 +455,15 @@ class ConnectorSettable(StandardReadable):
     async def describe(self) -> dict[str, DataKey]:
         """Describe the live readback channel, and the setpoint channel beside it
         when the two differ, each by the value type and with the ``units`` the
-        device was given. Reads nothing through the connector."""
+        device was given, and the value under ``<name>`` as an array of the
+        length the facility states, as the readable's. Reads nothing through
+        the connector."""
         described: dict[str, DataKey] = {
             self.name: data_key(
                 self._readback_pv,
                 value_type=self._value_type,
                 unit=self._unit,
+                shape=self._shape,
                 options=self._options,
             ),
         }
@@ -1111,6 +1117,7 @@ async def build_devices(
             "setpoint_value_type": settable_spec.setpoint_value_type,
             "options": settable_spec.options,
             "setpoint_options": settable_spec.setpoint_options,
+            "shape": settable_spec.shape,
         }
         if settable_spec.started_by is not None:
             devices[settable_spec.name] = ConnectorPositioner(
