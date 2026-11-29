@@ -1,0 +1,8 @@
+[
+  [[0, 1.5, null], "[0,1.5,null]"],
+  [[], "[]"],
+  [null, ""],
+  [{"refused": "not text"}, "refused: not text"],
+  ["a, \"b\"", "a, \"b\""],
+  [true, "true"]
+]
