@@ -130,10 +130,11 @@ in ``vocabulary/classes.yaml``. A device may state its ``place``, a ``label``, o
 ``names`` people use for it, and a position: ``s`` in metres along the deck of
 its ``model``. A device a model wires takes its position from the deck.
 
-A device that states ``acquire``, a command on it whose status states
-``idle``, and ``results``, readbacks on it, is a detector a plan triggers and
-records. Its id is its plan name and holds no ``/`` or ``.``, and neither does
-the address of a result, since a run records each result under its address.
+A detector, such as a multichannel analyser, is a device a plan starts and
+then reads. It states ``acquire``, the command on it that starts an
+acquisition (its status states ``idle``), and ``results``, the readbacks on it
+that hold what it measured. Its id is its name in plans; neither the id nor a
+result's address holds ``/`` or ``.``, since a run records under those names.
 
 .. code-block:: yaml
 
@@ -155,9 +156,8 @@ readback is its status, the channel that reports when what the command started,
 its act, is over; the fields ``idle`` and ``timeout_s`` say what the status reads
 while nothing runs and how long an act may take, so a write of the command can
 wait until the act is over, and a plan triggers such a command rather than
-setting it (:doc:`/how-to/bluesky/write-plans`). A setpoint whose move such a
-command starts, such as a stage's target and its GO, names the command as
-``started_by``. What a channel is comes from its fields:
+setting it (:doc:`/how-to/bluesky/write-plans`). What a channel is comes from
+its fields:
 
 .. list-table::
    :header-rows: 1
@@ -208,11 +208,11 @@ command starts, such as a stage's target and its GO, names the command as
        still ``idle`` after it means the act had no effect; absent, that is
        known only once ``timeout_s`` has passed.
    * - ``started_by``
-     - On a setpoint whose move a command starts, such as a stage's GO: the
-       command's address. The command states ``timeout_s``, its status states
-       ``idle``, and no other setpoint names it. In the simulation the
-       setpoint's readback moves when the command is written; on a setpoint a
-       served model wires the build stops.
+     - On a setpoint whose move a command starts, such as a stage's target
+       and its GO: the command's address. The command states ``timeout_s``,
+       its status states ``idle``, and no other setpoint names it. In the
+       simulation the setpoint's readback moves when the command is written;
+       the build stops when a served model wires the setpoint.
    * - ``stopped_by``
      - On a setpoint that states ``started_by``: the command that stops its
        move. A run that stops while the move is unfinished writes it 1, as the

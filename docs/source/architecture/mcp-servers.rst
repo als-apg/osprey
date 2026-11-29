@@ -563,8 +563,8 @@ decides whether the operator is asked. See :doc:`/how-to/bluesky/queue`.
 - ``get_run`` -- Read one run's lifecycle status.
 - ``get_run_data`` -- Read a bounded window of a run's data.
 - ``get_run_figure`` -- Read a run's figure, bounded to a fixed point budget.
-- ``stop_run`` -- Abort the running plan now. Data collected so far is kept; a device
-  with a stop command is sent it, and one without keeps moving to its target
+- ``stop_run`` -- Abort the running plan now. Data collected so far is kept. A device
+  with a stop command is sent it; one without keeps moving to its target
   (requires human approval).
 
 
