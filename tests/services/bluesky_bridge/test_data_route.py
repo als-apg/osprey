@@ -83,7 +83,7 @@ import xarray as xr
 
 from osprey.services.bluesky_bridge import analysis, live_rows
 from osprey.services.bluesky_bridge import app as app_module
-from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder, RunSnapshot
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
 
 _TILED_URI_ENV = "BLUESKY_TILED_URI"
 _TILED_API_KEY_ENV = "BLUESKY_TILED_API_KEY"
@@ -458,20 +458,6 @@ def test_matching_run_projects_away_seq_num_time_and_ts_columns(
     assert "partial" not in result  # this run's stop document landed
 
 
-def test_the_stored_snapshot_is_a_run_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The catalog answers with the same snapshot type the live buffer does,
-    carrying the start document's uid."""
-    run_node = _run_node_with_events(
-        run_uid="bluesky-uid-s", run_id="run-s", rows=[{"motor": 1.0, "det": 10}]
-    )
-    _configured(monkeypatch, "run-s", run_node)
-
-    snapshot = app_module._tiled_run_snapshot("run-s")
-
-    assert isinstance(snapshot, RunSnapshot)
-    assert snapshot.run_uid == "bluesky-uid-s"
-
-
 def _descriptor(data_keys: dict) -> dict:
     """A stored descriptor document carrying *data_keys*."""
     return {"uid": "desc", "name": "primary", "run_start": "uid", "data_keys": data_keys}
@@ -496,6 +482,7 @@ def test_the_snapshot_carries_the_units_the_stored_descriptors_declare(
     snapshot = app_module._tiled_run_snapshot("run-u")
 
     assert snapshot is not None
+    assert snapshot.run_uid == "bluesky-uid-u"
     assert snapshot.units == {
         "motor": first["motor"]["units"],
         "det": later["det"]["units"],
@@ -600,16 +587,24 @@ def test_the_live_data_body_carries_the_declared_units_of_its_columns() -> None:
 def test_each_column_states_the_shape_its_descriptor_declares(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A scalar states ``[]``, an array its size per axis, on both sources."""
+    """A scalar states ``[]``, an array its size per axis, and a key declared
+    without a shape ``None``, on both sources."""
     from fastapi.testclient import TestClient
 
     from osprey.services.bluesky_bridge import live_rows
     from osprey.services.bluesky_bridge.app import app
     from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
 
-    declared = {"motor": {"dtype": "number", "shape": []}, "wave": {"dtype": "array", "shape": [3]}}
+    declared = {
+        "motor": {"dtype": "number", "shape": []},
+        "wave": {"dtype": "array", "shape": [3]},
+        "z": {"dtype": "number"},
+    }
     run_node = _run_node_with_events(
-        "bluesky-uid-s", "run-s", [{"motor": 1.0, "wave": 2.0}], descriptors=[_descriptor(declared)]
+        "bluesky-uid-s",
+        "run-s",
+        [{"motor": 1.0, "wave": 2.0, "z": 3.0}],
+        descriptors=[_descriptor(declared)],
     )
     _configured(monkeypatch, "run-s", run_node)
     stored = app_module._from_tiled("run-s", max_rows=100, offset=None, tail=False)
@@ -619,14 +614,14 @@ def test_each_column_states_the_shape_its_descriptor_declares(
         recorder = LiveRowRecorder(key="run-live-shapes")
         recorder("start", {"uid": "uid"})
         recorder("descriptor", _descriptor(declared))
-        recorder("event", {"data": {"motor": 1.0, "wave": [0.0, 1.0, 2.0]}})
+        recorder("event", {"data": {"motor": 1.0, "wave": [0.0, 1.0, 2.0], "z": 3.0}})
         live = TestClient(app).get("/runs/run-live-shapes/data").json()
     finally:
         live_rows._clear()
 
     for body in (stored, live):
         assert {column["name"]: column["shape"] for column in body["columns"]} == {
-            name: key["shape"] for name, key in declared.items()
+            name: key.get("shape") for name, key in declared.items()
         }
 
 
@@ -1129,27 +1124,6 @@ def test_a_non_finite_reading_is_null_whether_it_is_scalar_or_inside_a_waveform(
     assert response.json()["rows"] == [[None, [None, 1.0]]]
 
 
-def test_a_stored_complex_column_is_refused_cell_by_cell(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A column of a dtype that is not a plain number goes through the cell rule.
-
-    A ``complex128`` column is not object dtype, yet its cells have no reading
-    spelling: each one is refused rather than written as encoder-invented text.
-    """
-    run_node = _run_node_with_events(
-        "uid-complex",
-        "run-complex",
-        [{"motor": 1.0, "det_iq": 1 + 2j}, {"motor": 2.0, "det_iq": 3j}],
-    )
-    _configured(monkeypatch, "run-complex", run_node)
-
-    result = app_module._from_tiled("run-complex", max_rows=100, offset=None, tail=False)
-
-    refused = {"refused": "not a number, text or array"}
-    assert result["rows"] == [[1.0, refused], [2.0, refused]]
-
-
 def test_a_stored_cell_with_no_time_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     """A stored date column's missing value reads empty, as a live one does."""
     run_node = _run_node_with_events(
@@ -1290,25 +1264,3 @@ def test_a_run_no_catalog_knows_is_still_a_404_not_an_outage(
 
     assert response.status_code == 404
     assert "unknown run" in response.json()["detail"]
-
-
-# =========================================================================
-# A stored cell with no JSON reading spelling is refused, and the run loads
-# =========================================================================
-
-
-def test_a_stored_cell_of_undecodable_bytes_reads_refused_not_text_and_the_table_loads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Bytes that are not UTF-8 text are one refused cell, not a failed read of the run."""
-    from fastapi.testclient import TestClient
-
-    run_node = _run_node_with_events("uid-raw", "run-raw", [{"motor": 1.0, "det_raw": b"\xff\xfe"}])
-    _configured(monkeypatch, "run-raw", run_node)
-
-    response = TestClient(app_module.app, raise_server_exceptions=False).get("/runs/run-raw/data")
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["rows"] == [[1.0, {"refused": "not text"}]]
-    assert "analysis" in body

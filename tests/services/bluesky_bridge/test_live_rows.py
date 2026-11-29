@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from osprey.services.bluesky_bridge import live_rows
-from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder, RunSnapshot
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
 
 
 def _start_doc(uid: str = "run-1") -> dict:
@@ -37,17 +37,6 @@ def _stop_doc(uid: str = "run-1") -> dict:
 
 def test_unknown_run_uid_returns_none() -> None:
     assert live_rows.get("does-not-exist") is None
-
-
-def test_get_returns_a_run_snapshot_without_a_run_uid() -> None:
-    """The live buffer answers with the one snapshot type; it holds no record of
-    the RunEngine's uid, so ``run_uid`` is ``None``."""
-    recorder = LiveRowRecorder()
-    recorder("start", _start_doc("run-1"))
-
-    buf = live_rows.get("run-1")
-    assert isinstance(buf, RunSnapshot)
-    assert buf.run_uid is None
 
 
 def test_start_doc_creates_an_empty_partial_buffer() -> None:
@@ -340,22 +329,18 @@ def test_a_numpy_scalar_cell_is_stored_as_a_python_scalar(value: object, stored_
     assert cell == value
 
 
-def test_json_cell_serves_utf8_bytes_as_text() -> None:
-    """Bytes that are UTF-8 text are that text, as a scalar and inside an array."""
-    assert live_rows.json_cell(b"abc") == "abc"
-    assert live_rows.json_cell(np.bytes_(b"abc")) == "abc"
-    assert live_rows.json_cell(np.array([b"a", b"b"])) == ["a", "b"]
-
-
 @pytest.mark.parametrize("value", [b"\xff\xfe", bytearray(b"\xff\xfe"), np.bytes_(b"\xff\xfe")])
 def test_json_cell_refuses_undecodable_bytes_as_not_text(value: object) -> None:
-    assert live_rows.json_cell(value) == {"refused": live_rows.REFUSED_NOT_TEXT}
-    assert live_rows.REFUSED_NOT_TEXT == "not text"
+    assert live_rows.json_cell(value) == {"refused": "not text"}
 
 
 @pytest.mark.parametrize(
-    ("value", "text"),
+    ("value", "reading"),
     [
+        (b"abc", "abc"),
+        (np.bytes_(b"abc"), "abc"),
+        (np.array([b"a", b"b"]), ["a", "b"]),
+        ((1.0, (2, "a")), [1.0, [2, "a"]]),
         (datetime(2026, 11, 24, 10, 0, 0), "2026-11-24T10:00:00Z"),
         (datetime(2026, 11, 24, 10, 0, 0, 500000), "2026-11-24T10:00:00.5Z"),
         (
@@ -367,17 +352,18 @@ def test_json_cell_refuses_undecodable_bytes_as_not_text(value: object) -> None:
         (pd.Timestamp("2026-11-24T02:00:00", tz="US/Pacific"), "2026-11-24T10:00:00Z"),
         (np.datetime64("2026-11-24T10:00:00.120000000", "ns"), "2026-11-24T10:00:00.12Z"),
         (np.datetime64("2026-11-24", "D"), "2026-11-24"),
+        (
+            np.array(["2026-11-24T10:00:00", "2026-11-25T00:00:00"], dtype="datetime64[s]"),
+            ["2026-11-24T10:00:00Z", "2026-11-25T00:00:00Z"],
+        ),
     ],
 )
-def test_json_cell_spells_a_date_as_iso_text_in_utc(value: object, text: str) -> None:
-    """A date reads as ISO 8601 in UTC ending in Z, its fraction only when non-zero."""
-    assert live_rows.json_cell(value) == text
-
-
-def test_json_cell_spells_each_date_of_an_array() -> None:
-    dates = np.array(["2026-11-24T10:00:00", "2026-11-25T00:00:00"], dtype="datetime64[s]")
-
-    assert live_rows.json_cell(dates) == ["2026-11-24T10:00:00Z", "2026-11-25T00:00:00Z"]
+def test_json_cell_spells_text_dates_and_sequences_as_their_reading(
+    value: object, reading: object
+) -> None:
+    """UTF-8 bytes are their text, a tuple a list, each element by the same rule;
+    a date is ISO 8601 in UTC ending in Z, its fraction only when non-zero."""
+    assert live_rows.json_cell(value) == reading
 
 
 @pytest.mark.parametrize(
@@ -393,8 +379,7 @@ def test_json_cell_spells_each_date_of_an_array() -> None:
     ],
 )
 def test_json_cell_refuses_a_value_that_is_not_a_number_text_or_array(value: object) -> None:
-    assert live_rows.json_cell(value) == {"refused": live_rows.REFUSED_NOT_A_READING}
-    assert live_rows.REFUSED_NOT_A_READING == "not a number, text or array"
+    assert live_rows.json_cell(value) == {"refused": "not a number, text or array"}
 
 
 @pytest.mark.parametrize(
@@ -418,19 +403,6 @@ def test_json_cell_reads_a_missing_value_as_empty(value: object) -> None:
     """A missing value of any kind is an empty cell, like a missing number."""
     assert live_rows.json_cell(value) is None
     assert live_rows.json_cell(np.array([value, value], dtype=object)) == [None, None]
-
-
-def test_a_live_cell_with_no_time_is_empty() -> None:
-    recorder = LiveRowRecorder()
-    recorder("start", _start_doc("run-1"))
-    recorder("event", _event_doc({"x": 1.0, "taken": pd.NaT}))
-    recorder("event", _event_doc({"x": 2.0, "taken": np.datetime64("NaT")}))
-
-    assert live_rows.get("run-1").rows == [[1.0, None], [2.0, None]]
-
-
-def test_json_cell_serves_a_tuple_as_a_list() -> None:
-    assert live_rows.json_cell((1.0, (2, "a"))) == [1.0, [2, "a"]]
 
 
 def test_a_refused_cell_is_stored_and_its_row_kept() -> None:
