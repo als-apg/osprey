@@ -1,0 +1,1 @@
+A Bluesky settable on a 1-D waveform channel is recorded as an array of the length the facility file states; before, a run described it as a scalar and recorded an array under it. A waveform setpoint whose move cannot be confirmed, one with a separate readback or one whose limits record states `confirm: false`, is no plan device, and the build names each one.

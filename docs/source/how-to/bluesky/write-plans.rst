@@ -224,7 +224,12 @@ The file has four lists:
 - **Settables** are devices a plan may drive. There is one per setpoint
   channel of the facility file. A settable is written to that channel and read
   back from the channel it is paired with. A setpoint the facility pairs with
-  no readback reads its own setpoint.
+  no readback reads its own setpoint. A setpoint on a waveform channel carries
+  its ``shape``, as a readable does, and each run records it as an array of
+  that length. A waveform setpoint whose move cannot be confirmed, one with a
+  separate readback or one whose limits record states ``confirm: false``, is
+  no plan device, since the settle check compares one number; the build names
+  each one, and it stays readable and writable outside plans.
 - **Positioners** are settables too. A setpoint the facility starts with a
   command (``started_by``) is a positioner: a move writes the target, writes 1
   to the command and waits until its status leaves ``idle`` and comes back
