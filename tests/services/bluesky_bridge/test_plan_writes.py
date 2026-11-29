@@ -242,6 +242,25 @@ def test_an_unstated_write_is_refused_whatever_the_declaration(declared: bool) -
         _drain(guard)
 
 
+def test_an_unstated_write_closes_the_plan_before_it_is_sent() -> None:
+    yielded: list[Any] = []
+    closed: list[bool] = []
+
+    def plan() -> Any:
+        try:
+            yield from _moving_plan(_SilentSettable())
+        finally:
+            closed.append(True)
+
+    guard = held_to_declaration("anon", True, plan())
+    with pytest.raises(UnstatedWriteError):
+        for message in guard:
+            yielded.append(message.command)
+
+    assert yielded == ["open_run"]
+    assert closed == [True]
+
+
 def test_the_refusal_is_raised_out_of_the_guard_not_into_the_plan() -> None:
     swallowed: list[BaseException] = []
 

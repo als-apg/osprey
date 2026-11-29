@@ -61,9 +61,11 @@ from osprey.services.bluesky_bridge import qserver_startup, session_upload
 from osprey.services.bluesky_bridge.devices.connector import (
     ConnectorPositioner,
     ConnectorSettable,
+    StopOutcome,
 )
 from osprey.services.bluesky_bridge.plan_fields import MovableChannel
 from osprey.services.bluesky_bridge.plan_writes import UndeclaredWriteError
+from osprey.services.bluesky_bridge.preflight import PositionerStopError
 from osprey.services.bluesky_bridge.session_upload import install_session_plan
 from osprey_connectors import posture_store
 from osprey_connectors.command import CommandAct
@@ -915,10 +917,9 @@ def test_a_refusal_reported_under_another_bound_still_earns_its_line(
     assert _SWITCH_OFF_PHRASE in line
 
 
-# --- a positioner left moving is stopped before the failure travels on -------
+# --- a refusal that ends a run whose stop is refused too -------------------
 
 _MOVE, _MOVE_STATUS, _STOP = "SR:BEND:MOVE", "SR:BEND:MOVE_STATUS", "SR:BEND:STOP"
-_PLAN_FAILURE = "the plan failed after its move started"
 
 
 class _LeftMoving(ConnectorPositioner):
@@ -929,13 +930,12 @@ class _LeftMoving(ConnectorPositioner):
         return True
 
 
-def _move_then_fail(devices: Any, params: Any) -> Any:
-    """Start a move, then fail before it ends."""
+def _start_a_move(devices: Any, params: Any) -> Any:
+    """Start a move and do not wait for it."""
     yield from bps.abs_set(devices[params.motor], params.setpoint)
-    raise RuntimeError(_PLAN_FAILURE)
 
 
-_MOVE_THEN_FAIL_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
+_START_A_MOVE_SOURCE = f'''PLAN_METADATA = {{"name": {_PLAN_NAME!r}, "writes": True}}
 
 from bluesky import plan_stubs as bps
 from pydantic import BaseModel, ConfigDict
@@ -951,14 +951,22 @@ class PARAMS(BaseModel):
 
 
 def build_plan(devices, params):
-    """Start a move, then fail before it ends."""
+    """Start a move and do not wait for it."""
     yield from bps.abs_set(devices[params.motor], params.setpoint)
-    raise RuntimeError({_PLAN_FAILURE!r})
 '''
 
 
 @pytest.mark.parametrize("kind", ["catalog", "session"])
-def test_both_wrappers_stop_unfinished_moves_before_they_re_raise(kind: str) -> None:
+def test_a_refusal_ending_a_run_whose_stop_is_refused_still_earns_its_line(
+    kind: str, monitor_refusal: ChannelWriteBlockedError, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The run ends with the stop's error, raised from the refusal that ended the plan.
+
+    The refusal reaches the plan inside the RunEngine's ``FailedStatus``, and
+    the stop's error is raised from that, two causes away from the refusal.
+    The wrapper reads it through the stop's error and writes the same one line
+    a refusal earns, and the stop is asked for before the run's error travels on.
+    """
     positioner = _LeftMoving(
         FakeConnector(readbacks={_CHANNEL: 0.0, _MOVE_STATUS: 0}),
         _CHANNEL,
@@ -970,22 +978,37 @@ def test_both_wrappers_stop_unfinished_moves_before_they_re_raise(kind: str) -> 
         spec = SimpleNamespace(
             name=_PLAN_NAME,
             schema=_DeviceParams,
-            plan=_move_then_fail,
-            description="A stub plan that fails mid-move.",
+            plan=_start_a_move,
+            description="A stub plan that starts a move.",
             metadata=SimpleNamespace(writes=True),
         )
         plan_function = qserver_startup._make_plan_function(
             spec, devices={_DEVICE_NAME: positioner}
         )
+        logger_name = qserver_startup.logger.name
     else:
         namespace: dict[str, Any] = {"__name__": "__main__", _DEVICE_NAME: positioner}
-        plan_function = install_session_plan(namespace, _PLAN_NAME, _MOVE_THEN_FAIL_SOURCE)
+        plan_function = install_session_plan(namespace, _PLAN_NAME, _START_A_MOVE_SOURCE)
+        logger_name = session_upload.logger.name
+    failure = FailedStatus("the status of the refused write")
+    failure.__cause__ = monitor_refusal
     run = plan_function(**{RESERVED_OWNER_KWARG: _OWNER})
 
-    move = next(run)
-    stop = run.send(None)
+    with caplog.at_level(logging.WARNING, logger=logger_name):
+        move = next(run)
+        stop = run.throw(failure)
+        positioner.stop_outcome = StopOutcome(_CHANNEL, _STOP, "refused", _SWITCH_OFF_PHRASE)
+        with pytest.raises(PositionerStopError) as error:
+            run.send(None)
 
     assert (move.command, move.obj) == ("set", positioner)
     assert (stop.command, stop.obj) == ("stop", positioner)
-    with pytest.raises(RuntimeError, match=_PLAN_FAILURE):
-        run.send(None)
+    assert error.value.__cause__ is failure
+    warnings = _warnings_from(caplog, logger_name)
+    assert len(warnings) == 1
+    line = warnings[0].getMessage()
+    assert line.startswith(f"a write to {_CHANNEL} was refused")
+    assert _PLAN_NAME in line
+    assert _OWNER in line
+    assert _SWITCH_OFF_PHRASE in line
+    assert posture_store._owner_var.get() is NO_OWNER
