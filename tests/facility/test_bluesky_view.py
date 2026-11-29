@@ -320,7 +320,22 @@ def test_a_setpoint_of_more_than_one_dimension_is_no_settable(
     assert err.count("1 readback channel(s) of more than one dimension are no plan device") == 1
     assert "CAM1:MASK" in err and "W:TABLE" not in err
     specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
-    assert [spec.name for spec in specs.settables] == ["W:TABLE"]
+    assert [(s.name, s.shape) for s in specs.settables] == [("W:TABLE", (500,))]
+
+
+def _table(id_: str, pair: str | None = None) -> dict[str, Any]:
+    return {**_channel(id_, "setpoint", pair), "value_type": "waveform", "shape": [5]}
+
+
+def test_a_waveform_settable_states_its_shape(tmp_path: Path) -> None:
+    doc = {"channels": [{**_table("W:TABLE"), "unit": "A"}]}
+
+    write_bluesky_view(tmp_path, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", set()))
+
+    specs = specs_from_file(tmp_path / BLUESKY_DEVICES_FILE)
+    assert [(s.name, s.value_type, s.unit, s.shape) for s in specs.settables] == [
+        ("W:TABLE", "waveform", "A", (5,))
+    ]
 
 
 def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]:
