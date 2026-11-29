@@ -9,6 +9,7 @@
  */
 
 import { fetchJSON } from './api.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 import { showToast } from '/design-system/js/toast.js';
 import { esc, messageOf } from './utils.js';
 import { computeSelection } from './explore-selection.js';
@@ -46,7 +47,7 @@ export async function mountHierarchical(container) {
       Corrections go in <code>facility/provenance/fixes.yaml</code> and take effect with <code>osprey build</code>.
     </div>
     <div class="miller-container" id="miller-container">
-      <div class="loading-center"><div class="loading-spinner"></div> Loading hierarchy...</div>
+      ${loadingStateHtml('Loading the hierarchy')}
     </div>
   `;
 

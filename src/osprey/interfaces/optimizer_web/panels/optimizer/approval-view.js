@@ -20,6 +20,7 @@
  * @module approval-view
  */
 
+import { renderState } from '/design-system/js/panel-state.js';
 import { h, fmt, replaceChildren } from './hyperscript.js';
 import {
   REVIEWED_NOTICE,
@@ -202,6 +203,7 @@ export function updateApprovalReadbacks(root, readbacks) {
  *
  * @param {HTMLElement} root
  * @param {{
+ *   loading?: boolean,
  *   approval: ApprovalState,
  *   env: EnvironmentDetails|null,
  *   models: ModelFileInfo[]|null,
@@ -215,6 +217,12 @@ export function updateApprovalReadbacks(root, readbacks) {
  */
 export function renderApproval(root, view, handlers) {
   const { approval, env, models, gate } = view;
+  // Until the first read is back the card is loading: "No draft" is an
+  // answer, and there is none yet.
+  if (view.loading) {
+    renderState(root, { loading: true, message: 'Loading the draft' });
+    return;
+  }
   if (!approval.config) {
     replaceChildren(
       root,

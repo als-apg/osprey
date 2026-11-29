@@ -21,7 +21,7 @@ import { markPageReady } from '/design-system/js/page-ready.js';
 import { applyEmbedded } from '/design-system/js/frame-params.js';
 import '/design-system/js/components/osprey-drawer.js';
 import { capabilitiesApi } from './api.js';
-import { applyFacilityTimezone, setEnhancementModules } from './components.js';
+import { applyFacilityTimezone, renderLoading, setEnhancementModules } from './components.js';
 import { initSettings } from './settings.js';
 import { initLayout } from './layout.js';
 import { initRail } from './rail.js';
@@ -155,6 +155,10 @@ function wireReaderKeys(doc, container) {
 async function init() {
   /** @type {any} */
   let capabilities = null;
+  // Nothing of the page is built before the capabilities answer; the list
+  // pane says so until initList() replaces it.
+  const pending = document.getElementById('ariel-list');
+  if (pending) pending.innerHTML = renderLoading('Loading entries');
   try {
     capabilities = await capabilitiesApi.get();
   } catch (e) {

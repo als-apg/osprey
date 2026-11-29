@@ -40,7 +40,11 @@ import { renderTimeseriesView, restyleMountedCharts } from './timeseries.js';
 // accessors, and typeRegistry lives in types.js (behind getTypeRegistry()) — see
 // the imports above. No closure vars here.
 
+/** Whether the first list of artifacts is in, or failed to come. */
+let listed = false;
+
 const previewRenderer = createPreviewRenderer({
+  isListed: () => listed,
   onTimeseriesNeeded: (container, artifact) => renderTimeseriesView(container, artifact),
 });
 
@@ -178,7 +182,8 @@ window.addEventListener('message', (e) => {
 
 // ---- Init ----
 
-// Nothing is selected yet: the pane opens on its centred empty state.
+// Nothing is selected yet: the pane says that it is loading until the first
+// list is in, and then shows its centred empty state.
 previewRenderer.renderPreview();
 
 // The hub says what to show, what to do with it and when it changed (viewer.js).
@@ -207,4 +212,8 @@ initTypeRegistry()
     });
     return fetchArtifacts();
   })
-  .finally(() => markPageReady());
+  .finally(() => {
+    listed = true;
+    if (!getSelectedArtifact()) previewRenderer.renderPreview();
+    markPageReady();
+  });

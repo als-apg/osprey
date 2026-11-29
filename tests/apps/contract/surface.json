@@ -208,6 +208,7 @@
     ],
     "page_ready": [
       "PAGE_READY_ATTRIBUTE",
+      "PAGE_READY_MESSAGE",
       "markPageReady",
       "markPageReadyOnceParsed"
     ],
@@ -314,6 +315,13 @@
       "osprey-list-row",
       "osprey-list-row.multiline",
       "osprey-list-title",
+      "osprey-loading",
+      "osprey-loading--compact",
+      "osprey-loading-bar",
+      "osprey-loading-bar--edge",
+      "osprey-loading-detail",
+      "osprey-loading-mark",
+      "osprey-loading-text",
       "osprey-map",
       "osprey-map-arc",
       "osprey-map-arc.is-focus",

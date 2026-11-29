@@ -6,6 +6,7 @@
  */
 
 import { escapeHtml } from '/design-system/js/dom.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { parseEntryText } from './entries-helpers.js';
 import { messageOf } from './utils.js';
@@ -416,17 +417,13 @@ export function renderRerankStatus(status) {
 }
 
 /**
- * Render a loading spinner.
+ * The loading state of a pane that waits for its first data: the design
+ * system's (`panel-state.js`), as markup.
  * @param {string} text - Loading text
  * @returns {string} HTML string
  */
-export function renderLoading(text = 'Loading...') {
-  return `
-    <div class="loading-overlay">
-      <div class="spinner spinner-lg"></div>
-      <p class="loading-text">${escapeHtml(text)}</p>
-    </div>
-  `;
+export function renderLoading(text = 'Loading') {
+  return loadingStateHtml(text);
 }
 
 /**

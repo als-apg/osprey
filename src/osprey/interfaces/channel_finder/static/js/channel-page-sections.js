@@ -10,6 +10,7 @@
  */
 
 import { icon } from '/design-system/js/icons.js';
+import { loadingBar } from '/design-system/js/loading.js';
 import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { configEntries } from './alarm-text.js';
 import { sinceText } from './duration.js';
@@ -58,6 +59,18 @@ export function node(tag, className, text) {
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+/**
+ * The note of a card slot that waits for its first answer: the word and the
+ * loading bar under it.
+ * @returns {HTMLElement}
+ */
+export function pendingNote() {
+  const note = node('div', 'chp-note chp-pending');
+  note.setAttribute('role', 'status');
+  note.append(node('span', '', 'Reading…'), loadingBar());
+  return note;
 }
 
 /**
@@ -270,7 +283,7 @@ export function valueCard(onRefresh) {
   frame.querySelector('h3')?.append(refresh);
   const slot = node('div', 'chp-value');
   slot.dataset.slot = 'value';
-  slot.append(node('p', 'chp-note', 'Reading…'));
+  slot.append(pendingNote());
   frame.append(slot);
   return frame;
 }
@@ -465,7 +478,7 @@ export function putHistoryCard(section) {
  */
 export function logbookCard() {
   const frame = card('logbook', 'Logbook');
-  const pending = node('p', 'chp-note', 'Reading…');
+  const pending = pendingNote();
   pending.dataset.slot = 'logbook';
   frame.append(pending);
   return frame;

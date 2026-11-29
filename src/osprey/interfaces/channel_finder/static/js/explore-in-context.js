@@ -19,6 +19,7 @@ import { filterChannels, totalChunksFor, clampChunkIdx, pageSlice } from './chun
 import { bridgeHtml, directorySize, reportCurated } from './curated-bridge.js';
 import { state } from './state.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 
 /** @type {any[]} */
 let allChannels = []; // the ENTIRE in-context database (loaded once)
@@ -61,7 +62,7 @@ export async function mountInContext(container) {
       <span class="filter-label" id="ic-count"></span>
     </div>
     <div id="ic-table-area">
-      <div class="loading-center"><div class="loading-spinner"></div> Loading channels...</div>
+      ${loadingStateHtml('Loading channels')}
     </div>
     <div class="pagination" id="ic-pagination"></div>
     <div id="ic-bridge"></div>

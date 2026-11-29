@@ -204,7 +204,9 @@ _ROW_SELECTED_JS = (
 
 # The viewer shows ``id`` and its viewport has content: an image that decoded,
 # a time-series viewer whose Plotly chart has drawn its traces, or a container
-# the renderer has filled. The viewer names no artifact of its own; a view
+# the renderer has filled. A viewer that shows the loading state (the design
+# system's ``.osprey-loading``) has no content yet, whatever it will show. The
+# viewer names no artifact of its own; a view
 # loaded from the artifact's file must load ``id``'s, so the view of the
 # artifact shown before never passes for it. An iframe answers 'frame': an
 # agent-written document is sandboxed away from its parent, so its content is
@@ -220,8 +222,8 @@ _PREVIEW_SHOWS_JS = """(id) => {
   if (shown.tagName === 'IFRAME') return 'frame';
   if (shown.tagName === 'IMG') return shown.complete && shown.naturalWidth > 0;
   if (shown.classList.contains('preview-download')) return true;
+  if (shown.matches('.osprey-loading') || shown.querySelector('.osprey-loading')) return false;
   if (shown.classList.contains('ts-viewport-container')) {
-    if (shown.querySelector('.ts-loading')) return false;
     const chart = shown.querySelector('[data-ts-chart]');
     if (chart) return !!chart._fullLayout && !!chart.querySelector('.scatterlayer .trace, canvas');
   }
