@@ -67,6 +67,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
 from osprey.services.bluesky_bridge.plan_loader import FacilityPlans
 from osprey.services.bluesky_bridge.plan_types import PlanSpec
 from osprey.services.bluesky_bridge.queue_backend import PLAN_META_KEY, RUN_ID_META_KEY
+from tests.services.bluesky_bridge._run_snapshot import run_snapshot
 
 _TILED_URI_ENV = "BLUESKY_TILED_URI"
 _TILED_API_KEY_ENV = "BLUESKY_TILED_API_KEY"
@@ -511,16 +512,8 @@ def test_malformed_source_snapshot_is_params_mismatch(
     monkeypatch.setattr(
         live_rows,
         "get",
-        lambda run_id: RunSnapshot(
-            columns=["m"],
-            rows=[[1.0], [2.0]],
-            partial=True,
-            total_seen=1,  # fewer than the rows physically present: impossible
-            plan=None,
-            units={},
-            shapes={},
-            objects={},
-        ),
+        # total_seen is fewer than the rows physically present: impossible
+        lambda run_id: run_snapshot(["m"], [[1.0], [2.0]], partial=True, total_seen=1),
     )
 
     body = _get_figure(client, "run-1")
@@ -577,15 +570,12 @@ def test_render_is_handed_the_window_with_the_sources_completeness(
     monkeypatch.setattr(
         live_rows,
         "get",
-        lambda run_id: RunSnapshot(
-            columns=["m"],
-            rows=[[1.0], [2.0]],
+        lambda run_id: run_snapshot(
+            ["m"],
+            [[1.0], [2.0]],
             partial=True,
             total_seen=total_seen,
             plan={"name": "watcher", "kwargs": {}},
-            units={},
-            shapes={},
-            objects={},
         ),
     )
 
@@ -771,16 +761,7 @@ def test_settled_hit_revalidates_total_seen_against_the_buffer(
     _install_catalog(monkeypatch, _spec("echo", render=_counting_render(calls)))
 
     def snapshot(total_seen: int, value: float) -> RunSnapshot:
-        return RunSnapshot(
-            columns=["m"],
-            rows=[[value]] * total_seen,
-            partial=False,
-            total_seen=total_seen,
-            plan={"name": "echo", "kwargs": {}},
-            units={},
-            shapes={},
-            objects={},
-        )
+        return run_snapshot(["m"], [[value]] * total_seen, plan={"name": "echo", "kwargs": {}})
 
     monkeypatch.setattr(live_rows, "get", lambda run_id: snapshot(2, 1.0))
     _get_figure(client, "run-1")

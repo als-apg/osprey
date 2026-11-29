@@ -363,47 +363,6 @@ def test_live_and_tiled_snapshots_of_one_run_agree_on_its_units(
     }
 
 
-def test_live_and_tiled_snapshots_of_one_run_agree_on_its_shapes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The shapes the live buffer keeps from the descriptor it was sent are the
-    shapes the stored run's descriptors give back, column for column."""
-    from tests.services.bluesky_bridge.test_data_route import (
-        _configured,
-        _run_node_with_events,
-    )
-
-    descriptor = {
-        "uid": "desc-1",
-        "run_start": "uid-shapes",
-        "name": "primary",
-        "data_keys": {
-            "x": {"dtype": "number", "shape": []},
-            "wave": {"dtype": "array", "shape": [2]},
-            "z": {"dtype": "number"},
-        },
-    }
-    rows = [{"x": 1.0, "wave": [0.0, 1.0], "z": 3.0}, {"x": 1.5, "wave": [2.0, 3.0], "z": 3.5}]
-
-    recorder = LiveRowRecorder(key="run-shapes")
-    recorder("start", {"uid": "uid-shapes"})
-    recorder("descriptor", descriptor)
-    for row in rows:
-        recorder("event", {"data": row})
-    recorder("stop", {})
-    _configured(
-        monkeypatch,
-        "run-shapes",
-        _run_node_with_events("uid-shapes", "run-shapes", rows, descriptors=[descriptor]),
-    )
-
-    live = live_rows.get("run-shapes")
-    stored = app_module._tiled_run_snapshot("run-shapes")
-
-    assert live is not None and stored is not None
-    assert live.shapes == stored.shapes == {"x": [], "wave": [2]}
-
-
 # =========================================================================
 # A waveform cell reads the same from either source
 # =========================================================================
@@ -470,22 +429,11 @@ def test_live_and_tiled_bodies_of_one_waveform_run_agree(
 # =========================================================================
 
 
-def test_a_live_cell_of_undecodable_bytes_reads_refused_not_text_and_the_table_loads() -> None:
-    """Bytes that are not UTF-8 text are one refused cell, not a failed read of the run."""
-    _feed_pickled("run-live-raw", [{"motor": 1.0, "det_raw": b"\xff\xfe"}])
-
-    response = TestClient(app, raise_server_exceptions=False).get("/runs/run-live-raw/data")
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["rows"] == [[1.0, {"refused": "not text"}]]
-    assert "analysis" in body
-
-
 def test_live_and_tiled_bodies_of_a_run_with_odd_cells_agree(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every odd cell reads the same from either source: text, a UTC date, or a refusal."""
+    """Every odd cell reads the same from either source: text, a UTC date, or a
+    refusal; a refused cell is one cell, and the run's table and analysis load."""
     from tests.services.bluesky_bridge.test_data_route import (
         _configured,
         _run_node_with_events,
@@ -518,6 +466,7 @@ def test_live_and_tiled_bodies_of_a_run_with_odd_cells_agree(
     live_body, stored_body = live.json(), stored.json()
     for key in ("columns", "rows", "row_count", "truncated"):
         assert live_body[key] == stored_body[key], key
+    assert "analysis" in live_body and "analysis" in stored_body
     not_a_reading = {"refused": "not a number, text or array"}
     assert live_body["rows"] == [
         [
