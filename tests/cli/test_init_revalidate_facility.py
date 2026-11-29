@@ -376,3 +376,27 @@ def test_a_tree_under_data_in_another_repository_moves_before_its_own_steps(
     moved = steps.index(f"data/{_FACILITY} {_FACILITY}")
     there = steps.index(f"git -C {_FACILITY} mv classes.yaml vocabulary/classes.yaml")
     assert moved < there
+
+
+def test_a_git_that_does_not_answer_stops_the_rewrite_with_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.cli import init_revalidate
+    from osprey_connectors.errors import BuildProfileError
+    from tests._scoped_stdlib import scoped
+
+    seen: dict[str, object] = {}
+
+    def never_answers(cmd, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    scoped(monkeypatch, init_revalidate, "subprocess", run=never_answers)
+
+    with pytest.raises(BuildProfileError) as refusal:
+        init_revalidate._tracked(tmp_path, "layers")
+
+    assert seen["timeout"] == init_revalidate._GIT_TIMEOUT_S
+    text = str(refusal.value)
+    assert "git did not answer within 30 s" in text
+    assert "osprey init --revalidate" in text
