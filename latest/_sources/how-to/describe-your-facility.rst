@@ -51,8 +51,8 @@ The tree
 
 Every file is optional. A deployment with no ``facility/`` at all builds
 a facility with no channel, and each file added states more. The
-demo preset ships all of them except ``vocabulary/signals.yaml``, ``provenance/fixes.yaml`` and
-``imported/``; the hello-world preset ships
+demo preset ships all of them except ``provenance/fixes.yaml`` and ``imported/``; the
+hello-world preset ships
 ``identity.yaml``, ``records/channels.yaml``, ``limits.yaml`` and
 ``simulation/seeds.yaml``.
 
@@ -130,6 +130,22 @@ in ``vocabulary/classes.yaml``. A device may state its ``place``, a ``label``, o
 ``names`` people use for it, and a position: ``s`` in metres along the deck of
 its ``model``. A device a model wires takes its position from the deck.
 
+A detector, such as a multichannel analyser, is a device a plan starts and
+then reads. It states ``acquire``, the command on it that starts an
+acquisition (its status states ``idle``), and ``results``, the readbacks on it
+that hold what it measured. Its id is its name in plans; neither the id nor a
+result's address holds ``/`` or ``.``, since a run records under those names.
+
+.. code-block:: yaml
+
+   - id: ES1-MCA01
+     class: Detector
+     place: ES1
+     acquire: ES1:DET:MCA:01:ACQUIRE:SP
+     results:
+     - ES1:DET:MCA:01:COUNTS:RB
+     - ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+
 **Channels** are the control-system addresses. A channel's id is its full
 address, written exactly as the control system serves it; no part of the
 address means anything to OSPREY. A setpoint may be a command: a channel
@@ -139,7 +155,9 @@ model's engine marks it (:doc:`/reference/contracts/facility-kinds`). Its
 readback is its status, the channel that reports when what the command started,
 its act, is over; the fields ``idle`` and ``timeout_s`` say what the status reads
 while nothing runs and how long an act may take, so a write of the command can
-wait until the act is over. What a channel is comes from its fields:
+wait until the act is over, and a plan triggers such a command rather than
+setting it (:doc:`/how-to/bluesky/write-plans`). What a channel is comes from
+its fields:
 
 .. list-table::
    :header-rows: 1
@@ -179,10 +197,28 @@ wait until the act is over. What a channel is comes from its fields:
        integer on an int, a number on a float, text on a string; a waveform
        channel is never a status. Several commands may share one status. A status that states ``idle``
        is never followed: ``follows`` naming a setpoint on it stops the build
-       with ``command-invalid``.
+       with ``command-invalid``. In the simulator, the status's seed
+       ``responds`` plays the act (see Seeds).
    * - ``timeout_s``
      - On a command whose status states ``idle``: the longest one act may
        take, in seconds. A command and its status state the two together.
+   * - ``start_window_s``
+     - On a command that states ``timeout_s``: how soon its status leaves
+       ``idle`` after a write, in seconds, at most ``timeout_s``. A status
+       still ``idle`` after it means the act had no effect; absent, that is
+       known only once ``timeout_s`` has passed.
+   * - ``started_by``
+     - On a setpoint whose move a command starts, such as a stage's target
+       and its GO: the command's address. The command states ``timeout_s``,
+       its status states ``idle``, and no other setpoint names it. In the
+       simulation the setpoint's readback moves when the command is written;
+       the build stops when a served model wires the setpoint.
+   * - ``stopped_by``
+     - On a setpoint that states ``started_by``: the command that stops its
+       move. A run that stops while the move is unfinished writes it 1, as the
+       run's owner, through the same checks as every write; several setpoints
+       may share one. A stop that resets itself states ``confirm: false`` on
+       its limits record.
    * - ``on``
      - The one device or place the channel belongs to, ``{device: <id>}`` or
        ``{place: <id>}``. Absent, the channel belongs to nothing.
@@ -269,6 +305,10 @@ child of an existing class:
    - class: Undulator
      parent: Magnet
      aliases: [insertion device, ID]
+
+The vocabulary names a stage's ``position_setpoint``, ``position_readback``,
+``move_command``, ``move_status`` and ``stop_command``, and a detector's ``acquire_command``
+and ``acquire_status``; a facility states its own only for what it lacks.
 
 ``vocabulary/signals.yaml`` adds signal roles the vocabulary lacks; one it already has is
 refused:
@@ -723,6 +763,32 @@ pair with whether the simulation follows it (``default``, ``seed`` or
    SR:VAC:VALVE:01:POSITION:OPEN:
      follows: none
 
+``responds`` makes a status read the act of its command. After each write to
+the command ``to``, the status reads ``value`` for ``for_s`` seconds, then its
+``idle`` again; a second write while the act runs starts its time again.
+``value`` may be left out on a status of two labels, where it is the label
+that is not ``idle``; the build writes it into the facility file and marks it
+filled by the build. The return to ``idle`` arrives on the simulator's next
+tick after ``for_s``, up to one tick late. A ``gate`` still wins: a gated
+status reads its gated value while an act runs.
+
+.. code-block:: yaml
+
+   ES1:MOT:STAGE:01:STATUS:MOVE:
+     responds:
+       to: ES1:MOT:STAGE:01:MOVE:SP
+       for_s: 2.0
+       value: MOVING
+
+The build stops with ``seed-invalid`` when a model wires the status, the
+status states no ``idle``, the seed states ``nominal`` or a value of its own
+beside ``responds``, ``to`` names a further address or no command paired with
+the status, or ``value`` is left out on a status without exactly two labels
+or equals ``idle``. It stops with ``value-invalid`` when the status is a float
+or waveform channel, ``for_s`` is not a finite number above zero, or ``value``
+does not fit the channel's type. A ``to`` that names no channel stops the
+build with ``reference-missing``.
+
 At run time the ``gate`` acts on the channel's held value, after a ``linear``
 sum; ``drift`` and ``noise`` are added on top and ``clamp`` applied. A gated
 float reads its value
@@ -880,17 +946,18 @@ and the record lists it under ``also``:
      engine:
        axis: x
 
-Each address under ``also`` is a channel of ``records/channels.yaml`` with the
-``role``, ``value_type``, ``options`` and ``shape`` of the record's ``address``,
-and the same ``unit`` when both state one. It reads what ``address`` reads at
-the same instant, with the same calibration, motion and readout noise, and a
-write to it is a write to ``address``. It reads back the ``pair`` of
-``address`` and settles within its ``tolerance``, and on a command it has the
-time bound and the status of ``address``; ``tolerance``, ``timeout_s`` and ``idle`` are stated on ``address`` only. It
-carries no seed of its own, and a limit is still stated per address. A pair is stated between
-records' ``address`` names: the build stops when an address under ``also``
-states a ``pair``, and when a setpoint's ``pair`` names an address under
-``also``. A fault variable is named by ``address``
+Each address under ``also`` is a channel of ``records/channels.yaml`` that
+states only its ``id``, its place (``on``, ``endpoint_of``), its names
+(``names``, ``former_addresses``), its ``label`` and its ``description``.
+Every other slot is the record's, ``role`` and ``unit`` included: the build
+writes the record's ``role``, ``value_type``, ``options`` and ``shape`` on it,
+and stops when a source states any slot but its own on it, naming the slot
+and the record's ``address``. It reads what ``address`` reads at the same instant,
+with the same calibration, motion and readout noise, a write to it is a write
+to ``address``, it reads back the ``pair`` of ``address`` and settles within
+its ``tolerance``, and on a command it has the time bound and the status of
+``address``; a limit is still stated per address, and the build stops when a
+setpoint's ``pair`` names an address under ``also``. A fault variable is named by ``address``
 only (``BTS:DIAG:BPM:01:POSITION:X/offset``); a scenario block keyed by channel address
 (``overrides``, ``noise``, ``couple``, ``channel_faults``, ``still``) may name
 either. An address belongs to one wiring record: the build stops when two

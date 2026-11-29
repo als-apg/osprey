@@ -591,8 +591,8 @@ an importer, and through a fix. What the build writes from the result is in
 </div>
 <p>Every file is optional. A deployment with no <code class="docutils literal notranslate"><span class="pre">facility/</span></code> at all builds
 a facility with no channel, and each file added states more. The
-demo preset ships all of them except <code class="docutils literal notranslate"><span class="pre">vocabulary/signals.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code> and
-<code class="docutils literal notranslate"><span class="pre">imported/</span></code>; the hello-world preset ships
+demo preset ships all of them except <code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code> and <code class="docutils literal notranslate"><span class="pre">imported/</span></code>; the
+hello-world preset ships
 <code class="docutils literal notranslate"><span class="pre">identity.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">records/channels.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">limits.yaml</span></code> and
 <code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code>.</p>
 <p>Check the tree at any time, without writing anything:</p>
@@ -658,6 +658,20 @@ that are not coarse all name one place; the claim’s unit is not copied.</p>
 in <code class="docutils literal notranslate"><span class="pre">vocabulary/classes.yaml</span></code>. A device may state its <code class="docutils literal notranslate"><span class="pre">place</span></code>, a <code class="docutils literal notranslate"><span class="pre">label</span></code>, other
 <code class="docutils literal notranslate"><span class="pre">names</span></code> people use for it, and a position: <code class="docutils literal notranslate"><span class="pre">s</span></code> in metres along the deck of
 its <code class="docutils literal notranslate"><span class="pre">model</span></code>. A device a model wires takes its position from the deck.</p>
+<p>A detector, such as a multichannel analyser, is a device a plan starts and
+then reads. It states <code class="docutils literal notranslate"><span class="pre">acquire</span></code>, the command on it that starts an
+acquisition (its status states <code class="docutils literal notranslate"><span class="pre">idle</span></code>), and <code class="docutils literal notranslate"><span class="pre">results</span></code>, the readbacks on it
+that hold what it measured. Its id is its name in plans; neither the id nor a
+result’s address holds <code class="docutils literal notranslate"><span class="pre">/</span></code> or <code class="docutils literal notranslate"><span class="pre">.</span></code>, since a run records under those names.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1-MCA01</span>
+<span class="w">  </span><span class="nt">class</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Detector</span>
+<span class="w">  </span><span class="nt">place</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1</span>
+<span class="w">  </span><span class="nt">acquire</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:ACQUIRE:SP</span>
+<span class="w">  </span><span class="nt">results</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:COUNTS:RB</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span>
+</pre></div>
+</div>
 <p><strong>Channels</strong> are the control-system addresses. A channel’s id is its full
 address, written exactly as the control system serves it; no part of the
 address means anything to OSPREY. A setpoint may be a command: a channel
@@ -667,7 +681,9 @@ model’s engine marks it (<a class="reference internal" href="../reference/cont
 readback is its status, the channel that reports when what the command started,
 its act, is over; the fields <code class="docutils literal notranslate"><span class="pre">idle</span></code> and <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code> say what the status reads
 while nothing runs and how long an act may take, so a write of the command can
-wait until the act is over. What a channel is comes from its fields:</p>
+wait until the act is over, and a plan triggers such a command rather than
+setting it (<a class="reference internal" href="bluesky/write-plans.html"><span class="doc">Write Your Own Plans</span></a>). What a channel is comes from
+its fields:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 22.0%" />
@@ -714,51 +730,72 @@ act runs, typed by the channel: a label on a bool or enum channel, an
 integer on an int, a number on a float, text on a string; a waveform
 channel is never a status. Several commands may share one status. A status that states <code class="docutils literal notranslate"><span class="pre">idle</span></code>
 is never followed: <code class="docutils literal notranslate"><span class="pre">follows</span></code> naming a setpoint on it stops the build
-with <code class="docutils literal notranslate"><span class="pre">command-invalid</span></code>.</p></td>
+with <code class="docutils literal notranslate"><span class="pre">command-invalid</span></code>. In the simulator, the status’s seed
+<code class="docutils literal notranslate"><span class="pre">responds</span></code> plays the act (see Seeds).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">timeout_s</span></code></p></td>
 <td><p>On a command whose status states <code class="docutils literal notranslate"><span class="pre">idle</span></code>: the longest one act may
 take, in seconds. A command and its status state the two together.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">on</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">start_window_s</span></code></p></td>
+<td><p>On a command that states <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>: how soon its status leaves
+<code class="docutils literal notranslate"><span class="pre">idle</span></code> after a write, in seconds, at most <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>. A status
+still <code class="docutils literal notranslate"><span class="pre">idle</span></code> after it means the act had no effect; absent, that is
+known only once <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code> has passed.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">started_by</span></code></p></td>
+<td><p>On a setpoint whose move a command starts, such as a stage’s target
+and its GO: the command’s address. The command states <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>,
+its status states <code class="docutils literal notranslate"><span class="pre">idle</span></code>, and no other setpoint names it. In the
+simulation the setpoint’s readback moves when the command is written;
+the build stops when a served model wires the setpoint.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">stopped_by</span></code></p></td>
+<td><p>On a setpoint that states <code class="docutils literal notranslate"><span class="pre">started_by</span></code>: the command that stops its
+move. A run that stops while the move is unfinished writes it 1, as the
+run’s owner, through the same checks as every write; several setpoints
+may share one. A stop that resets itself states <code class="docutils literal notranslate"><span class="pre">confirm:</span> <span class="pre">false</span></code> on
+its limits record.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">on</span></code></p></td>
 <td><p>The one device or place the channel belongs to, <code class="docutils literal notranslate"><span class="pre">{device:</span> <span class="pre">&lt;id&gt;}</span></code> or
 <code class="docutils literal notranslate"><span class="pre">{place:</span> <span class="pre">&lt;id&gt;}</span></code>. Absent, the channel belongs to nothing.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code></p></td>
 <td><p>The devices that share the channel, for a supply feeding several.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">signal</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">signal</span></code></p></td>
 <td><p>A signal role of the shared vocabulary, such as <code class="docutils literal notranslate"><span class="pre">current_setpoint</span></code> or
 <code class="docutils literal notranslate"><span class="pre">gap_readback</span></code>. A facility cannot add one.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unit</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">unit</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code></p></td>
 <td><p>Free text. A channel that states no description and names a signal is
 given one composed from its owner, its signal and its unit.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">names</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">names</span></code></p></td>
 <td><p>The one name a person reads for the channel, and other names in use.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tags</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tags</span></code></p></td>
 <td><p>Free words. <code class="docutils literal notranslate"><span class="pre">in_context</span></code> narrows the in-context channel-finder index
 to the tagged channels.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">value_type</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">value_type</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">float</span></code>, <code class="docutils literal notranslate"><span class="pre">int</span></code>, <code class="docutils literal notranslate"><span class="pre">bool</span></code>, <code class="docutils literal notranslate"><span class="pre">enum</span></code>, <code class="docutils literal notranslate"><span class="pre">string</span></code> or <code class="docutils literal notranslate"><span class="pre">waveform</span></code>.
 Absent means float.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">options</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">options</span></code></p></td>
 <td><p>The labels of a <code class="docutils literal notranslate"><span class="pre">bool</span></code> or <code class="docutils literal notranslate"><span class="pre">enum</span></code> channel.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">shape</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">shape</span></code></p></td>
 <td><p>The dimensions of a <code class="docutils literal notranslate"><span class="pre">waveform</span></code> channel.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">precision</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">precision</span></code></p></td>
 <td><p>Optional, on float channels only: an integer from 0 to 17, the number
 of decimals a display shows. The simulator serves it as the channel’s
 display precision on both Channel Access and PVAccess, and serves a
 float channel that states none with 4.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">former_addresses</span></code>, <code class="docutils literal notranslate"><span class="pre">attributes</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">former_addresses</span></code>, <code class="docutils literal notranslate"><span class="pre">attributes</span></code></p></td>
 <td><p>Addresses the channel was known by, and a free map carried verbatim.</p></td>
 </tr>
 </tbody>
@@ -814,6 +851,9 @@ child of an existing class:</p>
 <span class="w">  </span><span class="nt">aliases</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">insertion device</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">ID</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
+<p>The vocabulary names a stage’s <code class="docutils literal notranslate"><span class="pre">position_setpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">position_readback</span></code>,
+<code class="docutils literal notranslate"><span class="pre">move_command</span></code>, <code class="docutils literal notranslate"><span class="pre">move_status</span></code> and <code class="docutils literal notranslate"><span class="pre">stop_command</span></code>, and a detector’s <code class="docutils literal notranslate"><span class="pre">acquire_command</span></code>
+and <code class="docutils literal notranslate"><span class="pre">acquire_status</span></code>; a facility states its own only for what it lacks.</p>
 <p><code class="docutils literal notranslate"><span class="pre">vocabulary/signals.yaml</span></code> adds signal roles the vocabulary lacks; one it already has is
 refused:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">taper_setpoint</span>
@@ -1470,6 +1510,29 @@ pair with whether the simulation follows it (<code class="docutils literal notra
 <span class="w">  </span><span class="nt">follows</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">none</span>
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">responds</span></code> makes a status read the act of its command. After each write to
+the command <code class="docutils literal notranslate"><span class="pre">to</span></code>, the status reads <code class="docutils literal notranslate"><span class="pre">value</span></code> for <code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds, then its
+<code class="docutils literal notranslate"><span class="pre">idle</span></code> again; a second write while the act runs starts its time again.
+<code class="docutils literal notranslate"><span class="pre">value</span></code> may be left out on a status of two labels, where it is the label
+that is not <code class="docutils literal notranslate"><span class="pre">idle</span></code>; the build writes it into the facility file and marks it
+filled by the build. The return to <code class="docutils literal notranslate"><span class="pre">idle</span></code> arrives on the simulator’s next
+tick after <code class="docutils literal notranslate"><span class="pre">for_s</span></code>, up to one tick late. A <code class="docutils literal notranslate"><span class="pre">gate</span></code> still wins: a gated
+status reads its gated value while an act runs.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:MOT:STAGE:01:STATUS:MOVE</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">responds</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:MOVE:SP</span>
+<span class="w">    </span><span class="nt">for_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2.0</span>
+<span class="w">    </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">MOVING</span>
+</pre></div>
+</div>
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a model wires the status, the
+status states no <code class="docutils literal notranslate"><span class="pre">idle</span></code>, the seed states <code class="docutils literal notranslate"><span class="pre">nominal</span></code> or a value of its own
+beside <code class="docutils literal notranslate"><span class="pre">responds</span></code>, <code class="docutils literal notranslate"><span class="pre">to</span></code> names a further address or no command paired with
+the status, or <code class="docutils literal notranslate"><span class="pre">value</span></code> is left out on a status without exactly two labels
+or equals <code class="docutils literal notranslate"><span class="pre">idle</span></code>. It stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the status is a float
+or waveform channel, <code class="docutils literal notranslate"><span class="pre">for_s</span></code> is not a finite number above zero, or <code class="docutils literal notranslate"><span class="pre">value</span></code>
+does not fit the channel’s type. A <code class="docutils literal notranslate"><span class="pre">to</span></code> that names no channel stops the
+build with <code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>.</p>
 <p>At run time the <code class="docutils literal notranslate"><span class="pre">gate</span></code> acts on the channel’s held value, after a <code class="docutils literal notranslate"><span class="pre">linear</span></code>
 sum; <code class="docutils literal notranslate"><span class="pre">drift</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code> are added on top and <code class="docutils literal notranslate"><span class="pre">clamp</span></code> applied. A gated
 float reads its value
@@ -1606,17 +1669,18 @@ further address is a channel of its own:</p>
 <span class="w">    </span><span class="nt">axis</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">x</span>
 </pre></div>
 </div>
-<p>Each address under <code class="docutils literal notranslate"><span class="pre">also</span></code> is a channel of <code class="docutils literal notranslate"><span class="pre">records/channels.yaml</span></code> with the
-<code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">options</span></code> and <code class="docutils literal notranslate"><span class="pre">shape</span></code> of the record’s <code class="docutils literal notranslate"><span class="pre">address</span></code>,
-and the same <code class="docutils literal notranslate"><span class="pre">unit</span></code> when both state one. It reads what <code class="docutils literal notranslate"><span class="pre">address</span></code> reads at
-the same instant, with the same calibration, motion and readout noise, and a
-write to it is a write to <code class="docutils literal notranslate"><span class="pre">address</span></code>. It reads back the <code class="docutils literal notranslate"><span class="pre">pair</span></code> of
-<code class="docutils literal notranslate"><span class="pre">address</span></code> and settles within its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, and on a command it has the
-time bound and the status of <code class="docutils literal notranslate"><span class="pre">address</span></code>; <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code> and <code class="docutils literal notranslate"><span class="pre">idle</span></code> are stated on <code class="docutils literal notranslate"><span class="pre">address</span></code> only. It
-carries no seed of its own, and a limit is still stated per address. A pair is stated between
-records’ <code class="docutils literal notranslate"><span class="pre">address</span></code> names: the build stops when an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>
-states a <code class="docutils literal notranslate"><span class="pre">pair</span></code>, and when a setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under
-<code class="docutils literal notranslate"><span class="pre">also</span></code>. A fault variable is named by <code class="docutils literal notranslate"><span class="pre">address</span></code>
+<p>Each address under <code class="docutils literal notranslate"><span class="pre">also</span></code> is a channel of <code class="docutils literal notranslate"><span class="pre">records/channels.yaml</span></code> that
+states only its <code class="docutils literal notranslate"><span class="pre">id</span></code>, its place (<code class="docutils literal notranslate"><span class="pre">on</span></code>, <code class="docutils literal notranslate"><span class="pre">endpoint_of</span></code>), its names
+(<code class="docutils literal notranslate"><span class="pre">names</span></code>, <code class="docutils literal notranslate"><span class="pre">former_addresses</span></code>), its <code class="docutils literal notranslate"><span class="pre">label</span></code> and its <code class="docutils literal notranslate"><span class="pre">description</span></code>.
+Every other slot is the record’s, <code class="docutils literal notranslate"><span class="pre">role</span></code> and <code class="docutils literal notranslate"><span class="pre">unit</span></code> included: the build
+writes the record’s <code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">options</span></code> and <code class="docutils literal notranslate"><span class="pre">shape</span></code> on it,
+and stops when a source states any slot but its own on it, naming the slot
+and the record’s <code class="docutils literal notranslate"><span class="pre">address</span></code>. It reads what <code class="docutils literal notranslate"><span class="pre">address</span></code> reads at the same instant,
+with the same calibration, motion and readout noise, a write to it is a write
+to <code class="docutils literal notranslate"><span class="pre">address</span></code>, it reads back the <code class="docutils literal notranslate"><span class="pre">pair</span></code> of <code class="docutils literal notranslate"><span class="pre">address</span></code> and settles within
+its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, and on a command it has the time bound and the status of
+<code class="docutils literal notranslate"><span class="pre">address</span></code>; a limit is still stated per address, and the build stops when a
+setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>. A fault variable is named by <code class="docutils literal notranslate"><span class="pre">address</span></code>
 only (<code class="docutils literal notranslate"><span class="pre">BTS:DIAG:BPM:01:POSITION:X/offset</span></code>); a scenario block keyed by channel address
 (<code class="docutils literal notranslate"><span class="pre">overrides</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>, <code class="docutils literal notranslate"><span class="pre">couple</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, <code class="docutils literal notranslate"><span class="pre">still</span></code>) may name
 either. An address belongs to one wiring record: the build stops when two

@@ -520,7 +520,7 @@ one channel. A device reaches its bindings over <code class="docutils literal no
 <li><p><strong>Signals</strong> — what a binding reads or writes, reached over <code class="docutils literal notranslate"><span class="pre">READSSIGNAL</span></code> or
 <code class="docutils literal notranslate"><span class="pre">WRITESSIGNAL</span></code>: a setpoint channel writes its signal and a readback channel
 reads it, as the channel’s <code class="docutils literal notranslate"><span class="pre">role</span></code> in the facility file says. The queue
-server’s settables and readables come from those same roles
+server’s settables, triggerables and readables come from those same roles
 (<a class="reference internal" href="../../how-to/bluesky/write-plans.html"><span class="doc">Write Your Own Plans</span></a>).</p></li>
 <li><p><strong>Classes</strong> — the device ontology, linked by <code class="docutils literal notranslate"><span class="pre">SUBCLASSOF</span></code>. A device is
 typed by <code class="docutils literal notranslate"><span class="pre">TYPE</span></code>. This is what lets “every magnet” find an <code class="docutils literal notranslate"><span class="pre">HCorrector</span></code>

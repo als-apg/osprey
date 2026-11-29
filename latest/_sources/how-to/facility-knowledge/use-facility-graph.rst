@@ -409,17 +409,17 @@ only its own status channels. After ``osprey build`` the views hold:
      - Addresses
      - Relationship to the graph
    * - Graph view (``data/graph/facility.ttl``)
-     - 4765
-     - Build output, written from the facility file: 1091 devices, and one
-       binding per channel; the 677 setpoint channels are the write-direction
+     - 4775
+     - Build output, written from the facility file: 1093 devices, and one
+       binding per channel; the 681 setpoint channels are the write-direction
        bindings.
    * - Channel finder — hierarchical and graph builds
-     - 4765
+     - 4775
      - The same set, address for address. A graph-mode build keeps no database
        of its own: it answers out of the search index the build writes from
        the graph view.
    * - Channel finder — middle-layer build
-     - 4759
+     - 4769
      - A strict subset — every channel bound to a device. The few channels the
        facility file attaches to a place rather than a device belong to no
        family, so this view leaves them out.

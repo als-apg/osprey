@@ -2289,10 +2289,10 @@ a readback that a controller echoes back exactly.</p></td>
 first (default 50). This is what decides how long a finished run stays
 readable in the web panel.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">live_max_rows_per_run</span></code></p></td>
-<td><p>How many rows of one run the bridge stores (default 10000). Rows past
-the cap are still counted, so a long run reports its true length over a
-truncated buffer.</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">live_max_bytes_per_run</span></code></p></td>
+<td><p>How many bytes of one run’s values the bridge holds in memory (default
+20000000), each number counted at 32 bytes. Rows past the cap are still
+counted, so a long run reports its true length over a truncated buffer.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">external</span></code></p></td>
 <td><p>An externally-run RE Manager this deployment’s bridge fronts, as a

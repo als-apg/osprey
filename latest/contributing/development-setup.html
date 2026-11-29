@@ -485,7 +485,11 @@ uv<span class="w"> </span>add<span class="w"> </span>&lt;package&gt;
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>install
 </pre></div>
 </div>
-<p>Hooks auto-fix formatting and prevent commits with common problems.</p>
+<p>Hooks auto-fix formatting and prevent commits with common problems.
+The prettier hook runs the project’s prettier from <code class="docutils literal notranslate"><span class="pre">node_modules</span></code>, so run
+<code class="docutils literal notranslate"><span class="pre">npm</span> <span class="pre">ci</span></code> once (Node at the major in <code class="docutils literal notranslate"><span class="pre">.nvmrc</span></code>) before the first commit that
+touches <code class="docutils literal notranslate"><span class="pre">.js</span></code> or <code class="docutils literal notranslate"><span class="pre">.mjs</span></code> files; <code class="docutils literal notranslate"><span class="pre">scripts/check.py</span></code> does this by itself when
+<code class="docutils literal notranslate"><span class="pre">node_modules</span></code> is out of date.</p>
 <p><strong>4. Verify Installation</strong></p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/check.py<span class="w"> </span>quick
 </pre></div>

@@ -636,7 +636,8 @@ and non-runnable everywhere.</p>
 <p class="sd-card-text">A plan file is a small Python module with three parts:</p>
 <ul class="simple">
 <li><p class="sd-card-text"><strong>Metadata</strong>: the plan’s name, a human description, and whether it
-moves anything on the machine. Two optional keys shape the form
+writes to the machine; a launch that would write while its plan says
+otherwise is refused before the write. Two optional keys shape the form
 BLUESKY’s Plans view builds from the parameters. <code class="docutils literal notranslate"><span class="pre">layout</span></code> lists rows
 of parameter names: the parameters of one row share a row of the form,
 and the rest follow. <code class="docutils literal notranslate"><span class="pre">summary</span></code> is the one-line readout above the
@@ -675,7 +676,9 @@ validator’s allowlist. Anything that reaches for the control system
 directly is rejected. These checks finish before a single line runs.</p></li>
 <li><p class="sd-card-text"><strong>A dry run</strong>: the plan is executed against mock devices in an
 isolated process, with all control-system access switched off. It has
-to run to completion there.</p></li>
+to run to completion there. A plan that writes during the dry run
+without stating <code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">true</span></code> in its metadata fails there, with the
+sentence the launch would refuse it with.</p></li>
 </ol>
 <p class="sd-card-text">A pass is recorded against the exact content of the file, its
 fingerprint. The fingerprint is what makes the “exact bytes” rule
@@ -703,41 +706,101 @@ facility file. It writes <code class="docutils literal notranslate"><span class=
 list of every device the queue server may drive or record. The queue server
 mounts that file unchanged.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># build/data/bluesky_devices.yml</span>
-<span class="nt">schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">osprey.facility.bluesky_devices/1</span>
+<span class="nt">schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">osprey.facility.bluesky_devices/2</span>
 <span class="nt">settables</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:SP</span>
 <span class="w">    </span><span class="nt">setpoint</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:SP</span>
 <span class="w">    </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:RB</span>
+<span class="w">    </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
 <span class="w">    </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A</span>
+<span class="w">    </span><span class="nt">setpoint_value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
 <span class="w">    </span><span class="nt">setpoint_unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:POSITION:SP</span>
+<span class="w">    </span><span class="nt">setpoint</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:POSITION:SP</span>
+<span class="w">    </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:POSITION:RB</span>
+<span class="w">    </span><span class="nt">started_by</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:MOVE:SP</span>
+<span class="w">      </span><span class="nt">status</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:STATUS:MOVE</span>
+<span class="w">      </span><span class="nt">idle</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">DONE</span>
+<span class="w">      </span><span class="nt">timeout_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">10.0</span>
+<span class="w">      </span><span class="nt">start_window_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">stopped_by</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:MOT:STAGE:01:STOP:SP</span>
+<span class="w">    </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
+<span class="w">    </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mm</span>
+<span class="w">    </span><span class="nt">setpoint_value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
+<span class="nt">triggerables</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span>
 <span class="nt">readables</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:RB</span>
 <span class="w">    </span><span class="nt">pv</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:HCM:01:CURRENT:RB</span>
+<span class="w">    </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
 <span class="w">    </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:DIAG:BPM:01:POSITION:X</span>
 <span class="w">    </span><span class="nt">pv</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:DIAG:BPM:01:POSITION:X</span>
+<span class="w">    </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
 <span class="w">    </span><span class="nt">unit</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">mm</span>
+<span class="nt">triggered_readables</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1-MCA01</span>
+<span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:ACQUIRE:SP</span>
+<span class="w">    </span><span class="nt">status</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:STATUS:ACQUIRE</span>
+<span class="w">    </span><span class="nt">idle</span><span class="p">:</span><span class="w"> </span><span class="s">&#39;FALSE&#39;</span>
+<span class="w">    </span><span class="nt">timeout_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5.0</span>
+<span class="w">    </span><span class="nt">results</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">pv</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:COUNTS:RB</span>
+<span class="w">        </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">float</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">pv</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span>
+<span class="w">        </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">waveform</span>
+<span class="w">        </span><span class="nt">shape</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1024</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
-<p>The file has two lists:</p>
+<p>The file has four lists:</p>
 <ul class="simple">
 <li><p><strong>Settables</strong> are devices a plan may drive. There is one per setpoint
 channel of the facility file. A settable is written to that channel and read
 back from the channel it is paired with. A setpoint the facility pairs with
-no readback reads its own setpoint.</p></li>
+no readback reads its own setpoint. A stage that moves only when told to go
+is a settable too, a <em>positioner</em> (see below).</p></li>
+<li><p><strong>Triggerables</strong> are commands a plan fires and waits for, such as a reset.
+There is one per command whose status states <code class="docutils literal notranslate"><span class="pre">idle</span></code> and which states
+<code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>. A plan triggers it and never sets it, and the run records its
+status under the command’s address.</p></li>
+<li><p><strong>Triggered readables</strong> are detectors. A plan names the detector’s id, the
+trigger fires its acquire command and waits for its status, and each result
+is recorded under its own address. Each result is also a readable; a plan
+that declares both a detector and one of its results is refused before it
+writes.</p></li>
 <li><p><strong>Readables</strong> are recorded and never written. There is one per readback
 channel.</p></li>
 </ul>
-<p>A device’s name is its address, which is also the column heading in the run’s
-data.</p>
-<p>A device carries the <code class="docutils literal notranslate"><span class="pre">unit</span></code> its channel states in the facility file. A
-settable with a separate readback also carries its setpoint’s unit, as
-<code class="docutils literal notranslate"><span class="pre">setpoint_unit</span></code>. Every run records them, so <code class="docutils literal notranslate"><span class="pre">get_run_data</span></code> and the run’s
-figure state each column’s unit.</p>
+<p>A waveform channel carries its <code class="docutils literal notranslate"><span class="pre">shape</span></code>, and each run records it as an array
+of that length. A device’s name is its address, which is also its column
+heading in the run’s data; a detector is named by its id, and the run’s figure
+and <code class="docutils literal notranslate"><span class="pre">get_run_data</span></code> find its results under that id.</p>
+<p>Some channels are no plan device. The build names each one, and it stays
+readable and writable outside plans:</p>
+<ul class="simple">
+<li><p>an address that holds <code class="docutils literal notranslate"><span class="pre">.</span></code> or <code class="docutils literal notranslate"><span class="pre">/</span></code> (an EPICS field such as <code class="docutils literal notranslate"><span class="pre">.RBV</span></code>),
+since a run cannot record that name;</p></li>
+<li><p>a waveform of more than one dimension;</p></li>
+<li><p>a setpoint whose move a run cannot confirm, since the settle check compares
+one number: a waveform setpoint with a separate readback or whose limits
+record states <code class="docutils literal notranslate"><span class="pre">confirm:</span> <span class="pre">false</span></code>, and a setpoint whose readback is a
+waveform;</p></li>
+<li><p>the command that starts or stops a positioner, and a detector’s acquire
+command.</p></li>
+</ul>
+<p>A device carries the <code class="docutils literal notranslate"><span class="pre">value_type</span></code> and the <code class="docutils literal notranslate"><span class="pre">unit</span></code> its channel states in the
+facility file, and an enum channel its <code class="docutils literal notranslate"><span class="pre">options</span></code>, the words it reads. A
+settable with a separate readback also carries its setpoint’s, as
+<code class="docutils literal notranslate"><span class="pre">setpoint_value_type</span></code>, <code class="docutils literal notranslate"><span class="pre">setpoint_options</span></code> and <code class="docutils literal notranslate"><span class="pre">setpoint_unit</span></code>. Every run
+records them, so <code class="docutils literal notranslate"><span class="pre">get_run_data</span></code> and the run’s figure state each column’s
+unit, and an array column its shape. An enum channel is recorded as its word,
+for example <code class="docutils literal notranslate"><span class="pre">DONE</span></code>, the same word on every control system.</p>
 <p>Don’t edit this file: the build rewrites it every time. To change the device
 set, change the channels under <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and build again.</p>
 <p>A plan the agent writes during a session names channels from this same set.
-<code class="docutils literal notranslate"><span class="pre">list_devices</span></code> reads it. When the queue worker is running, two checks refuse
+<code class="docutils literal notranslate"><span class="pre">list_devices</span></code> reads it, and states each device’s kind (<code class="docutils literal notranslate"><span class="pre">settable</span></code>,
+<code class="docutils literal notranslate"><span class="pre">readable</span></code>, <code class="docutils literal notranslate"><span class="pre">triggerable</span></code> or <code class="docutils literal notranslate"><span class="pre">detector</span></code>) and, for a detector, the columns
+it records as its <code class="docutils literal notranslate"><span class="pre">records</span></code>. When the queue worker is running, two checks refuse
 a device the file does not declare, and both answer <code class="docutils literal notranslate"><span class="pre">unknown_device</span></code>:</p>
 <ul class="simple">
 <li><p>validation refuses such a device in the sample arguments;</p></li>
@@ -780,6 +843,23 @@ difference, and the bound is never tighter. If the readback is not inside its
 bound after <code class="docutils literal notranslate"><span class="pre">bluesky.settle_timeout_s</span></code> (default 5.0 seconds), the move fails
 and the plan aborts. pyAML measurement steps wait for their readbacks by the
 same rule, without the floor.</p>
+<p>A <strong>positioner</strong> is a stage whose target is written first and whose move a
+separate GO command starts; the facility file names that command on the
+setpoint as <code class="docutils literal notranslate"><span class="pre">started_by</span></code>. A move writes the target, writes 1 to the command
+and waits until its status leaves <code class="docutils literal notranslate"><span class="pre">idle</span></code> and comes back within the command’s
+<code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>; then its readback settles as above. If the status is still
+<code class="docutils literal notranslate"><span class="pre">idle</span></code> once the start window has passed (the command’s <code class="docutils literal notranslate"><span class="pre">start_window_s</span></code>,
+else its <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>), the start had no effect: the move is done when the
+readback already sits at the target, and fails otherwise or when the
+positioner has no separate readback.</p>
+<p><strong>What an abort stops.</strong> Aborting a run cancels a positioner’s unfinished move
+and an unfinished trigger: nothing more of either is written. A device with a stop command is sent it; one
+without keeps moving to its target. A positioner’s stop command is the one it
+names as <code class="docutils literal notranslate"><span class="pre">stopped_by</span></code>; when that stop is refused or fails, the run ends with
+an error naming the positioner, which may still be moving. A command or
+acquisition already written finishes its act by itself. OSPREY pauses a run
+only to abort it; a run resumed by hand after a pause fails at the move or
+trigger the pause cut.</p>
 <p>The build warns:</p>
 <ul class="simple">
 <li><p>once per live or stand-in lane, with the count of setpoints that declare no
@@ -834,8 +914,8 @@ used to surface mid-plan, as a connection error out of the first read, with
 setpoints already applied. The worker now asks that question one message
 earlier. Before the plan is constructed, the worker probes every address the
 run’s declared devices touch: each setpoint, each readback, each recorded
-channel. It probes on that lane’s own connector, and refuses the run if any
-address does not answer.</p>
+channel, each command and its status. It probes on that lane’s own connector,
+and refuses the run if any address does not answer.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>refusing plan &#39;bump&#39; before it moves anything — lane bluesky_live (target live):
 2 declared channels did not respond within 5 s: SR:MAG:HCM:07:CURRENT:SP, SR:MAG:HCM:07:CURRENT:RB
 </pre></div>
@@ -894,11 +974,12 @@ as long as the corpus is regenerated when the database changes.</p></li>
 <section id="a-plan-says-what-it-touches">
 <h2>A plan says what it touches<a class="headerlink" href="#a-plan-says-what-it-touches" title="Link to this heading">#</a></h2>
 <p>A plan’s parameters name channels, but a list of names on its own does not say
-whether the plan <em>drives</em> those channels or only <em>records</em> them. Every plan
-file answers that outright. A parameter holding channel names is marked as
-one of:</p>
+whether the plan <em>drives</em> those channels, <em>triggers</em> them or only <em>records</em>
+them. Every plan file answers that outright. A parameter holding channel names
+is marked as one of:</p>
 <ul class="simple">
 <li><p><strong>movable</strong>: the plan drives it to a value;</p></li>
+<li><p><strong>triggered</strong>: the plan fires it, waits for its act to end, and records it;</p></li>
 <li><p><strong>readable</strong>: the plan records it without changing it.</p></li>
 </ul>
 <p>The rest of OSPREY works from that one marking. It decides:</p>
@@ -911,9 +992,9 @@ one of:</p>
 <p>Each of those used to guess from how a parameter was spelled. Now the plan
 says it once, and everything reads the same answer.</p>
 <div class="osprey-diagram">
-<svg viewBox="0 0 960 346" role="img" aria-labelledby="plan-marking-title plan-marking-desc">
+<svg viewBox="0 0 960 362" role="img" aria-labelledby="plan-marking-title plan-marking-desc">
   <title id="plan-marking-title">What a plan's parameter marking decides</title>
-  <desc id="plan-marking-desc">A plan marks each parameter holding channel names as either movable, meaning the plan drives it, or readable, meaning the plan only records it. That single marking is read by four independent consumers: the validator's stand-in devices, the pre-queue channel check, the approval prompt shown to the human, and the default plot's x axis.</desc>
+  <desc id="plan-marking-desc">A plan marks each parameter holding channel names as movable, meaning the plan drives it, triggered, meaning the plan fires it and waits for its act, or readable, meaning the plan only records it. That single marking is read by four independent consumers: the validator's stand-in devices, the pre-queue channel check, the approval prompt shown to the human, and the default plot's x axis.</desc>
   <defs>
     <marker id="plan-marking-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -921,52 +1002,55 @@ says it once, and everything reads the same answer.</p>
   </defs>
 
   <line class="e" x1="480" y1="76" x2="480" y2="110" marker-end="url(#plan-marking-arr)"/>
-  <path class="e" d="M480,186 V206 Q480,214 472,214 H143 Q135,214 135,222 V230" marker-end="url(#plan-marking-arr)"/>
-  <path class="e" d="M480,186 V206 Q480,214 472,214 H373 Q365,214 365,222 V230" marker-end="url(#plan-marking-arr)"/>
-  <path class="e" d="M480,186 V206 Q480,214 488,214 H587 Q595,214 595,222 V230" marker-end="url(#plan-marking-arr)"/>
-  <path class="e" d="M480,186 V206 Q480,214 488,214 H817 Q825,214 825,222 V230" marker-end="url(#plan-marking-arr)"/>
+  <path class="e" d="M480,202 V222 Q480,230 472,230 H143 Q135,230 135,238 V246" marker-end="url(#plan-marking-arr)"/>
+  <path class="e" d="M480,202 V222 Q480,230 472,230 H373 Q365,230 365,238 V246" marker-end="url(#plan-marking-arr)"/>
+  <path class="e" d="M480,202 V222 Q480,230 488,230 H587 Q595,230 595,238 V246" marker-end="url(#plan-marking-arr)"/>
+  <path class="e" d="M480,202 V222 Q480,230 488,230 H817 Q825,230 825,238 V246" marker-end="url(#plan-marking-arr)"/>
 
   <rect class="nb-in" x="380" y="24" width="200" height="52" rx="6"/>
   <text class="tn" x="480" y="46" text-anchor="middle">your plan file</text>
   <text class="ts" x="480" y="62" text-anchor="middle">says it once, outright</text>
 
-  <rect class="nb-foc" x="360" y="110" width="240" height="76" rx="6"/>
+  <rect class="nb-foc" x="350" y="110" width="260" height="92" rx="6"/>
   <text class="tn" x="480" y="136" text-anchor="middle">parameter marking</text>
   <text class="ts" x="480" y="155" text-anchor="middle">movable — the plan drives it</text>
-  <text class="ts" x="480" y="171" text-anchor="middle">readable — it only records it</text>
+  <text class="ts" x="480" y="171" text-anchor="middle">triggered — it fires it and waits</text>
+  <text class="ts" x="480" y="187" text-anchor="middle">readable — it only records it</text>
 
-  <rect class="nb" x="30" y="230" width="210" height="70" rx="6"/>
-  <text class="tn" x="135" y="254" text-anchor="middle">the validator</text>
-  <text class="ts" x="135" y="272" text-anchor="middle">which stand-in devices</text>
-  <text class="ts" x="135" y="288" text-anchor="middle">to build for the rehearsal</text>
+  <rect class="nb" x="30" y="246" width="210" height="70" rx="6"/>
+  <text class="tn" x="135" y="270" text-anchor="middle">the validator</text>
+  <text class="ts" x="135" y="288" text-anchor="middle">which stand-in devices</text>
+  <text class="ts" x="135" y="304" text-anchor="middle">to build for the rehearsal</text>
 
-  <rect class="nb" x="260" y="230" width="210" height="70" rx="6"/>
-  <text class="tn" x="365" y="254" text-anchor="middle">the pre-queue check</text>
-  <text class="ts" x="365" y="272" text-anchor="middle">which names are checked</text>
-  <text class="ts" x="365" y="288" text-anchor="middle">against your machine</text>
+  <rect class="nb" x="260" y="246" width="210" height="70" rx="6"/>
+  <text class="tn" x="365" y="270" text-anchor="middle">the pre-queue check</text>
+  <text class="ts" x="365" y="288" text-anchor="middle">which names are checked</text>
+  <text class="ts" x="365" y="304" text-anchor="middle">against your machine</text>
 
-  <rect class="nb" x="490" y="230" width="210" height="70" rx="6"/>
-  <text class="tn" x="595" y="254" text-anchor="middle">the approval prompt</text>
-  <text class="ts" x="595" y="272" text-anchor="middle">what the human is told</text>
-  <text class="ts" x="595" y="288" text-anchor="middle">is about to move</text>
+  <rect class="nb" x="490" y="246" width="210" height="70" rx="6"/>
+  <text class="tn" x="595" y="270" text-anchor="middle">the approval prompt</text>
+  <text class="ts" x="595" y="288" text-anchor="middle">what the human is told</text>
+  <text class="ts" x="595" y="304" text-anchor="middle">is about to move or trigger</text>
 
-  <rect class="nb" x="720" y="230" width="210" height="70" rx="6"/>
-  <text class="tn" x="825" y="254" text-anchor="middle">the default plot</text>
-  <text class="ts" x="825" y="272" text-anchor="middle">which channel becomes</text>
-  <text class="ts" x="825" y="288" text-anchor="middle">the x axis</text>
+  <rect class="nb" x="720" y="246" width="210" height="70" rx="6"/>
+  <text class="tn" x="825" y="270" text-anchor="middle">the default plot</text>
+  <text class="ts" x="825" y="288" text-anchor="middle">which channel becomes</text>
+  <text class="ts" x="825" y="304" text-anchor="middle">the x axis</text>
 
-  <text class="ta ta-warn" x="480" y="330" text-anchor="middle">each of these used to guess from how a parameter was spelled — now they all read the same answer</text>
+  <text class="ta ta-warn" x="480" y="346" text-anchor="middle">each of these used to guess from how a parameter was spelled — now they all read the same answer</text>
 </svg>
 </div>
-<p>Two consequences you will notice:</p>
+<p>Consequences you will notice:</p>
 <ul>
 <li><p><strong>The names are yours.</strong> Call the parameters whatever your facility calls
 them: correctors, BPMs, setpoints, monitors. The marking carries the
 meaning, so nothing downstream depends on the spelling.</p></li>
-<li><p><strong>A plan that moves the machine has to show what it moves.</strong> If a plan’s
-metadata says it writes but the plan marks nothing as movable, the catalog
-refuses the plan when it loads it. The refusal message says exactly that,
-and the plan never appears.</p>
+<li><p><strong>A plan that moves the machine has to show what it moves or triggers.</strong> If
+a plan’s metadata says it writes but the plan marks nothing as movable or
+triggered, the catalog refuses the plan when it loads it. Triggering a
+device writes to it, so a plan whose metadata says it does not write and
+that marks a channel as triggered is refused too. The refusal message says
+exactly that, and the plan never appears.</p>
 <p>Such a plan must also open a run and state how many points that run will
 take. Live progress counts against that number. A plan built on top of one
 of Bluesky’s own scans inherits the run and its point count from that scan,
@@ -978,7 +1062,16 @@ the channel being moved, and only means something next to it. The validator
 watches the rehearsal. It refuses a plan that moves a channel without ever
 recording it alongside its readings, because such a run would finish with
 no record of what each reading was taken at.</p></li>
+<li><p><strong>A command is triggered, never moved.</strong> The queue worker refuses a run
+that marks a triggerable as movable or readable, before anything is written.</p></li>
 </ul>
+<p><strong>What the approval prompt shows.</strong> The prompt steps through the plan, writing
+nothing, with the parameters about to be queued, and states how many values it
+writes to how many channels, or that it writes nothing. It lists every write
+per channel with its value and count, and the moves in order. A second list,
+<strong>May be written if the run stops mid-move</strong>, names each positioner’s stop
+command and its value. A plan that branches on its readings is stepped through
+with no readings.</p>
 </section>
 <section id="give-a-plan-its-own-view">
 <h2>Give a plan its own view<a class="headerlink" href="#give-a-plan-its-own-view" title="Link to this heading">#</a></h2>
@@ -986,7 +1079,9 @@ no record of what each reading was taken at.</p></li>
 you. The <strong>default view</strong> plots every numeric column the run recorded against
 the channel the plan drives. When a plan drives more than one channel, the
 default view plots the columns in the order the readings were taken. For a straightforward
-measurement, the default view is honest and enough.</p>
+measurement, the default view is honest and enough.
+A column that holds an array per row is not drawn; the view names it and the
+data table plots it.</p>
 <p>A plan that measures something the raw columns cannot show can bring its own
 view instead. The view is a small <code class="docutils literal notranslate"><span class="pre">render</span></code> function. It receives the run’s
 rows and its parameters, and returns the plots the plan itself designs. Two
