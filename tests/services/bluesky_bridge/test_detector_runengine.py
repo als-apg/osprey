@@ -14,10 +14,8 @@ status the simulator serves, and the run's own documents.
 
 from __future__ import annotations
 
-import asyncio
-import shutil
 import threading
-from collections.abc import Coroutine, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,11 +33,10 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import specs_from_f
 from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector, build_devices
 from osprey.services.bluesky_bridge.plan_fields import TriggeredChannel
 from osprey_connectors.control_system._base import ControlSystemConnector
-from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.posture_store import RESERVED_OWNER_KWARG
 from osprey_connectors_tests._write_fakes import ARMED_TARGET, config_reader
 from tests._builds import BuiltProject
-from tests.facility.served_tree import in_process_config
+from tests.services.bluesky_bridge._demo_simulator import demo_simulator, on_loop
 from tests.services.bluesky_bridge.test_bind_owner_runengine import (
     _OWNER,
     _UNNARROWED_OWNER,
@@ -52,8 +49,6 @@ pytestmark = [pytest.mark.slow]
 DETECTOR = "ES1-MCA01"
 ACQUIRE, STATUS = "ES1:DET:MCA:01:ACQUIRE:SP", "ES1:DET:MCA:01:STATUS:ACQUIRE"
 COUNTS, SPECTRUM = "ES1:DET:MCA:01:COUNTS:RB", "ES1:DET:MCA:01:SPECTRUM:WAVEFORM"
-#: The simulator's tick in these tests.
-TICK_S = 0.05
 _PLAN_NAME = "count_detector"
 #: The lane's ``control_system`` section: writes allowed, both logins allowed, so
 #: only each owner's own switch decides a write.
@@ -103,11 +98,6 @@ class _Station:
         return qserver_startup._make_plan_function(spec, devices={DETECTOR: self.detector})
 
 
-def _on_loop(run_engine: RunEngine, coroutine: Coroutine[Any, Any, Any], hang_s: float) -> Any:
-    """Run ``coroutine`` on the RunEngine's loop, the connector's loop."""
-    return asyncio.run_coroutine_threadsafe(coroutine, run_engine.loop).result(timeout=hang_s)
-
-
 @pytest.fixture
 def station(
     built_demo: BuiltProject, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -125,11 +115,6 @@ def station(
     for owner in (_OWNER, _UNNARROWED_OWNER):
         record_for(tree, owner, on=True, target=ARMED_TARGET)
 
-    render = tmp_path / "build"
-    view = render / "data" / "simulator"
-    shutil.copytree(built_demo.build_dir / "data" / "simulator", view)
-    (render / "config.yml").write_text(f"simulation:\n  tick_s: {TICK_S}\n")
-
     (spec,) = specs_from_file(built_demo.build_dir / "data" / BLUESKY_DEVICES_FILE).detectors
     # A hang ceiling: every call here ends within one act's bound.
     hang_s = 2 * spec.timeout_s
@@ -146,18 +131,15 @@ def station(
         elif busy.is_set():
             idle_again.set()
 
-    run_engine = RunEngine(context_managers=[])
-    connector = VAInProcessConnector()
-    _on_loop(run_engine, connector.connect(in_process_config(view, response_delay_ms=0)), hang_s)
-    _on_loop(run_engine, connector.subscribe(STATUS, seen), hang_s)
-    devices = _on_loop(run_engine, build_devices(connector=connector, detectors=[spec]), hang_s)
-    detector = devices[DETECTOR]
-    assert isinstance(detector, ConnectorDetector)
-    try:
-        yield _Station(run_engine, detector, statuses, busy, idle_again, hang_s)
-    finally:
-        _on_loop(run_engine, connector.disconnect(), hang_s)
-        posture_store._owner_var.set(posture_store.NO_OWNER)
+    with demo_simulator(built_demo, tmp_path, hang_s) as (run_engine, connector):
+        on_loop(run_engine, connector.subscribe(STATUS, seen), hang_s)
+        devices = on_loop(run_engine, build_devices(connector=connector, detectors=[spec]), hang_s)
+        detector = devices[DETECTOR]
+        assert isinstance(detector, ConnectorDetector)
+        try:
+            yield _Station(run_engine, detector, statuses, busy, idle_again, hang_s)
+        finally:
+            posture_store._owner_var.set(posture_store.NO_OWNER)
 
 
 def test_a_count_fires_the_acquire_waits_for_the_status_and_records_every_result(

@@ -415,6 +415,14 @@ def test_a_device_carries_the_units_its_entry_states(tmp_path: Path) -> None:
 _SETTABLE = {"name": "bad", "setpoint": "A:SP"}
 _READABLE = {"name": "bad", "pv": "A"}
 
+_TRIGGERABLE = {
+    "name": "ES1:MCA01:ACQ",
+    "command": "ES1:MCA01:ACQ",
+    "status": "ES1:MCA01:ACQ_STATUS",
+    "idle": "Idle",
+    "timeout_s": 5.0,
+}
+
 
 @pytest.mark.parametrize(
     ("section", "key", "bad"),
@@ -462,27 +470,18 @@ def test_each_entry_reads_its_value_type(tmp_path: Path) -> None:
         {
             "settables": [
                 {
+                    **_SETTABLE,
                     "name": "p",
-                    "setpoint": "A:SP",
                     "readback": "A:RB",
                     "value_type": "int",
                     "setpoint_value_type": "float",
                 },
-                {"name": "q", "setpoint": "B:SP"},
+                {**_SETTABLE, "name": "q"},
             ],
-            "triggerables": [
-                {
-                    "name": "go",
-                    "command": "GO",
-                    "status": "BUSY",
-                    "idle": "DONE",
-                    "timeout_s": 5.0,
-                    "value_type": "enum",
-                }
-            ],
+            "triggerables": [{**_TRIGGERABLE, "value_type": "enum"}],
             "readables": [
-                {"name": "w", "pv": "W", "value_type": "string"},
-                {"name": "s", "pv": "S"},
+                {**_READABLE, "name": "w", "value_type": "string"},
+                {**_READABLE, "name": "s"},
             ],
         },
     )
@@ -527,28 +526,18 @@ def test_each_entry_reads_the_words_of_an_enum_channel(tmp_path: Path) -> None:
         {
             "settables": [
                 {
+                    **_SETTABLE,
                     "name": "p",
-                    "setpoint": "A:SP",
                     "readback": "A:RB",
                     "value_type": "enum",
                     "options": words,
                     "setpoint_value_type": "enum",
                     "setpoint_options": ["OFF", "ON", "AUTO"],
                 },
-                {"name": "q", "setpoint": "B:SP"},
+                {**_SETTABLE, "name": "q"},
             ],
-            "triggerables": [
-                {
-                    "name": "go",
-                    "command": "GO",
-                    "status": "BUSY",
-                    "idle": 0,
-                    "timeout_s": 5.0,
-                    "value_type": "enum",
-                    "options": words,
-                }
-            ],
-            "readables": [{"name": "w", "pv": "W", "value_type": "enum", "options": words}],
+            "triggerables": [{**_TRIGGERABLE, "value_type": "enum", "options": words}],
+            "readables": [{**_READABLE, "name": "w", "value_type": "enum", "options": words}],
         },
     )
     found = specs_from_file(path)
@@ -607,27 +596,6 @@ def test_a_readable_reads_its_shape(tmp_path: Path) -> None:
 _MALFORMED_SHAPES = [[], [0], [2, 3], [True], "500", [1.5]]
 
 
-@pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
-def test_a_readable_with_a_malformed_shape_is_skipped_with_a_warning(
-    tmp_path: Path, caplog, bad: Any
-) -> None:
-    path = _write(
-        tmp_path, {"readables": [{**_READABLE, "shape": bad}, {**_READABLE, "name": "ok"}]}
-    )
-    with caplog.at_level("WARNING"):
-        readables = specs_from_file(path).readables
-    assert [r.name for r in readables] == ["ok"]
-    assert "'bad'" in caplog.text
-    assert "shape" in caplog.text
-
-
-@pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
-def test_validate_refuses_a_readable_shape_that_is_not_one_positive_int(bad: Any) -> None:
-    assert validate_device_document({"readables": [{**_READABLE, "shape": bad}]}) == [
-        "readables[0]: 'shape' must be a list of one int >= 1 when present"
-    ]
-
-
 def test_a_settable_reads_its_shape(tmp_path: Path) -> None:
     """``shape`` is read onto the settable spec as a tuple; absent leaves ``None``."""
     waveform = {"name": "w", "setpoint": "W", "value_type": "waveform", "shape": [5]}
@@ -638,23 +606,19 @@ def test_a_settable_reads_its_shape(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
-def test_a_settable_with_a_malformed_shape_is_skipped_with_a_warning(
-    tmp_path: Path, caplog, bad: Any
+@pytest.mark.parametrize(("section", "entry"), [("readables", _READABLE), ("settables", _SETTABLE)])
+def test_a_shape_that_is_not_one_positive_int_skips_the_entry_and_is_refused(
+    tmp_path: Path, caplog, section: str, entry: dict[str, Any], bad: Any
 ) -> None:
-    path = _write(
-        tmp_path, {"settables": [{**_SETTABLE, "shape": bad}, {**_SETTABLE, "name": "ok"}]}
-    )
+    path = _write(tmp_path, {section: [{**entry, "shape": bad}, {**entry, "name": "ok"}]})
     with caplog.at_level("WARNING"):
-        settables = specs_from_file(path).settables
-    assert [s.name for s in settables] == ["ok"]
+        found = specs_from_file(path)
+    kept = found.settables if section == "settables" else found.readables
+    assert [spec.name for spec in kept] == ["ok"]
     assert "'bad'" in caplog.text
     assert "shape" in caplog.text
-
-
-@pytest.mark.parametrize("bad", _MALFORMED_SHAPES)
-def test_validate_refuses_a_settable_shape_that_is_not_one_positive_int(bad: Any) -> None:
-    assert validate_device_document({"settables": [{**_SETTABLE, "shape": bad}]}) == [
-        "settables[0]: 'shape' must be a list of one int >= 1 when present"
+    assert validate_device_document({section: [{**entry, "shape": bad}]}) == [
+        f"{section}[0]: 'shape' must be a list of one int >= 1 when present"
     ]
 
 
@@ -939,15 +903,6 @@ def test_facility_scale_document_parses_and_builds_within_the_worker_budget(
 
 
 # --- triggerables -------------------------------------------------------------
-
-
-_TRIGGERABLE = {
-    "name": "ES1:MCA01:ACQ",
-    "command": "ES1:MCA01:ACQ",
-    "status": "ES1:MCA01:ACQ_STATUS",
-    "idle": "Idle",
-    "timeout_s": 5.0,
-}
 
 
 def test_a_triggerable_entry_parses(tmp_path: Path) -> None:

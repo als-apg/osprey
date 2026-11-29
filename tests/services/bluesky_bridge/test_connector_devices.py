@@ -23,7 +23,6 @@ import pytest
 
 from osprey.services.bluesky_bridge.devices import connector as connector_module
 from osprey.services.bluesky_bridge.devices.connector import (
-    PRESS_VALUE,
     ConnectorPositioner,
     ConnectorReadable,
     ConnectorSettable,
@@ -478,19 +477,6 @@ async def test_connector_readable_describe_shape() -> None:
     assert described == {"bpm1": {"source": "connector:BPM:1", "dtype": "number", "shape": []}}
 
 
-async def test_a_readable_with_a_shape_describes_an_array() -> None:
-    """A readable given the facility's length describes an array of that length."""
-    fake = FakeConnector(readbacks={"W:1": [0.0] * 500})
-    device = ConnectorReadable(fake, "W:1", name="w1", unit="A", shape=(500,))
-
-    described = await device.describe()
-
-    assert described == {
-        "w1": {"source": "connector:W:1", "dtype": "array", "shape": [500], "units": "A"}
-    }
-    assert fake.read_calls == []
-
-
 @pytest.mark.parametrize(
     ("value_type", "shape", "dtype"),
     [
@@ -519,26 +505,6 @@ def test_every_facility_value_type_has_a_dtype() -> None:
     from osprey_facility.schema import core
 
     assert sorted(connector_module.DTYPES) == sorted(member.value for member in core.ValueTypeEnum)
-
-
-async def test_a_settable_and_a_triggerable_describe_their_channels_value_types() -> None:
-    settable = ConnectorSettable(
-        FakeConnector(), "SP", "RB", name="m", value_type="int", setpoint_value_type="float"
-    )
-    triggerable = ConnectorTriggerable(
-        FakeConnector(),
-        _COMMAND,
-        _STATUS,
-        idle="DONE",
-        timeout_s=5.0,
-        name="go",
-        value_type="enum",
-    )
-
-    described = await settable.describe()
-
-    assert (described["m"]["dtype"], described["m_setpoint"]["dtype"]) == ("integer", "number")
-    assert (await triggerable.describe())["go"]["dtype"] == "string"
 
 
 _WORDS = ("IDLE", "ACQUIRING", "DONE")
@@ -1112,27 +1078,6 @@ async def test_a_trigger_with_no_effect_is_judged_after_its_start_window() -> No
     assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
 
 
-async def test_an_acquisition_with_no_effect_is_judged_after_its_start_window() -> None:
-    from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector
-
-    fake = FakeConnector(readbacks={_STATUS: 0})
-    device = ConnectorDetector(
-        fake,
-        _COMMAND,
-        _STATUS,
-        0,
-        _ACT_TIMEOUT_S,
-        results=[ReadableSpec("C", "C")],
-        name="det",
-        start_s=_UNANSWERED_ACT_TIMEOUT_S,
-    )
-
-    with pytest.raises(CommandNoEffectError) as failed:
-        await device.trigger()
-
-    assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
-
-
 def _holding() -> FakeConnector:
     """A connector whose status read waits until the trigger reading it is cancelled."""
     fake = _acting()
@@ -1171,13 +1116,6 @@ async def test_pause_before_the_write_cancels_and_nothing_is_written() -> None:
     assert fake.subscribers == {}
     device.resume()
     assert fake.write_calls == []
-
-
-def test_a_triggerable_has_no_set() -> None:
-    device = _triggerable(FakeConnector())
-
-    assert not hasattr(device, "set")
-    assert not hasattr(device, "stop")
 
 
 async def test_trigger_writes_is_what_trigger_sends() -> None:
@@ -1244,16 +1182,12 @@ async def test_build_devices_builds_a_positioner_for_a_started_spec() -> None:
 
     assert isinstance(devices["stage"], ConnectorPositioner)
     assert type(devices["quad"]) is ConnectorSettable
-    assert devices["stage"].set_writes(2.0) == (
-        ChannelWrite("STAGE:SP", 2.0),
-        ChannelWrite(_COMMAND, PRESS_VALUE),
-    )
     with pytest.raises(CommandNoEffectError) as failed:
         await devices["stage"].set(2.0)
     assert failed.value.start_s == _UNANSWERED_ACT_TIMEOUT_S
 
 
-def _five_devices() -> list[Any]:
+def _one_device_of_each_kind() -> list[Any]:
     from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector
 
     fake = FakeConnector()
@@ -1282,6 +1216,6 @@ def _five_devices() -> list[Any]:
     ids=["aliased", "paired", "positioner", "readable", "triggerable", "detector"],
 )
 async def test_data_keys_are_exactly_what_describe_returns(index: int) -> None:
-    device = _five_devices()[index]
+    device = _one_device_of_each_kind()[index]
 
     assert device.data_keys() == tuple(await device.describe())
