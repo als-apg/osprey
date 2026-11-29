@@ -1815,9 +1815,7 @@ def _data_columns(table: Any) -> list[str]:
 def _json_rows(frame: Any) -> list[list[Any]]:
     """The frame's rows as JSON-ready lists — arrays become arrays, not text.
 
-    ``frame.values.tolist()`` alone is right for a frame of numbers and wrong
-    for one carrying a waveform: a mixed frame's ``.values`` is object-dtype, so
-    each waveform cell survives as a `numpy.ndarray`, and an ndarray reaching
+    A waveform column's cells are each a `numpy.ndarray`, and an ndarray reaching
     the response encoder comes out as the TEXT ``'[0. 1. 2.]'`` — not a JSON
     array, not round-trippable, and indistinguishable from a signal that really
     did record that string. So every cell that is not a plain number goes
@@ -1826,14 +1824,17 @@ def _json_rows(frame: Any) -> list[list[Any]]:
     live buffer applies to every cell it stores, so both sources serve the same
     cell — a JSON reading value or a refusal.
 
-    Which cells those are is decided per COLUMN, from the frame's own dtypes,
-    not per cell: a column whose dtype is a numpy boolean, integer or floating
-    dtype holds plain numbers already, and every other column (an object
-    column of waveforms or text, a date, a complex number) is read from the
-    column itself, element by element, through `live_rows.json_cell`. A
-    scalar-only run is the common case and this route is polled at 1 Hz over
-    runs that reach six figures of rows, so a run of plain numeric columns
-    pays nothing beyond the ``tolist()`` it already paid.
+    Rows are built column by column, each from its own ``tolist()``: the
+    frame's ``.values`` would upcast a frame of integer and float columns to
+    float64, so an integer column would read ``1.0`` and an integer past 2**53
+    would lose digits. Which cells go through `live_rows.json_cell` is decided
+    per COLUMN, from the frame's own dtypes, not per cell: a column whose dtype
+    is a numpy boolean, integer or floating dtype holds plain numbers already,
+    and every other column (an object column of waveforms or text, a date, a
+    complex number) is converted element by element. A scalar-only run is the
+    common case and this route is polled at 1 Hz over runs that reach six
+    figures of rows, so a run of plain numeric columns pays one ``tolist()``
+    per column and nothing more.
 
     NaN and infinity inside a waveform end up as Python floats, exactly as they
     do in a scalar column, and the response encoder renders both as ``null``
@@ -1843,16 +1844,15 @@ def _json_rows(frame: Any) -> list[list[Any]]:
     """
     import numpy as np
 
-    rows: list[list[Any]] = frame.values.tolist()
-    other_columns = [
-        position
-        for position, dtype in enumerate(frame.dtypes)
-        if not (isinstance(dtype, np.dtype) and dtype.kind in "biuf")
-    ]
-    for position in other_columns:
-        for row, cell in zip(rows, frame.iloc[:, position].tolist(), strict=True):
-            row[position] = live_rows.json_cell(cell)
-    return rows
+    columns: list[list[Any]] = []
+    for position, dtype in enumerate(frame.dtypes):
+        cells = frame.iloc[:, position].tolist()
+        if not (isinstance(dtype, np.dtype) and dtype.kind in "biuf"):
+            cells = [live_rows.json_cell(cell) for cell in cells]
+        columns.append(cells)
+    if not columns:
+        return [[] for _ in range(len(frame))]
+    return [list(row) for row in zip(*columns, strict=True)]
 
 
 def _stream_units(stream: Any, columns: Sequence[str]) -> dict[str, str]:
@@ -2514,7 +2514,10 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
 
     buffer = io.BytesIO()
     try:
-        node.export(buffer, format=media_type)
+        if format == "csv":
+            buffer.write(_csv_export(node).encode())
+        else:
+            node.export(buffer, format=media_type)
     except Exception as exc:
         logger.warning("export: serializing run %r as %s failed", run_id, format, exc_info=True)
         raise refusal(
@@ -2527,6 +2530,55 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
         media_type=media_type,
         headers={"Content-Disposition": _content_disposition(run_id, format)},
     )
+
+
+def _csv_export(node: Any) -> str:
+    """One stored table part as a CSV document, every cell by the data route's rule.
+
+    The table is read with dask's ``dataframe.convert-string`` off, for the
+    reason `_primary_table` gives: with it on, an array cell reaches this
+    process as numpy's text of the array, which past 1000 samples is the
+    shortened ``[0. 1. ... 1023.]`` form. Every stored column is kept, in the
+    order the catalog declares.
+    """
+    import dask
+
+    with dask.config.set({"dataframe.convert-string": False}):
+        frame = node.read()
+    return _csv_document([str(column) for column in frame.columns], _json_rows(frame))
+
+
+def _csv_document(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
+    """A header row and one row per record, RFC 4180 quoting, CRLF line ends."""
+    import csv
+
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(columns)
+    writer.writerows([_csv_field(cell) for cell in row] for row in rows)
+    return out.getvalue()
+
+
+def _csv_field(cell: Any) -> str:
+    """One JSON reading value or refusal as the unquoted text of its CSV field.
+
+    The spelling the panel's own CSV export writes for the same wire value: no
+    value is an empty field, a refusal is ``refused: <reason>``, text is
+    itself, and anything else is its JSON — an array as its whole list, a gap
+    inside it ``null``, a boolean ``true``/``false``. NaN and infinity are
+    ``null`` in JSON, as the data route encodes them, so a scalar one is an
+    empty field like any other missing value.
+    """
+    from pydantic_core import to_json
+
+    if cell is None:
+        return ""
+    if isinstance(cell, dict) and isinstance(cell.get("refused"), str):
+        return f"refused: {cell['refused']}"
+    if isinstance(cell, str):
+        return cell
+    text = to_json(cell, inf_nan_mode="null").decode()
+    return "" if text == "null" else text
 
 
 # ---------------------------------------------------------------------------
