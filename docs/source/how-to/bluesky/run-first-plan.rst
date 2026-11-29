@@ -110,6 +110,8 @@ To get the whole run, click **Export CSV** on the same row. Your browser's
 save dialog opens. The saved file carries every row the run recorded, at full
 precision.
 An array cell is one field in the file, its whole list in brackets.
+A gap inside an array reads ``null``, and the bridge's ``/runs/<id>/export``
+CSV spells cells the same way.
 
 What you are watching is ``grid_scan``'s own view of the scan. A two-axis grid
 draws one **heatmap per monitor**: the fast axis across, the slow axis up, one

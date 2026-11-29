@@ -2270,15 +2270,16 @@ def get_run_data(
 # ---------------------------------------------------------------------------
 
 # The formats `GET /runs/{id}/export` offers, each mapped to the media type
-# Tiled's own format GET is asked for. Both were verified against the pinned
-# server image (`ghcr.io/bluesky/tiled:0.2.18`, the tag the compose template
-# pins) rather than read off Tiled's serializer registry: the registry lists
-# what the library *can* register, and the image's table family registers
-# several entries — `application/x-hdf5` among them — whose GET answers 500.
+# the response carries. CSV is written by this process; parquet is Tiled's own
+# format GET, relayed. The binary entry was verified against the pinned server
+# image (`ghcr.io/bluesky/tiled:0.2.18`, the tag the compose template pins)
+# rather than read off Tiled's serializer registry: the registry lists what the
+# library *can* register, and the image's table family registers several
+# entries — `application/x-hdf5` among them — whose GET answers 500.
 # `application/json` and `application/json-seq` are registered and answer for a
 # scalar-only table but 500 for one carrying a list-valued column, which any
-# run with a waveform signal has. So this map holds only what the image serves
-# for every table a run can produce: one text format and one binary one.
+# run with a waveform signal has. So the one relayed format is one the image
+# serves for every table a run can produce.
 #
 # Keys are the short aliases a caller passes as `?format=`; a media type is
 # never accepted on the wire, so the set of answers this route can give is the
@@ -2450,14 +2451,17 @@ def _stored_table_node(run_id: str) -> Any:
 
 @app.get("/runs/{run_id}/export")
 def export_run_data(run_id: str, format: str = "csv") -> Response:
-    """Download one stored run's rows as a file. Serialized by Tiled, not here.
+    """Download one stored run's rows as a file: CSV written here, parquet relayed.
 
-    The bytes come from the catalog's own format GET — this route resolves which
-    node holds the run's rows, asks Tiled to serialize it, and relays the result.
-    Nothing about the file's contents is decided in this process: no reformatting,
-    no row limit, no column filter. A caller that wants the parsed, bounded,
-    live-comparable view of a run reads `GET /runs/{id}/data`; this route is for
-    getting the recorded run *out*, whole, into a tool that reads files.
+    This route resolves which node holds the run's rows. CSV is written here
+    (`_csv_export`): the table is read from the catalog and every cell is
+    spelled by the data route's rule (`_json_rows`), one field per column, so a
+    run as CSV reads the same whichever button produced it. Parquet is Tiled's
+    own serializer, asked for through the catalog's format GET and relayed.
+    Neither path has a row limit or a column filter. A caller that wants the
+    parsed, bounded, live-comparable view of a run reads `GET /runs/{id}/data`;
+    this route is for getting the recorded run *out*, whole, into a tool that
+    reads files.
 
     Two consequences of that division are worth stating, because they are the
     two ways this answer legitimately differs from the data route's:
@@ -2466,8 +2470,9 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
       per-signal `ts_*` timestamps that `_data_columns` projects away. Those
       columns exist in the archive and an export is the archive.
     - **Non-scalar signals survive.** A waveform is stored as a list-valued
-      column, and Tiled serializes it — as a bracketed cell in CSV, as a native
-      list column in parquet.
+      column. In CSV it is one field holding its whole JSON list, a gap inside
+      it ``null``; in parquet it is a native list column. A refused cell reads
+      ``refused: <reason>`` in CSV.
 
     ``format`` is a short alias, ``csv`` or ``parquet`` — the two the pinned
     server image serves for every table a run can produce (see
@@ -2491,9 +2496,11 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
     that call can fail are not this module's to enumerate.
 
     Serving is unbounded by design and the payload is held in memory — more than
-    once at peak, not once: Tiled's client reads the whole response body into
-    `bytes` before writing it into this route's buffer, and the buffer is copied
-    again on the way into the response. Roughly three times the file, briefly.
+    once at peak, not once: for parquet, Tiled's client reads the whole response
+    body into `bytes` before writing it into this route's buffer; for CSV, the
+    read table and the document text are both held before the encoded bytes go
+    into it; and the buffer is copied again on the way into the response.
+    Roughly three times the file, briefly.
     That is affordable because a run is bounded, not a stream — the same bound the
     rest of this module relies on — but the multiplier is what to size against,
     not the file.
