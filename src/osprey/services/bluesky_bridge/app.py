@@ -2571,23 +2571,72 @@ def _csv_field(cell: Any) -> str:
 
     The spelling the panel's own CSV export writes for the same wire value: no
     value is an empty field, a refusal is ``refused: <reason>``, text is
-    itself, and anything else is its JSON — an array as its whole list, a gap
-    inside it ``null``, a boolean ``true``/``false``. The panel names a
-    non-finite number only when it holds one, and the data route never hands
-    it one: its encoder writes NaN and infinity as ``null``, the value the
-    panel receives. So both files write a non-finite scalar as an empty field
-    and a non-finite sample inside an array as ``null``.
+    itself, and anything else is its JSON (`_csv_json`) — an array as its whole
+    list, a gap inside it ``null``, a boolean ``true``/``false``, a number as
+    `_csv_number` spells it. The panel names a non-finite number only when it
+    holds one, and the data route never hands it one: its encoder writes NaN
+    and infinity as ``null``, the value the panel receives. So both files
+    write a non-finite scalar as an empty field and a non-finite sample inside
+    an array as ``null``.
     """
-    from pydantic_core import to_json
-
     if cell is None:
         return ""
     if isinstance(cell, dict) and isinstance(cell.get("refused"), str):
         return f"refused: {cell['refused']}"
     if isinstance(cell, str):
         return cell
-    text = to_json(cell, inf_nan_mode="null").decode()
+    text = _csv_json(cell)
     return "" if text == "null" else text
+
+
+def _csv_json(value: Any) -> str:
+    """*value* as JSON text whose every number is spelled by `_csv_number`."""
+    from pydantic_core import to_json
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _csv_number(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_csv_json(element) for element in value) + "]"
+    return to_json(value, inf_nan_mode="null").decode()
+
+
+def _csv_number(value: int | float) -> str:
+    """One number of a CSV field, spelled as the panel's JavaScript spells it.
+
+    The panel receives every number as a JavaScript number, one type for
+    integers and floats alike, and writes it as ECMAScript's Number-to-String
+    does; so a float here is spelled the same way: the shortest digits that
+    read back to the same float (the digits `repr` finds), laid out without a
+    trailing ``.0`` (``2``), negative zero as ``0``, plain notation from
+    ``0.000001`` up to below ``1e21`` (``100000000000000000000``) and exponent
+    notation outside it with an explicit sign (``1e-7``, ``1e+21``,
+    ``1.5e+300``). NaN and infinity are ``null``. An integer is all its
+    digits, past 2**53 too; the panel cannot keep those, as a JavaScript
+    number rounds an integer that large.
+    """
+    import math
+
+    if isinstance(value, int):
+        return str(value)
+    if not math.isfinite(value):
+        return "null"
+    if value == 0:
+        return "0"
+    mantissa, _, exponent = repr(abs(value)).partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    digits = (whole + fraction).lstrip("0")
+    point = len(whole) + int(exponent or 0) - (len(whole + fraction) - len(digits))
+    digits = digits.rstrip("0")
+    sign = "-" if value < 0 else ""
+    if len(digits) <= point <= 21:
+        return sign + digits + "0" * (point - len(digits))
+    if 0 < point <= 21:
+        return f"{sign}{digits[:point]}.{digits[point:]}"
+    if -6 < point <= 0:
+        return f"{sign}0.{'0' * -point}{digits}"
+    scale = point - 1
+    head = digits[0] + (f".{digits[1:]}" if len(digits) > 1 else "")
+    return f"{sign}{head}e{'+' if scale >= 0 else '-'}{abs(scale)}"
 
 
 # ---------------------------------------------------------------------------
