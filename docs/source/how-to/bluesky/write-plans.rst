@@ -224,62 +224,45 @@ The file has four lists:
 - **Settables** are devices a plan may drive. There is one per setpoint
   channel of the facility file. A settable is written to that channel and read
   back from the channel it is paired with. A setpoint the facility pairs with
-  no readback reads its own setpoint. A setpoint on a waveform channel carries
-  its ``shape``, as a readable does, and each run records it as an array of
-  that length. A setpoint whose move cannot be confirmed is no plan device,
-  since the settle check compares one number: a waveform setpoint with a
-  separate readback or whose limits record states ``confirm: false``, and a
-  setpoint whose readback is a waveform. The build names each one, and it
-  stays readable and writable outside plans.
-- **Positioners** are settables too. A setpoint the facility starts with a
-  command (``started_by``) is a positioner: a move writes the target, writes 1
-  to the command and waits until its status leaves ``idle`` and comes back
-  within the command's ``timeout_s``; then its readback settles. When the
-  status never leaves ``idle`` and the readback already sits at the target,
-  the move is done. When the readback is elsewhere, or the positioner has no
-  separate readback, the move fails: the start had no effect. Either way, the
-  start counts as having had no effect once the start window has passed with
-  the status still ``idle``: the command's ``start_window_s``, or its
-  ``timeout_s`` when it states none, so an already-there move ends after the
-  start window. The command is no device of its own, and neither is the
-  command it names as ``stopped_by``.
-- **Triggerables** are commands a plan fires and waits for. There is one per
-  command whose status states ``idle`` and which states ``timeout_s``; such a
-  command is no settable. A plan triggers it and never sets it, and it records
-  its status under its own address.
-- **Detectors** are triggered and recorded: the plan names the device id, the
+  no readback reads its own setpoint. A stage that moves only when told to go
+  is a settable too, a *positioner* (see below).
+- **Triggerables** are commands a plan fires and waits for, such as a reset.
+  There is one per command whose status states ``idle`` and which states
+  ``timeout_s``. A plan triggers it and never sets it, and the run records its
+  status under the command's address.
+- **Triggered readables** are detectors: a plan names the detector's id, the
   trigger fires its acquire command and waits for its status, and each result
-  is recorded under its address. Its acquire command is no device of its own;
-  each result is also a readable, and a plan that declares both a detector and
-  one of its results is refused before it writes.
+  is recorded under its own address. Each result is also a readable; a plan
+  that declares both a detector and one of its results is refused before it
+  writes.
 - **Readables** are recorded and never written. There is one per readback
-  channel. A readback on a waveform channel carries the ``shape`` the facility
-  file states, and each run records it as an array of that length. A waveform
-  of more than one dimension, setpoint or readback, is no plan device; the
-  build names each one.
+  channel.
 
-A settable's and a readable's name is its address, a detector's its device id.
-A channel whose address holds ``.`` or ``/`` (an EPICS field such as ``.RBV``)
-is no plan device, since a run cannot record that name; the build names each
-one. Every column heading is an address. The run records which device recorded each
-column, so the run's figure and ``get_run_data``'s analysis find a detector's
-results under the device id the plan named.
+A waveform channel carries its ``shape``, and each run records it as an array
+of that length. A device's name is its address, which is also its column
+heading in the run's data; a detector is named by its id, and the run's figure
+and ``get_run_data`` find its results under that id.
 
-An abort ends the run; an acquisition already started finishes by itself, and
-nothing is written to the detector after the abort.
+Some channels are no plan device. The build names each one, and it stays
+readable and writable outside plans:
+
+- an address that holds ``.`` or ``/`` (an EPICS field such as ``.RBV``),
+  since a run cannot record that name;
+- a waveform of more than one dimension;
+- a setpoint whose move a run cannot confirm, since the settle check compares
+  one number: a waveform setpoint with a separate readback or whose limits
+  record states ``confirm: false``, and a setpoint whose readback is a
+  waveform;
+- the command that starts or stops a positioner, and a detector's acquire
+  command.
 
 A device carries the ``value_type`` and the ``unit`` its channel states in the
-facility file, and an enum channel carries its ``options``, the words it reads.
-A settable with a separate readback also carries its setpoint's, as
-``setpoint_value_type``, ``setpoint_options`` and ``setpoint_unit``. A run
-describes a text channel as text, a switch as a boolean and a number as a
-number. An enum channel is recorded as its word, for example ``DONE``, and
-described as text with its words as the column's choices; the words come from
-the facility file, so the word is the same on every control system. A
-command's idle check and every write check read the raw value. The default
-figure draws no word column, as it draws no text. Every run records these
-descriptions, so ``get_run_data`` and the run's figure state each column's
-unit, and an array column its shape.
+facility file, and an enum channel its ``options``, the words it reads. A
+settable with a separate readback also carries its setpoint's, as
+``setpoint_value_type``, ``setpoint_options`` and ``setpoint_unit``. Every run
+records them, so ``get_run_data`` and the run's figure state each column's
+unit, and an array column its shape. An enum channel is recorded as its word,
+for example ``DONE``, the same word on every control system.
 
 Don't edit this file: the build rewrites it every time. To change the device
 set, change the channels under ``facility/`` and build again.
@@ -322,11 +305,24 @@ bound after ``bluesky.settle_timeout_s`` (default 5.0 seconds), the move fails
 and the plan aborts. pyAML measurement steps wait for their readbacks by the
 same rule, without the floor.
 
-Pausing or aborting a run cancels a positioner's unfinished move: nothing more
-of the move is written to it. A positioner that states ``stopped_by`` has it
-written; when the stop is refused or fails the run ends with an error naming
-the positioner, which may still be moving. A stage without one finishes the
-move by itself. A run paused mid-move fails when resumed.
+A **positioner** is a stage whose target is written first and whose move a
+separate GO command starts; the facility file names that command on the
+setpoint as ``started_by``. A move writes the target, writes 1 to the command
+and waits until its status leaves ``idle`` and comes back within the command's
+``timeout_s``; then its readback settles as above. If the status is still
+``idle`` once the start window has passed (the command's ``start_window_s``,
+else its ``timeout_s``), the start had no effect: the move is done when the
+readback already sits at the target, and fails otherwise or when the
+positioner has no separate readback.
+
+**What an abort stops.** Aborting a run cancels a positioner's unfinished move
+and an unfinished trigger: nothing more of either is written. A device with a stop command is sent it; one
+without keeps moving to its target. A positioner's stop command is the one it
+names as ``stopped_by``; when that stop is refused or fails, the run ends with
+an error naming the positioner, which may still be moving. A command or
+acquisition already written finishes its act by itself. OSPREY pauses a run
+only to abort it; a run resumed by hand after a pause fails at the move or
+trigger the pause cut.
 
 The build warns:
 
@@ -390,9 +386,8 @@ used to surface mid-plan, as a connection error out of the first read, with
 setpoints already applied. The worker now asks that question one message
 earlier. Before the plan is constructed, the worker probes every address the
 run's declared devices touch: each setpoint, each readback, each recorded
-channel, and each command a plan fires or a positioner starts or stops with,
-with its status. It probes on that lane's own connector, and refuses the run if any
-address does not answer.
+channel, each command and its status. It probes on that lane's own connector,
+and refuses the run if any address does not answer.
 
 .. code-block:: text
 
@@ -475,18 +470,10 @@ The rest of OSPREY works from that one marking. It decides:
 Each of those used to guess from how a parameter was spelled. Now the plan
 says it once, and everything reads the same answer.
 
-**What the approval prompt states.** The hazard line is this launch's own
-walk, with the parameters about to be queued: how many values it writes to how
-many channels, or that it writes nothing. Every write is listed per channel
-with its value and its count, and the trajectory lists the moves. A second
-list, **May be written if the run stops mid-move**, names each positioner's
-stop command and its value. A plan that branches on its readings is walked with
-no readings.
-
 .. raw:: html
    :file: ../../_diagrams/plan-parameter-marking.html
 
-Two consequences you will notice:
+Consequences you will notice:
 
 - **The names are yours.** Call the parameters whatever your facility calls
   them: correctors, BPMs, setpoints, monitors. The marking carries the
@@ -511,9 +498,13 @@ Two consequences you will notice:
 - **A command is triggered, never moved.** The queue worker refuses a run
   that marks a triggerable as movable or readable, before anything is written.
 
-An abort ends an unfinished trigger: no command is written after it. A command
-already written finishes its act by itself. OSPREY pauses a run only to abort
-it; a run resumed by hand after a pause fails at the trigger it cut.
+**What the approval prompt shows.** The prompt steps through the plan, writing
+nothing, with the parameters about to be queued, and states how many values it
+writes to how many channels, or that it writes nothing. It lists every write
+per channel with its value and count, and the moves in order. A second list,
+**May be written if the run stops mid-move**, names each positioner's stop
+command and its value. A plan that branches on its readings is stepped through
+with no readings.
 
 Give a plan its own view
 ========================
