@@ -509,11 +509,12 @@ def _write_served_config(render: Path, container: str, tiers: Mapping[str, str])
     The copy is named for the container and the map, so two serves of one
     login at different tiers each keep their own file.
     """
-    from osprey.deployment.compose_generator import with_login_tiers
+    from osprey.deployment.compose_generator import with_login_tiers, with_shared_container_tier
 
     digest = hashlib.sha256(json.dumps([container, sorted(tiers.items())]).encode()).hexdigest()
     path = render.with_name(f"config.served-{digest[:12]}.yml")
-    document = with_login_tiers(_load(render), tiers)
+    # As the build stages a backend's config: the map, and the highest tier in it.
+    document = with_shared_container_tier(with_login_tiers(_load(render), tiers), dict(tiers))
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     return path
 

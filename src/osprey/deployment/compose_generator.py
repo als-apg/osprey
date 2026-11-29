@@ -2132,9 +2132,12 @@ def resolve_image_defaults(config):
 def drives_target_write_posture(services, control_system):
     """Whether writes are armed for each service that drives the target, by key.
 
-    The render's login tier decides (:func:`~osprey_connectors.types.tier_allows`
-    over ``control_system.writes``), not the service's target: the tier is a
-    ceiling, not a selection, so an ``asked`` or ``allowed`` render arms every
+    The tier of the config the service renders from decides
+    (:func:`~osprey_connectors.types.tier_allows` over ``control_system.writes``),
+    not the service's target. For a service that answers for the logins it
+    serves that is the highest tier a login holds
+    (:func:`with_shared_container_tier`), for the dispatch worker the root's.
+    The tier is a ceiling, not a selection, so an ``asked`` or ``allowed`` render arms every
     such service — each one binds the limits database and the control-context
     tree its writes are judged against — and a ``never`` render arms none (an
     application container binds the tree on every render: its reads need it). Which
@@ -2539,12 +2542,63 @@ def with_login_tiers(document, login_tiers):
     return staged
 
 
+def answers_for_logins(config, service_key):
+    """Whether the service *service_key* judges writes for the logins it serves.
+
+    Every service that drives the target (:func:`service_role`) does, except the
+    dispatch worker: it runs an agent of one render, the root's or a tier's, and
+    that render's own tier is its ceiling.
+
+    :param config: Deploy config.
+    :type config: dict
+    :param service_key: A ``services:`` key.
+    :type service_key: str
+    :rtype: bool
+    """
+    if service_key == "dispatch_worker":
+        return False
+    return service_role(config, service_key, SERVICE_ROLE_DRIVES_TARGET)
+
+
+def with_shared_container_tier(document, login_tiers):
+    """A copy of config *document* at the tier a shared container's config carries.
+
+    ``control_system.writes`` becomes the highest tier a login of *login_tiers*
+    holds
+    (:func:`~osprey.deployment.web_terminals.login_tiers.shared_container_tier`).
+    The root render's tier is the root agent's ceiling; a container that
+    answers for every login is held to theirs, and each write still to its
+    owner's own. A document already at that tier, as with a map that names
+    nobody, is copied as it is. Nothing else in the document changes.
+
+    :param document: A parsed ``config.yml``, or a deploy config.
+    :type document: dict
+    :param login_tiers: The map (:func:`staged_login_tiers`), or ``None``.
+    :type login_tiers: dict[str, str] or None
+    :rtype: dict
+    """
+    from osprey.deployment.web_terminals.login_tiers import shared_container_tier
+    from osprey_connectors.types import WRITES_KEY, tier_writes
+
+    staged = dict(document) if isinstance(document, dict) else {}
+    section = staged.get("control_system")
+    tier = shared_container_tier(section, login_tiers)
+    if tier == tier_writes(section):
+        return staged
+    section = dict(section) if isinstance(section, dict) else {}
+    section[WRITES_KEY.rpartition(".")[2]] = tier
+    staged["control_system"] = section
+    return staged
+
+
 def _stage_login_tiers(config, source_dir, out_dir, login_tiers, service_key=None):
     """Add the login→tier map to the ``config.yml`` staged into *out_dir*.
 
     Applies to every context whose service drives the target
     (:func:`service_role`), after whichever branch staged the file — the root flatten or its verbatim-copy
-    fallback. The tiered worker's copy is not touched here: it is the tier's
+    fallback. A service that answers for the logins it serves
+    (:func:`answers_for_logins`) also gets their tier in place of the root's
+    (:func:`with_shared_container_tier`). The tiered worker's copy is not touched here: it is the tier's
     render, written by ``osprey build``. A context with no staged file is left
     alone.
 
@@ -2568,7 +2622,15 @@ def _stage_login_tiers(config, source_dir, out_dir, login_tiers, service_key=Non
         return
     if not _stages_runtime_config(config, source_dir):
         return
-    _rewrite_staged_config(out_dir, lambda document: with_login_tiers(document, login_tiers))
+    key = service_key or _service_key(source_dir)
+
+    def staged(document):
+        document = with_login_tiers(document, login_tiers)
+        if answers_for_logins(config, key):
+            document = with_shared_container_tier(document, login_tiers)
+        return document
+
+    _rewrite_staged_config(out_dir, staged)
 
 
 def _rewrite_staged_config(out_dir, transform):
@@ -6706,6 +6768,10 @@ def setup_build_dir(
     source_dir = os.path.relpath(os.path.dirname(template_path), os.getcwd())
     # The render's one key, read by the context and both role-keyed stagers.
     service_key = service_key or _service_key(source_dir)
+    # A container that answers for the logins it serves renders at their tier,
+    # the same one its staged config carries (:func:`_stage_login_tiers`).
+    if login_tiers is not None and answers_for_logins(config, service_key):
+        config = with_shared_container_tier(config, login_tiers)
 
     # Extract service name from the path for container path resolution
     # e.g., "services/qmd" -> "qmd", "src/osprey/templates/services/pipelines" -> "pipelines"
@@ -6988,6 +7054,9 @@ def _incremental_setup_build_dir(
     """
     source_dir = os.path.relpath(os.path.dirname(template_path), os.getcwd())
     service_key = service_key or _service_key(source_dir)
+    # As in setup_build_dir: the render and the staged config share one tier.
+    if login_tiers is not None and answers_for_logins(config, service_key):
+        config = with_shared_container_tier(config, login_tiers)
 
     # Ensure output directory exists
     os.makedirs(out_dir, exist_ok=True)

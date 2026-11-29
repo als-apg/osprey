@@ -124,8 +124,14 @@ def _expected_flatten(build: Path, staged_path: Path) -> dict[str, Any]:
 
     A container on the compose network names the deployed machines by service:
     the Bluesky lanes always, the dispatch worker unless its ``network:`` is host.
+    A container that answers for the logins it serves, as the lanes do, holds
+    the highest tier a login in its map holds; the worker keeps the root's.
     """
-    from osprey.deployment.compose_generator import in_network_gateways
+    from osprey.deployment.compose_generator import (
+        answers_for_logins,
+        in_network_gateways,
+        with_shared_container_tier,
+    )
 
     root = _load(build / "config.yml")
     service = staged_path.parent.name
@@ -134,7 +140,11 @@ def _expected_flatten(build: Path, staged_path: Path) -> dict[str, Any]:
         and ((root.get("services") or {}).get(service) or {}).get("network") == "host"
     ):
         return root
-    return in_network_gateways(root, list(root.get("deployed_services") or []))
+    expected = in_network_gateways(root, list(root.get("deployed_services") or []))
+    if answers_for_logins(root, service):
+        login_tiers = _load(build / staged_path)["control_system"]["login_tiers"]
+        expected = with_shared_container_tier(expected, login_tiers)
+    return expected
 
 
 def _expected_map() -> dict[str, str]:
