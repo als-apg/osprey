@@ -6,7 +6,8 @@ number as held, a bool or enum as its label. Its ``_reproduce`` command
 captures it (:func:`capture`) from the demo build's simulator view through a
 composite; these tests build that composite from the shared build and hold
 every float to the golden to 1e-12, a beam position a physics model computes
-to the solver's precision, and every bool to the golden's label. A waveform
+to the solver's precision, the chromaticity to the precision its finite
+difference of two tunes carries, and every bool to the golden's label. A waveform
 has no scalar nominal, so the golden holds none.
 
 The channels a lattice physics model computes also read that model: each
@@ -46,6 +47,25 @@ TOLERANCE = 1e-12
 #: solver round-off is platform-dependent (FMA and BLAS paths differ between macOS arm64
 #: and Linux x86_64).
 ORBIT_TOLERANCE = 1e-9
+
+#: The ``SR`` chromaticity, one channel per plane.
+CHROMATICITY = frozenset({"SR:DIAG:CHROM:X", "SR:DIAG:CHROM:Y"})
+
+
+@cache
+def chromaticity_tolerance() -> float:
+    """A chromaticity's tolerance against the golden.
+
+    pyAT computes the chromaticity as a finite difference of two tune solves,
+    ``(Q(+h/2) - Q(-h/2)) / h`` with ``h`` its momentum step ``DConstant.DPStep``.
+    Each tune agrees across platforms to :data:`TOLERANCE`, as the served tunes
+    do, so the difference agrees to twice that and the chromaticity to
+    ``2 * TOLERANCE / h``.
+    """
+    from at import DConstant
+
+    return 2 * TOLERANCE / DConstant.DPStep
+
 
 #: The labels of a bool channel.
 TRUE, FALSE = "TRUE", "FALSE"
@@ -206,14 +226,13 @@ def test_the_lifetime_reads_the_topoff_seed_and_the_mode_its_label(served: Serve
 def test_float_nominals_equal_the_golden(served: Served) -> None:
     floats = [a for a in golden() if served.value_type(a) == "float"]
     orbit = sr_monitors() | bts_monitors() | br_monitors()
+    tolerances = dict.fromkeys(orbit, ORBIT_TOLERANCE) | dict.fromkeys(
+        CHROMATICITY, chromaticity_tolerance()
+    )
     moved = {
         a
         for a in floats
-        if not close(
-            float(served.held[a]),
-            golden()[a]["nominal"],
-            ORBIT_TOLERANCE if a in orbit else TOLERANCE,
-        )
+        if not close(float(served.held[a]), golden()[a]["nominal"], tolerances.get(a, TOLERANCE))
     }
     assert len(floats) == 2672
     assert sorted(moved) == []
