@@ -121,10 +121,30 @@ _KIND_MODE_JS = """(() => {
 })()"""
 
 
+#: Installed before any page script: ``__e2eFrames`` keeps every server-sent
+#: message a frame of the page receives, as ``{url, data}``, for a failure to report.
+_SSE_RECORDER_JS = """(() => {
+  const Native = window.EventSource;
+  if (!Native || Native.__e2eRecorded) return;
+  window.__e2eFrames = [];
+  class Recorded extends Native {
+    constructor(url, init) {
+      super(url, init);
+      this.addEventListener('message', (e) => {
+        window.__e2eFrames.push({ url: String(url), data: String(e.data) });
+      });
+    }
+  }
+  Recorded.__e2eRecorded = true;
+  window.EventSource = Recorded;
+})()"""
+
+
 @pytest.fixture
 def context(chromium_browser):
     ctx = chromium_browser.new_context(viewport={"width": 1400, "height": 900})
     ctx.add_init_script(_KIND_MODE_JS)
+    ctx.add_init_script(_SSE_RECORDER_JS)
     yield ctx
     ctx.close()
 
@@ -192,21 +212,33 @@ def _group_count(page: Page, sid: str, form: str):
     return page.locator(f'{_TREE} [data-group-head="{sid}:{form}"] .osprey-tree-n')
 
 
+def _run_rows(page: Page) -> list[dict]:
+    """Every run row the tree shows: its run, id, status and label."""
+    return page.evaluate(
+        """(tree) => [...document.querySelectorAll(`${tree} .osprey-tree-run`)].map((r) => ({
+          run: r.dataset.run ?? null,
+          id: r.dataset.id ?? null,
+          status: r.dataset.runStatus ?? null,
+          label: r.querySelector('.osprey-list-title')?.textContent ?? null,
+        }))""",
+        _TREE,
+    )
+
+
+def _run_row_lines(rows: list[dict]) -> list[str]:
+    return [
+        f"run={row['run']} id={row['id']} status={row['status']} label={row['label']}"
+        for row in rows
+    ]
+
+
 def _expect_runs_count(page: Page, sid: str, n: int) -> None:
     """The session's Runs head reads *n*; a failure lists every run row the tree shows."""
     head = _group_count(page, sid, "runs")
     try:
         expect(head).to_have_text(str(n))
     except AssertionError as exc:
-        rows = page.evaluate(
-            """(tree) => [...document.querySelectorAll(`${tree} .osprey-tree-run`)].map((r) => ({
-              run: r.dataset.run ?? null,
-              id: r.dataset.id ?? null,
-              status: r.dataset.runStatus ?? null,
-              label: r.querySelector('.osprey-list-title')?.textContent ?? null,
-            }))""",
-            _TREE,
-        )
+        rows = _run_rows(page)
         shown = head.text_content()
         runs = [row["run"] for row in rows]
         twice = sorted({run for run in runs if runs.count(run) > 1})
@@ -214,10 +246,29 @@ def _expect_runs_count(page: Page, sid: str, n: int) -> None:
             f"Runs head reads {shown!r}, expected {n}; {len(rows)} run rows",
             f"head equals row count: {shown == str(len(rows))}",
             f"runs shown twice: {twice or 'none'}",
-            *(
-                f"run={row['run']} id={row['id']} status={row['status']} label={row['label']}"
-                for row in rows
-            ),
+            *_run_row_lines(rows),
+        ]
+        raise AssertionError("\n".join(lines)) from exc
+
+
+def _expect_run_status(page: Page, call_id: str, status: str) -> None:
+    """Run *call_id*'s row reads *status*; a failure lists every run row the tree
+    shows and the server-sent frames the page received that name the run."""
+    try:
+        expect(_run_row(page, call_id)).to_have_attribute(
+            "data-run-status", status, timeout=_TIMEOUT_MS
+        )
+    except AssertionError as exc:
+        frames: list[dict] = []
+        for frame in page.frames:
+            with suppress(Exception):
+                frames.extend(frame.evaluate("() => window.__e2eFrames ?? []"))
+        naming = [f for f in frames if call_id in f["data"]]
+        lines = [
+            f"run {call_id} never read {status!r}; run rows:",
+            *_run_row_lines(_run_rows(page)),
+            f"{len(frames)} server-sent frames received, {len(naming)} naming the run:",
+            *(f"{f['url']}: {f['data']}" for f in naming),
         ]
         raise AssertionError("\n".join(lines)) from exc
 
@@ -262,8 +313,14 @@ def _writers(hub, key: str) -> Iterator[object]:
     """The real writers aimed at the hub's store, tagging *key*'s session.
 
     Yields the approval hook loaded as a module, the way the harness runs it.
+    The writers run in the hub's process, and the store's save and delete
+    listeners are held by the class, so a write here would also fire the
+    hub's own listeners; in a deployment the writers are other processes and
+    the hub hears of their writes through its index watcher alone. So the
+    listeners are emptied while the writers run.
     """
     from osprey.stores import artifact_store
+    from osprey.stores.artifact_store import ArtifactStore
 
     spec = importlib.util.spec_from_file_location("osprey_approval_e2e", _HOOK)
     hook = importlib.util.module_from_spec(spec)
@@ -274,6 +331,8 @@ def _writers(hub, key: str) -> Iterator[object]:
             "osprey_connectors.workspace.resolve_shared_data_root", return_value=hub.project_dir
         ),
         mock.patch.dict("os.environ", {"OSPREY_SESSION_ID": key}),
+        mock.patch.object(ArtifactStore, "_listeners", []),
+        mock.patch.object(ArtifactStore, "_delete_listeners", []),
     ):
         try:
             yield hook
@@ -395,9 +454,7 @@ def test_every_run_is_one_runs_row_and_an_awaited_one_settles_live(hub, page):
     # The operator approves the waiting call: its status arrives without a reload.
     with _writers(hub, key):
         _execute(calls["waiting"])
-    expect(_run_row(page, calls["waiting"])).to_have_attribute(
-        "data-run-status", "succeeded", timeout=_TIMEOUT_MS
-    )
+    _expect_run_status(page, calls["waiting"], "succeeded")
     _expect_runs_count(page, sid, 7)
 
 
