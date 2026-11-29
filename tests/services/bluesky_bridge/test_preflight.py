@@ -12,11 +12,13 @@ property nothing outside this module supplies.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 
 import pytest
 from pydantic import BaseModel
 
+from osprey.services.bluesky_bridge import preflight
 from osprey.services.bluesky_bridge.plan_fields import (
     MovableChannels,
     ReadableChannels,
@@ -460,113 +462,101 @@ def test_cancel_reaches_every_declared_device_that_can_cancel() -> None:
     assert (first.cancelled, second.cancelled) == (1, 1)
 
 
+class _CannotCancel(_Fires):
+    """A device whose cancel raises."""
+
+    def cancel_trigger(self) -> None:
+        raise RuntimeError("the cancel write failed")
+
+
+def test_a_cancel_that_raises_is_logged_and_the_next_device_is_still_cancelled(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, last = _Fires("MCA1"), _Fires("MCA3")
+    declared = {"MCA1": first, "MCA2": _CannotCancel("MCA2"), "MCA3": last}
+
+    with caplog.at_level(logging.WARNING, logger=preflight.logger.name):
+        cancel_unfinished_triggers(declared)
+
+    assert (first.cancelled, last.cancelled) == (1, 1)
+    [record] = [r for r in caplog.records if r.name == preflight.logger.name]
+    assert record.getMessage() == "could not cancel the trigger of 'MCA2'"
+    assert record.exc_info is not None
+    assert str(record.exc_info[1]) == "the cancel write failed"
+
+
 # ---------------------------------------------------------------------------
 # What each device asks the probe to reach
 # ---------------------------------------------------------------------------
 
 
-def test_a_triggerable_probes_its_command_and_its_status() -> None:
+_STAGE = ("ES1:STAGE:POS:SP", "ES1:STAGE:POS:RB", "ES1:STAGE:MOVE", "ES1:STAGE:STATUS")
+_MCA = ("ES1:MCA01:ACQ", "ES1:MCA01:STATUS")
+
+
+def _device_of(kind: str, connector: StubConnector) -> object:
     from osprey.services.bluesky_bridge.devices.connector import (
+        ConnectorDetector,
+        ConnectorPositioner,
         ConnectorReadable,
         ConnectorSettable,
         ConnectorTriggerable,
     )
-    from osprey.services.bluesky_bridge.preflight import _declared_addresses
+    from osprey.services.bluesky_bridge.devices.specs import ReadableSpec
+    from osprey_connectors.command import CommandAct
 
-    declared = {
-        "mca": ConnectorTriggerable(
-            StubConnector(), "ES1:MCA01:ACQ", "ES1:MCA01:STATUS", idle=0, timeout_s=5.0
-        ),
-        "cor": ConnectorSettable(StubConnector(), "COR:SP", readback_pv="COR:RB"),
-        "bpm": ConnectorReadable(StubConnector(), "BPM:X"),
-        "bare": object(),
-    }
-
-    assert _declared_addresses(declared) == [
-        "ES1:MCA01:ACQ",
-        "ES1:MCA01:STATUS",
-        "COR:SP",
-        "COR:RB",
-        "BPM:X",
+    act = CommandAct("ES1:STAGE:MOVE", "ES1:STAGE:STATUS", 0, 5.0)
+    results = [
+        ReadableSpec("ES1:MCA01:COUNTS", "ES1:MCA01:COUNTS"),
+        ReadableSpec("ES1:MCA01:SPECTRUM", "ES1:MCA01:SPECTRUM", shape=(4,)),
     ]
-
-
-def test_a_positioner_probes_its_start_command_and_status() -> None:
-    """An unreachable status refuses the run before anything is written."""
-    from bluesky import RunEngine
-    from bluesky import plan_stubs as bps
-
-    from osprey.services.bluesky_bridge.devices.connector import ConnectorPositioner
-    from osprey.services.bluesky_bridge.preflight import probe_before_motion
-    from osprey_connectors.command import CommandAct
-    from tests.services.bluesky_bridge._fake_connector import FakeConnector
-
-    class _DeadStatus(FakeConnector):
-        def __init__(self) -> None:
-            super().__init__()
-            self.probed: list[str] = []
-
-        async def validate_channel(self, channel_address: str) -> bool:
-            self.probed.append(channel_address)
-            return channel_address != "ES1:STAGE:STATUS"
-
-    connector = _DeadStatus()
-    stage = ConnectorPositioner(
-        connector,
-        "ES1:STAGE:POS:SP",
-        "ES1:STAGE:POS:RB",
-        started_by=CommandAct("ES1:STAGE:MOVE", "ES1:STAGE:STATUS", 0, 5.0),
-        name="stage",
-    )
-
-    def plan():
-        yield from probe_before_motion("stage_scan", {"stage": stage})
-        yield from bps.mv(stage, 2.0)
-
-    with pytest.raises(ConnectionError, match="ES1:STAGE:STATUS"):
-        RunEngine(context_managers=[])(plan())
-
-    assert set(connector.probed) >= {
-        "ES1:STAGE:POS:SP",
-        "ES1:STAGE:POS:RB",
-        "ES1:STAGE:MOVE",
-        "ES1:STAGE:STATUS",
+    builders = {
+        "settable": lambda: ConnectorSettable(connector, "COR:SP", readback_pv="COR:RB"),
+        "readable": lambda: ConnectorReadable(connector, "BPM:X"),
+        "triggerable": lambda: ConnectorTriggerable(connector, *_MCA, idle=0, timeout_s=5.0),
+        "detector": lambda: ConnectorDetector(connector, *_MCA, 0, 5.0, results=results),
+        "positioner": lambda: ConnectorPositioner(connector, *_STAGE[:2], started_by=act),
+        "stopping positioner": lambda: ConnectorPositioner(
+            connector, *_STAGE[:2], started_by=act, stopped_by="ES1:STAGE:STOP"
+        ),
     }
-    assert connector.write_calls == []
+    return builders[kind]()
 
 
-def test_a_positioner_probes_its_stop_channel() -> None:
-    """An unreachable stop channel refuses the run before anything is written."""
+@pytest.mark.parametrize(
+    ("kind", "addresses"),
+    [
+        ("settable", ("COR:SP", "COR:RB")),
+        ("readable", ("BPM:X",)),
+        ("triggerable", _MCA),
+        ("detector", (*_MCA, "ES1:MCA01:COUNTS", "ES1:MCA01:SPECTRUM")),
+        ("positioner", _STAGE),
+        ("stopping positioner", (*_STAGE, "ES1:STAGE:STOP")),
+    ],
+)
+def test_a_run_probes_every_address_its_device_touches(
+    kind: str, addresses: tuple[str, ...]
+) -> None:
+    """Each device states every address a run of it touches, in order, and the
+    pre-flight finds the device's connector and refuses the run on a dead one.
+
+    A device that states nothing contributes nothing.
+    """
     from bluesky import RunEngine
-    from bluesky import plan_stubs as bps
 
-    from osprey.services.bluesky_bridge.devices.connector import ConnectorPositioner
-    from osprey.services.bluesky_bridge.preflight import probe_before_motion
-    from osprey_connectors.command import CommandAct
-    from tests.services.bluesky_bridge._fake_connector import FakeConnector
+    from osprey.services.bluesky_bridge.preflight import _declared_addresses, probe_before_motion
 
-    class _DeadStop(FakeConnector):
-        async def validate_channel(self, channel_address: str) -> bool:
-            return channel_address != "ES1:STAGE:STOP"
+    connector = StubConnector({addresses[-1]: []})
+    device = _device_of(kind, connector)
 
-    connector = _DeadStop()
-    stage = ConnectorPositioner(
-        connector,
-        "ES1:STAGE:POS:SP",
-        "ES1:STAGE:POS:RB",
-        started_by=CommandAct("ES1:STAGE:MOVE", "ES1:STAGE:STATUS", 0, 5.0),
-        stopped_by="ES1:STAGE:STOP",
-        name="stage",
-    )
+    assert _declared_addresses({kind: device, "bare": object()}) == list(addresses)
 
     def plan():
-        yield from probe_before_motion("stage_scan", {"stage": stage})
-        yield from bps.mv(stage, 2.0)
+        yield from probe_before_motion("scan", {kind: device})
 
-    with pytest.raises(ConnectionError, match="ES1:STAGE:STOP"):
+    with pytest.raises(ConnectionError, match=addresses[-1]):
         RunEngine(context_managers=[])(plan())
-
-    assert connector.write_calls == []
+    assert set(connector.calls) == set(addresses)
 
 
 def test_stop_unfinished_moves_names_each_refused_stop() -> None:
@@ -606,6 +596,32 @@ def test_stop_unfinished_moves_names_each_refused_stop() -> None:
     )
 
 
+def test_a_device_declared_under_two_names_is_stopped_once_and_reported_once() -> None:
+    from types import SimpleNamespace
+
+    from osprey.services.bluesky_bridge.devices.connector import StopOutcome
+    from osprey.services.bluesky_bridge.preflight import (
+        PositionerStopError,
+        stop_unfinished_moves,
+    )
+
+    stage = SimpleNamespace(move_unfinished=True, stop_outcome=None)
+    plan = stop_unfinished_moves("stage_scan", {"stage": stage, "ES1:STAGE:POS:SP": stage})
+
+    message = next(plan)
+    assert (message.command, message.obj) == ("stop", stage)
+    stage.move_unfinished = False
+    stage.stop_outcome = StopOutcome("ES1:STAGE:POS:SP", "ES1:STAGE:STOP", "refused", "off")
+
+    # A second stop of the same device would come back here as a message.
+    with pytest.raises(PositionerStopError) as error:
+        plan.send(None)
+
+    assert str(error.value) == (
+        "ES1:STAGE:POS:SP may still be moving: its stop ES1:STAGE:STOP was refused: off"
+    )
+
+
 def test_stopping_unfinished_moves_reports_only_the_stops_of_this_run() -> None:
     from types import SimpleNamespace
 
@@ -625,55 +641,6 @@ def test_stopping_unfinished_moves_reports_only_the_stops_of_this_run() -> None:
     with pytest.raises(StopIteration) as finished:
         run.send(None)
     assert finished.value.value == "done"
-
-
-def test_a_detector_probes_its_command_status_and_every_result() -> None:
-    """An unreachable result refuses the run before the acquire command is written."""
-    from bluesky import RunEngine
-    from bluesky import plan_stubs as bps
-
-    from osprey.services.bluesky_bridge.devices.connector import ConnectorDetector
-    from osprey.services.bluesky_bridge.devices.specs import ReadableSpec
-    from osprey.services.bluesky_bridge.preflight import probe_before_motion
-    from tests.services.bluesky_bridge._fake_connector import FakeConnector
-
-    class _DeadSpectrum(FakeConnector):
-        def __init__(self) -> None:
-            super().__init__()
-            self.probed: list[str] = []
-
-        async def validate_channel(self, channel_address: str) -> bool:
-            self.probed.append(channel_address)
-            return channel_address != "ES1:MCA01:SPECTRUM"
-
-    connector = _DeadSpectrum()
-    detector = ConnectorDetector(
-        connector,
-        "ES1:MCA01:ACQ",
-        "ES1:MCA01:STATUS",
-        0,
-        5.0,
-        results=[
-            ReadableSpec("ES1:MCA01:COUNTS", "ES1:MCA01:COUNTS"),
-            ReadableSpec("ES1:MCA01:SPECTRUM", "ES1:MCA01:SPECTRUM", shape=(4,)),
-        ],
-        name="ES1-MCA01",
-    )
-
-    def plan():
-        yield from probe_before_motion("count", {"ES1-MCA01": detector})
-        yield from bps.trigger(detector, wait=True)
-
-    with pytest.raises(ConnectionError, match="ES1:MCA01:SPECTRUM"):
-        RunEngine(context_managers=[])(plan())
-
-    assert set(connector.probed) == {
-        "ES1:MCA01:ACQ",
-        "ES1:MCA01:STATUS",
-        "ES1:MCA01:COUNTS",
-        "ES1:MCA01:SPECTRUM",
-    }
-    assert connector.write_calls == []
 
 
 # ---------------------------------------------------------------------------

@@ -1121,7 +1121,8 @@ def test_both_wrappers_stop_an_unfinished_move_before_the_grant_is_released(
 ) -> None:
     connector = _StuckStage()
 
-    with pytest.raises(FailedStatus):
+    with pytest.raises(FailedStatus) as failure:
         _launch(_wrapped(kind, _SCAN, _stuck_positioner(connector), writes=True))
 
+    assert not isinstance(failure.value, PositionerStopError)
     _stopped_under_one_grant(ledger, person, connector)

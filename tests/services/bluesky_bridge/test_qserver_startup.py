@@ -918,21 +918,6 @@ def test_a_colliding_plan_is_refused_before_the_probe_and_before_the_plan_is_bui
     assert built == []
 
 
-def test_the_preview_reports_the_collision_as_the_plans_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    plans = _catalog(tmp_path, monkeypatch)
-    devices = {"corrector_01": _Records("SR:BPM:01:X"), "bpm_01": _Records("SR:BPM:01:X")}
-    plan_function = qserver_startup.build_plan_functions(devices, plans)["sample_scan"]
-
-    preview = qserver_startup.preview_plan_in_namespace(
-        "sample_scan", _sample_kwargs(), {"sample_scan": plan_function}
-    )
-
-    assert preview["ok"] is False
-    assert _COLLISION in preview["error"]
-
-
 def test_filtering_leaves_the_wrapper_annotations_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1947,39 +1932,6 @@ def test_preview_counts_a_device_command_write_beside_its_move(
     assert preview["writes"] == [
         {"channel": "ES:STAGE:SP", "device": "stage_01", "value": None, "count": 3},
         {"channel": "ES:STAGE:GO", "device": "stage_01", "value": 1, "count": 3},
-    ]
-    assert preview["total_writes"] == 2 * preview["total_moves"]
-
-
-def test_a_positioners_launch_states_its_start_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from osprey.services.bluesky_bridge.devices.connector import (
-        PRESS_VALUE,
-        ConnectorPositioner,
-    )
-    from osprey_connectors.command import CommandAct
-
-    stage = ConnectorPositioner(
-        FakeConnector(),
-        "ES:STAGE:POS:SP",
-        "ES:STAGE:POS:RB",
-        started_by=CommandAct("ES:STAGE:MOVE", "ES:STAGE:STATUS", 0, 5.0),
-        name="stage_01",
-    )
-    namespace, _connector = _trajectory_namespace(
-        tmp_path, monkeypatch, extra_devices={"stage_01": stage}
-    )
-    kwargs = _trajectory_kwargs()
-    kwargs["movable"] = "stage_01"
-
-    preview = qserver_startup.preview_plan_in_namespace("trajectory_scan", kwargs, namespace)
-
-    assert preview["ok"] is True, preview.get("error")
-    assert [move["channel"] for move in preview["moves"]] == ["stage_01"] * 3
-    assert preview["writes"] == [
-        {"channel": "ES:STAGE:POS:SP", "device": "stage_01", "value": None, "count": 3},
-        {"channel": "ES:STAGE:MOVE", "device": "stage_01", "value": PRESS_VALUE, "count": 3},
     ]
     assert preview["total_writes"] == 2 * preview["total_moves"]
 

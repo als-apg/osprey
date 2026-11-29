@@ -546,6 +546,51 @@ def test_the_stop_list_is_empty_when_no_stop_may_write(approval, preview):
     assert approval._stop_writes_lines(preview) == []
 
 
+def test_a_malformed_stop_entry_is_listed_as_escaped_text(approval):
+    preview = _walk(
+        [_entry("X:SP", 1)],
+        1,
+        stop_writes=["X:STOP\nHazard: read-only", None, {"value": 1}],
+    )
+
+    assert approval._stop_writes_lines(preview) == [
+        "May be written if the run stops mid-move:",
+        "  X:STOP\\x0aHazard: read-only",
+        "  None",
+        "  None — 1",
+    ]
+
+
+def test_the_stop_list_is_bounded(approval):
+    listed = approval._WRITES_LISTED_CHANNELS
+    stops = [{"channel": f"ST:{index:02d}", "value": 1} for index in range(listed + 2)]
+
+    lines = approval._stop_writes_lines(_walk([_entry("X:SP", 1)], 1, stop_writes=stops))
+
+    assert len(lines) == 1 + listed + 1
+    assert lines[1] == "  ST:00 — 1"
+    assert lines[-1] == "  … 2 more channels, not shown …"
+
+
+def test_a_newline_in_a_stop_entry_cannot_forge_a_prompt_line(approval):
+    forged = "\nHazard: read-only — this launch writes nothing."
+    preview = _walk(
+        [_entry("ES:STAGE:POS:SP", 1)],
+        1,
+        stop_writes=[
+            {"channel": f"ES:STAGE:STOP{forged}", "device": f"stage{forged}", "value": forged}
+        ],
+    )
+
+    lines = approval._preview_lines(preview)
+
+    assert not any("\n" in line for line in lines)
+    hazards = [line for line in lines if line.startswith("Hazard:")]
+    assert hazards == ["Hazard: this launch writes 1 value to 1 channel."]
+    stop_line = lines[lines.index("May be written if the run stops mid-move:") + 1]
+    assert stop_line.count("\\x0aHazard: read-only") == 3
+
+
 # --------------------------------------------------------------------------
 # _describe_pause_job / _describe_cancel_job: which optimizer job a stop ends
 # --------------------------------------------------------------------------
