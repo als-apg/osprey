@@ -338,6 +338,41 @@ def test_a_waveform_settable_states_its_shape(tmp_path: Path) -> None:
     ]
 
 
+def test_a_waveform_setpoint_whose_move_cannot_be_confirmed_is_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A waveform setpoint with a separate readback, or with an unconfirmed write,
+    is no plan device; a confirmed one that reads itself back stays one."""
+    doc = {
+        "channels": [
+            _table("W:PAIRED:SP", "W:PAIRED:RB"),
+            {**_channel("W:PAIRED:RB", "readback"), "value_type": "waveform", "shape": [5]},
+            _table("W:UNCONFIRMED"),
+            _table("W:CONFIRMED"),
+        ],
+        "limits": {
+            "records": [
+                {"address": "W:UNCONFIRMED", "writable": True, "confirm": False},
+                {"address": "W:CONFIRMED", "writable": True},
+            ]
+        },
+    }
+    reported: set[str] = set()
+    for render in ("one", "two"):
+        write_bluesky_view(
+            tmp_path / render, _rendered(doc, {"bluesky": {}}, "virtual_accelerator", reported)
+        )
+
+    err = capsys.readouterr().err
+    summary = "2 waveform setpoint channel(s) whose move cannot be confirmed are no plan device"
+    assert err.count(summary) == 1
+    assert "W:PAIRED:SP" in err and "W:UNCONFIRMED" in err
+    assert "W:CONFIRMED" not in err
+    specs = specs_from_file(tmp_path / "one" / BLUESKY_DEVICES_FILE)
+    assert [(s.name, s.shape) for s in specs.settables] == [("W:CONFIRMED", (5,))]
+    assert [r.name for r in specs.readables] == ["W:PAIRED:RB"]
+
+
 def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """A setpoint toleranced at 0.05 A, its readback noisy, and an untoleranced pair."""
     return {

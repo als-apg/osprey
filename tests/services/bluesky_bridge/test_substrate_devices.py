@@ -595,6 +595,44 @@ class TestTolerancesAndMotionBands:
         assert "shape" not in settables["SR:RF:CAV:01:VOLTAGE:SP"]
         assert validate_device_document(document) == []
 
+    def test_a_waveform_setpoint_with_a_separate_readback_is_no_settable(self) -> None:
+        """Its move would wait on a settle check that compares one number."""
+        records = (
+            _write("W:TABLE:SP", readback="W:TABLE:RB", value_type="waveform", shape=(5,)),
+            _read("W:TABLE:RB", value_type="waveform", shape=(5,)),
+        )
+
+        document = devices_document(_roster(*_RECORDS, *records))
+
+        assert "W:TABLE:SP" not in {entry["name"] for entry in document["settables"]}
+        assert "W:TABLE:RB" in {entry["name"] for entry in document["readables"]}
+
+    def test_an_unconfirmed_waveform_setpoint_is_no_settable(self) -> None:
+        """A setpoint whose write is unconfirmed would wait on the same settle check;
+        an unconfirmed scalar setpoint stays a settable."""
+        table = _write("W:TABLE", value_type="waveform", shape=(5,))
+
+        document = devices_document(
+            _roster(*_RECORDS, table), unconfirmed={"W:TABLE", "SR:RF:CAV:01:VOLTAGE:SP"}
+        )
+
+        names = {entry["name"] for entry in document["settables"]}
+        assert "W:TABLE" not in names
+        assert "SR:RF:CAV:01:VOLTAGE:SP" in names
+
+    def test_a_setpoint_paired_with_a_readback_of_more_than_one_dimension_is_no_settable(
+        self,
+    ) -> None:
+        records = (
+            _write("SR:DIAG:MASK:SP", readback="SR:DIAG:MASK:RB"),
+            _read("SR:DIAG:MASK:RB", value_type="waveform", shape=(4, 8)),
+        )
+
+        document = devices_document(_roster(*_RECORDS, *records))
+
+        assert "SR:DIAG:MASK:SP" not in {entry["name"] for entry in document["settables"]}
+        assert len(document["settables"]) == 2
+
     def test_no_mapping_writes_the_same_bytes(self, tmp_path: Path) -> None:
         """Roster-derived callers pass no mapping and see the file they always did."""
         plain = tmp_path / "plain.yml"
