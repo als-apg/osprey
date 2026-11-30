@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script src="/design-system/js/theme-boot.js"></script>
+<script type="module" src="/design-system/js/page-ready.js"></script>
 <link rel="stylesheet" href="/design-system/css/tokens.css">
 <link rel="stylesheet" href="/design-system/css/base.css">
 <link rel="stylesheet" href="/design-system/css/primitives.css">
@@ -786,9 +787,9 @@ function setTitle(node, text) {
 /** A centred state in `host`: icon, message, optional detail and one action.
     `tip` is a technical detail (an env var name, an error string): it goes
     behind an Info icon after the message, never on the page. */
-function showState(host, { icon, message, detail, action, tip }) {
+function showState(host, { icon, loading, message, detail, action, tip }) {
   if (!ds) { host.textContent = [message, detail].filter(Boolean).join(' '); return; }
-  const root = ds.renderState(host, { icon, message, detail, action });
+  const root = ds.renderState(host, { icon, loading, message, detail, action });
   if (tip) {
     const info = el('button', { type: 'button', className: 'osprey-mini state-tip', 'aria-label': 'Details', dataset: { tip } });
     info.appendChild(ds.icon('info', { size: 14 }));
@@ -1198,7 +1199,7 @@ function panelState() {
   if (!loaded && dispatcherError) {
     return { icon: 'x', message: 'Cannot reach the dispatcher.', tip: dispatcherError, action: RETRY };
   }
-  if (!loaded) return { icon: 'refresh', message: 'Connecting to the dispatcher…' };
+  if (!loaded) return { loading: true, message: 'Connecting to the dispatcher' };
   return null;
 }
 

@@ -17,8 +17,12 @@ freezes a value the operator can move, and emission is byte-deterministic.
 from __future__ import annotations
 
 import dataclasses
+import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -35,6 +39,7 @@ from osprey.cli.build_profile_emit import (
     _EXPLICIT_DEFAULTS,
     _EXPLICIT_KEYS,
     _LOGIN_ONLY_KEYS,
+    _commented_template,
     emit_standalone_profile_yaml,
 )
 from osprey.cli.build_profile_load import (
@@ -71,6 +76,45 @@ def _emit(preset: str, set_pairs: tuple[str, ...] = ()) -> str:
     return emit_standalone_profile_yaml(preset, set_pairs, "Emitted", project_name="emitted")
 
 
+_EMIT_PROGRAM = """
+import json, sys
+from osprey.cli.build_profile_emit import emit_standalone_profile_yaml
+out, presets = sys.argv[1], sys.argv[2:]
+emitted = {p: emit_standalone_profile_yaml(p, (), "Emitted", project_name="emitted") for p in presets}
+open(out, "w", encoding="utf-8").write(json.dumps(emitted))
+"""
+
+
+def emit_under_hash_seed(presets: list[str], seed: int, out: Path) -> dict[str, str]:
+    """Emit ``presets`` the way :func:`_emit` does, in a fresh interpreter whose
+    ``PYTHONHASHSEED`` is ``seed``.
+
+    One process fixes its string-hash seed for its whole life, so two emissions
+    in it iterate every set of strings in the same order: a set-iteration leak
+    only shows between processes that hash differently.
+    """
+    env = {**os.environ, "PYTHONHASHSEED": str(seed)}
+    subprocess.run(
+        [sys.executable, "-c", _EMIT_PROGRAM, str(out), *presets],
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=600,
+    )
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def emissions_under_two_hash_seeds(tmp_path_factory) -> tuple[dict[str, str], dict[str, str]]:
+    """Every preset's emission from two interpreters that hash strings differently."""
+    tmp = tmp_path_factory.mktemp("emit-seeds")
+    presets = list_presets()
+    return (
+        emit_under_hash_seed(presets, 0, tmp / "seed-0.json"),
+        emit_under_hash_seed(presets, 1, tmp / "seed-1.json"),
+    )
+
+
 def _active_and_commented(text: str) -> tuple[set[str], set[str]]:
     """Split an emitted profile into its active keys and its templated fields.
 
@@ -84,8 +128,8 @@ def _active_and_commented(text: str) -> tuple[set[str], set[str]]:
     active = set(yaml.safe_load(text) or {})
     templated = {
         field
-        for field, template in _COMMENTED_TEMPLATES.items()
-        if template in text or f"\n# {field}: " in text
+        for field in _COMMENTED_TEMPLATES
+        if _commented_template(field) in text or f"\n# {field}: " in text
     }
     return active, templated
 
@@ -151,6 +195,20 @@ def test_every_commented_member_has_a_template() -> None:
     assert set(_COMMENTED_TEMPLATES) == _COMMENTED_TEMPLATE_KEYS
     assert set(_COMMENTED_TEMPLATE_ORDER) == _COMMENTED_TEMPLATE_KEYS
     assert len(_COMMENTED_TEMPLATE_ORDER) == len(_COMMENTED_TEMPLATE_KEYS)
+
+
+@pytest.mark.parametrize("field", _COMMENTED_TEMPLATE_ORDER)
+def test_every_template_splits_at_its_own_key(field: str) -> None:
+    """A slot's header is the section rule and its prose; its example starts at
+    the commented key. The header is what stands above the block in either
+    rendering, so it never carries the commented key itself."""
+    header, example = _COMMENTED_TEMPLATES[field]
+
+    assert header.startswith("# --- ")
+    assert not header.startswith("\n") and not header.endswith(("\n", "\n#"))
+    assert f"# {field}:" not in header.splitlines()
+    assert example.startswith(f"# {field}:")
+    assert example.endswith("\n")
 
 
 def test_explicit_defaults_cover_every_synthesizable_member() -> None:
@@ -273,14 +331,18 @@ def test_commented_members_stay_covered_with_set_supplying_blocks() -> None:
 
 
 @pytest.mark.parametrize("preset", list_presets())
-def test_emission_is_byte_deterministic(preset: str) -> None:
+def test_emission_is_byte_deterministic(
+    preset: str, emissions_under_two_hash_seeds: tuple[dict[str, str], dict[str, str]]
+) -> None:
     """Two emissions of the same preset are byte-identical.
 
     Facilities keep profile.yml under version control, so a set-iteration order
     or a timestamp leaking into the output would show up as a spurious diff on
-    every re-emit.
+    every re-emit. The two emissions come from interpreters with different hash
+    seeds, the only place a set-iteration order can differ.
     """
-    assert _emit(preset) == _emit(preset)
+    first, second = emissions_under_two_hash_seeds
+    assert first[preset] == second[preset]
 
 
 @pytest.mark.parametrize("preset", list_presets())
@@ -290,19 +352,6 @@ def test_no_key_is_both_active_and_commented(preset: str) -> None:
     active, commented = _active_and_commented(_emit(preset))
 
     assert not active & commented, f"{preset}: both active and templated: {active & commented}"
-
-
-def test_data_emits_active_when_the_resolved_profile_carries_it() -> None:
-    """Forward-compat for `osprey init` (3.4), which materializes a data tree and
-    injects `data` into the resolved dict: the COMMENTED contract is
-    active-when-carried, so nothing here may assume `data` renders commented."""
-    text = _emit("hello-world", ("data=data",))
-    active, _commented = _active_and_commented(text)
-
-    assert "data" in active
-    assert yaml.safe_load(text)["data"] == "data"
-    # The template must not tag along behind the active key.
-    assert "\n# data: data" not in text
 
 
 def test_hello_world_extension_surface_is_pinned() -> None:
@@ -316,11 +365,6 @@ def test_hello_world_extension_surface_is_pinned() -> None:
     dropped, would quietly delete a lesson. Pin the set exactly, by name, so
     both a shrink and an unexpected growth fail here and get looked at.
 
-    The count is 14, not 15: a *bare* emission templates 15, but `osprey init`
-    injects `data=data` into `set_pairs` (``profile_cmd``), which makes `data`
-    an active key. What ships to the reader is the materialized profile, so
-    that is what is pinned — do not "correct" this to the bare-emission 15.
-
     `mcp_servers` left this set deliberately, and no lesson left with it: the
     preset now carries a live `example_server` entry for the package seeded
     into the repo, so the key emits active instead of templated. The stdio
@@ -332,7 +376,7 @@ def test_hello_world_extension_surface_is_pinned() -> None:
     `agent_record` left it the same way: the preset sets the record's
     `backend: embedded` itself, so the block emits active.
     """
-    _, templated = _active_and_commented(_emit("hello-world", set_pairs=("data=data",)))
+    _, templated = _active_and_commented(_emit("hello-world"))
 
     assert templated == {
         "model",
@@ -650,11 +694,12 @@ def test_no_comment_freezes_the_port_base(preset: str) -> None:
 def test_emission_is_byte_deterministic_across_two_runs(preset: str) -> None:
     """Re-emitting must produce the same bytes, config block included.
 
-    ``test_emission_is_byte_deterministic`` above says the same thing and is
-    kept: this one exists because the config block is where determinism became
-    easy to lose. It is built by merging dotted keys and their comments out of
-    a preset document, and a set iteration anywhere in that path would show up
-    as a spurious diff on every re-emit of a file facilities keep in git.
+    The hash-seed test above covers set-iteration leaks across processes; this
+    one checks re-emission within one process. It exists because the config
+    block is where determinism became easy to lose: it is built by merging
+    dotted keys and their comments out of a preset document, and a set
+    iteration anywhere in that path would show up as a spurious diff on every
+    re-emit of a file facilities keep in git.
     """
     first, second = _emit(preset), _emit(preset)
 

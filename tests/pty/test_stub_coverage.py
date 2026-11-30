@@ -45,7 +45,15 @@ import yaml
 
 from tests._builds import BuiltProject
 from tests._coverage_handoff import without_coverage_handoff
-from tests.pty.conftest import StubRuntime, repo_root, stub_runtime_dir
+from tests.pty.conftest import (
+    EXEMPLAR_COMPLETE_MARKER,
+    EXEMPLAR_DIRNAME,
+    StubRuntime,
+    ensure_exemplar,
+    exemplar_cache_key,
+    repo_root,
+    stub_runtime_dir,
+)
 from tests.pty.stub_runtime import _stub_main
 
 #: The package whose runtime conversations must be covered.
@@ -344,33 +352,40 @@ class TestScanner:
             f"it found {sorted(seams)} — the scanner is broken, not the stub"
         )
 
-    def test_scan_reads_a_compose_concatenation(self) -> None:
-        """``base_cmd + ["up", "-d", svc]`` is a compose ``up``, not a plain one."""
-        source = 'base_cmd = x\nup_cmd = base_cmd + ["up", "-d", service]\n'
-        seams = _seams_of_source(source)
-        assert seams == ["compose up"]
-
-    def test_scan_reads_a_plain_argv_with_a_namespace(self) -> None:
-        """``[runtime, "image", "inspect", …]`` is two words, not one."""
-        source = 'cmd = [runtime, "image", "inspect", "--format", "{{.Id}}", image]\n'
-        assert _seams_of_source(source) == ["image inspect"]
-
-    def test_scan_skips_a_flag_only_append(self) -> None:
-        """``cmd.append("--follow")`` adds a flag to a seam, not a seam."""
-        assert _seams_of_source('cmd.append("--follow")\n') == []
-
-    def test_scan_reads_a_compose_extend(self) -> None:
-        """``cmd.extend(["down", "--volumes"])`` names a subcommand like an append does."""
-        assert _seams_of_source('cmd.extend(["down", "--volumes"])\n') == ["compose down"]
-
-    def test_scan_skips_a_flag_only_extend(self) -> None:
-        """``ps_cmd.extend(["--format", "json"])`` adds arguments to a seam, not a seam."""
-        assert _seams_of_source('ps_cmd.extend(["--format", "json"])\n') == []
-
-    def test_scan_reads_an_inline_runtime_binary(self) -> None:
-        """``[get_runtime_command(config)[0], "build", …]`` is a plain ``build``."""
-        source = 'cmd = [get_runtime_command(config)[0], "build", "-t", tag]\n'
-        assert _seams_of_source(source) == ["build"]
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            # ``base_cmd + ["up", "-d", svc]`` is a compose ``up``, not a plain one.
+            pytest.param(
+                'base_cmd = x\nup_cmd = base_cmd + ["up", "-d", service]\n',
+                ["compose up"],
+                id="compose-concatenation",
+            ),
+            # ``[runtime, "image", "inspect", …]`` is two words, not one.
+            pytest.param(
+                'cmd = [runtime, "image", "inspect", "--format", "{{.Id}}", image]\n',
+                ["image inspect"],
+                id="plain-argv-with-a-namespace",
+            ),
+            # ``cmd.append("--follow")`` adds a flag to a seam, not a seam.
+            pytest.param('cmd.append("--follow")\n', [], id="flag-only-append"),
+            # ``cmd.extend(["down", "--volumes"])`` names a subcommand like an append does.
+            pytest.param(
+                'cmd.extend(["down", "--volumes"])\n', ["compose down"], id="compose-extend"
+            ),
+            # ``ps_cmd.extend(["--format", "json"])`` adds arguments to a seam, not a seam.
+            pytest.param('ps_cmd.extend(["--format", "json"])\n', [], id="flag-only-extend"),
+            # ``[get_runtime_command(config)[0], "build", …]`` is a plain ``build``.
+            pytest.param(
+                'cmd = [get_runtime_command(config)[0], "build", "-t", tag]\n',
+                ["build"],
+                id="inline-runtime-binary",
+            ),
+        ],
+    )
+    def test_scan_reads_a_snippet(self, source: str, expected: list[str]) -> None:
+        """Each snippet's seams, as the scanner names them (or none, for a flag-only call)."""
+        assert _seams_of_source(source) == expected
 
 
 def _seams_of_source(source: str) -> list[str]:
@@ -487,6 +502,67 @@ class TestStubIsReachable:
         finally:
             runtime_helper.reset_runtime_cache()
         assert detected.provider is runtime_helper.ComposeProvider.DOCKER_V2
+
+
+class TestSharedExemplar:
+    """The read-only exemplar is a complete render made at the path it is served from."""
+
+    def test_an_entry_without_its_marker_is_rendered_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """What a killed render leaves is wiped and rendered again; a marked entry is served."""
+        import tests.pty.conftest as pty_conftest
+
+        entry = tmp_path / "entry"
+        calls: list[Path] = []
+
+        def fake_render(destination: Path, preset: str = pty_conftest.EXEMPLAR_PRESET) -> Path:
+            assert preset == pty_conftest.EXEMPLAR_PRESET
+            calls.append(destination)
+            repo = destination / EXEMPLAR_DIRNAME
+            repo.mkdir(parents=True)
+            (repo / "rendered").touch()
+            return repo
+
+        monkeypatch.setattr(pty_conftest, "exemplar_cache_dir", lambda preset=None: entry)
+        monkeypatch.setattr(pty_conftest, "render_exemplar", fake_render)
+        leftover = entry / EXEMPLAR_DIRNAME / "leftover"
+        leftover.parent.mkdir(parents=True)
+        leftover.touch()
+
+        assert ensure_exemplar() == entry / EXEMPLAR_DIRNAME
+        assert not leftover.exists()
+        assert (entry / EXEMPLAR_DIRNAME / "rendered").is_file()
+        assert (entry / EXEMPLAR_COMPLETE_MARKER).is_file()
+        assert calls == [entry]
+
+        assert ensure_exemplar() == entry / EXEMPLAR_DIRNAME
+        assert calls == [entry]
+
+    def test_the_shared_exemplar_names_its_own_path(self, exemplar_repo: Path) -> None:
+        """The labels of the served tree state the checkout it is served at."""
+        from osprey.deployment.compose_generator import (
+            RenderedCheckout,
+            rendered_checkout,
+            repo_identity,
+        )
+
+        assert rendered_checkout(exemplar_repo) == RenderedCheckout(
+            frozenset({repo_identity(exemplar_repo)}), str(exemplar_repo)
+        )
+
+    def test_the_cache_key_names_the_checkout_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Byte-identical inputs at another checkout path key another entry."""
+        import tests.pty.conftest as pty_conftest
+
+        unpatched = exemplar_cache_key()
+        alias = tmp_path / "alias"
+        alias.symlink_to(repo_root(), target_is_directory=True)
+        monkeypatch.setattr(pty_conftest, "repo_root", lambda: alias)
+
+        assert exemplar_cache_key() != unpatched
 
 
 class TestStubAnswersPlausibly:

@@ -24,7 +24,7 @@ from types import ModuleType
 
 import pytest
 
-from osprey.facility.sources import read_yaml
+from osprey_facility.sources import read_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ELEMENTS_SOURCE = REPO_ROOT / "scripts/facility_demo/_elements.py"
@@ -336,7 +336,7 @@ def test_the_frozen_bts_channels_are_rows() -> None:
 
 
 def test_nominals_agree_with_the_committed_seeds() -> None:
-    seeds = read_yaml((EXAMPLE / "seeds.yaml").read_text(encoding="utf-8"))
+    seeds = read_yaml((EXAMPLE / "simulation" / "seeds.yaml").read_text(encoding="utf-8"))
     for row in ROWS:
         seed = seeds.get(row.demo_name) or {}
         if "nominal" not in seed:

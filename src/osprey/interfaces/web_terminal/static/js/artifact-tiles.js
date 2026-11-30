@@ -58,7 +58,7 @@ import { getLayoutHolder, isDetached } from './dock-apply.js';
 import { focusPanel, managedIframe } from './dock-iframe.js';
 import { withEchoSuppressed } from './dock-sync.js';
 import { DOCK_VIEW_EVENT } from './dock-view.js';
-import { createPanelIframe } from './panel-iframe-factory.js';
+import { createPanelIframe, removePanelIframe } from './panel-iframe-factory.js';
 import { setServiceMenuExtras } from './panel-menu-policy.js';
 import {
   sendArtifactActionToIframe,
@@ -364,7 +364,8 @@ export function releaseClosedArtifactTiles() {
   const docked = new Set(keysOf(getLayoutHolder()?.layout ?? null));
   for (const [key, tile] of tiles) {
     if (docked.has(key) || isDetached(key)) continue;
-    frameOf(key)?.remove();
+    const iframe = frameOf(key);
+    if (iframe) removePanelIframe(key, iframe);
     tile.frame.iframe = null;
   }
 }

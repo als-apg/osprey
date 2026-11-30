@@ -50,14 +50,27 @@ def _default_provider_config(provider: str) -> dict[str, str] | None:
 
 
 class JudgeEvaluation(BaseModel):
-    """Structured evaluation result from the LLM judge."""
+    """Structured evaluation result from the LLM judge.
 
-    passed: bool = Field(description="Whether the workflow passed all expectations")
-    reasoning: str = Field(description="Detailed explanation of the evaluation decision")
-    confidence: float = Field(description="Confidence score between 0 and 1", ge=0.0, le=1.0)
+    The fields are declared in the order the model writes them: the reasoning
+    and warnings first, then the verdict and confidence, so the verdict is
+    the conclusion of reasoning already written rather than a commitment the
+    reasoning has to follow.
+    """
+
+    reasoning: str = Field(
+        description="Detailed reasoning about each expectation, written before the verdict"
+    )
     warnings: list[str] = Field(
         default_factory=list, description="Non-critical issues or concerns found"
     )
+    passed: bool = Field(
+        description=(
+            "The decision the reasoning above reached: true if and only if it "
+            "found the workflow met all expectations"
+        )
+    )
+    confidence: float = Field(description="Confidence score between 0 and 1", ge=0.0, le=1.0)
 
 
 @dataclass(frozen=True)

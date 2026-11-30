@@ -7,7 +7,10 @@
 import { test, expect, vi } from 'vitest';
 
 import { envDetails } from './_fixtures.mjs';
-import { renderDraftForm } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-form.js';
+import {
+  renderDraftForm,
+  renderNoForm,
+} from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-form.js';
 import { formFromEnv } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-model.js';
 
 function setup(ctx = {}) {
@@ -109,4 +112,18 @@ test('constraints are added and edited in the state', () => {
   expect(form.constraints).toEqual([{ observable: '', type: 'GREATER_THAN', value: null }]);
   type(root.querySelector('[aria-label="Constraint threshold"]'), '4');
   expect(form.constraints[0].value).toBe(4);
+});
+
+test('no form: loading while a picked environment is read, else the prompt or the message', () => {
+  const root = document.createElement('div');
+  renderNoForm(root, null, 'env-a');
+  expect(root.querySelector('.osprey-state-message')?.textContent).toBe('Loading the environment');
+  expect(root.querySelector('.osprey-loading-bar')).not.toBeNull();
+
+  renderNoForm(root, null, '');
+  expect(root.querySelector('.osprey-state')).toBeNull();
+  expect(root.textContent).toContain('Pick a control target');
+
+  renderNoForm(root, { text: 'environment unavailable' }, 'env-a');
+  expect(root.querySelector('.banner-err')?.textContent).toBe('environment unavailable');
 });

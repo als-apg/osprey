@@ -23,7 +23,11 @@ from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_emit import effective_config_subtree
 from osprey.cli.build_profile_load import load_profile
 from osprey.cli.build_profile_merge import resolve_profile_document
-from osprey.cli.build_profile_presets import _presets_dir, preset_data_bundle
+from osprey.cli.build_profile_presets import (
+    DEFAULT_DATA_BUNDLE,
+    _presets_dir,
+    preset_data_bundle,
+)
 from osprey.cli.templates.claude_code import _channel_directory_context, _graphdb_configured
 from osprey.deployment.web_terminals.lint import lint_shared_render
 from osprey.registry.mcp import resolve_servers
@@ -40,7 +44,6 @@ _WRITES = "control_system.writes"
 
 _HOST = {
     "name": "Facility",
-    "data": "data",
     "provider": "anthropic",
     "model": "opus",
     "env": {"defaults": {"FACILITY": "test"}},
@@ -102,7 +105,6 @@ def _repo(tmp_path: Path, app: dict, host: dict | None = None) -> Path:
     config the test hands it, so the login is always sealed.
     """
     repo = tmp_path / "repo"
-    (repo / "data").mkdir(parents=True, exist_ok=True)
     host = dict(host if host is not None else _HOST)
     host["config"] = {"modules.web_terminals.shared": ["logbook"], **(host.get("config") or {})}
     _write_yaml(repo / "profile.yml", host)
@@ -132,8 +134,7 @@ def _leaves(config: dict) -> dict:
 
 def _materialized_repo(repo: Path, host_preset: str, host_config: dict | None = None) -> Path:
     """A deployment extending ``host_preset`` with every bundled app materialized."""
-    (repo / "data").mkdir(parents=True)
-    host: dict = {"extends": host_preset, "name": "Flagship", "data": "data"}
+    host: dict = {"extends": host_preset, "name": "Flagship"}
     if host_config:
         host["config"] = host_config
     _write_yaml(repo / "profile.yml", host)
@@ -240,7 +241,7 @@ def test_writes_check_is_not_duplicated(tmp_path: Path) -> None:
 def test_other_top_level_keys_are_the_hosts_verbatim(tmp_path: Path) -> None:
     raw = _resolve(_repo(tmp_path, _APP))
 
-    for key in ("provider", "model", "env", "dispatch", "data", "mcp_servers"):
+    for key in ("provider", "model", "env", "dispatch", "mcp_servers"):
         assert raw[key] == _HOST[key], key
 
 
@@ -637,8 +638,10 @@ def test_preset_data_bundle_refuses_an_app(name: str) -> None:
 
 
 def test_preset_data_bundle_still_answers_for_a_deployment() -> None:
-    assert preset_data_bundle("demo") == preset_data_bundle("demo")
-    assert isinstance(preset_data_bundle(None), str)
+    # hello-world reads its own bundle, which differs from the fallback default.
+    assert preset_data_bundle("hello-world") == "hello_world"
+    assert preset_data_bundle("demo") == "demo"
+    assert preset_data_bundle(None) == DEFAULT_DATA_BUNDLE
 
 
 # ── the lint that guards the pins ───────────────────────────────────────────

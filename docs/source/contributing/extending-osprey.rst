@@ -227,7 +227,7 @@ write a health plugin:
    file (``./health/facility_checks.py``).
 
 A relative file path is resolved against the project root, the same anchor
-``data/`` and ``plans/`` use. So a deployment can keep its checks beside its
+``facility/`` and ``plans/`` use. So a deployment can keep its checks beside its
 profile without packaging them or setting ``PYTHONPATH``. A file loaded that
 way is given a synthetic module name derived from its path. It is
 **re-executed** every time the health config is reloaded, so it must not keep
@@ -304,9 +304,10 @@ reference for one that reads no deck and is time-driven.
 What a plug-in is given and asked for:
 
 - **Registration.** A plug-in is a module registered under the
-  ``osprey.simulation.engines`` entry-point group in its package's own
-  ``pyproject.toml``, under the name a model record's ``engine`` gives. The
-  composite looks it up with ``metadata.entry_points(group="osprey.simulation.engines",
+  ``osprey_connectors.simulation.engines`` entry-point group in its package's
+  own ``pyproject.toml``, under the name a model record's ``engine`` gives.
+  ``osprey_connectors.simulation.engines.ENGINE_GROUP`` holds that name. The
+  composite looks it up with ``metadata.entry_points(group=ENGINE_GROUP,
   name=...)``; an engine no package registers fails that model.
 - **Build-time contract.** ``osprey build`` calls four pure functions of the
   module, none of which builds a model:
@@ -340,7 +341,12 @@ What a plug-in is given and asked for:
     ``variables.json``.
   - ``deck`` is the path of the model's deck, ``decks/<model>.<its suffix>``,
     or ``None`` for a model that names none.
-  - ``settings`` is the model record's settings.
+  - ``settings`` is the model record's settings. Where they name a file
+    beside the deck, state ``served_settings(settings, carry)``: the build
+    calls it without a deck load, ``carry`` takes each path as stated and
+    returns the path the view serves the file under, relative to its copy
+    of the deck, and the function returns the settings naming those copies.
+    A plug-in without it gets its settings as authored and the deck alone.
   - ``active`` holds the active scenarios' setpoint values and fault seeds.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
@@ -350,16 +356,18 @@ What a plug-in is given and asked for:
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The
   rest of the namespace is still served.
-- **The contract in code.** ``osprey.simulation.engines.EnginePlugin`` names
-  those five functions, and ``isinstance(module, EnginePlugin)`` checks a
-  module states them. ``osprey.simulation.engines.OPTIONAL_NAMES`` lists
-  every optional name, and the protocol's docstring says what each gives and
-  what a model whose engine lacks it gets.
+- **The contract in code.**
+  ``osprey_connectors.simulation.engines.EnginePlugin`` names those five
+  functions, and ``isinstance(module, EnginePlugin)`` checks a module states
+  them. ``osprey_connectors.simulation.engines.OPTIONAL_NAMES`` lists every
+  optional name, and the protocol's docstring says what each gives and what a
+  model whose engine lacks it gets.
   ``fault_variables`` is called as ``fault_variables(wiring, settings)``,
   with the model's ``settings`` second.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the
-  four optional functions ``osprey.simulation.engines.TIME_CONTRACT`` names.
+  four optional functions
+  ``osprey_connectors.simulation.engines.TIME_CONTRACT`` names.
   ``advance(model, t_s)`` applies every step due by epoch second ``t_s``;
   ``next_deadline(model)`` gives the next due step's epoch second, or
   ``None``; ``emitted(model)`` gives the ``event`` addresses fired since the
@@ -430,15 +438,15 @@ refuses. How to deploy a plug-in is in :ref:`va-serving-your-own-model`.
 Measurement kind
 ----------------
 
-A measurement kind is an ``osprey.facility.kinds.KindDeclaration`` registered
-under the ``osprey.facility.kinds`` entry-point group in its package's
+A measurement kind is an ``osprey_facility.kinds.KindDeclaration`` registered
+under the ``osprey_facility.kinds`` entry-point group in its package's
 ``pyproject.toml``; OSPREY's shipped kinds are entry points of the same group.
 The package is installed where ``osprey build`` runs and in the project image,
 through the profile's ``dependencies``. Pinning test:
 ``tests/facility/test_fixture_kind_deployment.py``, whose package under
 ``tests/facility/fixtures/fixture_kind/`` registers a kind and an engine. The
 contract: :doc:`/reference/contracts/facility-kinds`; step by step:
-:doc:`/how-to/register-a-measurement-kind`.
+:doc:`/how-to/pyaml/register-a-measurement-kind`.
 
 .. _extending-agent-harness:
 

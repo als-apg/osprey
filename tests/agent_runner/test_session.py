@@ -95,11 +95,15 @@ class _FakeClient:
         self._i = 0
         self.queries: list[str] = []
         self.interrupts = 0
+        self.models: list[str | None] = []
         if process is not None:
             self._transport = _FakeTransport(process)
 
     async def interrupt(self) -> None:
         self.interrupts += 1
+
+    async def set_model(self, model: str | None = None) -> None:
+        self.models.append(model)
 
     async def __aenter__(self) -> _FakeClient:
         return self
@@ -326,6 +330,19 @@ async def test_the_model_is_the_one_the_init_message_names() -> None:
 
     # The answer names "m", but the init message's model wins.
     assert session.model == "claude-opus-4-6"
+
+
+@pytest.mark.asyncio
+async def test_set_model_switches_the_client_and_is_the_model_from_then_on() -> None:
+    init = SystemMessage(subtype="init", data={"session_id": "s", "model": "claude-sonnet-5"})
+    client = _FakeClient([[init, *_text_turn("hi", 0.001)]])
+    session = AgentSession(client, max_budget_usd=None)
+    await session.send("q")
+
+    await session.set_model("claude-opus-5-5")
+
+    assert client.models == ["claude-opus-5-5"]
+    assert session.model == "claude-opus-5-5"
 
 
 @pytest.mark.asyncio

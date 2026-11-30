@@ -2,7 +2,7 @@
 
 One scratch deployment takes both exports of the committed NSLS-II tree in one
 ``osprey facility import mml`` call, under the tree's reviewed mapping, builds
-the facility file from what the import left under ``data/facility/`` and
+the facility file from what the import left under ``facility/`` and
 renders it into ``build/``, twice over. Everything asserted here reads that one
 chain, so what is pinned is one facility installed the way a facility is
 installed:
@@ -41,6 +41,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import FIXTURES, export_files
 
 # One worker builds the chain: the module-scoped fixture is one chain per
@@ -125,7 +126,7 @@ class Pass:
     """What one pass of the chain left behind.
 
     Attributes:
-        sources: Every file under ``data/facility/``, keyed by its path
+        sources: Every file under ``facility/``, keyed by its path
             relative to the deployment.
         rendered: Every file of the render, keyed by its path relative to the
             render.
@@ -151,8 +152,8 @@ class Chain:
 
     @property
     def facility(self) -> Path:
-        """The deployment's ``data/facility`` directory."""
-        return self.root / "data" / "facility"
+        """The deployment's ``facility`` directory."""
+        return self.root / "facility"
 
     @property
     def build(self) -> Path:
@@ -177,7 +178,7 @@ def run_chain(root: Path, config: Mapping[str, Any], *, passes: int = 2) -> Chai
     """Install the two-model tree into a scratch deployment, ``passes`` times over.
 
     Each pass imports both exports in one ``osprey facility import mml`` call,
-    builds the facility file from ``data/facility/`` and renders it into
+    builds the facility file from ``facility/`` and renders it into
     ``build/`` under ``config``, over whatever the pass before left there.
 
     The reviewed mapping is installed once, before the first pass. An import
@@ -195,15 +196,15 @@ def run_chain(root: Path, config: Mapping[str, Any], *, passes: int = 2) -> Chai
         The finished chain, with one :class:`Pass` per run.
     """
     from osprey.cli.main import cli
-    from osprey.facility.build import build_facility
-    from osprey.facility.layers.mml.mapping import MAPPING_FILE
-    from osprey.facility.render import render_facility_outputs
+    from osprey.facility.views.outputs import render_facility_outputs
+    from osprey_facility.build import build_facility
+    from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
     root.mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
-        f"name: {PROJECT}\nproject_name: {PROJECT}\ndata: data\n", encoding="utf-8"
+        f"name: {PROJECT}\nproject_name: {PROJECT}\n", encoding="utf-8"
     )
-    facility = root / "data" / "facility"
+    facility = root / "facility"
     installed = facility / MAPPING_FILE
     installed.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURES / TREE / MAPPING_FILE, installed)
@@ -221,7 +222,7 @@ def run_chain(root: Path, config: Mapping[str, Any], *, passes: int = 2) -> Chai
         )
         assert "Traceback" not in result.output
         assert result.exit_code == 0, f"osprey facility import mml:\n{result.output}"
-        document = build_facility(facility, project_name=PROJECT)
+        document = build_facility(facility, project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS)
         render_facility_outputs(render, document, config, facility)
         records.append(Pass(sources=_files(facility, root), rendered=_files(render, render)))
     return Chain(root=root, document=document, passes=tuple(records))
@@ -236,7 +237,7 @@ def chain(tmp_path_factory: pytest.TempPathFactory) -> Chain:
 @pytest.fixture(scope="module")
 def middle_layer(chain: Chain, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The chain's facility file rendered once more, under the middle-layer index."""
-    from osprey.facility.render import render_facility_outputs
+    from osprey.facility.views.outputs import render_facility_outputs
 
     render = tmp_path_factory.mktemp("chain-middle-layer")
     render_facility_outputs(render, chain.document, MIDDLE_LAYER, chain.facility)
@@ -245,7 +246,7 @@ def middle_layer(chain: Chain, tmp_path_factory: pytest.TempPathFactory) -> Path
 
 def _layer(chain: Chain) -> Path:
     """The directory the import wrote its records under."""
-    from osprey.facility.layers.mml.importer import LAYER_DIR
+    from osprey_facility.layers.mml.importer import LAYER_DIR
 
     return chain.facility / LAYER_DIR
 
@@ -296,10 +297,10 @@ class TestTheLayers:
 
         The layers are read off the tree rather than listed: each directory
         under ``imported/`` is a layer, and the files the import seeds at the
-        top of ``data/facility/`` merge as the authored one. Every one of them
+        top of ``facility/`` merge as the authored one. Every one of them
         is named by the provenance of some record.
         """
-        from osprey.facility.sources import AUTHORED
+        from osprey_facility.sources import AUTHORED
 
         on_disk = {path.name for path in (chain.facility / "imported").iterdir() if path.is_dir()}
         on_disk.add(AUTHORED)
@@ -352,7 +353,7 @@ class TestTheViews:
         self, chain: Chain, tmp_path: Path
     ) -> None:
         """A tree that tags no channel ``in_context`` indexes every channel."""
-        from osprey.facility.render import render_facility_outputs
+        from osprey.facility.views.outputs import render_facility_outputs
 
         assert not any("in_context" in (c.get("tags") or []) for c in chain.document["channels"])
 
@@ -463,15 +464,15 @@ def _paired_import(root: Path, tree: str, edit: Any = None, deck: Path | None = 
         The result of the one ``osprey facility import mml`` call.
     """
     from osprey.cli.main import cli
-    from osprey.facility.layers.mml.mapping import MAPPING_FILE
+    from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
     (ao,) = export_files(tree)
     stem = ao.name.removesuffix(".ao.json")
     root.mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
-        f"name: {PROJECT}\nproject_name: {PROJECT}\ndata: data\n", encoding="utf-8"
+        f"name: {PROJECT}\nproject_name: {PROJECT}\n", encoding="utf-8"
     )
-    installed = root / "data" / "facility" / MAPPING_FILE
+    installed = root / "facility" / MAPPING_FILE
     installed.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURES / tree / MAPPING_FILE, installed)
     exports = root / "exports"
@@ -501,7 +502,7 @@ class TestTheDeckBesideAnExport:
         self, tmp_path: Path
     ) -> None:
         """The spear3 export beside the nsls2 deck stops on the element count, writing nothing."""
-        from osprey.facility.layers.mml.mapping import MAPPING_FILE
+        from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
         result = _paired_import(
             tmp_path, "spear3", deck=FIXTURES / "nsls2" / "nsls2.storagering.lattice.mat"
@@ -512,7 +513,7 @@ class TestTheDeckBesideAnExport:
             "import mml: export-invalid: StorageRing: the deck spear3.storagering.lattice.mat "
             f"holds elements 3510 and the export states 876; {REMEDY}"
         ]
-        facility = tmp_path / "data" / "facility"
+        facility = tmp_path / "facility"
         assert sorted(_files(facility, facility)) == sorted([MAPPING_FILE, "knowledge/index.md"])
 
     def test_an_export_that_differs_in_energy_alone_imports_with_a_warning(
@@ -530,7 +531,7 @@ class TestTheDeckBesideAnExport:
             "import mml: deck energy: SR: the deck quokka.sr.lattice.mat holds energy_gev 2.0 "
             f"and the export states 2.5; {REMEDY}"
         ) in result.output.splitlines()
-        assert (tmp_path / "data/facility/imported/mml/decks/SR.json").is_file()
+        assert (tmp_path / "facility/imported/mml/decks/SR.json").is_file()
 
     def test_an_export_that_refused_its_fingerprint_is_filed_unchecked_with_a_warning(
         self, tmp_path: Path
@@ -547,7 +548,7 @@ class TestTheDeckBesideAnExport:
             "import mml: deck unchecked: SR: the export states no lattice fingerprint "
             "(no Java runtime); the deck quokka.sr.lattice.mat is filed unchecked"
         ) in result.output.splitlines()
-        assert (tmp_path / "data/facility/imported/mml/decks/SR.json").is_file()
+        assert (tmp_path / "facility/imported/mml/decks/SR.json").is_file()
 
     def test_a_deck_that_is_the_exports_own_prints_no_line_about_it(self, tmp_path: Path) -> None:
         result = _paired_import(tmp_path, "synthetic")

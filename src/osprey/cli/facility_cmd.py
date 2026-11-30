@@ -1,12 +1,12 @@
 """Facility description commands.
 
 ``osprey facility validate`` runs every check ``osprey build`` makes of the
-repo's ``data/facility/`` tree and renders every facility view, and writes
+repo's ``facility/`` tree and renders every facility view, and writes
 nothing. The checks are the build's own stages, run to the first that fails;
 every error of that stage is printed, sorted, one line each on stderr. A clean
 tree is then taken through the render of the repo's main profile, made in a
 temporary directory with the build's ``--skip-deps`` semantics and discarded, so
-every view :func:`osprey.facility.render.render_facility_outputs` writes is
+every view :func:`osprey.facility.views.outputs.render_facility_outputs` writes is
 checked against a real render without a file of it reaching the repo. On a clean
 tree the response check runs before the render and prints one line per kept
 response export. When the check left rows out of the comparison, a second line
@@ -25,8 +25,8 @@ A profile that states ``machine:`` mounts a machine root: every verb reads and
 writes machine facts there, through
 :meth:`~osprey.cli.build_profile_model.BuildProfile.resolved_facility_roots`, and
 keeps the deployment's ``knowledge/``, ``ariel/`` and ``benchmarks/`` under
-``data/facility/``. ``validate`` then stops on any other entry of
-``data/facility/`` (``machine-restated``).
+``facility/``. ``validate`` then stops on any other entry of
+``facility/`` (``machine-restated``).
 
 ``osprey facility show [--json] [TEXT]`` builds in memory as ``validate`` does
 and prints what the build holds: the identity, the records per kind and the
@@ -58,34 +58,25 @@ The knowledge indexes are then settled, and a blank index is left when no page
 remains.
 
 ``osprey facility import mml EXPORT...`` writes MML exports as the mml layer's
-sources under ``data/facility/imported/mml/`` and seeds each authored file that
+sources under ``facility/imported/mml/`` and seeds each authored file that
 does not exist yet. It writes channel, device, group, model, deck, seed, limit,
 identity and measurement records.
 ``--print-exporter`` prints the MATLAB exporter the layer ships and needs
 neither a repo nor an export.
 
 ``osprey facility import list FILE`` writes a CSV channel list as the list
-layer's sources, ``data/facility/imported/list/channels.yaml`` and, when a row
+layer's sources, ``facility/imported/list/channels.yaml`` and, when a row
 names a device, ``devices.yaml`` beside it. It writes channel and device
 records. Every row the layer refuses prints one ``source-invalid`` line on
 stderr, and the verb then writes no layer file and exits 1.
 
 ``osprey facility import relations TABLE --layer NAME`` writes a relations
 table, and the ``--names``, ``--places`` and ``--members`` tables beside it, as
-the sources of ``data/facility/imported/<NAME>/``. It never runs
+the sources of ``facility/imported/<NAME>/``. It never runs
 :func:`_replace_or_refuse`: bundled and hand-written records stay, the tables
 resolve against them, and no file outside the layer's directory changes. Every
 refusal prints one ``source-invalid`` line on stderr, and the verb then writes
 no layer file and exits 1.
-
-``osprey facility panels write`` draws the operator screens of the built facility
-(``build/facility.json`` and the rule tables in ``panels/`` beside the facility
-tree) as Screen-IR files under ``--out`` with an ``index.json``, and
-``osprey facility panels check`` compares such a directory with what the model
-generates now and exits 1 on any failing problem. Both read the drawing settings
-from ``draw.json`` beside the rule tables, or ``--draw FILE``; see
-:mod:`osprey.facility.panels.emit`. Neither verb builds, and ``check`` writes
-nothing.
 
 Note: the facility package and the build's render are imported inside the
 command body, so ``osprey --help`` does not load them.
@@ -93,6 +84,7 @@ command body, so ``osprey --help`` does not load them.
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -100,36 +92,41 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from .output import fail, report, warn
+from .output import fail, report
 from .phase_reporter import current_reporter
-from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
+from .repo_resolver import PROFILE_FILENAME, repo_option
 
 if TYPE_CHECKING:
     from osprey.facility.bundled import Classification
-    from osprey.facility.records import FacilityRecords
-    from osprey.facility.roots import FacilityRoots
+    from osprey_facility.records import FacilityRecords
+    from osprey_facility.roots import FacilityRoots
 
     from .build_profile_load import LoadedProfile
 
 
 @click.group()
 def facility() -> None:
-    """Import into, check and show the facility description under data/facility/.
+    """Import into, check and show the facility description under facility/.
 
     A profile that states machine: reads machine facts from that root and keeps
-    only knowledge/, ariel/ and benchmarks/ under data/facility/.
+    only knowledge/, ariel/ and benchmarks/ under facility/.
     """
 
 
 @facility.command("validate")
 @repo_option
+@click.option(
+    "--all-limits",
+    is_flag=True,
+    help="List every address of the limits findings, not the first ten.",
+)
 @click.pass_context
-def validate(ctx: click.Context, repo: Path | None) -> None:
-    """Check data/facility/ and render every facility view in memory; writes nothing.
+def validate(ctx: click.Context, repo: Path | None, all_limits: bool) -> None:
+    """Check facility/ and render every facility view in memory; writes nothing.
 
     A profile that states machine: validates that machine root, with the
-    deployment's knowledge/, ariel/ and benchmarks/ from data/facility/; any
-    other entry of data/facility/ then stops with machine-restated.
+    deployment's knowledge/, ariel/ and benchmarks/ from facility/; any
+    other entry of facility/ then stops with machine-restated.
 
     Exits 0 when the tree builds, every kept response export passes its check
     and every view renders; otherwise prints each error line to stderr and
@@ -143,13 +140,27 @@ def validate(ctx: click.Context, repo: Path | None) -> None:
     not change the exit code. A scenario that moves a readback beyond its
     setpoint's tolerance, and a lane whose float setpoints declare no
     tolerance, print the build's settle-tolerance warning on stderr; it does
-    not change the exit code. When the facility file holds relation claims,
-    one summary line closes stderr:
+    not change the exit code. Two limits findings follow on stderr, each a
+    ``limits:`` count line and one line per address (the first ten and a
+    count of the rest, unless --all-limits): the setpoints with no
+    limits record (served writable with no range when the target's limits
+    mode is ``optional``, refused otherwise) and the limits records that serve
+    their setpoint not writable until they state what their line lacks; they
+    report and change nothing, the exit code included. When the facility file
+    holds relation claims, one summary line closes stderr:
     ``relations: N claims (S stated, I inferred); A accepted, C contested``,
     with ``, X superseded`` appended when any claim is superseded; a facility
     without claims prints no such line.
     """
-    built = _build_in_memory(ctx, repo)
+    from osprey.facility.views.limits import limits_findings
+    from osprey.facility.views.simulator import unlisted_setpoints_writable
+    from osprey_facility.records import FacilityRecords
+
+    built = _build_in_memory(ctx, repo, read_config=True)
+    records = FacilityRecords(built.document)
+    writable = unlisted_setpoints_writable(built.rendered_config)
+    for finding in limits_findings(records, writable, every=all_limits):
+        click.echo(finding, err=True)
     line = _relation_summary(built.document)
     if line is not None:
         click.echo(line, err=True)
@@ -166,7 +177,7 @@ def _relation_summary(document: dict[str, Any]) -> str | None:
         with ``, X superseded`` appended when X is nonzero, or ``None`` when
         the file holds no claims. A claim without ``basis`` counts as stated.
     """
-    from osprey.facility.relations import ACCEPTED, CONTESTED, SUPERSEDED
+    from osprey_facility.relations import ACCEPTED, CONTESTED, SUPERSEDED
 
     claims = document.get("relations") or []
     if not claims:
@@ -190,8 +201,8 @@ class _InMemoryBuild:
         repo_root: The deployment repo.
         document: The facility file.
         facility_dir: The machine root: ``machine:`` when the profile states
-            it, otherwise the repo's ``data/facility`` directory.
-        content_dir: The deployment's ``data/facility`` when it is apart from
+            it, otherwise the repo's ``facility/`` directory.
+        content_dir: The deployment's ``facility/`` when it is apart from
             ``facility_dir``, otherwise ``None``.
         rendered_config: The main render's ``config.yml``, as a nested mapping;
             empty unless the caller asked for it.
@@ -217,12 +228,14 @@ def _build_in_memory(
     """
     import tempfile
 
-    from osprey.facility.build import LATER_STAGES
-    from osprey.facility.layers.mml.response_check import check_responses
-    from osprey.facility.layers.mml.response_check import report as report_responses
-    from osprey.facility.render import facility_digest
-    from osprey.facility.validate import report, report_warnings, run_stages
+    from osprey.registry.scenario_servers import check_scenario_servers
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.build import LATER_STAGES
+    from osprey_facility.layers.mml.response_check import check_responses
+    from osprey_facility.layers.mml.response_check import report as report_responses
+    from osprey_facility.render import facility_digest
+    from osprey_facility.validate import run_stages
 
     from .build_cmd import (
         _content_dir,
@@ -235,21 +248,24 @@ def _build_in_memory(
         _stated_machine_route,
     )
     from .build_environment import _plan_project_venv
+    from .facility_report import report_errors, report_warnings
     from .profile_conventions import (
         PROJECT_MIRROR_DIR,
+        convention_source,
         facility_mirror_violation,
         handwritten_limits_violation,
         machine_restated_violation,
     )
     from .templates.manager import TemplateManager
 
-    repo_root = find_repo_root(repo)
+    repo_root = deployment_root(repo)
     profile_path = repo_root / PROFILE_FILENAME
 
     # The mirror guard checks the deployment's project/ before anything is
     # resolved; a stated machine root only changes where its remedy points.
     mirror_stop = facility_mirror_violation(
-        repo_root / PROJECT_MIRROR_DIR, authoring_route=_stated_machine_route(profile_path)
+        repo_root / convention_source(PROJECT_MIRROR_DIR),
+        authoring_route=_stated_machine_route(profile_path),
     )
     if mirror_stop is not None:
         raise mirror_stop
@@ -262,12 +278,10 @@ def _build_in_memory(
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
     build_profile = resolved.profile
-    # The limits guard checks the deployment's data root; a mounted machine
-    # only changes where its remedy says the limits go.
-    data_root = build_profile.resolved_data_root(repo_root)
-    assert data_root is not None  # resolved with the roots above
+    # The limits guard checks the deployment's files; a mounted machine only
+    # changes where its remedy says the limits go.
     limits_stop = handwritten_limits_violation(
-        data_root, repo_root, machine_root=roots.machine if roots.mounted else None
+        repo_root, machine_root=roots.machine if roots.mounted else None
     )
     if limits_stop is not None:
         raise limits_stop
@@ -283,9 +297,10 @@ def _build_in_memory(
         later=LATER_STAGES,
         content_dir=content_dir,
         judges_kinds=_judges_kinds(build_profile, content_dir),
+        extra_checks=(check_scenario_servers,),
     )
     if not result.ok:
-        report(result.errors)
+        report_errors(result.errors)
         ctx.exit(1)
     report_warnings(result.validated.warnings)
     document = result.validated.document
@@ -358,7 +373,7 @@ def _build_in_memory(
 
 def _counts(records: FacilityRecords) -> dict[str, Any]:
     """The records per kind, the relation claims, and the wiring records per model."""
-    from osprey.facility.records import RECORD_KINDS
+    from osprey_facility.records import RECORD_KINDS
 
     counts: dict[str, Any] = {
         key: len(records.of_kind(kind)) for kind, key, _id in RECORD_KINDS[:4]
@@ -377,7 +392,7 @@ def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
     ``reason`` is present only on a view the render does not carry.
     """
     from osprey.facility import views
-    from osprey.facility.records import FacilityRecords
+    from osprey_facility.records import FacilityRecords
 
     inputs = views.ViewInputs(
         records=FacilityRecords(built.document),
@@ -402,9 +417,9 @@ def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
 
 def _overview(built: _InMemoryBuild) -> dict[str, Any]:
     """The ``facility show`` document of the whole facility."""
-    from osprey.facility.records import FacilityRecords
-    from osprey.facility.served import resolve_served
     from osprey.facility.views.facts import facts_document
+    from osprey_facility.records import FacilityRecords
+    from osprey_facility.served import resolve_served
 
     records = FacilityRecords(built.document)
     served = resolve_served(built.rendered_config, records)
@@ -438,7 +453,7 @@ def _claims_of(claims: list[Mapping[str, Any]], kind: str, id_: str) -> list[dic
     claim names it at both ends (``other`` is then the record itself). ``unit``
     is the unit given on the claim's place end, the object's first.
     """
-    from osprey.facility.relations import end_identity
+    from osprey_facility.relations import end_identity
 
     listed = []
     for claim in claims:
@@ -478,12 +493,12 @@ def _record(document: dict[str, Any], text: str) -> list[dict[str, Any]] | str:
 
     ``text`` is tried as a record id (every kind, ``RECORD_KINDS`` order), then
     as a relation claim id, then as a place or device name
-    (:meth:`~osprey.facility.records.FacilityRecords.lookup`); the first that
+    (:meth:`~osprey_facility.records.FacilityRecords.lookup`); the first that
     finds anything answers. Each entry's ``match`` says how it matched (``id``,
     ``claim``, ``name``, ``segment``); a place or device entry lists in
     ``claims`` the claims it is an end of.
     """
-    from osprey.facility.records import FacilityRecords
+    from osprey_facility.records import FacilityRecords
 
     records = FacilityRecords(document)
     claims = [claim for claim in document.get("relations") or [] if isinstance(claim, Mapping)]
@@ -638,7 +653,7 @@ def show(ctx: click.Context, record_id: str | None, as_json: bool, repo: Path | 
 
 @facility.group("import")
 def import_group() -> None:
-    """Write an export as sources under data/facility/imported/.
+    """Write an export as sources under facility/imported/.
 
     A profile that states machine: imports into that machine root instead.
     """
@@ -672,19 +687,22 @@ def _project_name(resolved: LoadedProfile, repo_root: Path) -> str:
 def _facility_roots(resolved: LoadedProfile, repo_root: Path) -> FacilityRoots:
     """Where a resolved profile's machine facts and deployment content are read.
 
+    Every verb that reads or writes the facility resolves its roots here, so
+    a tree holding sources at retired paths stops each one before anything is
+    classified, read or written.
+
     Raises:
         FacilityBuildError: When a stated ``machine:`` root is missing or
-            overlaps the data root.
+            overlaps the facility tree.
+        RetiredRootRefused: When the repo holds something at a retired path.
+        RetiredLayoutRefused: When either root holds a source at a retired
+            path.
     """
+    from osprey.repo_retired import refuse_retired_layout
+
     roots = resolved.profile.resolved_facility_roots(repo_root)
-    if roots is None:
-        raise RuntimeError("a resolved profile names no data root")
+    refuse_retired_layout(repo_root, roots)
     return roots
-
-
-def _facility_dir(resolved: LoadedProfile, repo_root: Path) -> Path:
-    """The machine root: ``machine:`` when the profile states it, else ``data/facility``."""
-    return _facility_roots(resolved, repo_root).machine
 
 
 def _shown(path: Path, repo_root: Path) -> str:
@@ -700,23 +718,24 @@ KNOWLEDGE_PLACEHOLDER_LINE = "Put your facility's documentation here: one page p
 
 
 def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
-    """Per import verb, what it writes under ``data/facility/``: (file or directory, kind)."""
-    from osprey.facility.layers.mml.seed import (
+    """Per import verb, what it writes under ``facility/``: (file or directory, kind)."""
+    from osprey_facility import source_tree
+    from osprey_facility.layers.mml.seed import (
         IDENTITY_FILE,
         LIMITS_FILE,
         MEASUREMENT_DIR,
         SEEDS_FILE,
     )
 
-    channels = ("records/channels.yaml", "channel")
-    devices = ("records/devices.yaml", "device")
+    channels = (source_tree.path("channels"), "channel")
+    devices = (source_tree.path("devices"), "device")
     return {
         "mml": (
             channels,
             devices,
-            ("records/groups.yaml", "group"),
-            ("models.yaml", "model"),
-            ("decks", "deck"),
+            (source_tree.path("groups"), "group"),
+            (source_tree.path("models"), "model"),
+            (source_tree.path("decks"), "deck"),
             (SEEDS_FILE, "seed"),
             (LIMITS_FILE, "limit"),
             (IDENTITY_FILE, "identity"),
@@ -741,7 +760,7 @@ def _root_of(roots: FacilityRoots, relative: str) -> Path:
     The deployment's content directories are the content root's; everything
     else is the machine root's. For a single tree both are the same directory.
     """
-    from osprey.facility.roots import DEPLOYMENT_CONTENT_DIRS
+    from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
 
     if relative.split("/", 1)[0] in DEPLOYMENT_CONTENT_DIRS:
         return roots.content
@@ -757,11 +776,11 @@ def _classify(roots: FacilityRoots, template_root: Path) -> Classification:
     is left out of that union: it never names a bundled facility and the
     import does not act on its class.
     """
-    import shutil
     import tempfile
 
     from osprey.facility.bundled import classify
-    from osprey.facility.roots import DEPLOYMENT_CONTENT_DIRS, is_machine_entry
+    from osprey_facility.layers import LAYER_ROOT
+    from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS, is_machine_entry
 
     if not roots.mounted:
         return classify(roots.machine, template_root)
@@ -778,7 +797,7 @@ def _classify(roots: FacilityRoots, template_root: Path) -> Classification:
             for path in (roots.content / name).rglob("*")
         ]
         for path, relative in sources:
-            if path.is_file() and relative.parts[0] != "imported":
+            if path.is_file() and not relative.is_relative_to(LAYER_ROOT):
                 (view / relative).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, view / relative)
         return classify(view, template_root)
@@ -799,7 +818,7 @@ def _prune_empty(facility_dir: Path) -> None:
     Version-control metadata is left as it is: a machine root that is a clone
     keeps its ``.git``.
     """
-    from osprey.facility.roots import is_vcs_metadata
+    from osprey_facility.roots import is_vcs_metadata
 
     directories = (
         path
@@ -817,9 +836,9 @@ def _holds_a_layer(facility_dir: Path) -> bool:
     Every format's layer holds a ``channels.yaml``. A mapping or a source file
     waiting in the layer directory for a first import is no layer.
     """
-    from osprey.facility.bundled import LAYER_ROOT
+    from osprey_facility import source_tree
 
-    return any((facility_dir / LAYER_ROOT).glob("*/channels.yaml"))
+    return any(facility_dir.glob(source_tree.layer_entry("*", "channels")))
 
 
 def _replace_or_refuse(
@@ -841,8 +860,9 @@ def _replace_or_refuse(
     are classified together; each bundled file is removed under its own root,
     and the knowledge indexes settled are the content root's.
     """
-    from osprey.facility.layers import HEADER
     from osprey.services.facility_knowledge.okf.index import _settle_bundle
+    from osprey_facility import source_tree
+    from osprey_facility.layers import HEADER
 
     from .templates.manager import TemplateManager
 
@@ -871,7 +891,7 @@ def _replace_or_refuse(
             f"import {verb}: {_shown(facility_dir, repo_root)}/ holds hand-written {named} "
             "records, which this import writes:",
             *(_shown(facility_dir / path, repo_root) for path, _kind in overlap),
-            "move corrections into fixes.yaml and remove the record sources, "
+            f"move corrections into {source_tree.path('fixes')} and remove the record sources, "
             "or start a new repo: osprey init <name> --preset demo",
         ]
     if lines:
@@ -885,7 +905,7 @@ def _replace_or_refuse(
             f"({len(kinds.bundled)} files)",
             err=True,
         )
-    seeded = _settle_bundle(roots.content / "knowledge")
+    seeded = _settle_bundle(roots.content / source_tree.path("knowledge"))
     if kinds.bundled:
         _prune_empty(roots.machine)
         if roots.mounted:
@@ -898,10 +918,9 @@ def _replace_or_refuse(
 def _print_exporter(ctx: click.Context, _param: click.Parameter, value: bool) -> None:
     if not value or ctx.resilient_parsing:
         return
-    from importlib.resources import files
+    from osprey_facility.layers.mml.importer import exporter_script
 
-    exporter = files("osprey.facility.layers.mml").joinpath("mml_export.m")
-    click.echo(exporter.read_text(encoding="utf-8"), nl=False)
+    click.echo(exporter_script(), nl=False)
     ctx.exit(0)
 
 
@@ -924,11 +943,11 @@ def _print_exporter(ctx: click.Context, _param: click.Parameter, value: bool) ->
 @repo_option
 @click.pass_context
 def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None) -> None:
-    """Write MML exports as sources under data/facility/imported/mml/.
+    """Write MML exports as sources under facility/imported/mml/.
 
     A profile that states machine: imports into that machine root instead:
     imported/mml/ and every seeded file go there, and the knowledge index is
-    settled under data/facility/knowledge/.
+    settled under facility/knowledge/.
 
     EXPORT is an export's <stem>.ao.json file; its sibling files are read from
     beside it. First replaces a bundled facility, saying so in one line, and
@@ -973,12 +992,13 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
       - The sub-machine's simulator model loaded, so THERING holds its
         lattice; the export refuses without it.
     """
-    from osprey.facility.layers.mml.importer import MappingProblems
-    from osprey.facility.layers.mml.importer import import_mml as run_import
-    from osprey.facility.layers.mml.mapping import MAPPING_FILE, MappingError
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.errors import FacilityUsageError, MappingProblems
+    from osprey_facility.layers.mml.importer import import_mml as run_import
+    from osprey_facility.layers.mml.mapping import MAPPING_FILE, MappingError
 
-    repo_root = find_repo_root(repo)
+    repo_root = deployment_root(repo)
     try:
         roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
@@ -989,10 +1009,12 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
     facility_dir = roots.machine
 
     try:
-        for path in run_import(list(exports), facility_dir):
+        for path in run_import(list(exports), facility_dir, echo=click.echo):
             report(f"wrote {_shown(path, repo_root)}")
     except MappingProblems as stop:
         raise MappingProblems(Path(_shown(stop.path, repo_root)), stop.problems) from None
+    except FacilityUsageError as error:
+        raise click.UsageError(error.format_message(), ctx=ctx) from None
     except MappingError as error:
         mapping = _shown(facility_dir / MAPPING_FILE, repo_root)
         fail(f"{mapping} is not a valid mapping document.", str(error))
@@ -1008,10 +1030,10 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
 @repo_option
 @click.pass_context
 def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
-    """Write a CSV channel list as sources under data/facility/imported/list/.
+    """Write a CSV channel list as sources under facility/imported/list/.
 
     A profile that states machine: imports into that machine root instead,
-    and the knowledge stub is seeded under data/facility/knowledge/.
+    and the knowledge stub is seeded under facility/knowledge/.
 
     \b
     FILE is UTF-8 CSV. A header row names its columns, in any order:
@@ -1039,10 +1061,13 @@ def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
     device, when the header names an unknown column, or while the profile does
     not resolve.
     """
-    from osprey.facility.layers.list import import_list as run_import
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.layers.list import import_list as run_import
 
-    repo_root = find_repo_root(repo)
+    from .facility_report import report_lines
+
+    repo_root = deployment_root(repo)
     try:
         roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
@@ -1051,7 +1076,9 @@ def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
 
     _replace_or_refuse(ctx, "list", roots, repo_root)
 
-    for path in run_import(listing, roots.machine):
+    written, lines = run_import(listing, roots.machine)
+    report_lines(lines)
+    for path in written:
         report(f"wrote {_shown(path, repo_root)}")
 
 
@@ -1081,7 +1108,7 @@ def import_relations(
     stub_unknown: bool,
     repo: Path | None,
 ) -> None:
-    """Write relation tables as sources under data/facility/imported/<layer>/.
+    """Write relation tables as sources under facility/imported/<layer>/.
 
     A profile that states machine: imports into that machine root instead.
 
@@ -1106,10 +1133,11 @@ def import_relations(
     name is refused, when any table has a row the layer refuses, or while the
     profile does not resolve.
     """
-    from osprey.facility.layers.relations import import_relations as run_import
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.layers.relations import import_relations as run_import
 
-    repo_root = find_repo_root(repo)
+    repo_root = deployment_root(repo)
     try:
         roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
@@ -1127,374 +1155,3 @@ def import_relations(
     )
     for path in written:
         report(f"wrote {_shown(path, repo_root)}")
-
-
-# -- panels ---------------------------------------------------------------------------
-
-
-@facility.group("panels")
-def panels_group() -> None:
-    """Write operator screens from the built facility, and check a written set.
-
-    Experimental: the commands, the rule tables and the screens may change in any
-    release.
-    """
-
-
-def _panel_views() -> tuple[str, ...]:
-    from osprey.facility.panels.view import VIEW_KINDS
-
-    return VIEW_KINDS
-
-
-#: The view kinds ``--kind`` takes: the engine's own list, so the two cannot drift.
-_PANEL_VIEWS = _panel_views()
-
-
-def _panel_graph(
-    ctx: click.Context, repo: Path | None, facility_file: Path | None, tables: Path | None
-):
-    """The panel graph of the built facility; exits 1 with the cause when it cannot load."""
-    from osprey.facility import FACILITY_FILE
-    from osprey.facility.panels import PanelTableError, load_graph
-    from osprey.utils.facility import FacilityFileError
-
-    try:
-        if facility_file is None or tables is None:
-            from osprey_connectors.errors import BuildProfileError
-            from osprey_connectors.workspace import BUILD_DIR_NAME
-
-            repo_root = find_repo_root(repo)
-            if facility_file is None:
-                facility_file = repo_root / BUILD_DIR_NAME / FACILITY_FILE
-            if tables is None:
-                try:
-                    resolved, _ = _main_profile(repo_root)
-                    tables = _facility_dir(resolved, repo_root) / "panels"
-                except (BuildProfileError, ValueError, RuntimeError) as error:
-                    fail("The profile does not resolve.", str(error))
-                    ctx.exit(1)
-        graph = load_graph(facility_file, tables)
-        if graph.unread:
-            report(
-                f"{graph.unread} values of the facility's rows cannot be read "
-                "(a rack unit that is no integer, for example); drawn without them"
-            )
-        if graph.withheld:
-            report(f"{graph.withheld} things withheld as part of an excluded thing")
-        return graph, tables
-    except FileNotFoundError as error:
-        fail("The facility cannot be read.", str(error), "Run osprey build, or name --facility.")
-    except (FacilityFileError, PanelTableError, OSError) as error:
-        fail("The facility cannot be read.", str(error))
-    raise click.exceptions.Exit(1)
-
-
-def _panel_draw(tables: Path, draw_file: Path | None):
-    """The drawing settings: ``--draw``, else ``draw.json`` beside the rule tables, else none."""
-    from osprey.facility.panels import emit
-
-    path = draw_file if draw_file is not None else tables / emit.DRAW_FILE
-    if draw_file is None and not path.is_file():
-        report(f"no {emit.DRAW_FILE} beside the rule tables: drawing with the empty settings")
-        return emit.Draw()
-    try:
-        return emit.load_draw(path)
-    except emit.EmitError as error:
-        fail("The drawing settings cannot be used.", str(error))
-        raise click.exceptions.Exit(1) from error
-
-
-def _card_rule_terms(row: Any) -> str:
-    """The terms a ``cards.csv`` row selects devices by, as one line."""
-    terms = [f"class {row.cls}"]
-    if row.under:
-        terms.append(f"under {row.under}")
-    if row.devices:
-        terms.append(f"devices {row.devices}")
-    if row.attribute:
-        terms.append(f"attribute {row.attribute[0]}={row.attribute[1]}")
-    if row.when:
-        terms.append(f"when {';'.join(row.when)}")
-    return ", ".join(terms)
-
-
-def _megabytes(size: int) -> str:
-    return f"{size / 1_000_000:.1f} MB"
-
-
-def _facility_option(function):
-    for option in (
-        click.option(
-            "--tables",
-            type=click.Path(exists=True, file_okay=False, path_type=Path),
-            default=None,
-            help="The rule tables; default: panels/ in the repo's facility tree.",
-        ),
-        click.option(
-            "--facility",
-            "facility_file",
-            type=click.Path(path_type=Path),
-            default=None,
-            help="The built facility file; default: build/facility.json of the repo.",
-        ),
-        click.option(
-            "--draw",
-            "draw_file",
-            type=click.Path(exists=True, dir_okay=False, path_type=Path),
-            default=None,
-            help="The drawing settings (JSON); default: draw.json beside the rule tables.",
-        ),
-        repo_option,
-    ):
-        function = option(function)
-    return function
-
-
-@panels_group.command("write")
-@_facility_option
-@click.option(
-    "--out",
-    required=True,
-    type=click.Path(file_okay=False, path_type=Path),
-    help="Output directory.",
-)
-@click.option(
-    "--kind",
-    "kinds",
-    multiple=True,
-    type=click.Choice(_PANEL_VIEWS),
-    help="Write only this view kind; repeatable.",
-)
-@click.option(
-    "--under",
-    "place",
-    default=None,
-    metavar="PLACE_ID",
-    help="Write only this place and all within it.",
-)
-@click.option("--top", default=10, show_default=True, help="Largest screens to list.")
-@click.pass_context
-def panels_write(
-    ctx: click.Context,
-    repo: Path | None,
-    facility_file: Path | None,
-    tables: Path | None,
-    draw_file: Path | None,
-    out: Path,
-    kinds: tuple[str, ...],
-    place: str | None,
-    top: int,
-) -> None:
-    """Write the screens of the built facility under OUT, with an index.
-
-    Files a former run wrote and that are no screen any more are deleted;
-    nothing else in OUT is touched, and a non-empty OUT without an index.json
-    is refused. With --kind and --under, only the screens that match both are
-    written; links to the others are still written, and ``check`` notes them.
-    Prints the screen count and bytes per view kind and the largest screens.
-    """
-    import json
-    import warnings
-    from collections import Counter
-
-    from osprey.facility.panels import emit
-
-    graph, tables_dir = _panel_graph(ctx, repo, facility_file, tables)
-    draw = _panel_draw(tables_dir, draw_file)
-    keep = [lambda target: target.view in kinds] if kinds else []
-    if place is not None:
-        try:
-            keep.append(emit.under(graph, place))
-        except KeyError:
-            fail("No such place.", f"the facility holds no place {place!r}")
-            ctx.exit(1)
-    try:
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            emit.write(
-                graph,
-                out,
-                draw=draw,
-                only=(lambda t: all(test(t) for test in keep)) if keep else None,
-            )
-        for warning in caught:
-            warn(str(warning.message))
-    except emit.EmitError as error:
-        fail("Nothing was written.", str(error))
-        ctx.exit(1)
-    index = json.loads((out / emit.INDEX).read_text(encoding="utf-8"))
-    screens = index["screens"]
-    count = Counter(entry["kind"] for entry in screens)
-    sizes = Counter[str]()
-    for entry in screens:
-        sizes[entry["kind"]] += entry["bytes"]
-    report(f"{len(screens)} screens, {_megabytes(index['total_bytes'])}, in {out}")
-    for kind in _PANEL_VIEWS:
-        if count[kind]:
-            report(f"  {kind}: {count[kind]} screens, {_megabytes(sizes[kind])}")
-    devices = [e["thing"] for e in screens if e["kind"] == "card" and e["thing_kind"] == "device"]
-    if devices:
-        recipes = Counter(
-            getattr(graph.recipe(device), "recipe", None) or "default" for device in devices
-        )
-        named = ", ".join(f"{n} {name}" for name, n in sorted(recipes.items()) if name != "default")
-        report(
-            f"  device cards: {recipes['default']} with the default recipe"
-            + (f", {named}" if named else "")
-        )
-        from osprey.facility.panels.describe import (
-            FRONT_CONTESTED,
-            FRONT_NONE,
-            FRONT_READING,
-            FRONT_STATED,
-            HOP_FOUND,
-            STRIP_BY_PLACE,
-            STRIP_NOWHERE,
-            STRIP_PLACED,
-            chain_states,
-            front_states,
-            ladder_states,
-            strip_states,
-        )
-
-        for recipe_name, where in sorted(strip_states(graph, devices).items()):
-            total = sum(where.values())
-            report(
-                f"  strip {recipe_name}: {where[STRIP_PLACED]} / {total} placed, "
-                f"{where[STRIP_BY_PLACE]} by their place, {where[STRIP_NOWHERE]} not stated"
-            )
-
-        for chain, states in sorted(chain_states(graph, devices).items()):
-            drawn = states.pop(HOP_FOUND, 0)
-            short = sum(states.values())
-            line = f"  chain {chain}: {drawn} drawn whole, {short} with a hop not drawn"
-            if states:
-                why, n = states.most_common(1)[0]
-                line += f" (most: {why}, {n})"
-            report(line)
-        for recipe_name, states in sorted(front_states(graph, devices).items()):
-            total = states[FRONT_STATED] + states[FRONT_NONE] + states[FRONT_CONTESTED]
-            report(
-                f"  front {recipe_name}: {total} connectors, {states[FRONT_STATED]} with "
-                f"something stated on them, {states[FRONT_CONTESTED]} contested, "
-                f"{states[FRONT_NONE]} with nothing stated, "
-                f"and {states[FRONT_READING]} readings; devices: "
-                f"{states['devices: all']} all stated, {states['devices: some']} some, "
-                f"{states['devices: none']} none, "
-                f"{states['devices: readings only']} with readings only"
-            )
-        for recipe_name, states in sorted(ladder_states(graph, devices).items()):
-            whole = states.pop(HOP_FOUND, 0)
-            line = f"  ladder {recipe_name}: {whole} drawn whole, {sum(states.values())} with a part not served"
-            if states:
-                why, n = states.most_common(1)[0]
-                line += f" (most: {why}, {n})"
-            report(line)
-    if index["outside"]:
-        report(f"  {len(index['outside'])} screens not written (outside the selection)")
-    largest = sorted(screens, key=lambda entry: (-entry["bytes"], entry["file"]))[:top]
-    if largest:
-        report("largest:")
-        for entry in largest:
-            report(f"  {entry['bytes']:>12,}  {entry['file']}")
-
-
-@panels_group.command("check")
-@_facility_option
-@click.option(
-    "--out",
-    required=True,
-    type=click.Path(file_okay=False, path_type=Path),
-    help="Output directory.",
-)
-@click.option("--strict", is_flag=True, help="Links to screens outside the written set fail too.")
-@click.option(
-    "--max-bytes", type=click.IntRange(min=1), default=None, help="Screens over N bytes fail."
-)
-@click.option("--limit", default=20, show_default=True, help="Problems printed per kind.")
-@click.pass_context
-def panels_check(
-    ctx: click.Context,
-    repo: Path | None,
-    facility_file: Path | None,
-    tables: Path | None,
-    draw_file: Path | None,
-    out: Path,
-    strict: bool,
-    max_bytes: int | None,
-    limit: int,
-) -> None:
-    """Compare the screens under OUT with what the model generates now; writes nothing.
-
-    Exits 1 on any failing problem: stale, missing, orphan, dangling_link,
-    unknown_channel, stamp, invalid, incomplete, oversize, unrolled (a rule
-    channel no roll-up reads), static_rollup (a roll-up with no live light where
-    a child has no screen to open), long_formula (an expression the formula engine
-    would refuse as too long) or over_budget (more rules or channels than one
-    screen may bind).
-    A screen named without a link because a scoped write does not produce it, or
-    a link to a screen outside the written set (``outside_set``), a card or
-    checkout over its budget, a probe row whose signal no channel states
-    (``unbound_probe``), a pictures row whose signal resolves to no channel
-    (``unbound_picture``) and one whose signal matches channels of several devices
-    (``ambiguous_picture``) are notes and fail only under --strict.
-    First it prints the device classes by how ``pictures.csv`` draws them:
-    with a drawing, with parts only, with none; then, per class, how many of its
-    parts are not placed (no position, no angle): information, not a problem.
-    Prints the count per kind and the first --limit of each.
-    """
-    from collections import Counter
-
-    from osprey.facility.panels import emit
-
-    graph, tables_dir = _panel_graph(ctx, repo, facility_file, tables)
-    draw = _panel_draw(tables_dir, draw_file)
-    problems = emit.check(graph, out, max_bytes=max_bytes, draw=draw)
-    for standing, classes in emit.picture_classes(graph).items():
-        report(f"pictures, {standing}: {emit.named_classes(classes)}")
-    loose = emit.unplaced_parts(graph)
-    counted = ", ".join(f"{cls} {n}" for cls, n in loose.items()) or "none"
-    report(f"pictures, parts not placed: {counted}")
-    from osprey.facility.panels.describe import (
-        card_counts,
-        card_rule_counts,
-        press_counts,
-        tile_less,
-    )
-
-    devices = [t.id for t in graph.things() if t.kind == "device"]
-    presses = press_counts(graph, devices)
-    report(
-        f"device cards, presses: {presses.stated} with a stated value, {presses.inferred} "
-        f"with an inferred value (said so on the card), {presses.left_out} left out "
-        f"(no value stated) on {presses.left_out_cards} cards, {presses.withheld} "
-        f"withheld, join inferred"
-    )
-    bare_classes, bare = tile_less(graph, devices)
-    report(f"default card without tiles: {bare_classes} classes, {bare} devices")
-    cardless, ownerless, by_default = card_counts(graph)
-    report(
-        f"no card: {cardless} devices, {cardless - ownerless} drawn on their owner's card, "
-        f"{ownerless} with no owner stated (no index entry)"
-    )
-    report(f"  by default (no channel, no drawing): {by_default} devices")
-    for number, (row, n) in enumerate(card_rule_counts(graph), start=1):
-        report(f"  cards.csv row {number}, {row.action} ({_card_rule_terms(row)}): {n} devices")
-    for table, n in sorted(graph.redundant_rows().items()):
-        report(f"redundant: {table}: {n} rows restate the facility file or the default")
-    for column, n in sorted(graph.redundant_columns.items()):
-        report(f"redundant: {column}: {n} rows state the default; the value may be left empty")
-    count = Counter(problem.kind for problem in problems)
-    for kind in sorted(count):
-        report(f"{kind}: {count[kind]}")
-        shown = [problem for problem in problems if problem.kind == kind][:limit]
-        for problem in shown:
-            report(f"  {problem.file}: {problem.detail}")
-        if count[kind] > len(shown):
-            report(f"  ... and {count[kind] - len(shown)} more")
-    failing = [p for p in problems if p.failing or strict]
-    if failing:
-        fail(f"{len(failing)} problems in the written screens.")
-        ctx.exit(1)
-    report("The written screens match the model.")

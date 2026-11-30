@@ -25,6 +25,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from osprey import repo_layout
+from osprey_facility import source_tree
+from tests._builds import FRAMEWORK_CHECKS
+
 __all__ = [
     "ARMED",
     "ARMS",
@@ -36,14 +40,17 @@ __all__ = [
     "FIXTURE",
     "INPUTS",
     "MONITORS",
+    "MONITORS_REACHED",
     "PILOT_TONE",
     "REQUEST",
     "RF_SWITCH",
     "RING",
     "SAMPLES",
     "SHOT",
+    "SHOT_STATUS",
     "STORED",
     "TURNS",
+    "TURNS_SURVIVED",
     "TURNS_TRACKED",
     "TURN_SUM",
     "TURN_X",
@@ -55,7 +62,7 @@ __all__ = [
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "turn_by_turn"
 
 #: The ring's lattice file inside the tree.
-DECK = FIXTURE / "decks" / "SR.json"
+DECK = FIXTURE / source_tree.path("decks") / "SR.json"
 
 #: The injection chain's model name.
 CHAIN = "CHAIN"
@@ -102,10 +109,13 @@ TURN_X = _per_monitor("TBT:X")
 TURN_Y = _per_monitor("TBT:Y")
 TURN_SUM = _per_monitor("TBT:SUM")
 
-#: The ring's RF switch, pilot tone and turns tracked.
+#: The ring's RF switch, pilot tone and read-outs of the last shot.
 RF_SWITCH = "SR:RF:SWITCH"
 PILOT_TONE = "SR:DIAG:TBT:PILOT"
 TURNS_TRACKED = "SR:DIAG:TBT:TURNS"
+TURNS_SURVIVED = "SR:DIAG:TBT:SURVIVED"
+MONITORS_REACHED = "SR:DIAG:TBT:REACHED"
+SHOT_STATUS = "SR:DIAG:TBT:STATUS"
 
 #: The two records that hold what is written.
 STORED = ("SR:DIAG:TBT:STORED:01", "SR:DIAG:TBT:STORED:02")
@@ -118,25 +128,27 @@ _REPORTED: set[str] = set()
 def turn_by_turn_view(root: Path) -> Path:
     """Build and render the turn-by-turn fixture under ``root``.
 
-    The tree is copied to ``root/data/facility``, built, and rendered into
+    The tree is copied to ``root/facility``, built, and rendered into
     ``root/build`` under the in-process render configuration of
     :mod:`tests.facility.served_tree`.
 
     Args:
-        root: A directory holding neither ``data/facility`` nor ``build``.
+        root: A directory holding neither ``facility`` nor ``build``.
 
     Returns:
         The render's simulator view, ``root/build/data/simulator``.
     """
-    from osprey.facility.build import build_facility
-    from osprey.facility.render import render_facility_outputs
+    from osprey.facility.views.outputs import render_facility_outputs
+    from osprey_facility.build import build_facility
     from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
-    facility_dir = root / "data" / "facility"
+    facility_dir = root / repo_layout.entry("facility").path
     shutil.copytree(FIXTURE, facility_dir)
     render_dir = root / "build"
     render_dir.mkdir(parents=True)
-    document = build_facility(facility_dir, project_name="turn-by-turn")
+    document = build_facility(
+        facility_dir, project_name="turn-by-turn", extra_checks=FRAMEWORK_CHECKS
+    )
     render_facility_outputs(
         render_dir, document, IN_PROCESS_RENDER_CONFIG, facility_dir, omitted_reported=_REPORTED
     )

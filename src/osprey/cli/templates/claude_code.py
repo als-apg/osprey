@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_runner.build_artifacts.catalog import (
     DEFAULT_CLAUDE_MD_TEMPLATE,
     BuildArtifactCatalog,
@@ -441,6 +442,11 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         project_dir: Root of the project being rendered; declared hooks are
             resolved against the files it ships, and the facts are read from
             its ``data/facility_facts.json``.
+
+    Raises:
+        FacilityFileError: The render has no usable facts file and its facility
+            file cannot be read or carries a header this reader does not read;
+            the message names the rebuild (:func:`read_facts`).
     """
     from osprey.deployment.web_terminals.roster import (
         config_declares_panel,
@@ -746,21 +752,26 @@ def _read_facility(project_dir: Path) -> dict[str, Any]:
         project_dir: Root of the render.
 
     Returns:
-        The parsed ``facility.json``; ``{}`` when the file is absent or cannot
-        be read as a JSON object.
+        The parsed ``facility.json``; ``{}`` when the file is absent, and ``{}``
+        with a warning naming the cause when it cannot be read, is not JSON, is
+        not an object or carries a header this reader does not read -- none of
+        such a document is used.
     """
-    from osprey.facility import FACILITY_FILE
     from osprey.facility.views.facts import parsed_facility_file
+    from osprey_facility import FACILITY_FILE
+    from osprey_facility.errors import FacilityFileError
 
     path = project_dir / FACILITY_FILE
     try:
-        document = parsed_facility_file(path)
+        document: dict[str, Any] = parsed_facility_file(path)
+        return document
     except FileNotFoundError:
         return {}
+    except FacilityFileError as exc:
+        logger.warning("The facility file is not used: %s", exc)
     except (OSError, ValueError):
         logger.warning("The facility file %s could not be read", path, exc_info=True)
-        return {}
-    return document if isinstance(document, dict) else {}
+    return {}
 
 
 def _simulator_dir() -> str:
@@ -790,8 +801,8 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         deck to, relative to the deployment root, the directory
         ``mcp__python__execute`` runs in.
     """
-    from osprey.facility import TEXTURE
     from osprey.facility.views.simulator import served_deck_path
+    from osprey_facility import TEXTURE
 
     paths = {
         str(model.get("name")): served_deck_path(model)
@@ -822,8 +833,8 @@ def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str,
         Class name -> ``[{"name", "system"}]``, ``system`` ``None`` where the
         cell does not name it; a class no family holds is absent.
     """
-    from osprey.facility.records import FacilityRecords
     from osprey.facility.views.channel_finder import middle_layer_families
+    from osprey_facility.records import FacilityRecords
 
     out: dict[str, list[dict[str, str | None]]] = {}
     for name, pairs in middle_layer_families(FacilityRecords(facility)).items():
@@ -2183,6 +2194,11 @@ _DECLARED_HOOK_EXAMPLE = (
 
 
 @lru_cache(maxsize=1)
+def _hooks_dir() -> str:
+    """The repo path of the profile's hook directory, as the layout declares it."""
+    return repo_layout.entry("hooks").path
+
+
 def _framework_hook_filenames() -> frozenset[str]:
     """Filenames of the built-in hook library, whose wiring the framework owns."""
     from osprey.cli.templates.artifact_library import list_artifacts, resolve_artifact
@@ -2193,7 +2209,7 @@ def _framework_hook_filenames() -> frozenset[str]:
 def _declared_hook_filename(ref: str, event: str) -> str:
     """Validate one declared hook reference and return the bare filename.
 
-    A declaration names a file the profile ships through its ``hooks/`` channel,
+    A declaration names a file the profile ships through its ``agent/hooks/`` channel,
     so the only two accepted spellings are the filename itself
     (``facility_guard.py``) and the channel-qualified form the exclusion and
     ownership vocabularies already use (``hooks/facility_guard.py``). Anything
@@ -2206,13 +2222,14 @@ def _declared_hook_filename(ref: str, event: str) -> str:
     if not text:
         raise BuildProfileError(
             f"claude_code.hooks.{event} contains an empty hook reference. Name the "
-            f"file the profile ships in its hooks/ directory, e.g.:\n{_DECLARED_HOOK_EXAMPLE}"
+            f"file the profile ships in its {_hooks_dir()}/ directory, e.g.:\n"
+            f"{_DECLARED_HOOK_EXAMPLE}"
         )
 
     def _refuse(reason: str) -> BuildProfileError:
         return BuildProfileError(
             f"claude_code.hooks.{event} declares {text!r}: {reason}. A declaration may "
-            "only name a hook the profile ships through its hooks/ channel, as "
+            f"only name a hook the profile ships through its {_hooks_dir()}/ channel, as "
             "'facility_guard.py' or 'hooks/facility_guard.py'."
         )
 
@@ -2237,7 +2254,7 @@ def _declared_hook_filename(ref: str, event: str) -> str:
 def _build_declared_hook_rules(config: dict, project_dir: Path) -> dict[str, list[dict]]:
     """Resolve the profile's declared custom-hook wiring into settings.json rules.
 
-    Shipping a hook through the ``hooks/`` channel copies it into
+    Shipping a hook through the ``agent/hooks/`` channel copies it into
     ``.claude/hooks/``; it does not make Claude Code run it. ``claude_code.hooks``
     is the declaration that does — a config key, so it resolves through the same
     pipeline as ``claude_code.servers`` and ``claude_code.permissions``: render
@@ -2387,7 +2404,7 @@ def _vet_declared_hook(
     if name not in shipped:
         raise BuildProfileError(
             f"claude_code.hooks.{event} declares {name!r}, which the resolved "
-            "profile does not ship. Either add it to the profile's hooks/ "
+            f"profile does not ship. Either add it to the profile's {_hooks_dir()}/ "
             f"directory, or — if a render excludes 'hooks/{name}' — unwire it "
             "in that same delta by adding this line to the render's `config:`:"
             f"\n    claude_code.hooks.{event}: null\n"
@@ -2903,7 +2920,7 @@ def create_claude_code_integration(
     # Create-only, and auto-registered as user-owned, so a re-render never
     # overwrites what an operator wrote. This is the path for a render with no
     # profile behind it: a deployment's facility description lives in the
-    # profile's own `rules/` convention directory, and the build says so with
+    # profile's own `agent/rules/` convention directory, and the build says so with
     # `profile_owns_facility_rule` — rendering a second copy here would leave
     # the operator two files and no way to tell which one the agent reads.
     facility_md = project_dir / ".claude" / "rules" / "facility.md"

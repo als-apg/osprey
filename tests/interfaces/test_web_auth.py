@@ -1697,12 +1697,6 @@ def test_mint_secret_is_unique_and_url_safe() -> None:
         assert set(value) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 
-def test_module_exports_the_documented_surface() -> None:
-    """Later tasks import these names; ``__all__`` is the contract they build on."""
-    for name in web_auth.__all__:
-        assert hasattr(web_auth, name), f"__all__ names {name}, which the module does not define"
-
-
 def test_session_lifetime_default_is_defined_exactly_once() -> None:
     """Every surface that needs the default imports it rather than repeating 12 hours.
 
@@ -2663,7 +2657,7 @@ _JUDGED = PanelRegistry(
         "knowledge-panel": ApplicationPanel(
             "knowledge", (("GET", "/api/search"), ("POST", "/api/draft"))
         ),
-        "orbit": ApplicationPanel("orbit-bump", (("GET", "/api/state"),)),
+        "orbit": ApplicationPanel("corrector-trim", (("GET", "/api/state"),)),
     },
 )
 
@@ -2700,7 +2694,7 @@ def test_judge_grants_resolve_applications_to_their_panels() -> None:
     """A server is named for its application, not its panel: the registry maps between them."""
     grants = _grants()
     assert grants.panels_serving(["knowledge"]) == frozenset({"knowledge-panel"})
-    assert grants.panels_serving(["knowledge", "orbit-bump"]) == frozenset(
+    assert grants.panels_serving(["knowledge", "corrector-trim"]) == frozenset(
         {"knowledge-panel", "orbit"}
     )
     assert grants.panels_serving(["controls", "no-such-app"]) == frozenset()

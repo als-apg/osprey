@@ -43,6 +43,8 @@ import {
   abortOutcomeTone,
   abortRefusalTone,
   abortSuccessMessage,
+  awaitingApproval,
+  awaitingApprovalLine,
   classifyQueueRefusal,
   clearControl,
   clearMenuEntries,
@@ -223,6 +225,51 @@ describe('historyChanged', () => {
 // ---------------------------------------------------------------------------
 
 describe('describeQueueStatus', () => {
+  const AWAITING = {
+    id: '8ea3ac4bc0ba4583a1aaf0f08c50df77',
+    owner: 'alice',
+    target: 'va',
+    steps: 13,
+    channels: ['SR:MAG:HCM:01:CURRENT:SP'],
+    label: 'bluesky grid_scan: 3 write(s) seen + 10 headroom',
+  };
+
+  test('a running plan waiting on a write request reads as awaiting approval, not running', () => {
+    // The manager calls it executing; the plan has moved nothing and waits for
+    // a person, and the chip and note say who and where.
+    const described = describeQueueStatus(
+      summary({ manager_state: 'executing_queue', awaiting_approval: AWAITING })
+    );
+    expect(described).toMatchObject({ label: 'awaiting approval', tone: 'warn' });
+    expect(described.note).toContain('alice to approve 13 writes on va');
+    expect(described.note).toContain('Nothing has moved yet');
+    expect(described.hint).toContain('Programs → Review');
+  });
+
+  test('a request beside an idle manager is not a waiting plan', () => {
+    const described = describeQueueStatus(
+      summary({ queue_autostart_enabled: true, awaiting_approval: AWAITING })
+    );
+    expect(described.label).toBe('ready');
+  });
+
+  test('a malformed awaiting_approval is ignored, never shown half-read', () => {
+    for (const awaiting of [null, 'yes', { owner: 'alice' }, { ...AWAITING, steps: '13' }]) {
+      expect(awaitingApproval(summary({ awaiting_approval: awaiting }))).toBeNull();
+      expect(
+        describeQueueStatus(
+          summary({ manager_state: 'executing_queue', awaiting_approval: awaiting })
+        ).label
+      ).toBe('running');
+    }
+  });
+
+  test("the running card's line names the approver, the count and where to answer", () => {
+    expect(awaitingApprovalLine({ owner: 'alice', target: 'va', steps: 1 })).toBe(
+      'Waiting for alice to approve 1 write on va — web terminal: write switch → Programs → Review'
+    );
+  });
+
   test('an unreadable manager reads as an error with its reason', () => {
     const described = describeQueueStatus({ available: false, reason: 'manager_unreachable' });
     expect(described.tone).toBe('err');
@@ -1502,6 +1549,28 @@ describe('results helpers', () => {
 // Results half — the view, against a real element bag
 // ---------------------------------------------------------------------------
 
+describe('formatCell', () => {
+  test('an array cell reads as its length and range', () => {
+    expect(formatCell([3, 0.1 + 0.2, 812, -1])).toBe('[4] -1 … 812');
+    // A nested cell counts its own elements, skipping what is not a finite number.
+    expect(
+      formatCell([
+        [1, NaN],
+        [null, 7],
+      ])
+    ).toBe('[4] 1 … 7');
+  });
+
+  test('an array cell with no finite number reads as its length', () => {
+    expect(formatCell([])).toBe('[0]');
+    expect(formatCell([null, 'x', Infinity])).toBe('[3]');
+  });
+
+  test('a refused cell reads as refused and its reason', () => {
+    expect(formatCell({ refused: 'not text' })).toBe('refused: not text');
+  });
+});
+
 describe('createResultsView', () => {
   function mountElements() {
     document.body.innerHTML = `
@@ -1516,6 +1585,14 @@ describe('createResultsView', () => {
         <div>
           <details id="table-details"><summary><span id="table-summary-count"></span></summary>
             <table><thead><tr id="table-head-row"></tr></thead><tbody id="table-body"></tbody></table>
+            <div id="cell-plot" hidden>
+              <div>
+                <button type="button" id="cell-plot-prev">‹ Previous row</button>
+                <button type="button" id="cell-plot-next">Next row ›</button>
+                <button type="button" id="cell-plot-close">Close</button>
+              </div>
+              <div id="cell-plot-panels"></div>
+            </div>
             <p id="table-note"></p>
           </details>
           <button type="button" id="export-btn">Export CSV</button>
@@ -1542,6 +1619,11 @@ describe('createResultsView', () => {
       figurePanels: byId('figure-panels'),
       figureNote: byId('figure-note'),
       removeButton: byId('run-remove-btn'),
+      cellPlot: byId('cell-plot'),
+      cellPlotPanels: byId('cell-plot-panels'),
+      cellPlotPrev: byId('cell-plot-prev'),
+      cellPlotNext: byId('cell-plot-next'),
+      cellPlotClose: byId('cell-plot-close'),
     };
   }
 
@@ -1695,6 +1777,39 @@ describe('createResultsView', () => {
     expect(time.querySelector('span')).toBeNull();
     expect(signal.querySelector('span.muted').textContent).toBe('(mm)');
     expect(signal.textContent).toBe('signal (mm)');
+  });
+
+  test("a table header states an array column's declared shape", async () => {
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({
+        '/runs/r1': { status: 200, body: { id: 'r1', status: 'completed', plan_name: 'scan' } },
+        '/runs/r1/data': {
+          status: 200,
+          body: {
+            ...DATA,
+            columns: [
+              { name: 'time', unit: null, shape: [] },
+              { name: 'det_wave', unit: 'counts', shape: [1024] },
+              { name: 'image', unit: null, shape: [2, 3] },
+              { name: 'other', unit: null, shape: null },
+            ],
+          },
+        },
+        '/runs/r1/figure': { status: 200, body: FIGURE },
+      })
+    );
+    const elements = mountElements();
+    view = createResultsView({ api: (p) => p, elements });
+    view.follow('r1');
+    await vi.waitFor(() => expect(elements.tableCard.hidden).toBe(false));
+
+    const [time, wave, image, other] = elements.tableHeadRow.querySelectorAll('th');
+    expect(time.textContent).toBe('time');
+    expect(wave.textContent).toBe('det_wave (counts) [1024]');
+    expect(wave.querySelectorAll('span.muted')[1].textContent).toBe('[1024]');
+    expect(image.textContent).toBe('image [2, 3]');
+    expect(other.textContent).toBe('other');
   });
 
   test('"Remove from history" is offered for a finished run only, and hands the id up', async () => {
@@ -2346,6 +2461,184 @@ describe('createResultsView', () => {
     expect(elements.exportButton.disabled).toBe(false);
   });
 
+  /** A run recording a scalar and a 4-element array per row. */
+  const ARRAY_DATA = {
+    run_uid: null,
+    columns: [
+      { name: 'counts', unit: null, shape: null },
+      { name: 'spec', unit: 'counts', shape: [4] },
+    ],
+    rows: [
+      [812, [0, 1, 5, 2]],
+      [790, [0, 3, 1, 0]],
+      [801, [1, 2, 4, null]],
+    ],
+    row_count: 3,
+    truncated: false,
+  };
+
+  /**
+   * The array cells of the rendered table, row by row.
+   *
+   * @param {ReturnType<typeof mountElements>} elements
+   * @returns {HTMLButtonElement[]}
+   */
+  const arrayCells = (elements) =>
+    Array.from(elements.tableBody.querySelectorAll('button.array-cell'));
+
+  /** @param {ReturnType<typeof mountElements>} elements */
+  const cellPlotTitle = (elements) =>
+    elements.cellPlotPanels.querySelector('.figure-panel-title')?.textContent ?? null;
+
+  /**
+   * @param {Record<string, {status: number, body: any}>} [extra]
+   */
+  async function showArrayRun(extra = {}) {
+    vi.stubGlobal(
+      'fetch',
+      stubFetch({
+        '/runs/r1': { status: 200, body: { id: 'r1', status: 'completed', plan_name: 'count' } },
+        '/runs/r1/data': { status: 200, body: ARRAY_DATA },
+        '/runs/r1/figure': { status: 200, body: FIGURE },
+        ...extra,
+      })
+    );
+    const elements = mountElements();
+    view = createResultsView({ api: (p) => p, elements });
+    view.follow('r1');
+    await vi.waitFor(() => expect(elements.tableCard.hidden).toBe(false));
+    return elements;
+  }
+
+  test('an array cell shows its summary and a sketch', async () => {
+    const elements = await showArrayRun();
+
+    const cells = arrayCells(elements);
+    expect(cells).toHaveLength(3);
+    expect(cells[0].textContent).toBe('[4] 0 … 5');
+    expect(cells[0].querySelector('svg.array-spark polyline')).not.toBeNull();
+    expect(cells[0].getAttribute('aria-label')).toBe('Plot spec, row 1');
+    expect(cells[0].getAttribute('aria-pressed')).toBe('false');
+    expect(elements.cellPlot.hidden).toBe(true);
+  });
+
+  test('clicking an array cell plots it under the table', async () => {
+    const elements = await showArrayRun();
+
+    arrayCells(elements)[1].click();
+
+    expect(elements.cellPlot.hidden).toBe(false);
+    expect(cellPlotTitle(elements)).toBe('spec · row 2 of 3');
+    expect(elements.cellPlotPanels.querySelectorAll('.figure-panel')).toHaveLength(1);
+    // The cell plot states no provenance: the data window carries no source.
+    expect(elements.cellPlotPanels.querySelector('.figure-note')).toBeNull();
+    expect(arrayCells(elements).map((cell) => cell.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
+  });
+
+  test('clicking the open cell again closes the plot', async () => {
+    const elements = await showArrayRun();
+
+    arrayCells(elements)[0].click();
+    expect(elements.cellPlot.hidden).toBe(false);
+    arrayCells(elements)[0].click();
+
+    expect(elements.cellPlot.hidden).toBe(true);
+    expect(arrayCells(elements)[0].getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('previous and next row step the plot and stop at the ends', async () => {
+    const elements = await showArrayRun();
+
+    arrayCells(elements)[0].click();
+    expect(elements.cellPlotPrev.disabled).toBe(true);
+    expect(elements.cellPlotNext.disabled).toBe(false);
+
+    elements.cellPlotNext.click();
+    expect(cellPlotTitle(elements)).toBe('spec · row 2 of 3');
+    elements.cellPlotNext.click();
+    expect(cellPlotTitle(elements)).toBe('spec · row 3 of 3');
+    expect(elements.cellPlotNext.disabled).toBe(true);
+    expect(arrayCells(elements)[2].getAttribute('aria-pressed')).toBe('true');
+
+    elements.cellPlotPrev.click();
+    expect(cellPlotTitle(elements)).toBe('spec · row 2 of 3');
+    expect(elements.cellPlotPrev.disabled).toBe(false);
+
+    elements.cellPlotClose.click();
+    expect(elements.cellPlot.hidden).toBe(true);
+  });
+
+  test('the open plot follows its row across poll ticks', async () => {
+    vi.useFakeTimers();
+    /** @type {Record<string, {status: number, body: any}>} */
+    const routes = {
+      '/runs/r1': { status: 200, body: { id: 'r1', status: 'running' } },
+      '/runs/r1/data': { status: 200, body: { ...ARRAY_DATA, partial: true } },
+      '/runs/r1/figure': { status: 200, body: { ...FIGURE, partial: true } },
+    };
+    vi.stubGlobal('fetch', stubFetch(routes));
+    const elements = mountElements();
+    view = createResultsView({ api: (p) => p, elements });
+    view.follow('r1');
+    await vi.advanceTimersByTimeAsync(0);
+
+    arrayCells(elements)[1].click();
+    expect(cellPlotTitle(elements)).toBe('spec · row 2 of 3');
+
+    routes['/runs/r1/data'] = {
+      status: 200,
+      body: {
+        ...ARRAY_DATA,
+        rows: [...ARRAY_DATA.rows, [799, [2, 2, 2, 2]]],
+        row_count: 4,
+        partial: true,
+      },
+    };
+    await vi.advanceTimersByTimeAsync(1100);
+
+    expect(elements.cellPlot.hidden).toBe(false);
+    expect(cellPlotTitle(elements)).toBe('spec · row 2 of 4');
+    expect(arrayCells(elements)[1].getAttribute('aria-pressed')).toBe('true');
+
+    // A window without the column has no cell to plot, so the pane closes.
+    routes['/runs/r1/data'] = { status: 200, body: { ...DATA, partial: true } };
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(elements.cellPlot.hidden).toBe(true);
+  });
+
+  test('following another run closes the plot', async () => {
+    const elements = await showArrayRun({
+      '/runs/r2': { status: 200, body: { id: 'r2', status: 'completed', plan_name: 'count' } },
+      '/runs/r2/data': { status: 200, body: ARRAY_DATA },
+      '/runs/r2/figure': { status: 200, body: FIGURE },
+    });
+    arrayCells(elements)[0].click();
+    expect(elements.cellPlot.hidden).toBe(false);
+
+    view?.follow('r2');
+    expect(elements.cellPlot.hidden).toBe(true);
+    await vi.waitFor(() => expect(elements.tableCard.hidden).toBe(false));
+
+    expect(elements.cellPlot.hidden).toBe(true);
+    expect(arrayCells(elements).map((cell) => cell.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
+  });
+
+  test('a scalar cell stays plain text with no button', async () => {
+    const elements = await showArrayRun();
+
+    const firstCell = elements.tableBody.querySelector('tr td');
+    expect(firstCell?.textContent).toBe('812');
+    expect(firstCell?.querySelector('button')).toBeNull();
+  });
+
   test('switching runs clears the previous run’s export note', async () => {
     // Otherwise "Saved orm-r1.csv" sits under a different run's figure and
     // reads as a claim about THAT run.
@@ -2400,7 +2693,8 @@ describe('abortControl', () => {
     const control = abortControl(stateWith({ runningItem: item() }));
     expect(control.running).toBe(true);
     expect(control.note).toContain('the rest of the running plan is dropped');
-    expect(control.note).toContain('hardware stays where it is');
+    expect(control.note).toContain('one without keeps moving to its target');
+    expect(control.note).not.toContain('stays where it is');
   });
 
   test('an unreadable manager summary says the abort is still sent', () => {
@@ -2476,7 +2770,8 @@ describe('abort button label and class', () => {
 describe('abortSuccessMessage', () => {
   test('leads with the consequence, not a congratulation', () => {
     const message = abortSuccessMessage({ aborted: true, abort_pending: false });
-    expect(message).toContain('Hardware is left wherever the plan stopped');
+    expect(message).toContain('one without keeps moving to its target');
+    expect(message).not.toContain('stopped where it was');
     expect(abortOutcomeTone()).toBe('warn');
   });
 
@@ -3711,12 +4006,12 @@ describe('the merged panel shell', () => {
     // No blank panes: the list is loading, and the detail pane names the
     // queue's state — the halts are live — and offers Retry.
     expect(byId('plan-tree').hidden).toBe(true);
-    expect(byId('plan-list-state').textContent).toContain('Loading plans…');
+    expect(byId('plan-list-state').textContent).toContain('Loading plans');
     const empty = byId('detail-empty');
     expect(empty.hidden).toBe(false);
     expect(byId('detail-body').hidden).toBe(true);
     expect(empty.querySelector('.osprey-state-message').textContent).toBe(
-      'Connecting to the queue server…'
+      'Connecting to the queue server'
     );
     expect(empty.textContent).toContain('Stop and Abort are live while this connects.');
     expect(empty.querySelector('button').textContent).toBe('Retry');

@@ -53,6 +53,8 @@ const transport = {
 };
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
+  fetchChatModels: async () => [],
+  chooseChatModel: async () => undefined,
   fetchHistory: (/** @type {any} */ key) => transport.fetchHistory(key),
   sendPrompt: (/** @type {any} */ key, /** @type {any} */ prompt, /** @type {any} */ cb) =>
     transport.sendPrompt(key, prompt, cb),
