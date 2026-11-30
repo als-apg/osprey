@@ -438,7 +438,7 @@ config:
   # no application registry, and the framework-only one is used. `REGISTRY_PATH`
   # in the environment outranks this key, for a container pointed at a registry
   # mounted somewhere the config could not have named.
-  # registry_path: project/registry.py
+  # registry_path: ops/project/registry.py
 
   # ── Control system ─────────────────────────────────────────────────────────
   # Which machine a session starts on. "virtual_accelerator" is the sandbox
