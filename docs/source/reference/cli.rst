@@ -473,6 +473,10 @@ It starts what the last ``osprey build`` rendered and re-renders nothing from
 on disk. It reads ``profile.yml`` for one thing: a fingerprint. If the profile
 has changed since the build, ``up`` refuses and says what moved, because
 starting would deploy something other than what the profile now describes.
+It also refuses a build whose ``config.yml`` carries no protected-path list,
+such as one made before the list existed: run ``osprey build``. Started with
+``--as-built``, the python executor runs no agent code until the next build
+(:ref:`python-executor-protected-paths`).
 
 One exception, by design: a deployment with web terminals re-renders that stack
 at every start — its compose file, nginx config, landing page, and any login
@@ -509,7 +513,7 @@ osprey checkout instead of the published release. Needs a dev build
 ``--build`` — Re-render ``build/`` from ``profile.yml`` first, then start it.
 
 ``--as-built`` — Start ``build/`` as it was rendered, even though ``profile.yml``
-has moved on.
+has moved on or the build lacks the protected-path list.
 
 ``--keep-archiver-base`` — Keep the existing archiver history even when the
 profile's retention/cadence knobs no longer match it. Without it, changed knobs
@@ -761,7 +765,9 @@ osprey write-authorization
 ==========================
 
 Approve, list and revoke a program's bounded write authorization without a web
-terminal (see :ref:`how-to-write-from-a-program`). Inside a deployment repo, or
+terminal (see :ref:`how-to-write-from-a-program`). A queued Bluesky plan at
+*asked* files its request here too: ``list`` shows it, and ``approve`` lets the
+plan run (:doc:`/how-to/bluesky/queue`). Inside a deployment repo, or
 with ``--repo DIRECTORY``, the verbs act on the deployment's control-context
 tree as the login a request names, and read the requests from
 ``var/write_ledger/requests`` and, for a program run on the host, from each
@@ -1142,7 +1148,10 @@ Options: ``--project PATH``, ``-v, --verbose``
 ``osprey channel-finder benchmark --model PROVIDER/WIRE_ID [--queries SPEC] [--runs-per-query N] [--concurrency N] [--output-dir DIR] [--queries-path PATH] [-v]``
    Run the benchmark harness against a channel-finder pipeline using a
    LiteLLM-form model id (e.g. ``anthropic/claude-haiku-4-5``). Saves per-run
-   JSON results for accuracy/cost analysis.
+   JSON results for accuracy/cost analysis under ``--output-dir``. The default
+   is ``data/benchmarks/results/`` beside the loaded ``config.yml``, which is
+   ``build/data/benchmarks/results/`` on a host; the next ``osprey build``
+   wipes it. Pass ``--output-dir`` to keep the results.
 
 A graph-mode project has no channel database file: ``validate`` and ``preview``
 say so and point at ``osprey build && osprey up`` and the ``read_cypher`` tool,
