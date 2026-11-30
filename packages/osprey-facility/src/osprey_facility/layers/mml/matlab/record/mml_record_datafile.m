@@ -1,16 +1,21 @@
 function mml_record_datafile(out, file, maskTable)
-%MML_RECORD_DATAFILE Record a MAT data file: its variables, attributes and values.
+%MML_RECORD_DATAFILE Record a data file: its variables, attributes and values.
 %
 %   MML_RECORD_DATAFILE(OUT, FILE, MASKTABLE) writes the typed record of the
-%   MAT file FILE to the file OUT. The record is one 1x1 struct with the
-%   fields
+%   data file FILE to the file OUT: a MAT file, or an ASCII matrix file that
+%   load reads (a file whos('-file') does not read). The record is one 1x1
+%   struct with the fields
 %
-%     format     the MAT format of the file: '-v4', '-v6', '-v7' or '-v7.3';
+%     format     the format of the file: '-v4', '-v6', '-v7' or '-v7.3' for a
+%                MAT file, 'ascii' for an ASCII matrix file;
 %     variables  one field per variable, in file order (the order load
 %                returns them), each a 1x1 struct of the variable's
 %                attributes as whos('-file') states them, then its value:
 %                class (char), size (double row), global, sparse, complex
-%                (logical), value.
+%                (logical), value. An ASCII file holds one variable, named
+%                as load names it (the file name without its extension,
+%                made a valid name), of class double, not global, not
+%                sparse, not complex.
 %
 %   The path of FILE is not recorded: the caller names OUT after it. A
 %   variable of a class the record cannot hold stops the recorder with
@@ -35,8 +40,22 @@ table = state_mask_table(maskTable);
 if ~exist(file, 'file')
     error('mml_record:io', 'no data file %s', file);
 end
+unread = [];
+try
+    info = whos('-file', file);
+catch unread
+    info = [];
+end
+if isempty(info) && ~is_mat(file)
+    value = struct('format', 'ascii', 'variables', []);
+    value.variables = ascii_variables(file);
+    state_finish(out, value, table);
+    return
+end
+if ~isempty(unread)
+    rethrow(unread);
+end
 format = mat_format(file);
-info = whos('-file', file);
 loaded = load(file);
 names = fieldnames(loaded);
 variables = struct();
@@ -75,4 +94,41 @@ elseif numel(header) == 128 && strncmp(char(header), 'MATLAB 5.0 MAT-file', 19)
 else
     format = '-v4';
 end
+end
+
+function tf = is_mat(file)
+% True when FILE opens with a MAT header text (v5, v7, v7.3). A v4 MAT file has
+% no header text; whos('-file') reads it.
+fid = fopen(file, 'r', 'l');
+if fid < 0
+    error('mml_record:io', 'cannot read the data file %s', file);
+end
+closer = onCleanup(@() fclose(fid));
+header = fread(fid, 19, '*uint8').';
+tf = numel(header) == 19 && (strncmp(char(header), 'MATLAB 7.3 MAT-file', 19) || ...
+    strncmp(char(header), 'MATLAB 5.0 MAT-file', 19));
+end
+
+function variables = ascii_variables(file)
+% The one variable load makes of the ASCII matrix file FILE, named as load names it.
+[name, v] = ascii_load(file);
+if ~isa(v, 'double')
+    error('mml_record:class', 'class %s at .variables.%s.value is not an ASCII matrix', class(v), name);
+end
+a = struct('class', 'double', 'size', double(size(v)), 'global', false, ...
+    'sparse', logical(issparse(v)), 'complex', ~isreal(v), 'value', []);
+a.value = v;
+variables = struct();
+variables.(name) = a;
+end
+
+function [ascii_name_, ascii_value_] = ascii_load(ascii_file_)
+% load without an output names the variable as it does at the call site.
+load(ascii_file_, '-ascii');
+ascii_names_ = setdiff(who, {'ascii_file_'});
+if numel(ascii_names_) ~= 1
+    error('mml_record:io', 'the ASCII file %s did not load as one variable', ascii_file_);
+end
+ascii_name_ = ascii_names_{1};
+ascii_value_ = eval(ascii_name_);
 end
