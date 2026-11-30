@@ -1,10 +1,10 @@
-"""Deploy-time project staleness advisory and the build-drift verdict.
+"""The build-drift verdict over a deployment repo's rendered ``build/``.
 
 ``osprey build`` stamps provenance into ``.osprey-manifest.json`` — the
 osprey version that rendered the project and a content hash of the resolved
 preset/profile (``creation.preset_hash``). This module reads that provenance
-back when the project is *deployed* and warns when the render predates the
-installed framework or preset, with the exact rebuild command as the remedy.
+back and says whether the render still matches its source, with the exact
+rebuild command as the remedy.
 
 Rationale: a rendered project is a generated artifact. Its ``config.yml``
 self-describes what to deploy, so a stale render deploys "successfully" while
@@ -13,32 +13,29 @@ anywhere. Every other drift check in the codebase renders *from*
 ``config.yml`` and therefore cannot see this; the comparison here is against
 the installed preset instead.
 
-Two readings of the same provenance live here, and they differ in severity:
+:func:`check_drift` is the one reading of that provenance, and the lifecycle
+verbs act on it: ``up``/``restart`` refuse on it, ``status`` prints it,
+``chat``/``query`` warn on it. "Cannot compare" is *not* silence: a build whose
+profile no longer parses, or which carries no fingerprint at all, is reported
+as ``UNRESOLVABLE`` so a start verb refuses rather than guessing. ``--as-built``
+is the documented escape from both refusals — ``build/`` is self-contained, so
+starting it as rendered stays a valid, knowing choice. A render stamped by a
+release older than the login vocabulary is refused the same way, ahead of the
+fingerprint, because an old-spelled profile hashes identically to its rewrite
+and the hash alone would call that render clean. So is a render whose
+``config.yml`` carries no protected-path list (``NO_PROTECTED_PATHS``): the
+fingerprint cannot see it either, and the python executor refuses agent code
+against such a render until ``osprey build`` writes the list.
 
-- :func:`staleness_reasons` / :func:`warn_if_project_stale` — the legacy
-  advisory over a rendered project directory. Warns loudly, never fails, and
-  fails open: a project without a manifest deploys silently.
-- :func:`check_drift` — the deployment-repo verdict the lifecycle verbs act
-  on. ``up``/``restart`` refuse on it, ``status`` prints it, ``chat``/``query``
-  warn on it. Here "cannot compare" is *not* silence: a build whose profile no
-  longer parses, or which carries no fingerprint at all, is reported as
-  ``UNRESOLVABLE`` so a start verb refuses rather than guessing. ``--as-built``
-  is the documented escape from both refusals — ``build/`` is self-contained,
-  so starting it as rendered stays a valid, knowing choice. A render stamped by
-  a release older than the login vocabulary is refused the same way,
-  ahead of the fingerprint, because an old-spelled profile hashes identically
-  to its rewrite and the hash alone would call that render clean.
-
-Both read the *same* fingerprint: ``compute_profile_hash`` over the resolved
-profile document, the file material it names, and the host-variant overlay
-``.env.variant`` selects, plus the ``creation.osprey_version`` stamp. The
-variant is part of it because the overlay is part of what was rendered: without
-it, editing the selected ``profiles/<host>.yml`` — or pointing the setting at a
-different one — would leave ``build/`` reading CLEAN while it holds the render
-of an overlay nobody is using any more. There is deliberately no second hash
-mechanism — the per-key digests :func:`profile_fingerprint` derives are
-diagnostic only, used to *name* what changed, never to decide whether
-anything did.
+The fingerprint is ``compute_profile_hash`` over the resolved profile document,
+the file material it names, and the host-variant overlay ``.env.variant``
+selects, plus the ``creation.osprey_version`` stamp. The variant is part of it
+because the overlay is part of what was rendered: without it, editing the
+selected ``profiles/<host>.yml`` — or pointing the setting at a different one —
+would leave ``build/`` reading CLEAN while it holds the render of an overlay
+nobody is using any more. There is deliberately no second hash mechanism — the
+per-key digests :func:`profile_fingerprint` derives are diagnostic only, used to
+*name* what changed, never to decide whether anything did.
 """
 
 from __future__ import annotations
@@ -49,6 +46,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE, load_protected_paths
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -77,8 +75,7 @@ KEY_DIGESTS_MANIFEST_KEY = "profile_key_digests"
 #: points at rather than says. Prefixed so the two kinds of key stay tellable
 #: apart when they are read back out of a manifest: :func:`_changed_keys` has to
 #: know whether a named input already accounts for the material having moved,
-#: and a profile key called ``data`` must never be confused for the ``data/``
-#: tree it names.
+#: and a profile key must never be confused for a source tree of the same name.
 MATERIAL_PREFIX = "material:"
 
 #: Digest over *all* the material at once — every input
@@ -122,132 +119,6 @@ def _load_manifest(project_dir: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def staleness_reasons(project_dir: Path) -> list[str]:
-    """Human-readable reasons this project's render trails the installed code.
-
-    Empty list when the project is current — or when staleness cannot be
-    determined (no manifest, unknown versions, preset no longer shipped):
-    "can't compare" must never read as drift.
-
-    :param project_dir: Project root (the directory holding config.yml and
-        the manifest)
-    """
-    project_dir = Path(project_dir)
-    manifest = _load_manifest(project_dir)
-    if not manifest:
-        return []
-
-    reasons: list[str] = []
-    creation = manifest.get("creation") or {}
-
-    stored_version = creation.get("osprey_version")
-    installed_version = _installed_version()
-    if (
-        stored_version
-        and "unknown" not in (stored_version, installed_version)
-        and stored_version != installed_version
-    ):
-        reasons.append(
-            f"rendered by osprey {stored_version}; installed osprey is {installed_version}"
-        )
-
-    stored_hash = creation.get("preset_hash")
-    if stored_hash:
-        build_args = manifest.get("build_args") or {}
-        # `profile_path_abs` is preferred over `profile_path`: the latter is the
-        # string the user typed, and a relative one re-resolves against the
-        # deploy's working directory, where it names nothing. Manifests written
-        # before `profile_path_abs` existed still fall back to it. Resolved once
-        # — the comparison below and the message further down must name the same
-        # file, or the advisory would report a hash it did not compute.
-        hashed_profile = build_args.get("profile_path_abs") or build_args.get("profile_path")
-        current_hash = None
-        try:
-            from osprey.cli import build_profile
-
-            if hashed_profile:
-                # The profile comes first, including for a `--preset` build:
-                # that build rendered from the profile it materialized, so the
-                # profile is what the project must be compared against. Judging
-                # it by the bundled preset instead would stay silent on a hand
-                # edit to that profile — the very change the advisory exists to
-                # catch, since editing the profile is how a facility changes
-                # its project.
-                current_hash = build_profile.compute_profile_hash(Path(hashed_profile))
-            elif build_args.get("preset"):
-                # A preset-built project from before profile-always builds, or
-                # one whose profile path could not be recorded.
-                current_hash = build_profile.compute_preset_hash(build_args["preset"])
-        except Exception:
-            current_hash = None
-        if current_hash is not None and current_hash != stored_hash:
-            # Name what was actually compared. Saying "preset X has changed" for
-            # a project whose *profile* was edited would send the reader to the
-            # wrong file — and under profile-always builds that is the common
-            # case, since a preset build renders from a materialized profile.
-            source = hashed_profile or build_args.get("preset") or "profile"
-            kind = "profile" if hashed_profile else "preset"
-            reasons.append(f"{kind} '{source}' has changed since this project was rendered")
-
-    return reasons
-
-
-def _presets_changed(manifest: dict[str, Any]) -> bool:
-    """Whether the repo this project was rendered from has preset changes to take."""
-    build_args = manifest.get("build_args") or {}
-    profile = build_args.get("profile_path_abs") or build_args.get("profile_path")
-    if not profile:
-        return False
-    try:
-        from osprey.cli.build_profile_updates import PresetUpdateState, preset_update_status
-
-        # Only a changed preset, tracked or not: a repo with no saved copy whose
-        # presets are as it recorded them, or a preset this OSPREY does not
-        # bundle, also has a note to print and nothing to take.
-        return preset_update_status(Path(profile)).state in (
-            PresetUpdateState.CHANGED,
-            PresetUpdateState.UNTRACKED_CHANGED,
-        )
-    except Exception:  # advisory only; a comparison that fails says nothing
-        return False
-
-
-def warn_if_project_stale(project_dir: Path) -> None:
-    """Advisory: warn (never fail) when the project's render looks stale.
-
-    Called by ``osprey up`` before any container is touched, so the
-    warning lands even when the deploy then "succeeds" at deploying an
-    out-of-date service set.
-    """
-    try:
-        project_dir = Path(project_dir)
-        reasons = staleness_reasons(project_dir)
-        if not reasons:
-            return
-        manifest = _load_manifest(project_dir) or {}
-        message = (
-            f"This project looks stale ({'; '.join(reasons)}). "
-            "The deployed stack may be missing services or configuration the "
-            "current framework provides."
-        )
-        remedy = manifest.get("reproducible_command")
-        if remedy:
-            # Printed verbatim. It is the manifest's own account of how this
-            # render is reproduced, and no suffix is appended to it: a repo
-            # render is unconditional, so there is no force flag to add. When
-            # the presets the repo took have changed too, taking their changes
-            # comes first, or the re-render would repeat the old preset.
-            first = (
-                " First take the presets' changes with:\n    osprey init --revalidate\nthen r"
-                if _presets_changed(manifest)
-                else " R"
-            )
-            message += f"{first}e-render it with:\n    {remedy}\nthen re-run osprey up."
-        logger.warning(message)
-    except Exception as exc:  # advisory must never break a deploy
-        logger.debug(f"Project staleness advisory skipped: {exc}")
-
-
 # ---------------------------------------------------------------------------
 # Deployment-repo drift verdict
 # ---------------------------------------------------------------------------
@@ -260,6 +131,8 @@ class DriftState(StrEnum):
     the two honest ways of having no verdict, kept apart because their remedies
     are opposites: ``--as-built`` is the escape from an unverifiable profile,
     and is no escape at all when there is nothing built to start.
+    ``NO_PROTECTED_PATHS`` is a finding about the render itself rather than
+    about its source, and has a consequence of its own to say.
     """
 
     #: Recomputed fingerprint equals the stamp — ``build/`` is what the profile
@@ -272,6 +145,10 @@ class DriftState(StrEnum):
     UNRESOLVABLE = "unresolvable"
     #: No ``build/`` (or no manifest inside it) to compare against.
     NO_BUILD = "no_build"
+    #: ``build/config.yml`` carries no well-formed protected-path list — absent,
+    #: malformed, or the file itself unreadable. Judged before the fingerprint,
+    #: which would call such a render clean.
+    NO_PROTECTED_PATHS = "no_protected_paths"
 
 
 @dataclass(frozen=True)
@@ -349,7 +226,11 @@ class DriftReport:
     @property
     def refuses(self) -> bool:
         """Whether a start verb must stop unless the operator passed ``--as-built``."""
-        return self.state in (DriftState.DRIFT, DriftState.UNRESOLVABLE)
+        return self.state in (
+            DriftState.DRIFT,
+            DriftState.UNRESOLVABLE,
+            DriftState.NO_PROTECTED_PATHS,
+        )
 
     @property
     def status_line(self) -> str:
@@ -364,6 +245,8 @@ class DriftReport:
             )
         if self.state is DriftState.NO_BUILD:
             return "build: none — run `osprey build`"
+        if self.state is DriftState.NO_PROTECTED_PATHS:
+            return f"build: no protected-path list — {NO_PROTECTED_PATHS_CONSEQUENCE}"
         return f"build: unverifiable — {UNVERIFIABLE_MESSAGE}"
 
 
@@ -381,10 +264,9 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
     """One digest per *named* file input, so a refusal can point at a path.
 
     :data:`MATERIAL_KEY` alone can only say "something the profile points at
-    moved". That is what made the refusal misleading: a layer edit was
-    reported under the label ``data/``, which the operator had not touched.
-    Splitting the fold per input lets the message name ``tiers/readonly.yml``
-    — the file that actually changed.
+    moved", so a layer edit would be reported under a source tree the operator
+    had not touched. Splitting the fold per input lets the message name
+    ``tiers/readonly.yml`` — the file that actually changed.
 
     Each input is folded by the same
     :meth:`~osprey.cli.build_profile_merge.ProfileInput.fold` the build's
@@ -573,11 +455,15 @@ def check_drift(repo_root: Path) -> DriftReport:
     from the same machinery, so the answer is about content, not about
     timestamps, file order, or comments.
 
-    Unlike the legacy advisory in this module, this does **not** fail open. A
-    profile that no longer resolves, and a build that carries no fingerprint,
-    are both ``UNRESOLVABLE``: silently starting a stack nobody can vouch for
-    is the failure mode the refusal exists to prevent. ``--as-built`` remains
-    the operator's way through, since ``build/`` is self-contained.
+    This does **not** fail open. A profile that no longer resolves, and a
+    build that carries no fingerprint, are both ``UNRESOLVABLE``: silently
+    starting a stack nobody can vouch for is the failure mode the refusal
+    exists to prevent. ``--as-built`` remains the operator's way through, since
+    ``build/`` is self-contained.
+
+    Order: no build, then a render older than the login vocabulary, then a
+    render without the protected-path list, then the fingerprint — each of the
+    middle two is invisible to the hash.
 
     Args:
         repo_root: The deployment repo root — the directory holding
@@ -637,6 +523,20 @@ def check_drift(repo_root: Path) -> DriftReport:
             DriftState.UNRESOLVABLE,
             pre_vocabulary_message(stamped_version),
             remedy=_AS_BUILT_REMEDY,
+        )
+
+    # Also ahead of the fingerprint: the list is derived from the profile, so a
+    # render without it hashes exactly like one with it. The executor reads the
+    # list through the same reader, so "carries the list" means one thing.
+    _, missing_set = load_protected_paths(build_dir / "config.yml")
+    if missing_set is not None:
+        return report(
+            DriftState.NO_PROTECTED_PATHS,
+            f"{missing_set}; {NO_PROTECTED_PATHS_CONSEQUENCE}.",
+            remedy=(
+                "Run `osprey build` to re-render build/ with the protected-path list, "
+                "or `osprey up --as-built` to start the existing build without it."
+            ),
         )
 
     if not isinstance(stamped_hash, str) or not stamped_hash:

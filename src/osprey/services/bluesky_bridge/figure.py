@@ -39,7 +39,7 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
-from .plan_fields import resolve_column
+from .plan_fields import device_columns
 
 # --- Reason vocabulary -------------------------------------------------------
 #
@@ -632,17 +632,22 @@ def _numeric_value(value: Any) -> float | None:
     return as_float if math.isfinite(as_float) else None
 
 
-def _role_columns(names: Sequence[str], columns: Sequence[str]) -> list[str]:
+def _role_columns(
+    names: Sequence[str],
+    columns: Sequence[str],
+    objects: Mapping[str, Sequence[str]] = MappingProxyType({}),
+) -> list[str]:
     """The distinct data columns *names* resolve to, in the order they are named.
 
-    A channel that has no column in this window -- never read, or read after
-    the window was taken -- contributes nothing, so the result is shorter than
-    the input rather than carrying a hole.
+    Each name resolves through `plan_fields.device_columns`: its own column, or
+    the columns the run recorded under it (*objects*, the run's map of each
+    device to its data keys). A channel that has no column in this window --
+    never read, or read after the window was taken -- contributes nothing, so
+    the result is shorter than the input rather than carrying a hole.
     """
     ordered: dict[str, None] = {}
     for name in names:
-        column = resolve_column(name, columns)
-        if column is not None:
+        for column in device_columns(name, columns, objects):
             ordered.setdefault(column, None)
     return list(ordered)
 
@@ -680,6 +685,7 @@ def default_figure(
     source: Literal["live", "tiled"],
     movable: Sequence[str] = (),
     readable: Sequence[str] = (),
+    objects: Mapping[str, Sequence[str]] = MappingProxyType({}),
 ) -> Figure:
     """Build the bridge's stand-in view: every numeric column against the run's x.
 
@@ -696,6 +702,8 @@ def default_figure(
     the panel polled, so a column would appear and disappear between ticks. Rows
     that hold a string, a boolean, or a non-finite float are gaps for the same
     reason: the renderer breaks the line rather than inventing a position.
+    A column that holds an array in any row is never drawn; the first panel's
+    annotations name it and point at the data table, which plots each cell.
 
     **x is the plan's own movable column when the plan declared exactly one**,
     and the row's index in ``window.rows`` otherwise. The declaration is the
@@ -703,7 +711,7 @@ def default_figure(
     reading a column's values can do it -- so ``movable``/``readable`` are the
     channel names the run's parameters supplied for those roles
     (`plan_fields.collect_channels`), matched to columns by
-    `plan_fields.resolve_column`. Pass nothing and the figure is exactly what it
+    `plan_fields.device_columns`. Pass nothing and the figure is exactly what it
     was before roles existed: every numeric column against row index, in column
     order. See `_x_axis_column` for when a declaration is *not* usable.
 
@@ -745,8 +753,14 @@ def default_figure(
         movable: Channel names the run's parameters supplied for the movable
             role, in declaration order. Empty -- the default -- means no
             declaration reached here and x is the row index.
-        readable: Channel names supplied for the readable role. Used only to
-            order the panels, and only when ``movable`` yielded an x column.
+        readable: Channel names supplied for the readable role, then the
+            triggered one. Used only to order the panels, and only when
+            ``movable`` yielded an x column.
+        objects: The run's map of each device to the columns it recorded, as
+            its descriptors state it. A declared name with no column of its
+            own (a detector) leads with the columns recorded under it
+            (`plan_fields.device_columns`). Empty, the default, resolves each
+            name to its own column only.
 
     Returns:
         A `Figure` of one single-series lines `Panel` per drawn column, each
@@ -762,7 +776,9 @@ def default_figure(
     ]
     if x_column is not None:
         drawable = set(drawn)
-        leading = [name for name in _role_columns(readable, window.columns) if name in drawable]
+        leading = [
+            name for name in _role_columns(readable, window.columns, objects) if name in drawable
+        ]
         led = set(leading)
         drawn = leading + [name for name in drawn if name not in led]
     omitted = len(drawn) - MAX_DEFAULT_SERIES
@@ -779,6 +795,21 @@ def default_figure(
         annotations.append(
             f"{omitted} more numeric column{'s' if omitted > 1 else ''} not shown; "
             "the table below lists every column."
+        )
+    arrays = [
+        name
+        for name in window.columns
+        if any(isinstance(row.get(name), list) for row in window.rows)
+    ]
+    if len(arrays) == 1:
+        annotations.append(
+            f"{arrays[0]} holds an array per row and is not drawn here; "
+            "click one of its cells in the data table to plot it."
+        )
+    elif arrays:
+        annotations.append(
+            f"{', '.join(arrays)} hold an array per row and are not drawn here; "
+            "click one of their cells in the data table to plot them."
         )
     if not window.rows_complete:
         annotations.append(

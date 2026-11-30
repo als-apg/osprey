@@ -53,6 +53,7 @@ from osprey.services.channel_finder.graph_queries import (
     GRAPH_CHANNEL_COUNT_CYPHER,
     GRAPH_DEVICE_CYPHER,
 )
+from tests._census import census
 from tests._graphdb_container import (
     GRAPHDB_TEST_DATABASE,
     GRAPHDB_TEST_PASSWORD,
@@ -86,27 +87,29 @@ pytestmark = [pytest.mark.xdist_group("docker")]
 
 
 # --- Verified counts for the demo build's graph view ----------
-# Stated here rather than derived, so a change to the demo facility has to be
-# acknowledged in this module.
+# Read from the demo census rather than derived, so a change to the demo
+# facility has to be acknowledged in ``tests/facility/golden/demo_census.json``.
 
-EXPECTED_DEVICES = 1016
+EXPECTED_DEVICES = census("typed_devices")
 #: Places carrying channels of their own: the top place ``SR``, whose tune,
 #: chromaticity, user beam mode and operation-mode channels sit on the place rather than on a
 #: device. The store matches a place on ``(:Resource)-[:HASBINDING]->`` as it
 #: matches a device.
 EXPECTED_BOUND_PLACES = 1
-EXPECTED_BINDINGS = 4731
-EXPECTED_WRITE_ONLY = 674
-EXPECTED_READ_ONLY = 4052
+EXPECTED_BINDINGS = census("channels")
+EXPECTED_WRITE_ONLY = census("setpoints")
+EXPECTED_READ_ONLY = census("graph_read_only")
 #: The place's tune, chromaticity and user beam mode channels name no signal; its
 #: operation mode reads one.
 EXPECTED_UNSIGNALLED = 5
 #: Devices typed under ``Magnet``. ``SR/MAG-Q-0301``, the quadrupole the controls
 #: system names and no channel binds, counts with them: ``sameAs`` merges nothing.
-EXPECTED_MAGNETS = 481
+#: So do the booster's 56 bends and quadrupoles, which share three supplies and
+#: have no channel of their own.
+EXPECTED_MAGNETS = census("magnets")
 #: The magnets that carry a channel binding: what the ontology rollup and the
 #: channel search count.
-EXPECTED_BOUND_MAGNETS = 480
+EXPECTED_BOUND_MAGNETS = census("bound_magnets")
 
 _SEM = "https://narad.example.org/schema/shared_semantics/"
 MAGNET_CLASS_URI = _SEM + "Magnet"
@@ -615,7 +618,7 @@ def test_get_schema_reports_the_corpus_and_hides_the_bookkeeping() -> None:
 
 @pytest.mark.usefixtures("demo_ctx")
 def test_example_q1a_counts_the_verified_devices() -> None:
-    """The device census sums to the 1016 verified devices, and no place."""
+    """The device census sums to the 1026 verified devices, and no place."""
     payload = _run_example("q1a")
     assert payload["truncated"] is False, payload
     assert sum(row["device_count"] for row in payload["rows"]) == EXPECTED_DEVICES
@@ -623,7 +626,7 @@ def test_example_q1a_counts_the_verified_devices() -> None:
 
 @pytest.mark.usefixtures("demo_ctx")
 def test_example_q5_reproduces_the_verified_direction_split() -> None:
-    """The binding rollup reproduces 674 write-only / 4052 read-only / 4731 total."""
+    """The binding rollup reproduces 681 write-only / 4089 read-only / 4775 total."""
     payload = _run_example("q5")
     row = payload["rows"][0]
     assert row["write_only"] == EXPECTED_WRITE_ONLY, row
@@ -633,18 +636,18 @@ def test_example_q5_reproduces_the_verified_direction_split() -> None:
 
 
 def test_example_q1c_rolls_up_the_verified_magnets(demo_ctx: Any) -> None:
-    """Rolling ``Magnet`` up its subclasses lists exactly the 481 verified devices.
+    """Rolling ``Magnet`` up its subclasses lists exactly the 537 verified devices.
 
     The rollup is larger than the shipped row cap, so the cap is lifted to the
     example's own ``LIMIT`` for this test: the claim here is the count, and a
-    capped answer would compare 200 against 481 and say nothing about the
+    capped answer would compare 200 against 537 and say nothing about the
     hierarchy.
     """
     assert _example("q1c").parameters["class_uri"] == MAGNET_CLASS_URI, (
         "the count below is the verified Magnet rollup, so it only means "
         "anything while the shipped parameter set still names Magnet"
     )
-    demo_ctx.query_max_rows = 500
+    demo_ctx.query_max_rows = 1000
 
     payload = _run_example("q1c")
     assert payload["truncated"] is False, payload
@@ -654,7 +657,7 @@ def test_example_q1c_rolls_up_the_verified_magnets(demo_ctx: Any) -> None:
 
 @pytest.mark.usefixtures("demo_ctx")
 def test_example_q1b_puts_the_magnets_under_one_branch() -> None:
-    """The branch rollup reaches the same 481 without naming a magnet subclass."""
+    """The branch rollup reaches the same 537 without naming a magnet subclass."""
     payload = _run_example("q1b")
     by_branch = {row["branch"]: row["device_count"] for row in payload["rows"]}
     assert by_branch.get("Magnet") == EXPECTED_MAGNETS, by_branch
@@ -701,7 +704,7 @@ def _assert_usable(key: str, payload: dict[str, Any]) -> None:
 
     Truncation is deliberately not asserted here: whether an example's own
     ``LIMIT`` lands above or below the row cap is a property of the corpus (the
-    demo machine has 481 magnets to a 200-row cap), and the tests that need a
+    demo machine has 537 magnets to a 200-row cap), and the tests that need a
     *complete* answer to compare against a verified count say so themselves.
     """
     assert payload["row_count"] >= 1, f"{key} returned no rows: {payload}"
@@ -928,7 +931,6 @@ def test_search_by_device_name_returns_only_that_device(demo_read: Any) -> None:
         "BR/BPM01",
         "BTS/BPM01",
         "GTL/BPM01",
-        "LINE/BPM01",
         "LN/BPM01",
         "LTB/BPM01",
         "SR/BPM01",

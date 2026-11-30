@@ -80,11 +80,12 @@ the code.
 
    osprey app check
 
-This runs what ``osprey build`` checks of every listed app — the manifest,
-each login's selection, ports, pinned versions — and then what only the app's
-own source can tell: the import rule over its Python, ESLint over ``panel/``
-and its JavaScript tests under ``tests/``. It builds nothing and prints every
-violation with the app and the field it is in. The scaffold passes as copied.
+This runs what ``osprey build`` checks of every listed app — the contract
+number, the manifest, each login's selection, ports, pinned versions, the
+import rules over its Python — and then its panel: the panel rules, ESLint
+over ``panel/`` and its JavaScript tests under ``tests/``. It builds nothing
+and prints every violation with the app and the field it is in. The scaffold
+passes as copied.
 The first run installs a pinned JavaScript toolchain into your user cache,
 which needs ``npm`` and network access once.
 
@@ -148,6 +149,11 @@ copied:
 
 .. literalinclude:: ../../../../src/osprey/apps/scaffold-app/app.yml
    :language: yaml
+
+``contract`` is the version of the application contract the app is written
+for — the manifest keys, SDK names and panel rules it relies on. OSPREY
+refuses an app whose number differs from its own, so an app a change would
+break stops at the build (:doc:`/reference/contracts/app-contract`).
 
 The first three blocks describe one part each:
 
@@ -231,16 +237,76 @@ that changed since is a new decision.
 
 Reading the machine is ``read_channel`` on the connector. For more than one
 channel, ``read_multiple_channels``. The facility description — which elements
-exist, their channels, a model's BPMs and correctors — comes from the SDK
-(``facility_file``, ``read_facts``, ``model_members``,
-``model_response_matrix``), so the app carries no facility knowledge of its
-own and moves to another facility with the deployment. The Bluesky bridges the
+exist, their channels, a model's response to its correctors — comes from the SDK
+(``facility_file``, ``read_facts``, ``model_response_matrix``), so the app
+carries no facility knowledge of its own and moves to another facility with the
+deployment. The Bluesky bridges the
 deployment runs for a target come from ``bridges_for_target(target)``: lane
 name to bridge URL, empty when none.
 
 A backend that writes its own audit records files them under
 ``audit_surface()``: the app's name, which its tool server's records already
 carry.
+
+.. _how-to-apps-corpora:
+
+Read a document corpus
+----------------------
+
+A backend that shows or searches a set of documents --- procedures, meeting
+notes, a manual --- reads them from a corpus the deployment already indexes
+(:ref:`qmd-add-a-corpus`). The container lists the corpora it reads:
+
+.. code-block:: yaml
+   :caption: apps/procedures/app.yml
+
+   containers:
+     procedures:
+       runtime: osprey
+       corpora: [procedures]
+
+and the profile declares each one with its ``source``, the host directory
+holding the documents:
+
+.. code-block:: yaml
+   :caption: profile.yml
+
+   config:
+     services:
+       qmd:
+         corpora:
+           - name: procedures
+             source: ./procedures
+
+``corpus(name)`` then gives the backend both halves:
+
+.. code-block:: python
+
+   from osprey.apps.sdk import CorpusUnavailable, corpus
+
+   procedures = corpus("procedures")
+   text = (procedures.path / "vacuum" / "bakeout.md").read_text()
+   try:
+       hits = procedures.search("bakeout temperature", limit=5)
+   except CorpusUnavailable:
+       hits = []  # the page still lists and opens documents
+
+``path`` is the corpus's source directory, mounted read-only. ``search``
+returns ranked hits, each with ``path`` (relative to the corpus's ``path``),
+``title``, ``score``, ``line`` and ``snippet``; the score orders one result
+list and means nothing across queries. The hits are ranked by keyword and
+vector match, without the sidecar's LLM reranker, so a search box answers at
+once on a host with no GPU. ``search`` raises ``CorpusUnavailable``
+while the sidecar is down or still building its first index, which on a large
+corpus takes a while and does not hold the app's container back; reading
+``path`` works throughout.
+
+``osprey validate``, ``osprey app check`` and ``osprey build`` refuse a name
+the profile does not declare, and one declared without a ``source`` (a
+``prebuilt`` index has no documents to read). The built-in ``okf`` and
+``ariel`` corpora are not declared there and cannot be listed. An ``image:``
+container binds the directory in its own compose file instead. Only the
+backend is handed a corpus: a tool server asks the backend for it.
 
 The tool server
 ===============
@@ -291,16 +357,33 @@ control: have the backend's state say whether writes are on, and the panel
 say *Writes are off*.
 
 The page says when it can be driven, which a browser test or a recording
-waits for: ``index.html`` carries ``<html data-page-ready="pending">``, and
-``panel.js`` imports ``markPageReady`` from
-``/design-system/js/page-ready.js`` and calls it once the first refresh has
-drawn, error or not. ``osprey app check`` refuses a panel that lacks either.
+waits for: ``index.html`` carries ``<html data-page-ready="pending">`` and
+loads ``/design-system/js/page-ready.js`` by its own tag before ``panel.js``,
+and ``panel.js`` imports ``markPageReady`` from it and calls it once the first
+refresh has drawn, error or not. ``osprey app check`` refuses a panel that
+lacks any of the three, or that loads a module of its own ``async``. The wait
+ends at ``true`` or ``failed``; ``failed`` means the page cannot be driven.
+The same call ends the loading bar the terminal draws on the panel's tile
+from the moment the tile opens: ``page-ready.js`` tells the terminal, and the
+panel does nothing more for it.
+
+Inside the panel, loading has one look as well, and the template shows it.
+While ``panel.js`` waits for its first state it calls
+``renderState(pane, { loading: true, message: 'Loading' })`` from
+``/design-system/js/panel-state.js``, which draws the same mark and bar as the
+tile. A refresh of a value that is on view shows nothing and keeps the value.
+Do not draw a spinner of your own; the rule is in *Loading inside a panel* of
+the Web Terminal's panel guide.
 
 ``tests/panel.test.js`` is a Vitest test of the page's functions in a DOM;
 ``osprey app check`` runs it. A JavaScript library the panel needs is not
 committed: list it under ``vendor`` with its exact version and SHA-256, and the
 build fetches it to the path you name — ``panel/vendor/…``, which
-``.gitignore`` already covers.
+``.gitignore`` already covers. The path carries the version, because the
+browser caches a vendor file for good: in the file name
+(``panel/vendor/uplot-1.6.30.min.js``), or in a directory when the library
+loads its other files by fixed names
+(``panel/vendor/pdfjs-6.5.438/wasm/jbig2.wasm``).
 
 .. _how-to-apps-writes:
 
@@ -571,11 +654,12 @@ Test your app
 
 The app's own tests build a deployment the way ``osprey build`` does and run
 the backend against one login's render. Installing the framework gives them
-two pytest fixtures from ``osprey.apps.sdk.testing``: ``synthetic_deployment``
-makes a deployment, ``rendered_tree`` makes one and builds it. Both take:
+three pytest fixtures from ``osprey.apps.sdk.testing``: ``synthetic_deployment``
+makes a deployment, ``rendered_tree`` makes one and builds it, and
+``corpus_stand_in`` stands in for a document corpus (below). The first two take:
 
 - ``apps`` — each app's name and its source directory;
-- ``facility`` — the ``data/facility`` tree. The default, ``plain_tree()``, is
+- ``facility`` — the ``facility`` tree. The default, ``plain_tree()``, is
   one quadrupole and one BPM; ``measured_tree()`` is two models wired for the
   built-in measurement kinds, for a test to extend with its own kind's records;
 - ``logins`` — each login and its ``control_system.writes`` ceiling, one
@@ -607,9 +691,84 @@ inside it and call it with the header the terminal sends:
            state = client.get("/api/state", headers=served.headers()).json()
        assert (state["channel"], state["target"]) == ("Q1:RB", "va")
 
+A backend whose container declares ``drives_target`` judges a write by the
+tier of the owner the request names. ``serve`` gives it that tier the way a
+build does, as ``control_system.login_tiers`` of the served configuration:
+each owner the panel's grant admits (``served.secrets``), at the login's write
+ceiling. The backend's own ``control_system.writes`` is the highest tier in
+that map, in a deployment and under ``serve`` alike: the root render's tier
+is the root agent's and does not hold a backend back. So the owner of a backend served on a login at ``asked`` or
+``allowed`` may write, with no configuration written by the test;
+``served.tiers`` is the map. A write also needs the owner's switch for the
+target at ``asked`` or ``allowed``. The position is in the owner's record,
+``served.record_path(owner)``; with no record there it is ``off``, as in a
+deployment.
+
+To test what the backend answers for an owner it may not write for, state
+that owner's tier: ``tiers={owner: "never"}``, or ``tiers={owner: None}`` for
+an owner whose tier is not known.
+
+.. code-block:: python
+
+   from osprey.apps.sdk import LAUNCH_TOKEN_HEADER
+
+
+   def test_a_write_is_refused_for_an_owner_at_never(synthetic_deployment):
+       deployment = synthetic_deployment(
+           apps={"corrector-trim": APP_DIR},
+           profile={"apps": {"corrector-trim": {"config": {"channel": "Q1:SP"}}}},
+       )
+       (owner,) = deployment.serve("operator").secrets
+       served = deployment.serve("operator", tiers={owner: "never"})
+       with served.environment(), TestClient(create_app()) as client:
+           state = client.get("/api/state", headers=served.headers()).json()
+           refused = client.post(
+               "/api/write",
+               json={"value": 0.5, "target": state["target"], "readback": state["readback"]},
+               headers={**served.headers(), LAUNCH_TOKEN_HEADER: served.launch_token},
+           )
+       assert refused.status_code == 403
+       assert "write tier does not allow" in refused.json()["detail"]
+
 The build behind ``serve`` is real, so what ``osprey build`` refuses fails the
 test with the build's own message. Run pytest with the app's directory
 on the import path, so the test can import the app's package.
+
+The simulator in process holds its time-driven models still: an injection
+chain serves its start values and a request takes no shot. A test of an app
+that asks for shots states ``evolve`` in the ``config:`` of the ``profile``
+it hands the fixture, and the backend's connector then runs them, with no
+container:
+
+.. code-block:: python
+
+   profile = {"config": {"control_system.connector.virtual_accelerator.evolve": True}}
+
+A shot lives in the connector that took the request, so read its outcome
+through the same backend; :ref:`Shots in process <va-in-process-evolve>` says
+what a second connector sees.
+
+A backend that reads a corpus (`Read a document corpus`_) is tested with no
+sidecar: ``corpus_stand_in`` makes ``corpus(name)`` answer from a directory
+of your own and a list of hits until the test ends.
+
+.. code-block:: python
+
+   from osprey.apps.sdk import CorpusHit
+
+   def test_search_lists_the_matching_procedure(corpus_stand_in, tmp_path):
+       (tmp_path / "bakeout.md").write_text("# Bakeout\n")
+       corpus_stand_in(
+           "procedures",
+           tmp_path,
+           [CorpusHit("bakeout.md", "Bakeout", 1.0, 1, "1: # Bakeout")],
+       )
+       ...
+
+Every search returns those hits, cut to the asked ``limit``;
+``unavailable=True`` makes every search raise ``CorpusUnavailable`` instead.
+Outside pytest the same thing is the context manager
+``osprey.apps.sdk.testing.corpus_stand_in``.
 
 Dependencies
 ============
@@ -642,6 +801,9 @@ Every level refuses unknown keys. Defaults in brackets.
 
    * - Key
      - Meaning
+   * - ``contract``
+     - Required. The application contract number the app is written for
+       (`The manifest`_).
    * - ``name``
      - The app's name, ``[a-z0-9-]+``; also its directory, its panel id and
        its tool server's name.
@@ -668,6 +830,10 @@ Every level refuses unknown keys. Defaults in brackets.
    * - ``containers.<key>.state``
      - A directory kept across restarts, relative to the deployment's state
        zone.
+   * - ``containers.<key>.corpora``
+     - The qmd corpora a ``runtime: osprey`` container reads and searches,
+       each declared under ``services.qmd.corpora`` with a ``source``
+       (`Read a document corpus`_).
    * - ``containers.<key>.env``
      - Host environment variable names passed into the container.
    * - ``containers.<key>.port``
@@ -697,11 +863,10 @@ Every level refuses unknown keys. Defaults in brackets.
        ``HEAD`` and ``OPTIONS`` read, every other method writes.
    * - ``panel.roster_grant``
      - Required when a roster card shows the panel: ``{}`` hands each such
-       card's secret to the panel's container. The build refuses the panel
-       without it.
-   * - ``panel.roster_grant.single_user_alias`` [false]
-     - The panel works for the alias login of a single-user deployment,
-       which has no roster.
+       card's secret to the panel's container, and on a single-user
+       deployment it names the one operator, so the panel's writes are
+       recorded under ``deployment.host_identity``. The build refuses the
+       panel without it.
    * - ``tools.module``
      - The Python module run as the tool server.
    * - ``tools.read``

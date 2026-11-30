@@ -23,6 +23,7 @@ which OSPREY depends on directly, so the check always runs.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import inspect
 import json
 import os
@@ -33,16 +34,26 @@ from typing import Any
 
 import pytest
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from osprey.services.bluesky_bridge import plan_loader, preflight, qserver_startup
 from osprey.services.bluesky_bridge.devices.connector import ConnectorReadable, ConnectorSettable
+from osprey.services.bluesky_bridge.plan_fields import (
+    MovableChannel,
+    MovableChannels,
+    ReadableChannels,
+    channel_roles,
+    resolve_plan_args,
+)
+from osprey.services.bluesky_bridge.plan_types import PlanSpec
+from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
 from osprey_connectors_tests._harness import (
     isolate_verdict_environment,
     reset_verdict_state,
     write_control_context,
 )
 from tests.facility.served_tree import served_tree
+from tests.services.bluesky_bridge._fake_connector import FakeConnector as SharedFakeConnector
 
 _PLAN_DIRS_ENV = "BLUESKY_PLAN_DIRS"
 
@@ -836,10 +847,75 @@ def test_a_channel_named_by_an_undeclared_field_is_not_resolvable(
 
     message = str(excinfo.value)
     assert "bpm_01" in message
-    assert "do not declare as a movable or readable channel" in message
+    assert "do not declare as a movable, triggered or readable channel" in message
     # And it still names what this worker actually has, which is what tells an
     # author the device is there and the declaration is what is missing.
     assert "corrector_01" in message
+
+
+class _StatesATriggerWrite:
+    """A device whose trigger states one write: a device a plan triggers."""
+
+    def trigger_writes(self) -> tuple[ChannelWrite, ...]:
+        return (ChannelWrite("ES1:MCA01:ACQ", 1),)
+
+
+def test_a_triggerable_named_as_readable_is_refused_before_the_plan_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plans = _catalog(tmp_path, monkeypatch)
+    built: list[Any] = []
+    spec = plans["sample_scan"]
+    plans["sample_scan"] = dataclasses.replace(
+        spec, plan=lambda devices, params: built.append(params) or spec.plan(devices, params)
+    )
+    devices = {"corrector_01": object(), "bpm_01": _StatesATriggerWrite()}
+
+    plan_function = qserver_startup.build_plan_functions(devices, plans)["sample_scan"]
+
+    with pytest.raises(ValueError) as raised:
+        next(plan_function(**_sample_kwargs()))
+    assert str(raised.value) == (
+        "plan 'sample_scan' names 'bpm_01' as a readable channel; 'bpm_01' is triggered, "
+        "not read — declare it under a triggered field"
+    )
+    assert built == []
+
+
+class _Records:
+    """A device that records the data keys it states."""
+
+    def __init__(self, *keys: str) -> None:
+        self.keys = keys
+
+    def data_keys(self) -> tuple[str, ...]:
+        return self.keys
+
+
+#: The refusal ``sample_scan`` meets when its two devices record one key.
+_COLLISION = (
+    "refusing plan 'sample_scan' before it writes anything: devices 'corrector_01' and "
+    "'bpm_01' both record 'SR:BPM:01:X'; declare one of them"
+)
+
+
+def test_a_colliding_plan_is_refused_before_the_probe_and_before_the_plan_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plans = _catalog(tmp_path, monkeypatch)
+    built: list[Any] = []
+    spec = plans["sample_scan"]
+    plans["sample_scan"] = dataclasses.replace(
+        spec, plan=lambda devices, params: built.append(params) or spec.plan(devices, params)
+    )
+    devices = {"corrector_01": _Records("SR:BPM:01:X"), "bpm_01": _Records("SR:BPM:01:X")}
+
+    plan_function = qserver_startup.build_plan_functions(devices, plans)["sample_scan"]
+
+    with pytest.raises(ValueError) as raised:
+        next(plan_function(**_sample_kwargs()))
+    assert str(raised.value) == _COLLISION
+    assert built == []
 
 
 def test_filtering_leaves_the_wrapper_annotations_untouched(
@@ -1056,7 +1132,7 @@ def test_previewing_a_plan_probes_no_channel_at_all(
 ) -> None:
     """A read-only walk moves nothing, so it has nothing to refuse.
 
-    ``collect_channel_moves`` consumes the wrapper's messages without executing
+    ``walk_launch`` consumes the wrapper's messages without executing
     any of them and with no RunEngine behind it, so the probe is never awaited
     — a preview must not turn into control-system traffic on the strength of a
     question about a run that is not happening.
@@ -1331,15 +1407,18 @@ def test_no_tiled_uri_means_no_tiled_writer() -> None:
     assert qserver_startup.build_tiled_writer(env={}) is None
 
 
-def test_tiled_writer_is_built_from_the_uri_and_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_tiled_writer_keeps_every_array_in_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The writer is built from the URI and API key, and keeps every array reading
+    in the run's table, the one part the data route reads."""
     import bluesky.callbacks.tiled_writer as tiled_writer_module
 
     calls: list[tuple[str, Any]] = []
 
     class _FakeTiledWriter:
         @staticmethod
-        def from_uri(uri: str, api_key: str | None = None) -> str:
-            calls.append((uri, api_key))
+        def from_uri(uri: str, **kwargs: Any) -> str:
+            calls.append((uri, kwargs.pop("api_key", None)))
+            assert kwargs == {"max_array_size": -1}
             return "writer"
 
     monkeypatch.setattr(tiled_writer_module, "TiledWriter", _FakeTiledWriter)
@@ -1501,6 +1580,117 @@ def test_startup_script_contains_no_relative_imports_anywhere() -> None:
     )
 
 
+_WORKER_DRIVER = """
+import json
+import os
+import sys
+from pathlib import Path
+
+from bluesky_queueserver.manager.profile_ops import (
+    load_script_into_existing_nspace,
+    load_startup_script,
+)
+from osprey_connectors.factory import ConnectorFactory
+
+
+class _Value:
+    def __init__(self, value):
+        self.value = value
+        self.timestamp = 0.0
+
+
+class _Connector:
+    async def connect(self, _config):
+        return None
+
+    async def read_channel(self, _address, **_kwargs):
+        return _Value(0.0)
+
+
+ConnectorFactory.build_control_system_connector = staticmethod(
+    lambda *_args, **_kwargs: (_Connector(), {})
+)
+
+script = Path(sys.argv[1])
+namespace = load_startup_script(str(script))
+plan_args = {"movable": "corrector_01", "readable": "bpm_01", "targets": [0.0, 0.5]}
+catalog = namespace["preview_plan"]("trajectory_scan", plan_args)
+source = Path(os.environ["SESSION_PLAN_FILE"]).read_text(encoding="utf-8")
+from osprey.services.bluesky_bridge.session_upload import build_upload_script
+
+load_script_into_existing_nspace(
+    script=build_upload_script("session_scan", source),
+    nspace=namespace,
+    script_root_path=str(script.parent),
+)
+session = namespace["preview_plan"]("session_scan", plan_args)
+print(json.dumps({"catalog": catalog, "session": session}))
+"""
+"""Opens a worker environment the way the manager does and previews one catalog
+plan and one uploaded session plan in it: upstream's ``load_startup_script``
+on the script at ``argv[1]``, then the bridge's own upload script through
+upstream's ``load_script_into_existing_nspace``. Only the connector is a
+double, and nothing of the bridge is imported before the script runs, as in
+the worker. Run in a fresh interpreter, because the loader edits
+``sys.modules``."""
+
+
+def test_a_worker_opened_from_the_staged_script_previews_catalog_and_session_plans(
+    tmp_path: Path,
+) -> None:
+    """The worker keeps one copy of the bridge modules it built its devices from.
+
+    Upstream drops from ``sys.modules`` every module loaded from the startup
+    script's directory once the script has run, and again after every upload.
+    Run in place, the script's directory is the bridge package: the pre-flight
+    walk and a session plan's upload would then import a second copy of
+    ``plan_writes``, whose ``ChannelWrite`` the devices' stated writes are no
+    instance of, and both previews would refuse a declared write as unstated.
+    The staged copy, in a directory of its own, is what the manager loads.
+    """
+    import subprocess
+    import sys
+
+    plans = tmp_path / "plans"
+    plans.mkdir()
+    (plans / "trajectory_scan.py").write_text(_trajectory_plan_source("trajectory_scan"))
+    session_plan = tmp_path / "session_scan.py"
+    session_plan.write_text(_trajectory_plan_source("session_scan"))
+    env = {
+        **os.environ,
+        **_stock_devices_env(tmp_path),
+        _PLAN_DIRS_ENV: str(plans),
+        "SESSION_PLAN_FILE": str(session_plan),
+    }
+
+    script = qserver_startup.stage_startup_script()
+    try:
+        assert script.read_bytes() == Path(qserver_startup.__file__).read_bytes()
+        assert [path.name for path in script.parent.iterdir()] == [script.name]
+        completed = subprocess.run(
+            [sys.executable, "-c", _WORKER_DRIVER, str(script)],
+            env=env,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    finally:
+        script.unlink()
+        script.parent.rmdir()
+
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    previews = json.loads(completed.stdout.strip().splitlines()[-1])
+    for kind in ("catalog", "session"):
+        preview = previews[kind]
+        assert preview["ok"] is True, f"the {kind} plan's preview failed: {preview}"
+        assert preview["total_writes"] == 2, preview
+        assert [write["channel"] for write in preview["writes"]] == [
+            _CORRECTOR_ENTRY["setpoint"]
+        ], preview
+
+
 def test_plan_function_annotations_are_real_objects_not_pep563_strings() -> None:
     """The manager builds each plan's validation model off `inspect.signature`.
 
@@ -1562,11 +1752,13 @@ def test_plan_function_annotations_are_real_objects_not_pep563_strings() -> None
 # every read and write the device layer would perform.
 
 
-def _trajectory_plan_source(name: str) -> str:
+def _trajectory_plan_source(name: str, *, writes: bool = True, moves: bool = True) -> str:
     """A catalog plan whose message stream drives one movable channel.
 
     Targets are numpy scalars, as every stock bluesky scan's are: the preview
-    has to reduce them to plain JSON numbers on the way out.
+    has to reduce them to plain JSON numbers on the way out. ``writes`` is the
+    plan's declaration; ``moves`` False drops the ``set`` messages, leaving a
+    launch that only triggers and reads.
     """
     return (
         "import numpy\n"
@@ -1579,7 +1771,7 @@ def _trajectory_plan_source(name: str) -> str:
         "PLAN_METADATA = {\n"
         f'    "name": {name!r},\n'
         '    "description": "A sample catalog plan that moves one channel.",\n'
-        '    "writes": True,\n'
+        f'    "writes": {writes!r},\n'
         "}\n\n\n"
         "class PARAMS(BaseModel):\n"
         "    movable: MovableChannel\n"
@@ -1591,8 +1783,12 @@ def _trajectory_plan_source(name: str) -> str:
         "    def _gen():\n"
         "        yield Msg('open_run', None)\n"
         "        for target in params.targets:\n"
-        "            yield Msg('set', movable, numpy.float64(target))\n"
-        "            yield Msg('trigger', readable)\n"
+        + (
+            "            yield Msg('set', movable, numpy.float64(target))\n"
+            if moves
+            else "            numpy.float64(target)\n"
+        )
+        + "            yield Msg('trigger', readable)\n"
         "            yield Msg('read', readable)\n"
         "        yield Msg('close_run', None)\n"
         "    return _gen()\n"
@@ -1600,13 +1796,19 @@ def _trajectory_plan_source(name: str) -> str:
 
 
 def _trajectory_namespace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "trajectory_scan"
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str = "trajectory_scan",
+    *,
+    writes: bool = True,
+    moves: bool = True,
+    extra_devices: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], FakeConnector]:
     """A worker namespace holding the moving plan and the real devices it drives."""
     monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", tmp_path / "no-shipped-dir")
     directory = tmp_path / "preview-plans"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{name}.py").write_text(_trajectory_plan_source(name))
+    (directory / f"{name}.py").write_text(_trajectory_plan_source(name, writes=writes, moves=moves))
     monkeypatch.setenv(_PLAN_DIRS_ENV, str(directory))
 
     plans = dict(plan_loader.get_facility_plans().plans)
@@ -1616,6 +1818,7 @@ def _trajectory_namespace(
     devices = asyncio.run(
         qserver_startup.build_devices(env=_stock_devices_env(tmp_path), connector=connector)
     )
+    devices.update(extra_devices or {})
     namespace: dict[str, Any] = dict(devices)
     namespace.update(qserver_startup.build_plan_functions(devices, plans))
     return namespace, connector
@@ -1666,6 +1869,160 @@ def test_preview_counts_every_move_past_the_cap_and_flags_truncation(
     # end, and the end-to-end proof of this same contract has to walk a plan of
     # just over this many moves, so the number is what that walk costs.
     assert qserver_startup.PREVIEW_MOVE_CAP == 200
+
+
+def test_preview_lists_every_write_per_channel_with_value_and_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writes list names the channel address each device states it writes.
+
+    The plan also triggers ``bpm_01``, a readable with no ``trigger``: the
+    RunEngine refuses that message itself, so it writes nothing.
+    """
+    namespace, _connector = _trajectory_namespace(tmp_path, monkeypatch)
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        "trajectory_scan", _trajectory_kwargs(), namespace
+    )
+
+    assert preview["ok"] is True
+    assert preview["writes"] == [
+        {
+            "channel": _CORRECTOR_ENTRY["setpoint"],
+            "device": "corrector_01",
+            "value": None,
+            "count": 3,
+        }
+    ]
+    assert preview["total_writes"] == 3
+    assert preview["stop_writes"] == []
+
+
+class _StageWithCommand:
+    """A plan device whose ``set`` writes its setpoint and then a go command."""
+
+    name = "stage_01"
+
+    def set(self, value: Any) -> None:  # noqa: ARG002 - the bluesky verb signature
+        raise AssertionError("a preview never drives a device")
+
+    def set_writes(self, value: Any) -> tuple[Any, ...]:
+        from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
+
+        return (ChannelWrite("ES:STAGE:SP", value), ChannelWrite("ES:STAGE:GO", 1))
+
+
+def test_preview_counts_a_device_command_write_beside_its_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace, _connector = _trajectory_namespace(
+        tmp_path, monkeypatch, extra_devices={"stage_01": _StageWithCommand()}
+    )
+    kwargs = _trajectory_kwargs()
+    kwargs["movable"] = "stage_01"
+
+    preview = qserver_startup.preview_plan_in_namespace("trajectory_scan", kwargs, namespace)
+
+    assert preview["ok"] is True, preview.get("error")
+    assert preview["moves"] == [
+        {"channel": "stage_01", "target": 0.0},
+        {"channel": "stage_01", "target": 0.5},
+        {"channel": "stage_01", "target": 1.0},
+    ]
+    assert preview["writes"] == [
+        {"channel": "ES:STAGE:SP", "device": "stage_01", "value": None, "count": 3},
+        {"channel": "ES:STAGE:GO", "device": "stage_01", "value": 1, "count": 3},
+    ]
+    assert preview["total_writes"] == 2 * preview["total_moves"]
+
+
+def test_a_positioners_launch_states_what_its_stop_may_write_apart_from_its_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.services.bluesky_bridge.devices import connector as connector_module
+    from osprey_connectors.command import CommandAct
+
+    stage = connector_module.ConnectorPositioner(
+        FakeConnector(),
+        "ES:STAGE:POS:SP",
+        "ES:STAGE:POS:RB",
+        started_by=CommandAct("ES:STAGE:MOVE", "ES:STAGE:STATUS", 0, 5.0),
+        stopped_by="ES:STAGE:STOP",
+        name="stage_01",
+    )
+    namespace, _connector = _trajectory_namespace(
+        tmp_path, monkeypatch, extra_devices={"stage_01": stage}
+    )
+    kwargs = _trajectory_kwargs()
+    kwargs["movable"] = "stage_01"
+
+    preview = qserver_startup.preview_plan_in_namespace("trajectory_scan", kwargs, namespace)
+
+    assert preview["ok"] is True, preview.get("error")
+    assert preview["stop_writes"] == [
+        {"channel": "ES:STAGE:STOP", "device": "stage_01", "value": connector_module.PRESS_VALUE}
+    ]
+    assert "ES:STAGE:STOP" not in {entry["channel"] for entry in preview["writes"]}
+    assert preview["total_writes"] == 2 * preview["total_moves"]
+
+
+def test_preview_of_a_launch_that_writes_nothing_states_zero_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace, _connector = _trajectory_namespace(tmp_path, monkeypatch, moves=False)
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        "trajectory_scan", _trajectory_kwargs(), namespace
+    )
+
+    assert preview["ok"] is True
+    assert preview["writes"] == []
+    assert preview["total_writes"] == 0
+    assert preview["total_moves"] == 0
+
+
+def test_preview_refuses_a_launch_that_writes_under_writes_false(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace, connector = _trajectory_namespace(tmp_path, monkeypatch, writes=False)
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        "trajectory_scan", _trajectory_kwargs(), namespace
+    )
+
+    assert preview["ok"] is False
+    assert (
+        "plan 'trajectory_scan' does not declare writes: true and this launch writes "
+        f"{_CORRECTOR_ENTRY['setpoint']}"
+    ) in preview["error"]
+    assert preview["writes"] == []
+    assert preview["total_writes"] is None
+    assert connector.writes == []
+
+
+class _SilentStage:
+    """A plan device that can be set but states nothing about what that writes."""
+
+    name = "stage_01"
+
+    def set(self, value: Any) -> None:  # noqa: ARG002 - the bluesky verb signature
+        raise AssertionError("a preview never drives a device")
+
+
+def test_preview_refuses_a_device_that_does_not_state_its_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    namespace, _connector = _trajectory_namespace(
+        tmp_path, monkeypatch, extra_devices={"stage_01": _SilentStage()}
+    )
+    kwargs = _trajectory_kwargs()
+    kwargs["movable"] = "stage_01"
+
+    preview = qserver_startup.preview_plan_in_namespace("trajectory_scan", kwargs, namespace)
+
+    assert preview["ok"] is False
+    assert "device 'stage_01' does not state the channels its set writes" in preview["error"]
+    assert preview["total_writes"] is None
 
 
 def test_preview_payload_is_json_serializable(
@@ -1823,3 +2180,316 @@ def test_preview_plan_is_a_function_the_manager_executes_not_a_plan_it_runs(
     )
     assert "trajectory_scan" in existing_plans
     assert "preview_plan" not in existing_plans
+
+
+# ---------------------------------------------------------------------------
+# A queued item states every parameter: the worker fills no default
+# ---------------------------------------------------------------------------
+
+
+class _Counted:
+    """A default factory that answers a new channel name on every call."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> list[str]:
+        self.calls += 1
+        return [f"DEV_{self.calls}"]
+
+
+def _counted_spec(where: str, factory: _Counted, seen: list[Any]) -> PlanSpec[Any]:
+    """A catalog plan whose one factory default sits at the top level or nested."""
+
+    class _Axis(BaseModel):
+        setpoint: MovableChannel
+        monitors: ReadableChannels = (
+            Field(default_factory=factory) if where == "nested" else Field(default_factory=list)
+        )
+
+    class _Params(BaseModel):
+        correctors: MovableChannels = (
+            Field(default_factory=factory) if where == "top" else Field(default_factory=list)
+        )
+        axes: list[_Axis] = Field(default_factory=list)
+
+    def _plan(_devices: Any, params: Any) -> Generator[Any, Any, Any]:
+        seen.append(params)
+        yield from ()
+
+    return PlanSpec(
+        name="counted_scan", plan=_plan, schema=_Params, roles=tuple(channel_roles(_Params))
+    )
+
+
+@pytest.mark.parametrize("where", ["top", "nested"])
+def test_a_queued_factory_default_is_not_made_again_at_run_time(where: str) -> None:
+    factory = _Counted()
+    seen: list[Any] = []
+    spec = _counted_spec(where, factory, seen)
+    resolved = resolve_plan_args(spec.schema, {"axes": [{"setpoint": "COR1"}]})
+    assert factory.calls == 1
+    devices = {"COR1": object(), "DEV_1": object(), "DEV_2": object()}
+
+    plan_function = qserver_startup.build_plan_functions(devices, {spec.name: spec})[spec.name]
+    with pytest.raises(StopIteration):
+        next(plan_function(**resolved))
+
+    assert factory.calls == 1
+    (params,) = seen
+    queued = params.correctors if where == "top" else params.axes[0].monitors
+    assert queued == ["DEV_1"]
+
+
+def test_preview_of_a_resolved_set_calls_no_factory() -> None:
+    factory = _Counted()
+    spec = _counted_spec("top", factory, [])
+    resolved = resolve_plan_args(spec.schema, {})
+    plan_function = qserver_startup.build_plan_functions({"DEV_1": object()}, {spec.name: spec})[
+        spec.name
+    ]
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        spec.name, resolved, {spec.name: plan_function}
+    )
+
+    assert preview["ok"] is True, preview
+    assert factory.calls == 1
+
+
+# ---------------------------------------------------------------------------
+# A command the plan triggers: an abort ends it before its write
+# ---------------------------------------------------------------------------
+
+_ACT_TIMEOUT_S = 5.0
+"""The act bound the device file states for the triggered command."""
+
+_TRIGGERABLE_ENTRY = {
+    "name": "mca_01",
+    "command": "ES1:MCA01:ACQ",
+    "status": "ES1:MCA01:ACQ_STATUS",
+    "idle": 0,
+    "timeout_s": _ACT_TIMEOUT_S,
+}
+
+
+class _TriggerConnector(SharedFakeConnector):
+    """The shared fake, answering the pre-flight's probe for every address."""
+
+    async def validate_channel(self, address: str) -> bool:  # noqa: ARG002 - the probe signature
+        return True
+
+
+def _triggering_plan_source(name: str) -> str:
+    """A catalog plan that triggers one declared command and waits for its act."""
+    return (
+        "from bluesky.utils import Msg\n"
+        "from pydantic import BaseModel\n\n"
+        "from osprey.services.bluesky_bridge.plan_fields import TriggeredChannel\n\n\n"
+        "PLAN_METADATA = {\n"
+        f'    "name": {name!r},\n'
+        '    "description": "A sample catalog plan that triggers one command.",\n'
+        '    "writes": True,\n'
+        "}\n\n\n"
+        "class PARAMS(BaseModel):\n"
+        "    detector: TriggeredChannel\n\n\n"
+        "def build_plan(devices, params):\n"
+        "    detector = devices[params.detector]\n"
+        "    def _gen():\n"
+        "        yield Msg('open_run', None)\n"
+        "        yield Msg('checkpoint', None)\n"
+        "        yield Msg('trigger', detector, group='shot')\n"
+        "        yield Msg('wait', None, group='shot')\n"
+        "        yield Msg('close_run', None)\n"
+        "    return _gen()\n"
+    )
+
+
+def test_an_abort_cancels_an_unfinished_trigger_and_nothing_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OSPREY aborts a run by pausing it and aborting the paused run. A trigger
+    still reading its status when the pause lands is cancelled there, and the
+    command is never written."""
+    import threading
+
+    from bluesky import RunEngine
+    from bluesky.utils import RunEngineInterrupted
+
+    connector = _TriggerConnector(readbacks={_TRIGGERABLE_ENTRY["status"]: 0})
+    connector.responses[_TRIGGERABLE_ENTRY["command"]] = (_TRIGGERABLE_ENTRY["status"], [1, 0])
+    connector.hold_reads.add(_TRIGGERABLE_ENTRY["status"])
+    plans = _catalog(tmp_path, monkeypatch, "shot", source=_triggering_plan_source)
+    devices = asyncio.run(
+        qserver_startup.build_devices(
+            env=_devices_env(tmp_path, {"triggerables": [_TRIGGERABLE_ENTRY]}),
+            connector=connector,
+        )
+    )
+    plan_function = qserver_startup.build_plan_functions(devices, plans)["shot"]
+    run_engine = RunEngine(context_managers=[])
+    ended: list[BaseException] = []
+
+    def _run() -> None:
+        try:
+            run_engine(plan_function(detector="mca_01"))
+        except BaseException as exc:
+            ended.append(exc)
+
+    run = threading.Thread(target=_run)
+
+    run.start()
+    assert connector.read_held.wait(timeout=2 * _ACT_TIMEOUT_S), "the trigger never read"
+    run_engine.request_pause(defer=False)
+    run.join(timeout=2 * _ACT_TIMEOUT_S)
+    assert not run.is_alive()
+    assert [type(exc) for exc in ended] == [RunEngineInterrupted]
+    assert run_engine.state == "paused"
+    assert connector.held_read_cancelled.wait(timeout=2 * _ACT_TIMEOUT_S), (
+        "the pause left the trigger running"
+    )
+    run_engine.abort()
+
+    assert run_engine.state == "idle"
+    assert connector.write_calls == []
+
+
+class _CountsItsCancels(_StatesATriggerWrite):
+    """A device a plan triggers, counting how often its trigger is cancelled."""
+
+    def __init__(self) -> None:
+        self.cancels = 0
+
+    def cancel_trigger(self) -> None:
+        self.cancels += 1
+
+
+def test_the_catalog_wrapper_cancels_on_every_end_but_the_plans_own_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plans = _catalog(tmp_path, monkeypatch, "shot", source=_triggering_plan_source)
+    detector = _CountsItsCancels()
+    plan_function = qserver_startup.build_plan_functions({"mca_01": detector}, plans)["shot"]
+
+    # The plan's own return cancels nothing.
+    assert [message.command for message in plan_function(detector="mca_01")] == [
+        "open_run",
+        "checkpoint",
+        "trigger",
+        "wait",
+        "close_run",
+    ]
+    assert detector.cancels == 0
+
+    # An exception thrown into the run, and a run closed early, each cancel once.
+    run = plan_function(detector="mca_01")
+    next(run)
+    with pytest.raises(RuntimeError):
+        run.throw(RuntimeError("aborted"))
+    assert detector.cancels == 1
+
+    run = plan_function(detector="mca_01")
+    next(run)
+    run.close()
+    assert detector.cancels == 2
+
+
+# ---------------------------------------------------------------------------
+# describe_devices: what each plan device is and records, reading nothing
+# ---------------------------------------------------------------------------
+
+
+class _RefusingConnector:
+    """A connector every read and write of which fails the test."""
+
+    async def read_channel(self, address: str) -> Any:
+        raise AssertionError(f"describe_devices read {address}")
+
+    async def write_channel_checked(self, address: str, value: Any, **_: Any) -> Any:
+        raise AssertionError(f"describe_devices wrote {value!r} to {address}")
+
+
+def _described_namespace() -> dict[str, Any]:
+    from osprey.services.bluesky_bridge.devices.connector import (
+        ConnectorDetector,
+        ConnectorPositioner,
+        ConnectorTriggerable,
+    )
+    from osprey.services.bluesky_bridge.devices.specs import ReadableSpec
+    from osprey_connectors.command import CommandAct
+
+    connector = _RefusingConnector()
+    results = (
+        ReadableSpec("DET:COUNTS", "DET:COUNTS", unit="counts"),
+        ReadableSpec("DET:STATE", "DET:STATE", value_type="enum", options=("OK", "LOW")),
+        ReadableSpec("DET:SPECTRUM", "DET:SPECTRUM", shape=(4,), value_type="waveform"),
+    )
+    return {
+        "RE": object(),
+        "sp1": ConnectorSettable(connector, "SP1:SP", "SP1:RB", name="sp1", unit="mm"),
+        "stage": ConnectorPositioner(
+            connector,
+            "STAGE:SP",
+            "STAGE:RB",
+            name="stage",
+            started_by=CommandAct("STAGE:GO", "STAGE:STATUS", 0, 5.0),
+        ),
+        "rb1": ConnectorReadable(connector, "RB1", name="rb1"),
+        "shutter": ConnectorTriggerable(
+            connector, "SHUT:CMD", "SHUT:STATUS", 0, 5.0, name="shutter"
+        ),
+        "det": ConnectorDetector(
+            connector, "DET:ACQ", "DET:STATUS", 0, 5.0, results=results, name="det"
+        ),
+    }
+
+
+def test_describe_devices_states_each_kind_and_its_keys_and_reads_nothing() -> None:
+    """Each device's kind is its class's, and what it records is its own
+    ``describe()``, in recorded order; the refusing connector proves nothing
+    is read or written."""
+    namespace = _described_namespace()
+    names = ["sp1", "stage", "rb1", "shutter", "det"]
+
+    described = qserver_startup.describe_devices_in_namespace(names, namespace)
+
+    assert {name: entry["kind"] for name, entry in described.items()} == {
+        "sp1": "settable",
+        "stage": "settable",
+        "rb1": "readable",
+        "shutter": "triggerable",
+        "det": "detector",
+    }
+    for name in names:
+        device = namespace[name]
+        assert list(described[name]["data_keys"]) == list(device.data_keys())
+        assert described[name]["data_keys"] == asyncio.run(device.describe())
+    assert described["det"]["data_keys"]["DET:STATE"]["choices"] == ["OK", "LOW"]
+    assert json.loads(json.dumps(described)) == described
+
+
+def test_describe_devices_leaves_out_a_name_it_does_not_hold() -> None:
+    namespace = _described_namespace()
+
+    described = qserver_startup.describe_devices_in_namespace(
+        ["det", "nowhere", "RE", 3, "det"], namespace
+    )
+
+    assert list(described) == ["det"]
+    assert qserver_startup.describe_devices_in_namespace("det", namespace) == {}
+
+
+def test_every_connector_device_class_has_a_kind() -> None:
+    """The kind table names every plan-device class the worker builds."""
+    from osprey.services.bluesky_bridge.devices import connector
+    from osprey.services.bluesky_bridge.plan_fields import DEVICE_KINDS
+
+    built = {
+        name
+        for name, value in vars(connector).items()
+        if inspect.isclass(value)
+        and value.__module__ == connector.__name__
+        and callable(getattr(value, "data_keys", None))
+    }
+
+    assert built == set(DEVICE_KINDS)

@@ -33,10 +33,11 @@ from typing import cast
 
 import click
 
+from osprey.repo_layout import entry as root_entry
 from osprey_connectors.types import TIER_WORDS
 
 from .output import note, report, warn
-from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
+from .repo_resolver import PROFILE_FILENAME, repo_option
 from .styles import Styles
 
 #: Retired shorthand. It stood for a facility out of a table of named
@@ -542,9 +543,10 @@ def _configured_agents(profile: dict) -> list[str]:
 def _application_agents(repo_root: Path, profile: dict) -> list[str]:
     """The agent names the applications the profile's ``apps:`` block names carry.
 
-    Empty when an application does not load: ``osprey build`` names that problem.
+    Empty when an application does not load, after a warning that prints every
+    refusal as ``osprey app check`` prints it; ``osprey build`` refuses the same.
     """
-    from osprey.apps.errors import AppManifestError
+    from osprey.apps.errors import AppManifestError, refusal_lines
     from osprey.apps.loader import load
 
     apps = profile.get("apps")
@@ -552,7 +554,11 @@ def _application_agents(repo_root: Path, profile: dict) -> list[str]:
         return []
     try:
         manifests = load(repo_root, [str(name) for name in apps])
-    except AppManifestError:
+    except AppManifestError as exc:
+        warn(
+            "An application's app.yml is refused, so its agents are not checked",
+            "\n".join(refusal_lines(exc.violations)),
+        )
         return []
     return sorted({agent for manifest in manifests for agent in manifest.agents})
 
@@ -607,7 +613,7 @@ def _model_check(repo_root: Path, pairs: tuple[str, ...]) -> list[tuple[str, str
         _refuse_alias_word(f"{AGENT_MODELS_KEY}.{agent}", pins[agent], provider, served)
 
     errors = agent_model_pin_errors(
-        repo_root / "agents",
+        repo_root / root_entry("agents").path,
         pins,
         {*FRAMEWORK_AGENTS, *_configured_agents(profile), *_application_agents(repo_root, profile)},
     )
@@ -665,6 +671,7 @@ def set(pairs: tuple[str, ...], repo: Path | None) -> None:
     from ruamel.yaml.error import YAMLError
 
     from osprey.deployment.staleness import check_drift
+    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
 
     from .build_profile import write_back_cli_overrides
@@ -683,7 +690,7 @@ def set(pairs: tuple[str, ...], repo: Path | None) -> None:
     layer_refusal = bundled_layer_dir_refusal(Path.cwd() if repo is None else repo)
     if layer_refusal is not None:
         raise click.UsageError(layer_refusal)
-    repo_root = find_repo_root(repo)
+    repo_root = deployment_root(repo)
     profile_path = repo_root / PROFILE_FILENAME
 
     before = _refuse_unparsable(profile_path)

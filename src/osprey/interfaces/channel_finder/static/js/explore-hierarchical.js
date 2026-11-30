@@ -4,11 +4,12 @@
  *
  * Progressive drill-down through hierarchy levels with multi-select
  * support on instance levels and "Build Channels" action.
- * Read-only: corrections go into data/facility/fixes.yaml and take effect with
+ * Read-only: corrections go into facility/provenance/fixes.yaml and take effect with
  * `osprey build`.
  */
 
 import { fetchJSON } from './api.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 import { showToast } from '/design-system/js/toast.js';
 import { esc, messageOf } from './utils.js';
 import { computeSelection } from './explore-selection.js';
@@ -43,10 +44,10 @@ export function setShowDescriptions(val) {
 export async function mountHierarchical(container) {
   container.innerHTML = `
     <div class="cf-corrections-info">
-      Corrections go in <code>data/facility/fixes.yaml</code> and take effect with <code>osprey build</code>.
+      Corrections go in <code>facility/provenance/fixes.yaml</code> and take effect with <code>osprey build</code>.
     </div>
     <div class="miller-container" id="miller-container">
-      <div class="loading-center"><div class="loading-spinner"></div> Loading hierarchy...</div>
+      ${loadingStateHtml('Loading the hierarchy')}
     </div>
   `;
 

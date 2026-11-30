@@ -373,14 +373,6 @@ code {
   font-size: 10px;
 }
 
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 /* ================================================================
    JSON Viewer (syntax-highlighted)
@@ -502,17 +494,6 @@ code {
   font-family: var(--font-mono);
   font-size: var(--art-text-xs);
   color: var(--text-muted);
-  letter-spacing: var(--tracking-wide);
-}
-
-.ts-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--art-space-8);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--art-text-xs);
   letter-spacing: var(--tracking-wide);
 }
 
@@ -842,33 +823,10 @@ code {
   transition: all var(--transition-fast);
 }
 
-/* Spinner shown during compose */
-.logbook-spinner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--art-space-3);
-  padding: var(--art-space-8);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--art-text-sm);
-}
-
-.logbook-spinner::before {
-  content: '';
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-default);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: logbook-spin 0.8s linear infinite;
-}
-
-@keyframes logbook-spin {
-  to {
-    transform: rotate(360deg);
-  }
+/* Another page of the data table is being read: the loading bar on the
+   table's top edge (timeseries.js). */
+.ts-table-refresh {
+  margin-bottom: -2px;
 }
 
 /* Error banner */

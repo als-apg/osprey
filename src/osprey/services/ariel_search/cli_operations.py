@@ -15,6 +15,7 @@ caller states none.
 from __future__ import annotations
 
 import asyncio
+import shutil
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -310,7 +311,7 @@ def check_vocabulary(
     """
     from osprey.services.ariel_search.config import VocabularyConfig
     from osprey.services.ariel_search.vocabulary import load_vocabulary
-    from osprey.utils.config_paths import resolve_config_relative_path
+    from osprey.utils.config_paths import resolve_facility_file_path
 
     block = config_dict.get("vocabulary")
     if not isinstance(block, dict):
@@ -335,7 +336,7 @@ def check_vocabulary(
         if not resolved.is_absolute():
             resolved = (Path.cwd() / resolved).resolve()
     elif vocabulary_config.path:
-        resolved = resolve_config_relative_path(vocabulary_config.path, config_dir)
+        resolved = resolve_facility_file_path(vocabulary_config.path, config_dir)
     else:
         return {
             "status": "error",
@@ -1663,8 +1664,6 @@ def _wipe_qmd_mirror(mirror_root: Path) -> int:
     Returns:
         Number of markdown files removed.
     """
-    import shutil
-
     if not mirror_root.is_dir():
         return 0
 

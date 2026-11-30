@@ -237,7 +237,15 @@ class TestDeclaredEnvironmentIsRecordedVerbatim:
         """The declared base is an input, recorded as provenance. Nothing else —
         in particular no build-machine path — joins it."""
         interpreter, config = declared
-        assert _interpreter_paths(config) == [("execution.environment.python", str(interpreter))]
+        recorded = _interpreter_paths(config)
+        assert ("execution.environment.python", str(interpreter)) in recorded
+        # The protected-path list names the same declared interpreter, so agent
+        # code cannot rewrite it; it records no second interpreter.
+        assert {value for _, value in recorded} == {str(interpreter)}
+        assert all(
+            path == "execution.environment.python" or path.startswith("protected_paths[")
+            for path, _ in recorded
+        )
 
 
 class TestRetiredPythonEnvPathIsIgnored:
@@ -259,6 +267,7 @@ class TestRetiredPythonEnvPathIsIgnored:
         return config_file
 
     def test_old_config_loads_without_error(self, tmp_path):
+        """It loads, and the retired key's sibling ``execution_method`` survives."""
         builder = ConfigBuilder(str(self._legacy_config(tmp_path)), load_env=False)
 
         assert builder.configurable["execution"]["execution_method"] == "local"
@@ -270,11 +279,6 @@ class TestRetiredPythonEnvPathIsIgnored:
         assert "python_env_path" not in execution
         # Jupyter-era kernel/gateway descriptions: retired alongside it.
         assert "modes" not in execution
-
-    def test_sibling_execution_keys_survive(self, tmp_path):
-        builder = ConfigBuilder(str(self._legacy_config(tmp_path)), load_env=False)
-
-        assert builder.configurable["execution"]["execution_method"] == "local"
 
     def test_it_is_logged_at_debug_not_warning(self, tmp_path, caplog):
         config_file = self._legacy_config(tmp_path)

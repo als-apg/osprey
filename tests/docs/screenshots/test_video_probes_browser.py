@@ -103,7 +103,13 @@ _TS = (
     '<div class="ts-info-bar"><span class="ts-badge">CH</span></div>'
     '<div class="ts-chart-container" data-ts-chart>{chart}</div></div></div>'
 )
-_TS_LOADING = '<div class="ts-viewport-container"><div class="ts-loading">Loading timeseries data...</div></div>'
+# The design system's loading state, in a viewer that has no content yet.
+_LOADING = (
+    '<div class="osprey-loading osprey-loading--compact osprey-state" role="status">'
+    '<p class="osprey-loading-text osprey-state-message">Loading the time series</p>'
+    '<div class="osprey-loading-bar" aria-hidden="true"></div></div>'
+)
+_TS_LOADING = f'<div class="ts-viewport-container">{_LOADING}</div>'
 _DRAWN = (
     '<div class="scatterlayer"><g class="trace"></g></div>'
     "<script>document.querySelector('[data-ts-chart]')._fullLayout = {};</script>"
@@ -125,6 +131,8 @@ _DRAWN = (
         ("", '<iframe src="/files/abc123/plot.html" srcdoc="<div>plot</div>"></iframe>', True),
         ("", _TS.format(chart=""), False),
         ("", _TS_LOADING, False),
+        ("", f'<div class="md-preview-container">{_LOADING}</div>', False),
+        ("", _LOADING, False),
         ("", _TS.format(chart=_DRAWN), True),
     ],
     ids=[
@@ -140,6 +148,8 @@ _DRAWN = (
         "own-file",
         "timeseries-controls-only",
         "timeseries-loading",
+        "markdown-loading",
+        "viewer-loading",
         "timeseries-drawn",
     ],
 )

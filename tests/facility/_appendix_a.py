@@ -6,7 +6,7 @@ Appendix A of the relations design extends the example facility around sector
 end), one group and eighteen relation claims. The packaged example ships all
 of it; this module reads those records from the example by id (``ADDED_IDS``)
 and writes them, plus stubs of the existing records they reuse, as a
-self-contained ``data/facility`` tree.
+self-contained ``facility`` tree.
 
 Helpers:
 
@@ -49,6 +49,7 @@ from typing import Any, Literal
 
 import yaml
 
+from tests._builds import FRAMEWORK_CHECKS
 from tests._preset_data import packaged_facility_dir
 from tests.facility._synthetic_trees import write_tree
 
@@ -121,7 +122,7 @@ CLAIM_IDS: tuple[str, ...] = ADDED_IDS["claims"]
 # Where each record kind lives in a facility tree.
 _KIND_FILES: Mapping[str, str] = MappingProxyType(
     {
-        "documents": "documents.yaml",
+        "documents": "provenance/documents.yaml",
         "places": "records/places.yaml",
         "devices": "records/devices.yaml",
         "groups": "records/groups.yaml",
@@ -190,14 +191,14 @@ def appendix_a_tree(variant: Variant = "no_policy") -> dict[str, Any]:
         raise ValueError(f"unknown Appendix A variant {variant!r}")
     added = _example_records()
     tree: dict[str, Any] = {
-        "documents.yaml": added["documents"],
+        "provenance/documents.yaml": added["documents"],
         "records/places.yaml": [*_STUB_PLACES, *added["places"]],
         "records/devices.yaml": [*_STUB_DEVICES, *added["devices"]],
         "records/groups.yaml": added["groups"],
         "records/relations.yaml": added["claims"],
     }
     if variant == "located_in_precedence":
-        tree["policy.yaml"] = POLICY
+        tree["provenance/policy.yaml"] = POLICY
     return copy.deepcopy(tree)
 
 
@@ -225,7 +226,7 @@ def build_appendix_a(
     """Write the Appendix A tree under ``root`` and build its facility document.
 
     Args:
-        root: The ``data/facility`` directory to create.
+        root: The ``facility`` directory to create.
         variant: ``no_policy`` or ``located_in_precedence``; ignored when
             ``tree`` is given.
         tree: A tree to build in place of the variant's (for example one
@@ -234,11 +235,11 @@ def build_appendix_a(
     Returns:
         The built facility document.
     """
-    from osprey.facility.build import LATER_STAGES
-    from osprey.facility.validate import run_stages
+    from osprey_facility.build import LATER_STAGES
+    from osprey_facility.validate import run_stages
 
     write_tree(root, appendix_a_tree(variant) if tree is None else tree)
-    report = run_stages(root, project_name="p", later=LATER_STAGES)
+    report = run_stages(root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS)
     if report.failed is not None:
         raise AssertionError([error.format_message() for error in report.errors])
     document = report.validated.document
@@ -272,13 +273,13 @@ def example_without_appendix_a(root: Path) -> Path:
     not written.
 
     Args:
-        root: The ``data/facility`` directory to create.
+        root: The ``facility`` directory to create.
 
     Returns:
         ``root``, the written facility directory.
     """
     shutil.copytree(packaged_facility_dir(), root)
-    (root / "policy.yaml").unlink()
+    (root / "provenance" / "policy.yaml").unlink()
     for kind, ids in ADDED_IDS.items():
         path = root / _KIND_FILES[kind]
         remaining = _without(path.read_text(encoding="utf-8"), set(ids))

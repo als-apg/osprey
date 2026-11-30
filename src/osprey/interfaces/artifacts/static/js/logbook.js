@@ -8,7 +8,7 @@
  *   P2a — Steering Panel (purpose, detail, nudge, context, model)
  *   P2b — Prompt Preview (read-only)
  *   P2c — Prompt Editor (editable textarea)
- *   P2d — Composing (spinner)
+ *   P2d — Composing (the loading state)
  *   P3  — Review Form (subject, details, tags → submit)
  *
  * Depends on: state.js (for getSelectedArtifact and getArtifacts)
@@ -331,7 +331,7 @@ async function onCreateDraft() {
   // Model selection: empty means the server's composition model
   if (steering.model) body.model = steering.model;
 
-  // NOW switch to composing spinner
+  // NOW switch to the composing state
   showPhase('composing');
 
   try {

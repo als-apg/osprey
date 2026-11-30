@@ -21,9 +21,9 @@ import pytest
 
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
-from osprey.facility.records import FacilityRecords
-from osprey.facility.views.channel_finder import hierarchical_document
+from osprey.facility.views.channel_finder import ABSENT, hierarchical_document
 from osprey.services.channel_finder.databases.hierarchical import HierarchicalChannelDatabase
+from osprey_facility.records import FacilityRecords
 
 AGENT_TEMPLATE = "claude_code/claude/agents/channel-finder.md.j2"
 
@@ -102,8 +102,11 @@ def _levels_a_request_may_leave_out(database: HierarchicalChannelDatabase) -> se
     """Levels above the last that an options request for the last may omit, by asking the check."""
     *above, last = database.hierarchy_levels
     omittable = set()
+    chosen: dict[str, str] = {}
+    for level in above:
+        chosen[level] = database.get_options_at_level(level, chosen)[0]["name"]
     for left_out in above:
-        selections = {level: "x" for level in above if level != left_out}
+        selections = {level: chosen[level] for level in above if level != left_out}
         try:
             database.get_options_at_level(last, selections)
         except ValueError as exc:
@@ -133,6 +136,24 @@ def test_no_navigation_step_tells_the_agent_to_skip_a_level(tmp_path, name):
     navigation = _section(prompt, "## Navigation Process")
 
     assert not re.search(r"(?i)\bskip", navigation), navigation
+
+
+@pytest.mark.parametrize("name", DATABASES)
+def test_the_prompt_says_options_are_chosen_by_their_listed_names(tmp_path, name):
+    document = DATABASES[name]()
+    (tmp_path / "db.json").write_text(json.dumps(document), encoding="utf-8")
+    database = HierarchicalChannelDatabase(str(tmp_path / "db.json"))
+    step = " ".join(
+        _section(_rendered_agent(tmp_path, document), "### Step 2: Navigate level by level").split()
+    )
+
+    assert "Select them by the exact names `get_options` returned" in step
+    assert "there is no wildcard" in step
+    first, second = database.hierarchy_levels[:2]
+    listed = database.get_options_at_level(first, {})[0]["name"]
+    for unlisted in ("*", f"{listed}X"):
+        with pytest.raises(ValueError, match=re.escape(repr(unlisted))):
+            database.get_options_at_level(second, {first: unlisted})
 
 
 def _tool_doc(module: str) -> str:
@@ -171,3 +192,81 @@ def test_the_build_channels_example_names_every_level_and_holds_a_channel(built_
     selections = ast.literal_eval(example.group(1))
     assert list(selections) == database.hierarchy_levels
     assert database.build_existing_channels(selections)["channels"]
+
+
+def test_several_values_at_a_level_offer_the_options_under_each(built_demo, tmp_path):
+    database = _demo_database(built_demo, tmp_path)
+    machine, sector, child, grandchild = database.hierarchy_levels[:4]
+    top, sectors = max(
+        (
+            (
+                m["name"],
+                [o["name"] for o in database.get_options_at_level(sector, {machine: m["name"]})],
+            )
+            for m in database.get_options_at_level(machine, {})
+        ),
+        key=lambda pair: len(pair[1]),
+    )
+    per_sector: dict[str, None] = {}
+    for one in sectors:
+        for option in database.get_options_at_level(child, {machine: top, sector: one}):
+            per_sector.setdefault(option["name"], None)
+    together = database.get_options_at_level(child, {machine: top, sector: sectors})
+
+    assert len(sectors) > 1
+    assert [o["name"] for o in together] == list(per_sector)
+    for cls in [o["name"] for o in together][:3]:
+        under_each = {
+            o["name"]
+            for one in sectors
+            for o in _options_or_none(database, grandchild, {machine: top, sector: one, child: cls})
+        }
+        options = database.get_options_at_level(
+            grandchild, {machine: top, sector: sectors, child: cls}
+        )
+        assert {o["name"] for o in options} == under_each
+
+
+def _options_or_none(database, level, selections):
+    """The options at *level*, or none when a selected value has no node there."""
+    try:
+        return database.get_options_at_level(level, selections)
+    except ValueError:
+        return []
+
+
+def _absent_section(prompt: str, token: str) -> str:
+    """The flattened body of the section on the *token* option."""
+    return " ".join(_section(prompt, f"### `{token}` options").split())
+
+
+def test_the_hierarchical_prompt_names_the_absent_option_from_the_code(tmp_path, monkeypatch):
+    section = _absent_section(_rendered_agent(tmp_path, DATABASES["built"]()), ABSENT)
+    assert f"An option `{ABSENT}` is a real node" in section
+
+    monkeypatch.setattr("osprey.cli.templates.manager.ABSENT", "~")
+    prompt = _rendered_agent(tmp_path, DATABASES["built"]())
+
+    assert f"### `{ABSENT}` options" not in prompt
+    assert "An option `~` is a real node" in _absent_section(prompt, "~")
+
+
+def test_the_template_spells_no_absent_literal():
+    source = (TemplateManager().template_root / AGENT_TEMPLATE).read_text(encoding="utf-8")
+
+    assert f"`{ABSENT}`" not in source
+
+
+def test_the_sentence_points_at_the_option_description(tmp_path):
+    section = _absent_section(_rendered_agent(tmp_path, DATABASES["built"]()), ABSENT)
+
+    assert "its description says which" in section
+
+
+def test_the_absent_option_is_not_the_selection_for_an_unmentioned_level(tmp_path):
+    section = _absent_section(_rendered_agent(tmp_path, DATABASES["built"]()), ABSENT)
+
+    assert "Select it only when what the question asks for really has no value" in section
+    assert "A level the question does not mention is not that case" in section
+    assert "select every one that applies" in section
+    assert "names none" not in section

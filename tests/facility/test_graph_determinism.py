@@ -28,8 +28,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from osprey.facility.build import build_facility
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views.graph import (
     CONTESTED_SUFFIX,
     RELATION_PREDICATES,
@@ -38,6 +36,9 @@ from osprey.facility.views.graph import (
     graph_text,
 )
 from osprey.facility.views.graph_iri import namespace
+from osprey_facility.build import build_facility
+from osprey_facility.records import FacilityRecords
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._appendix_a import (
     VARIANTS,
     appendix_a_tree,
@@ -58,7 +59,7 @@ from tests.facility.test_graph_view import (
 )
 
 if TYPE_CHECKING:
-    from osprey.facility.build import FacilityDocument
+    from osprey_facility.build import FacilityDocument
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -74,9 +75,13 @@ ALL_SETTINGS = [
 #: What ``BASE`` pinned for the demo graph and facility: ``EXPECTED_TRIPLES_LOADED`` in
 #: ``tests/integration/test_graphdb_store.py`` and the ``facility`` counts of
 #: ``tests/facility/golden/demo_census.json``, as they stand at that commit, which never
-#: changes; copied here so the comparison needs no git history.
-BASE_TRIPLES_LOADED = 43801
-BASE_FACILITY_COUNTS = {"devices": 1016, "groups": 79, "channels": 4731}
+#: changes; copied here so the comparison needs no git history, and lowered by what the
+#: synthetic transfer line the example has since dropped held: 542 triples, 20 devices,
+#: 5 groups and 40 channels; raised by what the rebuilt booster adds: 1904 triples,
+#: 84 devices, 2 groups and 74 channels, and by what end station ES1 adds: 115 triples,
+#: 2 devices, 2 groups and 10 channels.
+BASE_TRIPLES_LOADED = 45278
+BASE_FACILITY_COUNTS = {"devices": 1082, "groups": 78, "channels": 4775}
 
 
 def _at_base(path: str) -> str:
@@ -100,6 +105,17 @@ def _base_is_here() -> bool:
     return found.returncode == 0
 
 
+#: The base writer's imports of description code, respelled to where that code lives now.
+_MOVED_SINCE_BASE = (
+    (
+        "from osprey.facility import DEFAULT_ROLE, PN_LOCAL",
+        "from osprey_facility import DEFAULT_ROLE, PN_LOCAL",
+    ),
+    ("from osprey.facility.records import", "from osprey_facility.records import"),
+    ("from osprey.facility.validate import", "from osprey_facility.validate import"),
+)
+
+
 @pytest.fixture(scope="module")
 def base_writer() -> types.ModuleType:
     """The graph view module as it stood at ``BASE``.
@@ -114,6 +130,9 @@ def base_writer() -> types.ModuleType:
         )
     module = types.ModuleType("base_graph")
     source = _at_base("src/osprey/facility/views/graph.py")
+    # The description moved out of the framework after BASE; the bytes it writes did not.
+    for was, now in _MOVED_SINCE_BASE:
+        source = source.replace(was, now)
     exec(compile(source, "base_graph.py", "exec"), module.__dict__)
     return module
 
@@ -122,7 +141,7 @@ def base_writer() -> types.ModuleType:
 def pre_appendix_a(tmp_path_factory: pytest.TempPathFactory) -> FacilityDocument:
     """The example facility built without its Appendix A records: no claims."""
     root = example_without_appendix_a(tmp_path_factory.mktemp("pre-appendix-a") / "facility")
-    return build_facility(root, project_name="demo")
+    return build_facility(root, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
 
 
 def _sha(text: str) -> str:

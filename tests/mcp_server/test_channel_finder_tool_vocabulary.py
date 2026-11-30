@@ -70,7 +70,7 @@ MCP_SERVERS: tuple[str, ...] = (
 DISPATCH = "dispatch"
 
 #: Every application the presets ship; each one's tool server is a source of its own.
-APPLICATIONS: tuple[str, ...] = ("orbit-bump",)
+APPLICATIONS: tuple[str, ...] = ()
 
 SOURCES = MCP_SERVERS + (DISPATCH, "ariel_search") + APPLICATIONS
 
@@ -360,7 +360,7 @@ def test_masks_match_whole_words_only():
 
 
 def test_osprey_vocabulary_is_never_a_facility_string():
-    from osprey.facility.validate import vocabulary
+    from osprey_facility.validate import vocabulary
 
     aliases = [alias for row in vocabulary()["classes"] for alias in row.get("aliases", [])]
     assert aliases, "the vocabulary table lists no alias; the guard is not reading it"

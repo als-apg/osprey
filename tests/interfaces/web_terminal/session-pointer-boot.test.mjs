@@ -44,6 +44,8 @@ const STORAGE_KEY = 'osprey-pty-session';
 let writes;
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
+  fetchChatModels: async () => [],
+  chooseChatModel: async () => undefined,
   fetchHistory: vi.fn(async () => []),
   sendPrompt: vi.fn(() => ({ abort: () => {}, aborted: false })),
   interrupt: vi.fn(async () => undefined),

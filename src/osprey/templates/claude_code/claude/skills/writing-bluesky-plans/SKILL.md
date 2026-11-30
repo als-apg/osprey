@@ -26,25 +26,40 @@ run directly.
 A plan file is a single Python module exposing three required things (plus one
 optional fourth, `render` — see *The plan's own view* below):
 
-1. **`PLAN_METADATA`** — a plain dict with exactly three keys, all required
-   (a plan missing one is rejected at load time, not defaulted):
+1. **`PLAN_METADATA`** — a plain dict with three required keys (a plan
+   missing one is rejected at load time, not defaulted):
    - `name` (str) — the plan's name.
    - `description` (str) — human-readable summary.
-   - `writes` (bool) — whether the plan moves a channel (vs. read-only).
-     Authoring metadata only; it has no effect on whether writes actually
-     happen — that is governed entirely by the `control_system.writes` tier
-     and the owner's switch for the machine.
+   - `writes` (bool) — whether the plan writes to the machine. A plan that
+     does not state `writes: True` is refused at its first write, before
+     that write is sent, and the approval prompt states what the launch
+     writes, per channel. Whether an allowed write then reaches the machine
+     is still governed by the `control_system.writes` tier and the owner's
+     switch for the machine.
 
-   **Three keys is the whole dict.** Unknown keys are refused, not ignored: the
-   loader parses this block with extra keys forbidden, so a stray key rejects
-   the plan with an error naming it. Nothing about the channels a plan touches
-   belongs here — that is declared on the `PARAMS` fields themselves (next
-   section), which is the one place every consumer reads it from.
+   A plan file on disk may add two optional keys that shape the operator's
+   form, each naming only `PARAMS` fields (a name the plan lacks quarantines
+   it at load):
+   - `layout` (list of lists of str) — rows of parameter names; the fields of
+     one row share a row of the form, the rest follow after.
+   - `summary` (list of str) — the one-line readout above the form's footer,
+     as parts like `"{num} points"`: `{name}` is a parameter's value, `{{` and
+     `}}` are literal braces. Shown parts are joined with " · ", a part shows
+     once every parameter it names has a value, a list shows as its count.
+
+   **Those five keys are the whole dict.** Unknown keys are refused, not
+   ignored: the loader parses this block with extra keys forbidden, so a stray
+   key rejects the plan with an error naming it. Nothing about the channels a
+   plan touches belongs here — that is declared on the `PARAMS` fields
+   themselves (next section), which is the one place every consumer reads it
+   from.
 
    When you author a **session** plan with `write_plan`, you do not write this
    block at all: the bridge assembles it from the call's
    `name`/`description`/`writes` and prepends it to your body. Write the block
-   by hand only in a plan file installed into a facility library.
+   by hand only in a plan file installed into a facility library. The route
+   writes neither `layout` nor `summary`, so a session plan states neither and
+   keeps the automatic form.
 
 2. **`PARAMS`** — a `pydantic.BaseModel` subclass declaring the plan's own
    parameters (channel names, ranges, point counts, ...). Every field that
@@ -123,7 +138,7 @@ Read **before** the `try`, not inside it, so a device whose read fails is
 never entered and the `finally` can never run without a target. Your range
 parameters are then *excursions*, not absolute setpoints — say so in their
 descriptions, and do not give them a magnitude ceiling of your own: what a
-device tolerates is the records of `data/facility/limits.yaml`, which
+device tolerates is the records of `facility/limits.yaml`, which
 `osprey build` renders into `build/data/channel_limits.json`, the file the
 connector's reference monitor and the runtime's limits check enforce on every
 write. Many channels have no record, which is normal: the deployment's limits
@@ -199,19 +214,22 @@ serve either step. Choosing a different corrector is the fix — not a smaller
 
 ---
 
-## Declare what the plan moves and what it reads
+## Declare what the plan moves, triggers and reads
 
 A bare `list[str]` field says nothing about what the plan will *do* to those
-channels. Four annotations from
+channels. The annotations from
 `osprey.services.bluesky_bridge.plan_fields` say it outright:
 
 | Annotation | Field shape | Meaning |
 | --- | --- | --- |
 | `MovableChannels` | `list[str]` | channels the plan drives to a value |
+| `TriggeredChannels` | `list[str]` | channels the plan fires, waits for and records |
 | `ReadableChannels` | `list[str]` | channels the plan records without driving |
 | `MovableChannel` | `str` | one driven channel, for a nested model |
+| `TriggeredChannel` | `str` | one triggered channel, for a nested model |
 | `ReadableChannel` | `str` | one recorded channel, for a nested model |
 | `OptionalMovableChannel` | `str \| None` | one driven channel the operator may leave unset |
+| `OptionalTriggeredChannel` | `str \| None` | one triggered channel the operator may leave unset |
 | `OptionalReadableChannel` | `str \| None` | one recorded channel the operator may leave unset |
 
 **An optional channel takes the `Optional…` type, never `MovableChannel |
@@ -250,6 +268,38 @@ class PARAMS(BaseModel):
     axes: list[GridAxis] = Field(..., min_length=1)
 ```
 
+A command the facility gives a completion signal is triggered, never set: the
+plan fires it and waits for its act to end, and the run records the command's
+status under the command's own name. Declare it under a triggered field and
+drive it with `bps.trigger_and_read`, or `bps.trigger` with a `wait`:
+
+```python
+from bluesky import plan_stubs as bps
+from pydantic import BaseModel, Field
+
+from osprey.services.bluesky_bridge.plan_fields import ReadableChannels, TriggeredChannels
+
+
+class PARAMS(BaseModel):
+    commands: TriggeredChannels = Field(..., min_length=1)
+    monitors: ReadableChannels = Field(default_factory=list)
+
+
+def build_plan(devices, params):
+    commands = [devices[name] for name in params.commands]
+    monitors = [devices[name] for name in params.monitors]
+    ...
+    yield from bps.trigger_and_read([*commands, *monitors])
+```
+
+The worker refuses a run that names such a command under a movable or a
+readable field, before anything is written. An abort cancels an unfinished
+trigger, so no command is written after it.
+
+A positioner, a setpoint the facility starts with a command, moves with
+`bps.mv` like any settable; its start command and its stop command are not
+devices.
+
 **The role is additive.** It records intent and validates nothing, so
 `min_length`, `title`, `description` and any `x-widget` presentation hint stay
 on the field exactly as you write them — the shipped plans depend on that.
@@ -272,6 +322,14 @@ worker is running, validation checks the channels `sample_args` name against it
 and refuses one it never built with `unknown_device`; the pre-enqueue check
 holds the draft's own arguments to the same rule. Choose the channels a plan
 moves and reads from `list_devices` before you validate with them.
+
+Each `list_devices` entry states its `kind`: a `settable` is moved, a
+`readable` read, a `triggerable` fired, a `detector` triggered and recorded.
+Name a detector under a triggered field by its `list_devices` name; its
+columns are its `records`, the result addresses a reading of it is keyed by.
+The dry run rehearses each channel with the columns the worker says it
+records; one the worker did not describe is a stand-in recording under its
+own name, and `validate_plan` names it in `stand_ins`.
 
 ---
 
@@ -345,16 +403,23 @@ A plan that declares `writes: true` promises two things about itself, and both
 are enforced rather than trusted. Neither gate fires for a read-only plan. A
 third gate holds every plan to what its dry run actually did.
 
-**1. It must declare at least one movable channel field.** Otherwise the plan
-is quarantined at load — it never reaches the catalog, and the log carries:
+**1. It must declare at least one movable or triggered channel field.**
+Otherwise the plan is quarantined at load — it never reaches the catalog, and
+the log carries:
 
 ```
-PLAN_METADATA declares writes: true but no movable channel field in PARAMS —
-a plan that changes machine state must declare which channels it moves
+PLAN_METADATA declares writes: true but no movable or triggered channel field
+in PARAMS — a plan that changes machine state must declare which channels it
+moves or triggers
 ```
 
 The fix is an annotation, not a metadata edit: mark the field that carries the
-channels you drive as `MovableChannels` / `MovableChannel`. (A misspelled role
+channels you drive as `MovableChannels` / `MovableChannel`, or the commands you
+fire as `TriggeredChannels` / `TriggeredChannel`. The reverse holds too:
+triggering a device writes to it, so a plan that declares `writes: false` and a
+triggered field is quarantined with
+`PLAN_METADATA declares writes: false but PARAMS has a triggered channel field
+— triggering a device writes to it`. (A misspelled role
 reads as *no* role, so a typo quarantines the plan rather than sliding past.)
 
 **2. It must open a run and declare that run's point count.** The dry run
@@ -609,9 +674,13 @@ failure downgrades the figure instead of losing it.
   no declared role is invisible to the mocks, the pre-enqueue check and the
   approval summary, and a `writes: true` plan with no movable field is
   quarantined at load.
+- **Never** give a `PARAMS` field a default its own field refuses — every
+  default, written or made by a factory, is held to the field's own bounds at
+  load, and a plan whose default fails is quarantined at load.
 - **Never** put channel names in `PLAN_METADATA`, or any key beyond
-  `name`/`description`/`writes` — the dict refuses unknown keys, and the
-  channels belong on the `PARAMS` fields.
+  `name`/`description`/`writes` and the optional `layout`/`summary` of a plan
+  file on disk — the dict refuses unknown keys, and the channels belong on the
+  `PARAMS` fields.
 - **Never** stamp a run you did not open — a plan wrapping a stock bluesky
   plan inherits that plan's metadata, and a second stamp would overwrite a
   more accurate one.

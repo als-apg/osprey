@@ -80,8 +80,10 @@ async def write_plan(
     Which channels the plan touches is NOT declared here. Declare it in the
     ``body``'s `PARAMS` model with the role-typed field helpers from
     ``osprey.services.bluesky_bridge.plan_fields`` — ``MovableChannels`` /
-    ``ReadableChannels`` for a list field, ``MovableChannel`` /
-    ``ReadableChannel`` for one channel inside a nested model. Every consumer
+    ``TriggeredChannels`` / ``ReadableChannels`` for a list field,
+    ``MovableChannel`` / ``TriggeredChannel`` / ``ReadableChannel`` for one
+    channel inside a nested model. A command the plan fires and waits for is
+    triggered, never movable. Every consumer
     (dry-run mocks, the pre-queue channel check, the devices your
     ``build_plan`` is handed, the default figure) reads those fields, so an
     undeclared channel is simply not available to the plan.
@@ -89,9 +91,11 @@ async def write_plan(
     Args:
         name: Plan name — must be a valid Python identifier; doubles as the
             on-disk file stem and the generated metadata's ``name`` field.
-        writes: Whether this plan moves a channel (vs. reading only). Passing
-            true obliges the ``body`` to declare at least one movable channel
-            field; the load gate quarantines a plan that declares none. It has
+        writes: Whether this plan moves or triggers a channel (vs. reading
+            only). Passing true obliges the ``body`` to declare at least one
+            movable or triggered channel field; the load gate quarantines a
+            plan that declares none, and a ``writes: false`` plan with a
+            triggered field. It has
             no effect on whether writes actually happen; that is governed
             entirely by the write verdict (the ``control_system.writes`` tier
             and the owner's switch).
@@ -127,7 +131,8 @@ async def write_plan(
                 "Check writes is present and a bool — it and name/description are "
                 "the whole metadata contract.",
                 "Declare the channels in the body's PARAMS with the role-typed "
-                "field helpers (MovableChannels/ReadableChannels), not in this call.",
+                "field helpers (MovableChannels/TriggeredChannels/ReadableChannels), "
+                "not in this call.",
             ],
         )
 
@@ -179,7 +184,7 @@ async def validate_plan(
             (300); a sample run that needs longer should sleep less.
 
     Returns:
-        JSON ``{"passed", "reasons", "content_hash", "upload"}``. ``reasons``
+        JSON ``{"passed", "reasons", "content_hash", "upload", "stand_ins"}``. ``reasons``
         is empty on a pass; on a failure it names every rejection from
         whichever stage stopped the plan. ``upload`` is
         ``{"uploaded", "reason", "detail"}`` and reports whether the bytes that
@@ -188,6 +193,10 @@ async def validate_plan(
         server has nowhere to upload to), but the plan is not enqueueable until
         an upload lands, so ``reason``/``detail`` are what to relay if a later
         queue_add is refused with ``session_plan_not_in_namespace``.
+        ``stand_ins`` names each channel the dry run rehearsed against a
+        stand-in recording under its own name, because no worker described it;
+        a ``"note"`` then says so — relay it, since a pass there says nothing
+        about the columns those channels record.
 
     Refusals:
         - unknown_device: ``sample_args`` name a device the queue worker did not
@@ -224,6 +233,13 @@ async def validate_plan(
         )
     if status != 200:
         return _relay_refusal(resp_body, status, fallback_hints=[])
+
+    stand_ins = resp_body.get("stand_ins") or []
+    if stand_ins:
+        resp_body["note"] = (
+            f"Rehearsed against a stand-in for {', '.join(map(str, stand_ins))}; "
+            f"{'its' if len(stand_ins) == 1 else 'their'} columns are not the run's."
+        )
 
     # A pass is what changes the plan's standing (loadable, enqueueable) and
     # what the panel re-renders; a failed validation leaves everything as it

@@ -12,6 +12,7 @@
  * @module draft-form
  */
 
+import { renderState } from '/design-system/js/panel-state.js';
 import { h, fmt, replaceChildren } from './hyperscript.js';
 import { ALGORITHMS, rangePercent } from './approval-model.js';
 import { ON_COMPLETE_OPTIONS, parseNumber } from './draft-model.js';
@@ -86,6 +87,24 @@ function field(label, control) {
  *   onSubmit: (kind: 'create'|'update') => void,
  * }} FormHandlers
  */
+
+/**
+ * The draft card while it has no form: a message when there is one, the
+ * loading state while a picked environment is read, and the prompt to pick
+ * a target and an environment otherwise.
+ *
+ * @param {HTMLElement} root
+ * @param {{ text: string }|null} message
+ * @param {string} environment the picked environment, or ''
+ */
+export function renderNoForm(root, message, environment) {
+  if (!message && environment) {
+    renderState(root, { loading: true, message: 'Loading the environment' });
+    return;
+  }
+  const text = message?.text || 'Pick a control target and an environment to draft a run.';
+  replaceChildren(root, h('p', { class: message ? 'banner banner-err' : 'muted', text }));
+}
 
 /**
  * Render the form for `form` (mutated in place by the inputs) into `root`.

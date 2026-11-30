@@ -92,10 +92,10 @@ async def stop_run() -> str:
     queue only after the running item finishes.
 
     What an abort costs, and what to tell the human: the running plan's
-    remaining points are discarded, the data collected so far is kept, and the
-    hardware is left wherever the plan had moved it — an abort does not return
-    anything to a starting position. Say that when you report the abort, and
-    say it when you propose one.
+    remaining points are discarded, the data collected so far is kept, and an
+    abort returns nothing to a starting position. A device with a stop command
+    is sent it; one without keeps moving to its target. Say that when you
+    report the abort, and say it when you propose one.
 
     Nothing gates this call — no writes check, no launch token, no control
     target, at this tool or at the bridge — because a halt that can be refused

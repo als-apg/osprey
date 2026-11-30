@@ -7,7 +7,7 @@ preset's bundled facility, ``templates/facilities/example``:
 * a block that states whole records is pasted into one scratch copy of the
   preset, at the file it belongs to, and the copy must pass the facility
   validator (the checks of ``osprey facility validate``);
-* a block that shows part of a preset record (the top-off seed, the ``LINE``
+* a block that shows part of a preset record (the top-off seed, the ``BTS``
   model) must be a subset of that record as the preset states it;
 * the channel list the page includes is imported the way ``osprey facility
   import list`` does it, into the preset with its bundled files replaced, and
@@ -37,6 +37,9 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_facility.source_tree import path as source_path
+from tests._builds import FRAMEWORK_CHECKS
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOW_TO = REPO_ROOT / "docs/source/how-to"
 FACILITY_PAGE = HOW_TO / "describe-your-facility.rst"
@@ -46,7 +49,7 @@ PRESET = TEMPLATE_ROOT / "facilities/example"
 
 #: A block with no facility file to check, keyed by page name and first line.
 SKIPPED: dict[tuple[str, str], str] = {
-    ("describe-your-facility.rst", "data/facility/"): "a directory tree, not a file",
+    ("describe-your-facility.rst", "facility/"): "a directory tree, not a file",
     ("describe-your-facility.rst", "osprey facility validate"): "commands, not a facility file",
     (
         "describe-your-facility.rst",
@@ -187,26 +190,30 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "code: ca": ("identity.yaml", _update),
     "- id: SR/SECT1": ("records/places.yaml", _by("id")),
     "- id: SR:MAG:QF:01:CURRENT:SP": ("records/channels.yaml", _by("id")),
-    "- id: LINE:RACK:03:UNIT:01:X": ("records/channels.yaml", _by("id")),
-    "- address: LINE:DIAG:BPM:01:POSITION:X": ("models.yaml", _wiring_of("LINE")),
-    "- class: Undulator": ("classes.yaml", _by("class")),
-    "- name: taper_setpoint": ("signals.yaml", _by("name")),
-    "# data/facility/imported/names/channels.yaml": (
+    "- id: BTS:RACK:03:UNIT:01:X": ("records/channels.yaml", _by("id")),
+    "- address: BTS:DIAG:BPM:01:POSITION:X": (source_path("models"), _wiring_of("BTS")),
+    "- class: Undulator": (source_path("classes"), _by("class")),
+    "- name: taper_setpoint": (source_path("signals"), _by("name")),
+    "# facility/imported/names/channels.yaml": (
         "imported/names/channels.yaml",
         _by("id"),
     ),
-    "BR:DIAG:DCCT:01:CURRENT:RB:": ("seeds.yaml", _update),
-    "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM:": ("seeds.yaml", _update),
-    "GTL:DIAG:BPM:01:SUM:RB:": ("seeds.yaml", _update),
-    "SR:VAC:VALVE:01:POSITION:OPEN:": ("seeds.yaml", _update),
+    "BR:DIAG:DCCT:01:CURRENT:RB:": (source_path("seeds"), _update),
+    "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM:": (source_path("seeds"), _update),
+    "GTL:DIAG:BPM:01:SUM:RB:": (source_path("seeds"), _update),
+    "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
-    "- address: SR:MAG:QF:01:VOLTAGE:RB": ("models.yaml", _wired_in("SR")),
+    "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
+    "- id: SR:MAG:BEND:CURRENT:SP": ("records/channels.yaml", _by("id")),
+    "- address: SR:MAG:BEND:CURRENT:SP": (source_path("models"), _wired_in("SR")),
 }
 
 #: Blocks that show part of a preset record, by first line: the preset file.
 SUBSETS: dict[str, str] = {
-    "SR:DIAG:DCCT:01:CURRENT:RB:": "seeds.yaml",
-    "- name: LINE": "models.yaml",
+    "SR:DIAG:DCCT:01:CURRENT:RB:": source_path("seeds"),
+    "ES1:MOT:STAGE:01:STATUS:MOVE:": source_path("seeds"),
+    "- name: BTS": source_path("models"),
+    "- id: ES1-MCA01": source_path("devices"),
 }
 
 #: The fixes block, applied on top of the imported channel list.
@@ -225,10 +232,12 @@ CHANNEL_LIST = "examples/facility/channels.csv"
 
 def _validates(facility_dir: Path) -> str:
     """The validator's output for *facility_dir*; empty-handed when it passes."""
-    from osprey.facility.validate import validate
+    from osprey.cli.facility_report import validate_facility
 
     out = StringIO()
-    code = validate(facility_dir, project_name="ca", file=out)
+    code = validate_facility(
+        facility_dir, project_name="ca", file=out, extra_checks=FRAMEWORK_CHECKS
+    )
     return "" if code == 0 else out.getvalue() or f"exit {code}"
 
 
@@ -283,9 +292,10 @@ def test_a_partial_block_is_a_subset_of_the_preset_record(first: str) -> None:
         assert _subset(block, preset), f"{first} states what the preset's record does not"
     else:
         for record in block:
-            named = [row for row in preset if row.get("name") == record["name"]]
-            assert len(named) == 1, f"the preset has no single model {record['name']}"
-            assert _subset(record, named[0]), f"{first} states what the preset's model does not"
+            key = "name" if "name" in record else "id"
+            named = [row for row in preset if row.get(key) == record[key]]
+            assert len(named) == 1, f"the preset has no single record {record[key]}"
+            assert _subset(record, named[0]), f"{first} states what the preset's record does not"
 
 
 def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> None:
@@ -293,8 +303,8 @@ def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> N
     import click
 
     from osprey.cli.facility_cmd import _replace_or_refuse
-    from osprey.facility.layers.list import import_list
-    from osprey.facility.roots import FacilityRoots
+    from osprey_facility.layers.list import import_list
+    from osprey_facility.roots import FacilityRoots
 
     facility = tmp_path / "facility"
     shutil.copytree(PRESET, facility)
@@ -302,7 +312,7 @@ def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> N
         _replace_or_refuse(ctx, "list", FacilityRoots.single(facility), tmp_path)
 
     import_list(HOW_TO / CHANNEL_LIST, facility)
-    _dump(facility / "fixes.yaml", _block(FACILITY_PAGE, FIXES).data)
+    _dump(facility / source_path("fixes"), _block(FACILITY_PAGE, FIXES).data)
 
     assert _validates(facility) == ""
 
@@ -310,7 +320,7 @@ def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> N
 @pytest.mark.slow  # validating the whole preset takes a few seconds
 def test_the_relation_tables_build_on_the_preset(tmp_path: Path) -> None:
     """``osprey facility import relations`` leaves the bundled preset in place."""
-    from osprey.facility.layers.relations import import_relations
+    from osprey_facility.layers.relations import import_relations
 
     facility = tmp_path / "facility"
     shutil.copytree(PRESET, facility)
@@ -358,7 +368,7 @@ def test_an_included_preset_file_is_a_bundled_file(block: Block) -> None:
 
 
 def test_the_mapping_fragments_hold_keys_the_mapping_reads() -> None:
-    from osprey.facility.layers.mml import mapping
+    from osprey_facility.layers.mml import mapping
 
     blocks = [block for block in _blocks(MML_PAGE) if block.first == "families:"]
     assert blocks, f"{MML_PAGE.name}: no block opens with 'families:'"

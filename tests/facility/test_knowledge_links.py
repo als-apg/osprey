@@ -2,7 +2,7 @@
 
 A page links the facility two ways: ``device_id`` in its frontmatter names a
 device, and a ``[label](facility:ADDRESS)`` link in its body names a channel or
-a device. The reader names every link under ``data/facility/knowledge`` that
+a device. The reader names every link under ``facility/knowledge`` that
 the facility file does not resolve; the facility build states each once, as a
 warning, and never stops on one.
 """
@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from osprey.facility.build import LATER_STAGES
-from osprey.facility.knowledge_links import (
+from osprey_facility.build import LATER_STAGES
+from osprey_facility.knowledge_links import (
     DanglingLink,
     check_knowledge_links,
     dangling_links,
 )
-from osprey.facility.validate import Validated
+from osprey_facility.validate import Validated
 from tests._builds import BuiltProject, init_project, run_build
 
 DOC = {
@@ -34,11 +34,22 @@ def _page(facility_dir: Path, relative: str, frontmatter: str, body: str = "# Bo
     path.write_text(f"---\n{frontmatter}---\n\n{body}", encoding="utf-8")
 
 
-def test_a_page_linked_to_a_missing_device_is_named(tmp_path: Path) -> None:
-    _page(tmp_path, "devices/gone.md", "type: device\ndevice_id: SR/BPM99\n")
+@pytest.mark.parametrize(
+    ("page", "device_id"),
+    [
+        pytest.param("devices/gone.md", "SR/BPM99", id="a_page_linked_to_a_missing_device"),
+        pytest.param(
+            "devices/x.md", "SR:DIAG:BPM:01:POSITION:X", id="device_id_naming_a_channel_dangles"
+        ),
+    ],
+)
+def test_a_frontmatter_device_id_the_facility_does_not_hold_is_named(
+    tmp_path: Path, page: str, device_id: str
+) -> None:
+    _page(tmp_path, page, f"type: device\ndevice_id: {device_id}\n")
 
     assert dangling_links(tmp_path, DOC) == [
-        DanglingLink("knowledge/devices/gone.md", "SR/BPM99", "frontmatter")
+        DanglingLink(f"knowledge/{page}", device_id, "frontmatter")
     ]
 
 
@@ -46,14 +57,6 @@ def test_a_page_linked_to_a_held_device_is_not_named(tmp_path: Path) -> None:
     _page(tmp_path, "devices/bpm.md", "type: device\ndevice_id: SR/BPM01\n")
 
     assert dangling_links(tmp_path, DOC) == []
-
-
-def test_device_id_naming_a_channel_dangles(tmp_path: Path) -> None:
-    _page(tmp_path, "devices/x.md", "type: device\ndevice_id: SR:DIAG:BPM:01:POSITION:X\n")
-
-    assert dangling_links(tmp_path, DOC) == [
-        DanglingLink("knowledge/devices/x.md", "SR:DIAG:BPM:01:POSITION:X", "frontmatter")
-    ]
 
 
 def test_a_body_link_to_a_missing_channel_warns(tmp_path: Path) -> None:
@@ -191,7 +194,7 @@ def _hello_world(root: Path, pages: dict[str, str]) -> Path:
     smallest preset's tree proves what a demo tree would.
     """
     repo = init_project(root, "hello-world", "demo")
-    knowledge = repo / "data" / "facility" / "knowledge"
+    knowledge = repo / "facility" / "knowledge"
     knowledge.mkdir(parents=True, exist_ok=True)
     for name, text in pages.items():
         (knowledge / name).write_text(text, encoding="utf-8")
@@ -299,9 +302,9 @@ def test_the_example_pages_link_only_held_records(built_demo: BuiltProject) -> N
 def test_every_linking_example_page_links_a_held_record(
     built_demo: BuiltProject,
 ) -> None:
-    from osprey.facility.records import FacilityRecords
-    from osprey.facility.references import find_facility_links
     from osprey.services.facility_knowledge.okf.document import OKFDocument
+    from osprey_facility.records import FacilityRecords
+    from osprey_facility.references import find_facility_links
 
     records = FacilityRecords(built_demo.facility)
     knowledge = built_demo.facility_dir / "knowledge"

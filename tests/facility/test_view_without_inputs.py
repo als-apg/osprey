@@ -20,13 +20,32 @@ server word, ``server_health``; with the old spelling put back each file has
 the previous digest; and the injection fixture's ``variables.json``, whose request record now
 carries the ``command`` mark the injection engine describes it with; with that
 one mark removed the file still has its pre-inputs digest; and the example
-facility's ``scenarios.json``, retaken when the facility gained the
-``line-server-stopped`` scenario; with that one scenario removed the file still
+facility's ``scenarios.json``, retaken when the facility gained its
+stopped-server scenario; with that one scenario removed the file still
 has its pre-inputs digest, and retaken again when that scenario's name and its
 ``stopped_servers`` key took server words for their EPICS ones; with the old
 spellings put back the file has the previous digest. ``follows.json``,
 written since, is no file of the pre-inputs view and is left out; it reports
-what ``variables.json`` already holds.
+what ``variables.json`` already holds. The example facility's
+``addresses.json``, ``served_models.json``, ``variables.json``,
+``scenarios.json`` and ``decks/BTS.json`` were retaken, and its fifth deck
+dropped, when the facility lost its synthetic transfer line, the BTS
+quadrupoles gained their aperture and the stopped-server scenario moved to
+``sim-BTS``; every other file of the example kept its digest. Its
+``addresses.json``, ``served_models.json``, ``variables.json``,
+``scenarios.json`` and ``seeds.json`` were retaken, and ``decks/BR.json``
+added, when the booster gained its model and its beam readings their gates.
+Its ``addresses.json``, ``scenarios.json``, ``seeds.json`` and
+``variables.json`` were retaken when the example gained end station ES1;
+every other file kept its digest. Its ``variables.json`` was retaken when the
+stage's position setpoint came to name its move command as ``started_by``;
+with that one key removed the file has the previous digest. Its ``seeds.json``
+was retaken when the ES1 detector head temperature gained its nominal of
+25 degC; with that one key removed the file has the previous digest. The
+injection fixture's ``variables.json``
+was retaken when a limits record's range came to be written as floats,
+``[0.0, 10.0]`` for ``[0, 10]``; with the integers put back the file has the
+previous digest.
 """
 
 from __future__ import annotations
@@ -40,9 +59,10 @@ from typing import Any
 
 import pytest
 
-from osprey.facility.build import build_facility
-from osprey.facility.render import render_facility_outputs
+from osprey.facility.views.outputs import render_facility_outputs
 from osprey.facility.views.simulator import FOLLOWS_FILE, VARIABLES_SCHEMA
+from osprey_facility.build import build_facility
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import BUILT, BuiltModel
 from tests.facility._mml_built import TREES as MML_TREES
 from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
@@ -66,9 +86,11 @@ def _built(
     name: str, root: Path, mml_built: Callable[[str, str], BuiltModel]
 ) -> tuple[dict[str, Any], Path]:
     if name in TREES:
-        facility_dir = root / "data" / "facility"
+        facility_dir = root / "facility"
         shutil.copytree(TREES[name], facility_dir)
-        return build_facility(facility_dir, project_name=name), facility_dir
+        return build_facility(
+            facility_dir, project_name=name, extra_checks=FRAMEWORK_CHECKS
+        ), facility_dir
     # An MML tree is the run's one ``build_tree`` of it; the render only reads it.
     tree = name.removeprefix("mml-")
     model = mml_built(tree, MML_TREES[tree][0])

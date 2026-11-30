@@ -45,6 +45,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
 )
 from osprey.services.bluesky_bridge.plan_loader import FacilityPlans
 from osprey.services.bluesky_bridge.plan_types import PlanSpec
+from tests.services.bluesky_bridge._run_snapshot import run_snapshot
 
 # =========================================================================
 # Data helpers
@@ -226,6 +227,70 @@ def test_a_channel_that_reads_back_as_text_has_too_few_pairs() -> None:
     det = _channel(payload, "det")
     assert det["reason"] == analysis.REASON_INSUFFICIENT_POINTS
     assert det["points"] == 0
+
+
+_COUNTS, _SPECTRUM, _STATE = "DET:COUNTS", "DET:SPECTRUM", "DET:STATE"
+
+
+def test_each_result_of_a_declared_detector_is_its_own_entry() -> None:
+    """A detector has no column of its own: each column the run recorded under
+    it is one entry, named by the declared device, in recorded order."""
+    rows = [[x, y, 2 * y] for x, y in _gaussian_rows()]
+
+    payload = analysis.analyze(
+        ["motor", _SPECTRUM, _COUNTS],
+        rows,
+        ["motor"],
+        ["DET"],
+        {"DET": [_COUNTS, _SPECTRUM]},
+    )
+
+    assert [(entry["channel"], entry["column"]) for entry in payload["channels"]] == [
+        ("DET", _COUNTS),
+        ("DET", _SPECTRUM),
+    ]
+    counts, spectrum = payload["channels"]
+    assert counts["reason"] is None and spectrum["reason"] is None
+    assert counts["center"] == pytest.approx(0.0, abs=0.05)
+    assert spectrum["center"] == pytest.approx(0.0, abs=0.05)
+
+
+def test_a_waveform_result_reports_insufficient_points_not_a_failure() -> None:
+    rows = [[x, [y, y], y] for x, y in _gaussian_rows()]
+
+    payload = analysis.analyze(
+        ["motor", _SPECTRUM, _COUNTS], rows, ["motor"], ["DET"], {"DET": [_COUNTS, _SPECTRUM]}
+    )
+
+    assert payload["available"] is True
+    entries = {entry["column"]: entry for entry in payload["channels"]}
+    assert entries[_COUNTS]["reason"] is None
+    assert entries[_SPECTRUM]["reason"] == analysis.REASON_INSUFFICIENT_POINTS
+
+
+def test_a_word_result_of_a_declared_detector_reads_as_any_text_column() -> None:
+    """A detector's word column takes the entry and the reason a plain text
+    readable column of the same run takes."""
+    rows = [[x, "IDLE", y, "OPEN"] for x, y in _gaussian_rows()]
+
+    payload = analysis.analyze(
+        ["motor", _STATE, _COUNTS, "shutter"],
+        rows,
+        ["motor"],
+        ["DET", "shutter"],
+        {"DET": [_STATE, _COUNTS]},
+    )
+
+    by_column = {entry["column"]: entry for entry in payload["channels"]}
+    assert by_column[_STATE]["channel"] == "DET"
+    assert by_column[_STATE]["reason"] == by_column["shutter"]["reason"]
+    assert by_column[_COUNTS]["reason"] is None
+
+
+def test_a_declared_detector_with_no_recorded_column_is_missing() -> None:
+    payload = analysis.analyze(["motor", "det"], _gaussian_rows(), ["motor"], ["DET"], {})
+
+    assert _channel(payload, "DET")["reason"] == analysis.REASON_CHANNEL_COLUMN_MISSING
 
 
 def test_a_boolean_reading_is_a_state_not_a_coordinate() -> None:
@@ -563,15 +628,13 @@ def test_a_run_read_back_from_storage_carries_the_same_statistics(
     """`_from_tiled` analyses the snapshot it already read, not a second read."""
     _install_catalog(monkeypatch, _spec())
     rows = [[x, y] for x, y in _gaussian_rows()]
-    snapshot = {
-        "columns": ["motor", "det"],
-        "rows": rows,
-        "total_seen": len(rows),
-        "partial": False,
-        "plan": _stamp(axis="motor", monitors=["det"]),
-        "run_uid": "engine-stored",
-        "units": {},
-    }
+    snapshot = run_snapshot(
+        ["motor", "det"],
+        rows,
+        partial=False,
+        plan=_stamp(axis="motor", monitors=["det"]),
+        run_uid="engine-stored",
+    )
     monkeypatch.setattr(app_module, "_tiled_run_snapshot", lambda run_id: snapshot)
 
     result = app_module._from_tiled("run-stored", max_rows=2, offset=None, tail=False)
@@ -588,15 +651,13 @@ def test_a_stored_run_still_in_flight_after_a_restart_is_not_fitted(
 ) -> None:
     _install_catalog(monkeypatch, _spec())
     rows = [[x, y] for x, y in _gaussian_rows()]
-    snapshot = {
-        "columns": ["motor", "det"],
-        "rows": rows,
-        "total_seen": len(rows),
-        "partial": True,  # no stop document in the catalog
-        "plan": _stamp(axis="motor", monitors=["det"]),
-        "run_uid": "engine-stored",
-        "units": {},
-    }
+    snapshot = run_snapshot(
+        ["motor", "det"],
+        rows,
+        partial=True,  # no stop document in the catalog
+        plan=_stamp(axis="motor", monitors=["det"]),
+        run_uid="engine-stored",
+    )
     monkeypatch.setattr(app_module, "_tiled_run_snapshot", lambda run_id: snapshot)
 
     result = app_module._from_tiled("run-stored", max_rows=100, offset=None, tail=False)

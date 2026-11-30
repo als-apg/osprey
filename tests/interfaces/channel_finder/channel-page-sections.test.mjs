@@ -72,6 +72,7 @@ test('the value card waits for the read and its Refresh calls back', () => {
   expect(frame.dataset.section).toBe('value');
   expect(frame.classList).toContain('osprey-card');
   expect(frame.querySelector('[data-slot="value"]')?.textContent).toBe('Reading…');
+  expect(frame.querySelector('[data-slot="value"] .osprey-loading-bar')).not.toBeNull();
   /** @type {HTMLButtonElement} */ (frame.querySelector('button[aria-label="Refresh"]')).click();
   expect(refreshed).toBe(1);
 });

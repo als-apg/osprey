@@ -1,0 +1,2605 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "screen",
+  "id": "br/overview",
+  "metadata": {
+    "title": "Booster",
+    "source": {
+      "type": "native"
+    },
+    "size": {
+      "width": 880,
+      "height": 500
+    },
+    "description": "The demo booster: the ring with its BPM status, the dipole and quadrupole ramps, the injection and extraction septa and kicker, and the booster DCCT."
+  },
+  "macros": [],
+  "formulas": [],
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 880,
+      "height": 500,
+      "backgroundColor": {
+        "$role": "Page_Background",
+        "fallback": "#f4f5f5",
+        "fallbackDark": "#111217"
+      }
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 880,
+      "height": 500
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "text-label",
+        "props": {
+          "text": "Booster",
+          "fontSize": 18,
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          }
+        },
+        "geometry": {
+          "x": 16,
+          "y": 8,
+          "width": 300,
+          "height": 26
+        }
+      },
+      {
+        "id": "w-003",
+        "type": "text-label",
+        "props": {
+          "text": "ramps, injection and extraction, beam current",
+          "fontSize": 12,
+          "align": "left",
+          "foregroundColor": {
+            "$role": "Page_Text",
+            "fallback": "#24292e",
+            "fallbackDark": "#ccccdc"
+          },
+          "backgroundColor": {
+            "$role": "Page_Background",
+            "fallback": "#f4f5f5",
+            "fallbackDark": "#111217"
+          }
+        },
+        "geometry": {
+          "x": 140,
+          "y": 12,
+          "width": 420,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-004",
+        "type": "line",
+        "props": {
+          "lineColor": {
+            "$role": "Beam",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "lineWidth": 2,
+          "points": [
+            {
+              "x": 86.8,
+              "y": 3.6
+            },
+            {
+              "x": 229.2,
+              "y": 3.6
+            },
+            {
+              "x": 241.1,
+              "y": 9.7
+            },
+            {
+              "x": 252.4,
+              "y": 16.7
+            },
+            {
+              "x": 263.2,
+              "y": 24.5
+            },
+            {
+              "x": 273.4,
+              "y": 33.2
+            },
+            {
+              "x": 282.8,
+              "y": 42.6
+            },
+            {
+              "x": 291.5,
+              "y": 52.8
+            },
+            {
+              "x": 299.3,
+              "y": 63.6
+            },
+            {
+              "x": 306.3,
+              "y": 74.9
+            },
+            {
+              "x": 312.4,
+              "y": 86.8
+            },
+            {
+              "x": 312.4,
+              "y": 86.8
+            },
+            {
+              "x": 312.4,
+              "y": 229.2
+            },
+            {
+              "x": 306.3,
+              "y": 241.1
+            },
+            {
+              "x": 299.3,
+              "y": 252.4
+            },
+            {
+              "x": 291.5,
+              "y": 263.2
+            },
+            {
+              "x": 282.8,
+              "y": 273.4
+            },
+            {
+              "x": 273.4,
+              "y": 282.8
+            },
+            {
+              "x": 263.2,
+              "y": 291.5
+            },
+            {
+              "x": 252.4,
+              "y": 299.3
+            },
+            {
+              "x": 241.1,
+              "y": 306.3
+            },
+            {
+              "x": 229.2,
+              "y": 312.4
+            },
+            {
+              "x": 229.2,
+              "y": 312.4
+            },
+            {
+              "x": 86.8,
+              "y": 312.4
+            },
+            {
+              "x": 74.9,
+              "y": 306.3
+            },
+            {
+              "x": 63.6,
+              "y": 299.3
+            },
+            {
+              "x": 52.8,
+              "y": 291.5
+            },
+            {
+              "x": 42.6,
+              "y": 282.8
+            },
+            {
+              "x": 33.2,
+              "y": 273.4
+            },
+            {
+              "x": 24.5,
+              "y": 263.2
+            },
+            {
+              "x": 16.7,
+              "y": 252.4
+            },
+            {
+              "x": 9.7,
+              "y": 241.1
+            },
+            {
+              "x": 3.6,
+              "y": 229.2
+            },
+            {
+              "x": 3.6,
+              "y": 229.2
+            },
+            {
+              "x": 3.6,
+              "y": 86.8
+            },
+            {
+              "x": 9.7,
+              "y": 74.9
+            },
+            {
+              "x": 16.7,
+              "y": 63.6
+            },
+            {
+              "x": 24.5,
+              "y": 52.8
+            },
+            {
+              "x": 33.2,
+              "y": 42.6
+            },
+            {
+              "x": 42.6,
+              "y": 33.2
+            },
+            {
+              "x": 52.8,
+              "y": 24.5
+            },
+            {
+              "x": 63.6,
+              "y": 16.7
+            },
+            {
+              "x": 74.9,
+              "y": 9.7
+            },
+            {
+              "x": 86.8,
+              "y": 3.6
+            },
+            {
+              "x": 86.8,
+              "y": 3.6
+            }
+          ],
+          "arrowStart": false,
+          "arrowEnd": false
+        },
+        "geometry": {
+          "x": 92,
+          "y": 122,
+          "width": 316,
+          "height": 316
+        }
+      },
+      {
+        "id": "w-005",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 26.2,
+          "tooltip": "BR/QF01"
+        },
+        "geometry": {
+          "x": 323.6,
+          "y": 120,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-006",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 28.2,
+          "tooltip": "BR/QD01"
+        },
+        "geometry": {
+          "x": 328.7,
+          "y": 122.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-007",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 31.1,
+          "tooltip": "BR/DIPOLE01"
+        },
+        "geometry": {
+          "x": 333.4,
+          "y": 129.5,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-008",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 34.1,
+          "tooltip": "BR/QD02"
+        },
+        "geometry": {
+          "x": 343.8,
+          "y": 131.7,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-009",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 37.1,
+          "tooltip": "BR/DIPOLE02"
+        },
+        "geometry": {
+          "x": 348,
+          "y": 139.4,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-010",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 40,
+          "tooltip": "BR/QF02"
+        },
+        "geometry": {
+          "x": 357.9,
+          "y": 142.3,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-011",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 43,
+          "tooltip": "BR/DIPOLE03"
+        },
+        "geometry": {
+          "x": 361.5,
+          "y": 150.7,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-012",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 46,
+          "tooltip": "BR/QD03"
+        },
+        "geometry": {
+          "x": 370.7,
+          "y": 154.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-013",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 48.9,
+          "tooltip": "BR/DIPOLE04"
+        },
+        "geometry": {
+          "x": 373.7,
+          "y": 163.4,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-014",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 51.9,
+          "tooltip": "BR/QF03"
+        },
+        "geometry": {
+          "x": 382.3,
+          "y": 167.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-015",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 54.9,
+          "tooltip": "BR/DIPOLE05"
+        },
+        "geometry": {
+          "x": 384.6,
+          "y": 177.2,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-016",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 57.9,
+          "tooltip": "BR/QD04"
+        },
+        "geometry": {
+          "x": 392.4,
+          "y": 182.1,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-017",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 60.8,
+          "tooltip": "BR/DIPOLE06"
+        },
+        "geometry": {
+          "x": 393.9,
+          "y": 192.1,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-018",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 63.8,
+          "tooltip": "BR/QF04"
+        },
+        "geometry": {
+          "x": 401,
+          "y": 197.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-019",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 116.2,
+          "tooltip": "BR/QF05"
+        },
+        "geometry": {
+          "x": 401,
+          "y": 347.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-020",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 118.2,
+          "tooltip": "BR/QD05"
+        },
+        "geometry": {
+          "x": 398.4,
+          "y": 352.7,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-021",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 121.1,
+          "tooltip": "BR/DIPOLE07"
+        },
+        "geometry": {
+          "x": 391,
+          "y": 362.9,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-022",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 124.1,
+          "tooltip": "BR/QD06"
+        },
+        "geometry": {
+          "x": 389.3,
+          "y": 367.8,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-023",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 127.1,
+          "tooltip": "BR/DIPOLE08"
+        },
+        "geometry": {
+          "x": 381.1,
+          "y": 377.5,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-024",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 130,
+          "tooltip": "BR/QF06"
+        },
+        "geometry": {
+          "x": 378.7,
+          "y": 381.9,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-025",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 133,
+          "tooltip": "BR/DIPOLE09"
+        },
+        "geometry": {
+          "x": 369.8,
+          "y": 391,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-026",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 136,
+          "tooltip": "BR/QD07"
+        },
+        "geometry": {
+          "x": 366.6,
+          "y": 394.7,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-027",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 138.9,
+          "tooltip": "BR/DIPOLE10"
+        },
+        "geometry": {
+          "x": 357.1,
+          "y": 403.2,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-028",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 141.9,
+          "tooltip": "BR/QF07"
+        },
+        "geometry": {
+          "x": 353.4,
+          "y": 406.3,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-029",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 144.9,
+          "tooltip": "BR/DIPOLE11"
+        },
+        "geometry": {
+          "x": 343.3,
+          "y": 414.1,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-030",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 147.9,
+          "tooltip": "BR/QD08"
+        },
+        "geometry": {
+          "x": 338.9,
+          "y": 416.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-031",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 150.8,
+          "tooltip": "BR/DIPOLE12"
+        },
+        "geometry": {
+          "x": 328.4,
+          "y": 423.4,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-032",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 153.8,
+          "tooltip": "BR/QF08"
+        },
+        "geometry": {
+          "x": 323.6,
+          "y": 425,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-033",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 26.2,
+          "tooltip": "BR/QF09"
+        },
+        "geometry": {
+          "x": 173.4,
+          "y": 425,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-034",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 28.2,
+          "tooltip": "BR/QD09"
+        },
+        "geometry": {
+          "x": 168.3,
+          "y": 422.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-035",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 31.1,
+          "tooltip": "BR/DIPOLE13"
+        },
+        "geometry": {
+          "x": 157.6,
+          "y": 420.5,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-036",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 34.1,
+          "tooltip": "BR/QD10"
+        },
+        "geometry": {
+          "x": 153.2,
+          "y": 413.3,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-037",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 37.1,
+          "tooltip": "BR/DIPOLE14"
+        },
+        "geometry": {
+          "x": 143,
+          "y": 410.6,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-038",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 40,
+          "tooltip": "BR/QF10"
+        },
+        "geometry": {
+          "x": 139.1,
+          "y": 402.7,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-039",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 43,
+          "tooltip": "BR/DIPOLE15"
+        },
+        "geometry": {
+          "x": 129.5,
+          "y": 399.3,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-040",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 46,
+          "tooltip": "BR/QD11"
+        },
+        "geometry": {
+          "x": 126.3,
+          "y": 390.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-041",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 48.9,
+          "tooltip": "BR/DIPOLE16"
+        },
+        "geometry": {
+          "x": 117.3,
+          "y": 386.6,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-042",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 51.9,
+          "tooltip": "BR/QF11"
+        },
+        "geometry": {
+          "x": 114.7,
+          "y": 377.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-043",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 54.9,
+          "tooltip": "BR/DIPOLE17"
+        },
+        "geometry": {
+          "x": 106.4,
+          "y": 372.8,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-044",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 57.9,
+          "tooltip": "BR/QD12"
+        },
+        "geometry": {
+          "x": 104.6,
+          "y": 362.9,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-045",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 60.8,
+          "tooltip": "BR/DIPOLE18"
+        },
+        "geometry": {
+          "x": 97.1,
+          "y": 357.9,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-046",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 63.8,
+          "tooltip": "BR/QF12"
+        },
+        "geometry": {
+          "x": 96,
+          "y": 347.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-047",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 116.2,
+          "tooltip": "BR/QF13"
+        },
+        "geometry": {
+          "x": 96,
+          "y": 197.4,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-048",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 118.2,
+          "tooltip": "BR/QD13"
+        },
+        "geometry": {
+          "x": 98.6,
+          "y": 192.3,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-049",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 121.1,
+          "tooltip": "BR/DIPOLE19"
+        },
+        "geometry": {
+          "x": 100,
+          "y": 187.1,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-050",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 124.1,
+          "tooltip": "BR/QD14"
+        },
+        "geometry": {
+          "x": 107.7,
+          "y": 177.2,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-051",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 127.1,
+          "tooltip": "BR/DIPOLE20"
+        },
+        "geometry": {
+          "x": 109.9,
+          "y": 172.5,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-052",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 130,
+          "tooltip": "BR/QF14"
+        },
+        "geometry": {
+          "x": 118.3,
+          "y": 163.1,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-053",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 133,
+          "tooltip": "BR/DIPOLE21"
+        },
+        "geometry": {
+          "x": 121.2,
+          "y": 159,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-054",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 136,
+          "tooltip": "BR/QD15"
+        },
+        "geometry": {
+          "x": 130.4,
+          "y": 150.3,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-055",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 138.9,
+          "tooltip": "BR/DIPOLE22"
+        },
+        "geometry": {
+          "x": 133.9,
+          "y": 146.8,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-056",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 141.9,
+          "tooltip": "BR/QF15"
+        },
+        "geometry": {
+          "x": 143.6,
+          "y": 138.7,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-057",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 144.9,
+          "tooltip": "BR/DIPOLE23"
+        },
+        "geometry": {
+          "x": 147.7,
+          "y": 135.9,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-058",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 147.9,
+          "tooltip": "BR/QD16"
+        },
+        "geometry": {
+          "x": 158.1,
+          "y": 128.6,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-059",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Dipole",
+            "fallback": "#e08e00",
+            "fallbackDark": "#f5b73d"
+          },
+          "rotation": 150.8,
+          "tooltip": "BR/DIPOLE24"
+        },
+        "geometry": {
+          "x": 162.6,
+          "y": 126.6,
+          "width": 9,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-060",
+        "type": "rectangle",
+        "props": {
+          "lineColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "fill": true,
+          "fillColor": {
+            "$role": "Quadrupole",
+            "fallback": "#1f62c4",
+            "fallbackDark": "#6e9fff"
+          },
+          "rotation": 153.8,
+          "tooltip": "BR/QF16"
+        },
+        "geometry": {
+          "x": 173.4,
+          "y": 120,
+          "width": 3,
+          "height": 15
+        }
+      },
+      {
+        "id": "w-061",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:01:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM01"
+        },
+        "geometry": {
+          "x": 319.2,
+          "y": 140,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-062",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:02:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM02"
+        },
+        "geometry": {
+          "x": 337.5,
+          "y": 151.8,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-063",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:03:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM03"
+        },
+        "geometry": {
+          "x": 353.9,
+          "y": 166.1,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-064",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:04:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM04"
+        },
+        "geometry": {
+          "x": 368.2,
+          "y": 182.5,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-065",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:05:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM05"
+        },
+        "geometry": {
+          "x": 380,
+          "y": 200.8,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-066",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:06:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM06"
+        },
+        "geometry": {
+          "x": 380,
+          "y": 349.2,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-067",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:07:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM07"
+        },
+        "geometry": {
+          "x": 368.2,
+          "y": 367.5,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-068",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:08:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM08"
+        },
+        "geometry": {
+          "x": 353.9,
+          "y": 383.9,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-069",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:09:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM09"
+        },
+        "geometry": {
+          "x": 337.5,
+          "y": 398.2,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-070",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:10:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM10"
+        },
+        "geometry": {
+          "x": 319.2,
+          "y": 410,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-071",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:11:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM11"
+        },
+        "geometry": {
+          "x": 170.8,
+          "y": 410,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-072",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:12:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM12"
+        },
+        "geometry": {
+          "x": 152.5,
+          "y": 398.2,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-073",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:13:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM13"
+        },
+        "geometry": {
+          "x": 136.1,
+          "y": 383.9,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-074",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:14:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM14"
+        },
+        "geometry": {
+          "x": 121.8,
+          "y": 367.5,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-075",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:15:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM15"
+        },
+        "geometry": {
+          "x": 110,
+          "y": 349.2,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-076",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:16:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM16"
+        },
+        "geometry": {
+          "x": 110,
+          "y": 200.8,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-077",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:17:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM17"
+        },
+        "geometry": {
+          "x": 121.8,
+          "y": 182.5,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-078",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:18:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM18"
+        },
+        "geometry": {
+          "x": 136.1,
+          "y": 166.1,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-079",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:19:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM19"
+        },
+        "geometry": {
+          "x": 152.5,
+          "y": 151.8,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-080",
+        "type": "pv-led",
+        "props": {
+          "pv": "BR:DIAG:BPM:20:STATUS:VALID",
+          "onColor": {
+            "$role": "Led_On",
+            "fallback": "#56a64b",
+            "fallbackDark": "#73bf69"
+          },
+          "offColor": {
+            "$role": "Led_Off",
+            "fallback": "#ecedef",
+            "fallbackDark": "#22252b"
+          },
+          "tooltip": "BR/BPM20"
+        },
+        "geometry": {
+          "x": 170.8,
+          "y": 140,
+          "width": 10,
+          "height": 10
+        }
+      },
+      {
+        "id": "w-081",
+        "type": "group-box",
+        "props": {
+          "title": "Ramps"
+        },
+        "geometry": {
+          "x": 500,
+          "y": 56,
+          "width": 364,
+          "height": 60
+        },
+        "children": [
+          {
+            "id": "w-082",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:DIPOLE-RAMP:01:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 512,
+              "y": 90,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-083",
+            "type": "text-label",
+            "props": {
+              "text": "dipole",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 530,
+              "y": 85,
+              "width": 42,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-084",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:QF-RAMP:01:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 586,
+              "y": 90,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-085",
+            "type": "text-label",
+            "props": {
+              "text": "QF",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 604,
+              "y": 85,
+              "width": 14,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-086",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:QD-RAMP:01:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 632,
+              "y": 90,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-087",
+            "type": "text-label",
+            "props": {
+              "text": "QD",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 650,
+              "y": 85,
+              "width": 14,
+              "height": 20
+            }
+          }
+        ]
+      },
+      {
+        "id": "w-088",
+        "type": "group-box",
+        "props": {
+          "title": "Injection \u00b7 extraction"
+        },
+        "geometry": {
+          "x": 500,
+          "y": 132,
+          "width": 364,
+          "height": 60
+        },
+        "children": [
+          {
+            "id": "w-089",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:SEPTUM:01:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 512,
+              "y": 166,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-090",
+            "type": "text-label",
+            "props": {
+              "text": "septum 1",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 530,
+              "y": 161,
+              "width": 56,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-091",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:SEPTUM:02:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 600,
+              "y": 166,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-092",
+            "type": "text-label",
+            "props": {
+              "text": "septum 2",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 618,
+              "y": 161,
+              "width": 56,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-093",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:MAG:KICKER:01:STATUS:ON",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 688,
+              "y": 166,
+              "width": 13,
+              "height": 13
+            }
+          },
+          {
+            "id": "w-094",
+            "type": "text-label",
+            "props": {
+              "text": "kicker",
+              "fontSize": 11.5,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 706,
+              "y": 161,
+              "width": 42,
+              "height": 20
+            }
+          }
+        ]
+      },
+      {
+        "id": "w-095",
+        "type": "group-box",
+        "props": {
+          "title": "Beam current (DCCT)"
+        },
+        "geometry": {
+          "x": 500,
+          "y": 208,
+          "width": 364,
+          "height": 92
+        },
+        "children": [
+          {
+            "id": "w-096",
+            "type": "text-label",
+            "props": {
+              "text": "Current",
+              "fontSize": 12,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 512,
+              "y": 238,
+              "width": 110,
+              "height": 22
+            }
+          },
+          {
+            "id": "w-097",
+            "type": "pv-label",
+            "props": {
+              "pv": "BR:DIAG:DCCT:01:CURRENT:RB",
+              "showUnits": true,
+              "alarmSensitive": true,
+              "alarmBorder": true,
+              "precision": 2,
+              "align": "right",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Field_Background",
+                "fallback": "#fafbfc",
+                "fallbackDark": "#181b1f"
+              }
+            },
+            "geometry": {
+              "x": 630,
+              "y": 238,
+              "width": 120,
+              "height": 22
+            }
+          },
+          {
+            "id": "w-098",
+            "type": "text-label",
+            "props": {
+              "text": "Reading valid",
+              "fontSize": 12,
+              "align": "left",
+              "foregroundColor": {
+                "$role": "Page_Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "backgroundColor": {
+                "$role": "Page_Background",
+                "fallback": "#f4f5f5",
+                "fallbackDark": "#111217"
+              }
+            },
+            "geometry": {
+              "x": 512,
+              "y": 268,
+              "width": 110,
+              "height": 22
+            }
+          },
+          {
+            "id": "w-099",
+            "type": "pv-led",
+            "props": {
+              "pv": "BR:DIAG:DCCT:01:STATUS:VALID",
+              "onColor": {
+                "$role": "Led_On",
+                "fallback": "#56a64b",
+                "fallbackDark": "#73bf69"
+              },
+              "offColor": {
+                "$role": "Led_Off",
+                "fallback": "#ecedef",
+                "fallbackDark": "#22252b"
+              }
+            },
+            "geometry": {
+              "x": 630,
+              "y": 272,
+              "width": 13,
+              "height": 13
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

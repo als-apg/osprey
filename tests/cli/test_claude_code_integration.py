@@ -24,7 +24,7 @@ from osprey_connectors.workspace import (
     agent_data_base_dir,
     resolve_shared_data_root,
 )
-from tests._preset_data import bundle_data_root
+from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build
 from tests.cli._template_projects import create_project_with_manifest
 
@@ -52,7 +52,7 @@ class TestAgentModelLine:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": "anthropic", "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agents = sorted((project_dir / ".claude" / "agents").glob("*.md"))
@@ -69,7 +69,7 @@ class TestAgentModelLine:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agents = sorted((project_dir / ".claude" / "agents").glob("*.md"))
@@ -92,7 +92,7 @@ class TestClaudeCodeIntegrationDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # All core files should exist
@@ -115,7 +115,7 @@ class TestClaudeCodeIntegrationDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert (project_dir / ".mcp.json").exists()
@@ -135,7 +135,7 @@ class TestClaudeCodeFileContents:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
     def test_mcp_json_is_valid_json(self, project_dir):
@@ -411,7 +411,7 @@ class TestClaudeCodeAcrossTemplates:
             output_dir=tmp_path,
             data_bundle=data_bundle,
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root(data_bundle),
+            repo_root=bundle_source_root(data_bundle),
         )
 
         assert (project_dir / ".mcp.json").exists()
@@ -437,7 +437,7 @@ class TestClaudeCodeGitignore:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         gitignore = (project_dir / ".gitignore").read_text()
@@ -518,7 +518,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agent_path = project_dir / ".claude" / "agents" / "channel-finder.md"
@@ -535,7 +535,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
@@ -549,60 +549,49 @@ class TestChannelFinderAgent:
         # channel-finder MCP server is project-level (.mcp.json), not inline
         assert "mcpServers" not in content
 
-    def test_agent_contains_pipeline_specific_tools(self, tmp_path):
-        """Hierarchical mode includes cf_hier_* tools, not cf_ml_* or cf_ic_*."""
+    @pytest.mark.parametrize(
+        ("mode", "present", "absent"),
+        [
+            # Hierarchical mode includes cf_hier_* tools, not cf_ml_* or cf_ic_*.
+            pytest.param(
+                "hierarchical",
+                ["get_options", "build_channels"],
+                ["list_systems", "get_channels"],
+                id="hierarchical",
+            ),
+            # Middle layer mode includes ml tools, not hier or ic tools.
+            pytest.param(
+                "middle_layer",
+                ["list_systems", "list_families"],
+                ["hierarchy_info", "get_channels"],
+                id="middle_layer",
+            ),
+            # In-context mode includes ic tools, not hier or ml tools.
+            pytest.param(
+                "in_context",
+                ["ask_channels"],
+                ["get_channels", "resolve_addresses", "hierarchy_info", "list_systems"],
+                id="in_context",
+            ),
+        ],
+    )
+    def test_agent_contains_pipeline_specific_tools(self, tmp_path, mode, present, absent):
+        """The agent file names the tools of its own channel-finder pipeline only."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
             project_name="pipeline-test",
             output_dir=tmp_path,
             data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            context={"channel_finder_mode": mode},
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
-        assert "get_options" in content
-        assert "build_channels" in content
-        assert "list_systems" not in content
-        assert "get_channels" not in content
-
-    def test_middle_layer_pipeline_tools(self, tmp_path):
-        """Middle layer mode includes ml tools, not hier or ic tools."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="ml-pipeline-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "middle_layer"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
-        assert "list_systems" in content
-        assert "list_families" in content
-        assert "hierarchy_info" not in content
-        assert "get_channels" not in content
-
-    def test_in_context_pipeline_tools(self, tmp_path):
-        """In-context mode includes ic tools, not hier or ml tools."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="ic-pipeline-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "in_context"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
-        assert "ask_channels" in content
-        assert "get_channels" not in content
-        assert "resolve_addresses" not in content
-        assert "hierarchy_info" not in content
-        assert "list_systems" not in content
+        for tool in present:
+            assert tool in content
+        for tool in absent:
+            assert tool not in content
 
     def test_agent_has_submit_response_instructions(self, tmp_path):
         """Channel-finder agent prompt includes submit_response instructions."""
@@ -613,7 +602,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "channel-finder.md").read_text()
         assert "submit_response" in content
@@ -630,7 +619,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
@@ -649,7 +638,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".mcp.json").read_text())
@@ -664,7 +653,7 @@ class TestChannelFinderAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert not (project_dir / ".claude" / "rules" / "channel_finding.md").exists()
@@ -756,7 +745,7 @@ class TestGraphParadigmRender:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "graph"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
     def test_graph_render_tools_are_backed_by_permissions(self, tmp_path):
@@ -795,7 +784,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         agent_path = project_dir / ".claude" / "agents" / "logbook-search.md"
         assert agent_path.exists()
@@ -811,7 +800,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-search.md").read_text()
         assert "name: logbook-search" in content
@@ -829,7 +818,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-search.md").read_text()
         assert "submit_response" in content
@@ -844,7 +833,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         assert "Task(logbook-search)" in data["permissions"]["allow"]
@@ -861,7 +850,7 @@ class TestLogbookSearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / "CLAUDE.md").read_text()
         assert "logbook-search" in content
@@ -880,7 +869,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         agent_path = project_dir / ".claude" / "agents" / "logbook-deep-research.md"
         assert agent_path.exists()
@@ -896,7 +885,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-deep-research.md").read_text()
         assert "name: logbook-deep-research" in content
@@ -915,7 +904,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / ".claude" / "agents" / "logbook-deep-research.md").read_text()
         assert "submit_response" in content
@@ -930,7 +919,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         assert "Task(logbook-deep-research)" in data["permissions"]["allow"]
@@ -944,7 +933,7 @@ class TestLogbookDeepResearchAgent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         content = (project_dir / "CLAUDE.md").read_text()
         assert "logbook-deep-research" in content
@@ -965,7 +954,7 @@ class TestNeverFabricateDataRule:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
@@ -982,7 +971,7 @@ class TestNeverFabricateDataRule:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
@@ -1001,7 +990,7 @@ class TestChannelFinderAwareness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
@@ -1018,7 +1007,7 @@ class TestChannelFinderAwareness:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / "CLAUDE.md").read_text()
@@ -1055,7 +1044,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         target = project_dir / relative
@@ -1082,7 +1071,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert (project_dir / "CLAUDE.md").exists()
@@ -1107,7 +1096,7 @@ class TestUserOwnedSkipBehavior:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert not (project_dir / absent).exists()
@@ -1123,8 +1112,9 @@ class TestProviderEnvBlock:
     """
 
     @pytest.mark.parametrize("provider", ["cborg", "anthropic", "als-apg"])
-    def test_settings_json_has_no_env_block(self, tmp_path, provider):
-        """settings.json must not have an 'env' block (runtime-injected now)."""
+    def test_settings_json_has_no_env_block_and_no_model_key(self, tmp_path, provider):
+        """settings.json must have neither an 'env' block nor a 'model' key
+        (both runtime-injected now: the model via the ANTHROPIC_MODEL env var)."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1132,7 +1122,7 @@ class TestProviderEnvBlock:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": provider, "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
@@ -1140,21 +1130,6 @@ class TestProviderEnvBlock:
             f"settings.json still has 'env' block for provider '{provider}' — "
             f"env vars should be runtime-injected, not baked into settings.json"
         )
-
-    @pytest.mark.parametrize("provider", ["cborg", "anthropic", "als-apg"])
-    def test_settings_json_has_no_model_key(self, tmp_path, provider):
-        """settings.json must not have a 'model' key (runtime-injected now)."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name=f"no-model-{provider}",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"default_provider": provider, "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
-        )
-
-        data = json.loads((project_dir / ".claude" / "settings.json").read_text())
         assert "model" not in data, (
             f"settings.json still has 'model' key for provider '{provider}' — "
             f"model should be runtime-injected via ANTHROPIC_MODEL env var"
@@ -1171,7 +1146,7 @@ class TestProviderEnvBlock:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"default_provider": "als-apg", "channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1191,7 +1166,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         # Set control_system.type to epics and regenerate
@@ -1227,7 +1202,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1260,7 +1235,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1294,7 +1269,7 @@ class TestProtocolAwareSafetyRules:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1328,7 +1303,7 @@ class TestProtocolAwareSafetyRules:
                 output_dir=tmp_path / protocol,
                 data_bundle="demo",
                 context={"channel_finder_mode": "hierarchical"},
-                data_root=bundle_data_root("demo"),
+                repo_root=bundle_source_root("demo"),
             )
             config = yaml.safe_load((project_dir / "config.yml").read_text())
             config.setdefault("control_system", {})["type"] = protocol
@@ -1360,7 +1335,7 @@ class TestControlSystemTransportContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1383,7 +1358,7 @@ class TestControlSystemTransportContext:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1410,7 +1385,7 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "rules" / "safety.md").read_text()
@@ -1434,7 +1409,7 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "rules" / "error-handling.md").read_text()
@@ -1456,7 +1431,7 @@ class TestGeneralizedRulesContent:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         content = (project_dir / ".claude" / "rules" / "error-handling.md").read_text()
@@ -1489,7 +1464,7 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1541,7 +1516,7 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
         config.setdefault("control_system", {})["writes"] = "allowed"
@@ -1575,7 +1550,7 @@ class TestFacilityPermissions:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         data = json.loads((project_dir / ".claude" / "settings.json").read_text())
@@ -1611,7 +1586,7 @@ class TestDataVisualizationRuleGating:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1638,7 +1613,7 @@ class TestDataVisualizationRuleGating:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1682,7 +1657,7 @@ class TestDataVisualizerInteractiveDefault:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         agent_path = project_dir / ".claude" / "agents" / "data-visualizer.md"
@@ -1731,7 +1706,7 @@ class TestRenderContextDoesNotFork:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         expected = claude_code.config_derived_context({}, tmp_path)
@@ -1791,7 +1766,7 @@ class TestConfigDerivedKeysPrecedeServerResolution:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         monkeypatch.setattr(registry_mcp, "FRAMEWORK_SERVERS", self._framework_servers_with_probe())
@@ -1827,7 +1802,7 @@ class TestConfigDerivedKeysPrecedeServerResolution:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         assert captured["control_system_transport"]
@@ -1896,7 +1871,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
@@ -1919,7 +1894,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 
@@ -1972,7 +1947,7 @@ class TestGraphdbConfiguredContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context=context,
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         if has_store:
             config_update_fields(
@@ -1990,7 +1965,7 @@ class TestGraphdbConfiguredContextKey:
                     yaml.safe_load((project_dir / "config.yml").read_text()), project_dir
                 ),
             },
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
             force=True,
         )
 
@@ -2036,7 +2011,7 @@ class TestPhoebusBridgeDefaultContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 
@@ -2097,7 +2072,7 @@ class TestPhoebusAgentAccessContextKey:
             output_dir=tmp_path,
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
-            data_root=bundle_data_root("demo"),
+            repo_root=bundle_source_root("demo"),
         )
         config = yaml.safe_load((project_dir / "config.yml").read_text())
 

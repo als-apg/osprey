@@ -12,7 +12,8 @@ failing test here:
 * the ``mcp_servers:`` keys the add-server page names are keys the loader reads;
 * every route in the Bluesky bridge route table is a route the bridge serves;
 * the mya client floor, the Phoebus ``curl`` hint and the ``osprey query
-  --json`` keys match their sources.
+  --json`` keys match their sources;
+* the seed header the facility import page quotes is the import's own.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from osprey.services.code_review.settings import DEFAULT_PROMPT
 from osprey_connectors.archiver._mya_archiver_connector import _REQUIRED_CLIENT
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import retired_type_message
+from osprey_facility.layers import HEADER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HOW_TO = REPO_ROOT / "docs/source/how-to"
@@ -49,6 +51,7 @@ CHANNEL_FINDER_PAGE = HOW_TO / "use-channel-finder.rst"
 ADD_SERVER_PAGE = HOW_TO / "agent-interfaces/add-mcp-server.rst"
 CLI_AGENT_PAGE = HOW_TO / "agent-interfaces/cli-agent.rst"
 QUEUE_PAGE = HOW_TO / "bluesky/queue.rst"
+IMPORT_MML_PAGE = HOW_TO / "import-mml-export.rst"
 PRESET_CHANNELS = REPO_ROOT / "src/osprey/templates/facilities/example/records/channels.yaml"
 PHOEBUS_TOOLS = REPO_ROOT / "src/osprey/mcp_server/phoebus/tools/bridge_tools.py"
 QUERY_KEYSET = REPO_ROOT / "tests/cli/data/json_keysets/query.json"
@@ -80,13 +83,12 @@ def _code_block(page: Path, language: str, after: str) -> str:
 
 @pytest.fixture
 def code_review_repo(tmp_path: Path) -> Path:
-    """A profile root holding the page's example, a data tree and the default prompt."""
-    (tmp_path / "data").mkdir()
+    """A profile root holding the page's example and the default prompt."""
     prompt = tmp_path / DEFAULT_PROMPT
     prompt.parent.mkdir(parents=True, exist_ok=True)
     prompt.write_text("Review this.\n", "utf-8")
     example = yaml.safe_load(CODE_REVIEW_EXAMPLE.read_text())
-    profile = {"name": "code-review-example", "data": "data", **example}
+    profile = {"name": "code-review-example", **example}
     (tmp_path / "profile.yml").write_text(yaml.safe_dump(profile), "utf-8")
     return tmp_path
 
@@ -133,6 +135,16 @@ def test_the_archive_store_is_named_at_its_layout_port():
 def test_the_retired_mock_refusal_is_quoted_word_for_word():
     quoted = _code_block(VA_PAGE, "text", "is no longer a control-system type")
     assert quoted == retired_type_message("mock")
+
+
+# ---------------------------------------------------------------------------
+# import-mml-export.rst
+# ---------------------------------------------------------------------------
+
+
+def test_the_seed_header_is_quoted_word_for_word():
+    text = " ".join(IMPORT_MML_PAGE.read_text().split())
+    assert re.findall(r"``(# Seeded once[^`]*)``", text) == [HEADER]
 
 
 # ---------------------------------------------------------------------------

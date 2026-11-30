@@ -15,6 +15,9 @@
  *    has no dialog to offer.
  */
 
+import { readFileSync } from 'node:fs';
+import { cwd } from 'node:process';
+
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
@@ -47,6 +50,15 @@ describe('csvField', () => {
     expect(csvField(Infinity)).toBe('Infinity');
   });
 
+  test('a refused cell is written as refused and its reason', () => {
+    // A refusal is a value the run recorded and the bridge could not serve,
+    // a different fact from a channel never read, so it is not blanked.
+    expect(csvField({ refused: 'not text' })).toBe('refused: not text');
+    expect(csvField({ refused: 'not a number, text or array' })).toBe(
+      '"refused: not a number, text or array"'
+    );
+  });
+
   test('plain strings pass through unquoted', () => {
     expect(csvField('BPM:72:POSITION:X')).toBe('BPM:72:POSITION:X');
     expect(csvField('')).toBe('');
@@ -63,9 +75,43 @@ describe('csvField', () => {
     expect(csvField(true)).toBe('true');
     expect(csvField({ a: 1 })).toBe('[object Object]');
   });
+
+  test('an array is one quoted field holding its JSON list', () => {
+    expect(csvField([0, 1.5, 2])).toBe('"[0,1.5,2]"');
+    expect(JSON.parse(csvField([0.1234567891234, -2.5e-9]).slice(1, -1))).toEqual([
+      0.1234567891234, -2.5e-9,
+    ]);
+  });
+
+  test('a gap inside an array is written null, never blank', () => {
+    expect(csvField([0, 1.5, null])).toBe('"[0,1.5,null]"');
+  });
+
+  test('every cell the bridge’s run export pins is spelled the same here', () => {
+    // tests/fixtures/csv_cells.json is read by the bridge's test too. It holds
+    // each field's unquoted text, so the quoted field is unquoted here: fewer
+    // lines than pulling line 2 out of a whole `toCsv` document.
+    const pairs = JSON.parse(readFileSync(`${cwd()}/tests/fixtures/csv_cells.json`, 'utf-8'));
+    for (const [wire, field] of pairs) {
+      const quoted = csvField(wire);
+      const text = quoted.startsWith('"') ? quoted.slice(1, -1).replaceAll('""', '"') : quoted;
+      expect(text).toBe(field);
+    }
+  });
 });
 
 describe('toCsv', () => {
+  test('an array column stays one column', () => {
+    const csv = toCsv(
+      ['counts', 'spec'],
+      [
+        [812, [0, 5, 2]],
+        [790, [1, null, 0]],
+      ]
+    );
+    expect(csv).toBe('counts,spec\r\n812,"[0,5,2]"\r\n790,"[1,null,0]"\r\n');
+  });
+
   test('header row then data rows, CRLF-terminated', () => {
     const csv = toCsv(
       ['time', 'signal'],

@@ -51,7 +51,7 @@ the dotted form; the reason is under "Configuration overrides" in
      - What it does
    * - ``simulation.models``
      - The models the simulator serves, by name from the facility file's
-       ``models.yaml``. ``null`` or absent serves every model; ``[texture]``
+       ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
      - Seconds between the simulator's ticks. Absent means ``1.0``; every
@@ -70,11 +70,15 @@ the dotted form; the reason is under "Configuration overrides" in
        logbook, and only while no set has been chosen. Absent, the build
        derives it from the scenarios marked ``start: true``; with no mark,
        absent, ``null`` or ``[]`` starts in
-       ``nominal`` alone, which is the default. The demo preset sets
+       ``nominal`` alone, which is the default. A list is the start set of
+       every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
+       gives the simulator and the live stand-in each its own; an instance
+       it leaves out starts in ``nominal`` alone. The build derives the
+       mapping when a scenario is marked ``start_on``. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
-       presets leave it out. A value that is not a list of non-empty
-       names, or a name that is not a scenario the facility serves (its own or
+       presets leave it out. A value that is neither a list of non-empty
+       names nor such a mapping, or a name that is not a scenario the facility serves (its own or
        the built-in ``still``), stops the
        build with a ``profile-invalid`` line naming the key (see
        :ref:`architecture-facility-settings`).
@@ -788,6 +792,11 @@ restart of a terminal.
      - ``""``
      - The view the waveform page opens with when its URL carries none
        (``pv=…``). Empty opens the page with no channel.
+   * - ``web.panels.canopy.pv_details_url``
+     - ``""``
+     - The page about one channel, opened from a channel's right-click menu
+       on a screen: an http(s) or panel-relative URL in which ``{pv}`` stands
+       for the channel name. Empty leaves the entry out of the menu.
    * - ``web.panels.canopy.home_screen``
      - ``""``
      - The screen CANOPY opens first, by its id in the deployment's library:

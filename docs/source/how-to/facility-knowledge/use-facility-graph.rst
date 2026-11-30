@@ -246,7 +246,7 @@ Where the Graph Comes From
 
 ``osprey build`` writes the corpus, the **graph view**
 (``data/graph/facility.ttl`` under the render), from the facility file
-(``data/facility/``), so the graph describes the same machine the channel
+(``facility/``), so the graph describes the same machine the channel
 finder does. Nobody edits the graph view: its first line names the hash of the
 facility file it was written from, and a change belongs in the facility file.
 The build points every rendered ``services.graphdb`` block's ``ttl_path`` at it
@@ -282,14 +282,6 @@ The demo preset seeds the graph view ``osprey build`` writes from
 its facility file, ``data/graph/facility.ttl`` under the render. No
 hand-written corpus ships. Point ``ttl_path`` at a corpus of your own to seed
 that instead.
-
-.. note::
-
-   A build profile that ships its own ``data:`` tree replaces the bundle's
-   ``data/`` directory wholesale, which takes ``data/facility/`` with it. Such
-   a profile ships a facility file of its own, and the build writes the graph
-   view from that.
-
 
 .. _graph-view:
 
@@ -417,17 +409,17 @@ only its own status channels. After ``osprey build`` the views hold:
      - Addresses
      - Relationship to the graph
    * - Graph view (``data/graph/facility.ttl``)
-     - 4731
-     - Build output, written from the facility file: 1027 devices, and one
-       binding per channel; the 674 setpoint channels are the write-direction
+     - 4775
+     - Build output, written from the facility file: 1093 devices, and one
+       binding per channel; the 681 setpoint channels are the write-direction
        bindings.
    * - Channel finder — hierarchical and graph builds
-     - 4731
+     - 4775
      - The same set, address for address. A graph-mode build keeps no database
        of its own: it answers out of the search index the build writes from
        the graph view.
    * - Channel finder — middle-layer build
-     - 4725
+     - 4769
      - A strict subset — every channel bound to a device. The few channels the
        facility file attaches to a place rather than a device belong to no
        family, so this view leaves them out.

@@ -3,8 +3,10 @@
  *
  * Stateless markup for the logbook entry composer modal. Imported and
  * assigned to overlay.innerHTML by buildLogbookModal() in logbook-modal.js.
- * No interpolation: this is a static constant.
+ * A constant: the only interpolation is the shared loading state.
  */
+
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 
 export const LOGBOOK_MODAL_HTML = `
     <div class="logbook-modal">
@@ -65,7 +67,7 @@ export const LOGBOOK_MODAL_HTML = `
                 </div>
                 <div class="logbook-artifact-picker" id="logbook-artifact-picker" style="display:none">
                   <div class="logbook-artifact-picker-list" id="logbook-artifact-picker-list">
-                    <span style="color:var(--text-muted); font-size:var(--art-text-xs);">Loading artifacts&hellip;</span>
+                    ${loadingStateHtml('Loading artifacts')}
                   </div>
                 </div>
               </div>
@@ -91,9 +93,9 @@ export const LOGBOOK_MODAL_HTML = `
           <textarea class="logbook-prompt-editor" id="logbook-prompt-edit" spellcheck="false"></textarea>
         </div>
 
-        <!-- P2d: Composing spinner -->
+        <!-- P2d: Composing -->
         <div id="logbook-phase-composing" style="display:none">
-          <div class="logbook-spinner">Composing entry&hellip;</div>
+          ${loadingStateHtml('Composing the entry')}
         </div>
 
         <!-- P3: Review form -->

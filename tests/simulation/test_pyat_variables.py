@@ -31,7 +31,6 @@ from lume_pyat.model import LUMEPyATModel
 from lume_pyat.simulator import PyATSimulator
 from pydantic import ValidationError
 
-from osprey.simulation.engines import calibration as cal
 from osprey.simulation.engines import pyat_variables
 from osprey.simulation.engines.pyat_variables import (
     EV_PER_GEV,
@@ -44,6 +43,7 @@ from osprey.simulation.engines.pyat_variables import (
     StrengthVariable,
     variable_from_wiring,
 )
+from osprey_connectors.simulation import engines as cal
 
 N_CELLS = 8
 QUAD_K = 1.0
@@ -819,8 +819,8 @@ class TestMonitorStartValues:
 
     @pytest.mark.parametrize("readbacks", [None, {"DIAG:MONITOR:X": None}])
     def test_a_table_without_an_inverse_stops(self, deck: Path, readbacks: Any) -> None:
-        from osprey.facility.errors import FacilityBuildError
         from osprey.simulation.engines import pyat
+        from osprey_facility.errors import FacilityBuildError
 
         record = monitor_record(calibration={"curve": _table([-1.0, 1.0], [-1e-3, 1e-3])})
         with pytest.raises(FacilityBuildError) as caught:
@@ -830,8 +830,8 @@ class TestMonitorStartValues:
         assert caught.value.remedy == "add calibration.inverse"
 
     def test_a_zero_gain_stops(self, deck: Path) -> None:
-        from osprey.facility.errors import FacilityBuildError
         from osprey.simulation.engines import pyat
+        from osprey_facility.errors import FacilityBuildError
 
         record = monitor_record(calibration={"curve": _linear(0.0)})
         with pytest.raises(FacilityBuildError) as caught:
@@ -853,6 +853,35 @@ class TestMonitorStartValues:
         record = monitor_record(calibration=calibration)
         values = pyat.start_values(deck, [record], {}, readbacks={"DIAG:MONITOR:X": None})
         assert values == {"DIAG:MONITOR:X": 0.0}
+
+
+class TestEnergyReadbackThroughItsOwnCalibration:
+    """The energy knob's curve value, read in the unit of a readback's own calibration."""
+
+    def test_reads_the_curve_value_back_along_its_own_line(self) -> None:
+        knob = build(energy_record())
+
+        read = knob.readback_through(BEND_RAISED, _own("none"))
+
+        curve_value = cal.to_physics(knob.calibration, BEND_RAISED)
+        assert read == pytest.approx((curve_value - VOLT_OFFSET) / VOLT_GAIN, rel=1e-12)
+
+    def test_its_stated_inverse_wins_over_the_algebraic_one(self) -> None:
+        knob = build(energy_record())
+
+        read = knob.readback_through(BEND_RAISED, _own("none", inverse=_linear(240.0, 3.0)))
+
+        curve_value = cal.to_physics(knob.calibration, BEND_RAISED)
+        assert read == pytest.approx(240.0 * curve_value + 3.0, rel=1e-12)
+
+    def test_a_deck_the_curve_disagrees_with_plays_no_part(self) -> None:
+        """The reading is the curve's own value, not the energy the lattice is put at."""
+        agreeing = build(energy_record())
+        disagreeing = build(energy_record(), deck_energy_gev=0.9 * DECK_ENERGY_GEV)
+
+        assert disagreeing.readback_through(BEND_RAISED, _own("none")) == (
+            agreeing.readback_through(BEND_RAISED, _own("none"))
+        )
 
 
 class TestEnergyVariable:
@@ -956,13 +985,13 @@ class TestDemoWiring:
 
     @pytest.fixture(scope="class")
     def records(self) -> dict[str, dict[str, Any]]:
-        models = yaml.safe_load((DEMO / "models.yaml").read_text(encoding="utf-8"))
+        models = yaml.safe_load((DEMO / "simulation" / "models.yaml").read_text(encoding="utf-8"))
         sr = next(model for model in models if model["name"] == "SR")
         return {record["address"]: record for record in sr["wiring"]}
 
     @pytest.fixture
     def demo(self) -> PyATSimulator:
-        return PyATSimulator(at.load_lattice(str(DEMO / "decks" / "SR.json")))
+        return PyATSimulator(at.load_lattice(str(DEMO / "simulation" / "decks" / "SR.json")))
 
     def test_a_bpm_reads_the_closed_orbit_on_its_axis(self, records, demo) -> None:
         record = records["SR:DIAG:BPM:01:POSITION:X"]
