@@ -240,7 +240,6 @@ def test_service_axes_are_validated(tmp_path: Path, axes: dict[str, Any], words:
     assert words in str(excinfo.value)
 
 
-@pytest.mark.usefixtures("facility_data_tree")
 def test_a_runtime_container_takes_read_only_mounts(tmp_path: Path) -> None:
     mounts = [{"source": "/nfs/oag/lattices", "target": "/lattices"}]
     repo = _repo(tmp_path, {"apps": {"knob": {"services": {"knob": {"mounts": mounts}}}}})
@@ -250,9 +249,8 @@ def test_a_runtime_container_takes_read_only_mounts(tmp_path: Path) -> None:
     assert loaded.profile.apps["knob"].services["knob"].mounts == mounts
 
 
-@pytest.mark.usefixtures("facility_data_tree")
 def test_an_image_container_states_its_binds_in_its_fragment(tmp_path: Path) -> None:
-    manifest = {"name": "knob", "containers": {"knob": {"image": "redis:7"}}}
+    manifest = {"contract": 1, "name": "knob", "containers": {"knob": {"image": "redis:7"}}}
     mounts = [{"source": "/nfs/oag/lattices", "target": "/lattices"}]
     repo = _repo(tmp_path, {"apps": {"knob": {"services": {"knob": {"mounts": mounts}}}}})
     _write_yaml(tmp_path / "apps" / "knob" / "app.yml", manifest)

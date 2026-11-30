@@ -1179,7 +1179,7 @@ keys:
   services.<app-container>.health: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.image: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.launch_token_env: {covered-by: services.<app-container>, default: n/a}
-  services.<app-container>.mounts: {covered-by: services.<app-container>, default: n/a}
+  services.<app-container>.mounts: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'already-confined (bound read-only into the app container; a source exposing a protected path is refused at deploy)'}}
   services.<app-container>.network: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.path: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'derived-not-statable (its source, apps/, is protected)'}}
   services.<app-container>.port: {covered-by: services.<app-container>, default: n/a}

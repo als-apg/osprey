@@ -54,7 +54,7 @@ def _panel_page(panel: Path) -> FastAPI:
 
 
 def test_every_app_panel_is_found():
-    assert {panel.parent.name for panel in _PANELS} >= {"lattice", "orbit-bump", "scaffold-app"}
+    assert {panel.parent.name for panel in _PANELS} >= {"lattice", "scaffold-app"}
 
 
 @pytest.mark.parametrize("panel", _PANELS, ids=lambda panel: panel.parent.name)

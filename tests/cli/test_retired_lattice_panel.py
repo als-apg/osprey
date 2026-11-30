@@ -39,9 +39,9 @@ def test_the_panel_selection_loses_it_with_one_warning(caplog: pytest.LogCapture
 
 def _repo(tmp_path: Path, **keys: object) -> Path:
     repo = tmp_path / "repo"
-    (repo / "data").mkdir(parents=True)
+    repo.mkdir(parents=True)
     root = repo / "profile.yml"
-    document = {"name": "Facility", "data": "data", "deploy_services": True, **keys}
+    document = {"name": "Facility", "deploy_services": True, **keys}
     root.write_text(yaml.safe_dump(document), encoding="utf-8")
     return root.resolve()
 

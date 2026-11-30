@@ -16,7 +16,7 @@ Read from the application's config (``apps.lattice.config`` in the profile)::
     models:
       - name: booster
         label: Booster
-        deck: decks/booster.lte         # absolute, or relative to the deployment's root
+        deck: lattices/booster.lte         # absolute, or relative to the deployment's root
         engine: pyat
         engine_settings: {bend_pass: ExactSectorBendPass, dp_step: 1.0e-5}
         energies_gev: [0.425, 3.0, 6.0]

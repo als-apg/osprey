@@ -62,7 +62,7 @@ offers the deployment's simulator decks, computed by pyAT.
          models:
            - name: booster
              label: Booster
-             deck: decks/booster.lte      # absolute, or relative to the deployment
+             deck: lattices/booster.lte      # absolute, or relative to the deployment
              engine: pyat                 # pyat (default), elegant, or one of engines:
              engine_settings: {bend_pass: ExactSectorBendPass, dp_step: 1.0e-5}
              energies_gev: [0.425, 3.0, 6.0]     # the panel's energy picker; first is default
