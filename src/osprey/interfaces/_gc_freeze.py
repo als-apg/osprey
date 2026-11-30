@@ -12,7 +12,8 @@ collection that took long is logged with its length, and what survived it is
 frozen, so the same objects are not walked again.
 
 Frozen objects are still freed when their last reference goes. Only a
-reference cycle among them is kept for the life of the process.
+reference cycle among them is kept, until :func:`release_frozen` gives them
+back at shutdown.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ __all__ = [
     "DEFAULT_THRESHOLD_S",
     "freeze_after_slow_collections",
     "freeze_long_lived",
+    "release_frozen",
 ]
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,11 @@ def freeze_long_lived(name: str, what: str) -> int:
     frozen = gc.get_freeze_count()
     logger.info("%s: %s kept out of garbage collection (%d objects frozen)", name, what, frozen)
     return frozen
+
+
+def release_frozen() -> None:
+    """Give every frozen object back to the collector, as a server does when it shuts down."""
+    gc.unfreeze()
 
 
 def freeze_after_slow_collections(

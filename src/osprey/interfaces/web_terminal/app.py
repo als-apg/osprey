@@ -33,7 +33,11 @@ from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
-from osprey.interfaces._gc_freeze import freeze_after_slow_collections, freeze_long_lived
+from osprey.interfaces._gc_freeze import (
+    freeze_after_slow_collections,
+    freeze_long_lived,
+    release_frozen,
+)
 from osprey.interfaces._loop_delay import watch_loop_delay
 from osprey.interfaces.common_middleware import (
     UNSAFE_FORWARDED_VALUE,
@@ -2406,6 +2410,7 @@ def _create_lifespan(
         yield
 
         stop_freezing()
+        release_frozen()
 
         # First, so the runs it ends can still reach the sessions that are live.
         if app.state.watchdog_runner is not None:

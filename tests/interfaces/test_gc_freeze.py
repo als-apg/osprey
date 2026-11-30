@@ -10,15 +10,27 @@ from collections.abc import Iterator
 import pytest
 
 from osprey.interfaces import _gc_freeze
-from osprey.interfaces._gc_freeze import freeze_after_slow_collections, freeze_long_lived
+from osprey.interfaces._gc_freeze import (
+    freeze_after_slow_collections,
+    freeze_long_lived,
+    release_frozen,
+)
 from osprey.interfaces.web_terminal import app as web_terminal_app
 
 
 @pytest.fixture(autouse=True)
-def unfrozen() -> Iterator[None]:
-    """Give back to the collector whatever a test froze."""
+def a_collector_of_its_own() -> Iterator[None]:
+    """Start with nothing frozen and no other watch, and give back what a test froze.
+
+    A server another test left running in this process keeps its own watch on
+    the collector, which would freeze objects during a collection made here.
+    """
+    others = list(gc.callbacks)
+    gc.callbacks.clear()
+    gc.unfreeze()
     yield
     gc.unfreeze()
+    gc.callbacks[:] = others
 
 
 class _Clock:
@@ -89,14 +101,13 @@ def test_a_young_collection_is_not_timed() -> None:
 
 
 def test_the_watch_is_gone_once_removed() -> None:
-    before = list(gc.callbacks)
     remove = freeze_after_slow_collections("hub")
-    assert len(gc.callbacks) == len(before) + 1
+    assert len(gc.callbacks) == 1
 
     remove()
     remove()
 
-    assert gc.callbacks == before
+    assert gc.callbacks == []
 
 
 def test_the_web_terminal_freezes_its_start_up_data_before_it_is_ready() -> None:
@@ -106,5 +117,14 @@ def test_the_web_terminal_freezes_its_start_up_data_before_it_is_ready() -> None
     warm = source.index("await _warm_simulator_view_within()")
     freeze = source.rindex("freeze_long_lived(")
     ready = source.index("_host_start.done()")
-    stopped = source.index("stop_freezing()")
+    stopped = source.index("stop_freezing()\n        release_frozen()")
     assert watch < warm < freeze < ready < source.index("\n        yield\n") < stopped
+
+
+def test_releasing_gives_the_frozen_objects_back() -> None:
+    freeze_long_lived("hub", "start-up data")
+    assert gc.get_freeze_count() > 0
+
+    release_frozen()
+
+    assert gc.get_freeze_count() == 0
