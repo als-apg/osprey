@@ -17,7 +17,7 @@
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
       }
     ],
-    "profile_hash": "sha256:1cf6db7797e6eba5380628ff765c7019fe5a67a169a849653bac5961ea3c2abd",
+    "profile_hash": "sha256:a498229fbdb262b1d594398bba550a5c081dd64e1797ec0eb664bfb1add91ce9",
     "preset_hash": "sha256:93890612a70173a6dde7f0a912b929738732a61b157186262377da32d869f9cf"
   },
   "demo": {
@@ -60,12 +60,12 @@
       {
         "key": "agent/context/",
         "label": "convention:web-terminal-context",
-        "digest": "96d3dc668492f5d17e248c1cac65b61880d8dae2a349f491ef647dc2883d9f44"
+        "digest": "c61ffb64e1359cb33da25dc6f72df91e969a68bba360eef3b48612dd6bb0c27d"
       },
       {
         "key": "triggers.yml",
         "label": "triggers",
-        "digest": "0270610de58a1b1a7b26e4da12b9686ecd8fbe0f81a71ed07a755a082174c8d4"
+        "digest": "8956e9d9a00bab590acb4e1e058c61d06d6c107dbcf509e52ecbbeda40d06bab"
       },
       {
         "key": "tiers/admin.yml",
@@ -75,7 +75,7 @@
       {
         "key": "tiers/channel-finder.yml",
         "label": "tier",
-        "digest": "02c8ee58ad56dc1452df8d6669bbbab12632fd7f5d3e4c8e04c7cfa0c6c511fd"
+        "digest": "c1d7a638c6ba8c67a409d545bca0cfd31023e8438a951f00636af22a0369bcf7"
       },
       {
         "key": "tiers/knowledge.yml",
@@ -85,7 +85,7 @@
       {
         "key": "tiers/logbook.yml",
         "label": "tier",
-        "digest": "e49e7d706d3cf90fb8b2d44fa0bc3072294d4b8e887f2201c38094a1815e445e"
+        "digest": "448b3baa8cde505c621fe3937adb9e4b78a61f4e1ca38b3488552ec532af966d"
       },
       {
         "key": "tiers/readonly.yml",
@@ -98,7 +98,7 @@
         "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
       }
     ],
-    "profile_hash": "sha256:4c32cc172e9daba8446fe7cb366c6884bb39cc0ea04038d9b61597114785e5cf",
+    "profile_hash": "sha256:fc2a52f602861148b39b99f0eb9105fd9573410c798567f876283138c0a5d739",
     "preset_hash": "sha256:df1db339234e046d52d74cd7f9b2b37eaa9fd2ac65724142c8db8acff53c878c"
   }
 }
