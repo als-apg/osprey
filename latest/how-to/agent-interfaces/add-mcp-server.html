@@ -630,7 +630,10 @@ own to edit:</p>
 <code class="docutils literal notranslate"><span class="pre">hooks:</span> <span class="pre">{pre_tool_use:</span> <span class="pre">[&lt;preset&gt;,</span> <span class="pre">...]}</span></code> attaches a hook preset (such as
 <code class="docutils literal notranslate"><span class="pre">approval</span></code>) to every tool of the server. <code class="docutils literal notranslate"><span class="pre">writes:</span></code> lists the server’s
 write tools by bare name; the build gates each one with the writes-check and
-approval hooks, and a read-only run blocks them. A key the entry does not
+approval hooks, and a read-only run blocks them. A write tool may not take
+the name of a framework tool the write hooks recognise by name
+(<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_write</span></code>, or any
+<code class="docutils literal notranslate"><span class="pre">queue_*</span></code> name); the build refuses it. A key the entry does not
 define is ignored with a warning that names the release from which it is
 refused.</p>
 <p>One preset is narrower than attaching it to a whole server suggests:

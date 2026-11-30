@@ -872,6 +872,11 @@ operator to redeploy, never a retry.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">manager_unreachable</span></code></dt><dd><p class="sd-card-text">The queue server is not answering — often it is simply still starting.
 Wait a moment and retry.</p>
 </dd>
+<dt><code class="docutils literal notranslate"><span class="pre">enqueue_outcome_unknown</span></code></dt><dd><p class="sd-card-text">The queue server did not answer an add, and the queue could not be read
+after it, so the plan may already be queued. Do not retry. Look in the
+queue and the history for the plan; if it is in neither, edit the draft
+and add the new revision.</p>
+</dd>
 </dl>
 </div>
 </details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3">
