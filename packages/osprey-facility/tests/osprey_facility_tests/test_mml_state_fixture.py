@@ -11,6 +11,8 @@ record folder (``mml_record_state.m``, ``mml_record_lattice.m``,
 - ``lattice.json``: a synthetic lattice at a record point;
 - ``datafile.json``: a synthetic MAT file holding every recordable class (the
   codec tests' :data:`VALUE_SET`);
+- ``partial.json``: a synthetic MAT file holding a table between two recordable
+  variables, recorded in part (the table named with its class and cause);
 - ``selftest.txt``: the result of each check the self-test made;
 - ``sources.sha256``: the SHA-256 of each source file the fixture depends on.
 
@@ -68,7 +70,7 @@ PACKAGE = Path(__file__).resolve().parents[2]
 RECORD_DIR = "src/osprey_facility/layers/mml/matlab/record"
 
 #: The records the self-test writes.
-RECORDS = ("state.json", "lattice.json", "datafile.json")
+RECORDS = ("state.json", "lattice.json", "datafile.json", "partial.json")
 
 #: The files the fixture must list: the three recorders, the writer and reader
 #: they use, and the self-test with its inputs.
@@ -134,6 +136,8 @@ REQUIRED_CHECKS = (
         "the data file format -v7.3",
         "the variables in file order",
         "an unrecordable variable is refused with its class and path",
+        "a file that mixes recordable and unrecordable variables is recorded in part",
+        "a left-out variable is named with its class and cause",
     ]
     + [f"value {name}" for name in VALUE_SET]
     + [f"attributes {name}" for name in VALUE_SET]
@@ -327,6 +331,46 @@ def expected_datafile() -> Struct:
     return scalar_struct({"format": char("-v7"), "variables": scalar_struct(variables)})
 
 
+def _attributes_of(cls: str, size: tuple[int, int], value: record.Value) -> Struct:
+    return scalar_struct(
+        {
+            "class": char(cls),
+            "size": numeric(np.array(size, dtype=np.float64)),
+            "global": numeric(False),
+            "sparse": numeric(False),
+            "complex": numeric(False),
+            "value": value,
+        }
+    )
+
+
+def expected_partial() -> Struct:
+    """A MAT file of x, a table t and y: x and y recorded, t named with its class and cause."""
+    return scalar_struct(
+        {
+            "format": char("-v7"),
+            "variables": scalar_struct(
+                {
+                    "x": _attributes_of("double", (1, 1), numeric(1.0)),
+                    "y": _attributes_of("char", (1, 4), char("kept")),
+                }
+            ),
+            "omitted": scalar_struct(
+                {
+                    "t": scalar_struct(
+                        {
+                            "class": char("table"),
+                            "cause": char(
+                                "class table at .variables.t.value is not a class of the typed record"
+                            ),
+                        }
+                    )
+                }
+            ),
+        }
+    )
+
+
 # --------------------------------------------------------------------------- fixtures
 
 
@@ -391,6 +435,9 @@ class TestTheBytes:
 
     def test_the_data_file_record_is_the_codecs_bytes(self):
         _held("datafile.json", expected_datafile())
+
+    def test_a_mixed_data_file_is_recorded_in_part(self):
+        _held("partial.json", expected_partial())
 
     def test_the_data_file_holds_every_recordable_class(self):
         kinds = {type(MATLAB_FORM.get(n, v)) for n, v in VALUE_SET.items()}

@@ -17,10 +17,22 @@ function mml_record_datafile(out, file, maskTable)
 %                made a valid name), of class double, not global, not
 %                sparse, not complex.
 %
-%   The path of FILE is not recorded: the caller names OUT after it. A
-%   variable of a class the record cannot hold stops the recorder with
-%   error mml_record:class, which names the class and the value path
-%   (.variables.<name>.value...); no file is written.
+%   A MAT file that also holds variables of a class the record cannot
+%   hold (a saved figure beside its data, say) is recorded in part: every
+%   variable the record can hold is recorded, and the record has a third
+%   field
+%
+%     omitted    one field per variable left out, in file order, each a
+%                1x1 struct: class (char, as whos('-file') states it) and
+%                cause (char, the message of the mml_record:class error
+%                that variable gives, which names the class and the value
+%                path .variables.<name>.value...).
+%
+%   The field is there only when a variable is left out, so the record of
+%   a file the record holds whole is unchanged. A file with no variable the
+%   record can hold stops the recorder with the error mml_record:class of
+%   its first variable; no file is written. The path of FILE is not
+%   recorded: the caller names OUT after it.
 %
 %   Masking (all three recorders): MASKTABLE is the path of a JSON object
 %   site id -> secret. A char or string value is masked when its text holds
@@ -68,7 +80,49 @@ for i = 1:numel(names)
 end
 value = struct('format', format, 'variables', []);
 value.variables = variables;
+try
+    state_finish(out, value, table);
+    return
+catch whole
+    if ~strcmp(whole.identifier, 'mml_record:class')
+        rethrow(whole);
+    end
+end
+% A variable the record cannot hold: record the others and name it.
+kept = struct();
+omitted = struct();
+for i = 1:numel(names)
+    a = variables.(names{i});
+    cause = unrecordable(names{i}, a, table);
+    if isempty(cause)
+        kept.(names{i}) = a;
+    else
+        omitted.(names{i}) = struct('class', a.class, 'cause', cause.message);
+    end
+end
+if isempty(fieldnames(kept))
+    rethrow(whole);
+end
+value = struct('format', format, 'variables', [], 'omitted', []);
+value.variables = kept;
+value.omitted = omitted;
 state_finish(out, value, table);
+end
+
+function cause = unrecordable(name, a, table)
+% The mml_record:class error the variable NAME gives in the record, or [] when
+% the record holds it. Masked first, as the whole record is.
+cause = [];
+probe = struct('variables', struct());
+probe.variables.(name) = a;
+try
+    mml_record_dumps(state_mask(probe, table));
+catch err
+    if ~strcmp(err.identifier, 'mml_record:class')
+        rethrow(err);
+    end
+    cause = err;
+end
 end
 
 function format = mat_format(file)

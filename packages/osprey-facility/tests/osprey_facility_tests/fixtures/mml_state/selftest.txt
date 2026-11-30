@@ -131,5 +131,7 @@ pass value credential
 pass the data file format -v6
 pass the data file format -v7.3
 pass an unrecordable variable is refused with its class and path
-checks: 131
+pass a file that mixes recordable and unrecordable variables is recorded in part
+pass a left-out variable is named with its class and cause
+checks: 133
 failed: 0

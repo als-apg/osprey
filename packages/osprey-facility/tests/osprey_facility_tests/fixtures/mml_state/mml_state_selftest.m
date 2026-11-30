@@ -12,6 +12,9 @@ function failed = mml_state_selftest(out)
 %     lattice.json    MML_RECORD_LATTICE of a synthetic lattice;
 %     datafile.json   MML_RECORD_DATAFILE of a synthetic MAT file that
 %                     holds every recordable class (MML_STATE_VALUE_SET);
+%     partial.json    MML_RECORD_DATAFILE of a synthetic MAT file that
+%                     holds a variable of a class the record cannot hold
+%                     between two it can: the record in part;
 %     selftest.txt    the result of every check;
 %     sources.sha256  the SHA-256 of each source file the fixture depends on.
 %
@@ -25,7 +28,7 @@ function failed = mml_state_selftest(out)
 %       addpath('<package>/tests/osprey_facility_tests/fixtures/mml_state')
 %       mml_state_selftest('<output folder>')
 %
-%   and copy the five files here.
+%   and copy the six files here.
 
 here = fileparts(mfilename('fullpath'));
 recordDir = fileparts(which('mml_record_dumps'));
@@ -225,6 +228,23 @@ catch err
         strcmp(err.identifier, 'mml_record:class') && contains(err.message, 'table') ...
         && contains(err.message, '.variables.t.value') && ~exist(refused, 'file'), err.message);
 end
+
+x = 1; %#ok<NASGU>
+y = 'kept'; %#ok<NASGU>
+mixed = fullfile(out, 'mixed.mat');
+save(mixed, 'x', 't', 'y', '-v7');
+file = fullfile(out, 'partial.json');
+mml_record_datafile(file, mixed, mask);
+r = mml_record_read(file);
+check('a file that mixes recordable and unrecordable variables is recorded in part', ...
+    isequal(fieldnames(r), {'format'; 'variables'; 'omitted'}) ...
+    && isequal(fieldnames(r.variables), {'x'; 'y'}) && isequal(r.variables.x.value, 1) ...
+    && strcmp(r.variables.y.value, 'kept'));
+check('a left-out variable is named with its class and cause', ...
+    isequal(fieldnames(r.omitted), {'t'}) && isequal(fieldnames(r.omitted.t), {'class'; 'cause'}) ...
+    && strcmp(r.omitted.t.class, 'table') && contains(r.omitted.t.cause, 'table') ...
+    && contains(r.omitted.t.cause, '.variables.t.value'));
+delete(mixed);
 
 write_sources(fullfile(out, 'sources.sha256'), here, recordDir);
 failed = sum(~cellfun(@(c) c{1}, results));
