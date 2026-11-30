@@ -210,7 +210,7 @@ export function mountReviewView(ctx) {
               environmentLabel: label,
               moved: note?.moved || [],
             })
-          : [h('p', { class: 'opt-note', text: 'Reading the draft…' })]),
+          : [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
       ],
       foot: h(
         'div',

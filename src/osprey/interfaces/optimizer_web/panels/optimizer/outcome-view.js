@@ -298,7 +298,7 @@ export function mountOutcomeView(ctx) {
             entry?.error
               ? `The stored run could not be read: ${entry.error}`
               : reading
-                ? 'Reading the stored run…'
+                ? 'Reading the stored run'
                 : text
           )
         ),

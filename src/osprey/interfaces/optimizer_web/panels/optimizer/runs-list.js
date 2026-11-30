@@ -306,11 +306,11 @@ export function runsModel(state, now) {
   }
   let note = null;
   if (state.results.error) note = `Past runs could not be read: ${state.results.error}`;
-  else if (!state.results.list) note = 'Reading past runs…';
+  else if (!state.results.list) note = 'Reading past runs';
   else if (!total) note = 'No stored run yet.';
   else if (!shownRuns.length) note = 'No past run matches.';
   /** @type {Record<string, string>} */
-  const unknown = { null: 'Reading the optimizer…', false: 'The optimizer could not be read.' };
+  const unknown = { null: 'Reading the optimizer', false: 'The optimizer could not be read.' };
   const nowNote =
     state.service.ok === true ? 'No draft, nothing running.' : unknown[String(state.service.ok)];
   const shown = shownRuns.length;

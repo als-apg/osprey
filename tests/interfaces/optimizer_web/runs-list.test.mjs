@@ -188,7 +188,7 @@ describe('runsModel', () => {
   });
 
   test('before the list answers it says it is reading; a failed list says why', () => {
-    expect(runsModel(initialState(), NOW).note).toBe('Reading past runs…');
+    expect(runsModel(initialState(), NOW).note).toBe('Reading past runs');
     const failed = run([{ type: 'results', list: null, error: 'down' }]);
     expect(runsModel(failed, NOW).note).toBe('Past runs could not be read: down');
   });
@@ -196,7 +196,7 @@ describe('runsModel', () => {
   test('no job of now: what the panel knows about the service', () => {
     expect(runsModel(initialState(), NOW)).toMatchObject({
       now: [],
-      nowNote: 'Reading the optimizer…',
+      nowNote: 'Reading the optimizer',
     });
     expect(runsModel(run(LISTS), NOW).nowNote).toBe('No draft, nothing running.');
     expect(runsModel(run([{ type: 'poll/failed', error: 'x' }]), NOW).nowNote).toBe(
