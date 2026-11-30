@@ -1480,8 +1480,8 @@ env:
     OSPREY_AUTH_PW_ALICE: alice
     OSPREY_AUTH_PW_BOB: bob
     OSPREY_AUTH_PW_CAROL: carol
-# Minimum OSPREY release that understands this profile's keys. Builds below it abort.
-requires_osprey_version: '>=2026.10.0'
+# Minimum OSPREY release that understands this profile and its repo layout. Builds below it abort.
+requires_osprey_version: '>=2026.12.0'
 # What this profile was materialized from. Emitted, not hand-written: a
 # build mentions it when the preset has changed since the repo last took
 # it. This profile is the source of truth: edit it freely.
@@ -2615,7 +2615,7 @@ render-build:
   before_script:
     # The floor the profile itself declares (requires_osprey_version), so the
     # pipeline can never run an OSPREY that does not understand it.
-    - pip install --no-cache-dir "osprey-framework>=2026.10.0"
+    - pip install --no-cache-dir "osprey-framework>=2026.12.0"
   script:
     - osprey validate
     - osprey build --skip-lifecycle --skip-deps

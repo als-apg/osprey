@@ -408,12 +408,12 @@ def _version_skew(stamped: Any) -> VersionSkew | None:
 def predates_vocabulary(stamped: Any) -> TypeGuard[str]:
     """Whether a render stamped *stamped* was made before the login vocabulary.
 
-    The vocabulary release is the profile-schema floor
-    (:data:`~osprey.cli.build_profile_load._PROFILE_SCHEMA_MIN_OSPREY`). The
+    The vocabulary release is
+    :data:`~osprey.cli.build_profile_load._LOGIN_VOCABULARY_RELEASE`. The
     stamp is the rendering release's *lineage*, which between releases sits
-    behind the floor it already honours — so a stamp equal to the installed
-    lineage counts as the floor, exactly as ``osprey build`` treats its own
-    lineage as ``max(lineage, floor)``. A stamp that is missing, ``unknown``
+    behind the release it already honours — so a stamp equal to the installed
+    lineage is never judged older, as ``osprey build`` treats its own lineage
+    as ``max(lineage, floor)``. A stamp that is missing, ``unknown``
     or not a PEP 440 version is not judged here: "cannot compare" must never
     read as "too old".
 
@@ -430,14 +430,14 @@ def predates_vocabulary(stamped: Any) -> TypeGuard[str]:
     """
     from packaging.version import InvalidVersion, Version
 
-    from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
+    from osprey.cli.build_profile_load import _LOGIN_VOCABULARY_RELEASE
 
     if not isinstance(stamped, str) or not stamped or stamped == "unknown":
         return False
     if stamped == _installed_version():
         return False
     try:
-        return Version(stamped) < Version(_PROFILE_SCHEMA_MIN_OSPREY)
+        return Version(stamped) < Version(_LOGIN_VOCABULARY_RELEASE)
     except InvalidVersion:
         return False
 

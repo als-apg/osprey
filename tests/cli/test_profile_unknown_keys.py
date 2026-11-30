@@ -211,7 +211,7 @@ def test_schema_min_osprey_is_pinned() -> None:
     Stamping the running ``__version__`` instead would let the emitting release
     satisfy its own gate while ignoring the keys it just wrote.
     """
-    assert _PROFILE_SCHEMA_MIN_OSPREY == "2026.10.0"
+    assert _PROFILE_SCHEMA_MIN_OSPREY == "2026.12.0"
 
 
 def test_schema_floor_is_above_the_last_pre_vocabulary_release() -> None:
@@ -223,6 +223,14 @@ def test_schema_floor_is_above_the_last_pre_vocabulary_release() -> None:
     """
     assert Version(_PROFILE_SCHEMA_MIN_OSPREY) > Version("2026.9.0")
     assert Version("2026.9.0") not in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
+
+
+def test_schema_floor_is_above_the_last_release_before_the_regrouped_layout() -> None:
+    """A 2026.11 release reads a regrouped repo only in part, so it must refuse it.
+
+    It checks ``max(its lineage, its own floor 2026.10.0)`` against the stamp.
+    """
+    assert Version("2026.11.99") not in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
 
 
 def test_running_osprey_satisfies_the_schema_floor() -> None:
