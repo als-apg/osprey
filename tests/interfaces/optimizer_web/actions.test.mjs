@@ -166,3 +166,24 @@ test('a save refused with a 422 list holds one issue per item', async () => {
     'objective_name: Field required',
   ]);
 });
+
+test("a knob's history is read once per target and channel; a refusal is kept, not asked again", async () => {
+  const histogram = { min: 0, max: 1, counts: [2, 1], samples: 3 };
+  const { store, actions, reads } = routed({
+    'knob-history': [
+      [200, { available: true, days: 30, channels: { 'A:SP': histogram, 'B:SP': null } }],
+      [200, { available: false, reason: 'no history of the live target' }],
+    ],
+  });
+  await actions.loadKnobHistory('va', ['A:SP', 'B:SP']);
+  expect(store.state.knobHistory['va|A:SP']).toEqual({ loading: false, histogram, reason: null });
+  expect(store.state.knobHistory['va|B:SP'].histogram).toBeNull();
+  await actions.loadKnobHistory('va', ['A:SP', 'B:SP']);
+  expect(reads).toHaveLength(1);
+  await actions.loadKnobHistory('live', ['A:SP']);
+  expect(store.state.knobHistory['live|A:SP'].reason).toBe('no history of the live target');
+  await actions.loadKnobHistory('live', ['A:SP']);
+  expect(reads).toHaveLength(2);
+  await actions.loadKnobHistory('', ['A:SP']);
+  expect(reads).toHaveLength(2);
+});

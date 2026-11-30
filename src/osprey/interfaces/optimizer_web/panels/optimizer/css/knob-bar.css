@@ -179,6 +179,30 @@
   background: var(--color-accent);
 }
 
+/* Where the knob has been: a histogram of its archived setpoint above the
+   track, on the track's own scale. Taller is more time spent there. */
+.opt-kbar-hist {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--opt-hairline);
+  height: var(--space-5);
+  margin-bottom: var(--space-1);
+}
+
+.opt-kbar-hist > i {
+  flex: 1 1 0;
+  min-height: 0;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--neutral-tint-35);
+}
+
+.opt-swatch-history {
+  width: var(--opt-mark);
+  height: var(--opt-dot);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--neutral-tint-35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .opt-kbar-current {
     transition: none;

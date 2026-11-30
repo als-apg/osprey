@@ -31,6 +31,7 @@ export function mountWith(mount, events, actionsOver = {}) {
     loadEnvironment: vi.fn(async () => {}),
     initialBounds: vi.fn(async () => ({ bounds: null, error: null })),
     read: vi.fn(async () => {}),
+    loadKnobHistory: vi.fn(async () => {}),
     refuseSetup: vi.fn(),
     saveDraft: vi.fn(async () => true),
     closeSetup: vi.fn(),

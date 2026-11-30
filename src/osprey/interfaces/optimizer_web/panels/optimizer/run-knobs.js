@@ -26,6 +26,7 @@
 import { authorizationScope } from './approval-model.js';
 import { fmt, h } from './hyperscript.js';
 import { knobBar, knobLabel, knobLegend, knobName, updateKnobBar } from './knob-bar.js';
+import { historyBars, historyKey, historyText } from './knob-history.js';
 import { finite } from './run-model.js';
 import { approvalRows, machineNow, runKind, settingsRows } from './run-page-model.js';
 import { endWords, signed } from './words.js';
@@ -164,11 +165,26 @@ export function mountRunInspector(ctx) {
     // While the run waits, the cards are the request's channels once it names them.
     const request =
       waiting && !!authorizationScope(screen.job?.write_authorization)?.channels.length;
-    const nextFrame = JSON.stringify([waiting, request, cards.length]);
+    // Where each knob has been, from the archive of the run's target.
+    const target = screen.config?.control_target || '';
+    const channelOf = (/** @type {Card} */ card) =>
+      card.variable
+        ? /** @type {any} */ (env?.variables?.[card.variable])?.setpoint_pv || card.variable
+        : card.name;
+    const histories = cards.map(
+      (card) => state.knobHistory[historyKey(target, channelOf(card))]?.histogram ?? null
+    );
+    if (target && cards.length) void ctx.actions.loadKnobHistory(target, cards.map(channelOf));
+    const withHistory = histories.some(Boolean);
+    const nextFrame = JSON.stringify([waiting, request, cards.length, withHistory]);
     if (nextFrame !== frame) {
       frame = nextFrame;
       legend.replaceChildren(
-        waiting ? knobLegend(['start']) : knobLegend(['start', 'best', 'recorded']),
+        knobLegend([
+          'start',
+          ...(waiting ? [] : /** @type {const} */ (['best', 'recorded'])),
+          ...(withHistory ? /** @type {const} */ (['history']) : []),
+        ]),
         waiting
           ? h('span', {
               class: 'opt-kn-legend-note',
@@ -212,9 +228,14 @@ export function mountRunInspector(ctx) {
       list.replaceChildren(...drawn.map((d) => d.row));
     }
 
-    for (const d of drawn) {
+    drawn.forEach((d, i) => {
       const v = d.card.variable;
       const meta = v ? env?.variables?.[v] : null;
+      const historyNote = historyText(histories[i], meta?.units || '');
+      const past = {
+        history: historyBars(histories[i], d.card.lo, d.card.hi),
+        historyNote,
+      };
       const { title } = knobLabel(d.card.name, meta);
       const start = v ? finite(f?.initial?.[v]) : null;
       const unit = meta?.units ? `\u00a0${meta.units}` : '';
@@ -225,10 +246,11 @@ export function mountRunInspector(ctx) {
         if (d.delta.textContent !== range) d.delta.textContent = range;
         moveBar(d, {
           ...d.spec,
+          ...past,
           marks: { start },
-          label: `${title}: ${request ? 'the request allows' : 'search window'} ${range}${start === null ? '' : `, start ${fmt(start, 5)}`}`,
+          label: `${title}: ${request ? 'the request allows' : 'search window'} ${range}${start === null ? '' : `, start ${fmt(start, 5)}`}${historyNote ? `, ${historyNote}` : ''}`,
         });
-        continue;
+        return;
       }
       const best = v ? finite(f?.bestRecord?.[v]) : null;
       const current = v ? finite(f?.lastRecord?.[v]) : null;
@@ -244,10 +266,11 @@ export function mountRunInspector(ctx) {
       ].filter(Boolean);
       moveBar(d, {
         ...d.spec,
+        ...past,
         marks: { start, best, current },
-        label: `${title}: ${said.join(', ')}`,
+        label: `${title}: ${[...said, historyNote].filter(Boolean).join(', ')}`,
       });
-    }
+    });
 
     const scope = authorizationScope(screen.job?.write_authorization);
     const rows = approvalRows(scope, {
@@ -302,7 +325,7 @@ function fillRows(dl, rows) {
  * @param {KnobBarSpec} spec
  */
 function moveBar(drawn, spec) {
-  const key = JSON.stringify([spec.now, spec.marks, spec.label]);
+  const key = JSON.stringify([spec.now, spec.marks, spec.label, !!spec.history, spec.historyNote]);
   if (key === drawn.marks) return;
   drawn.marks = key;
   updateKnobBar(drawn.bar, spec);

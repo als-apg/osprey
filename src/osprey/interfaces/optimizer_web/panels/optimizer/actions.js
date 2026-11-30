@@ -25,6 +25,7 @@ import { readbackValues, saveDraft as save, seg } from './api-client.js';
 import { TERMINAL_STATUSES, isDraftChangedConflict, runControls } from './approval-model.js';
 import { approvalGateFor } from './approval-env.js';
 import { movedKnobs, savedMessage } from './draft-model.js';
+import { HISTORY_DAYS, historyEntries, historyKey } from './knob-history.js';
 import { readingKey, runJob } from './store.js';
 import { readCatalog } from './sync.js';
 
@@ -330,6 +331,24 @@ export function createActions({ api, store, refresh, now = Date.now }) {
         presets: presets.ok ? presets.data || {} : {},
         error: details.ok ? null : details.error || 'environment unavailable',
       });
+    },
+    /**
+     * Read where `channels` have been on `target` into `state.knobHistory`.
+     * A channel is read once: an answer, a refusal and a failed read are all
+     * kept, so a target with no archive is not asked again on every poll.
+     *
+     * @param {string} target
+     * @param {string[]} channels
+     */
+    async loadKnobHistory(target, channels) {
+      const wanted = channels.filter((c) => !store.state.knobHistory[historyKey(target, c)]);
+      if (!target || !wanted.length) return;
+      dispatch({ type: 'history/loading', keys: wanted.map((c) => historyKey(target, c)) });
+      const read = historyEntries(wanted, await api.knobHistory(target, wanted, HISTORY_DAYS));
+      const entries = Object.fromEntries(
+        Object.entries(read).map(([channel, entry]) => [historyKey(target, channel), entry])
+      );
+      dispatch({ type: 'history/loaded', entries });
     },
     /**
      * Read what `names` read now on `target` into `state.readings`.

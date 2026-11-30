@@ -30,6 +30,7 @@ const ACTIONS = [
   'markReviewed',
   'newRun',
   'editDraft',
+  'loadKnobHistory',
 ];
 
 function context() {
@@ -191,9 +192,11 @@ describe('the run page', () => {
       /** @type {HTMLButtonElement} */ (node).click();
     }
     const called = ACTIONS.filter((name) => actions[name].mock.calls.length > 0);
-    expect(called.every((name) => ['pause', 'requestCancel', 'dismissCancel'].includes(name))).toBe(
-      true
-    );
+    expect(
+      called.every((name) =>
+        ['pause', 'requestCancel', 'dismissCancel', 'loadKnobHistory'].includes(name)
+      )
+    ).toBe(true);
     expect(actions.start).not.toHaveBeenCalled();
     view.unmount?.();
   });

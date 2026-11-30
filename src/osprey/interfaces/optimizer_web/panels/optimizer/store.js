@@ -90,6 +90,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  * @typedef {{ details: EnvironmentDetails|null, presets: Record<string, any>|null,
  *   loading: boolean, error: string|null }} EnvEntry
  * @typedef {{ values: Record<string, number|null>, error: string|null, at: number }} Reading
+ * @typedef {import('./knob-history.js').HistoryEntry} HistoryEntry
  * The set-up: `jobId` names the draft it edits (null: a new run); `from` is
  * the stored config a new run starts from ("run again"), null for none. `id`
  * tells one set-up from the next, so a late save answer for an earlier one
@@ -123,6 +124,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   models: Listing,
  *   envs: Record<string, EnvEntry>,
  *   readings: Record<string, Reading>,
+ *   knobHistory: Record<string, HistoryEntry>,
  *   openJobs: Listing,
  *   results: Listing,
  *   past: Record<string, PastRun>,
@@ -148,6 +150,8 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *       presets: Record<string, any>|null, error: string|null }
  *   | { type: 'readings', key: string, values: Record<string, number|null>,
  *       error: string|null, at: number }
+ *   | { type: 'history/loading', keys: string[] }
+ *   | { type: 'history/loaded', entries: Record<string, HistoryEntry> }
  *   | { type: 'past/loading', runId: string }
  *   | { type: 'past/loaded', runId: string, details: any, job: any, error: string|null }
  *   | { type: 'select', selection: Selection }
@@ -190,6 +194,7 @@ export function initialState() {
     models: unread(),
     envs: {},
     readings: {},
+    knobHistory: {},
     openJobs: unread(),
     results: unread(),
     past: {},
@@ -389,6 +394,13 @@ export function reduce(state, event) {
       const reading = { values, error: event.error, at: event.at };
       return { ...state, readings: { ...state.readings, [event.key]: reading } };
     }
+    case 'history/loading': {
+      const loading = { loading: true, histogram: null, reason: null };
+      const entries = Object.fromEntries(event.keys.map((key) => [key, loading]));
+      return { ...state, knobHistory: { ...state.knobHistory, ...entries } };
+    }
+    case 'history/loaded':
+      return { ...state, knobHistory: { ...state.knobHistory, ...event.entries } };
     case 'past/loading': {
       const old = state.past[event.runId];
       const entry = {

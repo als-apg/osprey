@@ -126,3 +126,36 @@ test('the last evaluation recorded has its own key, apart from what is on the ma
   expect(legend.textContent).toBe(KNOB_KEYS.recorded);
   expect(KNOB_KEYS.recorded).not.toBe(KNOB_KEYS.current);
 });
+
+describe('the history of a knob', () => {
+  const hist = (/** @type {HTMLElement} */ bar) => bar.querySelector('[data-mark="history"]');
+
+  test('is one bar per height above the track, with its words on hover; none is drawn when none is given', () => {
+    const bar = knobBar({
+      lo: 0,
+      hi: 10,
+      history: [0, 0.01, 1],
+      historyNote: 'Setpoint over 30 days',
+    });
+    const heights = Array.from(hist(bar)?.children || []).map(
+      (n) => /** @type {HTMLElement} */ (n).style.height
+    );
+    // A place the knob was at for 1 % of the time is still drawn.
+    expect(heights).toEqual(['0.0%', '8.0%', '100.0%']);
+    expect(hist(bar)?.nextElementSibling?.className).toBe('opt-kbar-track');
+    expect(hist(bar)?.getAttribute('data-tip-detail')).toBe('Setpoint over 30 days');
+    expect(hist(knobBar({ lo: 0, hi: 10 }))).toBeNull();
+  });
+
+  test('moving the marks keeps, adds and removes the history with the spec', () => {
+    const bar = knobBar({ lo: 0, hi: 10 });
+    updateKnobBar(bar, { lo: 0, hi: 10, history: [1, 0.2], marks: { start: 5 } });
+    expect(hist(bar)?.children).toHaveLength(2);
+    expect(hist(bar)?.nextElementSibling?.className).toBe('opt-kbar-track');
+    updateKnobBar(bar, { lo: 0, hi: 10, history: [1, 0.2, 0.1], marks: { start: 6 } });
+    expect(bar.querySelectorAll('[data-mark="history"]')).toHaveLength(1);
+    expect(hist(bar)?.children).toHaveLength(3);
+    updateKnobBar(bar, { lo: 0, hi: 10, marks: { start: 6 } });
+    expect(hist(bar)).toBeNull();
+  });
+});

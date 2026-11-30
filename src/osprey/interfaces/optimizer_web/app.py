@@ -28,7 +28,7 @@ from fastapi import FastAPI
 
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._media_types import PinnedTypeStaticFiles
-from osprey.interfaces.optimizer_web import read_proxy, relay
+from osprey.interfaces.optimizer_web import knob_history, read_proxy, relay
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, optimizer_url
 
 _PANELS_ROOT = Path(__file__).parent / "panels"
@@ -106,6 +106,7 @@ def health() -> dict:
 
 app.include_router(read_proxy.router)
 app.include_router(relay.router)
+app.include_router(knob_history.router)
 
 
 for _mount_path, _panel_name in _PANEL_MOUNTS:

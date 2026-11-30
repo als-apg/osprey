@@ -17,6 +17,7 @@
  */
 
 import { fmt, h } from './hyperscript.js';
+import { HISTORY_DAYS } from './knob-history.js';
 
 /** The key to the bar's drawings, in the operator's words. */
 export const KNOB_KEYS = Object.freeze({
@@ -27,6 +28,7 @@ export const KNOB_KEYS = Object.freeze({
   best: 'best so far',
   current: 'on the machine',
   recorded: 'last evaluation recorded',
+  history: `setpoint, last ${HISTORY_DAYS} days`,
 });
 
 /**
@@ -42,6 +44,8 @@ export const KNOB_KEYS = Object.freeze({
  *   units?: string,
  *   label?: string,
  *   ends?: boolean,
+ *   history?: number[]|null,
+ *   historyNote?: string,
  * }} KnobBarSpec
  */
 
@@ -117,6 +121,8 @@ export function knobBar({
   units = '',
   label = '',
   ends = true,
+  history = null,
+  historyNote = '',
 }) {
   const at = (/** @type {number|null|undefined} */ v) => position(v, lo, hi);
   const track = h('div', { class: 'opt-kbar-track' });
@@ -143,6 +149,22 @@ export function knobBar({
   return h(
     'div',
     { class: 'opt-kbar', role: 'img', 'aria-label': label || null },
+    history
+      ? h(
+          'div',
+          {
+            class: 'opt-kbar-hist',
+            'data-mark': 'history',
+            'data-tip': 'Where this knob has been',
+            'data-tip-detail': historyNote || null,
+            'data-tip-place': 'above',
+          },
+          // A place the knob was at all stays visible beside one it rarely left.
+          ...history.map((v) =>
+            h('i', { style: `height: ${(v > 0 ? Math.max(v * 100, 8) : 0).toFixed(1)}%` })
+          )
+        )
+      : null,
     track,
     ends
       ? h(
@@ -167,6 +189,11 @@ export function updateKnobBar(bar, spec) {
   const track = bar.querySelector('.opt-kbar-track');
   const next = fresh.querySelector('.opt-kbar-track');
   if (track && next) track.replaceChildren(...next.childNodes);
+  const hist = bar.querySelector('.opt-kbar-hist');
+  const nextHist = fresh.querySelector('.opt-kbar-hist');
+  if (hist && nextHist) hist.replaceWith(nextHist);
+  else if (nextHist) bar.prepend(nextHist);
+  else hist?.remove();
   bar.setAttribute('aria-label', spec.label || '');
 }
 

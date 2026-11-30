@@ -26,13 +26,15 @@ import { inspectorFrame } from '../../../src/osprey/interfaces/optimizer_web/pan
 
 const NOW = Date.parse('2026-09-19T12:00:00Z');
 
+const loadKnobHistory = vi.fn();
+
 function mount() {
   const inspector = document.createElement('aside');
   document.body.append(inspector);
   const ctx = {
     stage: document.createElement('section'),
     inspector,
-    actions: /** @type {any} */ ({}),
+    actions: /** @type {any} */ ({ loadKnobHistory }),
     shell: {
       setPrimary: vi.fn(),
       fillInspector: (/** @type {any} */ parts) =>
@@ -67,6 +69,7 @@ const markAt = (root, knob, mark) =>
 
 afterEach(() => {
   document.body.replaceChildren();
+  loadKnobHistory.mockClear();
 });
 
 describe('the knob cards', () => {
@@ -191,5 +194,55 @@ describe('the run details', () => {
     const { inspector, show } = mount();
     show(starting());
     expect(approvalShown(inspector)).toEqual({ hidden: true, rows: [] });
+  });
+});
+
+describe('where a knob has been', () => {
+  /** @param {{ state: State, screen: Screen }} at @param {Record<string, any>} knobHistory */
+  const withHistory = (at, knobHistory) => ({ ...at, state: { ...at.state, knobHistory } });
+  const sat = (/** @type {number} */ min, /** @type {number} */ max) => ({
+    loading: false,
+    histogram: { min, max, counts: [1, 3], samples: 4 },
+    reason: null,
+  });
+
+  test("the cards ask for the history of the run's setpoint channels on its target", () => {
+    const { show } = mount();
+    show(running());
+    expect(loadKnobHistory).toHaveBeenLastCalledWith('va', ['A:SP', 'B:SP']);
+  });
+
+  test('a knob with a history draws it on its track and the legend names it; one without draws none', () => {
+    const { inspector, show } = mount();
+    show(withHistory(running(), { 'va|A:SP': sat(-9, 9) }));
+    const drawn = markAt(inspector, 'phase_a', 'history');
+    expect(drawn?.children.length).toBeGreaterThan(0);
+    expect(drawn?.getAttribute('data-tip-detail')).toContain('Setpoint over the last 30 days');
+    expect(markAt(inspector, 'sol_b', 'history')).toBeNull();
+    expect(inspector.querySelector('[data-key="history"]')).not.toBeNull();
+    expect(cards(inspector)[0].querySelector('.opt-kbar')?.getAttribute('aria-label')).toContain(
+      'Setpoint over the last 30 days'
+    );
+  });
+
+  test('with no history at all, no histogram and no legend entry: a failed read is not drawn', () => {
+    const { inspector, show } = mount();
+    show(
+      withHistory(running(), {
+        'va|A:SP': { loading: false, histogram: null, reason: 'the archive could not be read' },
+      })
+    );
+    expect(inspector.querySelector('[data-mark="history"]')).toBeNull();
+    expect(inspector.querySelector('[data-key="history"]')).toBeNull();
+  });
+
+  test('a history that arrives after the cards are drawn appears, and the marks stay', () => {
+    const { inspector, show } = mount();
+    show(running());
+    const card = cards(inspector)[0];
+    show(withHistory(running(), { 'va|A:SP': sat(-9, 9) }));
+    expect(cards(inspector)[0]).toBe(card);
+    expect(markAt(inspector, 'phase_a', 'history')).not.toBeNull();
+    expect(markAt(inspector, 'phase_a', 'best')).not.toBeNull();
   });
 });

@@ -221,6 +221,16 @@ export function createApi({ prefix, fetchImpl }) {
       request('GET', `environments/${seg(environment)}/observables`, {
         query: { names, target },
       }),
+    /**
+     * `GET knob-history`: the archived values of `channels` on `target` over
+     * the last `days` days, one histogram per channel (knob-history.js).
+     *
+     * @param {string} target
+     * @param {readonly string[]} channels
+     * @param {number} days
+     */
+    knobHistory: (target, channels, days) =>
+      request('GET', 'knob-history', { query: { target, channels, days } }),
   };
 }
 
