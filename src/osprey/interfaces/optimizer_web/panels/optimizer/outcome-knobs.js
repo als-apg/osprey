@@ -16,6 +16,7 @@
 
 import { fmt, h } from './hyperscript.js';
 import { knobBar, knobLabel, knobLegend, knobName } from './knob-bar.js';
+import { historyBars, historyKey, historyText } from './knob-history.js';
 import { signed } from './words.js';
 
 /**
@@ -81,8 +82,31 @@ function valueOf(record, name) {
  *   figures: RunFigures,
  *   machine: MachineState,
  *   records: Record<string, unknown>[],
+ *   histories?: Record<string, import('./knob-history.js').Histogram|null>,
  * }} KnobsSource
  */
+
+/**
+ * Where the run's knobs have been, as far as the panel holds it: the
+ * setpoint channel of each knob (what `GET knob-history` is asked for), each
+ * knob's histogram by its name, and how many knobs have one.
+ *
+ * @param {import('./store.js').State} state
+ * @param {string|null|undefined} target  the run's control target
+ * @param {string[]} variables
+ * @param {EnvironmentDetails|null} env
+ */
+export function knobHistories(state, target, variables, env) {
+  const channels = variables.map(
+    (name) => /** @type {any} */ (env?.variables?.[name])?.setpoint_pv || name
+  );
+  /** @type {Record<string, import('./knob-history.js').Histogram|null>} */
+  const byName = {};
+  variables.forEach((name, i) => {
+    byName[name] = state.knobHistory[historyKey(target || '', channels[i])]?.histogram ?? null;
+  });
+  return { channels, byName, count: Object.values(byName).filter(Boolean).length };
+}
 
 /**
  * The knob rows of the Knobs view.
@@ -90,7 +114,7 @@ function valueOf(record, name) {
  * @param {KnobsSource} source
  * @returns {HTMLElement}
  */
-function knobRows({ variables, config, bounds, env, figures, machine }) {
+function knobRows({ variables, config, bounds, env, figures, machine, histories }) {
   const onMachine = machine.values;
   const endWord = onMachine ? 'now' : 'last';
   return h(
@@ -133,7 +157,14 @@ function knobRows({ variables, config, bounds, env, figures, machine }) {
               window: meta ? win : null,
               marks: { start, best, current: now },
               units,
-              label: `${title}: ${values.map((v) => `${v?.[0]} ${fmt(v?.[1])}`).join(', ')}`,
+              history: historyBars(histories?.[name], lo, hi),
+              historyNote: historyText(histories?.[name], units),
+              label: [
+                `${title}: ${values.map((v) => `${v?.[0]} ${fmt(v?.[1])}`).join(', ')}`,
+                historyText(histories?.[name], units),
+              ]
+                .filter(Boolean)
+                .join(', '),
             })
           : h('span'),
         h(
@@ -244,12 +275,14 @@ export function knobsView(source) {
  *
  * @param {MachineState} machine
  * @param {boolean} withSafeRange
+ * @param {boolean} [withHistory]  a knob has a history drawn
  * @returns {HTMLElement}
  */
-export function knobsKey(machine, withSafeRange) {
+export function knobsKey(machine, withSafeRange, withHistory = false) {
   /** @type {import('./knob-bar.js').KnobKey[]} */
   const keys = withSafeRange ? ['track', 'window', 'start', 'best'] : ['start', 'best'];
   if (machine.values) keys.push('current');
+  if (withHistory) keys.push('history');
   return knobLegend(keys);
 }
 

@@ -30,7 +30,7 @@ import { fmt, h, replaceChildren } from './hyperscript.js';
 import { knobLabel } from './knob-bar.js';
 import { chartInput, chartLegend, mountObjectiveChart } from './objective-chart.js';
 import { NO_CONFIG_WHY, outcomeInspector } from './outcome-inspector.js';
-import { knobsKey, knobsView } from './outcome-knobs.js';
+import { knobHistories, knobsKey, knobsView } from './outcome-knobs.js';
 import { outcomeOf } from './outcome-model.js';
 import { isActive } from './poller.js';
 import { jobFigures, resultFigures } from './run-model.js';
@@ -419,10 +419,11 @@ export function mountOutcomeView(ctx) {
     }
     dropChart();
     if (view === 'knobs') {
+      const past = knobHistories(state, source.config?.control_target, source.variables, env);
       replaceChildren(
         caption,
         title(`Knobs · ${source.variables.length}`, null),
-        knobsKey(outcome.machine, !!env)
+        knobsKey(outcome.machine, !!env, past.count > 0)
       );
       replaceChildren(
         viewHost,
@@ -434,6 +435,7 @@ export function mountOutcomeView(ctx) {
           figures: f,
           machine: outcome.machine,
           records: source.records,
+          histories: past.byName,
         })
       );
       return;
@@ -497,7 +499,13 @@ export function mountOutcomeView(ctx) {
       bandKey = shown;
       drawBand(source, outcome, objective, screen.id === 'result');
     }
-    const nextBody = JSON.stringify([shown, view, !!env, source.records.length]);
+    // Where the knobs have been: asked for when the Knobs view shows, drawn when it is read.
+    const target = source.config?.control_target || '';
+    const past = knobHistories(state, target, source.variables, env);
+    if (view === 'knobs' && target && past.channels.length) {
+      void actions.loadKnobHistory(target, past.channels);
+    }
+    const nextBody = JSON.stringify([shown, view, !!env, source.records.length, past.count]);
     if (nextBody !== bodyKey) {
       bodyKey = nextBody;
       drawBody(state, source, outcome, objective);

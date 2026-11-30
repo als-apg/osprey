@@ -35,6 +35,7 @@ function context() {
   const inspector = document.createElement('aside');
   const setPrimary = vi.fn();
   const actions = {
+    loadKnobHistory: vi.fn(async () => {}),
     runAgain: vi.fn(),
     select: vi.fn(),
     loadEnvironment: vi.fn(async () => {}),
@@ -232,6 +233,21 @@ describe('the actions of an outcome', () => {
     expect(c.stage.querySelectorAll('tbody tr')).toHaveLength(3);
     switchTo('objective');
     expect(c.stage.querySelector('svg')).not.toBeNull();
+  });
+
+  test("the knobs view asks where the run's knobs have been, and draws it when it is read", () => {
+    const c = context();
+    const { view, state, screen } = show(c, endedRun('completed'));
+    expect(c.actions.loadKnobHistory).not.toHaveBeenCalled();
+    /** @type {HTMLElement} */ (c.stage.querySelector('[data-view="knobs"]')).click();
+    expect(c.actions.loadKnobHistory).toHaveBeenLastCalledWith('va', ['A:SP', 'B:SP']);
+    expect(c.stage.querySelector('[data-mark="history"]')).toBeNull();
+    const histogram = { min: -9, max: 9, counts: [1, 3], samples: 4 };
+    const knobHistory = { 'va|A:SP': { loading: false, histogram, reason: null } };
+    view.update({ ...state, knobHistory }, screen);
+    expect(c.stage.querySelector('[data-knob="phase_a"] [data-mark="history"]')).not.toBeNull();
+    expect(c.stage.querySelector('[data-knob="sol_b"] [data-mark="history"]')).toBeNull();
+    expect(c.stage.querySelector('[data-key="history"]')).not.toBeNull();
   });
 
   test('a poll with nothing new redraws nothing', () => {
