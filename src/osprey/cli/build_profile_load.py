@@ -1935,7 +1935,9 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         if writes is not None:
             from osprey.registry.mcp import reserved_write_tool_refusal
 
-            refusal = reserved_write_tool_refusal(name, tuple(writes), perms)
+            # A null list reads as absent, as the watchdog check reads it.
+            lists = {key: perms.get(key) or [] for key in ("ask", "allow")}
+            refusal = reserved_write_tool_refusal(name, tuple(writes), lists)
             if refusal is not None:
                 raise BuildProfileError(refusal)
         mcp_servers[name] = McpServerDef(
