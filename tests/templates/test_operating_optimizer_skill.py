@@ -48,3 +48,16 @@ def test_every_tool_it_names_is_an_optimizer_tool():
     named = set(re.findall(r"mcp__optimizer__(\w+)", _render({"optimizer"})))
     assert named, "the skill names no optimizer tool"
     assert named <= registered
+
+
+def test_it_opens_the_panel_only_where_the_workspace_server_can():
+    from osprey.mcp_server.workspace import server
+    from osprey.mcp_server.workspace.tools import panel_tools  # noqa: F401  registers the tools
+
+    registered = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
+    named = set(
+        re.findall(r"mcp__osprey_workspace__(\w+)", _render({"optimizer", "osprey_workspace"}))
+    )
+    assert named == {"open_panel"}
+    assert named <= registered
+    assert "mcp__osprey_workspace__" not in _render({"optimizer"})
