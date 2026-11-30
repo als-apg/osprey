@@ -609,7 +609,8 @@ Configuration
            pattern_timeout_seconds: 10.0   # default: 10.0
            fuzzy_threshold: 0.3            # default: 0.3
 
-A relative ``path`` inside ``data/facility/`` (the value the build states)
+A relative ``path`` under the render's facility directory, such as
+``data/facility/ariel/vocabulary.yml`` (the value the build states),
 names the render's copy and resolves beside the ``config.yml`` that states it.
 Any other relative ``path`` resolves against the project root (the deployment
 repo, not its ``build/`` render), the same rule as ``qmd_export.mirror_path``
