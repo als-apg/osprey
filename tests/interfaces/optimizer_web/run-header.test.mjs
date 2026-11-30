@@ -10,7 +10,11 @@ import { afterEach, describe, test, expect, vi } from 'vitest';
 
 import { runningJob } from './_fixtures.mjs';
 import { granted, paused, runAt, running, waiting } from './_run.mjs';
-import { createRunHeader } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/run-header.js';
+import {
+  REVIEW_MESSAGE,
+  askReview,
+  createRunHeader,
+} from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/run-header.js';
 import {
   deriveScreen,
   reduce,
@@ -203,5 +207,66 @@ describe('the run header', () => {
     expect(confirmPop()).not.toBeNull();
     header.destroy();
     expect(document.querySelector('.opt-confirm')).toBeNull();
+  });
+});
+
+describe('the review of a write request', () => {
+  const ID = '9be68741ef64458ea6857c90d8304b3e';
+  /** A panel window inside a terminal of the same origin. */
+  const embedded = () => {
+    const parent = { postMessage: vi.fn() };
+    const win = /** @type {any} */ ({ parent, location: { origin: 'https://terminal.example' } });
+    return { win, parent };
+  };
+
+  test('asks the terminal that embeds the panel, on its own origin, for the request by its id', () => {
+    const { win, parent } = embedded();
+    expect(askReview(win, ID)).toBe(true);
+    expect(parent.postMessage).toHaveBeenCalledWith(
+      { type: REVIEW_MESSAGE, request_id: ID },
+      'https://terminal.example'
+    );
+  });
+
+  test('an id the terminal would not take is left out: the review opens on the first request', () => {
+    const { win, parent } = embedded();
+    askReview(win, 'req-0123456789');
+    expect(parent.postMessage.mock.calls[0][0].request_id).toBeUndefined();
+  });
+
+  test('a panel that is not embedded sends nothing', () => {
+    const self = /** @type {any} */ ({ postMessage: vi.fn(), location: { origin: 'x' } });
+    self.parent = self;
+    expect(askReview(self, ID)).toBe(false);
+    expect(self.postMessage).not.toHaveBeenCalled();
+    expect(askReview(null, ID)).toBe(false);
+  });
+
+  test('the button shows only while a request waits for a person, in a terminal', () => {
+    const { head, show } = mount();
+    // This document is its own top window: no terminal to ask.
+    show(waiting());
+    expect(button(head, 'review').hidden).toBe(true);
+    show(running());
+    expect(button(head, 'review').hidden).toBe(true);
+  });
+
+  test('in a terminal the button shows for a waiting request, and a click asks for the review', () => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const doc = /** @type {Document} */ (frame.contentDocument);
+    const asked = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+    const header = createRunHeader({ actions: /** @type {any} */ ({}), doc });
+    doc.body.append(header.head);
+    const at = waiting();
+    header.update(at.state, at.screen, { units: '' });
+    const review = button(header.head, 'review');
+    expect(review.hidden).toBe(false);
+    review.click();
+    expect(asked.mock.calls[0][0]).toMatchObject({ type: REVIEW_MESSAGE });
+    const now = running();
+    header.update(now.state, now.screen, { units: '' });
+    expect(review.hidden).toBe(true);
+    asked.mockRestore();
   });
 });

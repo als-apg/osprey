@@ -16,6 +16,11 @@
  * sends the cancel (`confirmCancel`); "keep", Escape, a click elsewhere or a
  * second click on Cancel disarm it (`dismissCancel`).
  *
+ * While the run waits for a person to approve its write request, and the
+ * panel sits in a web terminal, "Review write request" asks the terminal to
+ * open its review of that request ({@link askReview}). The panel approves
+ * nothing: the decision is a click in the terminal's own dialog.
+ *
  * @module run-header
  */
 
@@ -57,6 +62,25 @@ function markFor(kind) {
   return h('span', { class: 'opt-rp-dot' });
 }
 
+/** The message a panel posts to the web terminal to open its write-request review. */
+export const REVIEW_MESSAGE = 'osprey:review-write-request';
+
+/**
+ * Ask the web terminal that embeds this panel to open its review of a write
+ * request. A request id the terminal would not take (not 32 lowercase hex
+ * digits) is left out, and the review opens on the first request waiting.
+ * False, and nothing sent, when the panel is not embedded.
+ *
+ * @param {Window|null} win  the panel's window
+ * @param {string|null|undefined} requestId
+ */
+export function askReview(win, requestId) {
+  if (!win || !win.parent || win.parent === win) return false;
+  const id = /^[0-9a-f]{32}$/.test(requestId || '') ? requestId : undefined;
+  win.parent.postMessage({ type: REVIEW_MESSAGE, request_id: id }, win.location.origin);
+  return true;
+}
+
 /**
  * Build the run header.
  *
@@ -77,6 +101,18 @@ export function createRunHeader({ actions, doc }) {
   /** @type {Screen|null} */
   let shown = null;
 
+  const review = /** @type {HTMLButtonElement} */ (
+    h('button', {
+      type: 'button',
+      class: 'osprey-btn primary',
+      'data-control': 'review',
+      hidden: true,
+      title: 'Opens the request in the web terminal. Nothing is approved by this button.',
+      text: 'Review write request',
+      onclick: () =>
+        askReview(doc.defaultView, authorizationScope(shown?.job?.write_authorization)?.id ?? null),
+    })
+  );
   const pause = /** @type {HTMLButtonElement} */ (
     h('button', {
       type: 'button',
@@ -113,7 +149,7 @@ export function createRunHeader({ actions, doc }) {
     'header',
     { class: 'opt-rp-head', 'aria-label': 'Run' },
     h('div', { class: 'opt-rp-text' }, now, sub),
-    h('div', { class: 'opt-rp-actions' }, pause, cancel),
+    h('div', { class: 'opt-rp-actions' }, review, pause, cancel),
     progress,
     facts,
     refusal
@@ -187,6 +223,8 @@ export function createRunHeader({ actions, doc }) {
     if (f && total) bar.style.width = `${Math.min(100, (f.done / total) * 100).toFixed(1)}%`;
 
     const scope = authorizationScope(screen.job?.write_authorization);
+    const embedded = !!doc.defaultView && doc.defaultView.parent !== doc.defaultView;
+    review.hidden = !(kind === 'waiting' && scope?.state === 'awaiting' && embedded);
     const list = kind === 'waiting' ? waitFacts(scope, state.owner) : runFacts(screen, units);
     updateFacts(facts, list);
     facts.hidden = shownFacts(list).length === 0;
