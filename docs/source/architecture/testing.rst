@@ -199,7 +199,7 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
    :file: ../_diagrams/testing-scenario-pipeline.html
 
 **The scenario file.** A scenario is one YAML file,
-``data/facility/scenarios/<name>.yaml``, and says how the machine departs from
+``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
 its baseline: ``overrides`` set live values, ``faults`` write a fault into a
 physics model, ``channel_faults`` make a channel stuck, frozen or disconnected,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
@@ -336,7 +336,7 @@ nobody runs under a green check.
        measures the workers.
      - the parallel sweep deselects it; the ``pytest-wallclock-unit`` check
        times the image-free budgets alone, and ``qmd-sidecar-e2e`` the ones
-       under ``tests/integration/``
+       also marked ``dockerbuild``
    * - ``canopy``
      - Needs CANOPY and PyDMConverter at the pinned commits, and refuses to
        skip without them.

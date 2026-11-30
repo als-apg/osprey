@@ -31,9 +31,10 @@ from pathlib import Path
 
 import pytest
 
+from osprey.cli import profile_panels
 from osprey.interfaces import common_middleware
 from osprey.interfaces.artifacts import app as artifacts_app
-from osprey.interfaces.design_system.panels.page_ready import route_problem
+from osprey.interfaces.design_system.panels.page_ready import WRITER_TAG, route_problem
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "osprey"
 WEB_TERMINAL_STATIC = SRC / "interfaces" / "web_terminal" / "static"
@@ -76,6 +77,7 @@ def _python_pages() -> dict[str, tuple[str, Path]]:
         "artifact notebook page": (artifacts_app._NOTEBOOK_SNIPPET, artifacts),
         "artifact markdown page": (markdown, artifacts),
         "refusal page": (common_middleware._refusal_page(401, "no session"), Path(__file__)),
+        "roster panel page": (profile_panels._PANEL_PAGE, Path(profile_panels.__file__)),
     }
 
 
@@ -111,8 +113,10 @@ def test_the_walk_finds_the_pages_it_must() -> None:
 
 def test_a_page_beside_a_served_page_that_takes_no_route_fails(tmp_path: Path) -> None:
     where = tmp_path / "static" / "x.html"
-    assert route_problem("", where) is not None
-    assert route_problem("<!DOCTYPE html><html><body></body></html>", where) is not None
+    for page in ("", "<!DOCTYPE html><html><body></body></html>"):
+        problem = route_problem(page, where)
+        assert problem is not None
+        assert problem.startswith("takes no route to the page-ready mark: ")
 
 
 def test_each_route_is_read_from_the_markup_and_the_scripts_it_loads() -> None:
@@ -132,7 +136,11 @@ def test_each_route_is_read_from_the_markup_and_the_scripts_it_loads() -> None:
     assert route_problem(f"<html>{inline_mark}</html>", where) is None
     assert route_problem('<html data-page-ready="true"></html>', where) is None
     assert route_problem(f'<html data-page-ready="pending">{inline_theme}</html>', where)
-    assert route_problem(f'<html data-page-ready="pending">{inline_mark}</html>', where) is None
+    assert route_problem(f'<html data-page-ready="pending">{inline_mark}</html>', where)
+    assert (
+        route_problem(f'<html data-page-ready="pending">{WRITER_TAG}{inline_mark}</html>', where)
+        is None
+    )
     assert route_problem(f"<html>{inline_theme}{inline_mark}</html>", where) is not None
     assert route_problem('<html data-page-ready="yes"></html>', where) is not None
     assert route_problem('<html data-page-ready="failed"></html>', where) is not None

@@ -48,6 +48,7 @@ import {
   directoryCard,
   logbookCard,
   node,
+  pendingNote,
   putHistoryCard,
   recordAlarmText,
   timeText,
@@ -232,7 +233,8 @@ function fillLogbook(frame, logbook) {
 async function refreshValue(page, name) {
   const slot = page.querySelector('[data-slot="value"]');
   const owns = () => page.querySelectorAll('[data-slot="record-alarm"]');
-  if (slot) slot.replaceChildren(node('p', 'chp-note', 'Reading…'));
+  // A refresh keeps the value on the page until the new one is read.
+  if (slot && !slot.querySelector('.chp-bigval')) slot.replaceChildren(pendingNote());
   /** @type {ValueRow|undefined} */
   let row;
   /** @type {string} */
@@ -418,7 +420,7 @@ function configured(kind, inFacts) {
  * @returns {Promise<void>}
  */
 async function load(container, name) {
-  renderState(container, { icon: 'refresh', message: `Loading ${name}…` });
+  renderState(container, { loading: true, message: `Loading ${name}` });
   /** @type {ChannelFacts} */
   let facts;
   try {

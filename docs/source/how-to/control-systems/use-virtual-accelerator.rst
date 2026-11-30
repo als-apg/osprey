@@ -74,7 +74,7 @@ What channels it serves
 =======================
 
 Your project's own. Every ``osprey build`` renders the facility definition
-under ``data/facility/`` into the simulator view, ``build/data/simulator/``,
+under ``facility/`` into the simulator view, ``build/data/simulator/``,
 which the compose file mounts at ``/data/simulator/``.
 
 The container serves the ``channels`` of the view's ``addresses.json``, which
@@ -201,19 +201,49 @@ runs beside it. ``control_target_set standin`` moves the deployment onto the sta
 ``control_target_set live`` from there walks the real go-live path, gates and
 all.
 
-The two simulated machines run one image over one simulator view. The
-stand-in carries no errors of its own: it exists to rehearse the live safety
-posture, not different physics. The two machines are told apart by a write to
+The two simulated machines run one image over one simulator view, so both
+serve the same channels and the same models. Each holds an active scenario set
+of its own. The two machines are told apart by a write to
 the sandbox not showing on the stand-in and by the model RPC status naming its
 instance (``virtual_accelerator`` or ``live_standin``). The label stays honest:
 the banner reads ``Rehearsal — nothing moves`` and the Web Terminal's header
 chip reads *Rehearsal*.
 :doc:`switch-control-target` has the ritual itself.
 
-**Scenarios reach both machines.** ``osprey sim apply`` writes one scenario file
-and both containers poll it, so a scenario changes the world rather than one
-lane. There is no scenario that applies to the simulator but not to the stand-in,
-and switching targets does not undo one.
+**Each machine has its own scenarios.** The simulator is the ``va`` instance
+and the stand-in the ``standin`` instance, and each polls a scenario file of
+its own. So the stand-in can run a set of errors while the simulator runs the
+clean model, which is what a commissioning rehearsal needs: the model you
+correct with on one side, the machine that disagrees with it on the other.
+
+- ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
+  ``--target va`` the simulator's. Without ``--target`` the command acts on
+  the deployment's own target when the deployment runs that instance, else on
+  ``va``, and its output names the instance.
+- ``osprey sim list --target standin`` marks the stand-in's active set, and
+  ``osprey sim status`` prints the active set of the target it reports on.
+- A scenario file states where it starts: ``start: true`` on every instance,
+  ``start_on: [standin]`` on the stand-in alone
+  (:ref:`reference-scenario-files`).
+- The logbook, the stored archive and the example sessions follow the ``va``
+  set. A set applied to the stand-in changes its telemetry and nothing stored.
+  On a deployment whose own target is the stand-in, that is what a plain
+  ``osprey sim apply`` does; ``--target va`` changes the set the stored data
+  follows.
+
+Switching targets changes neither set.
+
+.. note::
+
+   Until instances had sets of their own, both containers read the one
+   scenario file, and a deployment rendered then still mounts it into both.
+   The split takes effect when the deployment is built again: run
+   ``osprey build``, then ``osprey up``. That ``osprey up`` gives a stand-in
+   that was already running its own start set, copies nothing, and prints one
+   line that names the set it followed and the command that puts it back.
+   Until the build, both instances follow the ``va`` set: ``osprey up`` and
+   ``osprey sim apply`` say so, and ``--target standin`` is refused with the
+   two commands to run.
 
 **The archive belongs to the machine.** The store this deployment seeds and
 records is the simulator's, with or without a stand-in. The recorder samples
@@ -360,7 +390,7 @@ Scenarios give tests, demos and rehearsals a known machine state: a fault for
 the agent to find, with the archive history and logbook entries that go with
 it.
 
-You write each scenario as one YAML file under ``data/facility/scenarios/``.
+You write each scenario as one YAML file under ``facility/simulation/scenarios/``.
 ``osprey build`` serves the scenarios from the simulator view under
 ``build/data/simulator/``. The ``osprey sim`` commands list, apply and report
 on them; :ref:`cli-osprey-sim` has their options.
@@ -369,7 +399,7 @@ The scenarios the demo ships
 ----------------------------
 
 The demo preset ships seven scenarios in
-``data/facility/scenarios/``:
+``facility/simulation/scenarios/``:
 
 .. list-table::
    :header-rows: 1
@@ -459,7 +489,8 @@ What a switch does to the running simulator
 -------------------------------------------
 
 ``osprey sim apply <scenario>`` works the same in both venues (`Two venues`_).
-It writes the project's ``var/agent_data/simulation/active_scenarios`` file,
+It writes the project's ``var/agent_data/simulation/active_scenarios`` file
+(``var/agent_data/simulation/standin/active_scenarios`` for the stand-in's set),
 and the simulator re-reads the file on its next pass (``simulation.tick_s``,
 1 s by default). The machine then starts again at the new set's start state:
 setpoints written during the session are dropped, served and in process alike.
@@ -469,7 +500,8 @@ The served simulator's container mounts two directories:
 - the render's data root, ``build/data``: read-only, holding the simulator view
   the build writes, rebuilt on every ``osprey build``;
 - the scenario state directory, ``var/agent_data/simulation``: written by
-  ``osprey sim apply`` while the system runs.
+  ``osprey sim apply`` while the system runs. The stand-in's container mounts
+  its own, the ``standin/`` directory inside it.
 
 Both mounts are automatic for the deployed service.
 
@@ -492,12 +524,12 @@ Write a scenario
 
 To add a scenario to your facility:
 
-#. Create ``data/facility/scenarios/<name>.yaml``. The file name is the
+#. Create ``facility/simulation/scenarios/<name>.yaml``. The file name is the
    scenario name.
 #. Add the keys the scenario needs, from :ref:`reference-scenario-files`.
    Every key is optional.
 #. If a logbook entry has attachments, put the files in the folder
-   ``data/facility/scenarios/<name>/`` beside the scenario file.
+   ``facility/simulation/scenarios/<name>/`` beside the scenario file.
 #. Check the sources with ``osprey facility validate``, which writes nothing.
    An address, model or key the facility does not have stops the check, and
    the error names the file.
@@ -510,7 +542,7 @@ Serving your facility's own model
 
 To version the model with the other machine facts apart from any one
 deployment, keep them in a :doc:`machine repository <machine-repository>`;
-``data/facility/`` in this section is then its machine root.
+``facility/`` in this section is then its machine root.
 
 .. toctree::
    :hidden:
@@ -520,19 +552,127 @@ deployment, keep them in a :doc:`machine repository <machine-repository>`;
 A pyAT lattice
 --------------
 
-#. Stage the deck in the facility tree as ``data/facility/decks/<model>.json``.
-#. Name it in the model's record in ``data/facility/models.yaml``, with the
+#. Stage the deck in the facility tree as ``facility/simulation/decks/<model>.json``.
+#. Name it in the model's record in ``facility/simulation/models.yaml``, with the
    ``wiring`` that ties each channel to an element of the deck:
 
    .. code-block:: yaml
 
       - name: <model>
         engine: pyat
-        deck: decks/<model>.json
+        deck: simulation/decks/<model>.json
 
 ``osprey build`` copies the deck into the simulator view as
 ``decks/<model>.json``, and the container builds the model from that copy when
 ``simulation.models`` serves it. No code and no image are involved.
+
+.. _va-rf-setpoints:
+
+RF setpoints
+------------
+
+A wiring record on a cavity element sets one of three cavity attributes, in
+pyAT's words: ``Frequency`` (Hz), ``Voltage`` (V) and ``TimeLag`` (m). Each is
+a setpoint written through the record's calibration, and a record of
+direction ``read`` on the same element and attribute reads it back. With
+invented addresses, for a ring whose RF wavelength is 0.6 m:
+
+.. code-block:: yaml
+
+   - name: RING
+     engine: pyat
+     deck: simulation/decks/RING.json
+     wiring:
+       - address: RING:RF:FREQ:SP
+         element: CAV
+         engine: {attribute: Frequency}
+         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MHz
+       - address: RING:RF:VOLT:SP
+         element: CAV
+         engine: {attribute: Voltage}
+         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}  # MV
+       - address: RING:RF:VOLT:RB
+         element: CAV
+         engine: {attribute: Voltage}
+         calibration: {curve: {linear: {gain: 1.0e6, offset: 0.0}}}
+       - address: RING:RF:PHASE:SP
+         element: CAV
+         engine: {attribute: TimeLag}
+         calibration: {curve: {linear: {gain: 1.6667e-3, offset: 0.0}}}  # deg
+
+- **Phase is a calibration.** pyAT states a cavity's phase as a time lag, the
+  length by which the cavity's wave lags the reference particle. One RF
+  wavelength is 360 degrees, so a phase setpoint in degrees is a linear curve
+  of gain ``wavelength / 360``.
+- **Several cavities.** A record naming ``slices`` writes every cavity it
+  lists. A frequency or a time lag lands in full on each. A voltage lands
+  times the slice's ``weight``, so a setpoint that is the total over two
+  cavities states ``weight: 0.5`` on each.
+- **The RF switch.** On a turn-by-turn ring (:ref:`va-turn-by-turn`) the
+  ``rf_switch`` and a voltage setpoint work together: the setpoint reads what
+  was commanded whether the RF is on or off, a voltage written while the RF
+  is off is delivered when it is switched on, and a voltage of ``0`` is not
+  a switched-off RF.
+
+Each RF setpoint carries one fault (:ref:`how-to-run-scenarios`), in the
+setpoint's own unit: ``cal_offset`` on a frequency (a frequency offset) and on
+a time lag (a phase offset), ``cal_factor`` on a voltage (a scale error). The
+cavity gets the faulty value; the setpoint and its readback show what was
+commanded.
+
+.. code-block:: yaml
+
+   faults:
+     RING:
+       RING:RF:PHASE:SP: {cal_offset: 30.0}
+       RING:RF:VOLT:SP: {cal_factor: 1.02}
+       RING:RF:FREQ:SP: {cal_offset: 1.0e-4}
+
+.. _va-radiation:
+
+A radiating ring
+----------------
+
+A pyAT deck radiates through the pass methods of its elements. A deck that
+states radiating pass methods is tracked as written. For a deck that does
+not, the model's ``pyat`` settings can switch radiation on:
+
+.. code-block:: yaml
+
+   - name: RING
+     engine: pyat
+     deck: simulation/decks/RING.json
+     settings:
+       pyat:
+         radiation: true
+
+With ``radiation: true`` every bend, quadrupole, sextupole, octupole,
+multipole and wiggler of the model's copy of the deck gets its radiating
+pass method. The cavities and the deck file stay as they are. The key is a
+``true`` or ``false``; absent or ``false`` leaves the deck's own pass methods,
+so it does not strip a deck that already radiates. A ``single_pass`` model
+refuses ``true``.
+
+What changes:
+
+- The beam loses energy in every magnet and the cavity makes it up. The
+  closed orbit is the six-dimensional one at the synchronous phase, where
+  the cavity returns the energy lost per turn, and it carries the small
+  horizontal sawtooth of an energy that falls between cavities.
+- The orbit readings, the optics and the response matrix are those of the
+  radiating ring. Tracked motion is damped. The radiation is the mean energy
+  loss, without quantum excitation: a tracked bunch does not grow to an
+  equilibrium size.
+- A voltage below the energy loss per turn leaves no closed orbit. A ring
+  refuses the write that takes it there and keeps its last value; a
+  turn-by-turn ring (:ref:`va-turn-by-turn`) accepts it and its orbit
+  readings read NaN.
+- With the RF off on a turn-by-turn ring, a tracked bunch loses the energy
+  loss per turn every turn. It moves inwards by the dispersion times the
+  relative energy lost, and it is lost where that reaches a declared
+  aperture.
+- A closed-orbit solve costs several times that of the same deck without
+  radiation; tracking a shot costs about the same.
 
 .. _va-injection-chain:
 
@@ -604,9 +744,45 @@ its channel:
 - ``busy``: the cycle signal, high for ``width_s`` every ``period_s`` whether
   or not a shot runs.
 
-Shots run only in the container: in process the chain serves its start
-values and a request starts nothing. What scenarios and channel faults do to
-a chain is in :ref:`scenario-channel-faults`.
+What scenarios and channel faults do to a chain is in
+:ref:`scenario-channel-faults`.
+
+.. _va-in-process-evolve:
+
+**Shots in process.** Shots run in the container. The simulator in process
+holds every time-driven model still unless it is asked otherwise: the chain
+serves its start values and a request starts nothing. A connector block that
+states ``evolve: true`` runs those models in process too:
+
+.. code-block:: yaml
+
+   control_system:
+     type: virtual_accelerator
+     connector:
+       virtual_accelerator:
+         serving: in_process
+         evolve: true
+
+A request write then takes a shot. Every read and write advances the models
+to the clock, and a subscription to a channel a shot steps fires when the
+step lands, between ticks too. Tracking a ring's shot runs inside the read,
+write or tick that reaches it, and holds the process's event loop for its
+length.
+
+The setting is for a test that drives one backend with no container
+(:doc:`/how-to/apps/build-your-own-app`), and it has a limit the container
+does not have. What a shot changed lives in the one connector that took the
+request. Connectors on one render share the setpoints written, never a shot's
+outcome:
+
+- another connector, in the same process or another, does not see the shot;
+- a connector that takes up another's writes, at its connect or after the
+  other writes, starts its models again from their start state and puts every
+  written setpoint back as a held value. A request among them reads as
+  written and starts no shot, so a shot is never taken twice.
+
+A deployment whose sessions span processes serves the simulator from its
+container.
 
 .. _va-turn-by-turn:
 
@@ -645,7 +821,7 @@ holds ``0``.
 
    - name: RING
      engine: pyat
-     deck: decks/RING.json
+     deck: simulation/decks/RING.json
      settings:
        pyat:
          solve: periodic
@@ -669,6 +845,12 @@ holds ``0``.
          engine: {signal: stored}
        - address: RING:TBT:TURNS
          engine: {signal: turns_tracked}
+       - address: RING:TBT:SURVIVED
+         engine: {signal: turns_survived}
+       - address: RING:TBT:REACHED
+         engine: {signal: monitors_reached}
+       - address: RING:TBT:STATUS
+         engine: {signal: shot_status}
        - address: RING:BPM1:ARM
          element: BPM1
          engine: {signal: arm}
@@ -689,26 +871,40 @@ Each input's ``signal`` says what the ring reads from the chain: ``shot``,
 the counter whose rise is a shot; ``charge``, the shot's charge; and
 ``stored_current``, the current already stored. Declare all three: without
 ``shot`` no shot is taken, without ``charge`` every shot carries zero charge,
-and without ``stored_current`` there is no stored beam. Each wiring record's
-``signal``:
+and without ``stored_current`` there is no stored beam. A record with a
+``signal`` is served as the model holds it and states no ``calibration``; one
+that does stops the build. Each wiring record's ``signal``:
 
 - ``arm``: a monitor's arm setting. Wire one per monitor, naming its
   monitor ``element``.
 - ``armed``: whether that monitor waits for a shot.
 - ``turn_x``, ``turn_y``, ``turn_sum``: the monitor's arrays, positions in
   metres and the sum signal.
-- ``turns_tracked``: the turns the last shot tracked, the ring's; it names no
-  element.
+- ``turns_tracked``, ``turns_survived``, ``monitors_reached``,
+  ``shot_status``: the ring's read-outs of its last shot, each optional; see
+  *The shot's outcome* below. They name no element.
 - ``rf_switch``: ``0`` sets every cavity's voltage to zero, anything else
-  restores the deck's voltages. It starts at ``1`` and names no element.
+  restores the voltages the cavities had, or the one a voltage setpoint
+  (:ref:`va-rf-setpoints`) commanded meanwhile. It starts at ``1`` and names
+  no element.
 - ``pilot_tone``: non-zero turns the pilot tone on. It starts at ``0`` and
   names no element.
 - ``stored``: a setting that holds what is written and drives no physics,
   for an attenuation or a mode the software sets; it may name an element.
+- ``offset_x``, ``offset_px``, ``offset_y``, ``offset_py``, ``offset_delta``,
+  ``offset_ct``: a static injection error, added to that coordinate of
+  ``launch`` for every shot. Each starts at ``0`` and names no element.
+- ``mismatch_x``, ``mismatch_y``: the factor on the arriving beta function
+  of that plane. Each starts at the block's ``mismatch`` and names no
+  element.
+- ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
+  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
+  magnets* below.
 
-Declare ``arm``, ``rf_switch``, ``pilot_tone`` and ``stored`` channels
-``role: setpoint``, and each array ``value_type: waveform`` with
-``shape: [<trigger_sample + turns>]``, here ``[260]``; every other record is a
+Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
+``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
+``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``, here
+``[260]``; every other record is a
 plain float.
 
 **The settings.** Only ``injection_element`` is required:
@@ -738,16 +934,40 @@ plain float.
        ``delta``, ``ct``, each signed.
    * - ``emittance_x``, ``emittance_y``, ``sigma_delta``, ``sigma_z``
      - ``0``
-     - The bunch's size, matched to the optics at injection. All zero, every
-       particle starts at ``launch``.
+     - The bunch's size: emittances in metre-radians, relative energy
+       spread, bunch length in metres. All zero, every particle starts at
+       ``launch``.
+   * - ``twiss``
+     - the ring's own
+     - The optics the bunch arrives with: ``beta: [x, y]`` in metres,
+       ``alpha: [x, y]`` and ``dispersion: [x, px, y, py]``. A key left out
+       is the ring's periodic value at ``injection_element``.
+   * - ``mismatch``
+     - ``{x: 1, y: 1}``
+     - A factor above 0 on the arriving beta function of each plane.
    * - ``jitter``
      - ``{x: 5.0e-5, y: 3.0e-5}``
-     - The shot-to-shot centroid jitter's sigma, metres.
+     - The shot-to-shot centroid jitter's sigma per coordinate: ``x``,
+       ``px``, ``y``, ``py``, ``delta``, ``ct``, in ``launch``'s units. A
+       coordinate left out is ``0``, but for ``x`` and ``y``.
    * - ``aperture``
      - none
-     - ``{x, y, shape}``: positive half-axes in metres, both required, and
-       ``elliptical`` (the default) or ``rectangular``; set on every element
-       with a length.
+     - The ring's aperture, ``{x, y, shape}``: ``elliptical`` (the default)
+       or ``rectangular``, with ``x`` and ``y`` both required, each a positive
+       half-axis in metres. A rectangle may state a plane as a ``[low, high]``
+       pair of limits instead. Set on every element with a length.
+   * - ``apertures``
+     - none
+     - The apertures of single elements, a list of items read in order; see
+       *Apertures per element* below.
+   * - ``pickup``
+     - none
+     - The button pickup of every monitor of the ring; see *Button pickups*
+       below. Unstated, a monitor reads the beam position as it is.
+   * - ``pickups``
+     - none
+     - The pickups of single monitors, a list of items read in order; see
+       *Button pickups* below.
    * - ``sum_per_charge``
      - ``1.0``
      - Sum per unit of the shot's charge.
@@ -773,9 +993,152 @@ plain float.
      - ``1.0``
      - Pilot-tone spike size.
 
-Every number but ``launch`` is finite and not negative; an unknown key, also
-inside ``launch``, ``jitter`` or ``aperture``, stops the build. The apertures
-decide when an RF-off bunch is lost; they are the facility's to calibrate.
+Every number but ``launch``, ``alpha`` and ``dispersion`` in ``twiss``, and a
+rectangle's limits is finite and not negative; an unknown key, also inside
+``launch``, ``jitter``, ``twiss``, ``mismatch``, ``aperture``, an
+``apertures`` item, ``pickup`` or a ``pickups`` item, stops the build. The apertures decide when an RF-off bunch
+is lost; they are the facility's to calibrate.
+
+**Apertures per element.** A vacuum chamber is not one pipe: it narrows in the
+bends and opens to one side at a septum. ``aperture`` states the ring's
+chamber, and each ``apertures`` item states the chamber of the elements it
+selects, in the same ``shape``, ``x`` and ``y``:
+
+.. code-block:: yaml
+
+   - name: RING
+     settings:
+       pyat:
+         turn_by_turn:
+           injection_element: INJ_POINT
+           aperture: {x: 0.012, y: 0.012}
+           apertures:
+             - {class: Dipole, x: 0.018, y: 0.005}
+             - {s: [3.2, 9.6], x: 0.020, y: 0.005}
+             - {element: SEPT, shape: rectangular, x: [-0.020, 0.006], y: 0.010}
+
+An item selects by exactly one key:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 82
+
+   * - Key
+     - The elements it selects
+   * - ``class``
+     - Every element of that pyAT class, subclasses included, that has a
+       length: ``Dipole``, ``Quadrupole``, ``Sextupole``, ``Drift``.
+   * - ``element``
+     - Every deck element of that name, also one without a length.
+   * - ``s``
+     - ``[from, to]`` in metres from the deck's first element: every element
+       with a length whose midpoint lies in the range.
+
+An element takes the last item that selects it, and the ring's ``aperture``
+where no item does, so the list reads from general to specific. With no
+``aperture``, an element no item selects keeps what the deck states. An item
+that selects nothing in the deck stops the build, as does a class pyAT does
+not have or a range that ends beyond the deck.
+
+The tracker checks an aperture at the element's entrance and exit, in the
+element's own frame. So the chamber moves and rolls with an element a scenario
+misaligns: a quadrupole displaced by 1 mm carries its opening 1 mm with it. An
+element that takes no misalignment, a drift for one, keeps its chamber on the
+design axis. A cavity checks no aperture; state the chamber of the drifts
+beside it.
+
+**The injected beam.** A shot launches one bunch in six dimensions, in
+pyAT's coordinates: ``x`` and ``y`` in metres, ``px`` and ``py`` in radians,
+``delta`` the relative momentum offset and ``ct`` the path lag in metres. A
+phase of the RF is a ``ct``: one degree is the RF wavelength over 360.
+
+- **Where it starts.** The centroid is ``launch``, plus the static error the
+  ``offset_*`` records hold, plus the shot's jitter.
+- **Its jitter.** Each coordinate moves by its ``jitter`` sigma times a
+  normal draw keyed on the model and the shot number: the same shot launches
+  the same bunch in every run, and no two shots launch alike.
+- **Its shape.** The particles are a fixed Gaussian shape of the stated
+  emittances, energy spread and bunch length, placed at normal quantiles and
+  never drawn at random: 16 particles reach about 1.9 sigma and 400 about
+  3 sigma. A long bunch and a wide energy spread make
+  the turn-by-turn signal decohere within fewer turns.
+- **Its optics.** The shape is matched to the ring's periodic optics at
+  ``injection_element`` unless ``twiss`` states the optics the beam arrives
+  with. ``mismatch`` multiplies the beta function of a plane and keeps its
+  ``alpha`` and the emittance: at ``2`` the bunch is ``sqrt(2)`` wider in
+  position and as much narrower in angle, and its size beats turn by turn. A
+  ``mismatch_x`` or ``mismatch_y`` record holds the factor in place of the
+  block's. With ``beta``, ``alpha`` and ``dispersion`` all stated, no periodic
+  optics are solved: a ring whose errors leave it no closed orbit still
+  tracks the shot, and one that leaves a key to the ring fails it.
+
+Wire the static error and the mismatch as simulation-only setpoints. A
+scenario's ``overrides`` then state one machine's injection error, and a
+client moves it while the ring is served:
+
+.. code-block:: yaml
+
+   - name: RING
+     settings:
+       pyat:
+         turn_by_turn:
+           injection_element: INJ_POINT
+           emittance_x: 2.0e-8
+           emittance_y: 2.0e-9
+           sigma_delta: 1.0e-3
+           sigma_z: 0.01
+           jitter: {x: 5.0e-5, px: 5.0e-6, y: 3.0e-5, py: 2.0e-6, delta: 1.0e-4, ct: 2.0e-4}
+           mismatch: {x: 1.0, y: 1.0}
+     wiring:
+       - address: SIM:RING:INJ:OFFSET:X
+         engine: {signal: offset_x}
+       - address: SIM:RING:INJ:OFFSET:PX
+         engine: {signal: offset_px}
+       - address: SIM:RING:INJ:MISMATCH:X
+         engine: {signal: mismatch_x}
+
+.. code-block:: yaml
+
+   # facility/simulation/scenarios/injection-error.yaml
+   overrides:
+     SIM:RING:INJ:OFFSET:X: 4.0e-4
+     SIM:RING:INJ:OFFSET:PX: -8.0e-5
+     SIM:RING:INJ:MISMATCH:X: 1.5
+
+The engine draws no static error: a seed's draw is the scenario author's to
+make and write down, as for magnet errors. A ``mismatch`` record written
+``0`` or below fails the next shots as any failed tracking does, until it is
+written above ``0`` again. The trajectory response matrix is computed from
+the block alone, so it starts at ``launch`` without the records' offsets.
+
+**Pulsed magnets.** An injection kicker or a pulsed septum acts on the
+arriving bunch and is off again before the stored beam would notice it. A
+``pulsed_kick`` record is its setting: the shot is kicked at the record's
+``element`` by what the record holds, and the closed orbit never is. Its
+engine block states, beside the signal:
+
+- ``plane``: ``x`` or ``y``, required.
+- ``scale``: the radians one unit of the record is worth, ``1`` by default.
+  It is the magnet's calibration, and its sign the kick's direction.
+- ``pulse``: the share of the kick the bunch meets on each turn, from the
+  first; ``[1.0]`` by default, a pulse shorter than one revolution. A
+  kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
+  after the last get no kick.
+
+.. code-block:: yaml
+
+   - name: RING
+     wiring:
+       - address: SIM:RING:INJ:KICKER:VOLTAGE
+         element: INJ_KICKER
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+
+The element is one the deck's tracking gives a kick angle to: a corrector, or
+a magnet with a length such as a quadrupole of zero strength. A drift or a
+marker stops the build. The kick adds to whatever kick angle the element
+holds. A bunch launched off axis with the kicker's set point at the value
+that puts it on axis is the off-axis injection scheme; state both in a
+scenario. The trajectory response matrix is computed without pulsed kicks.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples. The
 samples before ``trigger_sample`` see the stored beam only, and injected
@@ -783,10 +1146,229 @@ turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
-shot times ``sum_per_stored``, plus noise, floored at ``sum_floor``. Positions
+shot times ``sum_per_stored``, the whole times the monitor's own sum gain,
+plus noise, floored at ``sum_floor``. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch's
 centroid, plus ``position_noise``; where the sum is at the floor they are
-``floor_noise``. With the pilot tone on, every sample whose index is a
+``floor_noise``.
+
+A monitor reads that position through its own read-out faults: the
+``offset``, ``gain``, ``polarity``, ``noise`` and ``roll`` a scenario states
+on the monitor's orbit reading (``<orbit address>/offset`` and so on) act on
+its ``turn_x`` and ``turn_y`` arrays too, in the orbit reading's order: the
+roll turns the (x, y) pair, then the offset is subtracted, the polarity
+applied, the noise added and the gain multiplied in. A fault is stated once,
+in the unit the orbit reading publishes, and is converted to the arrays'
+metres through that reading's calibration; a monitor with no orbit reading
+wired has no fault to state. None of them reaches the sum, and a sample with
+no beam reads ``floor_noise`` alone. The model's trajectory response, below, is
+the deck's and shows no read-out fault, as its orbit response shows none.
+
+The sum has one fault of its own, the monitor's sum gain: ``gain`` on the
+monitor's ``turn_sum`` record, ``1`` when unstated and between 0.1 and 10.
+It multiplies what that monitor's sum reads of the beam, the injected bunch
+and the stored beam alike, before the sum's noise and floor, so two monitors
+read one charge in the ratio of their gains while ``sum_noise`` keeps its
+width on both. The ring's ``sum_per_charge`` and ``sum_per_stored`` stay the
+scale of a monitor with a gain of 1. The positions never read the sum gain:
+their sum-weighted mix, and the test for where there is beam to read, use the
+sum of a monitor with a gain of 1. A scenario states it per monitor:
+
+.. code-block:: yaml
+
+   faults:
+     RING:
+       SIM:RING:BPM01:TBT:SUM: {gain: 0.93}
+       SIM:RING:BPM02:TBT:SUM: {gain: 1.08}
+
+As a fault of the running model its name is
+``SIM:RING:BPM01:TBT:SUM/gain``. Where two records read one monitor's sum,
+the first carries the gain. A ``turn_sum`` record takes no other fault field,
+and a ``turn_x`` or ``turn_y`` record none at all.
+
+**Button pickups.** A real monitor does not measure a position. It has
+buttons on the chamber wall, each reads more of a beam that is closer to it,
+and the electronics form the sum and the two positions from the button
+signals. Both therefore depend on where the beam is: the sum is not the same
+for one charge everywhere in the chamber, and a position far from the centre
+reads short of the true one. A monitor that states a pickup is read that way.
+A monitor that states none reads as described above, to the last bit.
+
+.. code-block:: yaml
+
+   - name: RING
+     settings:
+       pyat:
+         turn_by_turn:
+           injection_element: INJ_POINT
+           pickup:
+             shape: round
+             radius: 0.016
+             buttons: [45, 135, 225, 315]
+             half_width: 14
+             x: {plus: [1, 4], minus: [2, 3]}
+             y: {plus: [1, 2], minus: [3, 4]}
+           pickups:
+             - elements: [BPM07, BPM08]
+               shape: table
+               table: pickups/flat-chamber.json
+               buttons: 4
+               interpolation: bicubic
+               x: {plus: [1, 4], minus: [2, 3], scale: 0.0125}
+               y: {plus: [1, 2], minus: [3, 4]}
+
+``pickup`` is the pickup of every monitor of the ring. Each ``pickups`` item
+states one in the same words and names its monitors' deck elements under
+``elements``; a monitor takes the last item that names it, and the ring's
+``pickup`` where none does. A pickup has one of two shapes:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - Key
+     - Meaning
+   * - ``shape: round``
+     - Buttons on a round pipe.
+   * - ``radius``
+     - The pipe's radius in metres, above 0.
+   * - ``buttons``
+     - The centre angle of each button in degrees, counterclockwise from the
+       positive x axis, looking along the beam; two buttons or more. Their
+       order numbers them from 1.
+   * - ``half_width`` or ``diameter``
+     - The buttons' size, exactly one of the two: the angular half-width in
+       degrees, above 0 and at most 90, or the diameter in metres. A diameter
+       is read as an arc of that width along the wall, a half-width of
+       ``diameter / (2 * radius)`` radians.
+   * - ``shape: table``
+     - Each button's response on a grid, computed outside OSPREY, for a
+       chamber that is not round.
+   * - ``table``
+     - The table's JSON file, relative to the directory of the model's deck.
+       It may sit anywhere in the facility tree: a render copies it beside
+       its copy of the deck, as ``decks/<model>.<file name>``.
+   * - ``buttons``
+     - How many buttons the table holds, two or more.
+   * - ``interpolation``
+     - ``bilinear`` (the default) or ``bicubic``, how the table is read
+       between its grid points.
+
+Both shapes state the electronics' difference over sum, one map per plane:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 78
+
+   * - Key
+     - Meaning
+   * - ``x.plus``, ``x.minus``
+     - The numbers of the buttons that add to and subtract from the
+       horizontal difference. Both lists are required; a button is in at most
+       one of them.
+   * - ``x.scale``
+     - The horizontal reading per unit of difference over sum, in metres.
+       Unstated, it is the scale that makes the reading exact to first order
+       at the centre, computed from the geometry or, for a table, from the
+       table's slope at the centre.
+   * - ``y.plus``, ``y.minus``, ``y.scale``
+     - The same for the vertical reading.
+
+A round pickup's button reads the wall image charge of the beam averaged over
+its arc. For a button at angle :math:`\varphi` of half-width :math:`\delta`
+on a pipe of radius :math:`a`, and a beam at :math:`(r, \theta)`, that is
+
+.. math::
+
+   1 + 2 \sum_{n \ge 1} \left(\frac{r}{a}\right)^{n}
+   \cos\bigl(n(\theta - \varphi)\bigr)\,
+   \frac{\sin n\delta}{n\delta} ,
+
+which OSPREY evaluates in closed form, with no truncation. Four buttons at
+45 degrees to the axes so read a sum that is larger for a beam displaced
+towards a button and smaller for one displaced along an axis, by an amount
+that grows with the fourth power of the displacement. A beam at or beyond
+99.9 % of the radius is read at that share of it, in its own direction.
+
+A table is a JSON map of three keys. ``x`` and ``y`` are the grid, in metres:
+each two or more values, increasing in equal steps, with 0 inside their
+range. ``buttons`` holds one array per button, each ``len(y)`` rows of
+``len(x)`` responses, none negative; row ``j``, column ``i`` is the response
+to a beam at ``(x[i], y[j])``. Only the ratios matter: the table is divided
+by the sum of its responses at the centre, which must be above 0. A beam
+outside the grid is read at the grid's edge, plane by plane, so make the grid
+as wide as the chamber.
+
+.. code-block:: json
+
+   {"x": [-0.002, 0.0, 0.002],
+    "y": [-0.001, 0.0, 0.001],
+    "buttons": [[[0.91, 1.0, 1.10], [0.95, 1.05, 1.16], [1.0, 1.10, 1.22]],
+                [[1.10, 1.0, 0.91], [1.16, 1.05, 0.95], [1.22, 1.10, 1.0]],
+                [[1.22, 1.10, 1.0], [1.16, 1.05, 0.95], [1.10, 1.0, 0.91]],
+                [[1.0, 1.10, 1.22], [0.95, 1.05, 1.16], [0.91, 1.0, 1.10]]]}
+
+With a pickup stated, a monitor's three arrays are formed in this order:
+
+1. The injected weight of a sample is the shot's charge times the share of
+   the bunch alive times ``sum_per_charge``; the stored weight is, with the
+   RF on, the stored current times ``sum_per_stored``.
+2. Each button's signal is its gain times the sum of the injected weight
+   times its response at the bunch's centroid and the stored weight times its
+   response at zero. The injected bunch and the stored beam so add at the
+   buttons, not as two positions.
+3. The beam sum is the sum of the button signals. A position is the plane's
+   ``scale`` times its ``plus`` buttons minus its ``minus`` buttons, over the
+   beam sum.
+4. There is beam to read where that beam sum, button gains included and the
+   monitor's sum gain not, exceeds ``sum_floor``.
+5. The positions take ``position_noise``, then the monitor's read-out
+   faults, ``floor_noise`` where there is no beam, and the pilot tone, as
+   without a pickup.
+6. The sum array is the beam sum times the monitor's sum gain, plus
+   ``sum_noise``, floored at ``sum_floor``, plus the pilot tone, as without
+   a pickup.
+
+The responses to a centred beam sum to 1, so a centred beam on buttons of
+gain 1 reads the sum it reads without a pickup; the two agree to floating-
+point rounding, not bit for bit.
+
+Each button has a gain of its own, a fault on the monitor's ``turn_sum``
+record beside the sum gain: ``button_1`` to ``button_<N>``, ``1`` when
+unstated and between 0 and 10. A facility states measured button gains there
+and a scenario weakens or kills a button:
+
+.. code-block:: yaml
+
+   faults:
+     RING:
+       SIM:RING:BPM01:TBT:SUM: {button_1: 0.95}
+       SIM:RING:BPM02:TBT:SUM: {button_3: 0.0, gain: 1.08}
+
+Uneven buttons show as an offset in both positions with no offset stated: a
+button that is weaker by a small share :math:`d` moves each plane it adds to
+by about ``-scale * d / N`` for ``N`` buttons, and each plane it subtracts
+from by as much the other way. With every button at 0 the monitor reads no
+beam. As a fault of the running model the name is
+``SIM:RING:BPM01:TBT:SUM/button_1``. A monitor with no pickup carries no
+button gain, and one with a pickup but no ``turn_sum`` record wired has none
+to state.
+
+The limits of the model:
+
+- OSPREY serves the raw difference over sum times the scale, as the
+  electronics do. It applies no linearisation; a correction polynomial is the
+  reading application's.
+- The buttons read the bunch at its centroid, not particle by particle, so a
+  bunch as wide as the chamber reads as a point.
+- The stored beam is read at zero, not at its closed orbit.
+- A monitor's ``roll`` fault turns the pair of readings, as before; it does
+  not turn the buttons.
+- The orbit readings of the same monitor do not use the pickup: they read the
+  closed orbit as it is, through the monitor's read-out faults alone.
+- The trajectory response, below, is the deck's and shows no pickup.
+
+With the pilot tone on, every sample whose index is a
 multiple of ``tone_period`` carries a spike in all three arrays. The noise is
 keyed on the record's address, the shot and the sample, so a shot reads the
 same in every run.
@@ -798,14 +1380,15 @@ same in every run.
   what was written; ``armed`` is the state.
 - A restore, a scenario's start state and a write a ``stuck`` or
   ``disconnected`` fault holds never arm.
-- A shot reaches the armed monitors only. Their arrays and ``turns_tracked``
-  are posted, then their ``armed`` drops to ``0``; every other monitor keeps
+- A shot reaches the armed monitors only. Their arrays and the shot's
+  read-outs are posted, then their ``armed`` drops to ``0``; every other monitor keeps
   its arrays. A shot with no monitor armed changes nothing.
 - ``armed`` at ``0`` guarantees the shot's arrays are already served, on
   Channel Access and PVAccess both, so a client may time a shot on ``armed``
   alone. A shot that arrives before the drop finds those monitors unarmed.
 - A reset or a scenario change returns every monitor to unarmed, every array
-  to zeros and ``turns_tracked`` to ``0``, and is not mistaken for a shot.
+  to zeros and every read-out of the shot to ``0``, and is not mistaken for a
+  shot.
 
 **Shots.**
 
@@ -814,17 +1397,65 @@ same in every run.
   counter that falls is not a shot.
 - A zero-charge shot is still a shot: the arrays read the floor, the noise
   and any stored beam, and ``armed`` drops.
-- A tracking that fails leaves the armed monitors' arrays at zeros and
+- A shot that is not tracked leaves the armed monitors' arrays at zeros and
   ``turns_tracked`` at ``0``; ``armed`` still drops and the ring keeps
-  serving.
+  serving. ``shot_status`` says why, below.
 - With the RF off the ring has no closed orbit: its orbit readings read NaN
   and its settings stay writable. The stored beam adds nothing to the sum, so
   the samples before the trigger read the floor, and a bunch with declared
-  apertures is lost within some hundred turns.
+  apertures is lost within some hundred turns. On a radiating ring
+  (:ref:`va-radiation`) it also loses energy every turn.
+
+**The shot's outcome.** Four records of the ring, posted with the arrays, say
+what became of the last shot that reached an armed monitor. All are ``0`` at
+the start and after a reset.
+
+- ``turns_tracked``: the turns the shot was tracked for: the block's
+  ``turns`` for a tracked shot, whatever became of the beam, and ``0`` for a
+  shot that was not tracked. It does not say the beam survived.
+- ``turns_survived``: the last turn on which at least one particle was alive
+  at the last monitor, counting turns from 1. The last monitor is, of the
+  monitors that read the shot, the one the beam meets last on its way round
+  from the injection element. ``0`` is a beam that never reached it; the
+  block's ``turns`` is a beam still there at the end. A lost particle stays
+  lost, so the beam reached that monitor on every turn up to this one.
+- ``monitors_reached``: how many of the monitors that read the shot saw at
+  least one particle alive on the first turn. The beam meets them in ring
+  order from the injection element, so with ``turns_survived`` at ``0`` the
+  beam was lost between the monitor of that number and the next.
+- ``shot_status``: how the shot ended.
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 10 90
+
+     * - Value
+       - Meaning
+     * - ``0``
+       - No shot since the start or the last reset.
+     * - ``1``
+       - Tracked and read out. The beam may still be lost: read
+         ``turns_survived`` and ``monitors_reached``.
+     * - ``2``
+       - Not set up: the bunch could not be built from the ring's state and
+         settings, so nothing was tracked. A mismatch factor that is not above
+         ``0`` does this, and so does a bunch to match to the ring's own optics
+         (a ``twiss`` block that leaves a function out) on a ring that has no
+         periodic optics just then. The reason is logged as a warning.
+     * - ``3``
+       - An unexpected error in the tracking or the read-out: a defect, not
+         the beam. It is logged as an error with its traceback.
+
+With ``2`` and ``3`` the arrays are zeros and the other three records ``0``.
+Both are logged under ``simulation_turn_by_turn``, naming the model and the
+shot. All four count over the monitors that read the shot: arm every monitor
+to have them speak for the whole ring.
 
 **Cost.** Tracking runs on the serving loop, about 0.5 s for 16 particles
 over 250 turns and 34 s for 1000 particles on a ring of 72 monitors: roughly
-0.13 ms per particle and turn, growing with the deck. During it a read
+0.13 ms per particle and turn, growing with the deck. Apertures per element
+add nothing measurable to it: the tracker checks every element's opening
+either way. During it a read
 answers at once with the last posted value; a write, a model RPC call and a
 response-matrix request wait until it ends and are then served, never
 refused. A client timeout shorter than the tracking is the client's.
@@ -861,30 +1492,31 @@ orbit response alone and refuses any other kind.
 **What is not modelled.** The ring's capture or loss does not feed back into
 the chain's stored current; the stored current neither decays nor
 saturates; there is one bunch, no fill pattern; no bunch cleaning, tune scan,
-beam-based alignment or RF frequency correction. Shots run only in the
-container: in process every delivery is a baseline, so no shot is taken and
-the arrays stay zeros.
+beam-based alignment or RF frequency correction. In process a ring takes a
+shot only on a connector that states ``evolve: true``
+(:ref:`Shots in process <va-in-process-evolve>`); without it every delivery
+is a baseline, so no shot is taken and the arrays stay zeros.
 
 Another backend
 ---------------
 
 An engine OSPREY does not ship is an engine plug-in. The container looks up
-the ``engine`` each model record names in the ``osprey.simulation.engines``
-entry-point group. It calls the registered module's ``build``, which returns
+the ``engine`` each model record names in the
+``osprey_connectors.simulation.engines`` entry-point group. It calls the registered module's ``build``, which returns
 the ``LUMEModel`` serving that model's wiring over its deck. ``osprey build``
 reaches the same module through the same group when it checks the facility
 tree. The shipped ``osprey.simulation.engines.pyat`` is the reference
 implementation of the contract.
 
 1. Write the engine module to the contract
-   ``osprey.simulation.engines.EnginePlugin`` states;
+   ``osprey_connectors.simulation.engines.EnginePlugin`` states;
    ``osprey.simulation.engines.pyat`` implements it.
 2. Register it under the entry-point group in your package's metadata, and
    install the package where ``osprey build`` runs:
 
    .. code-block:: toml
 
-      [project.entry-points."osprey.simulation.engines"]
+      [project.entry-points."osprey_connectors.simulation.engines"]
       my_engine = "my_facility.engine"
 
 3. Build an image that carries OSPREY's virtual-accelerator install and your
@@ -903,7 +1535,7 @@ image has to be on the host or pullable where it is named;
 Write limits
 ============
 
-Channels with a record in ``data/facility/limits.yaml`` carry a min/max range,
+Channels with a record in ``facility/limits.yaml`` carry a min/max range,
 and a write outside that range is rejected before it reaches the IOC; an
 in-range write goes through. The write switch's positions apply
 unchanged — the Virtual Accelerator connector inherits the same write-safety
@@ -953,11 +1585,11 @@ rule is on :ref:`write-safety-config`.
    out. A block stating one of them alone is refused by ``osprey build`` and
    ``osprey validate``, naming the one that is missing. The limits database
    itself stays deployment-wide — the build renders one limits database from
-   ``data/facility/limits.yaml`` for every target, and a per-type block does
+   ``facility/limits.yaml`` for every target, and a per-type block does
    not take a path.
 
    With the pair above, a write to the simulator is still checked against the
-   ranges the records in ``data/facility/limits.yaml`` give. What changes is
+   ranges the records in ``facility/limits.yaml`` give. What changes is
    that a channel with *no* record is allowed through on the simulator, and
    refused on the live machine and the stand-in. That strict
    posture is what a switch to either real-machine target requires, and

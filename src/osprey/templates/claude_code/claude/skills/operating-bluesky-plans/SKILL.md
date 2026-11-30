@@ -546,8 +546,8 @@ bridge — and it is approval-gated, so a human sees it.
 
 Say what an abort costs, both when you propose one and when you report one:
 the running plan's remaining points are discarded, the data already collected
-is kept, and **the hardware is left wherever the plan had moved it** — an abort
-returns nothing to a starting position.
+is kept, and an abort returns nothing to a starting position. **A device with a
+stop command is sent it; one without keeps moving to its target.**
 
 Its refusals each say precisely what did and did not happen:
 

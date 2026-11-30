@@ -22,6 +22,11 @@ a card whose tier is decided at sign-in (even with a ``default_tier`` or pin), a
 card with no tier, a card whose binding does not resolve, a card whose render
 cannot be read, and a build account that names any roster card the rule above
 left out. Absent is never filled in with the root tier: that would be a guess.
+
+The same map sets the tier of a shared container's own staged config
+(:func:`shared_container_tier`): the highest tier a login in it holds. The root
+render's tier is the root agent's ceiling and says nothing about the logins a
+shared container answers for.
 """
 
 from __future__ import annotations
@@ -38,12 +43,46 @@ from osprey.deployment.web_terminals.roster import (
     roster_entries,
     sign_in_decides_tier,
 )
-from osprey_connectors.types import TierWord
+from osprey_connectors.types import TIER_WORDS, TierWord, tier_writes
 
 #: Where the map is rendered in a shared container's config.
 LOGIN_TIERS_KEY = "login_tiers"
 
 Tier = TierWord
+
+
+def shared_container_tier(section: Any, login_tiers: Any) -> Tier:
+    """The tier a shared container's staged config carries: the highest a login holds.
+
+    A shared container judges each write by its owner's entry in *login_tiers*;
+    the tier of its own config is only the floor under that, the answer to
+    "could anybody this container serves write at all". So it is the highest
+    tier word in the map, and no login is lifted by it: an owner at ``never``
+    is still refused ``tier_never`` by the owner rung, an owner the map does
+    not name ``owner_unknown``.
+
+    A map that names nobody says nothing about who the container serves, so the
+    container keeps the tier of *section*, the root render's ``control_system``.
+    Entries that are not tier words are not read; the verdict refuses a map
+    holding one as a whole.
+
+    Args:
+        section: The root render's ``control_system`` section.
+        login_tiers: The map (:func:`build_login_tiers`), or ``None``.
+
+    Returns:
+        ``never``, ``asked`` or ``allowed``. Never raises.
+    """
+    held = {
+        word
+        for word in (login_tiers.values() if isinstance(login_tiers, dict) else ())
+        if isinstance(word, str)
+    }
+    words: tuple[Tier, ...] = TIER_WORDS
+    for word in reversed(words):
+        if word in held:
+            return word
+    return tier_writes(section)
 
 
 def _entry_login(entry: Any) -> tuple[str | None, dict[str, Any]]:
@@ -88,7 +127,6 @@ def build_login_tiers(config: Any, repo_root: Any, *, layer_root: Any) -> dict[s
     """
     from osprey.deployment.compose_generator import _control_tree_build_account
     from osprey_connectors.identity import UNKNOWN_IDENTITY
-    from osprey_connectors.types import tier_writes
 
     root = as_dict(config)
     web_terminals = as_dict(as_dict(root.get("modules")).get("web_terminals"))

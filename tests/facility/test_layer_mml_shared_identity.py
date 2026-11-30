@@ -14,16 +14,18 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.layers.mml.importer import LAYER_DIR, import_mml, read_exports
-from osprey.facility.layers.mml.mapping import MAPPING_FILE, ImportStop, draft_mapping
-from osprey.facility.validate import run_stages
+from osprey_facility.errors import ImportStop
+from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml, read_exports
+from osprey_facility.layers.mml.mapping import MAPPING_FILE, draft_mapping
+from osprey_facility.validate import run_stages
+from tests._builds import FRAMEWORK_CHECKS
 
 SYNTHETIC = Path(__file__).resolve().parents[1] / "fixtures" / "mml" / "synthetic"
 AO = "quokka.sr.ao.json"
 
 
 def _shared(tmp_path: Path) -> tuple[Path, Path]:
-    """The synthetic export with ``BPM`` added, and its ``data/facility`` beside it.
+    """The synthetic export with ``BPM`` added, and its ``facility`` beside it.
 
     Returns:
         The copied AO file and the facility directory holding the copied
@@ -44,7 +46,7 @@ def _shared(tmp_path: Path) -> tuple[Path, Path]:
     }
     (export / AO).write_text(json.dumps(ao), encoding="utf-8")
 
-    facility = tmp_path / "data" / "facility"
+    facility = tmp_path / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     document = yaml.safe_load((SYNTHETIC / MAPPING_FILE).read_text(encoding="utf-8"))
@@ -122,7 +124,7 @@ def _one_identity(tmp_path: Path) -> Path:
 
 
 def _refused(facility: Path) -> list[str]:
-    report = run_stages(facility, project_name="demo")
+    report = run_stages(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
     assert report.failed is None, [error.format_message() for error in report.errors]
     return [error.format_message() for error in report.errors if error.kind == "pair-invalid"]
 

@@ -1,6 +1,6 @@
 """The response check ``osprey facility validate`` runs per kept response export.
 
-The tree cases import a fixture tree's exports into a fresh ``data/facility/``
+The tree cases import a fixture tree's exports into a fresh ``facility/``
 under the tree's mapping, widen the limits records the build names, and hold
 each model's kept ``imported/mml/<model>.response.json`` against the model.
 The figure cases build entries by hand, and the spear3 case pins every
@@ -22,11 +22,11 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
-from osprey.facility.build import build_facility
-from osprey.facility.layers.mml import response_check
-from osprey.facility.layers.mml.importer import LAYER_DIR, import_mml
-from osprey.facility.layers.mml.mapping import MAPPING_FILE
-from osprey.facility.layers.mml.response_check import (
+from osprey_facility.build import build_facility
+from osprey_facility.layers.mml import response_check
+from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
+from osprey_facility.layers.mml.mapping import MAPPING_FILE
+from osprey_facility.layers.mml.response_check import (
     Block,
     Entry,
     LeftOut,
@@ -38,7 +38,9 @@ from osprey.facility.layers.mml.response_check import (
     judge,
     report,
 )
-from osprey.facility.layers.mml.rows import read_rows
+from osprey_facility.layers.mml.rows import read_rows
+from tests._builds import FRAMEWORK_CHECKS
+from tests.facility._limits_render import without_limits_findings
 from tests.facility._mml_built import WIDENED, widen
 from tests.facility.test_mml_layer_seed_once import OUTSIDE
 
@@ -78,8 +80,8 @@ SYNTHETIC_WIDENED: dict[str, tuple[str, float]] = {OUTSIDE: ("max_value", 2.0)}
 
 
 def _repo(root: Path, tree: str) -> Path:
-    """A repo whose ``data/facility/`` is one fixture tree, imported and building clean."""
-    facility = root / "data" / "facility"
+    """A repo whose ``facility/`` is one fixture tree, imported and building clean."""
+    facility = root / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     shutil.copyfile(FIXTURES / tree / MAPPING_FILE, target)
@@ -87,14 +89,12 @@ def _repo(root: Path, tree: str) -> Path:
     widen(facility, WIDENED.get(tree, {}))
     if tree == "synthetic":
         widen(facility, SYNTHETIC_WIDENED)
-    (root / "profile.yml").write_text(
-        "name: scratch\nproject_name: scratch\ndata: data\n", encoding="utf-8"
-    )
+    (root / "profile.yml").write_text("name: scratch\nproject_name: scratch\n", encoding="utf-8")
     return root
 
 
 def _facility(repo: Path) -> Path:
-    return repo / "data" / "facility"
+    return repo / "facility"
 
 
 #: The columns of NSLS-II's storage-ring export the check sweeps, the same in
@@ -136,6 +136,8 @@ def _validate(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Result:
     from osprey.cli import build_cmd
 
     monkeypatch.setattr(build_cmd, "_render_project", lambda *args, **kwargs: None)
+    # with no render there is no config.yml; the limits findings read it as empty
+    monkeypatch.setattr(build_cmd, "_rendered_config", lambda *args, **kwargs: {})
     return CliRunner().invoke(cli, ["facility", "validate", "--repo", str(repo)])
 
 
@@ -168,7 +170,7 @@ def nsls2_run(nsls2: Path) -> tuple[list[ModelCheck], dict[str, tuple[Block, ...
     The storage ring sweeps 12 correctors.
     """
     facility = _facility(nsls2)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     judged: dict[str, tuple[Block, ...]] = {}
 
     def recording(
@@ -194,7 +196,7 @@ def nsls2_checks(
 @pytest.fixture(scope="module")
 def spear3_document(spear3: Path) -> dict[str, Any]:
     """The spear3 tree's facility file; no case that reads it changes it."""
-    return build_facility(_facility(spear3), project_name="scratch")
+    return build_facility(_facility(spear3), project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
 
 
 @pytest.fixture(scope="module")
@@ -205,7 +207,7 @@ def spear3_blocks(spear3: Path, spear3_document: dict[str, Any]) -> tuple[Block,
 @pytest.fixture(scope="module")
 def synthetic_blocks(synthetic: Path) -> tuple[Block, ...]:
     facility = _facility(synthetic)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     return compare(facility, document, _model(document, "SR"))
 
 
@@ -220,7 +222,7 @@ def test_a_measured_export_prints_its_wrapped_positions_then_one_line_and_exits_
     result = _validate(spear3, monkeypatch)
 
     assert result.exit_code == 0, result.output
-    assert (result.stdout, result.stderr) == (
+    assert (result.stdout, without_limits_findings(result.stderr)) == (
         "",
         "\n".join((*SPEAR3_WRAPPED_LINES, SPEAR3_LINE)) + "\n",
     )
@@ -236,7 +238,7 @@ def test_a_model_derived_export_prints_one_line_and_exits_0(
     result = _validate(synthetic, monkeypatch)
 
     assert result.exit_code == 0, result.output
-    assert (result.stdout, result.stderr) == ("", SYNTHETIC_LINE + "\n")
+    assert (result.stdout, without_limits_findings(result.stderr)) == ("", SYNTHETIC_LINE + "\n")
     assert _snapshot(synthetic) == before
 
 
@@ -312,7 +314,7 @@ def test_one_judged_block_scaled_by_a_tenth_exits_1(
     result = _validate(repo, monkeypatch)
 
     assert result.exit_code == 1, result.output
-    assert (result.stdout, result.stderr) == (
+    assert (result.stdout, without_limits_findings(result.stderr)) == (
         "",
         "response check SR: model BPMx/HC inside band 0.000 (fail at 0.99)\n",
     )
@@ -325,7 +327,13 @@ def test_a_tree_without_a_kept_export_checks_nothing(synthetic: Path, tmp_path: 
     facility = _facility(repo)
     (facility / LAYER_DIR / "SR.response.json").unlink()
 
-    assert check_responses(facility, build_facility(facility, project_name="scratch")) == []
+    assert (
+        check_responses(
+            facility,
+            build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS),
+        )
+        == []
+    )
 
 
 def test_an_unreadable_export_exits_1_without_a_traceback(
@@ -347,7 +355,7 @@ def test_a_corrector_record_naming_no_element_stops_the_build_before_the_respons
 ) -> None:
     """A setpoint naming no element has no start value to read, so the build stops first."""
     facility = _facility(synthetic)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     model = next(model for model in document["models"] if model["name"] == "SR")
     corrector = next(
         block for block in compare(facility, document, model) if block.name == "BPMx/HC"
@@ -599,7 +607,7 @@ def test_a_corrector_whose_sweep_has_no_solve_leaves_its_column_out(
 
     monkeypatch.setattr(PyATSimulator, "solve", solve)
     facility = _facility(synthetic)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
 
     blocks = compare(facility, document, _model(document, "SR"))
 
@@ -636,7 +644,7 @@ def test_a_model_is_swept_in_one_engine_call(
 
     monkeypatch.setattr(pyat, "response_matrix", recording)
     facility = _facility(synthetic)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
 
     blocks = compare(facility, document, _model(document, "SR"))
 
@@ -744,7 +752,7 @@ def test_a_solve_error_the_engine_does_not_declare_stays_loud(
 def test_a_monitor_with_a_table_calibration_is_left_out_and_counted(synthetic: Path) -> None:
     """The reading is carried into physics by one slope, which only a straight line has."""
     facility = _facility(synthetic)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     model = next(model for model in document["models"] if model["name"] == "SR")
     address = "QK:BPMx:1:CUR:RB"
     record = next(record for record in model["wiring"] if record["address"] == address)
@@ -799,7 +807,7 @@ def test_a_corrector_record_naming_no_element_leaves_its_column_out_as_unwired(
     """A record driving a property of the whole deck is no column the sweep can step."""
     repo, n = _with_a_deck_property_block(synthetic, tmp_path / "synthetic")
     facility = _facility(repo)
-    document = build_facility(facility, project_name="scratch")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
     model = next(model for model in document["models"] if model["name"] == "SR")
     knobs = [
         record
@@ -809,7 +817,9 @@ def test_a_corrector_record_naming_no_element_leaves_its_column_out_as_unwired(
     assert knobs
     assert all("element" not in record and "slices" not in record for record in knobs)
     base_facility = _facility(synthetic)
-    base_document = build_facility(base_facility, project_name="scratch")
+    base_document = build_facility(
+        base_facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS
+    )
     base_model = next(model for model in base_document["models"] if model["name"] == "SR")
     baseline = compare(base_facility, base_document, base_model)
 
@@ -831,7 +841,7 @@ def test_a_deck_property_corrector_block_exits_0_and_counts_its_rows_unwired(
     result = _validate(repo, monkeypatch)
 
     assert result.exit_code == 0, result.output
-    assert (result.stdout, result.stderr) == (
+    assert (result.stdout, without_limits_findings(result.stderr)) == (
         "",
         SYNTHETIC_LINE
         + "\n"

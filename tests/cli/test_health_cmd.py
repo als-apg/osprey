@@ -77,7 +77,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -167,23 +166,19 @@ def test_the_suite_runs_against_the_loaded_project_config(runner, valid_project)
 class TestExitCodes:
     """The CLI's process exit code follows the report / failure class."""
 
-    def test_exit_code_all_ok_is_0(self, runner, valid_project):
-        report = _report(_result("a", Status.OK), _result("b", Status.OK))
+    @pytest.mark.parametrize(
+        ("worst", "exit_code"),
+        [
+            pytest.param(Status.OK, 0, id="all-ok-is-0"),
+            pytest.param(Status.WARNING, 1, id="warnings-only-is-1"),
+            pytest.param(Status.ERROR, 2, id="errors-is-2"),
+        ],
+    )
+    def test_exit_code_follows_the_worst_status(self, runner, valid_project, worst, exit_code):
+        report = _report(_result("a", Status.OK), _result("b", worst))
         with _patch_suite(report):
             result = runner.invoke(health, ["--project", str(valid_project)])
-        assert result.exit_code == 0
-
-    def test_exit_code_warnings_only_is_1(self, runner, valid_project):
-        report = _report(_result("a", Status.OK), _result("b", Status.WARNING))
-        with _patch_suite(report):
-            result = runner.invoke(health, ["--project", str(valid_project)])
-        assert result.exit_code == 1
-
-    def test_exit_code_errors_is_2(self, runner, valid_project):
-        report = _report(_result("a", Status.OK), _result("b", Status.ERROR))
-        with _patch_suite(report):
-            result = runner.invoke(health, ["--project", str(valid_project)])
-        assert result.exit_code == 2
+        assert result.exit_code == exit_code
 
     def test_exit_code_unexpected_wrapper_failure_is_3(self, runner):
         # A failure anywhere in the wrapper (here: project resolution) is exit 3.
@@ -442,17 +437,18 @@ class TestTimezoneExitCode:
                 health, ["--project", str(project), "--json", "--category", "configuration"]
             )
 
-    def test_a_utc_deployment_exits_0(self, runner, tmp_path):
-        result = self._run(runner, tmp_path, "UTC")
-        assert result.exit_code == 0, result.output
+    @pytest.mark.parametrize(
+        ("zone", "exit_code", "status"),
+        [
+            pytest.param("UTC", 0, "ok", id="utc-deployment-exits-0"),
+            pytest.param("Amerika/Los_Angeles", 2, "error", id="misspelt-zone-exits-2"),
+        ],
+    )
+    def test_the_zone_sets_the_exit_code(self, runner, tmp_path, zone, exit_code, status):
+        result = self._run(runner, tmp_path, zone)
+        assert result.exit_code == exit_code, result.output
         row = _find(json.loads(result.stdout)["results"], "timezone")
-        assert row is not None and row["status"] == "ok"
-
-    def test_a_misspelt_zone_exits_2(self, runner, tmp_path):
-        result = self._run(runner, tmp_path, "Amerika/Los_Angeles")
-        assert result.exit_code == 2, result.output
-        row = _find(json.loads(result.stdout)["results"], "timezone")
-        assert row is not None and row["status"] == "error"
+        assert row is not None and row["status"] == status
 
 
 # --------------------------------------------------------------------------- #
@@ -608,7 +604,7 @@ class TestSubdirectoryStance:
     def _repo(tmp_path: Path) -> Path:
         repo = tmp_path / "repo"
         (repo / "build").mkdir(parents=True)
-        (repo / "profile.yml").write_text("name: canary\ndata: data\n")
+        (repo / "profile.yml").write_text("name: canary\n")
         (repo / "build" / "config.yml").write_text(_VALID_CONFIG)
         return repo
 
@@ -716,6 +712,10 @@ class TestJsonOutput:
 # --------------------------------------------------------------------------- #
 
 
+#: The exit ceiling after the deadline row, as a multiple of the configured suite deadline.
+_EXIT_AFTER_DEADLINE_FACTOR = 5
+
+
 class TestNoHang:
     """A never-returning check must not block process exit."""
 
@@ -724,11 +724,12 @@ class TestNoHang:
         # A short suite deadline plus a plugin whose sync check never returns: the
         # runner off-loads it to a daemon thread, abandons it at the deadline, and
         # the CLI must still exit (via os._exit) with an error code.
+        suite_timeout_s = 2
         _write_config(
             project,
             "project_name: hung_test\n"
             "health:\n"
-            "  suite_timeout_s: 2\n"
+            f"  suite_timeout_s: {suite_timeout_s}\n"
             "  plugins:\n"
             "    - hung_health_plugin\n",
         )
@@ -742,29 +743,45 @@ class TestNoHang:
             os.pathsep
         )
 
-        # Wall-clock bound well above the 2s suite deadline but far below any hang:
-        # a TimeoutExpired here is the no-hang failure signal.
-        wall_clock_bound_s = 30.0
-        started = time.monotonic()
-        proc = subprocess.run(
-            [str(osprey_bin), "health", "--project", str(project), "--category", "hung"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=wall_clock_bound_s,
-        )
-        elapsed = time.monotonic() - started
+        stderr_path = tmp_path / "health.stderr"
+        exit_ceiling_s = _EXIT_AFTER_DEADLINE_FACTOR * suite_timeout_s
+        lines: list[str] = []
+        with stderr_path.open("w", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(
+                [str(osprey_bin), "health", "--project", str(project), "--category", "hung"],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=stderr_file,
+                text=True,
+            )
+        try:
+            assert proc.stdout is not None
+            # The synthesized budget-exceeded row is the runner's attestation that
+            # the deadline path fired; the exit must follow it.
+            for line in proc.stdout:
+                lines.append(line)
+                if "exceeded its" in line and "budget" in line:
+                    break
+            try:
+                returncode = proc.wait(timeout=exit_ceiling_s)
+            except subprocess.TimeoutExpired:
+                pytest.fail(
+                    "osprey health printed its deadline row but did not exit within "
+                    f"{exit_ceiling_s} s\nstdout={''.join(lines)!r}"
+                )
+            lines.extend(proc.stdout)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
 
-        assert elapsed < wall_clock_bound_s
-        # Lower bound: the process must have actually reached the 2s suite deadline
-        # (abandon-then-exit), not fast-failed before running the hung check.
-        assert elapsed >= 1.5, f"exited too fast ({elapsed:.2f}s); deadline path may not have fired"
+        stdout = "".join(lines)
+        stderr = stderr_path.read_text(encoding="utf-8")
         # The abandoned category yields a deadline error row → exit 2.
-        assert proc.returncode == 2, (
-            f"rc={proc.returncode}\nstdout={proc.stdout!r}\nstderr={proc.stderr!r}"
-        )
+        assert returncode == 2, f"rc={returncode}\nstdout={stdout!r}\nstderr={stderr!r}"
         # Positively pin that the os._exit deadline path fired: the synthesized
         # budget-exceeded row for the hung category is rendered on stdout.
-        assert "exceeded its" in proc.stdout and "budget" in proc.stdout, (
-            f"missing deadline row\nstdout={proc.stdout!r}"
+        assert "exceeded its" in stdout and "budget" in stdout, (
+            f"missing deadline row\nstdout={stdout!r}\nstderr={stderr!r}"
         )

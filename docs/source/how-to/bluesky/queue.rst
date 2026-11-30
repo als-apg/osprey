@@ -44,9 +44,10 @@ One queue, three ways to drive it
         that follows the refusal immediately can meet it a second time.
       - **Stop** and **Abort** (BLUESKY) — never disabled. Stop lets the
         current plan finish; Abort stops it right now, after a second,
-        confirming click. Both leave the queue stopped. They sit on the Queue
-        view always, quiet while nothing moves, and appear on the other views
-        whenever a plan is moving or the state is in doubt.
+        confirming click. A device with a stop command is sent it; one
+        without keeps moving to its target. Both leave the queue stopped. They sit on the Queue view always,
+        quiet while nothing moves, and appear on the other views whenever a
+        plan is moving or the state is in doubt.
       - **Clear waiting plans** (BLUESKY, tile **⋯** menu) — drops every
         waiting plan. You confirm it at the top of the Queued card. The running
         plan is Abort's.
@@ -270,6 +271,16 @@ quirks worth knowing:
       serving the simulator in process. Composing still works; the refusal
       names the command that serves the simulator from its container.
 
+   ``invalid_item``
+      The staged arguments are not a valid set for the plan: a required
+      parameter is missing or two values contradict each other. Nothing was
+      queued. Correct the draft and add the new revision.
+
+   ``plan_registry_unreadable``
+      The bridge could not read its plan registry, so it could not check the
+      arguments. Nothing was queued and the draft's revision is still unused,
+      so add the same revision again.
+
    ``session_plan_unvalidated``
       An agent-written plan must pass validation, byte for byte, before it
       runs — see :doc:`write-plans`.
@@ -376,7 +387,7 @@ quirks worth knowing:
    :doc:`../control-systems/use-virtual-accelerator`.
 
    One timing detail worth knowing: the channel limits a plan's writes are
-   checked against come from the records in ``data/facility/limits.yaml``,
+   checked against come from the records in ``facility/limits.yaml``,
    which ``osprey build`` renders into the limits database it stages for the
    plan lane. So widening or
    tightening a limit in your deployment repository reaches the queue server at

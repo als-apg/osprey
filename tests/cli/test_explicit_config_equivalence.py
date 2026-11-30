@@ -261,7 +261,7 @@ def _canopy_theme_deltas(*documents: str) -> tuple[Delta, ...]:
             document=document,
             path="web.panels.canopy.theme_file",
             fixture=ABSENT,
-            live="data/canopy/theme/osprey.json",
+            live="web/canopy/theme/osprey.json",
         )
         for document in documents
     )
@@ -320,18 +320,66 @@ def _server_fleet_deltas(*documents: str) -> tuple[Delta, ...]:
     return tuple(deltas)
 
 
+#: The protected-path set ``osprey build`` writes into every render, per preset:
+#: the inputs the preset's profile names, in its own spelling.
+_PROTECTED_PATHS: dict[str, list[str]] = {
+    "hello-world": ["agent/mcp_servers", "facility", "profile.yml"],
+    "demo": [
+        "agent/context",
+        "agent/rules",
+        "facility",
+        "facility/knowledge",
+        "profile.yml",
+        "tiers/admin.yml",
+        "tiers/channel-finder.yml",
+        "tiers/knowledge.yml",
+        "tiers/logbook.yml",
+        "tiers/readonly.yml",
+        "tiers/readwrite.yml",
+        "triggers.yml",
+        "var/ariel_mirror",
+        "web/canopy/collections",
+        "web/canopy/library",
+        "web/canopy/theme",
+        "web/canopy/theme/osprey.json",
+        "web/landing",
+        "web/landing/working-safely.md",
+    ],
+}
+
+
+def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
+    """The protected-path set each of *documents* gains, the same set in every one.
+
+    Args:
+        preset: The preset the cell builds.
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    return tuple(
+        Delta(document=document, path="protected_paths", live=_PROTECTED_PATHS[preset])
+        for document in documents
+    )
+
+
 #: Every leaf each cell is allowed to differ from its frozen fixture by, keyed by
 #: the cell directory as ``cells.json`` spells it. A cell absent from this
 #: mapping must equal its fixture exactly. See the module docstring for how to
 #: spell a delta. The fixtures stay frozen at the baseline: the render-identity
 #: proof is the baseline render plus exactly these leaves.
 CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
-    "hello-world/unset": _catalog_addition_deltas("root"),
+    "hello-world/unset": (
+        *_catalog_addition_deltas("root"),
+        *_protected_paths_deltas("hello-world", "root"),
+    ),
     **{
         f"demo/{mode}": (
             *_catalog_addition_deltas(*_DEMO_RENDERS),
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
+            *_protected_paths_deltas("demo", *_DEMO_RENDERS),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },
@@ -813,12 +861,17 @@ def _write_build_config(build: Path, relative: str, document: Mapping[str, Any])
 
 
 def test_a_service_copy_is_compared_without_its_login_map(tmp_path: Path) -> None:
-    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them."""
+    """Only ``build/services/*`` copies may carry the map; it is frozen apart from them.
+
+    The lane's copy holds the highest tier a login in the map holds, the worker's
+    the root's own; each is the root's document otherwise.
+    """
     root = {"project_name": PROJECT_NAME, "control_system": {"writes": "allowed"}}
     staged = {**root, "control_system": {"writes": "allowed", "login_tiers": {"a": "never"}}}
+    lane = {**root, "control_system": {"writes": "never", "login_tiers": {"a": "never"}}}
     build = tmp_path / "build"
     _write_build_config(build, "config.yml", root)
-    _write_build_config(build, "services/bluesky/config.yml", staged)
+    _write_build_config(build, "services/bluesky/config.yml", lane)
     _write_build_config(build, "services/dispatch_worker/config.yml", staged)
 
     assert verify_capture_is_complete(tmp_path, {"root": root}) == [

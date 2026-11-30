@@ -14,7 +14,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from tests._scoped_stdlib import scoped
 
+from osprey import repo_layout
 from osprey.deployment import runtime_helper
 from osprey.integrations.canopy import push
 from osprey.integrations.canopy.push import container, refusals
@@ -207,7 +209,10 @@ def _deployment(tmp_path: Path) -> Path:
         "      - name: bob\n        index: 0\n",
         encoding="utf-8",
     )
-    library = root / "data" / "canopy" / "library" / "screens"
+    library = (
+        repo_layout.child_path(root / repo_layout.entry("web").path, "web", "canopy-library")
+        / "screens"
+    )
     library.mkdir(parents=True)
     return root
 
@@ -217,8 +222,8 @@ def _fake_probe(monkeypatch: pytest.MonkeyPatch, healthy: str) -> None:
         rc = 0 if cmd[0] == healthy else 1
         return subprocess.CompletedProcess(cmd, rc, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(runtime_helper.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(runtime_helper.subprocess, "run", _run)
+    scoped(monkeypatch, runtime_helper, "shutil", which=lambda name: f"/usr/bin/{name}")
+    scoped(monkeypatch, runtime_helper, "subprocess", run=_run)
     runtime_helper.reset_runtime_cache()
 
 

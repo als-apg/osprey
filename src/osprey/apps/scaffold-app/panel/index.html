@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <script src="/design-system/js/theme-boot.js"></script>
+<script type="module" src="/design-system/js/page-ready.js"></script>
 <link rel="stylesheet" href="/design-system/css/tokens.css">
 <link rel="stylesheet" href="/design-system/css/base.css">
 <link rel="stylesheet" href="/design-system/css/primitives.css">
@@ -12,7 +13,9 @@
 </head>
 <body>
 <main id="scaffold-state" class="scaffold">
-  <section class="osprey-card scaffold-card">
+  <!-- Until the first state is in, panel.js shows the loading state here. -->
+  <div data-field="loading"></div>
+  <section class="osprey-card scaffold-card" data-field="card" hidden>
     <h2 class="osprey-section-label" data-field="channel"></h2>
     <p class="scaffold-readback" data-field="readback"></p>
     <span class="osprey-chip" data-field="target" hidden></span>

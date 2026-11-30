@@ -14,7 +14,7 @@ same view; the comparison and its bands are ``tests/facility/test_check_b.py``.
 The lanes:
 
 * **The served harvested trees.** Every export the supported-tree registry
-  says takes check B (``tests/fixtures/mml/_trees.py``) is installed from its
+  says takes check B (``osprey_facility_tests/_mml_trees.py``) is installed from its
   export, built and served, and measured for every kind -- the orbit and
   dispersion responses unipolar, the tune and chromaticity responses stepped
   by group, and the chromaticity monitor. The measurement file the import
@@ -52,7 +52,9 @@ from typing import Any
 
 import pytest
 
-from tests.fixtures.mml._trees import exports_taking
+from osprey import repo_layout
+from osprey_facility import source_tree
+from osprey_facility_tests._mml_trees import exports_taking
 from tests.va._collection import assert_module_collected
 from tests.va._still import assert_readings_still
 from tests.va.e2e import _guarded_measure as gm
@@ -107,7 +109,8 @@ class Served:
 
 def _measured_model(repo: Path) -> str:
     """The one model the deployment's measurement files name."""
-    files = sorted((repo / "data" / "facility" / "measurement").glob("*.yaml"))
+    measurements = repo / repo_layout.entry("facility").path / source_tree.path("measurement")
+    files = sorted(measurements.glob("*.yaml"))
     assert len(files) == 1, f"expected one measured model, found {[f.name for f in files]}"
     return files[0].stem
 

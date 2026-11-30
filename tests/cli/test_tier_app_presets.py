@@ -86,6 +86,7 @@ from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.types import configured_targets, tier_writes
 from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
+from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.cli._template_projects import graph_permission_entries
 from tests.fixtures.lifecycle_repo import build_exemplar_repo
@@ -97,7 +98,6 @@ TIER_NAMES = ("readonly", "readwrite", "admin")
 _ROOT_ONLY_KEYS = frozenset(
     {
         "extends",
-        "data",
         "project_name",
         "deploy",
         "deploy_services",
@@ -305,7 +305,7 @@ APP_REQUIRED_KEYS = frozenset(
 )
 _APP_LIST_KEYS = ("hooks", "rules", "skills", "agents", "output_styles", "web_panels")
 _APP_FORBIDDEN_KEYS = frozenset(
-    {"extends", "exclude", "services", "deployed_services", "provider", "data", "deploy_services"}
+    {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
 )
 
 # The tool servers the flagship host runs. A shared login's render starts from
@@ -1113,22 +1113,27 @@ class TestDemoTiersAndApps:
         )
         assert sorted(wt["shared"]) == list(SHARED_LOGIN_NAMES)
 
-    def test_readonly_disables_writes(self, layers: dict[str, BuildProfile]) -> None:
-        profile = layers["tiers/readonly"]
-        assert profile.name == "OSPREY Demo (Read-Only)"
+    @pytest.mark.parametrize(
+        ("layer", "name", "writes"),
+        [
+            pytest.param(
+                "readonly", "OSPREY Demo (Read-Only)", "never", id="readonly-disables-writes"
+            ),
+            pytest.param(
+                "readwrite", "OSPREY Demo (Read-Write)", "asked", id="readwrite-arms-the-simulator"
+            ),
+        ],
+    )
+    def test_a_person_tier_sets_only_the_write_posture(
+        self, layers: dict[str, BuildProfile], layer: str, name: str, writes: str
+    ) -> None:
+        profile = layers[f"tiers/{layer}"]
+        assert profile.name == name
         assert _profile_data_bundle(profile) == "demo"
-        assert profile.config.get(WRITES_KEY) == "never"
+        assert profile.config.get(WRITES_KEY) == writes
         assert not _posture_keys(profile.config) - {WRITES_KEY}
         # Flat dotted key, never nested YAML under config:.
-        assert "control_system" not in _own_config("tiers", "readonly")
-
-    def test_readwrite_arms_the_simulator(self, layers: dict[str, BuildProfile]) -> None:
-        profile = layers["tiers/readwrite"]
-        assert profile.name == "OSPREY Demo (Read-Write)"
-        assert _profile_data_bundle(profile) == "demo"
-        assert profile.config.get(WRITES_KEY) == "asked"
-        assert not _posture_keys(profile.config) - {WRITES_KEY}
-        assert "control_system" not in _own_config("tiers", "readwrite")
+        assert "control_system" not in _own_config("tiers", layer)
 
     def test_admin_lifts_the_deployment_floor(self, layers: dict[str, BuildProfile]) -> None:
         """The admin tier is readwrite plus deployment editing at the ceiling
@@ -2009,7 +2014,7 @@ class TestWebTerminalContextShipped:
                 seeded.append(input)
             return subprocess.CompletedProcess(argv, returncode=0, stdout=b"", stderr=b"")
 
-        monkeypatch.setattr(seeding.subprocess, "run", _fake_run)
+        scoped(monkeypatch, seeding, "subprocess", run=_fake_run)
         monkeypatch.setattr(seeding, "get_runtime_command", lambda config=None: ["docker"])
         monkeypatch.setattr(seeding, "runtime_env", lambda config, base_env=None, **kw: {})
         monkeypatch.chdir(repo)

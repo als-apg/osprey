@@ -41,7 +41,7 @@ not the ledger.
 A block that belongs to another file is recognised by its content and
 skipped (:func:`_other_file`): a Jinja template (it carries a ``{{ name`` or ``{%``);
 a list, which no config file or profile is; a mapping keyed by channel
-address whose entries are seeds, as ``seeds.yaml`` is; or a mapping whose
+address whose entries are seeds, as ``simulation/seeds.yaml`` is; or a mapping whose
 roots are all root keys of one other file and not all config or profile keys.
 Those root sets come from the files' own schemas and loaders (the facility
 schema ``facility/schema/core.yaml``, the MML mapping loader, the bluesky
@@ -81,8 +81,6 @@ from osprey.cli.build_profile_load import (
     _KNOWN_VA_KEYS,
 )
 from osprey.cli.build_profile_schema import ServiceDef
-from osprey.facility.layers.mml.mapping import _TOP_OPTIONAL as _MML_TOP_OPTIONAL
-from osprey.facility.layers.mml.mapping import _TOP_REQUIRED as _MML_TOP_REQUIRED
 from osprey.health.config import parse_health_config
 from osprey.profiles.providers import _PROVIDERS_KEY
 from osprey.services.bluesky_bridge.devices._specs_from_file import (
@@ -92,12 +90,14 @@ from osprey.services.watchdog.config import _AGENT_KEYS as _WATCHDOG_AGENT_KEYS
 from osprey.services.watchdog.config import _COMMON_KEYS as _WATCHDOG_COMMON_KEYS
 from osprey.services.watchdog.config import _DECISION_KEYS as _WATCHDOG_DECISION_KEYS
 from osprey_connectors.errors import ConfigurationError
+from osprey_facility.layers.mml.mapping import _TOP_OPTIONAL as _MML_TOP_OPTIONAL
+from osprey_facility.layers.mml.mapping import _TOP_REQUIRED as _MML_TOP_REQUIRED
 from tests.docs.test_connector_config_examples import _declared_spelling, _leaves
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS = REPO_ROOT / "docs/source"
 MANIFEST = REPO_ROOT / "src/osprey/profiles/config_key_manifest.yml"
-_FACILITY_SCHEMA = REPO_ROOT / "src/osprey/facility/schema/core.yaml"
+_FACILITY_SCHEMA = REPO_ROOT / "packages/osprey-facility/src/osprey_facility/schema/core.yaml"
 _EXAMPLE_VOCABULARY = REPO_ROOT / "src/osprey/templates/facilities/example/ariel/vocabulary.yml"
 
 #: A YAML code block. Other directives (``literalinclude``) name files that
@@ -166,8 +166,11 @@ _ELISION = re.compile(r"^\s*\.\.\.\s*(#.*)?$", re.MULTILINE)
 #: Blocks no content rule can place, keyed by ``(page, block name)`` (see
 #: :attr:`Block.name`), with the file they belong to.
 _NOT_CONFIG: dict[tuple[str, str], str] = {
-    ("how-to/deploy-project/networking.rst", "services/site_api/docker-compose.yml.j2"): (
+    ("how-to/deploy-project/networking.rst", "ops/services/site_api/docker-compose.yml.j2"): (
         "a compose template with no Jinja markup, rendered by the build"
+    ),
+    ("how-to/apps/build-your-own-app.rst", "apps/procedures/app.yml"): (
+        "an application manifest, closed by its own schema"
     ),
 }
 
@@ -391,12 +394,12 @@ def _other_file_roots() -> tuple[tuple[str, frozenset[str], frozenset[str]], ...
 
     vocabulary = yaml.safe_load(_EXAMPLE_VOCABULARY.read_text(encoding="utf-8"))
     return (
-        ("data/facility/identity.yaml", *attributes("Identity")),
-        ("data/facility/limits.yaml", *attributes("Limits")),
-        ("data/facility/measurement/<model>.yaml", *attributes("Measurement")),
-        ("a scenario under data/facility/scenarios/", *attributes("Scenario")),
+        ("facility/identity.yaml", *attributes("Identity")),
+        ("facility/limits.yaml", *attributes("Limits")),
+        ("facility/simulation/measurement/<model>.yaml", *attributes("Measurement")),
+        ("a scenario under facility/simulation/scenarios/", *attributes("Scenario")),
         # Read by facility/combine.py: the header and the list of fixes.
-        ("data/facility/fixes.yaml", frozenset({"schema", "fixes"}), none),
+        ("facility/provenance/fixes.yaml", frozenset({"schema", "fixes"}), none),
         ("the MML import mapping", _MML_TOP_REQUIRED | _MML_TOP_OPTIONAL, none),
         ("build/data/bluesky_devices.yml", frozenset(_BLUESKY_DEVICE_KEYS), none),
         ("an ARIEL vocabulary file", frozenset(vocabulary), none),
@@ -423,7 +426,7 @@ def _other_file(document: Any) -> str | None:
             ]
         )
         if all(isinstance(seed, Mapping) and set(seed) <= seed_keys for seed in document.values()):
-            return "data/facility/seeds.yaml: seeds keyed by channel address"
+            return "facility/simulation/seeds.yaml: seeds keyed by channel address"
         return None
     known = _sections() | _KNOWN_PROFILE_KEYS
     if all(root.split(".")[0] in known for root in roots):
@@ -630,9 +633,9 @@ def test_a_jinja_template_is_not_checked() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("code: ca\nname: Demo\n", "data/facility/identity.yaml"),
-        ("records:\n  - address: X\n", "data/facility/limits.yaml"),
-        ("SR:BEAM:CURRENT:\n  nominal: 400\n", "data/facility/seeds.yaml"),
+        ("code: ca\nname: Demo\n", "facility/identity.yaml"),
+        ("records:\n  - address: X\n", "facility/limits.yaml"),
+        ("SR:BEAM:CURRENT:\n  nominal: 400\n", "facility/simulation/seeds.yaml"),
         ("triggers:\n  - name: t\n", "triggers.yml"),
         ("providers:\n  local: {}\n", "providers.yml"),
         ("- id: SR\n", "a list"),

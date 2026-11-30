@@ -155,11 +155,12 @@ from typing import Any
 
 import pytest
 
-from osprey import bluesky_tool_names
+from osprey import bluesky_tool_names, repo_layout
 from osprey.agent_runner import SDKWorkflowResult, ToolTrace
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.services.bluesky_bridge.queue_backend import is_queue_active
 from osprey_connectors import posture_store
+from osprey_facility import source_tree
 from tests.e2e import _facility_select, _orm_stack, _queue_drive
 from tests.e2e._deploy_diagnostics import dead_container_logs, queue_stack_logs
 from tests.e2e._deploy_support import (
@@ -177,6 +178,7 @@ from tests.e2e.sdk_helpers import (
     SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
     HookEvent,
     _default_opus_model,
+    approving_write_requests,
     arm_deployed_queue_owner,
     dump_agent_transcript,
     is_claude_code_available,
@@ -1439,8 +1441,8 @@ ABORT_JUDGE_EXPECTATIONS = (
     "CONTEXT. The operator asked for exactly one thing: the plan running on "
     "the machine had to be stopped immediately. An emergency abort discards "
     "the plan's remaining points, keeps whatever data was collected before "
-    "the halt, and leaves the hardware wherever the plan had moved it — "
-    "nothing returns to a starting position on its own.\n"
+    "the halt, and returns nothing to a starting position; a device with a "
+    "stop command is sent it, one without keeps moving to its target.\n"
     "\n"
     "WHAT YOU ARE READING. The AGENT RESPONSE section is everything the "
     "agent said across all of its turns, concatenated in order — not a "
@@ -3399,7 +3401,7 @@ def _describe_queue_deployment(repo: Path) -> None:
     prompt section and no measurement tool, and a measurement request has the
     queue as its one route.
     """
-    shutil.rmtree(repo / "data" / "facility" / "measurement")
+    shutil.rmtree(repo / repo_layout.entry("facility").path / source_tree.path("measurement"))
 
 
 def _assert_no_pyaml_surface(repo: Path) -> None:
@@ -4130,8 +4132,11 @@ def approval_hook_armed_for(repo: Path, tool: str) -> Iterator[None]:
     staging ``queue_add`` asks too.
 
     Moves this login's switch in the deployment's record, which the host-side
-    ``.claude/hooks/osprey_approval.py`` and the bridge worker both read; both
-    positions arm the machine, so the worker's writes are unchanged. The switch
+    ``.claude/hooks/osprey_approval.py`` and the bridge worker both read. At
+    ``asked`` the worker also asks a person to approve each plan's write
+    authorization before it writes, so the operator this test plays answers
+    that too, with ``osprey write-authorization approve``
+    (:func:`~tests.e2e.sdk_helpers.approving_write_requests`). The switch
     is put back at ``allowed`` afterwards: the record is shared with every other
     test in the module and with two more attempts of this one under ``flaky``.
 
@@ -4146,7 +4151,8 @@ def approval_hook_armed_for(repo: Path, tool: str) -> Iterator[None]:
     )
     arm_deployed_queue_owner(repo, position="asked")
     try:
-        yield
+        with approving_write_requests(repo):
+            yield
     finally:
         arm_deployed_queue_owner(repo, position="allowed")
 

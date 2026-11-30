@@ -168,6 +168,25 @@ test("follows jobs/current to the agent's draft and adopts its target and enviro
   expect(document.querySelector('#approval-card')?.textContent).toContain('upper_confidence_bound');
 });
 
+test('the first poll shows the draft it adopts at once, not a loading state, while the form follows', async () => {
+  const stub = sidecar();
+  const environment = gate();
+  stub.world.held['/environments/injector'] = environment.promise;
+  const panel = createPanel({
+    api: createApi({ prefix: '', fetchImpl: stub.fetchImpl }),
+    setTimer: vi.fn(() => 1),
+    clearTimer: vi.fn(),
+  });
+  const card = () => document.querySelector('#approval-card');
+  const booting = panel.boot();
+  await vi.waitFor(() => expect(card()?.textContent).toContain('upper_confidence_bound'));
+  // The poll has not finished: the form is still following the draft.
+  expect(card()?.textContent).not.toContain('Loading the draft');
+  expect(card()?.querySelector('.osprey-loading')).toBeNull();
+  environment.open();
+  clearInterval(await booting);
+});
+
 test('Start sends the rendered revision and fetches nothing at click time', async () => {
   const { start, calls, world } = await bootPanel();
   world.jobs.j1.revision = 'rev-SERVER-NOW';

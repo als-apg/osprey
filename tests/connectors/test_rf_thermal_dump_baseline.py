@@ -16,12 +16,12 @@ import numpy as np
 import pytest
 import yaml
 
-from osprey.facility.sources import read_yaml
 from osprey_connectors.archiver._field_names import field_name
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.simulation import topoff
 from osprey_connectors.simulation.archive import ArchiveComposite, _synthesize_documents, build
 from osprey_connectors.simulation.series import anchored_instant, step_end
+from osprey_facility.sources import read_yaml
 
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
 LIFETIME = "SR:DIAG:DCCT:01:LIFETIME:RB"
@@ -37,9 +37,9 @@ NOISE_SIGMAS = 6.0
 def facility(built_demo) -> dict[str, Any]:
     root = built_demo.facility_dir
     return {
-        "seeds": read_yaml((root / "seeds.yaml").read_text(encoding="utf-8")),
+        "seeds": read_yaml((root / "simulation" / "seeds.yaml").read_text(encoding="utf-8")),
         "scenario": yaml.safe_load(
-            (root / "scenarios" / "rf-thermal.yaml").read_text(encoding="utf-8")
+            (root / "simulation" / "scenarios" / "rf-thermal.yaml").read_text(encoding="utf-8")
         ),
     }
 

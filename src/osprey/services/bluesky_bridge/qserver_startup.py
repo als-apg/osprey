@@ -1,7 +1,8 @@
 """The queueserver RE-worker startup script: devices, plans, and the document plane.
 
-This file is mounted into the ``queueserver`` container and handed to
-``start-re-manager`` as its ``--startup-script``. The manager spawns the RE
+A copy of this file, staged in a directory of its own by
+:func:`stage_startup_script`, is handed to ``start-re-manager`` in the
+``queueserver`` container as its ``--startup-script``. The manager spawns the RE
 worker, which ``exec``s this file into the worker's namespace (with
 ``__name__`` patched to ``"__main__"``) and then scans that namespace for the
 ``RE`` instance, the plans, and the devices it will expose over its 0MQ
@@ -10,9 +11,10 @@ here, in this process — the bridge is a client of the manager, not its parent.
 
 Three things are assembled, in this order:
 
-1. **Devices** — connector-mediated ``ConnectorSettable``/``ConnectorReadable``
-   instances built from the device file named by ``BLUESKY_DEVICES_FILE``,
-   exactly as the bridge's in-process wiring built them: every plan read goes
+1. **Devices** — the connector-mediated plan devices
+   ``devices.connector.build_devices`` builds from the device file named by
+   ``BLUESKY_DEVICES_FILE``, exactly as the bridge's in-process wiring built
+   them: every plan read goes
    through ``connector.read_channel`` and every plan write through
    ``connector.write_channel_checked``. Moving execution out of the bridge
    moves the reference monitor here with it — there is no raw Channel Access
@@ -62,10 +64,11 @@ resolve fine — so they cannot catch a regression here; the AST pin in
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import inspect
 import logging
 import os
+import shutil
+import tempfile
 from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from typing import Any
@@ -326,8 +329,8 @@ async def build_devices(
     connector_devices.settle_timeout_s()
     connector_devices.settle_tolerance()
 
-    setpoints, readbacks = specs_from_file(path)
-    if not setpoints and not readbacks:
+    specs = specs_from_file(path)
+    if not (specs.settables or specs.readables or specs.triggerables or specs.detectors):
         logger.warning(
             "qserver_startup: device file %r names no devices; this worker will expose no plans",
             devices_file,
@@ -341,17 +344,22 @@ async def build_devices(
 
     devices = dict(
         await connector_devices.build_devices(
-            setpoints,
-            readbacks,
+            specs.settables,
+            specs.readables,
             connector,
             simulated=is_simulated(resolve_control_system_type()),
+            triggerables=specs.triggerables,
+            detectors=specs.detectors,
         )
     )
     logger.info(
-        "qserver_startup: built %d connector-mediated device(s) (%d setpoint(s), %d readback(s))",
+        "qserver_startup: built %d connector-mediated device(s) "
+        "(%d setpoint(s), %d triggerable(s), %d readback(s), %d detector(s))",
         len(devices),
-        len(setpoints),
-        len(readbacks),
+        len(specs.settables),
+        len(specs.triggerables),
+        len(specs.readables),
+        len(specs.detectors),
     )
     return devices
 
@@ -360,7 +368,8 @@ def _declared_devices(schema: Any, params: Any, devices: Mapping[str, Any]) -> d
     """The devices one plan may resolve: the channels its params *declare*.
 
     A plan's ``PARAMS`` model declares, per field, whether the channels named
-    there are movable (the plan drives them) or readable (it records them).
+    there are movable (the plan drives them), triggered (it fires them, waits
+    and records them) or readable (it records them).
     That declaration is the plan's whole claim on this worker, so it is also
     the bound: the mapping built here holds the declared channels and nothing
     else, and a plan reaching for a device it never declared finds it absent
@@ -395,7 +404,10 @@ def _make_plan_function(
     ``spec.schema.model_validate``. That keeps one schema — the plan's own
     pydantic model, already served to the panels by ``GET /plans`` — as the
     single validation authority, instead of restating it as a Python signature
-    for queueserver to re-derive.
+    for queueserver to re-derive. An item the bridge queued states every
+    parameter (`plan_fields.resolve_plan_args`), so validation here fills no
+    default and calls no factory; it is what refuses an item put on the queue
+    outside the bridge, whose defaults it fills.
 
     Device names inside ``params`` are resolved against ``devices`` by
     ``spec.plan`` itself — but only against the channels the params *declare*
@@ -404,6 +416,14 @@ def _make_plan_function(
     two reasons applies — the worker never built it, or the parameter naming it
     declares no channel role — and listing what this worker actually has,
     rather than a bare key.
+
+    A declared device the plan triggers -- one whose ``trigger_writes()`` states
+    a write -- must be named under a triggered field and under no other; the
+    wrapper refuses the run before the plan is built otherwise
+    (``preflight.refuse_misdeclared_triggers``). Two declared devices that record
+    one data key -- a detector and a readable of one of its results -- refuse
+    the run there too, before anything is written
+    (``preflight.refuse_colliding_data_keys``).
 
     Those declared channels are also what the run's pre-flight probes: the last
     thing the wrapper does before the plan is built is ask the connector
@@ -438,21 +458,56 @@ def _make_plan_function(
     seam — not this handler — that knows a refusal out of a device's ``set()``
     reaches a plan wrapped in the RunEngine's own failure rather than as
     itself.
+
+    **A launch writes only what its plan declares.** The plan runs through
+    ``plan_writes.held_to_declaration``, shared with the session-plan wrapper:
+    every message's writes are read from its device's own statement before the
+    RunEngine sees it, a device that can write but states nothing refuses the
+    launch, and a plan whose metadata does not say ``writes: true`` is refused
+    at its first write, before that write is sent. A plan with no authoring
+    metadata declares no writes and is refused the same way. The run's write
+    authorization is surveyed from the same statements, after the declaration
+    check (``write_grant.run_under_grant``), so a launch refused for a write
+    asks nobody.
+
+    **No trigger writes after the run ends.** Every end of the generator other
+    than the plan's own return -- an abort, a stop, a close, an exception --
+    cancels every declared device's unfinished trigger before it travels on
+    (``preflight.cancel_unfinished_triggers``). The plan's own return cancels
+    nothing.
+
+    **No move is left unstopped while the run may still write.** The plan the
+    grant runs is the plan inside ``preflight.stopping_unfinished_moves``: when
+    it returns or raises, every declared positioner with an unfinished move is
+    stopped while the run's write authorization still stands, and a stop that
+    was refused or failed ends the run with ``preflight.PositionerStopError``
+    naming the positioner, raised from what ended the plan. A refusal that
+    ended the plan is still logged as the refusal it is.
     """
     # Absolute, not relative — see the module docstring. Imported at wrapper
     # build time rather than inside the generator so a missing pre-flight is a
     # startup failure, not a surprise on the first run.
     from osprey.services.bluesky_bridge.preflight import (
+        PositionerStopError,
         available_devices_phrase,
+        cancel_unfinished_triggers,
         probe_before_motion,
+        refuse_colliding_data_keys,
+        refuse_misdeclared_triggers,
+        stopping_unfinished_moves,
         warn_if_write_refused,
     )
+    from osprey.services.bluesky_bridge.write_grant import run_under_grant
     from osprey_connectors.posture_store import bind_owner, current_owner
+
+    declares_writes = spec.metadata is not None and spec.metadata.writes
 
     def plan_function(**kwargs: Any) -> Generator[Any, Any, Any]:
         with bind_owner(kwargs) as clean:
             params = spec.schema.model_validate(clean)
             declared = _declared_devices(spec.schema, params, devices)
+            refuse_misdeclared_triggers(spec.name, spec.schema, params, declared)
+            refuse_colliding_data_keys(spec.name, declared)
             yield from probe_before_motion(spec.name, declared)
             try:
                 plan = spec.plan(declared, params)
@@ -461,8 +516,8 @@ def _make_plan_function(
                 if missing in devices:
                     raise KeyError(
                         f"plan {spec.name!r} referenced device {missing!r}, which its parameters "
-                        f"do not declare as a movable or readable channel — a plan resolves only "
-                        f"the channels it declares; available devices: "
+                        f"do not declare as a movable, triggered or readable channel — a plan "
+                        f"resolves only the channels it declares; available devices: "
                         f"{available_devices_phrase(devices)}"
                     ) from exc
                 raise KeyError(
@@ -470,16 +525,33 @@ def _make_plan_function(
                     f"did not build; available devices: {available_devices_phrase(devices)}"
                 ) from exc
             try:
-                return (yield from plan)
-            except Exception as exc:
-                # Everything, because a refusal wears two shapes and the seam
-                # that knows both is the one that decides whether this is one
-                # — catching by class here would mean naming the RunEngine's
-                # wrapper exception in both wrappers and catching the shape
-                # rather than the event. The owner is asked as the ladder
-                # answers it, which is the owner the verdict was decided for.
-                # Nothing is handled: whatever this is travels on untouched.
-                warn_if_write_refused(logger, spec.name, current_owner(), exc)
+                try:
+                    return (
+                        yield from run_under_grant(
+                            spec.name,
+                            declares_writes,
+                            lambda: spec.plan(declared, params),
+                            stopping_unfinished_moves(spec.name, declared, plan),
+                        )
+                    )
+                except Exception as exc:
+                    # Everything, because a refusal wears two shapes and the seam
+                    # that knows both is the one that decides whether this is one
+                    # — catching by class here would mean naming the RunEngine's
+                    # wrapper exception in both wrappers and catching the shape
+                    # rather than the event. The owner is asked as the ladder
+                    # answers it, which is the owner the verdict was decided for.
+                    # Nothing is handled: whatever this is travels on untouched.
+                    cause = exc.__cause__
+                    stopped = isinstance(exc, PositionerStopError) and cause is not None
+                    refusal = cause if stopped and cause is not None else exc
+                    warn_if_write_refused(logger, spec.name, current_owner(), refusal)
+                    raise
+            except BaseException:
+                # Every end of the run but the plan's own return: an abort, a
+                # stop, a close, a failure. No unfinished trigger may write
+                # after it.
+                cancel_unfinished_triggers(declared)
                 raise
 
     plan_function.__name__ = spec.name
@@ -580,55 +652,75 @@ def _preview_channel(obj: Any) -> str:
     return repr(obj)
 
 
-def _json_safe(value: Any) -> Any:
-    """Reduce one move target to a plain JSON-serializable scalar.
-
-    Targets arrive as whatever the plan computed — commonly a numpy scalar out
-    of ``numpy.linspace``, which no JSON encoder accepts. ``.item()`` unwraps
-    those to plain Python; anything left that is not already a JSON scalar is
-    carried as its ``repr`` so an exotic target degrades to a readable string
-    instead of failing the whole response at encode time.
-    """
-    unwrap = getattr(value, "item", None)
-    if callable(unwrap):
-        # a non-scalar `.item()`; fall through to repr
-        with contextlib.suppress(Exception):
-            value = unwrap()
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    return repr(value)
-
-
-def collect_channel_moves(
+def walk_launch(
     messages: Any, *, cap: int = PREVIEW_MOVE_CAP
-) -> tuple[list[dict[str, Any]], int]:
-    """Walk a plan's message stream read-only, collecting the moves it would make.
+) -> tuple[list[dict[str, Any]], int, list[dict[str, Any]], int, list[dict[str, Any]]]:
+    """Walk a plan's message stream read-only, collecting the moves and writes it would make.
 
     Pure iteration, and that is the whole safety argument: a bluesky plan is a
     generator of *instructions*, and every instruction that changes machine
     state is carried out by the RunEngine when it consumes one. Walking the
     stream here — no RunEngine, nothing sent back into the generator, no device
-    method ever called — reads the trajectory the plan would drive without
-    driving any of it.
+    method that does I/O called (``set_writes`` / ``trigger_writes`` are pure) —
+    reads what the plan would drive without driving any of it.
+
+    Moves are the ``set`` messages, labelled by device name. Writes are every
+    channel write a message makes as its device states it
+    (:func:`~osprey.services.bluesky_bridge.plan_writes.message_writes`),
+    tallied per channel address; a device's ``set`` may write more than its
+    setpoint, and a ``trigger`` may write too. What a stop of a moved device
+    may write if the run stops mid-move
+    (:func:`~osprey.services.bluesky_bridge.plan_writes.message_may_writes`)
+    is listed apart, once per channel, and is never counted as a write.
 
     Iteration continues past ``cap``: the plan's contract is an exact total, so
     the walk always runs the generator to exhaustion and only stops *collecting*
-    at the cap. A plan that never terminates would therefore spin here; the
-    walk is CPU-only and touches nothing, and the caller runs it as a background
-    task under its own timeout, which is the bound that applies.
+    moves at the cap. The writes list is not capped: it holds one entry per
+    channel, so it is bounded by the declared devices. A plan that never
+    terminates would spin here; the walk is CPU-only and touches nothing, and
+    the caller runs it as a background task under its own timeout, which is the
+    bound that applies.
 
     Args:
         messages: The plan generator, or any iterable of bluesky ``Msg``\\ s.
         cap: Most moves to collect into the returned list.
 
     Returns:
-        ``(moves, total)`` — the collected ``{"channel", "target"}`` mappings in
-        the order the plan would make them, and the exact count of moves the
-        whole stream carried.
+        ``(moves, total_moves, writes, total_writes, stop_writes)`` — the
+        collected ``{"channel", "target"}`` mappings in the order the plan
+        would make them, the exact count of moves the whole stream carried, one
+        ``{"channel", "device", "value", "count"}`` entry per channel written
+        in first-write order, the exact count of writes, and one
+        ``{"channel", "device", "value"}`` entry per channel a stop may write,
+        in first-move order.
+
+    Raises:
+        UnstatedWriteError: A device that can write does not state its writes.
     """
+    # Absolute and function-local — see the module docstring.
+    from osprey.services.bluesky_bridge.plan_writes import (
+        WritesTally,
+        _json_safe,
+        message_may_writes,
+        message_writes,
+    )
+
     moves: list[dict[str, Any]] = []
     total = 0
+    tally = WritesTally()
+    stops: dict[str, dict[str, Any]] = {}
     for message in messages:
+        obj = getattr(message, "obj", None)
+        tally.add(_preview_channel(obj), message_writes(message))
+        for write in message_may_writes(message):
+            stops.setdefault(
+                write.address,
+                {
+                    "channel": write.address,
+                    "device": _preview_channel(obj),
+                    "value": _json_safe(write.value),
+                },
+            )
         if getattr(message, "command", None) != "set":
             continue
         total += 1
@@ -637,11 +729,11 @@ def collect_channel_moves(
         args = getattr(message, "args", ()) or ()
         moves.append(
             {
-                "channel": _preview_channel(getattr(message, "obj", None)),
+                "channel": _preview_channel(obj),
                 "target": _json_safe(args[0]) if args else None,
             }
         )
-    return moves, total
+    return moves, total, tally.entries(), tally.total(), list(stops.values())
 
 
 def preview_plan_in_namespace(
@@ -668,7 +760,10 @@ def preview_plan_in_namespace(
         two shapes. On failure ``moves`` is empty and ``total_moves`` is 0:
         moves collected before a mid-stream failure describe a trajectory the
         run would never complete, so ``total_moves`` keeps one meaning (the
-        exact total of a complete walk) rather than two.
+        exact total of a complete walk) rather than two. ``writes`` is empty
+        and ``total_writes`` is ``None`` on failure, never 0: 0 states that a
+        walked launch writes nothing, which a failed walk cannot say.
+        ``stop_writes`` is empty on failure.
     """
     result: dict[str, Any] = {
         "ok": True,
@@ -677,6 +772,9 @@ def preview_plan_in_namespace(
         "total_moves": 0,
         "truncated": False,
         "move_cap": cap,
+        "writes": [],
+        "total_writes": None,
+        "stop_writes": [],
     }
 
     plan_function = namespace.get(name) if isinstance(name, str) else None
@@ -694,7 +792,7 @@ def preview_plan_in_namespace(
     plan = None
     try:
         plan = plan_function(**dict(kwargs or {}))
-        moves, total = collect_channel_moves(plan, cap=cap)
+        moves, total, writes, total_writes, stop_writes = walk_launch(plan, cap=cap)
     except Exception as exc:  # every failure is reported, never raised
         result["ok"] = False
         result["error"] = f"{type(exc).__name__}: {exc}"[:PREVIEW_ERROR_CHARS]
@@ -710,18 +808,21 @@ def preview_plan_in_namespace(
     result["moves"] = moves
     result["total_moves"] = total
     result["truncated"] = total > len(moves)
+    result["writes"] = writes
+    result["total_writes"] = total_writes
+    result["stop_writes"] = stop_writes
     return result
 
 
 def preview_plan(name: str, kwargs: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Read-only pre-flight: the channel moves running ``name`` with ``kwargs`` would make.
+    """Read-only pre-flight: the moves and writes running ``name`` with ``kwargs`` would make.
 
     Exposed to the manager as a namespace *function* (``function_execute``),
     not a plan: it is a plain function, so upstream's namespace scan classifies
     it as a callable to invoke directly rather than as a plan to hand the
     RunEngine, and it is the single deliberate exception in an otherwise
-    deny-all function permission list. It moves nothing — see
-    :func:`collect_channel_moves` for why walking a plan's message stream
+    deny-all function permission list beside :func:`describe_devices`. It moves nothing — see
+    :func:`walk_launch` for why walking a plan's message stream
     cannot.
 
     Reads the *live* worker namespace (this module's globals, which upstream
@@ -738,17 +839,94 @@ def preview_plan(name: str, kwargs: dict[str, Any] | None = None) -> dict[str, A
 
             {"ok": True, "plan": "grid_scan", "move_cap": 10000,
              "moves": [{"channel": "corrector_01", "target": 0.5}, ...],
-             "total_moves": 42, "truncated": False}
+             "total_moves": 42, "truncated": False,
+             "writes": [{"channel": "SR:C01:COR:SP", "device": "corrector_01",
+                         "value": None, "count": 42}],
+             "total_writes": 42,
+             "stop_writes": [{"channel": "ES1:STAGE:STOP", "device": "ES1:STAGE:SP",
+                              "value": 1}]}
 
         ``moves`` is in the order the run would make them and holds at most
         ``move_cap`` entries; ``total_moves`` is the exact count regardless, and
-        ``truncated`` is True when the list is only its opening slice. On
-        failure — an unknown plan, kwargs the params schema rejects, a device
-        this worker never built, or anything the plan raises while building —
-        the same shape with ``ok`` False, an ``error`` string naming the
-        failure, no moves, and a zero total.
+        ``truncated`` is True when the list is only its opening slice.
+        ``writes`` holds one entry per channel address the launch writes, in
+        first-write order, with ``value`` the value every write carried when
+        they all carried an equal one (else ``None``); ``total_writes`` is the
+        exact number of writes. ``stop_writes`` holds what may be written if
+        the run stops a positioner mid-move, one entry per channel with the
+        value, apart from ``writes`` and never counted in ``total_writes``. On
+        failure — an unknown plan, kwargs the params
+        schema rejects, a device this worker never built, a write the plan
+        does not declare, or anything the plan raises while building — the
+        same shape with ``ok`` False, an ``error`` string naming the failure,
+        no moves, a zero move total, no writes and a ``None`` write total.
     """
     return preview_plan_in_namespace(name, kwargs, globals())
+
+
+def _description(device: Any) -> dict[str, Any] | None:
+    """What ``device.describe()`` states, or ``None`` when it would read.
+
+    A plan device's ``describe()`` reads nothing, so its coroutine finishes on
+    its first step; one that suspends is waiting on I/O and is closed unrun.
+    """
+    coroutine = device.describe()
+    try:
+        coroutine.send(None)
+    except StopIteration as finished:
+        described = finished.value
+        return dict(described) if isinstance(described, Mapping) else None
+    coroutine.close()
+    return None
+
+
+def describe_devices_in_namespace(names: Any, namespace: Mapping[str, Any]) -> dict[str, Any]:
+    """What each of ``names`` is and records, for the devices ``namespace`` holds.
+
+    Each name the namespace holds as a plan device of a known kind
+    (:data:`~osprey.services.bluesky_bridge.plan_fields.DEVICE_KINDS`) is
+    ``{"kind", "data_keys"}``: what a plan does to it, and the data keys a run
+    records for it as its ``describe()`` states them (value type, words, unit,
+    shape), in recorded order. Any other name is left out.
+
+    Returns:
+        Always a JSON mapping, never an exception.
+    """
+    # Absolute and function-local — see the module docstring.
+    from osprey.services.bluesky_bridge.plan_fields import DEVICE_KINDS
+
+    described: dict[str, Any] = {}
+    for name in names if isinstance(names, list) else ():
+        if not isinstance(name, str) or name in described:
+            continue
+        device = namespace.get(name)
+        kind = DEVICE_KINDS.get(type(device).__name__)
+        if kind is None or not callable(getattr(device, "data_keys", None)):
+            continue
+        try:
+            data_keys = _description(device)
+        except Exception:
+            logger.info("qserver_startup: describing device %r failed", name, exc_info=True)
+            continue
+        if data_keys is not None:
+            described[name] = {"kind": kind, "data_keys": data_keys}
+    return described
+
+
+def describe_devices(names: list[str]) -> dict[str, Any]:
+    """Read-only: what each named plan device is and what a run records for it.
+
+    Exposed to the manager as a namespace function (``function_execute``), the
+    second deliberate exception in the function permission list beside
+    :func:`preview_plan`. It reads nothing through the connector: a device's
+    kind is its class, and what it records is its ``describe()``, which states
+    the facility's description of each channel. See
+    :func:`describe_devices_in_namespace` for the answer's shape::
+
+        {"ES1-MCA01": {"kind": "detector",
+                       "data_keys": {"ES1:DET:MCA:01:COUNTS:RB": {"dtype": "number", ...}}}}
+    """
+    return describe_devices_in_namespace(names, globals())
 
 
 class _FaultIsolatedCallback:
@@ -790,6 +968,10 @@ def build_tiled_writer(env: Mapping[str, str] | None = None) -> Any | None:
     no Tiled server, where run data lives only in the bridge's live-row buffer.
     Imports ``TiledWriter`` from ``bluesky.callbacks.tiled_writer``, not from
     ``tiled``.
+
+    ``max_array_size=-1`` keeps every array reading, at any length, in the run's
+    table, the one part of a run the data route reads; the writer would
+    otherwise move an array of more than 16 elements into a node of its own.
     """
     env = os.environ if env is None else env
     uri = env.get(TILED_URI_ENV)
@@ -798,7 +980,7 @@ def build_tiled_writer(env: Mapping[str, str] | None = None) -> Any | None:
 
     from bluesky.callbacks.tiled_writer import TiledWriter
 
-    return TiledWriter.from_uri(uri, api_key=env.get(TILED_API_KEY_ENV))
+    return TiledWriter.from_uri(uri, api_key=env.get(TILED_API_KEY_ENV), max_array_size=-1)
 
 
 def build_zmq_publisher(env: Mapping[str, str] | None = None) -> Any | None:
@@ -905,6 +1087,28 @@ def _await_on_loop(coro: Any, loop: Any) -> Any:
         raise
 
 
+def stage_startup_script() -> Path:
+    """Copy this script into a new directory of its own; the copy's path.
+
+    The manager is handed the copy, never this file. Upstream treats the
+    directory of a ``--startup-script`` as the root of the script's local
+    imports: after the script runs, and after every ``script_upload``, it drops
+    from ``sys.modules`` every module loaded meanwhile whose file lies in that
+    directory. Run in place, that directory is this package, so the bridge
+    modules the devices and plan wrappers were built from would be dropped,
+    and the next import in the worker -- the pre-flight walk, a session plan's
+    upload -- would load a second copy of each. An object of one copy is no
+    instance of the other copy's classes: a device's stated writes would not
+    be the ``ChannelWrite`` the second copy checks for, and every launch
+    through that copy would be refused as a write its device does not state.
+    A directory holding only the copy gives upstream nothing to drop, so the
+    worker keeps one copy of every module.
+    """
+    source = Path(__file__)
+    directory = Path(tempfile.mkdtemp(prefix="osprey-qserver-startup-"))
+    return Path(shutil.copy2(source, directory / source.name))
+
+
 def build_namespace(
     env: Mapping[str, str] | None = None,
     *,
@@ -953,6 +1157,11 @@ def build_namespace(
             "(browse-only worker; the queue has nothing to execute)"
         )
     else:
+        from osprey.services.bluesky_bridge.write_grant import withdraw_leftover_requests
+
+        # Before any plan runs: a request this holder still has filed was
+        # left by a worker that died waiting for its approval.
+        withdraw_leftover_requests()
         plan_functions = build_plan_functions(devices, plans)
         namespace.update(plan_functions)
         logger.info(

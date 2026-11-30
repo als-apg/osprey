@@ -9,8 +9,15 @@
  * vs "when one is needed".
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { sendThemeToIframe, sendSessionToIframe, buildEmbedSrc } from './panel-iframe-sync.js';
 import { adoptIframe, setPanelReachable } from './dock-iframe.js';
+import {
+  PANEL_LOAD_BEGIN,
+  beginPanelLoad,
+  endPanelLoad,
+  panelDocumentLoaded,
+} from './panel-loading.js';
 import { clockTime } from './panel-rail.js';
 import { withPrefix } from './api.js';
 import { panelUiUrl } from './panel-queries.js';
@@ -103,9 +110,13 @@ export function capExpiryMs(capUrl) {
 }
 
 /**
- * Per-iframe framing record: `seq` orders resolutions so a late answer for a
- * superseded navigation is dropped, `timer` is the pending cap renewal.
- * @type {WeakMap<HTMLIFrameElement, { seq: number, timer: ReturnType<typeof setTimeout> | null }>}
+ * Per-iframe framing record: `navigations` lets only the newest navigation
+ * apply, so a late answer for a superseded one is dropped; `timer` is the
+ * pending cap renewal.
+ * @type {WeakMap<HTMLIFrameElement, {
+ *   navigations: ReturnType<typeof createLatestRequest>,
+ *   timer: ReturnType<typeof setTimeout> | null,
+ * }>}
  */
 const frames = new WeakMap();
 
@@ -127,9 +138,9 @@ const frames = new WeakMap();
  * @param {string} baseUrl                 the panel's plain base (`state.url`)
  */
 export function framePanel(panel, panelId, iframe, targetUrl, baseUrl) {
-  const rec = frames.get(iframe) ?? { seq: 0, timer: null };
+  const rec = frames.get(iframe) ?? { navigations: createLatestRequest(), timer: null };
   frames.set(iframe, rec);
-  rec.seq += 1;
+  const navigation = rec.navigations.begin();
   if (rec.timer !== null) clearTimeout(rec.timer);
   rec.timer = null;
 
@@ -138,10 +149,9 @@ export function framePanel(panel, panelId, iframe, targetUrl, baseUrl) {
     iframe.src = buildEmbedSrc(targetUrl);
     return;
   }
-  const seq = rec.seq;
   iframe.dataset.panelFrame = 'pending';
   resolvePanelFrame(panelId).then(({ opaque, capUrl }) => {
-    if (rec.seq !== seq) return;
+    if (!navigation.isCurrent()) return;
     if (!opaque) {
       iframe.sandbox = FIRST_PARTY_SANDBOX;
       iframe.dataset.panelFrame = 'first-party';
@@ -156,7 +166,7 @@ export function framePanel(panel, panelId, iframe, targetUrl, baseUrl) {
     const delay = Math.max(expiry - CAP_RENEW_MARGIN_MS - Date.now(), CAP_RENEW_FLOOR_MS);
     rec.timer = setTimeout(() => {
       rec.timer = null;
-      if (rec.seq !== seq || !iframe.isConnected) return;
+      if (!navigation.isCurrent() || !iframe.isConnected) return;
       framePanel(panel, panelId, iframe, targetUrl, baseUrl);
     }, delay);
   });
@@ -169,6 +179,24 @@ export function framePanel(panel, panelId, iframe, targetUrl, baseUrl) {
  * cap), so without this the tile is a blank rectangle with no explanation.
  */
 const LOAD_NOTICE_MS = 15000;
+
+/** @type {WeakMap<HTMLIFrameElement, () => void>} a frame → stop the watch on its load */
+const loadWatches = new WeakMap();
+
+/**
+ * Take a panel's frame out of the page for good. What ran for it ends with
+ * it: its tile's loading indicator, and the watch on its load, which would
+ * otherwise say of a frame that no longer exists that its backend is not
+ * answering, a notice no later load of that panel could clear.
+ * @param {string} panelId
+ * @param {HTMLIFrameElement} iframe
+ */
+export function removePanelIframe(panelId, iframe) {
+  loadWatches.get(iframe)?.();
+  loadWatches.delete(iframe);
+  endPanelLoad(panelId, { atOnce: true });
+  iframe.remove();
+}
 
 /**
  * Structural subset of panel-manager's records this factory needs. `state` is
@@ -211,15 +239,34 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   // navigation is what the document gets, so it is set before any src.
   // framePanel loosens it for a panel the hub says is first-party.
   iframe.sandbox = OPAQUE_SANDBOX;
+  const title = panel?.label || panelId;
+  // The tile shows the load from here on, the wait for the hub's answer
+  // included. A frame built for a window of its own has no tile to show it on.
+  if (dock) beginPanelLoad(panelId, iframe, title);
   framePanel(panel, panelId, iframe, targetUrl, state.url);
 
-  // Cleared by the first load; the notice it raised, if any, goes with it.
-  const loadStartedAt = Date.now();
+  // Cleared by the load it watches; the notice it raised, if any, goes with
+  // it. A reload is watched like the first load, so one that never arrives
+  // ends in the notice too.
   let stalled = false;
-  const stallTimer = setTimeout(() => {
-    stalled = true;
-    setPanelReachable(panelId, false, clockTime(loadStartedAt));
-  }, LOAD_NOTICE_MS);
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let stallTimer;
+  const watchLoad = () => {
+    const loadStartedAt = Date.now();
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      stalled = true;
+      setPanelReachable(panelId, false, clockTime(loadStartedAt));
+    }, LOAD_NOTICE_MS);
+  };
+  watchLoad();
+  iframe.addEventListener(PANEL_LOAD_BEGIN, watchLoad);
+  loadWatches.set(iframe, () => {
+    clearTimeout(stallTimer);
+    iframe.removeEventListener(PANEL_LOAD_BEGIN, watchLoad);
+    if (stalled) setPanelReachable(panelId, true);
+    stalled = false;
+  });
 
   iframe.addEventListener('load', () => {
     // The about:blank an src-less iframe fires on attach is not the panel.
@@ -230,6 +277,7 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
       setPanelReachable(panelId, true);
     }
     iframe.classList.add('loaded');
+    panelDocumentLoaded(panelId, iframe);
     // Sync theme + session immediately so there's no flash of the wrong theme
     // and the embedded app scopes to the active session.
     sendThemeToIframe(iframe);
@@ -241,7 +289,6 @@ export function createPanelIframe(panel, panelId, state, contentEl, { dock = tru
   // the iframe's geometry from here; panel-manager keeps owning its src, sandbox,
   // health and the theme/session postMessage protocol above.
   state.iframe = iframe;
-  const title = panel?.label || panelId;
   adoptIframe(panelId, iframe, dock ? { title } : { title, dock });
 
   // Forward resize events to the iframe so embedded apps re-render. Observing

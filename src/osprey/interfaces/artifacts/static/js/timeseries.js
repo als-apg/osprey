@@ -45,6 +45,8 @@ import {
   monoFontStack,
 } from '/design-system/js/theme-manager.js';
 import { escapeHtml } from '/design-system/js/dom.js';
+import { loadingBar } from '/design-system/js/loading.js';
+import { renderState } from '/design-system/js/panel-state.js';
 import { isoToDate } from './types.js';
 import {
   facilityWallClock,
@@ -237,7 +239,7 @@ function _tsDownloadBlob(content, mime, ext) {
  * @returns {Promise<void>}
  */
 export async function renderTimeseriesView(container, artifact) {
-  container.innerHTML = '<div class="ts-loading">Loading timeseries data...</div>';
+  renderState(container, { loading: true, message: 'Loading the time series' });
   try {
     const chartResp = await fetch(
       `/api/artifacts/${artifact.id}/data?format=chart&max_points=2000`
@@ -557,7 +559,17 @@ const TS_TABLE_PAGE_SIZE = 50;
  */
 export async function renderTimeseriesTable(el, artifactId, offset) {
   if (!el) return;
-  el.innerHTML = '<div class="ts-loading">Loading table...</div>';
+  // Another page of a table that is shown: the rows stay under the bar until
+  // the page is in. The first page is the table's first data.
+  if (el.querySelector('table')) {
+    if (!el.querySelector('.ts-table-refresh')) {
+      const bar = loadingBar({ edge: true });
+      bar.classList.add('ts-table-refresh');
+      el.prepend(bar);
+    }
+  } else {
+    renderState(el, { loading: true, message: 'Loading the table' });
+  }
 
   try {
     const resp = await fetch(

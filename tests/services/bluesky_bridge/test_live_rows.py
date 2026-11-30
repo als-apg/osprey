@@ -7,6 +7,11 @@ under test.
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import numpy as np
+import pandas as pd
 import pytest
 
 from osprey.services.bluesky_bridge import live_rows
@@ -40,10 +45,10 @@ def test_start_doc_creates_an_empty_partial_buffer() -> None:
 
     buf = live_rows.get("run-1")
     assert buf is not None
-    assert buf["columns"] == []
-    assert buf["rows"] == []
-    assert buf["partial"] is True
-    assert buf["total_seen"] == 0
+    assert buf.columns == []
+    assert buf.rows == []
+    assert buf.partial is True
+    assert buf.total_seen == 0
 
 
 def test_event_docs_append_rows_in_column_order() -> None:
@@ -53,10 +58,10 @@ def test_event_docs_append_rows_in_column_order() -> None:
     recorder("event", _event_doc({"x": 3.0, "y": 4.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["columns"] == ["x", "y"]
-    assert buf["rows"] == [[1.0, 2.0], [3.0, 4.0]]
-    assert buf["total_seen"] == 2
-    assert buf["partial"] is True
+    assert buf.columns == ["x", "y"]
+    assert buf.rows == [[1.0, 2.0], [3.0, 4.0]]
+    assert buf.total_seen == 2
+    assert buf.partial is True
 
 
 def test_stop_doc_flips_partial_to_false() -> None:
@@ -66,8 +71,8 @@ def test_stop_doc_flips_partial_to_false() -> None:
     recorder("stop", _stop_doc("run-1"))
 
     buf = live_rows.get("run-1")
-    assert buf["partial"] is False
-    assert buf["rows"] == [[1.0]]
+    assert buf.partial is False
+    assert buf.rows == [[1.0]]
 
 
 def test_completed_run_stays_readable_after_stop() -> None:
@@ -80,8 +85,8 @@ def test_completed_run_stays_readable_after_stop() -> None:
     # No new run has started; the completed run's buffer must still be there.
     buf = live_rows.get("run-1")
     assert buf is not None
-    assert buf["partial"] is False
-    assert buf["total_seen"] == 1
+    assert buf.partial is False
+    assert buf.total_seen == 1
 
 
 # =========================================================================
@@ -96,8 +101,8 @@ def test_new_column_appearing_mid_run_backfills_earlier_rows_with_none() -> None
     recorder("event", _event_doc({"x": 2.0, "y": 5.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["columns"] == ["x", "y"]
-    assert buf["rows"] == [[1.0, None], [2.0, 5.0]]
+    assert buf.columns == ["x", "y"]
+    assert buf.rows == [[1.0, None], [2.0, 5.0]]
 
 
 def test_event_missing_an_already_known_column_records_none() -> None:
@@ -107,18 +112,21 @@ def test_event_missing_an_already_known_column_records_none() -> None:
     recorder("event", _event_doc({"x": 3.0}))
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[1.0, 2.0], [3.0, None]]
+    assert buf.rows == [[1.0, 2.0], [3.0, None]]
 
 
 # =========================================================================
-# Per-run row cap: total_seen keeps counting past the storage cap
+# Per-run byte cap: total_seen keeps counting past the storage cap
 # =========================================================================
 
+#: One float cell, as the byte cap counts it.
+_FLOAT = live_rows.VALUE_BYTES
 
-def test_row_storage_cap_stops_appending_but_total_seen_keeps_counting(
+
+def test_the_byte_cap_stops_storing_but_total_seen_keeps_counting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(live_rows.MAX_ROWS_PER_RUN_ENV, "3")
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(3 * _FLOAT))
 
     recorder = LiveRowRecorder()
     recorder("start", _start_doc("run-1"))
@@ -126,27 +134,60 @@ def test_row_storage_cap_stops_appending_but_total_seen_keeps_counting(
         recorder("event", _event_doc({"x": float(i)}))
 
     buf = live_rows.get("run-1")
-    assert len(buf["rows"]) == 3
-    assert buf["total_seen"] == 5
+    assert buf.rows == [[0.0], [1.0], [2.0]]
+    assert buf.total_seen == 5
 
 
-def test_the_row_cap_is_resolved_at_the_start_document_not_per_event(
+def test_the_byte_cap_is_resolved_at_the_start_document_not_per_event(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One run keeps the cap it began under, whatever the env says later."""
-    monkeypatch.setenv(live_rows.MAX_ROWS_PER_RUN_ENV, "3")
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(3 * _FLOAT))
 
     recorder = LiveRowRecorder()
     recorder("start", _start_doc("run-1"))
     recorder("event", _event_doc({"x": 0.0}))
 
-    monkeypatch.setenv(live_rows.MAX_ROWS_PER_RUN_ENV, "10")
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(10 * _FLOAT))
     for i in range(1, 6):
         recorder("event", _event_doc({"x": float(i)}))
 
     buf = live_rows.get("run-1")
-    assert len(buf["rows"]) == 3
-    assert buf["total_seen"] == 6
+    assert len(buf.rows) == 3
+    assert buf.total_seen == 6
+
+
+@pytest.mark.parametrize(("slack", "stored"), [(0, 1), (-1, 0)])
+def test_a_row_counts_32_bytes_a_value_and_a_strings_length(
+    monkeypatch: pytest.MonkeyPatch, slack: int, stored: int
+) -> None:
+    """A scalar, each element of an array, and a string with its characters."""
+    row = {"x": 1.0, "wave": np.arange(3.0), "image": np.zeros((2, 2)), "name": "abcde"}
+    row_bytes = (1 + 3 + 4) * _FLOAT + (_FLOAT + len("abcde"))
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(row_bytes + slack))
+
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("event", _event_doc(row))
+
+    assert len(live_rows.get("run-1").rows) == stored
+
+
+def test_a_row_wider_than_the_cap_is_counted_and_not_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The buffer stays a prefix of the run: nothing past the first refused row is stored."""
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(4 * _FLOAT))
+
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("event", _event_doc({"wave": np.arange(2.0)}))
+    recorder("event", _event_doc({"wave": np.arange(8.0)}))
+    recorder("event", _event_doc({"wave": np.arange(1.0)}))
+
+    buf = live_rows.get("run-1")
+    assert buf.rows == [[[0.0, 1.0]]]
+    assert buf.total_seen == 3
 
 
 # =========================================================================
@@ -203,7 +244,7 @@ def test_malformed_event_doc_does_not_raise() -> None:
     recorder("event", {"data": 42})
 
     buf = live_rows.get("run-1")
-    assert buf["total_seen"] == 0  # exception raised before total_seen incremented
+    assert buf.total_seen == 0  # exception raised before total_seen incremented
 
 
 def test_event_before_any_start_is_ignored_without_raising() -> None:
@@ -224,7 +265,7 @@ def test_unknown_document_name_is_ignored() -> None:
     recorder("descriptor", {"data_keys": {"x": {}}})  # not handled, must not raise
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == []
+    assert buf.rows == []
 
 
 # =========================================================================
@@ -238,12 +279,142 @@ def test_get_returns_a_copy_not_a_live_reference() -> None:
     recorder("event", _event_doc({"x": 1.0}))
 
     snapshot = live_rows.get("run-1")
-    snapshot["rows"].append([999.0])
-    snapshot["columns"].append("bogus")
+    snapshot.rows.append([999.0])
+    snapshot.columns.append("bogus")
 
     buf = live_rows.get("run-1")
-    assert buf["rows"] == [[1.0]]
-    assert buf["columns"] == ["x"]
+    assert buf.rows == [[1.0]]
+    assert buf.columns == ["x"]
+
+
+# =========================================================================
+# Cells are stored as plain JSON values
+# =========================================================================
+
+
+def test_an_array_cell_is_stored_as_a_plain_list() -> None:
+    """A waveform or image reading is stored as nested lists of Python floats."""
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("event", _event_doc({"wave": np.arange(3.0), "image": np.arange(4.0).reshape(2, 2)}))
+
+    wave, image = live_rows.get("run-1").rows[0]
+
+    assert wave == [0.0, 1.0, 2.0]
+    assert type(wave) is list
+    assert all(type(value) is float for value in wave)
+    assert image == [[0.0, 1.0], [2.0, 3.0]]
+    assert all(type(row) is list for row in image)
+    assert all(type(value) is float for row in image for value in row)
+
+
+@pytest.mark.parametrize(
+    ("value", "stored_type"),
+    [
+        (np.int64(3), int),
+        (np.int32(3), int),
+        (np.bool_(True), bool),
+        (np.float64(1.5), float),
+    ],
+)
+def test_a_numpy_scalar_cell_is_stored_as_a_python_scalar(value: object, stored_type: type) -> None:
+    """A numpy scalar reading is stored as the Python scalar of the same value."""
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("event", _event_doc({"x": value}))
+
+    (cell,) = live_rows.get("run-1").rows[0]
+
+    assert type(cell) is stored_type
+    assert cell == value
+
+
+@pytest.mark.parametrize("value", [b"\xff\xfe", bytearray(b"\xff\xfe"), np.bytes_(b"\xff\xfe")])
+def test_json_cell_refuses_undecodable_bytes_as_not_text(value: object) -> None:
+    assert live_rows.json_cell(value) == {"refused": "not text"}
+
+
+@pytest.mark.parametrize(
+    ("value", "reading"),
+    [
+        (b"abc", "abc"),
+        (np.bytes_(b"abc"), "abc"),
+        (np.array([b"a", b"b"]), ["a", "b"]),
+        ((1.0, (2, "a")), [1.0, [2, "a"]]),
+        (datetime(2026, 11, 24, 10, 0, 0), "2026-11-24T10:00:00Z"),
+        (datetime(2026, 11, 24, 10, 0, 0, 500000), "2026-11-24T10:00:00.5Z"),
+        (
+            datetime(2026, 11, 24, 11, 0, 0, 250000, tzinfo=timezone(timedelta(hours=1))),
+            "2026-11-24T10:00:00.25Z",
+        ),
+        (date(2026, 11, 24), "2026-11-24"),
+        (pd.Timestamp("2026-11-24T10:00:00.000000005"), "2026-11-24T10:00:00.000000005Z"),
+        (pd.Timestamp("2026-11-24T02:00:00", tz="US/Pacific"), "2026-11-24T10:00:00Z"),
+        (np.datetime64("2026-11-24T10:00:00.120000000", "ns"), "2026-11-24T10:00:00.12Z"),
+        (np.datetime64("2026-11-24", "D"), "2026-11-24"),
+        (
+            np.array(["2026-11-24T10:00:00", "2026-11-25T00:00:00"], dtype="datetime64[s]"),
+            ["2026-11-24T10:00:00Z", "2026-11-25T00:00:00Z"],
+        ),
+    ],
+)
+def test_json_cell_spells_text_dates_and_sequences_as_their_reading(
+    value: object, reading: object
+) -> None:
+    """UTF-8 bytes are their text, a tuple a list, each element by the same rule;
+    a date is ISO 8601 in UTC ending in Z, its fraction only when non-zero."""
+    assert live_rows.json_cell(value) == reading
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        1 + 2j,
+        np.complex128(1 + 2j),
+        {1, 2},
+        {"a": 1},
+        Decimal("1.5"),
+        np.timedelta64(5, "s"),
+        object(),
+    ],
+)
+def test_json_cell_refuses_a_value_that_is_not_a_number_text_or_array(value: object) -> None:
+    assert live_rows.json_cell(value) == {"refused": "not a number, text or array"}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.array([b"a", b"\xff"]),
+        np.array([1.0, b"\xff"], dtype=object),
+        [1.0, [2.0, b"\xff"]],
+    ],
+)
+def test_json_cell_refuses_the_whole_cell_for_one_refused_element(value: object) -> None:
+    assert live_rows.json_cell(value) == {"refused": live_rows.REFUSED_NOT_TEXT}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [np.datetime64("NaT"), np.timedelta64("NaT"), pd.NaT, pd.NA],
+    ids=["numpy-nat", "numpy-timedelta-nat", "pandas-nat", "pandas-na"],
+)
+def test_json_cell_reads_a_missing_value_as_empty(value: object) -> None:
+    """A missing value of any kind is an empty cell, like a missing number."""
+    assert live_rows.json_cell(value) is None
+    assert live_rows.json_cell(np.array([value, value], dtype=object)) == [None, None]
+
+
+def test_a_refused_cell_is_stored_and_its_row_kept() -> None:
+    """A refused cell takes its place in the row; the reading beside it is intact."""
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("event", _event_doc({"x": 1.5, "raw": b"\xff\xfe"}))
+
+    buf = live_rows.get("run-1")
+
+    assert buf.rows == [[1.5, {"refused": "not text"}]]
+    assert buf.total_seen == 1
 
 
 # =========================================================================
@@ -259,7 +430,7 @@ def test_a_start_doc_opens_an_empty_unit_map() -> None:
     recorder = LiveRowRecorder()
     recorder("start", _start_doc("run-1"))
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
 
 
 def test_a_descriptor_records_each_declared_unit_by_column() -> None:
@@ -268,7 +439,7 @@ def test_a_descriptor_records_each_declared_unit_by_column() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc(declared))
 
-    assert live_rows.get("run-1")["units"] == {
+    assert live_rows.get("run-1").units == {
         column: key["units"] for column, key in declared.items()
     }
 
@@ -282,7 +453,7 @@ def test_a_data_key_without_a_usable_unit_declares_none(units: object) -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc({"x": key}))
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
 
 
 def test_a_later_descriptor_adds_units_and_never_clears_them() -> None:
@@ -291,7 +462,86 @@ def test_a_later_descriptor_adds_units_and_never_clears_them() -> None:
     recorder("descriptor", _descriptor_doc({"x": {"units": "u-x"}}))
     recorder("descriptor", _descriptor_doc({"y": {"units": "u-y"}, "z": {}}))
 
-    assert live_rows.get("run-1")["units"] == {"x": "u-x", "y": "u-y"}
+    assert live_rows.get("run-1").units == {"x": "u-x", "y": "u-y"}
+
+
+def test_a_descriptor_records_each_declared_shape() -> None:
+    """A data key declares a shape when it is a list of sizes; a ragged axis is ``None``."""
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder(
+        "descriptor",
+        _descriptor_doc(
+            {
+                "x": {"dtype": "number", "shape": []},
+                "wave": {"dtype": "array", "shape": [1024]},
+                "image": {"dtype": "array", "shape": [2, 3]},
+                "ragged": {"dtype": "array", "shape": [None]},
+                "no_shape": {"dtype": "number"},
+                "bad": {"dtype": "array", "shape": [-1]},
+                "text": {"dtype": "array", "shape": "1024"},
+                "flag": {"dtype": "array", "shape": [True]},
+            }
+        ),
+    )
+
+    assert live_rows.get("run-1").shapes == {
+        "x": [],
+        "wave": [1024],
+        "image": [2, 3],
+        "ragged": [None],
+    }
+
+
+def test_a_shape_stated_in_numpy_integers_is_declared() -> None:
+    """A size is any integral number >= 0, stored as a plain ``int``."""
+    data_keys = {
+        "wave": {"dtype": "array", "shape": [np.int64(1024)]},
+        "image": {"shape": [np.uint16(2), 3]},
+        "ragged": {"shape": [np.int32(4), None]},
+    }
+    expected = {"wave": [1024], "image": [2, 3], "ragged": [4, None]}
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("descriptor", _descriptor_doc(data_keys))
+
+    recorded = live_rows.get("run-1").shapes
+    declared = live_rows.declared_shapes(_descriptor_doc(data_keys))
+
+    assert recorded == expected
+    assert declared == expected
+    for shapes in (recorded, declared):
+        for shape in shapes.values():
+            assert all(size is None or type(size) is int for size in shape)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [[True], [np.True_], [-1], [np.int64(-1)], [1024.0], [np.float64(2)], ["1024"]],
+)
+def test_a_shape_size_that_is_not_an_integral_number_declares_none(shape: list) -> None:
+    descriptor = _descriptor_doc({"wave": {"dtype": "array", "shape": shape}})
+
+    assert live_rows.declared_shapes(descriptor) == {}
+
+
+def test_a_later_descriptor_adds_shapes_and_never_clears_them() -> None:
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("descriptor", _descriptor_doc({"x": {"shape": []}}))
+    recorder("descriptor", _descriptor_doc({"wave": {"shape": [8]}, "z": {}}))
+
+    assert live_rows.get("run-1").shapes == {"x": [], "wave": [8]}
+
+
+def test_get_returns_a_copy_of_the_shapes() -> None:
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("descriptor", _descriptor_doc({"wave": {"shape": [8]}}))
+
+    live_rows.get("run-1").shapes["wave"].append(9)
+
+    assert live_rows.get("run-1").shapes == {"wave": [8]}
 
 
 def test_get_returns_a_copy_of_the_units() -> None:
@@ -299,9 +549,9 @@ def test_get_returns_a_copy_of_the_units() -> None:
     recorder("start", _start_doc("run-1"))
     recorder("descriptor", _descriptor_doc({"x": {"units": "u-x"}}))
 
-    live_rows.get("run-1")["units"]["x"] = "bogus"
+    live_rows.get("run-1").units["x"] = "bogus"
 
-    assert live_rows.get("run-1")["units"] == {"x": "u-x"}
+    assert live_rows.get("run-1").units == {"x": "u-x"}
 
 
 def test_a_malformed_descriptor_does_not_raise() -> None:
@@ -310,7 +560,35 @@ def test_a_malformed_descriptor_does_not_raise() -> None:
     recorder("descriptor", {"data_keys": ["not", "a", "mapping"]})
     recorder("descriptor", {"data_keys": {"x": "not a mapping"}})
 
-    assert live_rows.get("run-1")["units"] == {}
+    assert live_rows.get("run-1").units == {}
+
+
+def test_a_descriptor_states_which_device_recorded_each_column() -> None:
+    """``object_keys`` maps each device to its columns; a later descriptor adds
+    columns to a device and never removes one, and the snapshot is a copy."""
+    counts, spectrum = "DET:COUNTS", "DET:SPECTRUM"
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("descriptor", {"data_keys": {}, "object_keys": {"det": [counts], "sp1": ["sp1"]}})
+    recorder("descriptor", {"data_keys": {}, "object_keys": {"det": [spectrum, counts]}})
+
+    objects = live_rows.get("run-1").objects
+    objects["det"].append("bogus")
+
+    assert live_rows.get("run-1").objects == {"det": [counts, spectrum], "sp1": ["sp1"]}
+
+
+@pytest.mark.parametrize(
+    "object_keys",
+    [None, ["det"], {"det": "DET:COUNTS"}, {"det": ["DET:COUNTS", 3]}, {"det": None}],
+)
+def test_a_malformed_object_keys_declares_nothing(object_keys: object) -> None:
+    recorder = LiveRowRecorder()
+    recorder("start", _start_doc("run-1"))
+    recorder("descriptor", {"data_keys": {}, "object_keys": object_keys})
+
+    assert live_rows.get("run-1").objects == {}
+    assert live_rows.declared_objects(object_keys) == {}
 
 
 # =========================================================================
@@ -321,33 +599,33 @@ def test_a_malformed_descriptor_does_not_raise() -> None:
 def test_caps_default_when_the_env_is_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     """With nothing in the environment the module's own defaults are in force."""
     monkeypatch.delenv(live_rows.MAX_RUNS_ENV, raising=False)
-    monkeypatch.delenv(live_rows.MAX_ROWS_PER_RUN_ENV, raising=False)
+    monkeypatch.delenv(live_rows.MAX_BYTES_PER_RUN_ENV, raising=False)
 
     assert live_rows.max_runs() == live_rows.DEFAULT_MAX_RUNS
-    assert live_rows.max_rows_per_run() == live_rows.DEFAULT_MAX_ROWS_PER_RUN
+    assert live_rows.max_bytes_per_run() == live_rows.DEFAULT_MAX_BYTES_PER_RUN
 
 
 def test_caps_read_the_env_on_every_call(monkeypatch: pytest.MonkeyPatch) -> None:
     """The value in force is whatever the environment says now, never at import."""
     monkeypatch.setenv(live_rows.MAX_RUNS_ENV, "4")
-    monkeypatch.setenv(live_rows.MAX_ROWS_PER_RUN_ENV, "200")
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, "200")
 
     assert live_rows.max_runs() == 4
-    assert live_rows.max_rows_per_run() == 200
+    assert live_rows.max_bytes_per_run() == 200
 
     monkeypatch.setenv(live_rows.MAX_RUNS_ENV, "7")
     assert live_rows.max_runs() == 7
 
 
 @pytest.mark.parametrize("raw", ["", "abc", "0", "-1"])
-@pytest.mark.parametrize("env_var", ["MAX_RUNS_ENV", "MAX_ROWS_PER_RUN_ENV"])
+@pytest.mark.parametrize("env_var", ["MAX_RUNS_ENV", "MAX_BYTES_PER_RUN_ENV"])
 def test_caps_refuse_a_value_below_one(
     monkeypatch: pytest.MonkeyPatch, env_var: str, raw: str
 ) -> None:
     """A cap of zero would evict every buffer the moment it was created."""
     name = getattr(live_rows, env_var)
     monkeypatch.setenv(name, raw)
-    reader = live_rows.max_runs if env_var == "MAX_RUNS_ENV" else live_rows.max_rows_per_run
+    reader = live_rows.max_runs if env_var == "MAX_RUNS_ENV" else live_rows.max_bytes_per_run
 
     with pytest.raises(ValueError, match=name):
         reader()

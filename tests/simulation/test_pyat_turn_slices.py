@@ -20,7 +20,10 @@ import pytest
 
 from osprey.simulation.engines import pyat_turns as turns
 
-DECK = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example/decks/SR.json"
+DECK = (
+    Path(__file__).resolve().parents[2]
+    / "src/osprey/templates/facilities/example/simulation/decks/SR.json"
+)
 MARKER = "INJ"
 TURNS = 40
 PARTICLES = 48
@@ -45,7 +48,7 @@ def ring() -> Any:
 @pytest.fixture(scope="module")
 def bunch(ring: Any) -> np.ndarray:
     shape = turns.declared_bunch(ring, 0, PARTICLES, **SHAPE)
-    return turns.launched_bunch(LAUNCH, shape, key="SR", shot=1, jitter=(0.0, 0.0))
+    return turns.launched_bunch(LAUNCH, shape, key="SR", shot=1)
 
 
 @pytest.fixture(scope="module")
@@ -124,7 +127,7 @@ def test_no_slice_holds_the_interpreter_much_past_the_budget(
     catches that.
     """
     shape = turns.declared_bunch(ring, 0, 1000, **SHAPE)
-    heavy = turns.launched_bunch(LAUNCH, shape, key="SR", shot=2, jitter=(0.0, 0.0))
+    heavy = turns.launched_bunch(LAUNCH, shape, key="SR", shot=2)
     spans: list[float] = []
     track = at.lattice_track
 

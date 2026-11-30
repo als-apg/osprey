@@ -25,20 +25,23 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.facility import TEXTURE
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.records import FacilityRecords
-from osprey.facility.render import FACILITY_FILE, render_facility_outputs
 from osprey.facility.settings import BENCHMARK_DATASET_PATH
 from osprey.facility.views import view_bytes
+from osprey.facility.views.outputs import render_facility_outputs
 from osprey.facility.views.simulator import INACTIVE_UNSERVED
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.simulation.view import (
     SCENARIOS_SCHEMA,
     SEEDS_SCHEMA,
     SERVER_HEALTH_SIGNALS,
+    VARIABLES_FILE,
     SimulatorView,
 )
+from osprey_facility import TEXTURE
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.pairing import simulated_pairs
+from osprey_facility.records import FacilityRecords
+from osprey_facility.render import FACILITY_FILE
 from tests._builds import init_project
 
 if TYPE_CHECKING:
@@ -49,9 +52,12 @@ pytestmark = [pytest.mark.slow]
 SERVED = "data/simulator/served_models.json"
 ADDRESSES = "data/simulator/addresses.json"
 DECK = "data/simulator/decks/SR.json"
-LINE_DECK = "data/simulator/decks/LINE.json"
-#: The single-pass transfer lines' decks beside LINE's.
-TRANSFER_DECKS = ("data/simulator/decks/BTS.json", "data/simulator/decks/LTB.json")
+#: The booster's deck and the single-pass transfer lines'.
+OTHER_DECKS = (
+    "data/simulator/decks/BR.json",
+    "data/simulator/decks/BTS.json",
+    "data/simulator/decks/LTB.json",
+)
 VARIABLES = "data/simulator/variables.json"
 SEEDS = "data/simulator/seeds.json"
 FOLLOWS = "data/simulator/follows.json"
@@ -69,8 +75,9 @@ BLUESKY = "data/bluesky_devices.yml"
 CHANNEL_INDEX = "data/channel_finder/hierarchical.json"
 GRAPH = "data/graph/facility.ttl"
 PYAML = (
+    "data/pyaml/BR/configuration.yaml",
+    "data/pyaml/BR/lattice.json",
     "data/pyaml/BTS/configuration.yaml",
-    "data/pyaml/LINE/configuration.yaml",
     "data/pyaml/LTB/configuration.yaml",
     "data/pyaml/SR/configuration.yaml",
     "data/pyaml/SR/crm.json",
@@ -117,8 +124,7 @@ def test_every_render_writes_the_simulator_files_beside_the_limits(
                 FACILITY_FILE,
                 ADDRESSES,
                 DECK,
-                LINE_DECK,
-                *TRANSFER_DECKS,
+                *OTHER_DECKS,
                 SCENARIOS,
                 *SCENARIO_FILES,
                 SEEDS,
@@ -149,7 +155,7 @@ def test_addresses_are_the_facility_file_channels_and_the_served_status(
 
     assert addresses["schema"] == "osprey.facility.addresses/1"
     assert addresses["channels"] == sorted(channel["id"] for channel in facility["channels"])
-    assert addresses["status"] == [f"ca:SIM:{name}:STATUS" for name in ("BTS", "LINE", "LTB", "SR")]
+    assert addresses["status"] == [f"ca:SIM:{name}:STATUS" for name in ("BR", "BTS", "LTB", "SR")]
 
 
 def test_every_served_model_lists_its_server_health_addresses_texture_last(
@@ -159,7 +165,7 @@ def test_every_served_model_lists_its_server_health_addresses_texture_last(
 
     assert addresses["server_health"] == [
         f"ca:SIM:{name}:{signal}"
-        for name in ("BTS", "LINE", "LTB", "SR", TEXTURE)
+        for name in ("BR", "BTS", "LTB", "SR", TEXTURE)
         for signal in ("HEARTBEAT", "UPTIME", "ENGINEER")
     ]
 
@@ -195,7 +201,7 @@ def test_the_demo_serves_its_deck_models_then_texture(
 
     assert served == {
         "schema": "osprey.facility.served_models/1",
-        "models": ["BTS", "LINE", "LTB", "SR", TEXTURE],
+        "models": ["BR", "BTS", "LTB", "SR", TEXTURE],
     }
 
 
@@ -203,7 +209,7 @@ def test_the_deck_is_a_byte_copy_that_pyat_loads(built_demo: BuiltProject) -> No
     import at
 
     copy = built_demo.build_dir / DECK
-    source = built_demo.facility_dir / "decks" / "SR.json"
+    source = built_demo.facility_dir / "simulation" / "decks" / "SR.json"
 
     assert hashlib.sha256(copy.read_bytes()).hexdigest() == (
         hashlib.sha256(source.read_bytes()).hexdigest()
@@ -248,7 +254,7 @@ def test_two_in_process_renders_differing_only_in_the_key_render_different_lists
     repo = tmp_path / "repo"
     (repo / "data").mkdir(parents=True)
     (repo / "profile.yml").write_text(
-        "name: demo\ndata: data\nconfig:\n  control_system.type: virtual_accelerator\n"
+        "name: demo\nconfig:\n  control_system.type: virtual_accelerator\n"
         "  control_system.connector.virtual_accelerator.serving: in_process\n"
         "  simulation.models: null\n"
     )
@@ -330,7 +336,7 @@ CHANNEL_KEYS = {
     "owner",
     "on",
 }
-CHANNEL_OPTIONAL = {"options", "shape", "precision"}
+CHANNEL_OPTIONAL = {"options", "shape", "precision", "started_by"}
 SCENARIO_SLOTS = ("description", "drivers", "couple", "noise", "still", "channel_faults")
 BUILT_IN_DESCRIPTION = "Every reading serves without drift, couplings or noise."
 UNLISTED_SETPOINT = "SR:MAG:QF:01:CURRENT:SP"
@@ -487,19 +493,21 @@ def test_a_deck_keeps_its_suffix(tmp_path: Path, built_demo: BuiltProject) -> No
 
     facility_dir = tmp_path / "facility"
     shutil.copytree(built_demo.facility_dir, facility_dir)
-    source = facility_dir / "decks" / "SR.mat"
-    at.save_lattice(at.load_lattice(str(facility_dir / "decks" / "SR.json")), str(source))
+    source = facility_dir / "simulation" / "decks" / "SR.mat"
+    at.save_lattice(
+        at.load_lattice(str(facility_dir / "simulation" / "decks" / "SR.json")), str(source)
+    )
     facility = copy.deepcopy(built_demo.facility)
     (sr,) = [model for model in facility["models"] if model["name"] == "SR"]
-    sr["deck"] = "decks/SR.mat"
+    sr["deck"] = "simulation/decks/SR.mat"
     render_dir = tmp_path / "render"
     render_dir.mkdir()
     _render_simulator(render_dir, facility, {}, facility_dir)
 
     served = render_dir / "data" / "simulator" / "decks"
     assert sorted(path.name for path in served.iterdir()) == [
+        "BR.json",
         "BTS.json",
-        "LINE.json",
         "LTB.json",
         "SR.mat",
     ]
@@ -521,12 +529,75 @@ def test_channel_owner_is_the_wiring_model_else_texture(
     for channel in variables["channels"]:
         assert channel["owner"] == wired.get(channel["address"], TEXTURE), channel["address"]
     assert {channel["owner"] for channel in variables["channels"]} == {
+        "BR",
         "BTS",
-        "LINE",
         "LTB",
         "SR",
         TEXTURE,
     }
+
+
+#: The example's stage setpoint and its start command, which the texture serves.
+STAGE_SETPOINT, STAGE_MOVE = "ES1:MOT:STAGE:01:POSITION:SP", "ES1:MOT:STAGE:01:MOVE:SP"
+
+
+def _started(built: BuiltProject, setpoint: str) -> dict[str, Any]:
+    """The demo's facility file with ``setpoint`` started by the stage's move command."""
+    facility = copy.deepcopy(built.facility)
+    (channel,) = [c for c in facility["channels"] if c["id"] == setpoint]
+    channel["started_by"] = STAGE_MOVE
+    return facility
+
+
+def test_a_setpoint_stating_started_by_carries_it_to_the_view(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(render_dir, _started(built_demo, STAGE_SETPOINT), {}, built_demo.facility_dir)
+
+    variables = SimulatorView.open(render_dir / "data" / "simulator").document(VARIABLES_FILE)
+    started = {c["address"]: c["started_by"] for c in variables["channels"] if "started_by" in c}
+    assert started == {STAGE_SETPOINT: STAGE_MOVE}
+
+
+def test_started_by_on_a_setpoint_a_served_model_wires_stops_the_build(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        _render_simulator(
+            render_dir, _started(built_demo, UNLISTED_SETPOINT), {}, built_demo.facility_dir
+        )
+
+    assert stopped.value.kind == "command-invalid"
+    assert stopped.value.record_id == UNLISTED_SETPOINT
+    assert stopped.value.sources == ("records/channels.yaml",)
+    assert stopped.value.detail == (
+        f"`started_by` on {UNLISTED_SETPOINT}, which served model SR wires"
+    )
+    assert stopped.value.remedy == (
+        f"serve {UNLISTED_SETPOINT} from the texture in this render, or remove `started_by`; "
+        "a model's setpoint is not started by a command in the simulation"
+    )
+
+
+def test_started_by_on_a_setpoint_of_an_unserved_model_is_written(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(
+        render_dir,
+        _started(built_demo, UNLISTED_SETPOINT),
+        {"simulation": {"models": [TEXTURE]}},
+        built_demo.facility_dir,
+    )
+
+    view = SimulatorView.open(render_dir / "data" / "simulator")
+    assert _channel(view.document(VARIABLES_FILE), UNLISTED_SETPOINT)["started_by"] == STAGE_MOVE
 
 
 def test_channel_on_is_the_facility_records_on(built_demo: BuiltProject) -> None:
@@ -543,6 +614,7 @@ def test_channel_facts_come_from_the_facility_record(
 ) -> None:
     variables = _view(built_demo.build_dir, VARIABLES)
     records = {str(channel["id"]): channel for channel in built_demo.facility["channels"]}
+    followed = {setpoint: readback for readback, setpoint in simulated_pairs(records).items()}
 
     for channel in variables["channels"]:
         record = records[channel["address"]]
@@ -553,7 +625,7 @@ def test_channel_facts_come_from_the_facility_record(
         assert channel.get("options") == record.get("options")
         assert channel.get("shape") == record.get("shape")
         if record["role"] == "setpoint":
-            assert channel["pair"] == record.get("pair", channel["address"])
+            assert channel["pair"] == followed.get(channel["address"], channel["address"])
         else:
             assert channel["pair"] is None
 
@@ -572,6 +644,22 @@ def test_writable_and_value_range_come_from_the_limits_records(
     for channel in variables["channels"]:
         if channel["role"] != "setpoint":
             assert channel["writable"] is False, channel["address"]
+
+
+def test_a_stated_writable_setpoint_without_bounds_is_writable_in_the_view(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    paddle = "BR:DIAG:TV:01:PADDLE:SP"
+    facility = copy.deepcopy(built_demo.facility)
+    facility["limits"]["records"].append({"address": paddle, "writable": True, "confirm": False})
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    _render_simulator(render_dir, facility, {}, built_demo.facility_dir)
+
+    channel = _channel(_view(render_dir, VARIABLES), paddle)
+
+    assert (channel["value_type"], channel["role"]) == ("bool", "setpoint")
+    assert (channel["writable"], channel["value_range"]) == (True, None)
 
 
 @pytest.mark.parametrize(
@@ -617,24 +705,35 @@ def test_a_per_type_limits_block_decides_for_the_simulated_target(
 
 
 def test_seeds_are_each_channel_seed_record(built_demo: BuiltProject) -> None:
+    """Each seed is its record's; a responding status's also reads its ``idle`` and states its act."""
     seeds = _view(built_demo.build_dir, SEEDS)
+    records = {str(channel["id"]): channel for channel in built_demo.facility["channels"]}
     expected = {
-        str(channel["id"]): channel["simulation"]
-        for channel in built_demo.facility["channels"]
+        address: channel["simulation"]
+        for address, channel in records.items()
         if channel.get("simulation") is not None
     }
+    responding = {address for address, seed in expected.items() if "responds" in seed}
 
     assert set(seeds) == {"schema", "seeds"}
     assert seeds["schema"] == SEEDS_SCHEMA
-    assert seeds["seeds"] == expected
     assert list(seeds["seeds"]) == sorted(expected)
+    assert {a: s for a, s in seeds["seeds"].items() if a not in responding} == {
+        a: s for a, s in expected.items() if a not in responding
+    }
+    assert responding
+    for address in responding:
+        served, record = seeds["seeds"][address], records[address]
+        assert served["nominal"] == record["idle"]
+        assert served["responds"].items() >= record["simulation"]["responds"].items()
+        assert served["responds"]["value"] != record["idle"]
 
 
 def test_scenarios_carry_every_scenario_and_its_blocks(
     built_demo: BuiltProject,
 ) -> None:
     scenarios = _view(built_demo.build_dir, SCENARIOS)
-    source = built_demo.facility_dir / "scenarios"
+    source = built_demo.facility_dir / "simulation" / "scenarios"
     names = sorted([*(path.stem for path in source.glob("*.yaml")), "still"])
 
     assert set(scenarios) == {"schema", "scenarios"}
@@ -672,7 +771,8 @@ def test_each_attached_file_is_a_byte_copy_beside_the_scenarios(
     for relative in SCENARIO_FILES:
         copied = built_demo.build_dir / relative
         assert (
-            copied.read_bytes() == (source / relative.removeprefix("data/simulator/")).read_bytes()
+            copied.read_bytes()
+            == (source / "simulation" / relative.removeprefix("data/simulator/")).read_bytes()
         )
 
 
@@ -993,7 +1093,7 @@ def test_a_still_selection_matching_no_float_channel_stops_the_build(
     error = caught.value
     assert error.kind == "value-invalid"
     assert (error.record_kind, error.record_id) == ("scenario", "quiet")
-    assert error.sources == ("scenarios/quiet.yaml",)
+    assert error.sources == ("simulation/scenarios/quiet.yaml",)
     assert repr(selection) in error.detail
 
 
@@ -1016,7 +1116,7 @@ def test_a_still_selection_meeting_the_scenarios_own_motion_stops_the_build(
 
     error = caught.value
     assert error.kind == "value-invalid"
-    assert error.sources == ("scenarios/quiet.yaml",)
+    assert error.sources == ("simulation/scenarios/quiet.yaml",)
     assert f"`{slot}.{monitors[0]}`" in error.detail
 
 
@@ -1091,7 +1191,7 @@ def _render_follows(
 
 
 def _a_followed_pair(built: BuiltProject) -> tuple[str, str]:
-    from osprey.facility.pairing import FOLLOWED_DEFAULT, pair_follows
+    from osprey_facility.pairing import FOLLOWED_DEFAULT, pair_follows
 
     channels = {str(c["id"]): c for c in built.facility["channels"]}
     return next(
@@ -1104,7 +1204,7 @@ def _a_followed_pair(built: BuiltProject) -> tuple[str, str]:
 def test_follows_says_for_each_pair_whether_the_simulation_follows_it(
     built_demo: BuiltProject,
 ) -> None:
-    from osprey.facility.pairing import pair_follows
+    from osprey_facility.pairing import pair_follows
 
     follows = _view(built_demo.build_dir, FOLLOWS)
     channels = {str(c["id"]): c for c in built_demo.facility["channels"]}
@@ -1144,7 +1244,7 @@ def _a_command_status_pair(built: BuiltProject) -> tuple[str, str]:
 
 
 def _a_followed_pair_where(built: BuiltProject, keep: Any) -> tuple[str, str]:
-    from osprey.facility.pairing import FOLLOWED_DEFAULT, pair_follows
+    from osprey_facility.pairing import FOLLOWED_DEFAULT, pair_follows
 
     channels = {str(c["id"]): c for c in built.facility["channels"]}
     return next(
@@ -1310,7 +1410,7 @@ def _render_facility(
 def test_a_model_declaring_inputs_carries_them_in_declared_order(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
-    second, first = _wired_by(built_demo, "LINE", 2)
+    second, first = _wired_by(built_demo, "BTS", 2)
     declared = [
         {"address": first, "engine": {"take": "x", "scale": [1.0, 2.0]}},
         {"address": second},
@@ -1326,13 +1426,13 @@ def test_a_model_declaring_inputs_carries_them_in_declared_order(
 
     view = SimulatorView.open(root / "data" / "simulator")
     assert [_thawed(item) for item in view.model("SR").inputs] == declared
-    assert view.model("LINE").inputs == ()
+    assert view.model("BTS").inputs == ()
 
 
 def test_inputs_are_the_only_difference_a_declaration_makes(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
-    (address,) = _wired_by(built_demo, "LINE", 1)
+    (address,) = _wired_by(built_demo, "BTS", 1)
     plain = _render_facility(tmp_path, built_demo, built_demo.facility, "plain")
     root = _render_facility(
         tmp_path, built_demo, _with_inputs(built_demo, {"SR": [{"address": address}]})
@@ -1397,3 +1497,34 @@ def test_a_default_scenario_stopping_an_unserved_models_ioc_is_refused_at_render
     assert "`sim-SR`, which this render does not serve" in stop.value.detail
     assert "`sim-texture`" in stop.value.remedy
     assert "`simulation.default_scenarios`" in stop.value.remedy
+
+
+@pytest.mark.parametrize(
+    ("services", "refused"),
+    [
+        (["virtual_accelerator"], False),
+        ([], False),
+        (["virtual_accelerator", "live_standin"], True),
+    ],
+)
+def test_a_start_set_of_an_instance_the_deployment_does_not_run_refuses_nothing(
+    tmp_path: Path, built_demo: BuiltProject, services: list[str], refused: bool
+) -> None:
+    """A scenario marked for the stand-in starts nowhere on a deployment without one."""
+    scenario = {"name": "sr-down", "stopped_servers": ["sim-SR"]}
+    config = {
+        "deployed_services": services,
+        "simulation": {"models": [TEXTURE], "default_scenarios": {"standin": ["sr-down"]}},
+    }
+
+    if refused:
+        with pytest.raises(FacilityBuildError) as stop:
+            _rendered_scenarios(tmp_path, built_demo, [scenario], config)
+        assert stop.value.record_id == "sr-down"
+        return
+    (entry,) = [
+        e
+        for e in _rendered_scenarios(tmp_path, built_demo, [scenario], config)
+        if e["name"] == "sr-down"
+    ]
+    assert entry["inactive_servers"] == {"sim-SR": INACTIVE_UNSERVED}

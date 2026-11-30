@@ -173,7 +173,10 @@ ENGINE_SCAN_PATHS: tuple[str, ...] = (
 #: Where the engine words belong, each with why.
 ENGINE_ZONES: dict[str, str] = {
     "src/osprey/simulation/engines/**": "the engine plug-ins translate wiring into engine words",
-    "src/osprey/facility/layers/**": "the importers author a model's wiring in its engine's words",
+    "packages/osprey-connectors/src/osprey_connectors/simulation/engines.py": (
+        "the engine plug-in contract's protocol table names the engine words a plug-in reads"
+    ),
+    "packages/osprey-facility/src/osprey_facility/layers/**": "the importers author a model's wiring in its engine's words",
     "src/osprey/templates/**/data/**": "a shipped facility definition states its engine blocks",
     "src/osprey/templates/facilities/**": "a shipped facility definition states its engine blocks",
     "src/osprey/apps/sdk/testing/**": "the SDK's synthetic facility trees state their engine blocks",
@@ -181,6 +184,9 @@ ENGINE_ZONES: dict[str, str] = {
     "src/osprey/interfaces/lattice_dashboard/workers/**": "walk the pyAT elements of a deck",
     "src/osprey/mcp_server/phoebus/tools/databrowser_tools.py": "Phoebus's own plot axis key",
     "scripts/facility_demo/**": "the demo generator authors the example facility's decks in the engine's format",
+    "packages/osprey-facility/tests/osprey_facility_tests/test_fixture_mappings.py": (
+        "pins the engine blocks each fixture mapping authors"
+    ),
 }
 
 

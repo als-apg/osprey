@@ -11,6 +11,7 @@ and every other seed key to the frozen table at the end of this file.
 from __future__ import annotations
 
 import importlib.util
+import math
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -19,7 +20,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.sources import read_yaml
+from osprey_facility.sources import read_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RESEED = REPO_ROOT / "scripts/demo_seeds/reseed.py"
@@ -74,7 +75,7 @@ def records(kind: str) -> dict[str, dict[str, Any]]:
 
 
 def test_the_committed_seeds_are_the_generators_output() -> None:
-    committed = (TREE / "seeds.yaml").read_text(encoding="utf-8")
+    committed = (TREE / "simulation" / "seeds.yaml").read_text(encoding="utf-8")
     assert reseed_module().render() == committed
 
 
@@ -98,7 +99,7 @@ def test_every_moving_channel_is_matched_by_exactly_one_rule() -> None:
     module = reseed_module()
     channels, devices = records("channel"), records("device")
     moving = [a for a, seed in generated().items() if set(MOTION_KEYS) & set(seed)]
-    assert len(moving) == 1203
+    assert len(moving) == 1248
     for address in moving:
         channel = channels[address]
         device = channel["on"]["device"]
@@ -147,8 +148,7 @@ def test_every_setpoint_carries_a_tolerance() -> None:
         and channel.get("value_type") != "bool"
         and channel.get("unit")
     ]
-    assert len(setpoints) == 590
-    assert sum(channel["id"].startswith("LINE:") for channel in setpoints) == 16
+    assert len(setpoints) == 594
     for channel in setpoints:
         assert set(channel["tolerance"]) == {"absolute"}, channel["id"]
         assert channel["tolerance"]["absolute"] > 0, channel["id"]
@@ -165,8 +165,8 @@ def test_every_tolerance_holds_its_readbacks_envelope() -> None:
 
 
 def test_every_tolerance_holds_its_readbacks_envelope_under_each_shipped_scenario() -> None:
-    from osprey.facility.sources import load_sources
     from osprey_connectors.simulation.envelope import active_envelopes
+    from osprey_facility.sources import load_sources
 
     result = load_sources(TREE)
     assert result.errors == []
@@ -215,8 +215,7 @@ def test_a_stored_reference_carries_no_motion() -> None:
         )
 
     references = [address for address, channel in channels.items() if held_still(channel)]
-    assert len(references) == 660
-    assert sum(address.startswith("LINE:") for address in references) == 24
+    assert len(references) == 636
     for address in references:
         assert not set(MOTION_KEYS) & set(generated().get(address, {})), address
 
@@ -324,7 +323,8 @@ def small_tree(tmp_path: Path) -> Path:
     (tmp_path / "records").mkdir()
     (tmp_path / "records/devices.yaml").write_text(SMALL_DEVICES, encoding="utf-8")
     (tmp_path / "records/channels.yaml").write_text(SMALL_CHANNELS, encoding="utf-8")
-    (tmp_path / "seeds.yaml").write_text(SMALL_SEEDS, encoding="utf-8")
+    (tmp_path / "simulation").mkdir()
+    (tmp_path / "simulation" / "seeds.yaml").write_text(SMALL_SEEDS, encoding="utf-8")
     return tmp_path
 
 
@@ -337,7 +337,7 @@ def test_pulse_and_gate_round_trip_in_content_and_in_key_order(small_tree: Path)
     assert list(seeds["T:SEK:VOLTAGE:RB"]) == ["nominal", "gate", "clamp"]
     assert list(module.KEY_ORDER[:3]) == ["nominal", "pulse", "gate"]
     rendered = yaml.safe_dump(seeds, sort_keys=False)
-    (small_tree / "seeds.yaml").write_text(rendered, encoding="utf-8")
+    (small_tree / "simulation" / "seeds.yaml").write_text(rendered, encoding="utf-8")
     again = module.reseed(small_tree, rules=SMALL_RULES)
     assert yaml.safe_dump(again, sort_keys=False) == rendered
 
@@ -360,36 +360,562 @@ def test_a_float_setpoint_with_no_tolerance_row_still_stops_the_stamper(small_tr
         module.tolerances(small_tree, rules=[])
 
 
-#: Every seed's ``nominal``, ``pulse``, ``gate``, ``clamp``, ``linear`` and
-#: top-off key -- each value the rule table does not own -- as ``(address, key,
+#: The detector spectrum's simulated counts: a peak of 480 over a flat
+#: background of 20 in each of its 1024 channels.
+SPECTRUM = [round(20.0 + 480.0 * math.exp(-0.5 * ((i - 512) / 16.0) ** 2), 1) for i in range(1024)]
+
+
+#: Every seed's ``nominal``, ``pulse``, ``gate``, ``responds``, ``clamp``, ``linear``
+#: and top-off key -- each value the rule table does not own -- as ``(address, key,
 #: value)`` in address order. A change that moves one moves its row here in the
 #: same commit.
 BASELINE: tuple[tuple[str, str, Any], ...] = (
-    ("BR:DIAG:BPM:01:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:01:POSITION:Y", "nominal", 0.0),
     ("BR:DIAG:BPM:01:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:02:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:02:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:01:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:02:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:03:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:03:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:02:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:03:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:04:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:04:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:03:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:04:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:05:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:05:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:04:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:05:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:06:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:06:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:05:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:06:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:07:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:07:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:06:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:07:STATUS:VALID", "nominal", "TRUE"),
-    ("BR:DIAG:BPM:08:POSITION:X", "nominal", 0.0),
-    ("BR:DIAG:BPM:08:POSITION:Y", "nominal", 0.0),
+    (
+        "BR:DIAG:BPM:07:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:BPM:08:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:08:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:09:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:09:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:10:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:10:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:11:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:11:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:12:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:12:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:13:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:13:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:14:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:14:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:15:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:15:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:16:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:16:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:17:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:17:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:18:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:18:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:19:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:19:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
+    ("BR:DIAG:BPM:20:STATUS:VALID", "nominal", "TRUE"),
+    (
+        "BR:DIAG:BPM:20:STATUS:VALID",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": "FALSE",
+        },
+    ),
     ("BR:DIAG:DCCT:01:CURRENT:RB", "nominal", 1.2),
+    (
+        "BR:DIAG:DCCT:01:CURRENT:RB",
+        "gate",
+        {
+            "inputs": {
+                "BR:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "BR:DIAG:TV:05:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "GTL:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "GTL:GUN:EGUN:01:HEATER_ON:RB": "FALSE",
+                "GTL:GUN:EGUN:01:HV_ON:RB": "FALSE",
+                "LN:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LN:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:01:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:02:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:03:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:04:PADDLE:RB": "TRUE",
+                "LTB:DIAG:TV:05:PADDLE:RB": "TRUE",
+            },
+            "gated": 0.01,
+        },
+    ),
     ("BR:DIAG:DCCT:01:STATUS:VALID", "nominal", "TRUE"),
     ("BR:DIAG:TV:01:LAMP:RB", "nominal", "FALSE"),
     (
@@ -429,98 +955,50 @@ BASELINE: tuple[tuple[str, str, Any], ...] = (
     ("BR:MAG:DIPOLE-RAMP:01:GAIN:SP", "nominal", 1.0),
     ("BR:MAG:DIPOLE-RAMP:01:OFFSET:SP", "nominal", 0.0),
     ("BR:MAG:DIPOLE-RAMP:01:STATUS:ON", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:01:CURRENT:RB", "nominal", 325.578),
-    ("BR:MAG:DIPOLE:01:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:01:CURRENT:SP", "nominal", 325.578),
-    ("BR:MAG:DIPOLE:01:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:01:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:02:CURRENT:RB", "nominal", 329.08),
-    ("BR:MAG:DIPOLE:02:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:02:CURRENT:SP", "nominal", 329.08),
-    ("BR:MAG:DIPOLE:02:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:02:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:03:CURRENT:RB", "nominal", 329.201),
-    ("BR:MAG:DIPOLE:03:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:03:CURRENT:SP", "nominal", 329.201),
-    ("BR:MAG:DIPOLE:03:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:03:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:04:CURRENT:RB", "nominal", 325.898),
-    ("BR:MAG:DIPOLE:04:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:04:CURRENT:SP", "nominal", 325.898),
-    ("BR:MAG:DIPOLE:04:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:04:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:05:CURRENT:RB", "nominal", 320.399),
-    ("BR:MAG:DIPOLE:05:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:05:CURRENT:SP", "nominal", 320.399),
-    ("BR:MAG:DIPOLE:05:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:05:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:06:CURRENT:RB", "nominal", 314.752),
-    ("BR:MAG:DIPOLE:06:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:06:CURRENT:SP", "nominal", 314.752),
-    ("BR:MAG:DIPOLE:06:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:06:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:07:CURRENT:RB", "nominal", 311.058),
-    ("BR:MAG:DIPOLE:07:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:07:CURRENT:SP", "nominal", 311.058),
-    ("BR:MAG:DIPOLE:07:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:07:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:DIPOLE:08:CURRENT:RB", "nominal", 310.693),
-    ("BR:MAG:DIPOLE:08:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:DIPOLE:08:CURRENT:SP", "nominal", 310.693),
-    ("BR:MAG:DIPOLE:08:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:DIPOLE:08:STATUS:READY", "nominal", "TRUE"),
+    ("BR:MAG:HCM:01:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:02:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:03:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:04:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:05:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:06:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:07:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:08:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:09:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:10:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:11:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:12:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:13:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:14:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:15:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:HCM:16:STATUS:ON", "nominal", "TRUE"),
     ("BR:MAG:KICKER:01:STATUS:ON", "nominal", "TRUE"),
     ("BR:MAG:KICKER:01:VOLTAGE:SP", "nominal", 25.0),
     ("BR:MAG:QD-RAMP:01:GAIN:SP", "nominal", 1.0),
     ("BR:MAG:QD-RAMP:01:OFFSET:SP", "nominal", 0.0),
     ("BR:MAG:QD-RAMP:01:STATUS:ON", "nominal", "TRUE"),
-    ("BR:MAG:QD:01:CURRENT:RB", "nominal", 38.662),
-    ("BR:MAG:QD:01:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QD:01:CURRENT:SP", "nominal", 38.662),
-    ("BR:MAG:QD:01:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QD:01:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QD:02:CURRENT:RB", "nominal", 39.078),
-    ("BR:MAG:QD:02:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QD:02:CURRENT:SP", "nominal", 39.078),
-    ("BR:MAG:QD:02:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QD:02:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QD:03:CURRENT:RB", "nominal", 39.093),
-    ("BR:MAG:QD:03:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QD:03:CURRENT:SP", "nominal", 39.093),
-    ("BR:MAG:QD:03:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QD:03:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QD:04:CURRENT:RB", "nominal", 38.7),
-    ("BR:MAG:QD:04:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QD:04:CURRENT:SP", "nominal", 38.7),
-    ("BR:MAG:QD:04:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QD:04:STATUS:READY", "nominal", "TRUE"),
     ("BR:MAG:QF-RAMP:01:GAIN:SP", "nominal", 1.0),
     ("BR:MAG:QF-RAMP:01:OFFSET:SP", "nominal", 0.0),
     ("BR:MAG:QF-RAMP:01:STATUS:ON", "nominal", "TRUE"),
-    ("BR:MAG:QF:01:CURRENT:RB", "nominal", 45.784),
-    ("BR:MAG:QF:01:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QF:01:CURRENT:SP", "nominal", 45.784),
-    ("BR:MAG:QF:01:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QF:01:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QF:02:CURRENT:RB", "nominal", 46.277),
-    ("BR:MAG:QF:02:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QF:02:CURRENT:SP", "nominal", 46.277),
-    ("BR:MAG:QF:02:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QF:02:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QF:03:CURRENT:RB", "nominal", 46.294),
-    ("BR:MAG:QF:03:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QF:03:CURRENT:SP", "nominal", 46.294),
-    ("BR:MAG:QF:03:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QF:03:STATUS:READY", "nominal", "TRUE"),
-    ("BR:MAG:QF:04:CURRENT:RB", "nominal", 45.829),
-    ("BR:MAG:QF:04:CURRENT:RB", "clamp", [0.0, None]),
-    ("BR:MAG:QF:04:CURRENT:SP", "nominal", 45.829),
-    ("BR:MAG:QF:04:STATUS:FAULT", "nominal", "FALSE"),
-    ("BR:MAG:QF:04:STATUS:READY", "nominal", "TRUE"),
     ("BR:MAG:SEPTUM:01:CURRENT:SP", "nominal", 800.0),
     ("BR:MAG:SEPTUM:01:STATUS:ON", "nominal", "TRUE"),
     ("BR:MAG:SEPTUM:02:CURRENT:SP", "nominal", 3000.0),
     ("BR:MAG:SEPTUM:02:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:01:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:02:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:03:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:04:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:05:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:06:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:07:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:08:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:09:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:10:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:11:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:12:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:13:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:14:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:15:STATUS:ON", "nominal", "TRUE"),
+    ("BR:MAG:VCM:16:STATUS:ON", "nominal", "TRUE"),
     ("BTS:DIAG:BPM:01:STATUS:VALID", "nominal", "TRUE"),
     (
         "BTS:DIAG:BPM:01:STATUS:VALID",
@@ -1043,6 +1521,24 @@ BASELINE: tuple[tuple[str, str, Any], ...] = (
     ("BTS:MAG:VCM:07:STATUS:ON", "nominal", "TRUE"),
     ("BTS:MAG:VCM:08:STATUS:ON", "nominal", "TRUE"),
     ("BTS:MAG:VCM:09:STATUS:ON", "nominal", "TRUE"),
+    ("ES1:DET:MCA:01:ACQUIRE:SP", "nominal", "FALSE"),
+    ("ES1:DET:MCA:01:COUNTS:RB", "nominal", 1200.0),
+    ("ES1:DET:MCA:01:SPECTRUM:WAVEFORM", "nominal", SPECTRUM),
+    (
+        "ES1:DET:MCA:01:STATUS:ACQUIRE",
+        "responds",
+        {"to": "ES1:DET:MCA:01:ACQUIRE:SP", "for_s": 1.0},
+    ),
+    ("ES1:DET:MCA:01:TEMPERATURE:RB", "nominal", 25.0),
+    ("ES1:MOT:STAGE:01:MOVE:SP", "nominal", "FALSE"),
+    ("ES1:MOT:STAGE:01:POSITION:RB", "nominal", 0.0),
+    ("ES1:MOT:STAGE:01:POSITION:SP", "nominal", 0.0),
+    (
+        "ES1:MOT:STAGE:01:STATUS:MOVE",
+        "responds",
+        {"to": "ES1:MOT:STAGE:01:MOVE:SP", "for_s": 2.0, "value": "MOVING"},
+    ),
+    ("ES1:MOT:STAGE:01:STOP:SP", "nominal", "FALSE"),
     ("GTL:DIAG:BPM:01:POSITION:X", "nominal", 0.0),
     ("GTL:DIAG:BPM:01:POSITION:Y", "nominal", 0.0),
     ("GTL:DIAG:BPM:01:STATUS:VALID", "nominal", "TRUE"),

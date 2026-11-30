@@ -192,15 +192,13 @@ def _required_at_startup(bridge: Bridge) -> list[str]:
 def _write_profile(bridge: Bridge, directory: Path, declared_trigger: str | None = None) -> Path:
     """The page's fragment as a whole profile in *directory*, with a stub triggers file.
 
-    The fragment is wrapped with the two keys every profile carries (``name``,
-    ``data``). A fragment without a ``dispatch:`` block gets the one the page's
+    The fragment is wrapped with the key every profile carries, ``name``. A fragment without a ``dispatch:`` block gets the one the page's
     prerequisites ask for.
     """
     fragment = _example(bridge)
-    profile = {"name": "docs-example", "data": "data", **fragment}
+    profile = {"name": "docs-example", **fragment}
     profile.setdefault("dispatch", {"triggers": "triggers.yml"})
     trigger = declared_trigger or fragment[bridge.profile_key]["trigger"]
-    (directory / "data").mkdir(exist_ok=True)
     (directory / profile["dispatch"]["triggers"]).write_text(
         f"triggers:\n  - name: {trigger}\n    source: webhook\n    action:\n      prompt: Answer.\n",
         encoding="utf-8",
@@ -319,7 +317,10 @@ def test_the_relay_settings_on_the_page_are_the_relays():
 def test_the_teams_env_blocks_are_split_from_commands():
     """A shell command and ``.env`` lines never share one block on the Teams page."""
     text = (PAGES / "microsoft-teams.rst").read_text(encoding="utf-8")
-    for block in code_blocks(text, "bash"):
+    blocks = code_blocks(text, "bash")
+    assert blocks, "the Teams page has no bash blocks"
+    assert _env_blocks(text), "the Teams page has no .env-only bash block"
+    for block in blocks:
         lines = [line for line in block.splitlines() if line.strip()]
         env_lines = [line for line in lines if _ENV_LINE.match(line) and "$(" not in line]
         assert not env_lines or len(env_lines) == len(lines), f"mixed block:\n{block}"

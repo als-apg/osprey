@@ -39,6 +39,7 @@ from osprey.agent_runner import (
 )
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice
 from osprey.agent_runner.clean_env import add_panel_token, build_clean_env
+from osprey.agent_runner.primitives import resolve_chat_models
 from osprey.agent_runner.sdk_context import (
     PermissionResultAllow,
     PermissionResultDeny,
@@ -439,6 +440,19 @@ def default_chat_model(project_dir: str) -> str | None:
     except Exception:
         logger.debug("Could not resolve the default model of %s", project_dir, exc_info=True)
         return None
+
+
+def chat_models(project_dir: str) -> list[str]:
+    """The models a chat in *project_dir* can switch to. BLOCKING; never raises.
+
+    See :func:`~osprey.agent_runner.primitives.resolve_chat_models`. Empty when
+    the config cannot be read: the chat then offers no switch.
+    """
+    try:
+        return resolve_chat_models(Path(project_dir))
+    except Exception:
+        logger.debug("Could not resolve the chat models of %s", project_dir, exc_info=True)
+        return []
 
 
 def _read_render(project_dir: str) -> _RenderFacts:
@@ -993,6 +1007,8 @@ class OperatorSession:
         # The model that answers in this chat, as a tab is shown it: the
         # deployment's default until the child reports the one it runs on.
         self._model: str | None = None
+        # The deployment's model, which a new conversation in this chat starts on.
+        self._default_model: str | None = None
         # Monotonic timestamp of the last turn boundary. Initialized at
         # creation and re-stamped when a turn's reader completes; the chat
         # registry (issue: chat-registry) uses it as its idle predicate.
@@ -1027,6 +1043,11 @@ class OperatorSession:
             self._active_token = None
             return True
         return False
+
+    @property
+    def model(self) -> str | None:
+        """The model that answers in this chat; ``None`` until one is known."""
+        return self._model
 
     @property
     def in_flight(self) -> bool:
@@ -1111,8 +1132,9 @@ class OperatorSession:
         # project's settings and hooks raise reaches ``_can_use_tool``, which
         # puts it in front of the operator on a write-enabled render.
         self._render = await asyncio.to_thread(_read_render, self._cwd)
+        self._default_model = await asyncio.to_thread(default_chat_model, self._cwd)
         if self._model is None:
-            self._model = await asyncio.to_thread(default_chat_model, self._cwd)
+            self._model = self._default_model
         # The side-effect surface, read from the render the child runs in, plus every
         # prefix the render's approval hook asks about: the hook asks on each call, so
         # a standing allow there would do nothing or skip its ask. If either cannot be
@@ -1562,6 +1584,7 @@ class OperatorSession:
                         # result so the turn's consumer sees it too, and the
                         # page draws the boundary where the old log ends.
                         await self._emit({"type": "session_reset"})
+                        await self._restore_default_model(agent)
                     if frame["type"] == "result":
                         saw_result = True
                         if self._background and self._turn_open:
@@ -1655,6 +1678,24 @@ class OperatorSession:
         )
         self._transcript_id = reported
         return moved
+
+    async def _restore_default_model(self, agent: AgentSession) -> None:
+        """Put a conversation the child started on its own (``/clear``) on the default model.
+
+        A model picked with :meth:`set_model` lasts for the conversation it was
+        picked in; the child outlives that conversation, so the pick is undone
+        here. A switch the CLI refuses leaves the pick and is logged.
+        """
+        default = self._default_model
+        if default is None or default == self._model:
+            return
+        try:
+            await agent.set_model(default)
+        except Exception:
+            logger.warning("Could not restore the default model %s", default, exc_info=True)
+            return
+        self._model = default
+        await self._emit({"type": "model", "model": default})
 
     async def _emit_context(self, agent: AgentSession) -> None:
         """Send the context window's reading as a response ends, when the CLI gives one.
@@ -1804,6 +1845,42 @@ class OperatorSession:
         if token in self._consumers or token == self._orphan_token:
             return
         self.release_turn(token)
+
+    async def set_model(self, model: str, *, turn_token: int | None = None) -> None:
+        """Switch the model that answers in this chat, between turns.
+
+        The conversation goes on with *model* from the next prompt, and every
+        feed is told with a ``model`` frame. A conversation the child moves to
+        on its own (``/clear``) goes back to the deployment's model (see
+        :meth:`_restore_default_model`), and so does a new child.
+
+        Args:
+            model: The model id to answer with.
+            turn_token: The guard of a turn the caller holds and has not yet
+                run: the switch then goes ahead of that turn's prompt.
+
+        Raises:
+            TurnInProgressError: When a turn is in flight or the CLI is
+                answering on its own; the switch waits for the agent to be idle.
+            RuntimeError: When no agent runs for the chat.
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        agent = self._connected_agent
+        if agent is None:
+            raise RuntimeError("no agent runs for this chat")
+        if self._turn_open or self._pending_turn or self._in_response:
+            raise TurnInProgressError("a turn is in flight for this session")
+        if turn_token is not None and turn_token == self._active_token:
+            await agent.set_model(model)
+        else:
+            # The guard keeps a prompt from starting while the switch is on its way.
+            token = self.acquire_turn()
+            try:
+                await agent.set_model(model)
+            finally:
+                self.release_turn(token)
+        self._model = model
+        await self._emit({"type": "model", "model": model})
 
     async def interrupt(self) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.

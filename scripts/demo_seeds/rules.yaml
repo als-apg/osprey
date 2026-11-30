@@ -1,6 +1,6 @@
 # The simulated motion of the example facility's float readbacks, one row per
 # signal class. `reseed.py` stamps each row's `noise` and `drift` into
-# src/osprey/templates/facilities/example/seeds.yaml.
+# src/osprey/templates/facilities/example/simulation/seeds.yaml.
 #
 # A row matches a channel by its device's `class` (records/devices.yaml) and the
 # channel's `signal` (records/channels.yaml). An optional `machine` (the first
@@ -91,36 +91,6 @@
   machine: BTS
   noise: {value: 5, unit: µm}
   source: single-pass BPM resolution
-
-- class: BeamPositionMonitor
-  signal: position_x_readback
-  machine: LINE
-  noise: none
-  source: model-computed trajectory, served without simulated motion
-
-- class: BeamPositionMonitor
-  signal: position_y_readback
-  machine: LINE
-  noise: none
-  source: model-computed trajectory, served without simulated motion
-
-- class: Quadrupole
-  signal: current_readback
-  machine: LINE
-  noise: none
-  source: model-served supply readback, served without simulated motion
-
-- class: HCorrector
-  signal: current_readback
-  machine: LINE
-  noise: none
-  source: model-served supply readback, served without simulated motion
-
-- class: VCorrector
-  signal: current_readback
-  machine: LINE
-  noise: none
-  source: model-served supply readback, served without simulated motion
 
 - class: BeamPositionMonitor
   signal: position_offset
@@ -433,6 +403,16 @@
   noise: {value: 0.19, unit: C}
   source: water-temperature RTD readout, as the storage-ring cavities
 
+- class: Stage
+  signal: position_readback
+  noise: {value: 1, unit: µm}
+  source: stage encoder readout
+
+- class: Detector
+  signal: temperature_readback
+  noise: {value: 0.05, unit: degC}
+  source: detector head temperature sensor readout
+
 - class: Dipole
   signal: current_setpoint
   tolerance: {value: 0.05, unit: A}
@@ -577,3 +557,8 @@
   signal: phase_setpoint
   tolerance: {value: 0.1, unit: deg}
   source: RF phase loop settle band
+
+- class: Stage
+  signal: position_setpoint
+  tolerance: {value: 0.01, unit: mm}
+  source: stage in-position band, ten encoder steps

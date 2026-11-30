@@ -6,6 +6,7 @@
        in app.js, as a follower: the web terminal's own chrome owns theming
        and broadcasts it here. -->
   <script src="/design-system/js/theme-boot.js"></script>
+  <script type="module" src="/design-system/js/page-ready.js"></script>
   <link rel="stylesheet" href="/design-system/css/tokens.css">
   <link rel="stylesheet" href="/design-system/css/base.css">
   <link rel="stylesheet" href="/design-system/css/primitives.css">
@@ -236,13 +237,7 @@
         <!-- Form view -->
         <div id="config-form-view">
           <div class="settings-form" id="config-form-fields">
-            <div class="settings-empty">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="12" cy="12" r="3"/>
-                <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09"/>
-              </svg>
-              <span>Loading config...</span>
-            </div>
+            <div class="osprey-loading osprey-loading--compact osprey-state" role="status"><svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"></path></svg><p class="osprey-loading-text osprey-state-message">Loading the configuration</p><div class="osprey-loading-bar" aria-hidden="true"></div></div>
           </div>
         </div>
         <!-- Raw YAML view -->

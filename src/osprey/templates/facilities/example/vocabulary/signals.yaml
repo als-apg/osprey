@@ -1,0 +1,5 @@
+# Bundled with OSPREY: the example facility. Delete this line to make the file yours.
+- name: counts_readback
+  description: Total counts a detector recorded in its last acquisition.
+- name: spectrum_readback
+  description: Counts per energy channel a detector recorded in its last acquisition.

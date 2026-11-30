@@ -42,7 +42,7 @@ names another one explicitly.
    osprey health             # Check system health
    osprey channel-finder     # Channel finder CLI
    osprey knowledge          # Facility knowledge bundles and graph corpus
-   osprey facility           # Check and show the facility description under data/facility/
+   osprey facility           # Check and show the facility description under facility/
    osprey app                # Make and check a deployment's apps
    osprey sim                # Simulation scenario commands
    osprey ariel              # ARIEL logbook search service
@@ -103,10 +103,17 @@ output, and durable state:
    DIRECTORY/
      profile.yml                    the manifest; everything the preset configures
      providers.yml                  the model-provider catalog `provider:` picks from
-     data/ tiers/ apps/ triggers.yml  the material it names — yours to edit
+     facility/ web/                 the facility tree and the web content — yours to edit
+     tiers/ apps/ triggers.yml      the material the profile names — yours to edit
      .env                           provider keys, seeded from your shell
      build/                         rendered by `osprey build`; gitignored
      var/                           agent memory and audit log; gitignored
+
+An active ``dispatch:`` or ``va_archiver:`` block is written whole, so that
+its run limits and identity can be read and changed where the block sits: each
+key the preset leaves unstated appears at its default, with a one-line comment.
+Keys the build derives (the ports it takes from ``port_base``, the archiver
+host) or that have no default are left out.
 
 ``git init`` and an initial commit run at the end, unless a git repository
 already encloses the target or ``--no-git`` is given.
@@ -125,13 +132,13 @@ deployment onto another thousand-port block, e.g. ``--set port_base=42000`` —
 handy for a second stack beside one already on the default 10000 block).
 
 ``--force`` — Re-materialize the source zone of an existing deployment
-repository, discarding edits to ``profile.yml``, ``data/``, ``tiers/``,
-``apps/``, ``triggers.yml``, ``web-terminal-context/``, ``watchdogs/``, and
-``.env.example``. In ``providers.yml`` the entries OSPREY ships are reset to the
+repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
+``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
+``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/``. In ``providers.yml`` the entries OSPREY ships are reset to the
 packaged values and the ones you added are kept. Never touches ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
-``ci-extra.yml``, the CI file, ``scripts/verify.sh``, ``mcp_servers/``, or
-``rules/``.
+``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
+or ``agent/rules/``.
 
 ``--reset`` — Start over on a name used before. Deleting a deployment's
 directory leaves its containers and data volumes behind, because they are keyed
@@ -146,6 +153,8 @@ no container runtime answers. To keep the old data instead, pass
 ``--reuse-stores`` to ``osprey up``.
 
 ``--no-git`` — Skip ``git init`` and the initial commit.
+
+.. _cli-osprey-init-revalidate:
 
 ``--revalidate [--preset NAME]`` — Bring an existing deployment repository to
 this OSPREY in place: the current profile vocabulary, what the presets changed
@@ -178,6 +187,13 @@ output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
 retired per-tool policies for switch-governed tools are removed. Prints
 a diff to review and commit.
+
+A repository at a retired layout is moved to the current one (``git mv`` where
+tracked), and the lines that name a moved path are rewritten. What stays with
+you is printed under "Left for you to do by hand"; that includes the commands
+for a facility tree in another repository, such as a mounted machine repository
+(:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
+the run leaves to you are under :ref:`profile-root-migration`.
 
 The step is one-way: an older OSPREY refuses the revalidated repository. To go
 back, check out the repository as it was before the commit and install the
@@ -256,7 +272,7 @@ directory. ``TARGET`` names a different profile to check instead — a login
 file under ``tiers/``, or a directory holding a ``profile.yml``.
 
 Resolves ``extends:`` chains and runs the full consistency check — convention
-directories, the ``data:`` tree, service templates, lifecycle steps, env vars —
+directories, the facility tree, service templates, lifecycle steps, env vars —
 then lints the declared web stack against the config a build would render. Every
 problem found is reported, not just the first. Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
@@ -344,7 +360,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
 ``osprey profile validate TARGET``
    Check a profile without building anything. ``TARGET`` is a directory holding
    a ``profile.yml`` or a path to a profile file. Resolves ``extends:`` chains
-   and reports every problem found — convention directories, the ``data:``
+   and reports every problem found — convention directories, the facility
    tree, service templates, lifecycle steps, env vars. Exits 0 when valid, 2
    with the accumulated errors when not. Inside a deployment repository, plain
    ``osprey validate`` checks that repository without naming a target.
@@ -398,7 +414,7 @@ Render this deployment repository's ``build/`` from its profile.
 
 Run it with no arguments, anywhere inside a deployment repository. It walks up
 to the repository's ``profile.yml`` and renders the whole output zone from it:
-``config.yml``, the OSPREY agent artifacts, the data tree, the service templates
+``config.yml``, the OSPREY agent artifacts, ``data/``, the service templates
 and the compose files that deploy them.
 
 ``build/`` is derived in full and holds nothing durable — your keys are in
@@ -409,6 +425,11 @@ previous build exactly as it was and still able to stop the stack it started.
 
 It renders files, never containers: rebuild while the stack is up and the change
 takes effect at the next ``osprey up`` or ``osprey restart``.
+
+Before rendering, in every mode, it refuses an application the ``apps:`` block
+names whose ``contract`` number differs from this OSPREY's, or whose Python
+imports OSPREY outside the modules apps may use, or a module or name that does
+not exist (:doc:`/reference/contracts/app-contract`).
 
 ``-s, --stream`` — Stream lifecycle step output in real time.
 
@@ -508,9 +529,11 @@ Stop this deployment, keeping all data. It renders nothing; destroying data is
 If ``build/`` is gone or was never rendered, ``down`` does not re-derive the
 compose files from ``profile.yml`` — those describe what would be started now,
 not what is running. Instead it stops the services the last start recorded, in
-the compose project it recorded, and leaves any container another checkout
-created. That is the recovery path for a ``build/`` deleted while the stack was
-up.
+the compose project it recorded. That is the recovery path for a ``build/``
+deleted while the stack was up.
+
+While another checkout of this repository holds the project name, ``down``
+refuses, names that copy, and stops nothing.
 
 A deployment whose record names no services, or a repository with no record, is
 stopped by the label this repository put on its containers. Containers are
@@ -581,9 +604,11 @@ What survives, the plan lists before you confirm:
 - ``var/archive/`` — the archive: the record's daily exports, with the artifact
   and Bluesky copies beside them;
 - ``var/state/`` — each identity's locks, leases and markers;
+- ``var/runtime/`` — the Bluesky document-plane certificates ``osprey up``
+  minted, which the next start keeps rather than rotating;
 - everything in ``.env`` that a deploy did not mint — your provider keys.
 
-The source zone is never touched: ``profile.yml``, ``data/``, ``tiers/``,
+The source zone is never touched: ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml`` and ``.git`` are exactly what they were.
 
 Reset refuses, touching nothing, while a host ``osprey web``, ``chat`` or
@@ -1161,7 +1186,7 @@ up`` seeds the store from that view. See
 
 .. code-block:: bash
 
-   osprey knowledge seed-from-ttl data/facility/knowledge
+   osprey knowledge seed-from-ttl facility/knowledge
    osprey knowledge validate
 
 .. _cli-osprey-app:
@@ -1184,13 +1209,16 @@ is :doc:`/how-to/apps/index`.
 
 ``osprey app check [--repo DIRECTORY]``
    Run what ``osprey build`` checks of the applications the ``apps:`` block of
-   ``profile.yml`` names, then the import boundary over each of their Python
-   packages, that ``panel/index.html`` passes the panel validator's page rules
-   (the three design-system sheets, the theme boot script, the font sheet, no raw
-   hex colour, the page-ready mark) and every class the panel sets has a CSS
-   rule, ESLint over ``panel/`` when it holds JS, and Vitest over
-   ``tests/**/*.test.{js,mjs}`` when that matches a file. Prints every violation
-   with its application, field and rule, and exits 1. An ``apps/<name>/`` the block
+   ``profile.yml`` names — the contract number, the manifest and the import
+   rules over each of their Python packages — then that ``panel/index.html``
+   passes the panel validator's rules (the
+   three design-system sheets, the theme boot script, the font sheet, no raw hex
+   colour, the page-ready mark, no module of its own loaded ``async``), ESLint
+   over ``panel/`` when it holds JS, and
+   Vitest over ``tests/**/*.test.{js,mjs}`` when that matches a file. Prints every
+   violation with its application, field and rule, and exits 1. A panel rule that
+   only reports (a class with no CSS rule) is printed as
+   ``[undefined_class: report]`` and does not fail the check. An ``apps/<name>/`` the block
    does not name is reported and not checked. An application an installed package
    ships is checked too; its violations name the
    distribution (``<dist>:<module path>/<file>``). The JS checks execute the
@@ -1203,13 +1231,26 @@ is :doc:`/how-to/apps/index`.
 osprey facility
 ===============
 
-Check and show the facility description under ``data/facility/`` and import
+Check and show the facility description under ``facility/`` and import
 an export into it. See :doc:`/how-to/import-mml-export` for the import end to end.
+The operator screens drawn from the built facility are written by
+``osprey-panels``, a command of its own that is installed from a checkout: see
+:ref:`reference-osprey-panels`.
 
-``osprey facility validate [--repo DIRECTORY]``
-   Run every check ``osprey build`` makes of ``data/facility/`` and render the
+``osprey facility validate [--repo DIRECTORY] [--all-limits]``
+   Run every check ``osprey build`` makes of ``facility/`` and render the
    facility views against the repo's main profile in a temporary directory.
-   Nothing is written into the repo. A clean tree exits 0, and each model with
+   Nothing is written into the repo. A clean tree reports two limits findings
+   on stderr, each a ``limits:`` count line and one indented line per
+   address, sorted: the setpoints with no limits record (the target serves
+   them writable with no range when ``control_system.limits_checking.mode`` is
+   ``optional``, and refuses writes to them otherwise), and the limits records
+   that lack what would make their setpoint writable (the missing
+   ``min_value`` or ``max_value`` of a float or int setpoint, ``writable: true``
+   on any other), each with the bounds it does state and what it lacks; a
+   record that says ``writable: false`` is not listed. A finding lists its first ten addresses and counts the
+   rest; ``--all-limits`` lists every one. The findings change nothing,
+   the exit code included, and a finding with no address is not printed. A clean tree exits 0, and each model with
    a kept ``imported/mml/<model>.response.json`` prints one
    ``response check <model>: …`` line on stderr, pass or fail; a failing check
    exits 1 before the render. When the check left rows out of the comparison,
@@ -1225,7 +1266,7 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
    modulo the deck's length, and both ``osprey build`` and this command print
    one ``facility: place-wrapped: device <id> — …; fix: …`` warning per device
    on stderr; the exit code is unchanged.
-   Each link of a knowledge page under ``data/facility/knowledge`` that the
+   Each link of a knowledge page under ``facility/knowledge`` that the
    facility file does not hold, a ``device_id`` that is no device id or a
    ``facility:`` link in the body that names no channel or device (or, as
    ``facility:place/<id>``, no place), prints one
@@ -1304,12 +1345,12 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
 
 ``osprey facility import``
    Group for the importers that write an export as sources under
-   ``data/facility/imported/``; the importers are ``mml``, ``list`` and
+   ``facility/imported/``; the importers are ``mml``, ``list`` and
    ``relations``.
 
 ``osprey facility import mml EXPORT... [--repo DIRECTORY]``
    Write MML exports as the mml layer's sources under
-   ``data/facility/imported/mml/`` and seed each authored file that does not
+   ``facility/imported/mml/`` and seed each authored file that does not
    exist yet. ``EXPORT`` is an export's ``<stem>.ao.json``; give every export
    the mapping names. Each export's deck is held to the lattice fingerprint
    the export states: a deck with another element count, family-name digest
@@ -1322,14 +1363,14 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
    states no fingerprint prints one ``import mml: deck unchecked:`` line.
    The mapping is then checked against the exports: a
    problem prints one ``<key>: <message>`` line per problem, then
-   ``<n> problems in data/facility/imported/mml/mapping.yaml; fix each and
+   ``<n> problems in facility/imported/mml/mapping.yaml; fix each and
    check again.`` (``1 problem`` for one), writes nothing and exits 1. A system
    the mapping names and no given export carries is one such line,
    ``models.<system>: <system> is no exported system``. A mapping with the
    wrong structure, or a profile that does not resolve, prints a one-line
    failure with its cause and exits 1. Before it reads an export, the import runs one step that every format runs.
    Hand-written records of a kind the format writes print
-   ``import mml: data/facility/ holds hand-written <kinds> records, which this
+   ``import mml: facility/ holds hand-written <kinds> records, which this
    import writes:``, each file, and a remedy, then exit 1 with nothing changed.
    A facility that already holds an imported layer is not refused: records
    written by hand beside a layer stay.
@@ -1346,7 +1387,7 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
 
 ``osprey facility import list FILE [--repo DIRECTORY]``
    Write a CSV channel list as the list layer's sources,
-   ``data/facility/imported/list/channels.yaml``, one channel record per row.
+   ``facility/imported/list/channels.yaml``, one channel record per row.
    It runs the same step as the mml import under the prefix ``import list:``,
    refuses only hand-written channel and device records, and seeds the knowledge
    stub. ``FILE`` is UTF-8 CSV whose header row names
@@ -1357,7 +1398,7 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
    whose first row names no ``address`` column holds one address per line.
    ``s`` and ``model`` are the position of the row's device: for each device a
    row names, the import writes ``id``, ``s`` where stated and ``model`` when
-   stated, to ``data/facility/imported/list/devices.yaml``, and no other
+   stated, to ``facility/imported/list/devices.yaml``, and no other
    device field, so the device merges with one another source declares, or is
    created holding only its id and position. A list naming no device leaves
    no ``devices.yaml``. ``osprey build`` places a device with an ``s`` by the
@@ -1377,7 +1418,7 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
 
 ``osprey facility import relations TABLE --layer NAME [--names FILE] [--places FILE] [--members FILE] [--stub-unknown] [--repo DIRECTORY]``
    Write relation tables as the sources of the layer ``NAME`` under
-   ``data/facility/imported/<NAME>/``. ``TABLE`` holds the claims;
+   ``facility/imported/<NAME>/``. ``TABLE`` holds the claims;
    ``--names``, ``--places`` and ``--members`` name the three optional tables
    the claims lean on. The tables and their columns are in
    :ref:`how-to-describe-your-facility-relations`. A device end the facility
@@ -1394,368 +1435,35 @@ an export into it. See :doc:`/how-to/import-mml-export` for the import end to en
    and exits 1. A profile that does not resolve prints a one-line failure and
    exits 1. A profile that states ``machine:`` imports into that machine root.
 
-``osprey facility panels``
-   **Experimental.** The commands, the rule tables under ``panels/``, the
-   ``draw.json`` settings and the screens they write may change in any release,
-   without a compatibility path.
-
-   Group for the operator screens drawn from the built facility. Both verbs
-   read the facility file ``build/facility.json`` (``--facility FILE`` names
-   another; neither verb builds) and the rule tables in ``panels/`` beside the
-   facility tree (``--tables DIRECTORY`` names another), and draw with the
-   settings in ``draw.json`` beside the tables (``--draw FILE`` names another;
-   with neither, the empty settings, and one line says so). Its optional
-   ``write_under`` lists place ids a write keeps to: the home, those places and
-   the places within them, the devices placed there, each device in no place one
-   relation joins to one of those, and each group with one of those devices as a
-   member. A written screen links only to files of the same write: it names a
-   screen the write does not produce as text, without a link, and
-   ``index.json`` lists those screens under ``outside``. Under it the home lists
-   only what the write keeps,
-   the kept places that lie in no kept place at the top and one line naming the
-   places the write keeps to, and the not-placed indexes only kept devices; a
-   group is cut to its kept members, and a group cut to the same members as
-   another is written once (the one all of whose members are kept, else the
-   first by id); the other holds no members under the scope, so screens name the
-   kept one. ``check`` reads the same key: a screen outside it may
-   be absent, and only the health rules of what it keeps must be read. The
-   screens are
-   Canopy Screen-IR documents, one file per screen, in nine view kinds:
-   ``home`` (the one screen above all others: the top places, those that hold
-   a device of a model first as the machines and the others below, every set under
-   its class and every group with no set view, and what is in no place, by
-   class, each class opening a page of its devices, so every screen is reached
-   from it), ``card`` (one device, its signals, picture, relations and calibration
-   records), ``channels`` (every channel of a device with more than a card
-   lists, grouped by role, then record type: the one plain list), ``set`` (the members of a group as a grid), ``calibration`` (one
-   calibration kind over a set), ``place`` (a place's devices in beam order
-   with a band of key numbers: positions are each device's pose in its model's
-   beam frame, else its ``s`` along its model. A model's beam frame is the
-   ``positions.csv`` frame in which most of its devices' rows state an ``s_m``
-   and assume nothing (the devices with no model count as one more model), so
-   two rings each have their own; a tie goes to the frame with the most such
-   rows of all devices; a frame where fewer are stated is a local frame; one strip keeps to the beam path most of its
-   devices are on, the others wait in its tray (a device's card says which
-   position it uses and where it is read from, and gives the facility file's
-   ``s`` beside a pose that differs from it by more than 1 cm), and a stretch across a ring's
-   start is drawn in one piece; a card's strip window reads on across the start
-   the same way. A ring is a model the facility file marks ``periodic``, at its
-   ``length``, and a beam frame takes the length of its model), ``rack`` (a rack elevation, chassis at their
-   unit; a half-width unit, whose ``located_in`` claim states ``side`` ``L`` or
-   ``R``, fills that half, two halves of one unit side by side), ``rollup`` (the health of a place and everything in it, level by
-   level; a place with at least two children along a beam path the facility
-   file marks ``periodic``, going round it (no gap between their positions half
-   the ring or more, so one sector's places are no ring), draws them as arcs of
-   a ring, in beam order) and ``checkout`` (every setpoint beside its readback).
-
-   Every screen but the home leads back to it first in its crumbs, then out
-   through the places around it (to each place's view where it has one). The
-   ways down meet at a device's card: by place (a place view's racks open their
-   elevations, its sets their set views) and by system (the roll-up of one
-   system within a place opens the sets of its devices); a set opens its
-   members' cards, and a card names its sets on a line of their own above its
-   sources. A place's card draws at most 60 lights of its own channels and
-   counts the rest, which its roll-up reads. Controls of one group that share
-   a word are each named by what tells their channel apart ("Enable CH2"), and
-   a device whose presses all stand on its front has no operate block.
-
-   A set is a group whose ``kind`` is ``family`` (the default; a ``section`` is
-   never a set) and whose members are all devices of one class; ``check``
-   notes a family that is no set only because some members are no device of a
-   stated class (``unset_group``, naming them). A set of more than 96 members
-   is paged by its rows, each page linking the others; a member with no health
-   light shows the value its card's first key tile shows. A device whose card
-   lists counts rather than its channels gets a roll-up of its own, paged at
-   400 rule-bearing channels, which its node in the place roll-up opens: every
-   rule-bearing channel is read by exactly one roll-up page.
-
-   The rule tables are CSV files, each held to its header, and each may be
-   absent. What the facility file states is the default, and a table states
-   only what it does not: a setpoint's readback is its channel's ``pair`` and
-   nothing else (a pair the build derives is marked inferred, with its rule), a thing's short name what ``names.csv`` states,
-   else its ``label``, else the last ``:``- or ``/``-separated part of its id, a
-   channel is drawn by its ``role`` (a setpoint as an entry
-   beside its readback, a readback as a value; ``record_types.csv`` names its
-   record type and, where its ``drawn_as`` is not empty, any other drawing), and a channel on a device that states a
-   ``signal`` plays that signal as its role on the device's card, shown as an
-   entry, a word or a value by how it is drawn, a state that ``panels/health.csv`` rows
-   rule as a lamp; such a role says what the channel is, never how it is pressed:
-   a writable channel no row names is offered as any such channel is (a choice
-   of its stated words, an action, an entry) (``channel_roles.csv`` names
-   walked scopes, labels, presses and channels with no signal; a row's stated
-   ``label`` is the word the card shows for the channel on every tile, value row
-   and group title, and stays in front of what tells two channels of one role
-   apart, while a choice's or an action's label is the word on its press). ``check``
-   prints one ``redundant: <table>: <n> rows`` line per table whose rows only
-   restate the facility file or these defaults with no column of them read for
-   anything else (a
-   ``channel_roles.csv`` row without which every device it matches plays the same
-   roles in the same order, read the same, so never a press), so a
-   deployment can delete them, and one ``redundant: record_types.csv drawn_as``
-   line for the rows whose ``drawn_as`` is their role's: their record type is
-   read, so the row stays and only that value may be left empty.
-   The tables: ``positions.csv``
-   (where a thing sits), ``record_types.csv``,
-   ``panels/health.csv`` (the state a channel's value means: ``normal``,
-   ``warn``, ``bad``; a value no row names is ``unknown``, and one that two
-   sources give two states is ``disagree``),
-   ``excluded.csv``, ``pictures.csv``, ``names.csv``, ``metrics.csv``,
-   ``probe_pictures.csv``, ``calibration_kinds.csv``, ``calibrations.csv``,
-   ``calibration_curves.csv``, ``state_labels.csv`` (the word each value of a
-   discrete channel means; a command's button reads the word for the value it
-   writes, else the action its channel's name says), ``units.csv`` (a channel's
-   unit and the divisor its raw value is shown through), ``channel_roles.csv``
-   (what a channel is to a device card, by class and name pattern; its ``scope``
-   is ``device``, ``parts``, or a relation type of the vocabulary that runs from
-   a device to a device, such as ``read_out_by``, ``controlled_by`` or
-   ``interlocked_by``, walked from the device and its pattern filled from the
-   relation's port) and
-   ``card_recipes.csv`` (a class's card recipe, optionally for the devices under a
-   place, a part by its whole's place, or whose id matches a pattern; the first
-   row that takes a device wins),
-   ``card_sections.csv`` (a recipe's drawn sections in order) and ``chains.csv``
-   (the hops of a recipe's chains: each walks one relation in one direction from
-   the device or an earlier hop, keeps the things its ``to`` filter takes, and
-   shows its roles in the block; a hop that reaches nothing is a dashed "not
-   stated" block, two answers are stacked as contested) and ``symbols.csv`` (how
-   every strip, a card's and a place's, draws a device of a class, optionally
-   only those whose id matches a pattern: one of the drawing's symbols and a
-   lane above, on or below the beam pipe; a place's strip has one lane off the
-   beam; a class no row names is not drawn on a strip). ``draw.json`` keeps
-   only ``colours`` and ``annotate`` (both keyed by symbol) and
-   ``write_under``; a rack is a place some ``located_in`` claim gives a unit in. A strip section draws the devices of its
-   classes within its window of the device along the beam, to scale, each with
-   the value of the section's role (a window of 3 m either side when the section
-   states none); a device placed only by a place around it is drawn in a dashed
-   bracket over that place's stretch (the place's own position and those of the
-   devices in it), the window widened to hold it, and a card
-   whose device is placed by neither says "where it sits is not stated".
-   ``fronts.csv`` (a recipe's connectors: one row per connector or numbered range
-   ``Outlet{n}``, by face, group and order) draws a front section: the connectors
-   at one pitch on a panel body, numbered by a stated count, else the served
-   channels that match the row's ``channel``, else the sockets that exist as things
-   of their own (``<device>:<connector>``), else the ports the relation states, in
-   number order; under each, what is on it (the thing whose ``far_relation`` names
-   that port, ``in``; the device's own relation from it, ``out``; both sides of a
-   socket thing, ``socket``), a dashed "—" where nothing is stated and every thing,
-   dashed and "contested", where a side has two; its state lamp; under the line,
-   in bands each labelled at the left (the role's title and unit, "press" for
-   the buttons; where every connector has as many rows and the labels at each
-   place end alike, one band per place, labelled with the words they share),
-   the section's
-   roles of that connector and its presses (drawn there, not again under
-   operate). A row's optional ``roles`` column (``;``-separated) names the section
-   roles its connectors carry; empty means every section role. A role binds to a
-   connector only through a row that lists it, so two groups numbered alike
-   (outlets 1-8, phases 1-3) never take each other's channels; on a connector
-   with no number the listed roles bind the device's channel of that role whose
-   name carries the connector's name. A ``{n}`` row with ``roles`` and no
-   ``channel`` is numbered by the last number of the device's channels of its
-   first role, with no lamp; a device that serves none gets no such group. A
-   connector with no number whose row lists ``roles`` is left out on a device
-   where neither its lamp nor any listed role binds, and a group all of whose
-   connectors are left out is dropped. ``far_relation`` and ``far_direction``
-   are given together or both left empty; a row with neither is a reading, and
-   a group whose connectors wrap onto a second line names it "<group>
-   (continued)"; a group of readings is a table on a line of its own: no socket, cable or far end, the connectors'
-   names as column heads, the lamps first in a "state" band, then a band per
-   role. Clients the relation names on no stated port
-   are drawn apart by class, unless the row's optional ``apart`` column says
-   ``no``: then only the clients on a stated port are drawn; a range with nothing in it is left out. ``write``
-   prints per recipe the connectors with something stated, contested or nothing,
-   the readings apart, and the devices with every connector that is not a reading
-   stated, some, none, or readings only. A ``ring-strip`` section draws a group
-   (``same place``: the devices of the card's recipe in the device's place; or
-   ``<relation> <direction>``: the devices that relation names) one column each,
-   by ring position, else in number order with "in number order: positions not
-   stated", each with the value or lamp of the first of the section's roles it
-   plays (an empty ring where it plays none), the device in focus and every other
-   opening its card; values are shown as numbers, since no table states a scale
-   for a bar. When the members have places, they run by place, a row each
-   under the place's name, at the finest level of the place tree that gives two
-   to eight places, in ring order (in number order without positions), those
-   with no place last; over the strip, "giving <first role> now: n of m" counts
-   the lamps ok now with one formula over the same lamps' rules, or, when that
-   formula is too long, each place's row counts its own. Inside a place a
-   member shows the last segment of its id (two alike keep what follows the part
-   of their ids they share), its full id on hover. A chain hop, a front
-   connector's far end or a ring-strip member that rests on a relation claim
-   with ``basis: inferred`` says "inferred" beside it, the claim's ``rule`` on
-   hover ("the rule is not stated" when it has none); when every member of a
-   ring-strip is inferred, its caption says it once ("all 12 inferred: <rule>")
-   and no member does; when most are, the caption says "inferred unless marked
-   stated: <rule>" and only the others are marked "stated". A ``ladder`` section draws the section's first role against the
-   others as set points, evenly in their order (not to scale), each with its live
-   value, and the live value as a dot in the gap between the set points it lies
-   between; a set point not served is left out and named, and ``write`` counts
-   the ladders drawn whole. A ``section`` row with a ``focus`` relation
-   (``part_of``) draws a part's card: the thing that relation names, drawn as its
-   class's picture with the part outlined in the focus colour (the picture rows
-   whose ``signal`` matches a channel of the part), and beside it what is stated
-   about the part (its relations, each opening the other thing) and, dashed, what
-   is not (its owner, its place on the drawing, a drawing at all, each hop of the
-   recipe's chains that found nothing). A ``curve`` section draws the points of
-   the claim in force of the calibration kind its ``members`` names (an
-   excitation curve) as dots joined by a line, the least and most of each axis
-   at its corners and the claim's source under it; the operating point is not
-   drawn, since no table states the conversion from set point to current. A
-   device with no such curve says none is stated. The claim in force is the
-   newest accepted one: a contested claim is never in force nor a base value; it
-   is named "contested, not in force" beside the value in force, alone it makes
-   the row and its cell "contested" with no value, and a contested curve is not
-   drawn. The calibration block is the
-   ``calibration-strip``. A device with no place of its own and an accepted
-   ``part_of`` to a placed whole stands where the whole is: in its crumbs, on
-   strips at the whole's position, and its card says "in <place> by its whole
-   <whole>". A device that is an endpoint of channels another device holds (a
-   family's shared supply) shows that supply's value roles read-only under
-   "shared supply <id>", with a link to the supply's card; the supply's presses
-   stay on its own card. A device gets a card when it has a channel its card shows (one on it, one it
-   is an endpoint of, or one a ``channel_roles.csv`` row walks to from it) or a
-   drawing (a ``card_recipes.csv`` row or a ``pictures.csv`` row that applies to
-   it); a pose or a relation alone gives none. ``cards.csv`` (action, class,
-   under, devices, attribute, when, owner_relation, owner_direction, owner_to,
-   reason, source) holds the exceptions: ``action`` ``keep`` gives the devices a
-   row selects a card, ``drop`` takes theirs. ``class`` ``*`` matches any class,
-   ``under`` holds a device whose place is it or lies within it, and a part by
-   its whole's place (a part with no place of its own sits where its whole sits), ``devices`` is an id pattern, ``attribute`` is ``name=value``, a
-   value the device's ``attributes`` map states (a list value matches each of its
-   items), and ``when`` is ``no-channel`` (no channel its card shows),
-   ``no-drawing`` (no recipe, no picture) or both joined by ``;``. Every selector a
-   row states must hold, and the first row that selects a device decides. A
-   ``drop`` row may name an owner by a relation and a direction (a ``keep`` row
-   may not): the device is drawn on its owner's card, a link to it opens that
-   card, and ``index.json`` lists it under ``drawn_on`` with the owner's screen. A
-   device with no card and no owner found gets no screen and no entry: a related
-   card names it without a link. ``check`` counts the devices with no card, those
-   the default alone leaves without one, and how many devices each row decides. A device card is drawn:
-   its title line, up to five key tiles (the ``metrics.csv`` rows of view
-   ``card`` whose ``level`` names its recipe, else its roles, but never a role
-   whose word is a ``nameplate`` signal, which says what the device is, not how
-   it is (a ``channel_roles.csv`` row giving the channel another word overrides
-   it); a tile's measure is
-   ``value`` or ``word`` of the role's first channel, or over every channel of
-   the role on the device ``count_true`` shown "k of N", ``max`` or ``sum``, a
-   dash and "one of N has no value" while any member has none), its relations as
-   a chain of blocks (the device's own block showing only roles one channel of
-   it plays: a role played per connector or member is not rows there), its
-   drawings (a drawing none of whose parts has a place is a compact row of
-   blocks, each the part's name over its signal's light and value, with
-   "arrangement not stated", not an empty frame; a picture any of whose rows
-   has state ``schematic``, or that is drawn wholly at the default proportions,
-   says "schematic, not to scale" in its caption, while a stated scale keeps its
-   bar; a light is ``disagree`` only at
-   a value its rows give two states, so a value every row calls normal is
-   normal), an operate block (its control roles, else its
-   writable channels: a choice of stated states, an action, or a typed value
-   applied with Apply, never a text record (``drawn_as: text``: Apply writes
-   only a number, so it stays in the channels view), a line beside Apply saying what it will write from the
-   same formula as its press value; more than six entries of one role are a grid
-   of three columns under the role's title, their line naming no channel (each
-   on hover), and an entry of a front's role on a connector is set under the
-   front, named by the connector; press groups side by side, up to three; a choice with one
-   stated value is an action with the live status beside it; "no operator
-   actions stated" when there is none), every channel the card is about in a
-   grid (its own, and of a device its roles reach the channels beside the ones a
-   role names; up to 60; a device with more shows the counts by
-   owner and opens its ``channels`` view), then one muted line for where it is
-   and one for its sources (the count of statements and their documents, each
-   statement on hover). A channel ``channel_roles.csv`` gives the role
-   ``internal`` (a driver's own record) is never offered and never listed on a
-   card, only counted. A relation the chain names is drawn once per thing it
-   reaches after the ``to`` filter (the place for ``located_in``, a device for
-   the rest); only two distinct things after the filter make the hop contested,
-   both named (a claim's own standing does not); a hop after a step that reached
-   several things walks from each and unites what they reach. A button writes
-   only a value a source states (a role's press value or the value of its state
-   word) or one marked inferred (a role's inferred press value, 1 for a command
-   whose states do not name 1), and an inferred value is said so wherever the
-   card names it ("(value inferred, not stated in the database)"); a press with
-   no value is left out. A writable channel of another thing that the card
-   reaches only through a relation claim with ``basis: inferred`` (a walked
-   relation such as ``read_out_by``, or ``part_of``) is never offered as an
-   action, a choice or an entry: it is shown read only where it would have
-   stood, under "join inferred, command not offered" with the claim's rule on
-   hover; the device's own channels are not affected. ``check`` counts the
-   presses stated, inferred, left out, and withheld because their join is
-   inferred. Apply stays off the canvas and out of the page (so the keyboard
-   cannot reach it either), with "type a value first" in its place, until the
-   field holds a number, so no press writes a value nobody typed. A light takes a
-   colour only where its meaning is stated (a state word, or a number's
-   thresholds); else it is the neutral outline, on a tile, in a chain block and in
-   the grid alike. An arrow's word and a block's title are never cut: the arrow
-   takes the run its word needs, a word may take two lines or its last name
-   segment with the whole word on hover, and a title two lines. ``check`` also counts the default-recipe
-   cards with no key tile (no card metric and no role that shows a value). A class with no recipe row is drawn with the default recipe (the
-   sections stated for the recipe ``default``, else a chain of its place, power,
-   network and controller); ``write`` prints how many device cards each recipe
-   drew, per chain, how many were drawn whole and the hop most often missing, and
-   per strip, how many devices are placed, placed by their place or not placed. A table that breaks its schema
-   prints the file and line and exits 1. A ``pictures.csv`` row with a place id
-   in its optional ``under`` column draws only the devices of its class in that
-   place (and one with a ``devices`` id pattern only the devices it matches,
-   with ``!`` first every device but those), so two machines with devices of one class name each state their own
-   drawing; a device under no row's place gets no drawing and no note. Health
-   is computed by the viewer from rules written into the screen; nothing is
-   read from the control system while screens are written.
-
-``osprey facility panels write --out DIRECTORY [--kind KIND]... [--under PLACE_ID] [--top N] [--tables DIRECTORY] [--facility FILE] [--draw FILE] [--repo DIRECTORY]``
-   Write the screens under ``--out`` as ``<kind>/<screen id>.screen.json``
-   with an ``index.json`` that lists them. Equal inputs give equal bytes: no
-   file holds a time, an absolute path or a host name, and each screen's
-   description ends with the facility's hash and the panels format number.
-   Files an earlier run listed and that are no screen any more are deleted;
-   nothing else is touched, and a non-empty ``--out`` without an
-   ``index.json`` is refused. ``--kind`` (repeatable) and ``--under`` write
-   only the screens that match; links to the others are still written. The
-   command prints the screen count and size per view kind and the ``--top``
-   largest screens (default 10).
-
-``osprey facility panels check --out DIRECTORY [--strict] [--max-bytes N] [--limit N] [--tables DIRECTORY] [--facility FILE] [--draw FILE] [--repo DIRECTORY]``
-   Regenerate every screen and compare it with the files under ``--out``;
-   nothing is written. It prints the count of each problem kind and the first
-   ``--limit`` of each (default 20), and exits 1 on any failing problem:
-   ``stale``, ``missing``, ``orphan``, ``dangling_link``, ``unknown_channel``,
-   ``stamp``, ``invalid``, ``incomplete``, ``oversize`` (over
-   ``--max-bytes``), ``unrolled`` (a rule channel no roll-up reads),
-   ``static_rollup``, ``long_formula`` (an expression over the viewer's
-   length limit) or ``over_budget`` (more rules or channels than one screen
-   may bind). A link outside the written set, a card or checkout over its
-   budget, a probe row whose signal no channel states, and a ``pictures.csv``
-   row whose signal binds no channel (``unbound_picture``) or channels of two
-   devices (``ambiguous_picture``) are notes, and fail only with ``--strict``.
-   Before the problems it prints the device classes by how ``pictures.csv``
-   draws them (with a drawing, with parts only, with none) and, per class, the
-   parts not placed (no position and no angle): information, never a problem.
-   A clean set prints ``The written screens match the model.``
-
-   Where a screen needs a widget the Screen-IR format lacks (a five-state
-   light, a hatched fill, a scrolling table, clickable text, a condition on an
-   enum label, a viewer- or server-side aggregate state, a rule longer than
-   the expression limit), the nearest widget is drawn and the node's
-   ``meta.comment`` names the need as ``format-request: <name>``;
-   ``osprey.facility.panels.layout.FORMAT_REQUESTS`` lists them.
-
 .. _cli-osprey-sim:
 
 osprey sim
 ==========
 
 List, inspect and apply the scenarios of a simulated deployment. The scenarios
-are authored under ``data/facility/scenarios/`` and served from the simulator
+are authored under ``facility/simulation/scenarios/`` and served from the simulator
 view the build writes under ``build/data/simulator/``; a repo with no build, or
 a build with no simulator view, exits 1 with ``run 'osprey build' first``.
 ``osprey sim`` alone prints its help, naming the three verbs. All three verbs
 take ``--repo DIRECTORY``; without it, the nearest ``profile.yml`` at or above
 the current directory is used.
 
-``osprey sim list [--repo DIRECTORY]``
+``osprey sim list [--target <va|standin>] [--repo DIRECTORY]``
    Print one line per scenario of the view, sorted by name:
    ``<marker> <name>  (logbook: yes|no)``, where the marker is ``*`` for a
    scenario in the active set and a space otherwise, and ``logbook`` says
    whether the scenario narrates logbook entries. The scenario's description
    follows on its own indented line when it has one. ``nominal`` is always in
-   the active set.
+   the active set. Each simulator instance has an active set of its own:
+   ``--target`` names whose is marked, ``va`` or ``standin`` (the live
+   stand-in), and defaults to the deployment's own target when the deployment
+   runs that instance, else ``va``. When ``--target`` is given, or the
+   deployment runs both instances, a first line ``active set of <target>:``
+   names it. ``--target standin`` on a deployment that runs no stand-in exits
+   1. On a render made before instances had sets of their own, both follow the
+   ``va`` set until ``osprey build`` and ``osprey up`` are run: the first line
+   is ``active set of both simulator instances:``, and ``--target standin``
+   exits 1 naming the two commands.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
    Print one ``<model>: <status>`` line per served physics model, sorted by
@@ -1770,9 +1478,12 @@ the current directory is used.
    deployment does not configure exits 1. With the simulator served in process
    the status comes from the composite this process holds; on any other target it
    is read from the model's status channel, ``<code>:SIM:<model>:STATUS``,
-   through that target's connector.
+   through that target's connector. On a deployment that runs both simulator
+   instances, a line ``active scenarios on <target>: <names>`` comes first
+   when the target is one of them (``on both simulator instances`` while the
+   render still shares one set between them).
 
-``osprey sim apply NAMES... [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
+``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
    and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the affected windows of the stored archive
@@ -1786,11 +1497,21 @@ the current directory is used.
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
    It never adds or removes the scenario sessions a first deploy laid down.
+   ``--target`` names the simulator instance whose set is replaced, with the
+   default ``osprey sim list`` has; the other instance keeps its set. The
+   stored data follows the ``va`` set: on ``standin`` the command changes
+   telemetry only, seeds nothing whatever the flags, and says so. That is
+   also what the command does without ``--target`` on a deployment whose own
+   target is the stand-in; ``--target va`` changes the set the stored data
+   follows. While the render still shares one set between both instances,
+   the command changes that set, says both follow it, and refuses
+   ``--target standin``.
 
 .. code-block:: bash
 
    osprey sim list
    osprey sim apply rf-thermal demo-history
+   osprey sim apply --target standin rf-thermal
    osprey sim status
 
 osprey ariel
@@ -1895,7 +1616,7 @@ database that refuses the connection fails at once.
 
    osprey ariel quickstart
    osprey ariel search "RF cavity fault"
-   osprey ariel vocab-check data/facility/ariel/vocabulary.yml
+   osprey ariel vocab-check facility/ariel/vocabulary.yml
 
 osprey web
 ==========
@@ -1933,7 +1654,12 @@ Launch the Web Terminal interface. See :doc:`/how-to/web-terminal/operate`.
    and the like) and start anyway. Without it, a failed check refuses the start.
 
 ``osprey web stop [--repo DIRECTORY]``
-   Stop a background web terminal server.
+   Stop a background web terminal server. Returns once the server and the
+   processes it started have exited, waiting up to 60 seconds. A process that
+   outlives the server is ended with SIGTERM, then SIGKILL; one that cannot be
+   ended is named and the command exits 1. A server still running after the
+   wait is named and left alone, and the command exits 1; its PID file is
+   kept, so ``osprey web stop`` can be run again.
 
 ``osprey web sessions``
    Group for the commands that manage the sessions kept on disk.
@@ -2035,18 +1761,18 @@ All subcommands accept a common flag:
 ``osprey scaffold ci [--force]``
    Emit this repository's CI pipeline and health check from the profile's
    ``deploy:`` block: the pipeline at the repository root and the post-deploy
-   health check at ``scripts/verify.sh``. Run it again whenever the block
+   health check at ``ops/scripts/verify.sh``. Run it again whenever the block
    changes. Re-running is safe — a file whose content already matches is left
    untouched, stamp included, so an OSPREY upgrade alone produces no diff. A
    file the scaffolder did not write is reported and left alone unless
-   ``--force`` is given. ``ci-extra.yml`` is never touched: it is yours, and the
+   ``--force`` is given. ``ops/ci-extra.yml`` is never touched: it is yours, and the
    pipeline includes it. The health check exits 0 unless run with ``--strict``,
    which exits 1 when a container or a probe is flagged.
 
 ``osprey scaffold systemd [--force]``
    Emit the files that start this deployment at boot: a systemd user unit,
-   ``osprey.service`` at the repository root, and a boot hook,
-   ``scripts/osprey-boot-hook.sh``, plus the commands to install the unit. The unit runs
+   ``ops/osprey.service``, and a boot hook, ``ops/scripts/osprey-boot-hook.sh``,
+   plus the commands to install the unit. The unit runs
    ``osprey up -d`` from this repository and ``osprey down`` on stop, with both
    the repository and the ``osprey`` program written in as full paths — systemd
    starts a unit with no working directory and a short ``PATH``. Run it on the
@@ -2072,7 +1798,7 @@ All subcommands accept a common flag:
 ``osprey scaffold pull PRESET[:PATH] [--list] [--force] [--with-content] [--repo DIRECTORY]``
    Copy a preset's packaged content into this repo, each file at the same path,
    for you to edit and commit: ``demo`` copies the whole app
-   template, ``demo:data/facility/knowledge`` one subtree of it.
+   template, ``demo:facility/knowledge`` one subtree of it.
    ``--list`` prints every path the preset offers and copies nothing. The
    knowledge base arrives as its ``index.md`` files alone, rebuilt from what
    landed; ``--with-content`` brings its documents too. A file that is already
@@ -2202,3 +1928,8 @@ Environment Variables
 
 The variables the CLI reads, and where they belong, are listed in
 :doc:`/reference/configuration/environment-variables`.
+
+.. toctree::
+   :hidden:
+
+   osprey-panels

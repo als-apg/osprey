@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from osprey.services.bluesky_bridge import plan_fields
 from osprey.services.bluesky_bridge.app import _BRIDGE_ONLY_MODULES
@@ -38,15 +38,20 @@ from osprey.services.bluesky_bridge.plan_fields import (
     CHANNEL_ROLE_KEY,
     MOVABLE_ROLE,
     READABLE_ROLE,
+    TRIGGERED_ROLE,
     MovableChannel,
     MovableChannels,
     OptionalMovableChannel,
     OptionalReadableChannel,
+    OptionalTriggeredChannel,
     ReadableChannel,
     ReadableChannels,
+    TriggeredChannel,
+    TriggeredChannels,
     channel_roles,
     collect_channels,
     declared_channels,
+    device_columns,
     resolve_column,
     scan_metadata,
     validate_field_value,
@@ -100,6 +105,21 @@ class _PlainParams(BaseModel):
     axes: list[_PlainAxis] = Field(..., min_length=1)
 
 
+class _Shot(BaseModel):
+    """A nested model holding one triggered channel."""
+
+    command: TriggeredChannel
+
+
+class _Triggering(BaseModel):
+    """A plan-shaped model declaring every role, triggered between the other two."""
+
+    correctors: MovableChannels = Field(default_factory=list)
+    shutters: TriggeredChannels = Field(default_factory=list, title="Shutters")
+    monitors: ReadableChannels = Field(default_factory=list)
+    shots: list[_Shot] = Field(default_factory=list)
+
+
 def _strip_roles(node: Any) -> Any:
     """Recursively drop every ``x-channel-role`` key from a JSON schema."""
     if isinstance(node, dict):
@@ -120,16 +140,19 @@ def _rename_defs(schema: dict[str, Any], old: str, new: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("field_name", "role"),
+    ("model", "field_name", "role"),
     [
-        ("correctors", MOVABLE_ROLE),
-        ("monitors", READABLE_ROLE),
-        ("reference", READABLE_ROLE),
+        (_Params, "correctors", MOVABLE_ROLE),
+        (_Params, "monitors", READABLE_ROLE),
+        (_Params, "reference", READABLE_ROLE),
+        (_Triggering, "shutters", TRIGGERED_ROLE),
     ],
 )
-def test_top_level_field_serializes_its_role(field_name: str, role: str) -> None:
+def test_top_level_field_serializes_its_role(
+    model: type[BaseModel], field_name: str, role: str
+) -> None:
     """A role-typed field on the model itself carries its role in the schema."""
-    prop = _Params.model_json_schema()["properties"][field_name]
+    prop = model.model_json_schema()["properties"][field_name]
     assert prop[CHANNEL_ROLE_KEY] == role
 
 
@@ -325,6 +348,38 @@ def test_optional_singles_declare_their_role_and_skip_an_unset_value() -> None:
     assert collect_channels(_Guarded, {}, READABLE_ROLE) == []
 
 
+def test_the_triggered_role_is_declared_and_collected() -> None:
+    """A triggered field reads back as its own role, top-level and nested, and
+    its channels answer a triggered collect and no other.
+    """
+    assert channel_roles(_Triggering) == [
+        ("correctors", MOVABLE_ROLE),
+        ("shutters", TRIGGERED_ROLE),
+        ("monitors", READABLE_ROLE),
+        ("shots[].command", TRIGGERED_ROLE),
+    ]
+    args = {"shutters": ["SH1"], "shots": [{"command": "ACQ1"}], "monitors": ["BPM1"]}
+    assert collect_channels(_Triggering, args, TRIGGERED_ROLE) == ["SH1", "ACQ1"]
+    assert collect_channels(_Triggering, args, MOVABLE_ROLE) == []
+    assert collect_channels(_Triggering, args, READABLE_ROLE) == ["BPM1"]
+
+
+def test_an_optional_triggered_channel_keeps_its_role() -> None:
+    """The optional triggered single declares its role at the field level and an
+    unset value contributes no channel.
+    """
+
+    class _MaybeShot(BaseModel):
+        shot: OptionalTriggeredChannel = Field(default=None, title="Shot")
+
+    assert channel_roles(_MaybeShot) == [("shot", TRIGGERED_ROLE)]
+    assert _MaybeShot.model_json_schema()["properties"]["shot"][CHANNEL_ROLE_KEY] == (
+        TRIGGERED_ROLE
+    )
+    assert collect_channels(_MaybeShot, {"shot": "ACQ1"}, TRIGGERED_ROLE) == ["ACQ1"]
+    assert collect_channels(_MaybeShot, {"shot": None}, TRIGGERED_ROLE) == []
+
+
 def test_a_union_spelled_at_the_field_site_is_no_declaration() -> None:
     """Why the optional singles exist as their own types.
 
@@ -464,6 +519,20 @@ def test_declared_channels_is_every_role_movable_first() -> None:
     ]
 
 
+def test_declared_channels_is_movable_then_triggered_then_readable() -> None:
+    """The bound walks the roles in their declared order, whatever order the
+    fields come in.
+    """
+
+    class _Reversed(BaseModel):
+        monitors: ReadableChannels
+        shutters: TriggeredChannels
+        correctors: MovableChannels
+
+    args = {"monitors": ["BPM1"], "shutters": ["SH1"], "correctors": ["COR1"]}
+    assert declared_channels(_Reversed, args) == ["COR1", "SH1", "BPM1"]
+
+
 def test_declared_channels_reports_a_dual_role_channel_once() -> None:
     """A channel the plan both drives and records is one device, not two.
 
@@ -518,11 +587,33 @@ def test_scan_metadata_omits_interval_and_dimensionality_hints() -> None:
     assert set(md) == {"motors", "detectors", "num_points"}
 
 
+def test_scan_metadata_describes_a_plan_that_only_triggers() -> None:
+    """A plan that triggers and moves nothing still opens a described run: its
+    triggered channels are recorded, so they are among the run's detectors.
+    """
+    assert scan_metadata(movable=[], readable=["BPM1"], points=5, triggered=["ACQ1"]) == {
+        "motors": [],
+        "detectors": ["ACQ1", "BPM1"],
+        "num_points": 5,
+    }
+    assert scan_metadata(movable=[], readable=[], points=1, triggered=["ACQ1"])["detectors"] == [
+        "ACQ1"
+    ]
+
+
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
     [
         ({"movable": [], "readable": ["BPM1"], "points": 3}, "movable"),
         ({"movable": ["COR1"], "readable": [], "points": 3}, "readable"),
+        (
+            {"movable": [], "readable": ["BPM1"], "points": 3, "triggered": []},
+            "movable or triggered",
+        ),
+        (
+            {"movable": ["COR1"], "readable": [], "points": 3, "triggered": []},
+            "records none",
+        ),
         ({"movable": ["COR1"], "readable": ["BPM1"], "points": 0}, "point"),
     ],
 )
@@ -590,6 +681,36 @@ def test_resolve_column_accepts_a_data_row_directly() -> None:
     """Callers hold rows, not column lists; iterating a row yields its keys."""
     row = {"seq_num": 1, "motor1-readback": 0.5, "det-value": 7}
     assert resolve_column("motor1", row) == "motor1-readback"
+
+
+# --- device_columns: finding every column a declared device recorded --------
+
+_COUNTS, _SPECTRUM = "DET:COUNTS", "DET:SPECTRUM"
+
+
+def test_a_detector_resolves_to_the_columns_recorded_under_it() -> None:
+    """A device whose data keys are other names reaches the data through the
+    run's map, in the order the map states them; a key the window lacks is
+    left out."""
+    columns = ["motor", _SPECTRUM, _COUNTS]
+    objects = {"det": [_COUNTS, "DET:LATER", _SPECTRUM], "motor": ["motor"]}
+
+    assert device_columns("det", columns, objects) == [_COUNTS, _SPECTRUM]
+
+
+def test_a_name_with_its_own_column_never_reads_the_objects() -> None:
+    """A settable's map lists its readback and its demand; its own column is
+    the one answer, so a figure keeps one x column."""
+    columns = ["sp1", "sp1_setpoint", "det"]
+    objects = {"sp1": ["sp1", "sp1_setpoint"]}
+
+    assert device_columns("sp1", columns, objects) == [resolve_column("sp1", columns)]
+    assert device_columns("rb1", ["rb1-value"], {"rb1": ["other"]}) == ["rb1-value"]
+
+
+def test_a_name_neither_resolves_to_nothing() -> None:
+    assert device_columns("det", ["motor"], {"motor": ["motor"]}) == []
+    assert device_columns("det", ["motor"], {"det": [_COUNTS]}) == []
 
 
 # --- panel tolerance --------------------------------------------------------
@@ -668,3 +789,155 @@ def test_validate_field_value_applies_the_field_constraints() -> None:
 def test_validate_field_value_refuses_an_unknown_field() -> None:
     with pytest.raises(KeyError):
         validate_field_value(_Bounded, "nope", 1)
+
+
+# ---------------------------------------------------------------------------
+# resolve_plan_args: the one complete set a run's arguments resolve to
+# ---------------------------------------------------------------------------
+
+
+class _Counter:
+    """A default factory that counts its calls."""
+
+    def __init__(self, value: list[str]) -> None:
+        self.value = value
+        self.calls = 0
+
+    def __call__(self) -> list[str]:
+        self.calls += 1
+        return list(self.value)
+
+
+def _counted_models(counter: _Counter) -> tuple[type[BaseModel], type[BaseModel]]:
+    """A top-level model and a nested one, both defaulting through *counter*."""
+
+    class _Inner(BaseModel):
+        setpoint: MovableChannel
+        monitors: ReadableChannels = Field(default_factory=counter)
+
+    class _Outer(BaseModel):
+        span: float
+        correctors: MovableChannels = Field(default_factory=counter)
+        axes: list[_Inner] = Field(default_factory=list)
+        num: int = 3
+
+    return _Outer, _Inner
+
+
+def test_resolve_plan_args_states_every_field() -> None:
+    outer, _ = _counted_models(_Counter(["COR_DEFAULT"]))
+
+    resolved = plan_fields.resolve_plan_args(outer, {"span": "1.5"})
+
+    assert resolved == {"span": 1.5, "correctors": ["COR_DEFAULT"], "axes": [], "num": 3}
+    assert list(resolved) == list(outer.model_fields)
+
+
+def test_resolve_plan_args_calls_a_factory_once() -> None:
+    counter = _Counter(["COR_DEFAULT"])
+    outer, _ = _counted_models(counter)
+
+    plan_fields.resolve_plan_args(outer, {"span": 1.0})
+
+    assert counter.calls == 1
+
+
+def test_resolve_plan_args_states_nested_defaults() -> None:
+    outer, _ = _counted_models(_Counter(["BPM_DEFAULT"]))
+
+    resolved = plan_fields.resolve_plan_args(
+        outer, {"span": 1.0, "correctors": ["COR1"], "axes": [{"setpoint": "COR2"}]}
+    )
+
+    assert resolved["axes"] == [{"setpoint": "COR2", "monitors": ["BPM_DEFAULT"]}]
+
+
+def test_a_resolved_set_resolves_to_itself_without_calling_a_factory() -> None:
+    counter = _Counter(["COR_DEFAULT"])
+    outer, _ = _counted_models(counter)
+    resolved = plan_fields.resolve_plan_args(outer, {"span": 1.0, "axes": [{"setpoint": "COR2"}]})
+    calls = counter.calls
+
+    again = plan_fields.resolve_plan_args(outer, resolved)
+
+    assert again == resolved
+    assert counter.calls == calls
+
+
+def test_resolve_plan_args_states_a_field_the_model_excludes_from_its_dump() -> None:
+    """A field declared with ``exclude=True`` is still a parameter of the run:
+    the set states its typed value, and its factory runs once, not again when
+    the set is validated a second time."""
+    counter = _Counter(["COR_DEFAULT"])
+
+    class _Excluded(BaseModel):
+        span: float
+        correctors: MovableChannels = Field(default_factory=counter, exclude=True)
+        monitors: ReadableChannels = Field(default_factory=counter, exclude=True)
+
+    resolved = plan_fields.resolve_plan_args(_Excluded, {"span": 1.0, "correctors": ["COR1"]})
+
+    assert resolved == {"span": 1.0, "correctors": ["COR1"], "monitors": ["COR_DEFAULT"]}
+    assert list(resolved) == list(_Excluded.model_fields)
+    assert counter.calls == 1
+
+
+class _Aliased(BaseModel):
+    """Validated by its alias and dumped by its name: a second validation
+    ignores the name and falls back to the default, losing the value."""
+
+    span: float = Field(default=0.0, alias="width")
+
+
+class _Rewriting(BaseModel):
+    """A validator that rewrites its input: each validation doubles the
+    value, so a second one reads something other than what was checked."""
+
+    span: float
+
+    @field_validator("span")
+    @classmethod
+    def _double(cls, value: float) -> float:
+        return value * 2
+
+
+@pytest.mark.parametrize(
+    ("model", "args"),
+    [
+        pytest.param(_Aliased, {"width": 1.0}, id="aliased-field"),
+        pytest.param(_Rewriting, {"span": 1.0}, id="validator-rewrites-its-input"),
+    ],
+)
+def test_resolve_plan_args_refuses_a_set_that_does_not_validate_to_itself(
+    model: type[BaseModel], args: dict[str, Any]
+) -> None:
+    """A set that would not survive a second validation is never handed on:
+    the worker would read something other than what was checked."""
+    with pytest.raises(ValueError) as excinfo:
+        plan_fields.resolve_plan_args(model, args)
+
+    assert not isinstance(excinfo.value, ValidationError)
+
+
+def test_resolve_plan_args_passes_a_validation_error_through() -> None:
+    outer, _ = _counted_models(_Counter([]))
+
+    with pytest.raises(ValidationError):
+        plan_fields.resolve_plan_args(outer, {})
+
+
+def test_resolve_plan_args_refuses_a_set_whose_factory_raises() -> None:
+    """A default factory that raises is a set the bridge cannot resolve: a
+    ``ValueError`` naming the error, never the factory's own exception."""
+
+    def _broken() -> list[str]:
+        raise RuntimeError("no default today")
+
+    class _Broken(BaseModel):
+        span: float
+        correctors: MovableChannels = Field(default_factory=_broken)
+
+    with pytest.raises(ValueError, match="RuntimeError: no default today") as excinfo:
+        plan_fields.resolve_plan_args(_Broken, {"span": 1.0})
+
+    assert not isinstance(excinfo.value, ValidationError)

@@ -1,5 +1,5 @@
 {
-  "canopy": "8752ab771341e22460f39a0f8d2a3691aa3137bc",
+  "canopy": "2174e4642c6e7a06eb249764b82d89230bd83723",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
@@ -14,7 +14,7 @@
     {
       "canopy_path": "tests/canopy_mcp/fixtures/listing-vectors.json",
       "osprey_path": "tests/integrations/canopy/fixtures/listing-vectors.json",
-      "blob": "95318eb3f99305d25ccb1a7156f3fadcee5811c0"
+      "blob": "b1b7898980478427bc13f582a5ab15610c8ee18c"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/collections/match-vectors.json",

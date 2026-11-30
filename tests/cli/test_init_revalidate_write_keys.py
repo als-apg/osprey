@@ -28,6 +28,7 @@ from osprey_connectors.types import configured_targets, tier_writes
 from tests._retired_layout import RETIRED_LAYER_DIRNAME
 from tests.cli.test_init_revalidate import (
     _hermetic_git,  # noqa: F401  (autouse: keeps the developer's git config out)
+    _only_host_steps_left,
     _previous_release_repo,
     _repo_files,
     _revalidate,
@@ -54,6 +55,26 @@ def _render_section(path: Path, scratch: Path) -> dict:
     return section if isinstance(section, dict) else {}
 
 
+def _render_retired_section(path: Path, scratch: Path) -> dict:
+    """:func:`_render_section` for a retired layer, which the rewrite reads unchanged.
+
+    A retired layer may name a CLAUDE.md render no longer bundled, which today's
+    loader refuses; the key has no part in the ``control_system`` section, so it
+    is left out for the render and the file is restored byte for byte after.
+    """
+    original = path.read_text(encoding="utf-8")
+    kept = [
+        line
+        for line in original.splitlines(keepends=True)
+        if not line.startswith("claude_md_template:")
+    ]
+    path.write_text("".join(kept), encoding="utf-8")
+    try:
+        return _render_section(path, scratch)
+    finally:
+        path.write_text(original, encoding="utf-8")
+
+
 # ── The gate ────────────────────────────────────────────────────────────────
 
 
@@ -66,7 +87,7 @@ def test_the_previous_release_repo_revalidates_to_the_exemplar_and_then_rests(
 
     assert first.exit_code == 0, first.output
     assert _repo_files(root) == revalidated_exemplar()
-    assert "Left for you to do by hand" not in first.output
+    assert _only_host_steps_left(first.output), first.output
     profile = (root / "profile.yml").read_text(encoding="utf-8")
     assert "writes_enabled:" not in profile
     # The hooks-list end-of-line comment is a stanza of its own (D7): it is
@@ -110,7 +131,7 @@ _SUCCESSORS = {
 def test_each_old_tier_and_its_successor_resolve_alike(tmp_path: Path, name: str) -> None:
     """The shipped tier key and the same configured targets after the rewrite."""
     root = _previous_release_repo(tmp_path / "als-exemplar")
-    old = _render_section(root / RETIRED_LAYER_DIRNAME / f"{name}.yml", tmp_path)
+    old = _render_retired_section(root / RETIRED_LAYER_DIRNAME / f"{name}.yml", tmp_path)
 
     assert _revalidate(root).exit_code == 0
     kind, before, after = _SUCCESSORS[name]

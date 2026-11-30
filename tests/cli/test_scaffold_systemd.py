@@ -20,12 +20,12 @@ full. The executable is resolved through a helper that reads the machine, so
 every test here freezes it: a unit whose contents depend on the developer's
 PATH is a unit nobody can pin.
 
-*The instruction.* The unit is written to the repo root and takes effect from
+*The instruction.* The unit is written to the repo's ``ops/`` and takes effect from
 ``~/.config/systemd/user/``, so the verb's output is the only thing standing
 between "emitted" and "installed".
 
 *The pair.* The verb emits two files with independent histories — the unit, and
-the boot hook under ``scripts/`` — and the printing has to keep them apart. A
+the boot hook under ``ops/scripts/`` — and the printing has to keep them apart. A
 hand-written hook is a refusal, but it is not a reason to stop telling an
 operator how to install the unit they did just get.
 """
@@ -53,6 +53,7 @@ from osprey.cli.deploy_scaffold_templates import (
 from osprey.cli.main import cli
 from osprey.cli.scaffold_cmd import scaffold
 from osprey_connectors.errors import ConfigurationError
+from tests._scoped_stdlib import scoped
 from tests.fixtures.lifecycle_repo import build_exemplar_repo
 
 #: The ``osprey`` the emitted unit names. Frozen, because the real resolver
@@ -96,13 +97,13 @@ def hook_of(repo: Path) -> Path:
 # ── What it writes, and where ────────────────────────────────────────────────
 
 
-def test_the_unit_lands_at_the_repo_root(runner: CliRunner, repo: Path) -> None:
+def test_the_unit_lands_under_ops(runner: CliRunner, repo: Path) -> None:
     result = emit(runner, repo)
 
     assert result.exit_code == 0, result.output
     unit = unit_of(repo)
     assert unit.is_file()
-    assert unit.name == "osprey.service"
+    assert unit == repo / "ops" / "osprey.service"
     assert f"osprey-scaffold: {SYSTEMD_MARKER}" in unit.read_text(encoding="utf-8")
 
 
@@ -142,13 +143,13 @@ def test_no_temporary_file_is_left_behind(runner: CliRunner, repo: Path) -> None
 
 
 def test_the_hook_lands_under_scripts(runner: CliRunner, repo: Path) -> None:
-    """One run, two files: the unit at the root and the hook beside it."""
+    """One run, two files: the unit under ops/ and the hook in ops/scripts/."""
     result = emit(runner, repo)
 
     assert result.exit_code == 0, result.output
     hook = hook_of(repo)
     assert hook.is_file()
-    assert hook.parent == repo / "scripts"
+    assert hook.parent == repo / "ops" / "scripts"
     assert hook.name == "osprey-boot-hook.sh"
     assert f"osprey-scaffold: {BOOT_HOOK_MARKER}" in hook.read_text(encoding="utf-8")
 
@@ -407,21 +408,23 @@ def findmnt(monkeypatch: pytest.MonkeyPatch):
             f"the findmnt seam was called without an answer installed: argv={list(argv)}"
         )
 
-    monkeypatch.setattr("osprey.cli.deploy_scaffold.shutil.which", lambda name: None)
-    monkeypatch.setattr("osprey.cli.deploy_scaffold.subprocess.run", unexpected_run)
+    scoped(monkeypatch, "osprey.cli.deploy_scaffold", "shutil", which=lambda name: None)
+    scoped(monkeypatch, "osprey.cli.deploy_scaffold", "subprocess", run=unexpected_run)
 
     def install(fstype: str = "", *, present: bool = True, returncode: int = 0) -> list[list[str]]:
         calls: list[list[str]] = []
-        monkeypatch.setattr(
-            "osprey.cli.deploy_scaffold.shutil.which",
-            lambda name: "/usr/bin/findmnt" if present and name == "findmnt" else None,
+        scoped(
+            monkeypatch,
+            "osprey.cli.deploy_scaffold",
+            "shutil",
+            which=lambda name: "/usr/bin/findmnt" if present and name == "findmnt" else None,
         )
 
         def fake_run(argv, **kwargs):
             calls.append(list(argv))
             return subprocess.CompletedProcess(list(argv), returncode, f"{fstype}\n", "")
 
-        monkeypatch.setattr("osprey.cli.deploy_scaffold.subprocess.run", fake_run)
+        scoped(monkeypatch, "osprey.cli.deploy_scaffold", "subprocess", run=fake_run)
         return calls
 
     return install
@@ -657,29 +660,33 @@ def test_detection_passes_over_local_storage(fstype: str, home: Path, findmnt) -
 
 def test_a_findmnt_that_hangs_is_not_waited_on(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A stuck mount is exactly where findmnt blocks, so the call is bounded."""
-    monkeypatch.setattr(
-        "osprey.cli.deploy_scaffold.shutil.which",
-        lambda name: "/usr/bin/findmnt" if name == "findmnt" else None,
+    scoped(
+        monkeypatch,
+        "osprey.cli.deploy_scaffold",
+        "shutil",
+        which=lambda name: "/usr/bin/findmnt" if name == "findmnt" else None,
     )
 
     def timing_out(argv, **kwargs):
         assert kwargs.get("timeout"), "the call has to carry a timeout"
         raise subprocess.TimeoutExpired(list(argv), kwargs["timeout"])
 
-    monkeypatch.setattr("osprey.cli.deploy_scaffold.subprocess.run", timing_out)
+    scoped(monkeypatch, "osprey.cli.deploy_scaffold", "subprocess", run=timing_out)
 
     assert detect_network_home(home) is None
 
 
 def test_an_unrunnable_findmnt_is_not_an_error(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "osprey.cli.deploy_scaffold.shutil.which",
-        lambda name: "/usr/bin/findmnt" if name == "findmnt" else None,
+    scoped(
+        monkeypatch,
+        "osprey.cli.deploy_scaffold",
+        "shutil",
+        which=lambda name: "/usr/bin/findmnt" if name == "findmnt" else None,
     )
 
     def unrunnable(argv, **kwargs):  # noqa: ARG001 - the command position subprocess.run is called at
         raise OSError("Permission denied")
 
-    monkeypatch.setattr("osprey.cli.deploy_scaffold.subprocess.run", unrunnable)
+    scoped(monkeypatch, "osprey.cli.deploy_scaffold", "subprocess", run=unrunnable)
 
     assert detect_network_home(home) is None

@@ -98,11 +98,11 @@ _SECRET_VALUE = re.compile(rf"^((?:{'|'.join(AGENT_RECORD_SECRETS)})=).*$", re.M
 
 VERSION_MARK = "<version>"
 _VERSION = r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?(?:\+[0-9A-Za-z.]+)?"
-#: Each place a framework or connectors version is stamped; group 1 is what precedes it.
+#: Each place a framework or own-stream member version is stamped; group 1 is what precedes it.
 _VERSION_STAMPS = tuple(
     re.compile(rf"({context}){_VERSION}")
     for context in (
-        r"\bOSPREY_(?:CONNECTORS_)?VERSION[\"']?\s*[:=]\s*[\"']?",
+        r"\bOSPREY_(?:CONNECTORS_|FACILITY_)?VERSION[\"']?\s*[:=]\s*[\"']?",
         r"\bemitted by OSPREY ",
     )
 )

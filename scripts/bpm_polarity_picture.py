@@ -15,7 +15,7 @@ Inputs, all read through the simulator view's reader:
 * ``seeds.json`` -- each monitor's absolute noise;
 * ``decks/<model>.json`` -- the lattice the model solves.
 
-Output: ``<FACILITY_DIR>/scenarios/bpm-polarity/plots/corrector_bump_test.png``,
+Output: ``<FACILITY_DIR>/simulation/scenarios/bpm-polarity/plots/corrector_bump_test.png``,
 each monitor's reading against a kick of the corrector upstream of the reversed
 monitor, over the monitors of the lattice segment holding it. Model slopes come
 from the model's closed-orbit response through its wiring and calibration; the
@@ -42,8 +42,9 @@ from typing import Any
 
 import numpy as np
 
-from osprey.facility.records import FacilityRecords
 from osprey_connectors.simulation.view import VIEW_RELPATH, Binding, SimulatorView
+from osprey_facility import source_tree
+from osprey_facility.records import FacilityRecords
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_FACILITY = REPO_ROOT / "src/osprey/templates/facilities/example"
@@ -80,12 +81,15 @@ class BumpTest:
 
 def render_simulator_view(facility_dir: Path, root: Path) -> Path:
     """Write ``facility_dir``'s simulator view to ``root`` and return ``root``."""
-    from osprey.facility.build import build_facility
-    from osprey.facility.served import resolve_served
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
+    from osprey.registry.scenario_servers import check_scenario_servers
+    from osprey_facility.build import build_facility
+    from osprey_facility.served import resolve_served
 
-    doc = build_facility(facility_dir, project_name="example")
+    doc = build_facility(
+        facility_dir, project_name="example", extra_checks=(check_scenario_servers,)
+    )
     config = {"control_system": {"type": "virtual_accelerator"}}
     records = FacilityRecords(doc)
     write_simulator_view(
@@ -120,8 +124,8 @@ def bump_test(view: SimulatorView, scenario: str = SCENARIO) -> BumpTest:
     """
     import at
 
-    from osprey.simulation.engines.calibration import curve_from_record, to_physics
     from osprey.simulation.engines.pyat import response_matrix
+    from osprey_connectors.simulation.engines import curve_from_record, to_physics
 
     scenarios = view.scenarios()
     (entry,) = [s for s in scenarios if s["name"] == scenario]
@@ -269,7 +273,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--simulator", type=Path, default=None, metavar="VIEW_DIR")
     args = parser.parse_args(argv)
     facility_dir: Path = args.facility_dir
-    path = facility_dir / "scenarios" / SCENARIO / PICTURE
+    path = facility_dir / source_tree.keyed_dir("scenarios", SCENARIO) / PICTURE
     if args.simulator is not None:
         draw_bump_test(bump_test(SimulatorView.open(args.simulator)), path)
     else:
