@@ -1811,8 +1811,9 @@ All subcommands accept a common flag:
 
 ``osprey scaffold claim NAME``
    Move an artifact out of ``build/`` and into the repository's profile, into
-   the convention directory for its kind (``rules/safety.md``,
-   ``skills/orbit-check/``, ``services/postgresql/``, ``hooks/my-guard``). A
+   the convention directory for its kind (``agent/rules/safety.md``,
+   ``agent/skills/orbit-check/``, ``ops/services/postgresql/``,
+   ``agent/hooks/my-guard``). A
    file moves as a file; skills and services move as whole directories. The
    build copy is *moved*, not copied — it lives in one place until the next
    ``osprey build`` renders it again.
