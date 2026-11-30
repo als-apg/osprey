@@ -33,6 +33,11 @@ from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
+from osprey.interfaces._gc_freeze import (
+    freeze_after_slow_collections,
+    freeze_long_lived,
+    release_frozen,
+)
 from osprey.interfaces._loop_delay import watch_loop_delay
 from osprey.interfaces.common_middleware import (
     UNSAFE_FORWARDED_VALUE,
@@ -2337,6 +2342,14 @@ def _create_lifespan(
         # Before the panel servers: they are threads of this process, and the
         # first health refresh or directory search would otherwise read the
         # view while a browser's first page load competes for the interpreter.
+        #
+        # ── Garbage collection ──
+        # The data read from here on is kept for the life of the process, and
+        # a full collection that walks it holds the interpreter for seconds.
+        # What start-up has read is frozen before the terminal is ready; a
+        # panel that reads more later costs one slow collection, after which
+        # its data is frozen too.
+        stop_freezing = freeze_after_slow_collections("web terminal")
         await _warm_simulator_view_within()
         _launch_enabled_panel_servers(app, enabled_panels)
         await _launch_enabled_sidecars(app, enabled_panels)
@@ -2391,9 +2404,13 @@ def _create_lifespan(
         # routes answer 503 — and the task retries on its next tick.
         app.state.control_context_task = await start_control_context_owner(app)
 
+        freeze_long_lived("web terminal", "start-up data")
         _host_start.done()
 
         yield
+
+        stop_freezing()
+        release_frozen()
 
         # First, so the runs it ends can still reach the sessions that are live.
         if app.state.watchdog_runner is not None:
