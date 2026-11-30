@@ -25,7 +25,7 @@ dependencies = [
 # the CPU wheel index (root pyproject.toml, tool.uv.sources); a pip install from
 # PyPI has to pass that index itself.
 service = [
-    "xopt==3.1.2",
+    "xopt==3.3.0",
     "torch==2.13.0",
     "botorch==0.17.2",
     "gpytorch==1.15.2",
