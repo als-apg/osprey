@@ -7,9 +7,12 @@ Read from the application's config (``apps.lattice.config`` in the profile)::
     precompute: false          # true computes every offered analysis at startup
     engines:                   # the facility's own engines, beside pyat and elegant
       aps-elegant:
-        command: [python, -m, aps_lattice.engine]
+        command: [python, /aps/engine/aps_elegant.py]   # a read-only mount of the deployment's
         analyses: [optics, da, lma]     # omit: every analysis
         version: "3"                    # change it to drop the engine's cached results
+        runtime: {mpi_ranks: 16}        # how it runs; not part of a result's key
+      elegant:                          # a shipped engine takes a runtime block alone
+        runtime: {nice: 10}
     models:
       - name: booster
         label: Booster
@@ -28,7 +31,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -49,12 +52,15 @@ class Engine:
         command: The command's leading arguments.
         analyses: The analyses it computes; ``None`` for every one.
         version: Part of every cached result's key: a new version recomputes.
+        runtime: Handed to the engine as ``engine_runtime`` and kept out of every
+            result's key: how it runs (ranks, niceness), never what it computes.
     """
 
     name: str
     command: tuple[str, ...]
     analyses: frozenset[str] | None = None
     version: str = "1"
+    runtime: Mapping[str, Any] = field(default_factory=dict)
 
 
 #: The engines the application carries.
@@ -142,7 +148,10 @@ def _engines(raw: Any) -> dict[str, Engine]:
     for name, entry in _mapping(raw, "engines").items():
         where = f"engines.{name}"
         entry = _mapping(entry, where)
+        builtin = BUILTIN_ENGINES.get(str(name))
         command = entry.get("command")
+        if command is None and builtin is not None:
+            command = list(builtin.command)
         if not isinstance(command, list) or not command:
             raise ValueError(f"{where}.command is not a list of arguments")
         analyses = entry.get("analyses")
@@ -150,11 +159,14 @@ def _engines(raw: Any) -> dict[str, Engine]:
             if unknown := sorted(set(analyses) - set(ANALYSES)):
                 raise ValueError(f"{where}.analyses names no analysis {', '.join(unknown)}")
             analyses = frozenset(analyses)
+        elif builtin is not None:
+            analyses = builtin.analyses
         engines[str(name)] = Engine(
             str(name),
             tuple(str(part) for part in command),
             analyses,
-            str(entry.get("version", "1")),
+            str(entry.get("version", builtin.version if builtin else "1")),
+            dict(_mapping(entry.get("runtime"), f"{where}.runtime")),
         )
     return engines
 

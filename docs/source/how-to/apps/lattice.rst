@@ -71,9 +71,12 @@ offers the deployment's simulator decks, computed by pyAT.
            da: {settings: {nturns: 128, n_angles: 9, n_bisect: 8}, deadline_s: 1200}
          engines:
            aps-elegant:
-             command: [python, -m, aps_lattice.engine]
+             command: [python, /aps/engine/aps_elegant.py]
              analyses: [optics, da, lma]  # omit: every analysis
              version: "3"                 # change it to drop this engine's cached results
+             runtime: {mpi_ranks: 16}     # how it runs; not part of a result's key
+           elegant:
+             runtime: {nice: 10}          # a shipped engine takes runtime alone
 
 ``analyses`` sets, for every model or for one, which analyses run, their
 settings and deadline; an analysis stopped at its deadline fails with that
@@ -175,7 +178,31 @@ scratch directory, and stops it at the analysis's deadline. The job:
    {"schema": "lattice.job/1", "analysis": "da", "model": "booster",
     "deck": "/app/site/decks/booster.lte", "deck_sha256": "9f2c…", "energy_gev": 6.0,
     "settings": {"nturns": 128, "n_angles": 9, "amp_max_mm": 30.0, "n_bisect": 8},
-    "engine": "aps-elegant", "engine_settings": {}}
+    "engine": "aps-elegant", "engine_settings": {}, "engine_runtime": {"mpi_ranks": 16}}
+
+``engine_settings`` decide the numbers and are part of each result's cache
+key; a changed setting computes the result again. ``engines.<name>.runtime``
+reaches the engine as ``engine_runtime`` and is not part of the key: put there
+what changes how the engine runs (MPI ranks, parallel runs, niceness), never
+what it computes.
+
+An engine kept in the deployment's repository runs from a read-only mount. The
+image's ``python`` imports ``lattice_app``, so the script may use
+``lattice_app.engines.run_engine``, and its own directory is on its path, so
+its helper modules import beside it:
+
+.. code-block:: yaml
+
+   apps:
+     lattice:
+       services:
+         lattice:
+           mounts:
+             - {source: /srv/deploy/lattice-engine, target: /aps/engine}
+       config:
+         engines:
+           aps-elegant:
+             command: [python, /aps/engine/aps_elegant.py]
 
 The engine writes the result and exits 0, or writes the reason to stderr and
 exits non-zero:

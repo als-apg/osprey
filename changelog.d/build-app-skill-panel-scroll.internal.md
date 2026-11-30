@@ -1,2 +1,3 @@
-The build-app skill says the panel's root is what scrolls, and its contract
-fingerprint is refreshed for the scaffold's stylesheet.
+The build-app skill says the panel's root is what scrolls and that host files
+reach a `runtime: osprey` container through the deployment's read-only mounts;
+its contract fingerprint is refreshed.

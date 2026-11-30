@@ -199,6 +199,10 @@ Application Contract*; this skill does not restate it.
   `CorpusUnavailable` and answer without ranking: the sidecar may be down or
   still indexing while the files read fine. Tests use `corpus_stand_in` from
   `osprey.apps.sdk.testing`.
+- Host files the facility keeps elsewhere (lattice decks, a physics code's
+  install) reach a `runtime: osprey` container through the deployment's
+  `apps.<name>.services.<container>.mounts`, always read-only. Read their
+  paths from the app's config; the app does not name host paths.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 

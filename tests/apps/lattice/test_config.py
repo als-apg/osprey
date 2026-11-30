@@ -91,6 +91,26 @@ def test_an_engine_offers_only_what_it_computes(tmp_path: Path) -> None:
     assert b.offered() == ["optics", "chromaticity", "da", "lma"]
 
 
+def test_an_engine_runtime_block_needs_no_command_for_a_builtin(tmp_path: Path) -> None:
+    config = {
+        "engines": {
+            "elegant": {"runtime": {"mpi_ranks": 16}},
+            "aps": {"command": ["python", "/aps/engine.py"], "runtime": {"nice": 10}},
+        },
+        "models": [
+            {"name": "a", "deck": "a.lte", "engine": "elegant"},
+            {"name": "b", "deck": "b.lte", "engine": "aps"},
+        ],
+    }
+
+    a, b = load_settings(config, tmp_path).models
+
+    assert a.engine.command[1:] == ("-m", "lattice_app.engines.elegant")
+    assert a.engine.analyses == frozenset({"optics", "chromaticity", "da", "lma"})
+    assert a.engine.runtime == {"mpi_ranks": 16}
+    assert b.engine.runtime == {"nice": 10}
+
+
 def test_no_models_block_offers_no_model_in_a_bare_directory(tmp_path: Path) -> None:
     assert load_settings({}, tmp_path).models == ()
 

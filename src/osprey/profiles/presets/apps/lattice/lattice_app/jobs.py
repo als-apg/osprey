@@ -1,7 +1,8 @@
 """One computation per result, whoever asks: the shared cache and the workers that fill it.
 
 A result's key is the hash of everything that decides its numbers: the deck's bytes, the
-engine and its version and settings, the analysis and its settings, the energy. Every
+engine and its version and settings, the analysis and its settings, the energy. The
+engine's ``runtime`` (ranks, niceness) reaches the engine but not the key. Every
 terminal and every agent asking for the same key reads one cache file, and while it is
 being computed they all wait on the one worker. A changed deck or setting is a new key,
 so nothing cached is ever stale.
@@ -87,11 +88,14 @@ def build_request(model: Model, analysis: str, energy_gev: float | None) -> Requ
         "settings": dict(setup.settings),
         "engine": model.engine.name,
         "engine_settings": dict(model.engine_settings),
+        "engine_runtime": dict(model.engine.runtime),
     }
-    # The deck's path and the model's name decide no number: two models over one deck
-    # with one setup share a result.
+    # The deck's path, the model's name and how the engine runs decide no number: two
+    # models over one deck with one setup share a result.
     identity = {
-        key: value for key, value in job.items() if key not in ("deck", "model", "schema")
+        key: value
+        for key, value in job.items()
+        if key not in ("deck", "model", "schema", "engine_runtime")
     } | {"engine_version": model.engine.version, "command": list(model.engine.command)}
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
     return Request(key, model.engine.command, job, setup.deadline_s)

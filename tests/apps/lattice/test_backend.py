@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import lattice_app
 import pytest
 from fastapi.testclient import TestClient
 from lattice_app.config import Settings, load_settings
@@ -125,6 +126,15 @@ def test_a_changed_deck_or_setting_is_a_new_result(tmp_path: Path) -> None:
     assert build_request(reduced, "da", None).key != build_request(sr, "da", None).key
     booster = settings.models[1]
     assert build_request(booster, "da", 0.425).key != build_request(booster, "da", 6.0).key
+
+
+def test_an_engine_runtime_reaches_the_engine_and_keeps_the_result(tmp_path: Path) -> None:
+    sr = _settings(tmp_path).models[0]
+    tuned = _settings(tmp_path, engines={"pyat": {"runtime": {"workers": 8}}}).models[0]
+
+    assert build_request(tuned, "da", None).job["engine_runtime"] == {"workers": 8}
+    assert build_request(sr, "da", None).job["engine_runtime"] == {}
+    assert build_request(tuned, "da", None).key == build_request(sr, "da", None).key
 
 
 def test_two_models_over_one_deck_and_setup_share_a_result(tmp_path: Path) -> None:
@@ -327,6 +337,30 @@ async def test_a_failed_worker_reports_what_it_wrote_to_stderr(tmp_path: Path) -
         await run_worker(command, {"analysis": "optics"}, 30)
     with pytest.raises(WorkerFailed, match="the engine could not start"):
         await run_worker((str(tmp_path / "absent"),), {"analysis": "optics"}, 30)
+
+
+async def test_a_facility_engine_outside_the_app_runs_from_its_own_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The deployment's engine and its helper module, in a directory the app does not ship.
+    facility = tmp_path / "facility"
+    facility.mkdir()
+    (facility / "physics.py").write_text("def optics(job):\n    return {'scalars': {'q': 1.5}}\n")
+    (facility / "engine.py").write_text(
+        "import physics\n"
+        "from lattice_app.engines import run_engine\n"
+        "raise SystemExit(run_engine({'optics': physics.optics}))\n"
+    )
+    # A deployment's image has the app installed; here it is on the test path.
+    monkeypatch.setenv("PYTHONPATH", str(Path(lattice_app.__file__).resolve().parents[1]))
+    (tmp_path / "sr.lte").write_text("ring: line=(q)\n")
+    config = {
+        "engines": {"aps": {"command": [sys.executable, str(facility / "engine.py")]}},
+        "models": [{"name": "sr", "deck": "sr.lte", "engine": "aps"}],
+    }
+    request = build_request(load_settings(config, tmp_path).models[0], "optics", None)
+
+    assert await run_worker(request.command, request.job, 30) == {"scalars": {"q": 1.5}}
 
 
 def test_a_long_table_is_thinned_evenly_and_keeps_its_ends() -> None:

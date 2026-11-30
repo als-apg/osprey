@@ -2,10 +2,13 @@
 
 An engine is a command the backend runs as ``<command> <job.json> <out.json>``. The job
 file names the analysis, the deck, the analysis's settings, the model's
-``engine_settings`` and the energy; the engine writes the result document
+``engine_settings``, the engine's ``engine_runtime`` and the energy; the engine writes the result document
 (:mod:`lattice_app.catalog`) to the output file and exits 0, or says why not on stderr
 and exits non-zero. A facility's own engine needs nothing from this package: any
-executable that keeps that contract will do.
+executable that keeps that contract will do. One kept in the deployment's repository runs
+from a read-only mount (``apps.lattice.services.<key>.mounts``) as
+``command: [python, /mount/engine.py]``: the image's ``python`` imports this package,
+and the script's own directory is on its path.
 """
 
 from __future__ import annotations
