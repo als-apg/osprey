@@ -397,7 +397,7 @@ def test_a_mount_exposing_a_protected_path_is_refused(
         _inject_project_metadata(config)
 
     assert f"binds {mount['source']} into {KEY}, which exposes {words}" in excinfo.value.reason
-    assert "apps.orbit-bump.services" in excinfo.value.remedy
+    assert "apps.corrector-trim.services" in excinfo.value.remedy
 
 
 def test_the_declared_state_survives_the_render_a_build_takes(tmp_path: Path) -> None:

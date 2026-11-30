@@ -1,6 +1,7 @@
 # Lattice analyses of the facility's decks: one backend computes each once and every
 # terminal, the agent and the file exports read the same cached result. Nothing is written
 # to the machine, so every tool is a read tool and every route a GET.
+contract: 1
 name: lattice
 summary: Shows optics, tunes, chromaticity and apertures of the facility's lattice decks.
 containers:

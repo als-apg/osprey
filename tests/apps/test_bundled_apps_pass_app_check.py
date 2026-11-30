@@ -12,29 +12,22 @@ from pathlib import Path
 import pytest
 
 import osprey
+from osprey.apps.boundary import check_apps
 from osprey.apps.origin import AppOrigin
-from osprey.cli.app_cmd import (
-    CheckedApp,
-    _boundary_violations,
-    _ready_violations,
-    _style_violations,
-)
+from osprey.cli.app_cmd import CheckedApp, _panel_findings
 
 BUNDLED = sorted((Path(osprey.__file__).parent / "profiles" / "presets" / "apps").iterdir())
 
 
 def test_the_bundled_apps_are_found() -> None:
-    assert {app.name for app in BUNDLED} >= {"lattice", "orbit-bump"}
+    assert {app.name for app in BUNDLED} >= {"lattice"}
 
 
 @pytest.mark.parametrize("app_dir", BUNDLED, ids=lambda app_dir: app_dir.name)
 def test_a_bundled_app_passes_the_source_checks(app_dir: Path) -> None:
     apps = [CheckedApp(app_dir.name, AppOrigin("deployment", app_dir))]
 
-    violations = [
-        *_boundary_violations(apps),
-        *_style_violations(apps),
-        *_ready_violations(apps),
-    ]
+    boundary, _ = check_apps(apps)
+    panel_refused, _ = _panel_findings(apps)
 
-    assert violations == []
+    assert [*boundary, *panel_refused] == []
