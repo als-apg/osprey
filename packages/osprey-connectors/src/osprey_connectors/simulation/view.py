@@ -662,8 +662,9 @@ class SimulatorView:
         it starts. :meth:`open` does not hold a view whose files were written
         in the last two seconds, and warming a view no later caller is given
         would be thrown away; so a view just built is waited for, once, and
-        opened again before it is read. A view still being rewritten after
-        that is warmed as it is, and the next caller reads it again.
+        opened again before it is read. The wait is two seconds at most. A
+        view still being rewritten after that, or dated ahead of this host's
+        clock, is warmed as it is, and the next caller reads it again.
 
         Raises:
             ViewSchemaError: as :meth:`find` and :meth:`warm` raise it.
@@ -675,7 +676,10 @@ class SimulatorView:
         if cls.find(project_dir) is not view:
             newest = max((stat[2] for stat in _signature(view.path) if stat is not None), default=0)
             unsettled_ns = newest + _SETTLE_NS - time.time_ns()
-            time.sleep(max(unsettled_ns, 0) / 1e9 + _SETTLE_MARGIN_S)
+            # Never longer than the settle time: a file dated ahead of this
+            # host's clock would otherwise be waited for until the clock
+            # reaches it.
+            time.sleep(min(max(unsettled_ns, 0), _SETTLE_NS) / 1e9 + _SETTLE_MARGIN_S)
             view = cls.find(project_dir)
             if view is None:
                 return None

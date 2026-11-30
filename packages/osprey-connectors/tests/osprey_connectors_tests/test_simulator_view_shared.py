@@ -458,3 +458,24 @@ def test_warm_project_waits_for_a_view_just_built_and_warms_the_one_held(
     read = len(parses)
     assert view.channel("FAC:MAG:01:SP").unit == "A"
     assert len(parses) == read
+
+
+def test_warm_project_waits_no_longer_than_the_settle_time_for_a_view_dated_ahead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Written under a clock ten minutes ahead of this one, as a view built on
+    # a host is when a container whose clock lags reads it.
+    view_dir = tmp_path / VIEW_RELPATH
+    _write_whole(view_dir)
+    ahead = time.time() + 600.0
+    for name in (ADDRESSES_FILE, VARIABLES_FILE, SEEDS_FILE, SCENARIOS_FILE):
+        if (view_dir / name).is_file():
+            os.utime(view_dir / name, (ahead, ahead))
+    waits: list[float] = []
+    monkeypatch.setattr(view_module.time, "sleep", waits.append)
+
+    view = SimulatorView.warm_project(tmp_path)
+
+    assert view is not None
+    assert view.channel("FAC:MAG:01:SP").unit == "A"
+    assert sum(waits) <= view_module._SETTLE_NS / 1e9 + view_module._SETTLE_MARGIN_S
