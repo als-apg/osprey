@@ -2543,7 +2543,7 @@ CI_EXTRA_YML = """\
 #     stage: validate
 #     image: python:3.12-slim
 #     script:
-#       - ./ci/ioc_smoke_test.sh
+#       - ./ops/scripts/ioc_smoke_test.sh
 
 # Placeholder so the include always parses. Delete it when you add a job.
 .facility-jobs-go-here: {}
