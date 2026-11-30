@@ -74,6 +74,11 @@
   stroke: var(--color-error);
 }
 
+/* The hover target of a point: wider than the dot, and not drawn. */
+.opt-ch-hit {
+  fill: transparent;
+}
+
 .opt-ch-bestpt {
   fill: none;
   stroke: var(--color-success);

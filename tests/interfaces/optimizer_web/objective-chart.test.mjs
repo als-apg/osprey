@@ -11,6 +11,7 @@ import {
   chartModel,
   mountObjectiveChart,
   niceTicks,
+  tickText,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/objective-chart.js';
 import { jobFigures } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/run-model.js';
 import { runningJob, storedConfig } from './_fixtures.mjs';
@@ -100,6 +101,14 @@ describe('the chart model', () => {
     expect(step).toBe(0.2);
     expect(ticks).toEqual([0.2, 0.4, 0.6, 0.8]);
   });
+
+  test('ticks of a narrow range of small values read differently from each other', () => {
+    const { ticks, step } = niceTicks(1.19e-5, 1.42e-5, 9);
+    const texts = ticks.map((t) => tickText(t, step));
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(texts[0]).toBe('1.20e-5');
+    expect(tickText(0.25, 0.05)).toBe('0.25');
+  });
 });
 
 describe('the drawing', () => {
@@ -168,6 +177,31 @@ describe('the drawing', () => {
     expect(svg.querySelector('.opt-ch-pt')).toBe(first);
     expect(svg.querySelector('.opt-ch-bestline')).toBe(line);
     expect(svg.querySelectorAll('.opt-ch-pt')).toHaveLength(4);
+    chart.destroy();
+  });
+
+  test('each evaluation gives its exact value on hover', () => {
+    const { chart, svg } = mount();
+    const config = storedConfig({ constraints: { loss: { type: 'LESS_THAN', value: 1 } } });
+    const f = jobFigures(runningJob({ data: constrained() }), config);
+    chart.update({ ...chartInput(f, constrained()), units: 'nC', firstTries: 1 });
+    const hits = Array.from(svg.querySelectorAll('.opt-ch-hit'));
+    expect(hits.map((n) => n.getAttribute('data-tip'))).toEqual([
+      'Evaluation 1',
+      'Evaluation 2',
+      'Evaluation 3',
+    ]);
+    expect(hits.map((n) => n.getAttribute('data-tip-detail'))).toEqual([
+      '1 nC · first tries',
+      '2.5 nC · fails a constraint',
+      '2 nC · best so far',
+    ]);
+    // The target is the last mark drawn at its point, so no ring covers it.
+    expect(svg.querySelector('[data-layer="hits"]')?.previousElementSibling?.classList).toContain(
+      'opt-ch-cur'
+    );
+    chart.update({ ...chartInput(f, constrained().slice(0, 2)), units: 'nC' });
+    expect(svg.querySelectorAll('.opt-ch-hit')).toHaveLength(2);
     chart.destroy();
   });
 

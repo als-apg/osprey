@@ -141,15 +141,19 @@ export function niceTicks(lo, hi, count) {
 }
 
 /**
- * A tick's text, with as many decimals as its step needs.
+ * A tick's text, with as many decimals as its step needs. A small value is
+ * in exponent form with the digits that tell it from the next tick.
  *
  * @param {number} value
  * @param {number} step
  */
-function tickText(value, step) {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  if (decimals > 4) return value === 0 ? '0' : value.toExponential(1);
-  return value.toFixed(decimals);
+export function tickText(value, step) {
+  const stepExp = Math.floor(Math.log10(step));
+  const decimals = Math.max(0, -stepExp);
+  if (decimals <= 4) return value.toFixed(decimals);
+  if (value === 0) return '0';
+  const digits = Math.floor(Math.log10(Math.abs(value))) - stepExp;
+  return value.toExponential(Math.min(Math.max(digits, 0), 6));
 }
 
 /**
@@ -247,6 +251,8 @@ export function mountObjectiveChart(host) {
   const points = layer('points');
   const bestRing = sv('circle', { class: 'opt-ch-bestpt', r: 5 });
   const current = sv('circle', { class: 'opt-ch-cur', r: 6.5 });
+  // Above every mark, so the pointer reaches a point under the best ring.
+  const hits = layer('hits');
   const end = layer('end');
   const labels = layer('labels');
   const svg = sv(
@@ -259,6 +265,7 @@ export function mountObjectiveChart(host) {
     points,
     bestRing,
     current,
+    hits,
     end,
     labels
   );
@@ -419,6 +426,27 @@ export function mountObjectiveChart(host) {
       attrs(dot, { class: cls, cx: px(X(i)), cy: px(Y(v)), 'data-index': i });
     });
     for (const extra of drawnDots.slice(used)) extra.remove();
+
+    // The value of each evaluation on hover (tooltip.js reads `data-tip`): a
+    // wider target than the dot, since the axis gives the value only roughly.
+    const drawnHits = /** @type {Element[]} */ (Array.from(hits.children));
+    const unit = input.units ? ` ${input.units}` : '';
+    used = 0;
+    values.forEach((v, i) => {
+      if (v === null) return;
+      const hit = drawnHits[used] || hits.appendChild(sv('circle', { class: 'opt-ch-hit', r: 9 }));
+      used += 1;
+      const notes = [i < firstTries ? 'first tries' : '', i === best?.index ? 'best so far' : ''];
+      if (input.feasible?.[i] === false) notes.push('fails a constraint');
+      attrs(hit, {
+        cx: px(X(i)),
+        cy: px(Y(v)),
+        'data-tip': `Evaluation ${i + 1}`,
+        'data-tip-detail': [`${fmt(v)}${unit}`, ...notes.filter(Boolean)].join(' · '),
+        'data-tip-place': 'above',
+      });
+    });
+    for (const extra of drawnHits.slice(used)) extra.remove();
 
     // The best point and the last point.
     if (best && finite(best.value) !== null) {
