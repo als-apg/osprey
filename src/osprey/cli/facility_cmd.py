@@ -78,6 +78,12 @@ resolve against them, and no file outside the layer's directory changes. Every
 refusal prints one ``source-invalid`` line on stderr, and the verb then writes
 no layer file and exits 1.
 
+``osprey facility export mml --ring R --mode M --part A --out DIR`` writes part A
+of a Middle Layer configuration, generated from the model by
+:func:`osprey_facility.layers.mml.generate.generate` with the lattice hook of
+:mod:`osprey_facility.layers.mml.lattice`. It needs no MATLAB and writes nothing
+into the facility. A value the model does not state exits 1 and names it.
+
 Note: the facility package and the build's render are imported inside the
 command body, so ``osprey --help`` does not load them.
 """
@@ -1154,4 +1160,95 @@ def import_relations(
         stub_unknown=stub_unknown,
     )
     for path in written:
+        report(f"wrote {_shown(path, repo_root)}")
+
+
+@facility.group("export")
+def export_group() -> None:
+    """Write a configuration of another program from the facility description."""
+
+
+#: Where ``export mml`` reads its inputs, relative to the machine root. The
+#: ownership table is one per ring, mode and part; the form and the guard serve
+#: every table and are read when they exist.
+MML_OWNERSHIP = "mml-export/ownership/{ring}-{mode}-{part}.csv"
+MML_FORM = "imported/mml-only/form.csv"
+MML_GUARD = "mml-export/protection/owner-log.csv"
+
+
+@export_group.command("mml")
+@repo_option
+@click.option("--ring", required=True, help="The ring, as the ownership table is named.")
+@click.option("--mode", required=True, help="The operational mode, as the table is named.")
+@click.option(
+    "--part",
+    required=True,
+    type=click.Choice(["A"]),
+    help="The part of the configuration; A is the state a start-up leaves.",
+)
+@click.option(
+    "--out",
+    required=True,
+    type=click.Path(file_okay=False, resolve_path=True, path_type=Path),
+    help="The folder the files are written into; it is created when absent.",
+)
+@click.pass_context
+def export_mml(
+    ctx: click.Context, repo: Path | None, ring: str, mode: str, part: str, out: Path
+) -> None:
+    """Write part A of a Middle Layer configuration, generated from the model.
+
+    Part A is the accelerator object, the accelerator data and the lattice a
+    Middle Layer start-up leaves. Each value is formed from the model alone, so
+    the command needs no MATLAB and writes nothing into the facility.
+
+    \b
+    It reads, under the machine root:
+      mml-export/ownership/<ring>-<mode>-<part>.csv  the owner and fact of each value
+      imported/mml-only/form.csv                     the form of the structs, if present
+      mml-export/protection/owner-log.csv            the guard of protected values, if present
+
+    It writes <part>.json for each part, mml_generated_load.m, record.json and
+    owners.csv into OUT. Two runs on one model write the same bytes. Exits 1
+    and writes no file when the model does not state a value (each value path
+    and its fact path are named), when a guarded value disagrees with its
+    guard, when the table is absent, or while the profile does not resolve.
+    """
+    from osprey.repo_retired import deployment_root
+    from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.layers.mml import generate as gen
+    from osprey_facility.layers.mml import lattice
+
+    repo_root = deployment_root(repo)
+    try:
+        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
+    except (BuildProfileError, ValueError, RuntimeError) as error:
+        fail("The profile does not resolve.", str(error))
+        ctx.exit(1)
+
+    machine = roots.machine
+    table = machine / MML_OWNERSHIP.format(ring=ring, mode=mode, part=part)
+    if not table.is_file():
+        fail(
+            f"No ownership table for ring {ring}, mode {mode}, part {part}.",
+            f"{_shown(table, repo_root)} does not exist.",
+        )
+        ctx.exit(1)
+    form = machine / MML_FORM
+    guard = machine / MML_GUARD
+    form_path = form if form.is_file() else None
+    try:
+        generated = gen.generate(
+            machine,
+            table,
+            form=form_path,
+            guard=guard if guard.is_file() else None,
+            lattice=lattice.hook(form_path),
+            strict=True,
+        )
+    except gen.GenerateError as error:  # a missing fact, a guard, a malformed table
+        fail(f"Part {part} of ring {ring}, mode {mode} is not generated.", str(error))
+        ctx.exit(1)
+
+    for path in gen.write(generated, out):
         report(f"wrote {_shown(path, repo_root)}")
