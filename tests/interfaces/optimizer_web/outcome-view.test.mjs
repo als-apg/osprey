@@ -235,12 +235,12 @@ describe('the actions of an outcome', () => {
     expect(c.stage.querySelector('svg')).not.toBeNull();
   });
 
-  test("the knobs view asks where the run's knobs have been, and draws it when it is read", () => {
+  test('an ended run asks where its knobs have been before the knobs view opens, and draws it when it is read', () => {
     const c = context();
     const { view, state, screen } = show(c, endedRun('completed'));
-    expect(c.actions.loadKnobHistory).not.toHaveBeenCalled();
-    /** @type {HTMLElement} */ (c.stage.querySelector('[data-view="knobs"]')).click();
+    // Asked for at once, so the view has it by the time it is opened.
     expect(c.actions.loadKnobHistory).toHaveBeenLastCalledWith('va', ['A:SP', 'B:SP']);
+    /** @type {HTMLElement} */ (c.stage.querySelector('[data-view="knobs"]')).click();
     expect(c.stage.querySelector('[data-mark="history"]')).toBeNull();
     const histogram = { min: -9, max: 9, counts: [1, 3], samples: 4 };
     const knobHistory = { 'va|A:SP': { loading: false, histogram, reason: null } };

@@ -499,10 +499,11 @@ export function mountOutcomeView(ctx) {
       bandKey = shown;
       drawBand(source, outcome, objective, screen.id === 'result');
     }
-    // Where the knobs have been: asked for when the Knobs view shows, drawn when it is read.
+    // Where the knobs have been: asked for once their channels are known (the
+    // environment is read), so the Knobs view has it by the time it is opened.
     const target = source.config?.control_target || '';
     const past = knobHistories(state, target, source.variables, env);
-    if (view === 'knobs' && target && past.channels.length) {
+    if (env && target && past.channels.length) {
       void actions.loadKnobHistory(target, past.channels);
     }
     const nextBody = JSON.stringify([shown, view, !!env, source.records.length, past.count]);
