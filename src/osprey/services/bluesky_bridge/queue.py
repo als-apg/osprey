@@ -61,7 +61,10 @@ that revision once per process lifetime (concurrent duplicates 409); the
 validation gate (`validation._validate_launchable_request` — session plans
 need a current passing record) runs before anything reaches the manager; any
 failure releases the reservation so the revision stays enqueueable; success
-consumes it via `draft.record_and_broadcast_launch`. The enqueue reads the
+consumes it via `draft.record_and_broadcast_launch`. An add the manager does
+not answer is not yet a failure: the queue is read for the item's run id, and
+the add counts when the item is there. When the queue cannot be read either,
+the reservation is kept, because the item may be queued. The enqueue reads the
 plan registry once, and every step that judges the plan judges that one
 reading. The draft's arguments are resolved against the plan's own model
 (`plan_fields.resolve_plan_args`) into the complete set, defaults included:
@@ -128,6 +131,7 @@ from .plan_fields import (
 from .plan_types import PlanSpec
 from .queue_backend import (
     PLAN_META_KEY,
+    REASON_ENQUEUE_OUTCOME_UNKNOWN,
     REASON_INTERRUPTED_ITEM_IN_QUEUE,
     REASON_INVALID_ITEM,
     REASON_MANAGER_NOT_IDLE,
@@ -139,6 +143,7 @@ from .queue_backend import (
     QueueBackend,
     QueueBackendError,
     QueueRequestRejectedError,
+    QueueUnavailableError,
     is_queue_active,
     run_id_of,
     split_owner,
@@ -1123,7 +1128,9 @@ async def add_queue_item(
     2. `draft.check_launchable` reserves the pinned revision (409 on a stale
        or already-consumed revision — same dict-detail shape as the draft
        routes). Every later failure releases the reservation, so a refused
-       enqueue never burns the revision.
+       enqueue never burns the revision. An add the manager does not answer
+       is not a failure until the queue shows the item is absent: see
+       `_find_unanswered_add`.
     3. ONE reading of the plan registry, off the loop. An unreadable
        registry refuses the enqueue (503 ``plan_registry_unreadable``,
        retryable) before any other check answers: the bridge never queues a
@@ -1210,6 +1217,7 @@ async def add_queue_item(
     run_id = uuid.uuid4().hex
 
     enqueued = False
+    keep_reservation = False
     arming_add = False
     result: dict[str, Any] = {}
     try:
@@ -1253,13 +1261,20 @@ async def add_queue_item(
                 except SessionPlanNotReadyError as exc:
                     raise _session_refusal(exc) from exc
 
-                result = await backend.add_item(
-                    item,
-                    run_id=run_id,
-                    owner=owner,
-                    session_id=session_id,
-                    tool_use_id=tool_use_id,
-                )
+                try:
+                    result = await backend.add_item(
+                        item,
+                        run_id=run_id,
+                        owner=owner,
+                        session_id=session_id,
+                        tool_use_id=tool_use_id,
+                    )
+                except QueueUnavailableError as exc:
+                    try:
+                        result = await _find_unanswered_add(backend, run_id, exc)
+                    except HTTPException:
+                        keep_reservation = True
+                        raise
 
                 if not armed:
                     added_uid = _added_item_uid(result)
@@ -1287,7 +1302,7 @@ async def add_queue_item(
             raise _http_error(exc) from exc
         enqueued = True
     finally:
-        if not enqueued:
+        if not enqueued and not keep_reservation:
             await draft.release_launch(checked.revision)
 
     # Post-enqueue bookkeeping. The item is already in the queue here, so a
@@ -1376,6 +1391,43 @@ def _added_item_uid(add_result: dict[str, Any]) -> str | None:
     item = add_result.get("item")
     uid = item.get("item_uid") if isinstance(item, dict) else None
     return uid if isinstance(uid, str) and uid else None
+
+
+async def _find_unanswered_add(
+    backend: QueueBackend, run_id: str, unanswered: QueueUnavailableError
+) -> dict[str, Any]:
+    """Settle an add the manager did not answer by looking for its item.
+
+    No answer does not mean no item: the manager can apply the add and answer
+    after the client has stopped waiting. The item carries the run id this
+    request minted, so the queue says which of the two happened.
+
+    Returns:
+        An add result whose ``item`` is the queued item: the add happened.
+
+    Raises:
+        QueueUnavailableError: *unanswered* itself, when the manager was read
+            and holds no item with this run id. Nothing was added, so the
+            caller releases the revision and may retry.
+        HTTPException: ``enqueue_outcome_unknown`` when the manager could not
+            be read either. The item may be queued, so the caller keeps the
+            revision reserved, and a retry of it is refused.
+    """
+    try:
+        landed = await backend.find_run_item(run_id)
+    except QueueBackendError as exc:
+        raise refusal(
+            REASON_ENQUEUE_OUTCOME_UNKNOWN,
+            f"The queue server did not answer the add of run {run_id}, and the queue "
+            "could not be read to see whether the item arrived. Check the queue before "
+            "adding this plan again: this draft revision stays reserved, so edit the "
+            "draft to add it again if the item is not there.",
+            run_id=run_id,
+        ) from exc
+    if landed is None:
+        raise unanswered
+    logger.warning("item_add for run %s got no answer, but the manager holds the item", run_id)
+    return {"item": landed}
 
 
 async def _remove_item_best_effort(backend: QueueBackend, uid: str | None) -> bool:
