@@ -11,8 +11,8 @@ fork of it, the framework's own readers, or a reader in another language. What
 the records mean is in :ref:`architecture-facility-file`; this page covers the
 version rules only.
 
-Parts of the contract are held by review, not by a test. Each rule below says
-whether a test enforces it.
+Some rules hold without a test. Each rule below says whether a test enforces
+it.
 Every reader checks the version today: the panel engine and each framework
 reader in `The readers`_.
 

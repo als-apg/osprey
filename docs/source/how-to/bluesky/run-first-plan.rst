@@ -58,8 +58,8 @@ Click **Run**, then confirm. The panel puts *exactly the plan on your screen*
 into the plan queue. If anyone changed the draft in the meantime, the panel
 refuses and shows you the current version to review instead.
 
-The tutorial project's queue comes up armed, so the plan starts right away,
-after a write approval at *asked* (Step 4). The button's tooltip says so:
+The tutorial project's queue comes up armed, so the plan starts right away. The
+button's tooltip says so:
 
 *Runs now.*
 
@@ -87,7 +87,7 @@ plan sits at the top of the **Queue** view with its progress.
 If your write switch for the machine is at *asked*, the chip first reads
 *awaiting approval*, and nothing has moved yet. Approve the plan's writes from
 the web terminal's write switch (**Programs → Review**) or with
-``osprey write-authorization approve``, and the plan starts. At *allowed* it
+``osprey write-authorization approve``, and the plan goes on. At *allowed* it
 goes straight through (:doc:`queue`).
 
 When the plan finishes, it moves to **History** below, and the chip reads

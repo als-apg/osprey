@@ -473,15 +473,15 @@ Three guards keep ``osprey up`` from starting something you did not mean to:
   the profile now describes. Rebuild with ``--build``, or start the old render
   knowingly with ``--as-built``.
 
-  A build without the python executor's protected-path list, such as one made
-  before the list existed, is refused the same way. Rebuild after an upgrade.
-  Started with ``--as-built``, the executor runs no agent code until the next
-  build (:ref:`python-executor-protected-paths`).
-
   The fingerprint covers ``profile.yml``, ``facility/``, the ``web/`` content
   and the convention directories (see :doc:`/how-to/build-profiles`). So regenerating
   a channel database or adding a rule trips it too. ``osprey status`` reports
   the same comparison without acting on it.
+
+  A build without the python executor's protected-path list, such as one made
+  before the list existed, is refused the same way: rebuild after an upgrade.
+  Started with ``--as-built``, the executor runs no agent code until the next
+  build (:ref:`python-executor-protected-paths`).
 * **Endpoint summary** — every ``osprey up`` ends with a summary of the
   published service endpoints. When the config declares no web tier, it
   includes an explicit ``web terminal (not configured in this project)`` line.

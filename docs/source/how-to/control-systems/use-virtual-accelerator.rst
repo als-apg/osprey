@@ -226,8 +226,8 @@ correct with on one side, the machine that disagrees with it on the other.
   ``start_on: [standin]`` on the stand-in alone
   (:ref:`reference-scenario-files`).
 - A profile states the start sets with ``simulation.default_scenarios``: a
-  list starts every instance in it, and ``{va: [...], standin: [...]}`` gives
-  each instance its own (:doc:`/reference/configuration/config`).
+  list is every instance's start set, and ``{va: [...], standin: [...]}``
+  gives each instance its own (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -443,7 +443,7 @@ The demo preset ships eight scenarios in
    * - ``bts-server-stopped``
      - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
        and BPM positions give no answer; every other channel keeps
-       answering. Apply it on demand; it is not a default scenario.
+       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
