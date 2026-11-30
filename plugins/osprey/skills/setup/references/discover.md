@@ -21,6 +21,7 @@ repo the same way.
 | Fingerprint | Generation | Loads |
 | --- | --- | --- |
 | `profile.yml` carrying `provenance:` or `requires_osprey_version:` | current | nothing extra |
+| The current fingerprint, plus a retired root entry: `data/`, or a top-level `rules/`, `skills/`, `agents/`, `commands/`, `output-styles/`, `hooks/`, `web-terminal-context/`, `watchdogs/`, `mcp_servers/`, `services/`, `project/`, `scripts/`, `osprey.service` or `ci-extra.yml` | current, retired layout | nothing extra; see § 3 |
 | `<name>-base.yml` plus `overlays/` plus `docker-compose.yml`, and no `profile.yml` | overlay era | § 4 of this file |
 | `config.yml` plus a `registry.py`, or any `langgraph` / `StateGraph` import | early | `references/migration-legacy.md` |
 | none of the above | none | nothing |
@@ -71,6 +72,12 @@ is the osprey pin in `pyproject.toml` or `requirements.txt`. Show it as `pinned 
 
 Run these from the repo. None writes anything. They run on a current-generation repo only:
 sections 4 and 5 run no verb at all.
+
+On a retired layout each command below that reads the repo refuses before reading anything: it prints a
+block of `#` comment lines and shell moves headed "still holds sources at retired paths;
+nothing was read", ending in `osprey init --revalidate <repo>` (or in "Place these, then
+run the command again." when something needs a person first). Show the block to the
+user and run nothing from it yourself; once they have made the move, fingerprint again.
 
 | Command | What it yields |
 | --- | --- |
