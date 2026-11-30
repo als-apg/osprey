@@ -750,7 +750,7 @@ deploy:
   # rendered config's `modules.web_terminals.image_source`.
   image_source: local
 
-# Minimum OSPREY release that understands this profile's keys. Builds below it abort.
+# Minimum OSPREY release that understands this profile and its repo layout. Builds below it abort.
 requires_osprey_version: '>=2026.8.0'
 # true builds its own services stack; false attaches to another project's.
 deploy_services: true
