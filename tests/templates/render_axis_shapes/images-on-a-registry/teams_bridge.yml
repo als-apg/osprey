@@ -1,6 +1,6 @@
 # The teams-bridge service consumes Microsoft Teams activities from an Azure
 # Service Bus queue and dispatches mentions of the bot through the
-# osprey.dispatch pair (see src/osprey/bridges/teams/). Teams delivers activities
+# osprey.dispatch pair (see the osprey.bridges.teams package). Teams delivers activities
 # by webhook, which a container on a facility network cannot receive; the relay
 # published to Azure Functions (relay/, alongside this file) is what terminates
 # that webhook and enqueues each activity, leaving this service a queue consumer
