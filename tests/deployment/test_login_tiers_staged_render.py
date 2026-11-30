@@ -282,8 +282,13 @@ def _redeploy(repo: Path, case: Case, **kwargs: Any) -> None:
         prepare_compose_files(str(build / "config.yml"), **kwargs)
 
 
+#: libyaml's safe loader where the build has it: these assertions parse every
+#: rendered config several times per case, ~7x faster than pure Python.
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def _load(path: Path) -> dict[str, Any]:
-    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document = yaml.load(path.read_text(encoding="utf-8"), Loader=_SAFE_LOADER)
     return document if isinstance(document, dict) else {}
 
 
@@ -421,6 +426,7 @@ def _expected_staged_render(repo: Path, service: str, case: Case) -> dict[str, A
 
 def _assert_staged_maps(repo: Path, staged_root: Path, case: Case) -> None:
     """Every tree-bound container's staged config under *staged_root* obeys the contract."""
+    from osprey.deployment.web_terminals.login_tiers import shared_container_tier
     from osprey_connectors.types import tier_writes
 
     build = repo / "build"
@@ -474,12 +480,19 @@ def _assert_staged_maps(repo: Path, staged_root: Path, case: Case) -> None:
             assert case.build_account not in login_tiers, staged_path
 
         render = _load(_container_render(repo, service, case))
-        assert _without_map(staged) == _expected_staged_render(repo, service, case), staged_path
+        # A container that answers for the logins it serves carries the highest
+        # tier one of them holds; the worker keeps the tier of the render it runs.
+        writes = render["control_system"].get("writes")
+        if service != "dispatch_worker":
+            writes = shared_container_tier(render["control_system"], login_tiers)
+        expected_render = _expected_staged_render(repo, service, case)
+        expected_render["control_system"] = {**expected_render["control_system"], "writes": writes}
+        assert _without_map(staged) == expected_render, staged_path
         if service == "bluesky":
             # The exemplar deploys machines at loopback: the readdressing is not a no-op.
             assert _expected_staged_render(repo, service, case) != render, staged_path
-        assert staged["control_system"].get("writes") == render["control_system"].get("writes")
-        assert tier_writes(staged["control_system"]) == tier_writes(render["control_system"])
+        assert staged["control_system"].get("writes") == writes
+        assert tier_writes(staged["control_system"]) == writes
 
     if case.worker_tier is not None:
         # The tiered worker runs its tier's posture, not the root's.
@@ -518,6 +531,10 @@ def _assert_no_other_render_carries_a_map(repo: Path, *output_trees: Path) -> No
     assert must_check <= set(configs), must_check - set(configs)
 
     for path in configs:
+        # A document whose text never names the key cannot carry the map, so
+        # only the few that do are parsed.
+        if MAP_KEY.encode() not in path.read_bytes():
+            continue
         assert not _carries_map(_load(path)), path
 
 

@@ -25,6 +25,7 @@
  * @module setup-view
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { initialSamples } from './approval-model.js';
 import { buildConfig, formFromConfig, formFromEnv } from './draft-model.js';
@@ -131,10 +132,10 @@ export function mountSetupView(ctx) {
   /** False once another screen replaced the view: nothing more is drawn or sent. */
   let alive = true;
   let restored = false;
-  /** Bumped on each seed, so a late answer for an older one is dropped. */
-  let seeds = 0;
-  /** Bumped on each edit, so a seed that waited keeps what was typed meanwhile. */
-  let edits = 0;
+  /** The newest seed: a late answer for an older one is dropped. */
+  const seeding = createLatestRequest();
+  /** Set by each edit, so a seed that waited keeps what was typed meanwhile. */
+  let editedSinceSeed = false;
   let frameKey = '';
   let inspectorKey = '';
   let stageKey = '';
@@ -175,8 +176,8 @@ export function mountSetupView(ctx) {
     const env = details();
     const { environment, target } = where();
     if (!env) return;
-    const seed = ++seeds;
-    const editsAtStart = edits;
+    const seed = seeding.begin();
+    editedSinceSeed = false;
     const varsAtStart = m.form ? JSON.stringify(m.form.vars) : '';
     // Taken now, so the poll's next update does not seed the same target again.
     m.seededTarget = target;
@@ -184,7 +185,7 @@ export function mountSetupView(ctx) {
     let bounds = null;
     if (target) {
       const res = await actions.initialBounds(environment, target, preset);
-      if (!alive || seed !== seeds) return;
+      if (!alive || !seed.isCurrent()) return;
       bounds = res.bounds;
       if (res.error) {
         m.message = `The initial windows could not be read, so the safe ranges are shown: ${res.error}`;
@@ -192,7 +193,7 @@ export function mountSetupView(ctx) {
     }
     const chosen = latest?.envs[environment]?.presets?.[preset] || null;
     const seeded = formFromEnv(env, { name: preset, preset: chosen, bounds });
-    const editedMeanwhile = edits !== editsAtStart;
+    const editedMeanwhile = editedSinceSeed;
     if (m.form && preset) m.form = withPreset(m.form, seeded, chosen, env);
     else if (m.form && editedMeanwhile) {
       const varsKept = JSON.stringify(m.form.vars) !== varsAtStart;
@@ -231,7 +232,7 @@ export function mountSetupView(ctx) {
       return;
     }
     m.seededFor = key;
-    ++seeds;
+    seeding.cancel();
     m.message = null;
     const source = seedSource(state);
     if (source.config && source.config.environment_name === setup.environment) {
@@ -262,7 +263,7 @@ export function mountSetupView(ctx) {
   /** @param {boolean} structural  a knob, a constraint or a choice that redraws fields */
   function changed(structural) {
     m.touched = true;
-    edits += 1;
+    editedSinceSeed = true;
     if (structural) rebuild();
     else refresh();
   }

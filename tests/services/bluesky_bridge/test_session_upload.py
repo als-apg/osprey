@@ -20,12 +20,15 @@ environment cycle that emptied the namespace.
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from osprey.services.bluesky_bridge.plan_fields import resolve_plan_args
 from osprey.services.bluesky_bridge.plan_validation import hash_plan_body
+from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
 from osprey.services.bluesky_bridge.queue_backend import (
     REASON_SESSION_PLAN_NOT_IN_NAMESPACE,
     REASON_SESSION_PLAN_UNVALIDATED,
@@ -126,11 +129,56 @@ def test_upload_script_installs_a_generator_plan_under_its_own_name() -> None:
 
 
 def test_installed_plan_validates_kwargs_and_resolves_worker_devices() -> None:
+    """The wrapper narrows devices; it stamps no metadata of its own.
+
+    Run identity is stamped on the enqueue path, as the queue item's metadata,
+    so what this wrapper yields is exactly what ``build_plan`` yielded: the
+    whole stream is compared, not just its first message.
+    """
     motor = FakeDevice("motor")
     namespace = worker_namespace(motor=motor)
     run_upload_script(namespace, "sample_scan", PLAN_SOURCE)
 
     assert list(namespace["sample_scan"](channel="motor", steps=3)) == [("move", motor, 3)]
+
+
+COUNTED_PLAN_SOURCE = """from pydantic import BaseModel, Field
+
+from osprey.services.bluesky_bridge.plan_fields import MovableChannels
+
+
+class _Counted:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self):
+        self.calls += 1
+        return [f"motor{self.calls}"]
+
+
+class PARAMS(BaseModel):
+    channels: MovableChannels = Field(default_factory=_Counted())
+
+
+def build_plan(devices, params):
+    return iter([("move", devices[name]) for name in params.channels])
+"""
+
+
+def test_a_session_run_uses_the_queued_factory_default() -> None:
+    """The set the bridge queued is the set the run uses: the wrapper's
+    validation of a complete set calls no factory of its own."""
+    motor1 = FakeDevice("motor1")
+    namespace = worker_namespace(motor1=motor1, motor2=FakeDevice("motor2"))
+    run_upload_script(namespace, "counted_scan", COUNTED_PLAN_SOURCE)
+    plan_function = namespace["counted_scan"]
+    params_model = inspect.getclosurevars(plan_function).nonlocals["params_model"]
+    factory = params_model.model_fields["channels"].default_factory
+    resolved = resolve_plan_args(params_model, {})
+    assert factory.calls == 1
+
+    assert list(plan_function(**resolved)) == [("move", motor1)]
+    assert factory.calls == 1
 
 
 def test_installed_plan_rejects_kwargs_its_schema_refuses() -> None:
@@ -201,7 +249,7 @@ def test_a_channel_named_by_an_undeclared_field_is_not_resolvable() -> None:
         list(namespace["sample_scan"](knob="motor"))
 
     message = str(excinfo.value)
-    assert "do not declare as a movable or readable channel" in message
+    assert "do not declare as a movable, triggered or readable channel" in message
     assert "motor" in message
 
 
@@ -216,19 +264,6 @@ def test_a_plan_file_with_no_params_declares_nothing_and_resolves_nothing() -> N
     run_upload_script(namespace, "sample_scan", source)
 
     assert list(namespace["sample_scan"]()) == [("offered", [])]
-
-
-def test_the_session_wrapper_adds_nothing_to_the_plans_message_stream() -> None:
-    """The wrapper narrows devices; it stamps no metadata of its own.
-
-    Run identity is stamped on the enqueue path, as the queue item's metadata,
-    so what this wrapper yields is exactly what ``build_plan`` yielded.
-    """
-    motor = FakeDevice("motor")
-    namespace = worker_namespace(motor=motor)
-    run_upload_script(namespace, "sample_scan", PLAN_SOURCE)
-
-    assert list(namespace["sample_scan"](channel="motor", steps=1)) == [("move", motor, 1)]
 
 
 def test_two_session_plans_keep_their_own_schemas_and_bodies() -> None:
@@ -295,6 +330,8 @@ _SESSION_READBACK = "SR:MAG:HCM:07:CUR:RB"
 
 MOVING_PLAN_SOURCE = """from bluesky.utils import Msg
 from pydantic import BaseModel
+
+PLAN_METADATA = {"name": "moving_scan", "writes": True}
 
 from osprey.services.bluesky_bridge.plan_fields import MovableChannel
 
@@ -1027,3 +1064,99 @@ def test_every_plan_wrapper_survives_the_managers_model_construction(factory_nam
 
     model = pydantic.create_model("Model", kwargs=(dict[str, kwargs_param.annotation], {}))
     assert model(kwargs={"anything": 1}).kwargs == {"anything": 1}
+
+
+# ---------------------------------------------------------------------------
+# A device the plan triggers: declared as one, and cancelled on every exit but
+# the plan's own return
+# ---------------------------------------------------------------------------
+
+
+class FakeTriggering(FakeDevice):
+    """A device whose trigger states one write, and which counts its cancels."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.cancels = 0
+
+    def trigger_writes(self) -> tuple[ChannelWrite, ...]:
+        return (ChannelWrite(f"{self.name}:CMD", 1),)
+
+    def cancel_trigger(self) -> None:
+        self.cancels += 1
+
+
+TRIGGERING_PLAN_SOURCE = """PLAN_METADATA = {"name": "shots", "description": "d", "writes": True}
+
+from pydantic import BaseModel, Field
+
+from osprey.services.bluesky_bridge.plan_fields import ReadableChannels, TriggeredChannels
+
+
+class PARAMS(BaseModel):
+    detectors: TriggeredChannels = Field(default_factory=list)
+    monitors: ReadableChannels = Field(default_factory=list)
+
+
+def build_plan(devices, params):
+    yield ("first", sorted(devices))
+    yield ("second", None)
+"""
+
+
+def test_the_session_wrapper_refuses_and_cancels_the_same_way() -> None:
+    detector = FakeTriggering("mca")
+    namespace = worker_namespace(mca=detector)
+    run_upload_script(namespace, "shots", TRIGGERING_PLAN_SOURCE)
+    plan = namespace["shots"]
+
+    # Named as readable: refused before the plan is built.
+    with pytest.raises(ValueError) as raised:
+        next(plan(monitors=["mca"]))
+    assert str(raised.value) == (
+        "plan 'shots' names 'mca' as a readable channel; 'mca' is triggered, not read "
+        "— declare it under a triggered field"
+    )
+
+    # The plan's own return cancels nothing.
+    assert [message[0] for message in plan(detectors=["mca"])] == ["first", "second"]
+    assert detector.cancels == 0
+
+    # An exception thrown into the run, and a run closed early, each cancel once.
+    run = plan(detectors=["mca"])
+    next(run)
+    with pytest.raises(RuntimeError):
+        run.throw(RuntimeError("aborted"))
+    assert detector.cancels == 1
+
+    run = plan(detectors=["mca"])
+    next(run)
+    run.close()
+    assert detector.cancels == 2
+
+
+class FakeRecording(FakeDevice):
+    """A device that records the data keys it is given."""
+
+    def __init__(self, name: str, *keys: str) -> None:
+        super().__init__(name)
+        self.keys = keys
+
+    def data_keys(self) -> tuple[str, ...]:
+        return self.keys
+
+
+def test_the_session_wrapper_refuses_colliding_keys_the_same_way() -> None:
+    namespace = worker_namespace(
+        mca=FakeRecording("mca", "ES1:COUNTS", "ES1:SPECTRUM"),
+        counts=FakeRecording("counts", "ES1:COUNTS"),
+    )
+    run_upload_script(namespace, "shots", TRIGGERING_PLAN_SOURCE)
+
+    with pytest.raises(ValueError) as raised:
+        next(namespace["shots"](detectors=["mca"], monitors=["counts"]))
+
+    assert str(raised.value) == (
+        "refusing plan 'shots' before it writes anything: devices 'mca' and 'counts' both "
+        "record 'ES1:COUNTS'; declare one of them"
+    )

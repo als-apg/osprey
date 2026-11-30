@@ -51,17 +51,23 @@ deployment, which is why none of them is a config key.
      - The two image axes for one build, outranking ``images.registry`` /
        ``images.tag`` — see :ref:`the two image axes <deployment-image-overrides>`.
    * - ``OSPREY_SITE_CA``, ``PIP_NO_PROXY``, ``PIP_INDEX_URL``,
-       ``PIP_EXTRA_INDEX_URL``, ``OSPREY_BASE_REGISTRY``
+       ``PIP_EXTRA_INDEX_URL``, ``OSPREY_BASE_REGISTRY``,
+       ``PLAYWRIGHT_DOWNLOAD_HOST``
      - The site's build settings — a CA bundle for a TLS-intercepting proxy, a
-       proxy bypass list, the package indexes pip resolves from, and the
-       registry standing in for docker.io — for one build,
+       proxy bypass list, the package indexes pip resolves from, the
+       registry standing in for docker.io, and the host the headless browser
+       is downloaded from — for one build,
        outranking ``images.site_ca`` / ``images.pip_no_proxy`` /
        ``images.pip_index_url`` / ``images.pip_extra_index_url`` /
-       ``images.base_registry`` exactly as the two image axes outrank
+       ``images.base_registry`` / ``images.playwright_download_host`` exactly as the two image axes outrank
        ``images.registry`` / ``images.tag``. Whichever layer wins is handed to
        every image ``osprey up`` builds, service images included; the registry
        also moves every Docker Hub image it pulls — see
        :doc:`/how-to/deploy-project/project-image`.
+   * - ``OSPREY_SKIP_BROWSER``
+     - ``1`` builds without the headless browser, outranking
+       ``images.skip_browser``. It is passed to every image ``osprey up``
+       builds; only the project image declares it.
    * - ``OSPREY_OFFLINE``
      - ``1`` switches the web interfaces from CDN-hosted libraries to the local
        bundles ``osprey vendor fetch`` downloads. The equivalent config key is
@@ -164,7 +170,7 @@ CANOPY payload (:doc:`/how-to/web-terminal/canopy`). Two variables steer the
      - The payload directory the canopy repository's
        ``scripts/build-payload.sh`` wrote. Read from the shell first, then
        from the deployment's ``.env.shared`` and ``.env``. ``osprey build``
-       copies it into the deployment as ``canopy_payload/``; a directory that
+       copies it into the render as ``build/canopy_payload/``; a directory that
        is missing or not a finished payload stops the build. The payload must
        be built at the CANOPY and PyDMConverter commits this OSPREY is proven
        against; a payload built at any other commit stops the build.

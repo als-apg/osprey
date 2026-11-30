@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { refresh, showError, showState } from '../panel/panel.js';
+import { refresh, showError, showLoading, showState } from '../panel/panel.js';
 
-const FIELDS = ['channel', 'readback', 'target', 'error']
+const FIELDS = ['loading', 'card', 'channel', 'readback', 'target', 'error']
   .map((name) => `<p data-field="${name}"></p>`)
   .join('');
 const STATE = { channel: 'CH:SP', target: 'va', readback: 1.5, error: null };
@@ -46,6 +46,21 @@ describe('the scaffold panel', () => {
     expect(field(root, 'channel').querySelector('b')).toBeNull();
     expect(field(root, 'readback').textContent).toBe('1.5');
     expect(field(root, 'target').textContent).toBe('va');
+  });
+
+  it('shows the shared loading state until the first state or error', () => {
+    field(root, 'card').hidden = true;
+    showLoading(root);
+    expect(
+      field(root, 'loading').querySelector('.osprey-state .osprey-loading-bar')
+    ).not.toBeNull();
+    showState(root, STATE);
+    expect(field(root, 'loading').children).toHaveLength(0);
+    expect(field(root, 'card').hidden).toBe(false);
+
+    showLoading(root);
+    showError(root, 'gone');
+    expect(field(root, 'loading').children).toHaveLength(0);
   });
 
   it('clears an earlier error when a state arrives', () => {

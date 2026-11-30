@@ -39,6 +39,7 @@ from typing import Any
 
 from osprey.health.models import NOT_USED
 from osprey.health.runner import ON_DEMAND_PREFIX
+from osprey.repo_layout import entry
 
 Row = dict[str, Any]
 
@@ -240,7 +241,7 @@ COMPONENTS: dict[str, Component] = {
     "mcp-servers": Component("mcp", "MCP servers", None),
     "graph-store": Component("data", "graph store", _graph_store),
     "channel-db": Component("data", "channel database", _value_of("channel_finder_pipeline")),
-    "pv-directory": Component("data", "PV directory", _ok_of),
+    "channel-directory": Component("data", "channel directory", _ok_of),
     "ariel-db": Component("data", "ARIEL database", _value_of("ariel_entries")),
     "knowledge-index": Component("data", "knowledge index", _knowledge),
     "agent-record": Component(
@@ -450,7 +451,13 @@ RULES: tuple[Rule, ...] = (
     Rule("containers", "*_available", "container-runtime", "runtime", "exec --version"),
     Rule("containers", "container_*", "container-runtime", "{tail}", "container inspect"),
     Rule("containers", "*", "container-runtime", "{tail}", "container inspect"),
-    Rule("systemd_unit", "*", "container-runtime", "systemd unit", "file stat osprey.service"),
+    Rule(
+        "systemd_unit",
+        "*",
+        "container-runtime",
+        "systemd unit",
+        f"file stat {entry('osprey.service').path}",
+    ),
     # agent
     Rule(
         "claude_cli",
@@ -530,6 +537,15 @@ RULES: tuple[Rule, ...] = (
     # MCP
     Rule("mcp_servers", "*", "mcp-servers", "{tail}", "http MCP initialize + tools/list"),
     # panels
+    Rule(
+        "web_panels",
+        "web_panels.event_loop",
+        "panels",
+        "event loop",
+        "stall count, last hour",
+        group=_panel_group,
+        display=_after_colon,
+    ),
     Rule(
         "web_panels",
         "web_panels.*",
@@ -615,17 +631,17 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule("channel_finder", "*", "channel-db", "{tail}", "file stat"),
     Rule(
-        "pv_directory",
+        "channel_directory",
         "*",
-        "pv-directory",
+        "channel-directory",
         _msg_prefix,
         "service probe",
         display=_after_colon,
     ),
     Rule(
-        "pv_directory_alarm_feed",
+        "channel_directory_alarm_feed",
         "*",
-        "pv-directory",
+        "channel-directory",
         "alarm feed",
         "alarm snapshot, read after catch-up",
         display=_after_colon,

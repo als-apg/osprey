@@ -38,6 +38,7 @@ import click
 import yaml
 
 from osprey.port_layout import PORT_BASE_CONFIG_KEY
+from osprey.repo_layout import entry
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import atomic_replace
@@ -57,6 +58,7 @@ from .build_profile_load import (
     _parse_profile,
 )
 from .build_profile_merge import (
+    ResolvedProfileDocument,
     _refuse_root_lists,
     _resolve_extends,
     refuse_inputs_outside_repository,
@@ -555,7 +557,7 @@ def resolve_build_document(
 
     Raises:
         BuildProfileError: For mutual-exclusion violations, missing files,
-        invalid YAML, a ``data:`` tree in preset mode, or validation failures.
+        invalid YAML, or validation failures.
     """
     if profile_path is not None and preset is not None:
         raise BuildProfileError("Pass either a profile path or --preset, not both.")
@@ -584,18 +586,16 @@ def resolve_build_document(
         # inheritance merge to union with the preset's, and a subtree it names
         # outranks the deeper keys the preset or a parent spells beneath.
         raw = apply_cli_edits(raw, set_pairs)
-
-        # Checked after extends resolution so no injection path escapes: the
-        # preset itself, a --set pair, or an extends parent. A preset
-        # has no profile directory to anchor a data tree against (profile_dir is
-        # the bundled package dir), so carrying one is always a mistake.
-        if raw.get("data") is not None:
-            raise BuildProfileError(
-                f"Profile key 'data' is not supported with --preset (got {raw['data']!r}). "
-                f"A preset carries no profile directory to resolve the data tree against. "
-                f"Materialize the preset first — 'osprey init DIR --preset {preset}' — "
-                f"then build from that directory."
-            )
+        # A preset has no file of its own in the deployment and reads no
+        # extends file there, so its resolved document is the raw mapping
+        # anchored at the package directory.
+        document = ResolvedProfileDocument(
+            raw=raw,
+            root_dir=profile_dir,
+            is_layer=False,
+            excluded_artifacts=frozenset(),
+            inherited_preset=preset,
+        )
     else:
         assert profile_path is not None  # narrows for type-checkers
         if not profile_path.exists():
@@ -639,7 +639,8 @@ def resolve_build_document(
             raw = seal_login_render(raw, document.seal)
         # Checked on the edited document, so a `--set` edit cannot name an
         # input the repository does not hold.
-        refuse_inputs_outside_repository(dataclasses.replace(document, raw=raw))
+        document = dataclasses.replace(document, raw=raw)
+        refuse_inputs_outside_repository(document)
 
     profile = _parse_profile(raw)
     profile.inherited_preset = inherited_preset
@@ -647,6 +648,7 @@ def resolve_build_document(
     return LoadedProfile(
         profile=profile,
         profile_dir=profile_dir,
+        document=document,
         is_layer=is_layer,
         excluded_artifacts=excluded_artifacts,
     )
@@ -690,7 +692,7 @@ def preset_authored_config(preset: str) -> dict[str, Any]:
 #: :mod:`~osprey.cli.deploy_scaffold_templates`, which renders the name into the
 #: CI pipeline; :data:`osprey.cli.repo_resolver.PROFILE_FILENAME` is the same
 #: name in its role as the discovery marker.
-PROFILE_FILENAME = "profile.yml"
+PROFILE_FILENAME = entry("profile.yml").path
 
 
 def write_back_cli_overrides(

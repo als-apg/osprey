@@ -32,7 +32,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-import _line
+import _tree
+
+from osprey_facility import source_tree
 
 SECTORS = range(1, 13)
 
@@ -1153,8 +1155,8 @@ def write_sources(tree: Path) -> None:
     """Merge the peripherals into the facility tree ``tree``.
 
     The devices, channels and groups go into ``records/``, the facility-added classes
-    into ``classes.yaml`` (written whole), and each channel's ``nominal`` (and the
-    valves' closed-switch ``gate``) into ``seeds.yaml``; the radiation monitors move to
+    into ``vocabulary/classes.yaml`` (written whole), and each channel's ``nominal`` (and
+    the valves' closed-switch ``gate``) into ``simulation/seeds.yaml``; the radiation monitors move to
     their sectors. Every other record keeps its text.
     """
     import _injector
@@ -1163,22 +1165,23 @@ def write_sources(tree: Path) -> None:
     records = tree / "records"
     devices, channels, seeds = emitted()
     seeds.update(radiation_seeds())
-    committed_devices = _line._load(records / "devices.yaml")
+    committed_devices = _tree.load(records / "devices.yaml")
     moved = radiation_places()
     placed = [{**d, "place": moved[d["id"]]} for d in committed_devices if d["id"] in moved]
     placed += superbends(committed_devices)
-    _line._merge(records / "devices.yaml", devices + placed, "id", ordered=True)
-    tagged = {c["id"]: c["tags"] for c in _line._load(records / "channels.yaml") if "tags" in c}
+    _tree.merge(records / "devices.yaml", devices + placed, "id", ordered=True)
+    tagged = {c["id"]: c["tags"] for c in _tree.load(records / "channels.yaml") if "tags" in c}
     channels = [{**c, "tags": tagged[c["id"]]} if c["id"] in tagged else c for c in channels]
-    _line._merge(records / "channels.yaml", channels, "id", ordered=True)
-    _line._merge(
+    _tree.merge(records / "channels.yaml", channels, "id", ordered=True)
+    _tree.merge(
         records / "groups.yaml",
-        groups(devices, _line._load(records / "groups.yaml")),
+        groups(devices, _tree.load(records / "groups.yaml")),
         "id",
         ordered=True,
     )
-    (tree / "classes.yaml").write_text(_line._dump(list(CLASSES)), encoding="utf-8")
-    committed = _injector.reseed.load(tree / "seeds.yaml")
+    (tree / source_tree.path("classes")).write_text(_tree.dump(list(CLASSES)), encoding="utf-8")
+    seeds_path = tree / source_tree.path("seeds")
+    committed = _injector.reseed.load(seeds_path)
     for address, entry in seeds.items():
         kept = {k: v for k, v in committed.get(address, {}).items() if k not in entry}
         committed[address] = {**kept, **entry}
@@ -1191,4 +1194,4 @@ def write_sources(tree: Path) -> None:
         for address in sorted(committed)
         if committed[address]
     }
-    (tree / "seeds.yaml").write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    seeds_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")

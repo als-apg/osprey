@@ -10,8 +10,8 @@ Extracted from test_claude_code_sdk_e2e.py to avoid circular imports.
 :func:`init_project` returns and what ``osprey init`` creates — so a test
 carries one handle. A repo has three zones the helpers resolve internally:
 
-* ``<repo>/`` — SOURCE: ``profile.yml``, the operator-owned ``data/`` tree
-  (including ``data/simulation/``), ``tiers/``, ``apps/``, and the ``.env`` secret store.
+* ``<repo>/`` — SOURCE: ``profile.yml``, the operator-owned ``facility/``,
+  ``web/`` and ``agent/`` trees, ``tiers/``, ``apps/``, and the ``.env`` secret store.
 * ``<repo>/build/`` — the RENDER (see :func:`render_dir`): ``config.yml``,
   ``.mcp.json``, ``CLAUDE.md``, ``.claude/``, and the render's own ``data/``
   copy. This is the Claude Code agent's working directory.
@@ -37,6 +37,7 @@ from typing import Any, Literal
 
 import yaml
 
+from osprey import repo_layout
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice, seed_claude_state
 from osprey.facility.views.simulator import withdraw_scenarios
 from osprey.port_layout import BLOCK_SIZE
@@ -45,6 +46,7 @@ from osprey_connectors.identity import acting_identity
 from osprey_connectors.simulation.view import SimulatorView
 from osprey_connectors.types import WRITES_KEY, baseline_target
 from osprey_connectors_tests._harness import ci_diagnostics
+from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 from tests.e2e.provider import build_model, build_provider
@@ -368,8 +370,8 @@ def init_project(
     """Create a deployment repo at ``tmp_path/name`` and build it; return the repo root.
 
     Two commands, because the surface has two: ``osprey init <dir> --preset P``
-    writes the repo's source zone (``profile.yml``, ``data/``, ``tiers/``, ``apps/``,
-    ``.env.example``), and ``osprey build --repo <dir>`` renders ``build/`` from
+    writes the repo's source zone (``profile.yml``, ``facility/``, ``web/``,
+    ``agent/``, ``tiers/``, ``apps/``, ``.env.example``), and ``osprey build --repo <dir>`` renders ``build/`` from
     it. The directory name IS the deployment name.
 
     Returns the REPO ROOT, not the render: it is what
@@ -909,6 +911,12 @@ def arm_deployed_queue_owner(
     The login is :func:`~osprey_connectors.posture_store.current_owner`, the
     same ladder an in-process tool walks. *targets* defaults to the deployment's
     baseline target; *position* is passed to :func:`set_switch_in_record`.
+
+    At ``asked`` the worker asks a person to approve each plan's write
+    authorization before it writes, so a lane armed there runs its plans inside
+    :func:`approving_write_requests`. ``allowed`` lets the worker issue its own
+    only where the deployment's tier is ``allowed`` too: the shipped presets'
+    is ``asked``, and the tier caps the switch.
     """
     from osprey.deployment.compose_generator import ensure_control_target_dir
     from osprey_connectors import posture_store
@@ -920,12 +928,101 @@ def arm_deployed_queue_owner(
     return owner
 
 
+@dataclass
+class WriteApprover:
+    """What :func:`approving_write_requests` saw: each request and what approving it said.
+
+    Attributes:
+        approved: The ids the CLI approved, in the order they were filed.
+        refused: ``{id: output}`` for each request the CLI did not approve.
+    """
+
+    approved: list[str] = field(default_factory=list)
+    refused: dict[str, str] = field(default_factory=dict)
+
+    def describe(self) -> str:
+        """One line for an assertion message."""
+        return f"approved {self.approved}, refused {self.refused}"
+
+
+@contextlib.contextmanager
+def approving_write_requests(repo: Path, *, poll_s: float = 0.5):
+    """Approve every write request the deployment at *repo* files, as its owner, while inside.
+
+    The person at the terminal for lanes whose switch is at ``asked``: a queued
+    plan's worker files a request (:mod:`osprey.services.bluesky_bridge.write_grant`)
+    and waits for it, so a lane that runs plans there needs someone to answer.
+    Each request that appears in the deployment's requests directory is
+    approved with ``osprey write-authorization approve <id> --repo <repo> --yes``,
+    the verb a person runs, so the limits database and the owner's tier are
+    checked exactly as they are for a person. A request the CLI refuses stays
+    pending and its output is kept, so the lane's own timeout fails with the
+    reason. Yields the :class:`WriteApprover`.
+    """
+    import threading
+
+    from osprey.deployment.compose_generator import write_requests_relpath
+    from osprey_connectors import write_authorization as wa
+
+    directory = Path(repo) / write_requests_relpath()
+    seen = WriteApprover()
+    done = threading.Event()
+
+    def answer(request_id: str) -> None:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "osprey.cli.main",
+                "write-authorization",
+                "approve",
+                request_id,
+                "--repo",
+                str(repo),
+                "--yes",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode == 0:
+            seen.approved.append(request_id)
+        else:
+            seen.refused[request_id] = (result.stdout + result.stderr).strip()
+
+    def sweep() -> None:
+        try:
+            requests, _unreadable = wa.list_requests(directory)
+        except OSError as exc:
+            seen.refused.setdefault("<listing>", str(exc))
+            return
+        for request in requests:
+            if request.id not in seen.approved and request.id not in seen.refused:
+                answer(request.id)
+
+    def watch() -> None:
+        while not done.is_set():
+            sweep()
+            done.wait(poll_s)
+
+    thread = threading.Thread(target=watch, name="write-approver", daemon=True)
+    thread.start()
+    try:
+        yield seen
+    finally:
+        done.set()
+        thread.join(timeout=150)
+        # A request filed just before the block ended is answered too, so a
+        # plan started inside it never waits on a person who has left.
+        sweep()
+
+
 def activate_scenario(repo: Path, scenario: str) -> None:
     """Activate a single scenario's telemetry overlay (no logbook seeding).
 
     Takes the REPO ROOT. Writes the scenario name into
     ``<repo>/var/agent_data/simulation/active_scenarios`` — mutable state, which
-    is why it lives under ``var/`` rather than in either ``data/`` tree; the
+    is why it lives under ``var/`` rather than in the source zone or the render; the
     simulation engine re-reads the state file on mtime change and clears any
     session writes (fresh machine state). Telemetry only — for scenarios whose
     diagnosis needs a seeded logbook, use :func:`activate_scenarios`, which also
@@ -964,7 +1061,7 @@ def activate_scenarios(repo: Path, *names: str, now=None):
 #
 # A scenario benchmark asks the agent to *derive* a fault from instrument data.
 # Its ground truth ships inside the deployment repo as the facility's
-# ``data/facility/scenarios/<name>.yaml``, whose ``description`` names the
+# ``facility/simulation/scenarios/<name>.yaml``, whose ``description`` names the
 # seeded fault outright — and the agent's cwd IS the render, whose simulator
 # view lists every scenario with its blocks in ``data/simulator/scenarios.json``
 # and copies its attached files under ``data/simulator/scenarios/<name>/``. Left alone, the cheapest route to a correct
@@ -995,8 +1092,8 @@ def conceal_scenario_ground_truth(repo: Path, *scenarios: str) -> None:
     """Delete the named scenarios' definitions from the deployment repo.
 
     Takes the REPO ROOT and scrubs every copy of a scenario's answer key: the
-    facility's ``<name>.yaml`` and ``<name>/`` under ``<repo>/data/facility/
-    scenarios`` and the render's ``build/data/facility/scenarios``, the
+    facility's ``<name>.yaml`` and ``<name>/`` under ``<repo>/facility/
+    simulation/scenarios`` and the render's copy of that directory, the
     simulator view's ``build/data/simulator/scenarios/<name>/`` files, and the
     scenario's entry in the view's ``scenarios.json``. Leaving any would leave
     the answer key one ``Read`` away.
@@ -1020,9 +1117,10 @@ def conceal_scenario_ground_truth(repo: Path, *scenarios: str) -> None:
             concealed.
         AssertionError: a concealed name is still readable from the agent's tree.
     """
+    scenarios_rel = source_tree.path("scenarios")
     facility_dirs = (
-        Path(repo) / "data" / "facility" / "scenarios",
-        render_dir(repo) / "data" / "facility" / "scenarios",
+        Path(repo) / repo_layout.entry("facility").path / scenarios_rel,
+        render_dir(repo) / repo_layout.render_path("facility") / scenarios_rel,
     )
     view = SimulatorView.of_render(render_dir(repo))
     withdraw_scenarios(view.path, scenarios)

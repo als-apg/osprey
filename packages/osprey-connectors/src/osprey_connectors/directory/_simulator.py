@@ -1,10 +1,16 @@
-"""The virtual accelerator's directory of PVs, answered from the build's simulator view.
+"""The virtual accelerator's directory of channels, answered from the build's simulator view.
 
 The view is read once, on the first call that answers, and held for the life of
-the backend; a view it could not read is tried again on the next call. Each row
-is a channel of the view, or a status or IOC health address the simulator serves
-beside the channels. The IOC of a row is ``sim-<model>``, the served physics
+the backend; a view it could not read is tried again on the next call. Backends
+of one process share the rows of one view: a second backend reads the view the
+first one opened and builds no row of its own. Each row
+is a channel of the view, or a status or server health address the simulator serves
+beside the channels. The server of a row is ``sim-<model>``, the served physics
 model that owns the address, else ``sim-texture``, as the composite routes it.
+
+Its servers are those: every served physics model's and the texture's, each
+listed even when it serves no channel. The listing reads the view alone, so a server a
+scenario stops is still listed: the directory says what exists, not what answers.
 
 A search means what it means on ChannelFinder. Words match descriptions first and
 names only when no description matched, in any case; all of them must match. A
@@ -16,7 +22,11 @@ globs, wrapped as ``*term*`` unless the term starts or ends with ``*``; a leadin
 from __future__ import annotations
 
 import re
+import threading
+import weakref
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from types import MappingProxyType
 from typing import Literal
 
 from typing_extensions import override
@@ -27,8 +37,10 @@ from osprey_connectors.directory._contract import (
     DirectoryQuery,
     DirectoryRecord,
     DirectoryRow,
+    ServerRow,
 )
 from osprey_connectors.service_answers import Outcome, Unavailable
+from osprey_connectors.simulation.servers import channel_server, model_server, served_servers
 from osprey_connectors.simulation.view import (
     ENGINEER,
     HEARTBEAT,
@@ -43,8 +55,6 @@ from osprey_connectors.simulation.view import (
 
 _HOST = "virtual-accelerator"
 _REQUEST_PREFIX = "simulator data"
-#: The IOC of every channel no served physics model owns.
-_TEXTURE_IOC = "sim-texture"
 
 _OUTPUT_RECORD_TYPES = {
     "float": "ao",
@@ -111,19 +121,35 @@ def _served_record(address: str, server: str, signal: str) -> DirectoryRecord:
 
 
 def _read_records(view: SimulatorView) -> dict[str, DirectoryRecord]:
-    """Every PV of ``view``, sorted by name."""
+    """Every channel of ``view``, sorted by name."""
     physics = {model.name for model in view.physics_models()}
     records = {}
     for address in view.channels():
         channel = view.channel(address)
-        server = f"sim-{channel.owner}" if channel.owner in physics else _TEXTURE_IOC
-        records[address] = _channel_record(channel, server)
+        records[address] = _channel_record(channel, channel_server(channel.owner, physics))
     for model, address in view.status_addresses().items():
-        records[address] = _served_record(address, f"sim-{model}", STATUS_SIGNAL)
-    for model, signals in view.ioc_health_by_model().items():
+        records[address] = _served_record(address, model_server(model), STATUS_SIGNAL)
+    for model, signals in view.server_health_by_model().items():
         for signal, address in signals.items():
-            records[address] = _served_record(address, f"sim-{model}", signal)
+            records[address] = _served_record(address, model_server(model), signal)
     return dict(sorted(records.items()))
+
+
+#: Each open view's rows and servers, built once per view of the process.
+_READ: weakref.WeakKeyDictionary[
+    SimulatorView, tuple[Mapping[str, DirectoryRecord], frozenset[str]]
+] = weakref.WeakKeyDictionary()
+_READ_LOCK = threading.Lock()
+
+
+def _rows_of(view: SimulatorView) -> tuple[Mapping[str, DirectoryRecord], frozenset[str]]:
+    """``view``'s rows by name and its servers, built on the first call for that view."""
+    with _READ_LOCK:
+        read = _READ.get(view)
+        if read is None:
+            servers = served_servers(model.name for model in view.physics_models())
+            read = _READ[view] = (MappingProxyType(_read_records(view)), servers)
+        return read
 
 
 def _is_name_term(word: str) -> bool:
@@ -192,9 +218,10 @@ def _searched(query: DirectoryQuery) -> str:
 
 
 class SimulatorDirectory(ChannelDirectory):
-    """Every PV the virtual accelerator serves, from the simulator view under ``project_dir``."""
+    """Every channel the virtual accelerator serves, from the simulator view under ``project_dir``."""
 
     _records_read: Mapping[str, DirectoryRecord] | None = None
+    _servers_read: frozenset[str] = frozenset()
 
     def _records(self) -> Mapping[str, DirectoryRecord] | Unavailable:
         if self._records_read is not None:
@@ -202,12 +229,13 @@ class SimulatorDirectory(ChannelDirectory):
         if self.project_dir is None:
             return Unavailable("no project directory to find the simulator view under")
         try:
-            self._records_read = _read_records(SimulatorView.of_project(self.project_dir))
+            records, servers = _rows_of(SimulatorView.of_project(self.project_dir))
         except NoSimulatorView as absent:
             return Unavailable(str(absent))
         except (LookupError, OSError, TypeError, ValueError, AttributeError) as failure:
             return Unavailable(f"the simulator view cannot be read: {failure}")
-        return self._records_read
+        self._records_read, self._servers_read = records, servers
+        return records
 
     @override
     async def search(self, query: DirectoryQuery, deadline: float) -> DirectoryPage:
@@ -276,6 +304,22 @@ class SimulatorDirectory(ChannelDirectory):
             record.properties[name] for record in records.values() if name in record.properties
         }
         return sorted(value for value in values if value.startswith(prefix or ""))
+
+    @override
+    async def list_servers(self, deadline: float) -> list[ServerRow] | Unavailable:
+        records = self._records()
+        if isinstance(records, Unavailable):
+            return records
+        counts = Counter(record.row.server for record in records.values())
+        inactive = Counter(
+            record.row.server for record in records.values() if record.row.status == "Inactive"
+        )
+        return [
+            ServerRow(
+                name=name, host=_HOST, channel_count=counts[name], inactive_count=inactive[name]
+            )
+            for name in sorted(self._servers_read | {name for name in counts if name})
+        ]
 
     @override
     async def probe(self, deadline: float) -> str | Unavailable:

@@ -69,7 +69,7 @@ export function mountEmptyView(ctx) {
       if (key === drawn) return;
       drawn = key;
       if (mode === 'loading') {
-        renderState(host, { icon: 'clock', message: 'Reading the optimizer…' });
+        renderState(host, { loading: true, message: 'Reading the optimizer' });
       } else if (mode === 'down') {
         renderState(host, {
           icon: 'triangle-alert',

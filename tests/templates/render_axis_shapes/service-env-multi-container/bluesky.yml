@@ -16,7 +16,7 @@ services:
       # directory — the deployment REPO ROOT (`--project-directory <repo>`, see
       # compose_generator.compose_base_cmd) — never this file's own subdir. So
       # render output is addressed under build/, and the repo's own zones by
-      # their plain names (data/, .env). Same convention in the volumes below.
+      # their plain names (var/, .env). Same convention in the volumes below.
       context: ./build/services/bluesky
       dockerfile: Dockerfile
       args:
@@ -191,7 +191,7 @@ services:
       # secret, which lives only in the queueserver's own mount. An external
       # lane mounts none of this: it runs no document-plane proxy, so there is
       # no binding element to hold certificates for.
-      - ./data/.runtime/bluesky_curve/bridge:/app/curve:ro
+      - ./var/runtime/bluesky_curve/bridge:/app/curve:ro
 
 
     networks:
@@ -248,10 +248,16 @@ services:
     # import it, run nothing, and hand the worker an empty namespace — no
     # devices, no plans, and no error to explain why.
     #
-    # Resolving the path from the installed package rather than hardcoding a
-    # site-packages location keeps this correct across interpreter bumps and
-    # follows the `--dev` wheel overlay. `$$` is compose's escape for a
-    # literal `$`, so the subshell runs in the container, not at render time.
+    # The script is copied from the installed package into a new directory of
+    # its own at container start (`stage_startup_script`), and the manager is
+    # handed the copy: upstream drops from `sys.modules` every module loaded
+    # from the script's directory once the script has run, and run in place
+    # that directory is the bridge package, which would leave the worker with
+    # two copies of the bridge's modules. Copying from the installed package
+    # rather than hardcoding a site-packages location keeps this correct
+    # across interpreter bumps and follows the `--dev` wheel overlay. `$$` is
+    # compose's escape for a literal `$`, so the subshell runs in the
+    # container, not at render time.
     #
     # `--existing-plans-devices` is MANDATORY, not optional: upstream's
     # `start_manager` treats an unset path as fatal (`logger.error(...);
@@ -309,7 +315,7 @@ services:
         python /opt/osprey/control_identity/control_identity.py apply --uid 0 --name osprey-bluesky
         || echo "WARNING: control identity osprey-bluesky not applied; this lane writes as root" >&2;
         exec python -m osprey.services.bluesky_bridge.qserver_supervisor -- start-re-manager
-        --startup-script "$$(python -c 'import osprey.services.bluesky_bridge.qserver_startup as m; print(m.__file__)')"
+        --startup-script "$$(python -c 'from osprey.services.bluesky_bridge.qserver_startup import stage_startup_script; print(stage_startup_script())')"
         --user-group-permissions /app/qserver/user_group_permissions.yaml
         --existing-plans-devices /app/qserver/existing_plans_and_devices.yaml
         --redis-addr bluesky-redis:6379
@@ -406,9 +412,8 @@ services:
       # only read the secret it is supposed to hold: this one carries the
       # publisher's secret certificate and the bridge proxy's PUBLIC one, and
       # never the proxy's secret. Minted by `osprey up` itself, so it lives
-      # under data/.runtime/ — the runtime-output subpath the build-drift
-      # fingerprint reserves for exactly this material (#716).
-      - ./data/.runtime/bluesky_curve/queueserver:/app/curve:ro
+      # under var/runtime/ in the state zone, which no build hashes or stages.
+      - ./var/runtime/bluesky_curve/queueserver:/app/curve:ro
       # The control-identity script the command runs, with its catalog
       # closure beside it, staged into this build context by compose_generator
       # byte for byte. Read-only: it runs as root, so nothing inside may edit it.

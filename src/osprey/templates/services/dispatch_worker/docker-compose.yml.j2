@@ -26,7 +26,7 @@
 {%- import "services/_ca_bundles.j2" as ca -%}
 # The dispatch-worker runs the full PROJECT image (<project>:local) that
 # `osprey up` builds from the project root — the same image the web
-# terminal runs, baking the facility overlays and data/ into /app/<project>.
+# terminal runs, baking the whole repo, render included, into /app/<project>.
 # It overrides only `command:` to launch the dispatch-worker MCP server instead
 # of the web UI. OSPREY_WORKER_IMAGE overrides with a prebuilt/published image.
 #
@@ -314,6 +314,14 @@ services:
       {{ lane_key | upper }}_BRIDGE_URL: http://{{ lane_key | replace('_', '-') }}-bridge:{{ services[lane_key].port }}
 {%- endif %}
 {%- endfor %}
+{#- The server fleet service by its compose name, when it is bridged beside this
+    bridged worker. A worker on the host reaches it on the loopback port its
+    config names; a fleet service on the host beside a bridged worker is
+    refused at build (osprey.deployment.reach.fleet_network_errors). #}
+{%- set fleet = services.server_fleet | default({}, true) %}
+{%- if 'server_fleet' in (deployed_services | default([])) and (fleet.network | default('bridge', true)) != 'host' %}
+      SERVER_FLEET_URL: http://server-fleet:{{ fleet.port | default(osprey_ports.server_fleet, true) }}
+{%- endif %}
 {%- endif %}
 {#- Address of the archiver store, for the same reason and by the same
     convention as the bridge URL above: whichever address is the

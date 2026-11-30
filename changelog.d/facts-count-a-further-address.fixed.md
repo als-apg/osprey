@@ -1,0 +1,1 @@
+The facility facts the agent reads now count a channel listed under a wiring record's `also` with that record's signal and readback pair. Such a channel used to be reported as carrying no signal, and a setpoint's further address was left out of the paired setpoints.

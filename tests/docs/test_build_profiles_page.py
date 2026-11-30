@@ -5,6 +5,8 @@
   paragraph under it names exactly the entries only one preset writes;
 * the "Valid events" list is :data:`CLAUDE_CODE_HOOK_EVENTS`, in its order;
 * the ``osprey build`` options table names every option the command takes;
+* the ``lists: own`` bullet names every key a login owns, and the bundled
+  CLAUDE.md render a login that leaves out ``claude_md_template`` builds;
 * every message quoted under "Troubleshooting" is copied from a string literal
   in ``src/osprey``.
 """
@@ -21,7 +23,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.cli.build_cmd import build
+from osprey.cli.build_profile_merge import _LOGIN_OWNED_KEYS
 from osprey.cli.init_cmd import init
 from osprey.cli.templates.claude_code import CLAUDE_CODE_HOOK_EVENTS
 
@@ -63,8 +67,10 @@ QUOTED_MESSAGES = {
         "{} resolves to {}, outside the repository. {}",
         "Move it into the repository.",
     ],
-    "web-terminal-context/<name> is a file": ["{}/{} is a file: {}/ holds one "],
-    "project/ mirror writes N build-owned path(s)": ["{}/ mirror writes {} build-owned path(s)"],
+    "agent/context/<name> is a file": ["{}/{} is a file: {}/ holds one "],
+    "ops/project/ mirror writes N build-owned path(s)": [
+        "{}/ mirror writes {} build-owned path(s)"
+    ],
     "Repo root has N unrecognized top-level entry/entries": [
         "Repo root has %d unrecognized top-level entry/entries: %s",
     ],
@@ -174,16 +180,35 @@ def test_conditional_entries_paragraph_names_the_preset_specific_ones(
     named = paragraph.split("appear only when")[0]
     assert set(_literals(named)) == conditional
 
-    every_but = re.search(r"``demo`` deployment has all of them except (.+?);", paragraph)
-    only = re.search(r"``hello-world`` deployment has only (.+?)\.$", paragraph)
-    assert every_but and only, paragraph
-    assert conditional - set(_literals(every_but.group(1))) == (init_listings["demo"] & conditional)
-    assert set(_literals(only.group(1))) == init_listings["hello-world"] & conditional
+    flat = " ".join(paragraph.split())
+    assert "``demo`` deployment has all of them;" in flat, paragraph
+    assert conditional <= init_listings["demo"]
+    assert "``hello-world`` deployment has none." in flat, paragraph
+    assert not init_listings["hello-world"] & conditional
 
 
 def test_valid_hook_events_are_the_events_a_profile_may_declare() -> None:
     paragraph = _paragraph_containing(_section("Custom hooks"), "Valid events:")
     assert _literals(paragraph) == list(CLAUDE_CODE_HOOK_EVENTS)
+
+
+def _lists_own_bullet() -> str:
+    """Return the ``lists: own`` bullet, its continuation lines joined."""
+    lines = _page().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("- ``lists: own``"))
+    bullet = [lines[start]]
+    for line in lines[start + 1 :]:
+        if not line.startswith("  "):
+            break
+        bullet.append(line.strip())
+    return " ".join(bullet)
+
+
+def test_lists_own_bullet_names_every_login_owned_key() -> None:
+    bullet = _lists_own_bullet()
+    missing = [key for key in _LOGIN_OWNED_KEYS if f"``{key}``" not in bullet]
+    assert not missing, f"the lists: own bullet does not name {missing}"
+    assert f"``{DEFAULT_CLAUDE_MD_TEMPLATE}``" in bullet
 
 
 def test_build_options_table_names_every_build_option() -> None:

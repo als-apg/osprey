@@ -264,7 +264,8 @@ class TestBuildPhases:
         from osprey.agent_record.config import AgentRecordConfig
         from osprey.cli import build_cmd, build_profile, build_profile_deploy
         from osprey.cli.build_environment import _ProjectVenvPlan
-        from osprey.facility.roots import FacilityRoots
+        from osprey.cli.build_profile_merge import ResolvedProfileDocument
+        from osprey_facility.roots import FacilityRoots
 
         class _Lifecycle:
             pre_build = None
@@ -304,17 +305,21 @@ class TestBuildPhases:
             # The default record: every build renders agent-record from it.
             agent_record = AgentRecordConfig()
 
-            def resolved_data_root(self, profile_dir: Path) -> Path:
-                return profile_dir / "data"
-
             def resolved_facility_roots(self, profile_dir: Path) -> FacilityRoots:
-                # No `machine:`: one facility tree under `data:`, as
+                # No `machine:`: one facility tree beside the profile, as
                 # BuildProfile resolves it.
-                return FacilityRoots.single(self.resolved_data_root(profile_dir) / "facility")
+                return FacilityRoots.single(profile_dir / "facility")
 
         class _Resolved:
             profile = _Profile()
             excluded_artifacts: list[str] = []
+            # The document the build reads the protected-path list from.
+            document = ResolvedProfileDocument(
+                raw={"name": "probe"},
+                root_dir=tmp_path,
+                is_layer=False,
+                excluded_artifacts=frozenset(),
+            )
 
         (tmp_path / "profile.yml").write_text("name: probe\n")
         monkeypatch.setattr(build_cmd, "find_repo_root", lambda repo=None: tmp_path)

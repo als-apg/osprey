@@ -76,8 +76,10 @@ if importlib.util.find_spec("aioca") is None:
 
 
 #: The served views, each in a process of its own: the three below, and the
-#: stub view again for a start-up pass that fails.
-SERVERS = ("names", "demo", "stub", "first_pass")
+#: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
+#: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
+#: which serve through this harness.
+SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet")
 
 #: Whether this is the pytest process rather than a server it spawns. A spawned
 #: server re-imports this module and takes its ports from the spec its parent
@@ -122,6 +124,7 @@ if importlib.util.find_spec("pcaspy") is None:
 
 from p4p.client.thread import Context  # noqa: E402
 
+from osprey import repo_layout  # noqa: E402
 from osprey.services.virtual_accelerator.serving.model_rpc import (  # noqa: E402
     ERR_TIMEOUT,
     RPC_PV,
@@ -1068,7 +1071,7 @@ def _limits_records(document: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]
 def names_build(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
     """The names tree built through ``osprey build`` under a mock control system."""
     repo = init_project(tmp_path_factory.mktemp("names"), "hello-world", "names")
-    facility_dir = repo / "data" / "facility"
+    facility_dir = repo / repo_layout.entry("facility").path
     shutil.rmtree(facility_dir)
     write_tree(facility_dir, NAMES_TREE)
     profile_file = repo / "profile.yml"

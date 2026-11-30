@@ -291,6 +291,69 @@ Two boundaries are worth saying out loud:
   the note under `Adding your own panel`_. A service that authenticates its own
   callers that way cannot be driven as a panel, themed or not.
 
+The loading bar on a tile
+-------------------------
+
+From the moment a panel's frame is created, and again when the panel is
+reloaded, its tile shows a thin loading bar along its top edge. A tile that is
+still blank after 0.4 s also shows *Loading* and the panel's name; once the
+page's document is parsed and on view only the bar remains, over the panel,
+even while an image or a stream in the page is still arriving. A tile that is
+still blank after 8 s says that the load takes longer than usual. A panel the
+terminal may not read (one at an opaque origin, a proxied service's own
+interface) shows the bar alone, with no text over it.
+
+The bar ends when the panel says it can be driven. A panel that calls
+``markPageReady()`` needs nothing more: ``page-ready.js`` posts the end state
+to the terminal. A page that does not use that script can post the same
+message itself:
+
+.. code-block:: javascript
+
+   window.parent.postMessage(
+     { type: 'osprey-page-ready', state: 'ready' },  // or 'failed'
+     window.location.origin,
+   );
+
+The terminal takes the message only from the frame that is loading, at its
+own origin or, for a panel at an opaque origin, at the origin ``null``. It
+reads ``canopy-host-page-ready`` with the same payload as the same thing.
+``failed`` ends the bar as well and leaves the panel's own error in view. A
+page that never reports still ends the bar: a page with no
+``data-page-ready`` mark, or one the terminal may not read, is done when its
+frame has loaded, and over a page that is on view the bar ends without a word
+after 20 s. If the page has not arrived after 15 s, on a first load or a
+reload, the tile's *not answering* notice replaces the bar.
+
+Loading inside a panel
+----------------------
+
+Loading has the same look in every panel as on the tile: the mark, one line
+of text and the same bar. One call of the design system makes it, in the pane
+that waits:
+
+.. code-block:: javascript
+
+   import { renderState } from '/design-system/js/panel-state.js';
+
+   renderState(pane, { loading: true, message: 'Loading entries' });
+
+Three rules go with the call:
+
+- A region that waits for its first data (it loads, connects, searches or
+  starts) shows the loading state. A panel draws no spinner of its own and
+  writes no bare *Loading...* line.
+- A region that already shows data keeps it while it reads again. It shows
+  nothing, or at most the bar on its top edge
+  (``loadingBar({ edge: true })`` from ``/design-system/js/loading.js``). It
+  is never blanked.
+- A result is called empty only after its load has finished. Until then the
+  region is loading.
+
+A pane that is built as one string takes the same element from
+``loadingStateHtml('Loading entries')``. The design system's own reference,
+``DESIGN.md`` section 12.3, has the full rule.
+
 Handing keyboard focus back
 ---------------------------
 
@@ -392,7 +455,7 @@ highlighted name, **Escape** dismisses it. The suggestions only suggest — a
 name typed in full is accepted whether or not it appears in the list.
 
 In every channel-finder mode, the names come from the project's facility
-file (``data/facility/``). ``osprey build`` writes a snapshot of its channels
+file (``facility/``). ``osprey build`` writes a snapshot of its channels
 next to the generated config, and the panel reads that snapshot. There is no
 control-system traffic, and nothing to keep in sync at run time. A project
 with no facility file shows no suggestions and is otherwise unchanged.
@@ -440,8 +503,13 @@ Once the panel is written and validated:
         allow_runtime_panels: true    # off by default
 
    On the next start, every valid panel under ``panels/`` shows up as a tab.
-   Invalid ones are skipped and logged, so one bad panel never breaks the
-   others.
+   Invalid ones are skipped, so one bad panel never breaks the others.
+   ``osprey build`` prints a warning with every reason
+   (``web_terminals.panel_not_served``) for each invalid panel in the render it
+   builds. The panels list, ``GET /api/panels``, carries every panel the
+   running web terminal skipped under ``refused``, including one added after
+   the build. A finding that only reports does not count: the panel is served
+   and the log names it.
 
 .. warning::
 
@@ -622,7 +690,10 @@ server's tools.
          entry file, and version). Two rules make it theme itself for free, and a
          validator enforces both: it must **boot the shared theme before the page
          paints** (so it never flashes the wrong colors), and it must use **only
-         design tokens** for color — never a raw hex value. Copy OSPREY's
+         design tokens** for color — never a raw hex value. It must also say
+         when it can be driven: ``<html data-page-ready="pending">``, the
+         page-ready script loaded first, and a ``markPageReady()`` call. A
+         module of its own loaded ``async`` is refused. Copy OSPREY's
          reference panel and you start compliant.
 
       .. tab-item:: Serving & discovery
@@ -630,7 +701,9 @@ server's tools.
          Discovered panels are served straight from disk, with no proxy. They
          run at an opaque origin, not the terminal's own; see
          :ref:`web-terminal-panels-opaque-origin`. Discovery is
-         **fail-closed**: only a fully valid panel is ever served. The
+         **fail-closed**: a panel that breaks a rule is not served. The
+         exception is a rule that only reports, such as a class with no CSS
+         rule: its finding is logged and the panel is served. The
          ``allow_runtime_panels`` switch is deliberately off by default because
          it is also what lets the agent register panels at runtime. Turning it
          on is your explicit decision to trust the panels the terminal makes

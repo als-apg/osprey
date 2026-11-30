@@ -167,7 +167,7 @@ export function mountHistoryView(ctx) {
         return replaceChildren(host, head, fill);
       }
       if (!state.results.list) {
-        renderState(fill, { icon: 'history', message: 'Reading past runs…', detail: '' });
+        renderState(fill, { loading: true, message: 'Reading past runs' });
         return replaceChildren(host, head, fill);
       }
       if (!all.length) {

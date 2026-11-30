@@ -312,6 +312,21 @@ class AgentSession:
         except ClaudeSDKError as exc:
             raise from_sdk_error(exc) from exc
 
+    async def set_model(self, model: str) -> None:
+        """Switch the model the agent answers with, from its next request on.
+
+        The conversation goes on; only the model that answers changes.
+        Subagents keep the models their own definitions name.
+
+        Raises:
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        try:
+            await self._client.set_model(model)
+        except ClaudeSDKError as exc:
+            raise from_sdk_error(exc) from exc
+        self._model = model
+
     async def stop_task(self, task_id: str) -> None:
         """Stop one background task the agent started (a background subagent).
 

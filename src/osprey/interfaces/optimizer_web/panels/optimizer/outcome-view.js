@@ -381,7 +381,7 @@ export function mountOutcomeView(ctx) {
           detail: entry.error,
         });
       } else if (source.stored && !entry?.details) {
-        renderState(host, { icon: 'history', message: 'Reading the stored run…', detail: '' });
+        renderState(host, { loading: true, message: 'Reading the stored run' });
       } else if (text) {
         replaceChildren(host, h('p', { class: 'opt-note opt-out-none', text }));
       }

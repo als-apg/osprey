@@ -154,7 +154,7 @@ class TestOptions:
     def test_every_write_tool_is_in_the_disallowed_set(self, build_dir, tmp_path, monkeypatch):
         kwargs = _ran(build_dir, tmp_path, monkeypatch).kwargs
         floor = read_only_disallowed_tools(build_dir)
-        assert kwargs["disallowed_tools"] == floor
+        assert kwargs["disallowed_tools"] == [*floor, VIEW_TOOL]
         for tool in (*READ_ONLY_DENIED_BUILTINS, "mcp__controls__channel_write"):
             assert tool in floor
 
@@ -738,9 +738,9 @@ def app_build(build_dir: Path) -> Path:
         "command": "knowledge-app-mcp",
         "env": {APP_NAME_ENV: "knowledge"},
     }
-    document["mcpServers"]["orbit-bump"] = {
+    document["mcpServers"]["corrector-trim"] = {
         "command": "orbit-mcp",
-        "env": {APP_NAME_ENV: "orbit-bump"},
+        "env": {APP_NAME_ENV: "corrector-trim"},
     }
     (build_dir / ".mcp.json").write_text(json.dumps(document))
     return build_dir
@@ -760,12 +760,12 @@ def _judge_with(grants, build, defn, stream, monkeypatch, **kw):
     )
 
 
-_PANELS = {"knowledge": "knowledge-panel", "orbit-bump": "orbit"}
+_PANELS = {"knowledge": "knowledge-panel", "corrector-trim": "orbit"}
 
 
 def _app_definition(tmp_path: Path, **overrides) -> WatchdogDefinition:
-    """A judge whose ``tools`` name the orbit-bump application's tool server."""
-    return _definition(tmp_path, tools=(READ_TOOL, "mcp__orbit-bump__state"), **overrides)
+    """A judge whose ``tools`` name the corrector-trim application's tool server."""
+    return _definition(tmp_path, tools=(READ_TOOL, "mcp__corrector-trim__state"), **overrides)
 
 
 class TestJudgeReadCredential:
@@ -795,7 +795,7 @@ class TestJudgeReadCredential:
         assert panels == frozenset({"orbit"})
         servers = stream.kwargs["mcp_servers"]
         assert "knowledge" not in servers
-        assert servers["orbit-bump"]["env"]["OSPREY_PANEL_TOKEN"] == token
+        assert servers["corrector-trim"]["env"]["OSPREY_PANEL_TOKEN"] == token
         for name in ("controls", "osprey_facility_knowledge"):
             assert servers[name]["env"]["OSPREY_PANEL_TOKEN"] == ""
         assert stream.kwargs["env"]["OSPREY_PANEL_TOKEN"] == ""
@@ -814,12 +814,12 @@ class TestJudgeReadCredential:
         stream = _Scripted(_result())
         _judge_with(grants, app_build, _app_definition(tmp_path), stream, monkeypatch)
         assert grants.minted == []
-        assert stream.kwargs["mcp_servers"]["orbit-bump"]["env"]["OSPREY_PANEL_TOKEN"] == ""
+        assert stream.kwargs["mcp_servers"]["corrector-trim"]["env"]["OSPREY_PANEL_TOKEN"] == ""
 
     def test_without_grants_an_app_server_stays_blank(self, app_build, tmp_path, monkeypatch):
         stream = _Scripted(_result())
         _judge(app_build, _app_definition(tmp_path), stream, monkeypatch)
-        assert stream.kwargs["mcp_servers"]["orbit-bump"]["env"]["OSPREY_PANEL_TOKEN"] == ""
+        assert stream.kwargs["mcp_servers"]["corrector-trim"]["env"]["OSPREY_PANEL_TOKEN"] == ""
 
     @pytest.mark.parametrize(
         ("stream_args", "error"),
@@ -907,3 +907,47 @@ class TestJudgeReadCredential:
         asyncio.run(scenario())
         assert len(grants.minted) == 1
         assert grants.live == set()
+
+
+VIEW_TOOL = "mcp__osprey_facility_knowledge__view_asset"
+
+
+class TestImageToolExclusion:
+    """A judge reads text only: the knowledge server's image tool is never its own."""
+
+    @pytest.mark.parametrize(
+        "entry", ["mcp__osprey_facility_knowledge", "mcp__osprey_facility_knowledge__*"]
+    )
+    def test_a_whole_server_entry_does_not_reach_the_image_tool(
+        self, build_dir, tmp_path, monkeypatch, entry
+    ):
+        stream = _ran(build_dir, tmp_path, monkeypatch, tools=(entry,))
+        assert VIEW_TOOL in stream.kwargs["disallowed_tools"]
+        hook, backstop, _ = _gate_of(build_dir, tmp_path, monkeypatch, tools=(entry,))
+        assert _denied(_hook(hook, VIEW_TOOL))
+        context = SimpleNamespace(agent_id=None, tool_use_id="t")
+        assert isinstance(asyncio.run(backstop(VIEW_TOOL, {}, context)), PermissionResultDeny)
+
+    def test_a_refused_image_call_is_recorded_as_disallowed(self, build_dir, tmp_path, monkeypatch):
+        stream = _Scripted(
+            ToolUseEvent(tool_use_id="v1", name=VIEW_TOOL, input={}, parent_tool_use_id=None),
+            ToolResultEvent(
+                tool_use_id="v1", content="refused", is_error=True, parent_tool_use_id=None
+            ),
+            _result(),
+        )
+        defn = _definition(tmp_path, tools=("mcp__osprey_facility_knowledge",))
+        verdict = _judge(build_dir, defn, stream, monkeypatch)
+        assert [(c.tool, c.reason) for c in verdict.refused_tool_calls] == [
+            (VIEW_TOOL, "disallowed")
+        ]
+
+    @pytest.mark.parametrize(
+        "entry", ["mcp__osprey_facility_knowledge", "mcp__osprey_facility_knowledge__*"]
+    )
+    def test_the_other_knowledge_tools_are_still_admitted(
+        self, build_dir, tmp_path, monkeypatch, entry
+    ):
+        hook, _, _ = _gate_of(build_dir, tmp_path, monkeypatch, tools=(entry,))
+        assert _hook(hook, "mcp__osprey_facility_knowledge__read_concept") == {}
+        assert _hook(hook, "mcp__osprey_facility_knowledge__search") == {}

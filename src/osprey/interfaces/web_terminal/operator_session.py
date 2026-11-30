@@ -39,6 +39,7 @@ from osprey.agent_runner import (
 )
 from osprey.agent_runner.claude_state import is_untrusted_allow_rules_notice
 from osprey.agent_runner.clean_env import add_panel_token, build_clean_env
+from osprey.agent_runner.primitives import resolve_chat_models
 from osprey.agent_runner.sdk_context import (
     PermissionResultAllow,
     PermissionResultDeny,
@@ -48,11 +49,10 @@ from osprey.agent_runner.sdk_context import (
 from osprey.agent_runner.write_tools import load_approval_prefixes, read_only_disallowed_tools
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
 from osprey.build.claude_code_telemetry import terminal_session_env
-from osprey.deployment.process_table import ProcessRow
 from osprey.interfaces.web_auth import get_web_credentials
 from osprey.interfaces.web_terminal import process_tree
 from osprey.interfaces.web_terminal.chat_session_pool import ChatSessionPool
-from osprey.interfaces.web_terminal.process_tree import ProcessGroup
+from osprey.interfaces.web_terminal.process_tree import ProcessGroup, TreeEnding
 from osprey.interfaces.web_terminal.session_key import is_posture_key
 from osprey.interfaces.web_terminal.slash_commands import operator_skill, operator_skill_frames
 from osprey.interfaces.web_terminal.tool_preview import (
@@ -440,6 +440,19 @@ def default_chat_model(project_dir: str) -> str | None:
     except Exception:
         logger.debug("Could not resolve the default model of %s", project_dir, exc_info=True)
         return None
+
+
+def chat_models(project_dir: str) -> list[str]:
+    """The models a chat in *project_dir* can switch to. BLOCKING; never raises.
+
+    See :func:`~osprey.agent_runner.primitives.resolve_chat_models`. Empty when
+    the config cannot be read: the chat then offers no switch.
+    """
+    try:
+        return resolve_chat_models(Path(project_dir))
+    except Exception:
+        logger.debug("Could not resolve the chat models of %s", project_dir, exc_info=True)
+        return []
 
 
 def _read_render(project_dir: str) -> _RenderFacts:
@@ -853,7 +866,8 @@ def is_terminal_event(event: dict[str, Any]) -> bool:
     """Return True if *event* ends a turn's event stream.
 
     Terminal = a ``result`` event, or an ``error`` other than the in-stream
-    ``AssistantMessageError`` (which the SDK follows with more events).
+    ``AssistantMessageError`` (which the SDK follows with more events). The
+    chat wire carries this answer as ``ends_turn`` (see :func:`mark_turn_end`).
     """
     etype = event.get("type")
     if etype == "result":
@@ -861,101 +875,22 @@ def is_terminal_event(event: dict[str, Any]) -> bool:
     return etype == "error" and event.get("error_type") != "AssistantMessageError"
 
 
-@dataclass(frozen=True)
-class _AgentTree:
-    """What the chat child had started, read while it was alive."""
+def mark_turn_end(frame: dict[str, Any]) -> dict[str, Any]:
+    """Return *frame* marked ``ends_turn: true`` when it ends the turn.
 
-    groups: list[ProcessGroup]
-    members: list[ProcessRow]
-    # False when the process table could not be read: what the child started is unknown.
-    read: bool
+    The mark is how a client learns that a frame ends the running turn; the
+    rule is :func:`is_terminal_event`. A frame that does not end one carries
+    no mark and is returned as is. The input is never mutated.
 
+    Args:
+        frame: A chat frame as it goes on the wire.
 
-@dataclass(frozen=True)
-class TreeEnding:
-    """What a stop did about the processes the chat child had started.
-
-    ``read`` is False when the process table could not be read while the child
-    was alive: nothing was ended because nothing could be looked for, which is
-    not the same as the child having started nothing. The ``ended`` fields
-    hold what was signalled, the ``surviving`` ones what a read still found
-    after SIGKILL, and the ``unknown`` ones what the table could not be read
-    to re-identify: it was not signalled and may still be running.
+    Returns:
+        A marked copy of *frame* when it ends the turn, else *frame* itself.
     """
-
-    read: bool
-    ended_groups: tuple[ProcessGroup, ...] = ()
-    ended_members: tuple[ProcessRow, ...] = ()
-    surviving_groups: tuple[ProcessGroup, ...] = ()
-    surviving_members: tuple[ProcessRow, ...] = ()
-    unknown_groups: tuple[ProcessGroup, ...] = ()
-    unknown_members: tuple[ProcessRow, ...] = ()
-
-
-def _read_tree(pid: int, alive: Callable[[], bool]) -> _AgentTree:
-    """Read the groups *pid*'s descendants are in and its descendants in the server's group.
-
-    Both come from one process table, read while *alive* says *pid* runs and
-    retried while it does. When the table could not be read the tree is
-    returned unread and empty, and a warning names the child and the cause.
-    Blocking (it reads the process table).
-    """
-    try:
-        rows = process_tree.read_while_alive(alive)
-    except process_tree.ProcessTableUnreadable as exc:
-        logger.warning(
-            "Could not read the process table while the chat child %d was alive (%s); "
-            "what it started is left running",
-            pid,
-            exc.cause,
-        )
-        return _AgentTree(groups=[], members=[], read=False)
-    return _AgentTree(
-        groups=process_tree.tree_groups(pid, rows),
-        members=process_tree.server_group_members(pid, rows),
-        read=True,
-    )
-
-
-def _end_tree(pid: int, tree: _AgentTree) -> TreeEnding:
-    """End what *tree* found under the chat child *pid*, and log what became of it. Blocking."""
-    groups = process_tree.end_groups(tree.groups)
-    members = process_tree.end_processes(tree.members)
-    if groups.ended or members.ended:
-        logger.info(
-            "Ended %d process group(s) and %d process(es) the chat child %d started: %s",
-            len(groups.ended),
-            len(members.ended),
-            pid,
-            _describe(groups.ended, members.ended),
-        )
-    if groups.survivors or members.survivors:
-        logger.warning(
-            "Process(es) the chat child %d started survived SIGKILL: %s",
-            pid,
-            _describe(groups.survivors, members.survivors),
-        )
-    if groups.unknown or members.unknown:
-        logger.warning(
-            "Chat child %d: process table unreadable: started process(es) may still be running: %s",
-            pid,
-            _describe(groups.unknown, members.unknown),
-        )
-    return TreeEnding(
-        read=tree.read,
-        ended_groups=groups.ended,
-        ended_members=members.ended,
-        surviving_groups=groups.survivors,
-        surviving_members=members.survivors,
-        unknown_groups=groups.unknown,
-        unknown_members=members.unknown,
-    )
-
-
-def _describe(groups: tuple[ProcessGroup, ...], members: tuple[ProcessRow, ...]) -> str:
-    """One line naming *groups* and then *members*, either part left out when empty."""
-    parts = (process_tree.describe(groups), process_tree.describe_processes(members))
-    return "; ".join(part for part in parts if part)
+    if is_terminal_event(frame):
+        return {**frame, "ends_turn": True}
+    return frame
 
 
 class OperatorSession:
@@ -1072,6 +1007,8 @@ class OperatorSession:
         # The model that answers in this chat, as a tab is shown it: the
         # deployment's default until the child reports the one it runs on.
         self._model: str | None = None
+        # The deployment's model, which a new conversation in this chat starts on.
+        self._default_model: str | None = None
         # Monotonic timestamp of the last turn boundary. Initialized at
         # creation and re-stamped when a turn's reader completes; the chat
         # registry (issue: chat-registry) uses it as its idle predicate.
@@ -1106,6 +1043,11 @@ class OperatorSession:
             self._active_token = None
             return True
         return False
+
+    @property
+    def model(self) -> str | None:
+        """The model that answers in this chat; ``None`` until one is known."""
+        return self._model
 
     @property
     def in_flight(self) -> bool:
@@ -1190,8 +1132,9 @@ class OperatorSession:
         # project's settings and hooks raise reaches ``_can_use_tool``, which
         # puts it in front of the operator on a write-enabled render.
         self._render = await asyncio.to_thread(_read_render, self._cwd)
+        self._default_model = await asyncio.to_thread(default_chat_model, self._cwd)
         if self._model is None:
-            self._model = await asyncio.to_thread(default_chat_model, self._cwd)
+            self._model = self._default_model
         # The side-effect surface, read from the render the child runs in, plus every
         # prefix the render's approval hook asks about: the hook asks on each call, so
         # a standing allow there would do nothing or skip its ask. If either cannot be
@@ -1641,6 +1584,7 @@ class OperatorSession:
                         # result so the turn's consumer sees it too, and the
                         # page draws the boundary where the old log ends.
                         await self._emit({"type": "session_reset"})
+                        await self._restore_default_model(agent)
                     if frame["type"] == "result":
                         saw_result = True
                         if self._background and self._turn_open:
@@ -1734,6 +1678,24 @@ class OperatorSession:
         )
         self._transcript_id = reported
         return moved
+
+    async def _restore_default_model(self, agent: AgentSession) -> None:
+        """Put a conversation the child started on its own (``/clear``) on the default model.
+
+        A model picked with :meth:`set_model` lasts for the conversation it was
+        picked in; the child outlives that conversation, so the pick is undone
+        here. A switch the CLI refuses leaves the pick and is logged.
+        """
+        default = self._default_model
+        if default is None or default == self._model:
+            return
+        try:
+            await agent.set_model(default)
+        except Exception:
+            logger.warning("Could not restore the default model %s", default, exc_info=True)
+            return
+        self._model = default
+        await self._emit({"type": "model", "model": default})
 
     async def _emit_context(self, agent: AgentSession) -> None:
         """Send the context window's reading as a response ends, when the CLI gives one.
@@ -1883,6 +1845,42 @@ class OperatorSession:
         if token in self._consumers or token == self._orphan_token:
             return
         self.release_turn(token)
+
+    async def set_model(self, model: str, *, turn_token: int | None = None) -> None:
+        """Switch the model that answers in this chat, between turns.
+
+        The conversation goes on with *model* from the next prompt, and every
+        feed is told with a ``model`` frame. A conversation the child moves to
+        on its own (``/clear``) goes back to the deployment's model (see
+        :meth:`_restore_default_model`), and so does a new child.
+
+        Args:
+            model: The model id to answer with.
+            turn_token: The guard of a turn the caller holds and has not yet
+                run: the switch then goes ahead of that turn's prompt.
+
+        Raises:
+            TurnInProgressError: When a turn is in flight or the CLI is
+                answering on its own; the switch waits for the agent to be idle.
+            RuntimeError: When no agent runs for the chat.
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        agent = self._connected_agent
+        if agent is None:
+            raise RuntimeError("no agent runs for this chat")
+        if self._turn_open or self._pending_turn or self._in_response:
+            raise TurnInProgressError("a turn is in flight for this session")
+        if turn_token is not None and turn_token == self._active_token:
+            await agent.set_model(model)
+        else:
+            # The guard keeps a prompt from starting while the switch is on its way.
+            token = self.acquire_turn()
+            try:
+                await agent.set_model(model)
+            finally:
+                self.release_turn(token)
+        self._model = model
+        await self._emit({"type": "model", "model": model})
 
     async def interrupt(self) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.
@@ -2083,7 +2081,13 @@ class OperatorSession:
         # until the agent exits.
         pid = self.pid
         tree = (
-            await asyncio.to_thread(_read_tree, pid, lambda: self.process_exited is False)
+            await asyncio.to_thread(
+                process_tree.read_started_tree,
+                pid,
+                lambda: self.process_exited is False,
+                child="chat child",
+                log=logger,
+            )
             if pid is not None
             else None
         )
@@ -2102,10 +2106,9 @@ class OperatorSession:
                     "OperatorSession could not signal its lingering child", exc_info=True
                 )
         if pid is not None and tree is not None:
-            if tree.groups or tree.members:
-                self._tree_ending = await asyncio.to_thread(_end_tree, pid, tree)
-            else:
-                self._tree_ending = TreeEnding(read=tree.read)
+            self._tree_ending = await asyncio.to_thread(
+                process_tree.end_started_tree, pid, tree, child="chat child", log=logger
+            )
         self._started = False
         logger.info("OperatorSession stopped")
 

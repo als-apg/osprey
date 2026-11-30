@@ -40,6 +40,7 @@ import yaml
 from click.testing import CliRunner
 from jinja2 import Template
 
+from osprey import repo_layout
 from osprey.cli.build_cmd import (
     _CONTAINER_INTERPRETER,
     _image_build_inputs,
@@ -56,6 +57,8 @@ from osprey.utils.workspace import APPS_DIRNAME, IMAGE_DIR_NAME, STATE_DIR_NAME,
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import WRITES_KEY, tier_writes
 from osprey_connectors.workspace import BUILD_DIR_NAME, RENDERED_CONFIG_RELPATH
+
+FACILITY = repo_layout.entry("facility").path
 
 PROJECT_NAME = "layout-fixture"
 
@@ -165,9 +168,9 @@ def test_the_container_context_carries_no_secret_and_no_host_state(tmp_path: Pat
     (repo / PROFILE_FILENAME).write_text("name: facility\n", encoding="utf-8")
     (repo / ".env").write_text("ANTHROPIC_API_KEY=sk-secret\n", encoding="utf-8")
     (repo / ".env.users").write_text("ANTHROPIC_API_KEY=sk-secret\n", encoding="utf-8")
-    (repo / "data").mkdir()
-    (repo / "data" / ".env").write_text("NESTED=sk-secret\n", encoding="utf-8")
-    (repo / "data" / "channels.yml").write_text("channels: []\n", encoding="utf-8")
+    (repo / FACILITY).mkdir()
+    (repo / FACILITY / ".env").write_text("NESTED=sk-secret\n", encoding="utf-8")
+    (repo / FACILITY / "channels.yml").write_text("channels: []\n", encoding="utf-8")
 
     image_root = tmp_path / "image"
     image_root.mkdir()
@@ -179,7 +182,7 @@ def test_the_container_context_carries_no_secret_and_no_host_state(tmp_path: Pat
         assert not (image_root / zone).exists(), f"{zone} must not travel into an image"
     # ...and the source the drift fingerprint folds DOES travel, or the
     # container reports its own untouched build as drifted.
-    assert (image_root / "data" / "channels.yml").is_file()
+    assert (image_root / FACILITY / "channels.yml").is_file()
 
 
 def _write_repo_claude_code_files(repo: Path) -> None:
@@ -211,9 +214,9 @@ def test_the_container_context_leaves_out_the_repos_own_claude_code_files(
     (repo / PROFILE_FILENAME).write_text("name: facility\n", encoding="utf-8")
     _write_repo_claude_code_files(repo)
     nested = {
-        Path("project") / "notes" / "CLAUDE.md": "# mirrored notes\n",
-        Path("project") / ".claude" / "commands" / "ops.md": "# ops command\n",
-        Path("data") / "notes" / "CLAUDE.md": "# data notes\n",
+        Path("ops") / "project" / "notes" / "CLAUDE.md": "# mirrored notes\n",
+        Path("ops") / "project" / ".claude" / "commands" / "ops.md": "# ops command\n",
+        Path(FACILITY) / "notes" / "CLAUDE.md": "# data notes\n",
     }
     for relpath, text in nested.items():
         (repo / relpath).parent.mkdir(parents=True, exist_ok=True)
@@ -253,11 +256,11 @@ def test_leaving_out_the_claude_code_files_moves_no_fingerprint(tmp_path: Path) 
     (repo / BUILD_DIR_NAME).mkdir(parents=True)
     (repo / PROFILE_FILENAME).write_text("name: fixture\n", encoding="utf-8")
     sources = {
-        Path("data") / "channels.yml": "channels: []\n",
+        Path(FACILITY) / "channels.yml": "channels: []\n",
         Path("rules") / "safety.md": "# safety\n",
         Path(TIERS_DIRNAME) / "readonly.yml": "name: readonly\n",
-        Path("project") / "notes" / "CLAUDE.md": "# mirrored notes\n",
-        Path("project") / ".claude" / "commands" / "ops.md": "# ops command\n",
+        Path("ops") / "project" / "notes" / "CLAUDE.md": "# mirrored notes\n",
+        Path("ops") / "project" / ".claude" / "commands" / "ops.md": "# ops command\n",
     }
     for relpath, text in sources.items():
         (repo / relpath).parent.mkdir(parents=True, exist_ok=True)
@@ -277,7 +280,9 @@ def test_leaving_out_the_claude_code_files_moves_no_fingerprint(tmp_path: Path) 
     staged = profile_fingerprint(image_root / PROFILE_FILENAME)
     assert staged is not None and staged.profile_hash == before
 
-    (image_root / "project" / "notes" / "CLAUDE.md").write_text("# edited\n", encoding="utf-8")
+    (image_root / "ops" / "project" / "notes" / "CLAUDE.md").write_text(
+        "# edited\n", encoding="utf-8"
+    )
     edited = profile_fingerprint(image_root / PROFILE_FILENAME)
     assert edited is not None and edited.profile_hash != before
 
@@ -389,9 +394,9 @@ def _repo_with_own_dockerignore(
     repo = tmp_path / "facility"
     extends = f"extends: {extends_base}\n" if extends_base else ""
     files = {
-        Path(PROFILE_FILENAME): f"{extends}name: facility\ndata: data\n",
-        Path("data") / "channels.csv": "name\n",
-        Path("data") / "deep.h5": "authored\n",
+        Path(PROFILE_FILENAME): f"{extends}name: facility\n",
+        Path(FACILITY) / "channels.csv": "name\n",
+        Path(FACILITY) / "deep.h5": "authored\n",
         Path(TIERS_DIRNAME) / "readonly.yml": "name: readonly\n",
         Path(APPS_DIRNAME) / "logbook.yml": "name: logbook\n",
         Path("notebooks") / "a" / "b.ipynb": "{}\n",
@@ -426,8 +431,8 @@ def test_the_repos_own_dockerignore_keeps_its_files_out_of_the_image(tmp_path: P
     assert not (image_root / "notebooks").exists()
     assert not (image_root / "x.h5").exists()
     assert not (image_root / ".dockerignore").exists(), "the repo's ignore file is consumed"
-    assert (image_root / "data" / "channels.csv").is_file()
-    assert (image_root / "data" / "deep.h5").is_file(), "`*.h5` is anchored at the repo root"
+    assert (image_root / FACILITY / "channels.csv").is_file()
+    assert (image_root / FACILITY / "deep.h5").is_file(), "`*.h5` is anchored at the repo root"
     assert (image_root / PROFILE_FILENAME).is_file()
     assert (image_root / TIERS_DIRNAME / "readonly.yml").is_file()
     assert (image_root / APPS_DIRNAME / "logbook.yml").is_file()
@@ -462,7 +467,7 @@ def test_a_negated_line_keeps_one_file_of_an_excluded_directory(tmp_path: Path) 
 @pytest.mark.parametrize(
     "pattern,path,extends_base",
     [
-        ("**/*.csv", "data/channels.csv", None),
+        ("**/*.csv", f"{FACILITY}/channels.csv", None),
         (PROFILE_FILENAME, PROFILE_FILENAME, None),
         ("site-base.yml", "site-base.yml", "site-base.yml"),
     ],
@@ -529,7 +534,9 @@ def built_repo(tmp_path_factory) -> Path:
     ``seed_env=True`` because a repo with no ``.env`` cannot show that the
     contexts carry none: the secret has to exist to be kept out. A developer's
     own Claude Code files sit at the root for the same reason, so every context
-    below is read off a repo that has them.
+    below is read off a repo that has them. So do a regenerable log and byte-code
+    file under ``facility/``, a fold input, which the build must drop before it
+    stamps (:func:`test_a_regenerable_file_under_a_fold_input_is_neither_folded_nor_shipped`).
     """
     from tests.fixtures.lifecycle_repo import (
         EXEMPLAR_DIRNAME,
@@ -543,6 +550,11 @@ def built_repo(tmp_path_factory) -> Path:
     (repo / ".mcp.json").write_text('{"mcpServers": {"dev": {}}}\n', encoding="utf-8")
     (repo / ".claude" / "skills" / "dev").mkdir(parents=True)
     (repo / ".claude" / "skills" / "dev" / "SKILL.md").write_text("# dev\n", encoding="utf-8")
+    data_root = repo / FACILITY
+    assert data_root.is_dir(), "the exemplar must have a facility tree for the regenerable pin"
+    (data_root / "ingest.log").write_text("2026-01-01 loaded\n", encoding="utf-8")
+    (data_root / "__pycache__").mkdir(exist_ok=True)
+    (data_root / "__pycache__" / "loader.cpython-312.pyc").write_bytes(b"\x00compiled")
     with contextlib.chdir(repo), preserved_environ():
         result = CliRunner().invoke(build_command, ["--skip-deps", "--skip-lifecycle"])
     assert result.exit_code == 0, result.output
@@ -553,35 +565,6 @@ def _contexts(repo: Path) -> dict[str, Path]:
     """Every image context the build produced, by image project name."""
     image_dir = repo / BUILD_DIR_NAME / IMAGE_DIR_NAME
     return {entry.name: entry for entry in sorted(image_dir.iterdir()) if entry.is_dir()}
-
-
-def _staleness_reasons_as_the_container_sees_them(context: Path, scratch: Path) -> list[str]:
-    """Run the staleness advisory over a context as if it were mounted at ``/app/<name>``.
-
-    The advisory hashes the profile ``build_args.profile_path_abs`` names. In a
-    context that path is the CONTAINER's, which on this machine is nothing at
-    all — and "nothing at all" makes the advisory fail open and return no
-    reasons, which would make a test of it vacuous. So the manifest's container
-    paths are re-pointed at the copy of that same tree sitting here, which is
-    exactly the file the container would be hashing.
-
-    Only the manifest is copied because that is all
-    :func:`~osprey.deployment.staleness.staleness_reasons` reads.
-    """
-    from osprey.deployment.staleness import build_manifest_path, staleness_reasons
-
-    manifest_path = build_manifest_path(context)
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    runtime_root = f"/app/{context.name}"
-    build_args = manifest.get("build_args") or {}
-    for key in ("profile_path", "profile_path_abs"):
-        value = build_args.get(key)
-        if isinstance(value, str) and value.startswith(f"{runtime_root}/"):
-            build_args[key] = str(context / value[len(runtime_root) + 1 :])
-
-    scratch.mkdir(parents=True, exist_ok=True)
-    (scratch / manifest_path.name).write_text(json.dumps(manifest), encoding="utf-8")
-    return staleness_reasons(scratch)
 
 
 @pytest.mark.slow
@@ -754,24 +737,16 @@ def test_every_launched_process_in_a_context_names_the_image_interpreter(
 
 @pytest.mark.slow
 @pytest.mark.parametrize("tier", [None, *RENDER_WRITES])
-def test_a_produced_context_reports_neither_drift_nor_staleness(
-    built_repo: Path, tier: str | None, tmp_path: Path
-) -> None:
-    """An untouched image reports itself untouched — by BOTH readers, not just the gate.
+def test_a_produced_context_reports_no_drift(built_repo: Path, tier: str | None) -> None:
+    """An untouched image reports itself untouched.
 
-    Two independent things read a build's provenance inside a container and an
-    operator meets both: :func:`check_drift`, the gate every lifecycle verb goes
-    through, and :func:`staleness_reasons`, the advisory behind the warning
-    ``osprey up`` prints. They must agree, and on a freshly built
-    image the agreement they owe is "nothing has changed".
-
-    They agree only if they hash the SAME file. The gate reads ``profile.yml``
-    off the repo root; the advisory reads whatever ``build_args.profile_path_abs``
-    names — so for a render image, pointing that at the render DELTA (the file
-    the render came from) hashes the delta against a stamp taken from the root
-    profile, and every render container prints "profile has changed" on a build
-    nobody touched, forever. A false drift report is the one thing the whole
-    relocation exists to prevent, and an advisory that cries wolf on every
+    :func:`check_drift`, the gate every lifecycle verb goes through, reads a
+    build's provenance inside a container, and on a freshly built image the
+    answer it owes is "nothing has changed". It hashes ``profile.yml`` off the
+    repo root against the stamp, so that stamp must be taken from the same
+    file: a render image stamped from the render DELTA would report drift on a
+    build nobody touched, forever. A false drift report is the one thing the
+    whole relocation exists to prevent, and a gate that cries wolf on every
     container is how operators learn to ignore the real one.
     """
     from osprey.deployment.staleness import DriftState, check_drift
@@ -782,8 +757,6 @@ def test_a_produced_context_reports_neither_drift_nor_staleness(
     report = check_drift(context)
     assert report.state is DriftState.CLEAN, report.message
     assert report.changed_keys == ()
-
-    assert _staleness_reasons_as_the_container_sees_them(context, tmp_path / name) == []
 
 
 @pytest.mark.slow
@@ -818,14 +791,14 @@ def test_the_hashed_profile_is_the_repos_own_and_the_recorded_one_is_the_render_
 
 @pytest.mark.slow
 def test_a_regenerable_file_under_a_fold_input_is_neither_folded_nor_shipped(
-    tmp_path_factory,
+    built_repo: Path,
 ) -> None:
     """What the ``.dockerignore`` excludes is gone from the context BEFORE the stamp.
 
     A ``.dockerignore`` decides what the image receives; it does not touch the
-    context. Those patterns are ``**/``-anchored, so they reach inside ``data/``
+    context. Those patterns are ``**/``-anchored, so they reach inside ``facility/``
     and the convention directories — which are exactly the trees the profile
-    fingerprint folds. A ``data/ingest.log`` left in the context would therefore
+    fingerprint folds. A ``facility/ingest.log`` left in the context would therefore
     be folded into the stamp here and be missing from the image there, and the
     container would recompute a different hash and refuse to start on drift
     nobody caused.
@@ -834,26 +807,15 @@ def test_a_regenerable_file_under_a_fold_input_is_neither_folded_nor_shipped(
     (so the image and the context hold the same tree), and the stamp still
     matches that tree (so the fingerprint was taken after the removal, not
     before). Reversing the order passes the first and fails the second.
+
+    The files are planted in :func:`built_repo` before its build; the repo's own
+    ``.dockerignore`` pin below keeps a build of its own, because a planted log
+    is folded into the repo's fingerprint and would move it off the stamp.
     """
     from osprey.deployment.staleness import DriftState, check_drift
-    from tests.fixtures.lifecycle_repo import (
-        EXEMPLAR_DIRNAME,
-        build_exemplar_repo,
-        preserved_environ,
-    )
 
-    repo = build_exemplar_repo(tmp_path_factory.mktemp("regenerable") / EXEMPLAR_DIRNAME)
-    data_root = repo / "data"
-    assert data_root.is_dir(), "the exemplar must have a data tree for this pin to mean anything"
-    (data_root / "ingest.log").write_text("2026-01-01 loaded\n", encoding="utf-8")
-    (data_root / "__pycache__").mkdir(exist_ok=True)
-    (data_root / "__pycache__" / "loader.cpython-312.pyc").write_bytes(b"\x00compiled")
-
-    with contextlib.chdir(repo), preserved_environ():
-        result = CliRunner().invoke(build_command, ["--skip-deps", "--skip-lifecycle"])
-    assert result.exit_code == 0, result.output
-
-    for name, context in _contexts(repo).items():
+    assert (built_repo / FACILITY / "ingest.log").is_file(), "the regenerable plant is gone"
+    for name, context in _contexts(built_repo).items():
         shipped = sorted(
             str(path.relative_to(context))
             for path in context.rglob("*")
@@ -898,3 +860,42 @@ def test_a_repos_own_dockerignore_leaves_the_stamp_equal_to_the_repos_fingerprin
         assert not (context / "x.h5").exists(), name
         manifest = json.loads(build_manifest_path(context).read_text(encoding="utf-8"))
         assert manifest["creation"]["preset_hash"] == fingerprint.profile_hash, name
+
+
+@pytest.mark.slow
+def test_no_produced_context_carries_the_runtime_certificates(tmp_path: Path) -> None:
+    """The certificates ``osprey up`` minted stay on the host: no image context holds them.
+
+    A real build of a repo that has started before, so its state zone carries a
+    lane's certificate set; neither the files nor their bytes reach a context.
+    """
+    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
+    from tests.fixtures.lifecycle_repo import (
+        EXEMPLAR_DIRNAME,
+        build_exemplar_repo,
+        preserved_environ,
+    )
+
+    repo = build_exemplar_repo(tmp_path / EXEMPLAR_DIRNAME, seed_env=True)
+    curve = repo / RUNTIME_DIR_RELPATH / "bluesky_curve"
+    minted = {
+        curve / "bridge" / "proxy.key_secret": b"runtime-minted proxy secret\n",
+        curve / "bridge" / "clients" / "publisher.key": b"runtime-minted publisher public\n",
+        curve / "queueserver" / "publisher.key_secret": b"runtime-minted publisher secret\n",
+        curve / "queueserver" / "proxy.key": b"runtime-minted proxy public\n",
+    }
+    for path, body in minted.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+    with contextlib.chdir(repo), preserved_environ():
+        result = CliRunner().invoke(build_command, ["--skip-deps", "--skip-lifecycle"])
+    assert result.exit_code == 0, result.output
+
+    contexts = _contexts(repo)
+    assert contexts, "the build produced no image context to check"
+    bodies = set(minted.values())
+    for name, context in contexts.items():
+        files = [path for path in context.rglob("*") if path.is_file()]
+        assert not [p for p in files if "_curve" in p.relative_to(context).as_posix()], name
+        assert not [p for p in files if p.read_bytes() in bodies], name
+    assert all(path.read_bytes() == body for path, body in minted.items())

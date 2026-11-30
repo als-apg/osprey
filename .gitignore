@@ -65,6 +65,8 @@ coverage.json
 # Environment directories
 .env
 .venv
+# Side environments, e.g. UV_PROJECT_ENVIRONMENT=.venv-panels for a package synced alone
+.venv-*/
 env/
 venv/
 ENV/
@@ -124,7 +126,7 @@ temp/
 *.tiff
 *.ico
 # The demo template's CANOPY screens ship their images.
-!src/osprey/templates/apps/demo/data/canopy/library/screens/**/images/*.jpg
+!src/osprey/templates/apps/demo/web/canopy/library/screens/**/images/*.jpg
 
 # Landing-page demo video: recorded takes are never committed; the docs build
 # downloads the MP4s from the release manifest.json names. The posters and
@@ -210,7 +212,9 @@ node_modules/
 # packaged into the wheel and sdist — the hook registers it as a build artifact.
 src/osprey/_version.py
 packages/osprey-connectors/src/osprey_connectors/_version.py
+packages/osprey-facility/src/osprey_facility/_version.py
 packages/osprey-optimizer/src/osprey_optimizer/_version.py
+packages/osprey-panels/src/osprey_panels/_version.py
 packages/pyaml-cs-osprey/src/pyaml_cs_osprey/_version.py
 
 # feature-scaffolding logs (not committed)

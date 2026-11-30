@@ -246,7 +246,7 @@ Where the Graph Comes From
 
 ``osprey build`` writes the corpus, the **graph view**
 (``data/graph/facility.ttl`` under the render), from the facility file
-(``data/facility/``), so the graph describes the same machine the channel
+(``facility/``), so the graph describes the same machine the channel
 finder does. Nobody edits the graph view: its first line names the hash of the
 facility file it was written from, and a change belongs in the facility file.
 The build points every rendered ``services.graphdb`` block's ``ttl_path`` at it
@@ -258,6 +258,22 @@ file reaches the graph with:
 
    $ osprey build && osprey up
 
+The corpus is sent to the store in requests of a few megabytes each, cut
+between Turtle statements, so the heap the store needs
+(``services.graphdb.heap_max_size``) does not grow with the size of the corpus.
+A statement is never cut, and every statement that names a labelled blank node
+(``_:b0``) travels in one request, whatever its size: a corpus of your own that
+leans on labelled blank nodes is the one case where a larger heap may still be
+needed.
+
+A seed that fails does not stop the rest of the deployment from starting, and
+it does not pass for a finished one either. ``osprey up`` reports the failure
+in its step output when it happens, starts everything else, and then ends with
+the failed step as its last lines and a non-zero exit status. The store is left
+without a seed marker, so the next ``osprey up`` seeds it again. (An attached
+``osprey up``, without ``-d``, hands the terminal to the container logs and has
+no exit status of its own: there the step output is the report.)
+
 
 What the Preset Seeds
 =====================
@@ -266,14 +282,6 @@ The demo preset seeds the graph view ``osprey build`` writes from
 its facility file, ``data/graph/facility.ttl`` under the render. No
 hand-written corpus ships. Point ``ttl_path`` at a corpus of your own to seed
 that instead.
-
-.. note::
-
-   A build profile that ships its own ``data:`` tree replaces the bundle's
-   ``data/`` directory wholesale, which takes ``data/facility/`` with it. Such
-   a profile ships a facility file of its own, and the build writes the graph
-   view from that.
-
 
 .. _graph-view:
 
@@ -401,17 +409,17 @@ only its own status channels. After ``osprey build`` the views hold:
      - Addresses
      - Relationship to the graph
    * - Graph view (``data/graph/facility.ttl``)
-     - 4731
-     - Build output, written from the facility file: 1027 devices, and one
-       binding per channel; the 674 setpoint channels are the write-direction
+     - 4775
+     - Build output, written from the facility file: 1093 devices, and one
+       binding per channel; the 681 setpoint channels are the write-direction
        bindings.
    * - Channel finder — hierarchical and graph builds
-     - 4731
+     - 4775
      - The same set, address for address. A graph-mode build keeps no database
        of its own: it answers out of the search index the build writes from
        the graph view.
    * - Channel finder — middle-layer build
-     - 4725
+     - 4769
      - A strict subset — every channel bound to a device. The few channels the
        facility file attaches to a place rather than a device belong to no
        family, so this view leaves them out.

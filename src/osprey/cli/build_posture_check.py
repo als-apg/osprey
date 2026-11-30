@@ -65,6 +65,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from osprey.repo_layout import entry
+
 __all__ = [
     "APPROVAL_HOOK",
     "CODE_REVIEW_HOOKS",
@@ -85,7 +87,7 @@ __all__ = [
 
 #: The file the refusal tells an operator to edit. The profile is the whole
 #: declarative input; the render is generated and editing it is not a fix.
-PROFILE_FILENAME = "profile.yml"
+PROFILE_FILENAME = entry("profile.yml").path
 
 #: Registry name of the MCP server whose presence makes a control system and an
 #: archiver something this deployment has.
@@ -435,7 +437,7 @@ def check_approval_enabled(rendered: Mapping[str, Any]) -> None:
     approval = _approval_section(rendered)
     if "enabled" not in approval or isinstance(approval["enabled"], bool):
         return
-    from osprey.facility.errors import FacilityBuildError
+    from osprey_facility.errors import FacilityBuildError
 
     raise FacilityBuildError(
         "profile-invalid",
@@ -449,7 +451,7 @@ def check_approval_enabled(rendered: Mapping[str, Any]) -> None:
 
 def _no_hook_error(detail: str) -> Exception:
     """The build stop for a render that asks with no approval hook selected."""
-    from osprey.facility.errors import FacilityBuildError
+    from osprey_facility.errors import FacilityBuildError
 
     return FacilityBuildError(
         "profile-invalid",
@@ -533,12 +535,12 @@ def check_code_review(
     """
     if "code_review" not in rendered:
         return
-    from osprey.facility.errors import FacilityBuildError
     from osprey.services.code_review.settings import (
         ReviewConfigError,
         parse_review_section,
         resolve_prompt,
     )
+    from osprey_facility.errors import FacilityBuildError
 
     try:
         settings = parse_review_section(rendered["code_review"])
@@ -576,7 +578,7 @@ def check_code_review(
             "code_review.prompt",
             [PROFILE_FILENAME],
             f"point `code_review.prompt` in {PROFILE_FILENAME} at a readable, non-empty file under "
-            "the profile's source files, such as `data/`, outside the agent's data root",
+            "the profile's source files, such as `facility/`, outside the agent's data root",
             record_kind="path",
             detail=str(exc),
         ) from exc

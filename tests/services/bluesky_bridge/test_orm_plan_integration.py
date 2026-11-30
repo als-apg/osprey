@@ -70,20 +70,20 @@ def test_orm_plan_runs_to_completion_and_buffers_one_row_per_point(
 
     buf = live_rows.get(run_uid)
     assert buf is not None
-    assert buf["partial"] is False
+    assert buf.partial is False
 
     # 2 correctors x 5 points each = one event (one row) per (corrector, setpoint).
-    assert buf["total_seen"] == 10
-    assert len(buf["rows"]) == 10
+    assert buf.total_seen == 10
+    assert len(buf.rows) == 10
 
     # Every BPM's reading is a column, alongside the driven corrector's own
     # (readback == setpoint, per FR10's echo).
     for bpm_name in ("bpm1", "bpm2", "bpm3"):
-        assert any(bpm_name in col for col in buf["columns"])
-    assert any("hcm1" in col or "hcm2" in col for col in buf["columns"])
+        assert any(bpm_name in col for col in buf.columns)
+    assert any("hcm1" in col or "hcm2" in col for col in buf.columns)
 
     # No row has a missing BPM reading — every point read all three BPMs.
-    for row in buf["rows"]:
+    for row in buf.rows:
         assert all(value is not None for value in row)
 
 
@@ -156,7 +156,7 @@ def test_orm_plan_output_is_fittable_by_the_analysis_it_feeds() -> None:
 
     buf = live_rows.get(run_uid)
     assert buf is not None
-    rows = [dict(zip(buf["columns"], row, strict=True)) for row in buf["rows"]]
+    rows = [dict(zip(buf.columns, row, strict=True)) for row in buf.rows]
 
     matrix = build_response_matrix(rows, list(correctors), readbacks)
 
@@ -219,7 +219,7 @@ def test_orm_plan_rows_carry_the_demand_column_the_setpoint_fit_reads() -> None:
 
     buf = live_rows.get(run_uid)
     assert buf is not None
-    rows = [dict(zip(buf["columns"], row, strict=True)) for row in buf["rows"]]
+    rows = [dict(zip(buf.columns, row, strict=True)) for row in buf.rows]
 
     assert [row["hcm1_setpoint"] for row in rows] == pytest.approx(
         [working_point - 2.0, working_point, working_point + 2.0]
@@ -246,5 +246,5 @@ def test_orm_plan_single_corrector_produces_exactly_num_rows(orm_devices: dict) 
 
     buf = live_rows.get(run_uid)
     assert buf is not None
-    assert buf["total_seen"] == 4
-    assert len(buf["rows"]) == 4
+    assert buf.total_seen == 4
+    assert len(buf.rows) == 4

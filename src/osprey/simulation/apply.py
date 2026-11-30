@@ -28,6 +28,13 @@ from typing import TYPE_CHECKING, Any, SupportsFloat, SupportsIndex, TypeVar
 
 from osprey.port_layout import default_port, resolve_port_base
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
+from osprey.simulation.targets import (
+    HISTORY_TARGET,
+    SIMULATOR_TARGETS,
+    deployed_simulator_targets,
+    require_simulator_target,
+    target_state_dir,
+)
 from osprey_connectors.archiver import field_name
 from osprey_connectors.config import get_facility_timezone, load_config
 from osprey_connectors.logger import get_logger
@@ -41,7 +48,6 @@ from osprey_connectors.simulation.state import (
     write_active_state,
 )
 from osprey_connectors.types import MONGODB_ARCHIVER, resolve_archiver_type
-from osprey_connectors.workspace import resolve_simulation_state_dir
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Iterator, Sequence
@@ -49,10 +55,10 @@ if TYPE_CHECKING:
 
     from osprey.services.ariel_search.models import EnhancedLogbookEntry
     from osprey.simulation.session_artifacts import ArtifactPayload
-    from osprey.simulation.sessions import ResolvedSession
     from osprey_connectors.simulation.archive import ArchiveComposite, SeedKnobs
     from osprey_connectors.simulation.logbook import PlotSpec, ScenarioLogEntry
     from osprey_connectors.simulation.view import SimulatorView
+    from osprey_facility.sessions import ResolvedSession
 
 logger = get_logger("simulation_apply")
 
@@ -102,6 +108,11 @@ class ApplyResult:
     purged: bool
     archiver: ArchiverSeedResult | None = None
     """What the archive rewrite did, or ``None`` when it was skipped."""
+    target: str = "va"
+    """The simulator target whose set was activated."""
+    telemetry_only: bool = False
+    """The target is not the one the deployment's stored data follows, so the
+    logbook and the stored archive were left as they were, whatever was asked."""
 
 
 @dataclass
@@ -165,22 +176,29 @@ def apply_scenarios(
     project_dir: Path | str,
     names: Sequence[str],
     *,
+    target: str | None = None,
     seed_logbook: bool = True,
     seed_archive: bool = True,
     now: datetime | None = None,
     store_deadline_s: float | None = None,
 ) -> ApplyResult:
-    """Compose and activate scenarios for a built project; optionally seed its logbook.
+    """Compose and activate scenarios on one simulator target; optionally seed its logbook.
 
     The set is judged against the scenarios of the render's simulator view and
-    written to the scenario state file (see
-    :func:`~osprey_connectors.simulation.state.write_active_state`).
+    written to the target's scenario state file (see
+    :func:`~osprey_connectors.simulation.state.write_active_state`). Each
+    simulator instance has a set of its own, and the stores a deployment holds
+    once follow one target's set (:data:`~osprey.simulation.targets.HISTORY_TARGET`):
+    on any other target the set changes telemetry only and nothing stored is
+    touched.
 
     Args:
         project_dir: The deployment repo root — it anchors the scenario state
             under ``var/agent_data/simulation/``, and its render supplies
             ``config.yml`` (see :func:`_config_file`) and the simulator view.
         names: Scenario names to activate (``nominal`` is always implicit).
+        target: The simulator target, ``va`` or ``standin``; ``None`` for the
+            one the stored data follows.
         seed_logbook: When True (and the project has an ``ariel`` config),
             purge and reseed the ARIEL logbook from the active scenarios'
             ``logbook`` blocks in the simulator view, so the narrative matches
@@ -200,12 +218,19 @@ def apply_scenarios(
 
     Raises:
         ValueError: If the render carries no simulator view, a scenario name is
-            unknown, or the requested set does not compose (channel collision).
+            unknown, the requested set does not compose (channel collision), or
+            a requested scenario stops an IOC of a model the render does not
+            serve, or one the osprey-connectors it was built with cannot stop
+            (its ``inactive_servers``), or ``target`` is not a simulator target.
     """
     from osprey_connectors.simulation.view import SCENARIOS_DIR, SimulatorView
 
     project_dir = Path(project_dir)
     config = load_config(str(_config_file(project_dir)))
+    target = require_simulator_target(HISTORY_TARGET if target is None else target)
+    telemetry_only = target != HISTORY_TARGET
+    if telemetry_only:
+        seed_logbook = seed_archive = False
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -216,6 +241,7 @@ def apply_scenarios(
             "Run 'osprey build'."
         )
     scenarios = _scenarios(view)
+    _refuse_inactive_stops(scenarios, names)
 
     # Default anchor in the FACILITY zone (not UTC): the anchor's tzinfo is the
     # zone each seeded logbook entry's relative time-of-day resolves into, and it
@@ -229,7 +255,7 @@ def apply_scenarios(
     # reseed closes with a step naming the same scenarios. The anchor is
     # internal -- the reseed reuses the persisted one precisely so nothing slides.
     active = write_active_state(
-        resolve_simulation_state_dir(config, project_dir) / ACTIVE_SCENARIOS_FILENAME,
+        target_state_dir(config, project_dir, target) / ACTIVE_SCENARIOS_FILENAME,
         {name: scenario_targets(scenario) for name, scenario in scenarios.items()},
         names,
         anchor=t0,
@@ -263,7 +289,12 @@ def apply_scenarios(
         archiver = seed_archiver(project_dir, config, list(names), t0)
 
     return ApplyResult(
-        active=tuple(active), logbook_seeded=seeded, purged=purged, archiver=archiver
+        active=tuple(active),
+        logbook_seeded=seeded,
+        purged=purged,
+        archiver=archiver,
+        target=target,
+        telemetry_only=telemetry_only,
     )
 
 
@@ -320,6 +351,29 @@ def _scenarios(view: SimulatorView) -> dict[str, Any]:
     return {str(scenario["name"]): _plain(scenario) for scenario in view.scenarios()}
 
 
+def _refuse_inactive_stops(
+    scenarios: Mapping[str, Mapping[str, Any]], names: Sequence[str]
+) -> None:
+    """Refuse a requested scenario that stops an IOC this render cannot stop.
+
+    The view keeps the name of an IOC whose model the render does not serve out
+    of the scenario's ``stopped_servers`` and lists it under ``inactive_servers``
+    instead, so the scenario would apply without the stop it describes. Applying
+    it is refused rather than run half-way.
+
+    Raises:
+        ValueError: A requested scenario lists an inactive IOC.
+    """
+    for name in names:
+        inactive = (scenarios.get(name) or {}).get("inactive_servers") or {}
+        if inactive:
+            listed = ", ".join(f"{ioc} ({why})" for ioc, why in sorted(inactive.items()))
+            raise ValueError(
+                f"Scenario {name!r} stops IOC(s) this render does not serve: {listed}; "
+                "serve their model to apply it."
+            )
+
+
 def _plain(value: Any) -> Any:
     """A JSON value the reader froze, as plain dicts and lists."""
     if isinstance(value, Mapping):
@@ -347,50 +401,99 @@ def require_view_scenarios(project_dir: Path) -> dict[str, Any]:
 
 
 def _active_state(config: dict, project_dir: Path) -> tuple[list[str], float | None]:
-    """The scenario names and anchor the project's state file records."""
-    return read_active_state(resolve_simulation_state_dir(config, project_dir))
+    """The scenario names and anchor the state file of the history target records."""
+    return read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
 
 
-def resolve_default_scenarios(config: Mapping[str, Any]) -> tuple[str, ...]:
+def resolve_default_scenarios(
+    config: Mapping[str, Any], target: str | None = None
+) -> tuple[str, ...]:
     """The scenario names ``simulation.default_scenarios`` states, in order, once each.
 
-    Absent, null or empty states none. The names are resolved when the set is
-    activated, exactly as ``osprey sim apply`` resolves its arguments, not here.
+    The key holds a list, the start set of every simulator instance, or a
+    mapping of simulator target to list, each instance's own; a target the
+    mapping leaves out starts none. Absent, null or empty states none. The
+    names are resolved when the set is activated, exactly as ``osprey sim
+    apply`` resolves its arguments, not here.
+
+    Args:
+        config: The loaded config, or a profile's expanded ``config:`` block.
+        target: The simulator target whose start set is asked for; ``None`` for
+            every name any target starts.
 
     Raises:
-        ValueError: If the value is not a list of non-empty scenario names.
+        ValueError: If the value is not a list of non-empty scenario names, or
+            a mapping of ``va`` and ``standin`` to such lists; or if ``target``
+            is not a simulator target.
     """
+    if target is not None:
+        require_simulator_target(target)
     raw = (config.get("simulation") or {}).get("default_scenarios")
     if raw is None:
         return ()
-    if not isinstance(raw, list) or not all(isinstance(name, str) and name for name in raw):
-        raise ValueError(f"{DEFAULT_SCENARIOS_KEY} must be a list of scenario names, got {raw!r}")
-    return tuple(dict.fromkeys(raw))
+
+    def _names(value: object, shape: str) -> list[str]:
+        if not isinstance(value, list) or not all(isinstance(n, str) and n for n in value):
+            raise ValueError(f"{DEFAULT_SCENARIOS_KEY} must be {shape}, got {raw!r}")
+        return value
+
+    if isinstance(raw, Mapping):
+        shape = f"a list of scenario names for each of {' and '.join(SIMULATOR_TARGETS)}"
+        if not set(raw) <= set(SIMULATOR_TARGETS):
+            raise ValueError(f"{DEFAULT_SCENARIOS_KEY} must be {shape}, got {raw!r}")
+        sets = {key: _names(value, shape) for key, value in raw.items()}
+        targets = SIMULATOR_TARGETS if target is None else (target,)
+        return tuple(dict.fromkeys(name for key in targets for name in sets.get(key, [])))
+    return tuple(dict.fromkeys(_names(raw, "a list of scenario names")))
+
+
+def started_default_scenarios(config: Mapping[str, Any]) -> tuple[str, ...]:
+    """The scenario names a simulator instance of this deployment starts in.
+
+    The start sets of ``va``, which every deployment has in process or as a
+    service, and of the stand-in when the deployment runs one. A scenario
+    marked for an instance the deployment does not run starts nowhere, and is
+    not named here.
+
+    Raises:
+        ValueError: As :func:`resolve_default_scenarios`.
+    """
+    resolve_default_scenarios(config)
+    targets = dict.fromkeys((HISTORY_TARGET, *deployed_simulator_targets(config)))
+    return tuple(
+        dict.fromkeys(name for t in targets for name in resolve_default_scenarios(config, t))
+    )
 
 
 def activate_default_scenarios(
-    config: dict, project_dir: Path | str, *, store_deadline_s: float | None = None
+    config: dict,
+    project_dir: Path | str,
+    *,
+    target: str | None = None,
+    store_deadline_s: float | None = None,
 ) -> tuple[str, ...]:
-    """Activate ``simulation.default_scenarios`` on a deployment that never chose a set.
+    """Activate ``simulation.default_scenarios`` on a simulator target that never chose a set.
 
-    A deployment with no scenario state has never been told which world to run,
-    and its profile names the one it should start in. That set is activated
-    exactly as ``osprey sim apply`` would, anchor included, but without
+    A target with no scenario state has never been told which world to run,
+    and the deployment's profile names the one it should start in. That set is
+    activated exactly as ``osprey sim apply`` would, anchor included, but without
     seeding: the deploy seeds the archive and the logbook in their
     own stages, each of which reads the set written here. Once any set has been
-    activated -- by this, or by ``osprey sim apply`` naming any set at all --
-    the state file exists and this does nothing again.
+    activated on the target -- by this, or by ``osprey sim apply`` naming any
+    set at all -- its state file exists and this does nothing again.
 
     Args:
         config: The project's loaded ``config.yml``.
         project_dir: The deployment repo root.
+        target: The simulator target, ``va`` or ``standin``; ``None`` for the
+            one the stored data follows.
         store_deadline_s: Seconds the caller gives ARIEL's store to answer,
             handed to :func:`apply_scenarios` like every other caller's.
 
     Returns:
         The activated set (``nominal`` first), or ``()`` when nothing was
         activated: the render carries no simulator view, a set is already
-        active, or the config names no defaults.
+        active, or the config names no defaults for the target.
 
     Raises:
         ValueError: If the key is malformed, a default names a scenario the
@@ -398,21 +501,25 @@ def activate_default_scenarios(
             refusals ``osprey sim apply`` gives the same set.
     """
     project_dir = Path(project_dir)
+    target = require_simulator_target(HISTORY_TARGET if target is None else target)
     if view_scenarios(project_dir) is None:
         return ()
-    if (resolve_simulation_state_dir(config, project_dir) / ACTIVE_SCENARIOS_FILENAME).is_file():
+    state_dir = target_state_dir(config, project_dir, target)
+    if (state_dir / ACTIVE_SCENARIOS_FILENAME).is_file():
         return ()
-    defaults = resolve_default_scenarios(config)
+    defaults = resolve_default_scenarios(config, target)
     if not defaults:
         return ()
     result = apply_scenarios(
         project_dir,
         defaults,
+        target=target,
         seed_logbook=False,
         seed_archive=False,
         store_deadline_s=store_deadline_s,
     )
-    _seed_scenario_sessions(config, project_dir, result.active)
+    if target == HISTORY_TARGET:
+        _seed_scenario_sessions(config, project_dir, result.active)
     return result.active
 
 
@@ -531,7 +638,7 @@ def _seed_session(
     payloads: Mapping[tuple[str, str], ArtifactPayload],
 ) -> dict[str, Any]:
     """One seed-file session of *identity*: the resolved session, its ids and artifacts."""
-    from osprey.simulation.sessions import to_dict
+    from osprey_facility.sessions import to_dict
 
     slug = rs.session.slug
     plain = to_dict(rs)
@@ -582,8 +689,8 @@ def write_scenario_sessions(
 
     from osprey.deployment.compose_generator import ensure_control_target_dir
     from osprey.simulation.session_artifacts import render_session_artifacts
-    from osprey.simulation.sessions import parse_sessions, resolve
     from osprey_connectors.safety_file import atomic_replace
+    from osprey_facility.sessions import parse_sessions, resolve
 
     project_dir = Path(project_dir)
     if anchor.tzinfo is None or anchor.utcoffset() is None:
@@ -700,7 +807,7 @@ def _view_logbook(
         files: The view's scenario files directory; an entry's pictures resolve
             against ``files / <name>``.
     """
-    from osprey.facility.scenarios import scenario_logbook
+    from osprey_facility.scenarios import scenario_logbook
 
     return [
         entry
@@ -1187,7 +1294,7 @@ def _event_number(value: object) -> float:
     """``float(value)`` of an archiver event's number, read from an object-valued event.
 
     ``osprey build`` checks that every number an event states is an ``int`` or a
-    ``float`` (:func:`osprey.facility.scenarios.check_scenario_events`).
+    ``float`` (:func:`osprey_facility.scenarios.check_scenario_events`).
 
     Raises:
         TypeError: ``value`` is not a string, a bytes object or a real number,

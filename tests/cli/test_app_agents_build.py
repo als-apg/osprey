@@ -16,26 +16,29 @@ from osprey.apps.rules import AppSelection, LoginSelection
 from osprey.cli.build_cmd import _copy_app_agents
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey_connectors.errors import BuildProfileError
+from tests.apps._contract import with_contract
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
-KNOB: dict[str, Any] = {
-    "name": "knob",
-    "containers": {
-        "knob": {
-            "runtime": "osprey",
-            "command": ["python", "-m", "knob_app.server"],
-            "health": "/health",
-            "drives_target": True,
+KNOB: dict[str, Any] = with_contract(
+    {
+        "name": "knob",
+        "containers": {
+            "knob": {
+                "runtime": "osprey",
+                "command": ["python", "-m", "knob_app.server"],
+                "health": "/health",
+                "drives_target": True,
+            },
         },
-    },
-    "tools": {
-        "module": "knob_app.tools",
-        "read": ["knob_read"],
-        "approval": [{"tool": "knob_write", "prompt": "Write the knob"}],
-    },
-    "agents": ["knob-helper"],
-}
+        "tools": {
+            "module": "knob_app.tools",
+            "read": ["knob_read"],
+            "approval": [{"tool": "knob_write", "prompt": "Write the knob"}],
+        },
+        "agents": ["knob-helper"],
+    }
+)
 
 AGENT_MD = (
     "---\n"
@@ -61,7 +64,7 @@ NOTE = (
 PINNED = "claude-haiku-4-5"
 
 
-def _knob_repo(root: Path, *config_lines: str) -> Path:
+def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
     repo = build_exemplar_repo(root / EXEMPLAR_DIRNAME)
     app_dir = repo / "apps" / "knob"
     (app_dir / "agents").mkdir(parents=True)
@@ -83,8 +86,9 @@ def _knob_repo(root: Path, *config_lines: str) -> Path:
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
-    result = invoke_build(repo)
-    assert result.exit_code == 0, result.output
+    if build:
+        result = invoke_build(repo)
+        assert result.exit_code == 0, result.output
     return repo
 
 
@@ -179,9 +183,9 @@ def test_an_agent_name_the_render_already_has_is_refused(tmp_path: Path) -> None
 def test_a_profile_agent_of_the_same_name_refuses_the_build(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    repo = _knob_repo(tmp_path)
-    (repo / "agents").mkdir(exist_ok=True)
-    (repo / "agents" / "knob-helper.md").write_text(
+    repo = _knob_repo(tmp_path, build=False)
+    (repo / "agent" / "agents").mkdir(parents=True, exist_ok=True)
+    (repo / "agent" / "agents" / "knob-helper.md").write_text(
         "---\nname: knob-helper\ndescription: The profile's own.\n---\n", encoding="utf-8"
     )
     profile = repo / "profile.yml"

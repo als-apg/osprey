@@ -122,6 +122,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
+from osprey import repo_layout
 from osprey.deployment.compose_generator import (
     AGENT_RECORD_CLICKHOUSE_VOLUME,
     COMPOSE_ENV_FILENAME,
@@ -157,6 +158,7 @@ from osprey.deployment.deployment_record import (
     read_deployment_record,
 )
 from osprey.deployment.errors import DeploymentRecordError
+from osprey.deployment.host_ports import HOST_NETWORK_PORTS_RELPATH
 from osprey.deployment.runtime_helper import (
     get_runtime_command,
     removal_refusal,
@@ -173,6 +175,7 @@ from osprey.utils.workspace import (
     ARCHIVE_DIR_RELPATH,
     PRE_UPGRADE_AUDIT_RELPATH,
     RECORD_DIR_RELPATH,
+    RUNTIME_DIR_RELPATH,
     SPOOL_DIR_RELPATH,
     STATE_DIR_NAME,
     STATE_DIR_RELPATH,
@@ -346,7 +349,8 @@ class RuntimeProbe:
     so the whole destructive surface of ``osprey reset`` can be read in one
     screen and exercised in tests without a runtime. ``run`` is injected for
     exactly that — the tests pass a recorder, and no test in this feature ever
-    reaches a real daemon.
+    reaches a real daemon. Without it, each call looks up this module's
+    ``subprocess.run`` when it runs.
 
     Every listing is label-filtered and read-only; every removal names exactly
     one resource. There is no ``prune``, no ``-a``/``--all``, no wildcard, and
@@ -358,7 +362,7 @@ class RuntimeProbe:
         runtime: str,
         *,
         env: Mapping[str, str] | None = None,
-        run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+        run: Callable[..., subprocess.CompletedProcess] | None = None,
     ) -> None:
         #: Runtime binary — ``docker`` or ``podman``, never the compose argv.
         self.runtime = runtime
@@ -373,7 +377,7 @@ class RuntimeProbe:
 
     def _capture(self, args: Sequence[str]) -> subprocess.CompletedProcess:
         logger.debug("Running command:\n    %s", " ".join([self.runtime, *args]))
-        return self._run(
+        return (self._run or subprocess.run)(
             [self.runtime, *args], capture_output=True, text=True, env=self._env, check=False
         )
 
@@ -751,10 +755,11 @@ class ResetPlan:
             f"    {COMPOSE_ENV_FILENAME}  everything that was not minted by a deploy, "
             f"including your provider keys ({env_note})."
         )
-        kept.append(
-            "    profile.yml, data/, tiers/, triggers.yml, scripts/ — the tracked source "
-            "zone, and .git/ with it."
+        tracked = ", ".join(
+            repo_layout.listing_name(repo_layout.entry(key))
+            for key in ("profile.yml", "facility", "web", "tiers", "triggers.yml", "scripts")
         )
+        kept.append(f"    {tracked} — the tracked source zone, and .git/ with it.")
         for filename, holds, refresh in WEB_CREDENTIAL_FILES:
             if (self.repo_root / filename).is_file():
                 kept.append(
@@ -816,22 +821,16 @@ class ResetPlan:
             f"    {STATE_DIR_NAME}/  everything outside the entries listed above, including "
             "any --archive tarballs."
         )
-        # Both spellings: data/.runtime/ is where `osprey up` mints today, and
-        # data/bluesky_curve/ is where a deployment that has not started since
-        # the #716 relocation still holds its keys.
-        for curve_dir, shown in (
-            (self.repo_root / "data" / ".runtime", "data/.runtime/"),
-            (self.repo_root / "data" / "bluesky_curve", "data/bluesky_curve/"),
-        ):
-            if curve_dir.is_dir():
-                kept.append(
-                    f"    {shown}  the document-plane CURVE certificates, which live "
-                    "in the source zone. They are"
-                )
-                kept.append(
-                    "      regenerated only when absent, so a reset leaves this deployment's "
-                    "existing key material in place."
-                )
+        # The certificates live in the state zone, which a reset keeps.
+        if (self.repo_root / RUNTIME_DIR_RELPATH).is_dir():
+            kept.append(
+                f"    {RUNTIME_DIR_RELPATH}/  the document-plane CURVE certificates, which live "
+                "in the state zone. They are"
+            )
+            kept.append(
+                "      regenerated only when absent, so a reset leaves this deployment's "
+                "existing key material in place."
+            )
         return kept
 
     def _path_note(self, path: Path) -> str:
@@ -1466,6 +1465,7 @@ def plan_reset(repo_root: Path, *, probe: RuntimeProbe, purge_audit: bool = Fals
         repo_root / MERGED_COMPOSE_FILENAME,
         repo_root / AUTH_ENV_FILENAME,
         repo_root / DEPLOYMENT_RECORD_RELPATH,
+        repo_root / HOST_NETWORK_PORTS_RELPATH,
     ]
     if contained:
         paths.insert(0, agent_data)
@@ -1562,12 +1562,14 @@ def execute_reset(plan: ResetPlan, *, probe: RuntimeProbe) -> None:
     2. containers, then volumes, then images — dependents before dependencies,
        which is the only order the runtime will accept.
     3. the filesystem: ``var/agent_data``, ``build/``, the merged compose
-       document and the deployment record ``var/deployment.json`` (and
+       document, the deployment record ``var/deployment.json`` and the
+       host-network ports ``var/host-network-ports.json`` (and
        ``var/audit``, ``var/agent_record`` and ``var/spool`` under
        ``--purge-audit``), each removed and — for the state directories — left
        behind empty, so the repo has the shape a fresh ``osprey init`` gives it.
-       The deployment record names the deployment this reset ends, so it is not
-       recreated: the next ``osprey up`` writes it again. Under
+       The deployment record and the host-network ports describe the deployment
+       this reset ends, so neither is recreated: the next ``osprey up`` writes
+       them again. Under
        ``--purge-audit`` the agent record's export of each planned archive day
        goes next, under the archive lock, and that day's manifest gets an
        ``agent_record_purged`` line.
@@ -1600,6 +1602,7 @@ def execute_reset(plan: ResetPlan, *, probe: RuntimeProbe) -> None:
         plan.repo_root / MERGED_COMPOSE_FILENAME,
         plan.repo_root / AUTH_ENV_FILENAME,
         plan.repo_root / DEPLOYMENT_RECORD_RELPATH,
+        plan.repo_root / HOST_NETWORK_PORTS_RELPATH,
     }
     for path in plan.paths:
         _wipe_directory(path, recreate=path not in derived)

@@ -18,11 +18,11 @@ from typing import Any
 
 import pytest
 
-from osprey.facility import kinds
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.scenarios import fault_roster
 from osprey.facility.views.simulator import write_simulator_view
 from osprey_connectors.simulation.view import VARIABLES_FILE
+from osprey_facility import kinds
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.scenarios import fault_roster
 from tests.facility._pyaml_trees import (
     built_document,
     measured_tree,
@@ -42,7 +42,7 @@ _SOURCE = "package registry-kind-fixture"
 
 def _tree(kinds_listed: list[str] | None = None, **block: Any) -> dict[str, Any]:
     tree = with_correctors(with_rf(measured_tree()))
-    tree["measurement/SR.yaml"] |= {
+    tree["simulation/measurement/SR.yaml"] |= {
         "kinds": kinds_listed or [REGISTRY_KIND],
         "corrector_delta": 1.0e-5,
         "kind_blocks": {REGISTRY_KIND: {"trigger_sample": 12, **block}},
@@ -82,7 +82,7 @@ def test_every_built_in_kind_patches_nothing(tmp_path):
         for name, declaration in kinds.builtin_kinds().items()
     } == dict.fromkeys(("chromaticity_monitor", "crm", "dispersion", "orm", "trm"), {})
     assert "settings" not in sr
-    assert sr["provenance"]["defaults"] == []
+    assert sr["provenance"]["defaults"] == ["length", "periodic"]  # from the deck
 
 
 def test_a_listed_kinds_patch_reaches_the_document_and_the_simulator_view(tmp_path, monkeypatch):
@@ -93,7 +93,7 @@ def test_a_listed_kinds_patch_reaches_the_document_and_the_simulator_view(tmp_pa
 
     sr = _sr(document)
     assert sr["settings"] == _PATCHED
-    assert sr["provenance"]["defaults"] == ["settings.pyat.rest_mass_gev"]
+    assert sr["provenance"]["defaults"] == ["length", "periodic", "settings.pyat.rest_mass_gev"]
     view = tmp_path / "view"
     write_simulator_view(view, view_inputs(tmp_path / "again", tree))
     variables = json.loads((view / VARIABLES_FILE).read_text("utf-8"))
@@ -117,7 +117,7 @@ def test_the_fault_roster_reads_the_patched_settings(tmp_path, monkeypatch):
 def test_the_patch_merges_under_the_engine_beside_the_hand_written_settings(tmp_path, monkeypatch):
     install(monkeypatch)
     tree = _tree()
-    tree["models.yaml"][0]["settings"] = {"pyat": {"solve": "periodic"}}
+    tree["simulation/models.yaml"][0]["settings"] = {"pyat": {"solve": "periodic"}}
 
     document, _facility = built_document(tmp_path / "tree", tree)
 
@@ -127,12 +127,12 @@ def test_the_patch_merges_under_the_engine_beside_the_hand_written_settings(tmp_
 def test_a_patch_of_a_hand_written_setting_stops_the_build_naming_both(tmp_path, monkeypatch):
     install(monkeypatch)
     tree = _tree()
-    tree["models.yaml"][0]["settings"] = {"pyat": {"rest_mass_gev": 0.000511}}
+    tree["simulation/models.yaml"][0]["settings"] = {"pyat": {"rest_mass_gev": 0.000511}}
 
     assert _stop(tmp_path, tree) == (
         f"facility: value-invalid: model SR — kind {REGISTRY_KIND} ({_SOURCE}) sets "
-        "`settings.pyat.rest_mass_gev`, which models.yaml states by hand; fix: remove "
-        f"`settings.pyat.rest_mass_gev` from models.yaml, or remove {REGISTRY_KIND} from `kinds`"
+        "`settings.pyat.rest_mass_gev`, which simulation/models.yaml states by hand; fix: remove "
+        f"`settings.pyat.rest_mass_gev` from simulation/models.yaml, or remove {REGISTRY_KIND} from `kinds`"
     )
 
 
@@ -185,7 +185,7 @@ def test_a_block_the_kinds_schema_refuses_is_never_handed_to_the_transform(tmp_p
 
     _hooks(monkeypatch, **{REGISTRY_KIND: hook})
     tree = _tree()
-    tree["measurement/SR.yaml"]["kind_blocks"][REGISTRY_KIND] = {"trigger_sample": -1}
+    tree["simulation/measurement/SR.yaml"]["kind_blocks"][REGISTRY_KIND] = {"trigger_sample": -1}
 
     assert _stop(tmp_path, tree) == (
         f"facility: value-invalid: measurement SR — `kind_blocks.{REGISTRY_KIND}.trigger_sample: "

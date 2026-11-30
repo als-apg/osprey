@@ -23,6 +23,8 @@
  * textContent, never innerHTML.
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { loadingBar } from '/design-system/js/loading.js';
 import { withPrefix } from './api.js';
 import { formatActivity, formatRelativeTime } from './activity-format.js';
 
@@ -72,8 +74,8 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
   /** @type {HTMLElement | null} */
   let popoverEl = null;
   let historyOpen = false;
-  /** Bumped on every open and close, so a fetch from a stale open is dropped. */
-  let historyGeneration = 0;
+  /** The opens: a newer open or a close retires this one, so its fetch is dropped. */
+  const opens = createLatestRequest();
 
   function ensurePopover() {
     if (popoverEl) return popoverEl;
@@ -89,12 +91,14 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
   /**
    * Replace the popover body with a single status line (loading, empty, error).
    * @param {string} text
+   * @param {boolean} [loading] the line waits for the history: the loading bar under it
    */
-  function showHistoryMessage(text) {
+  function showHistoryMessage(text, loading = false) {
     const el = ensurePopover();
     const msg = document.createElement('div');
     msg.className = 'activity-history-message';
     msg.textContent = text;
+    if (loading) msg.append(loadingBar());
     el.replaceChildren(msg);
   }
 
@@ -203,10 +207,10 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
   async function openHistory() {
     if (historyOpen) return;
     historyOpen = true;
-    const generation = ++historyGeneration;
+    const token = opens.begin();
 
     const el = ensurePopover();
-    showHistoryMessage('Loading…');
+    showHistoryMessage('Loading', true);
     document.body.appendChild(el);
     mount.setAttribute('aria-expanded', 'true');
     placeHistory();
@@ -224,7 +228,7 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
       events = null;
     }
     // Closed (or closed and reopened) while the request was in flight.
-    if (generation !== historyGeneration) return;
+    if (!token.isCurrent()) return;
     if (events == null) showHistoryMessage('Could not load recent activity');
     else renderHistory(events);
     placeHistory();
@@ -233,7 +237,7 @@ export function createActivityHistory({ mount, labelOf: panelLabel }) {
   function closeHistory() {
     if (!historyOpen) return;
     historyOpen = false;
-    historyGeneration++;
+    opens.cancel();
     popoverEl?.remove();
     mount.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', onDocumentClick, true);

@@ -202,7 +202,7 @@ export function unreadList(id, what, error, onRead) {
  * @param {import('./store.js').EnvEntry|undefined} entry
  * @param {string|null} why  why Save is held, if it is
  * @param {() => void} onReadEnvironment
- * @returns {{ message: string, detail?: string, action?: { label: string, onClick: () => void } }}
+ * @returns {{ message: string, loading?: boolean, detail?: string, action?: { label: string, onClick: () => void } }}
  */
 export function emptyStage(setup, entry, why, onReadEnvironment) {
   if (!setup.environment) {
@@ -219,5 +219,5 @@ export function emptyStage(setup, entry, why, onReadEnvironment) {
     };
   }
   if (why) return { message: why };
-  return { message: 'Reading the environment…' };
+  return { loading: true, message: 'Reading the environment' };
 }

@@ -25,18 +25,22 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from osprey import repo_layout
 from osprey.agent_record.config import parse_agent_record_block, refuse_retired_config_keys
+from osprey.agent_runner.build_artifacts.catalog import (
+    DEFAULT_CLAUDE_MD_TEMPLATE,
+    bundled_claude_md_templates,
+)
 from osprey.bluesky_bridge_connection import LANE_ONE, SECOND_LANE_KEYS
 from osprey.config_guards import is_positive_int
 from osprey.dispatch_pool_defaults import DEFAULT_MAX_CONCURRENT_RUNS, DEFAULT_MAX_QUEUE_DEPTH
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.served import SIMULATION_MODELS_KEY
 from osprey.port_layout import (
     DEFAULT_PORT_BASE,
     PORT_BASE_CONFIG_KEY,
     default_port,
     resolve_port_base,
 )
+from osprey.repo_layout import display_path
 from osprey.utils.workspace import PROFILE_FILENAME
 from osprey_connectors.call_timeout import refuse_renamed_timeout_keys
 from osprey_connectors.errors import BuildProfileError
@@ -55,6 +59,8 @@ from osprey_connectors.types import (
     retired_type_message,
     talks_to_network,
 )
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.served import SIMULATION_MODELS_KEY
 
 from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
@@ -63,7 +69,11 @@ from .build_profile_document import (
     _normalize_empty_collections,
     _read_profile_document,
 )
-from .build_profile_merge import refuse_inputs_outside_repository, resolve_profile_document
+from .build_profile_merge import (
+    ResolvedProfileDocument,
+    refuse_inputs_outside_repository,
+    resolve_profile_document,
+)
 from .build_profile_model import SERVICE_AXES, BuildProfile
 from .build_profile_presets import (
     PRESET_DATA_BUNDLE_KEY,
@@ -112,10 +122,16 @@ class LoadedProfile:
         excluded_artifacts: Convention-dir artifacts to omit, as
             ``"<source>/<name>"``. The build skips these files and derives
             ownership from what remains.
+        document: The fully resolved document ``profile`` was parsed from —
+            the ``extends`` chain, the selected host variant and any command
+            line edits folded in, with the files the chain read. It is what
+            the protected-path emitter reads, because the parsed model drops
+            the ``config:`` spellings and the extends files it needs.
     """
 
     profile: BuildProfile
     profile_dir: Path
+    document: ResolvedProfileDocument
     is_layer: bool = False
     excluded_artifacts: frozenset[str] = field(default_factory=frozenset)
 
@@ -185,14 +201,14 @@ def load_profile_document(path: Path) -> LoadedProfile:
     return LoadedProfile(
         profile=profile,
         profile_dir=document.root_dir,
+        document=document,
         is_layer=document.is_layer,
         excluded_artifacts=document.excluded_artifacts,
     )
 
 
 # Minimum OSPREY release that understands the current profile schema — the one
-# whose ``config:`` block is the deployment's whole declarative statement, whose
-# ``data:`` tree is required, and whose roster speaks the login vocabulary
+# whose ``config:`` block is the deployment's whole declarative statement, and whose roster speaks the login vocabulary
 # (``tiers/``, ``users[].tier``, ``default_tier``, ``shared:``). A
 # release older than this reads a repo spelled that way only in part, so it
 # must refuse it with the version message instead. Emitted profiles stamp
@@ -266,7 +282,6 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "project_name",
         "extends",
         "exclude",
-        "data",
         "machine",
         "deploy",
         "deploy_services",
@@ -330,7 +345,6 @@ ROOT_KIND_KEYS = _KNOWN_PROFILE_KEYS
 ROOT_ONLY_KEYS = frozenset(
     {
         "extends",
-        "data",
         # The machine root the deployment mounts: one machine per deployment,
         # so no access level may point at another.
         "machine",
@@ -1074,10 +1088,10 @@ _RETIRED_APP_TEMPLATE_REFUSAL = (
 
 #: What a profile that spells the preset-side ``facility:`` key is told. The
 #: key only names which bundled facility ``osprey init`` copies into
-#: ``data/facility/``; a profile's facility is the tree under its own ``data:``.
+#: ``facility/``; a profile's facility is the tree beside it.
 _PRESET_FACILITY_REFUSAL = (
     "facility is a preset key, not a profile key — this profile's facility is "
-    "the data/facility/ tree under its own `data:`. Drop the key."
+    f"the {display_path('facility')}/ tree beside it. Drop the key."
 )
 
 
@@ -1093,7 +1107,7 @@ def _retired_tier_refusal() -> FacilityBuildError:
     return FacilityBuildError(
         "profile-invalid",
         _RETIRED_TIER_KEY,
-        ["profile.yml"],
+        [PROFILE_FILENAME],
         f"remove `{_RETIRED_TIER_KEY}` from the profile",
         record_kind="path",
         detail=(
@@ -1101,6 +1115,17 @@ def _retired_tier_refusal() -> FacilityBuildError:
             "selects the in_context subset"
         ),
     )
+
+
+_RETIRED_DATA_KEY = "data"
+
+_RETIRED_DATA_REFUSAL = (
+    f"`{_RETIRED_DATA_KEY}:` is a retired profile key: the deployment's facility tree is "
+    f"`{repo_layout.entry('facility').path}/` and its web content "
+    f"`{repo_layout.entry('web').path}/`, both beside the profile, so nothing names them. "
+    f"Delete the `{_RETIRED_DATA_KEY}:` line; `osprey init --revalidate` migrates a "
+    f"repository that still holds a `{_RETIRED_DATA_KEY}/` tree."
+)
 
 
 def _check_simulation_periods(raw: dict[str, Any]) -> None:
@@ -1122,7 +1147,7 @@ def _check_simulation_periods(raw: dict[str, Any]) -> None:
             raise FacilityBuildError(
                 "profile-invalid",
                 key,
-                ["profile.yml"],
+                [PROFILE_FILENAME],
                 f"set `{key}` to a number of seconds greater than 0",
                 record_kind="path",
                 detail=str(error),
@@ -1139,8 +1164,9 @@ def _check_default_scenarios(raw: dict[str, Any]) -> None:
 
     Raises:
         FacilityBuildError: ``profile-invalid`` naming
-            ``simulation.default_scenarios`` if the value is not a list of
-            non-empty strings.
+            ``simulation.default_scenarios`` if the value is neither a list of
+            non-empty strings nor a mapping of ``va`` and ``standin`` to such
+            lists.
     """
     from osprey.simulation import DEFAULT_SCENARIOS_KEY
     from osprey.simulation.apply import resolve_default_scenarios
@@ -1151,8 +1177,9 @@ def _check_default_scenarios(raw: dict[str, Any]) -> None:
         raise FacilityBuildError(
             "profile-invalid",
             DEFAULT_SCENARIOS_KEY,
-            ["profile.yml"],
-            f"set `{DEFAULT_SCENARIOS_KEY}` to a list of scenario names",
+            [PROFILE_FILENAME],
+            f"set `{DEFAULT_SCENARIOS_KEY}` to a list of scenario names, or to a mapping "
+            "with such a list under `va` and under `standin`",
             record_kind="path",
             detail=str(error),
         ) from error
@@ -1166,7 +1193,7 @@ def _check_limits_database_path(raw: dict[str, Any]) -> None:
     """Stop a profile that names its own limits database.
 
     The build writes ``data/channel_limits.json`` from
-    ``<data>/facility/limits.yaml`` and names it as the limits database, so a
+    ``facility/limits.yaml`` and names it as the limits database, so a
     profile stating ``database_path`` in a limits block, deployment-wide or per
     connector type, in any spelling, is refused. The deployment-wide key is
     named before a per-type one, and per-type keys in sorted type order.
@@ -1176,7 +1203,7 @@ def _check_limits_database_path(raw: dict[str, Any]) -> None:
     text is unchanged. Only this build-time site, which holds the profile,
     names the machine location: runtime and static strings (compose generator,
     roster constants, templates) keep saying ``data/facility``, because the
-    render still places the facility description there (D7).
+    render places the facility description there.
 
     Args:
         raw: The resolved raw profile dict.
@@ -1202,17 +1229,15 @@ def _check_limits_database_path(raw: dict[str, Any]) -> None:
 
     from .build_injectors import LIMITS_DATABASE_PATH
 
-    written_data = raw.get("data")
-    data = PurePosixPath(written_data).as_posix() if isinstance(written_data, str) else "data"
     machine = raw.get("machine")
     if isinstance(machine, str) and machine:
         limits = f"{PurePosixPath(machine).as_posix()}/limits.yaml"
     else:
-        limits = f"{data}/facility/limits.yaml"
+        limits = display_path("facility", "limits.yaml")
     raise FacilityBuildError(
         "profile-invalid",
         key,
-        ["profile.yml"],
+        [PROFILE_FILENAME],
         f"move its limits into {limits} and remove {key} from the profile",
         record_kind="path",
         detail=(
@@ -1220,6 +1245,23 @@ def _check_limits_database_path(raw: dict[str, Any]) -> None:
             "and names it as the limits database"
         ),
     )
+
+
+def _refuse_retired_keys(raw: Mapping[Any, Any]) -> None:
+    """Refuse a top-level key no profile file may spell, each with its own message.
+
+    Raises:
+        BuildProfileError: If *raw* names a preset-only or retired key.
+        FacilityBuildError: ``profile-invalid`` if it spells ``tier``.
+    """
+    if PRESET_DATA_BUNDLE_KEY in raw:
+        raise BuildProfileError(_RETIRED_APP_TEMPLATE_REFUSAL)
+    if PRESET_FACILITY_KEY in raw:
+        raise BuildProfileError(_PRESET_FACILITY_REFUSAL)
+    if _RETIRED_TIER_KEY in raw:
+        raise _retired_tier_refusal()
+    if _RETIRED_DATA_KEY in raw:
+        raise BuildProfileError(_RETIRED_DATA_REFUSAL)
 
 
 def _reject_unknown_keys(raw: dict[str, Any]) -> None:
@@ -1237,12 +1279,7 @@ def _reject_unknown_keys(raw: dict[str, Any]) -> None:
         BuildProfileError: If any key is unrecognized.
         FacilityBuildError: ``profile-invalid`` if the profile spells ``tier``.
     """
-    if PRESET_DATA_BUNDLE_KEY in raw:
-        raise BuildProfileError(_RETIRED_APP_TEMPLATE_REFUSAL)
-    if PRESET_FACILITY_KEY in raw:
-        raise BuildProfileError(_PRESET_FACILITY_REFUSAL)
-    if _RETIRED_TIER_KEY in raw:
-        raise _retired_tier_refusal()
+    _refuse_retired_keys(raw)
     _reject_unknown_block_keys(raw.keys(), _KNOWN_PROFILE_KEYS, "profile")
 
 
@@ -1270,12 +1307,7 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
     if kind is ProfileKind.ROOT:
         _reject_unknown_keys(dict(raw))
         return
-    if PRESET_DATA_BUNDLE_KEY in raw:
-        raise BuildProfileError(_RETIRED_APP_TEMPLATE_REFUSAL)
-    if PRESET_FACILITY_KEY in raw:
-        raise BuildProfileError(_PRESET_FACILITY_REFUSAL)
-    if _RETIRED_TIER_KEY in raw:
-        raise _retired_tier_refusal()
+    _refuse_retired_keys(raw)
 
     legal = known_profile_keys(kind)
     offenders = sorted({key for key in raw if isinstance(key, str)} - legal)
@@ -1710,6 +1742,29 @@ def _apply_port_base_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
+def _claude_md_template(raw: Mapping[str, Any]) -> str:
+    """Read ``claude_md_template:``: a bundled render's name, or absent for the default.
+
+    A key written with an empty, non-string or unknown value is refused rather
+    than read as the default: the author wrote the key, so the default is not
+    what they asked for. Leaving the key out is how a profile takes the default.
+
+    Raises:
+        BuildProfileError: If the value names no bundled CLAUDE.md render.
+    """
+    if "claude_md_template" not in raw:
+        return DEFAULT_CLAUDE_MD_TEMPLATE
+    value = raw["claude_md_template"]
+    bundled = bundled_claude_md_templates()
+    if not isinstance(value, str) or value not in bundled:
+        raise BuildProfileError(
+            f"Profile key 'claude_md_template': {value!r} is not a bundled CLAUDE.md "
+            f"render; name one of: {', '.join(bundled)}, or leave the key out for "
+            f"{DEFAULT_CLAUDE_MD_TEMPLATE}"
+        )
+    return value
+
+
 def _block(raw: Mapping[str, Any], key: str) -> dict[str, Any]:
     """Read one block-shaped key, reading a present-but-empty one as ``{}``.
 
@@ -2000,8 +2055,8 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             )
         dispatch = DispatchConfig(
             triggers=dispatch_raw.get("triggers", ""),
-            worker_count=dispatch_raw.get("worker_count", 1),
-            workspace_mode=dispatch_raw.get("workspace_mode", "isolated"),
+            worker_count=dispatch_raw.get("worker_count", DispatchConfig.worker_count),
+            workspace_mode=dispatch_raw.get("workspace_mode", DispatchConfig.workspace_mode),
             max_concurrent_runs=dispatch_raw.get(
                 "max_concurrent_runs", DEFAULT_MAX_CONCURRENT_RUNS
             ),
@@ -2017,11 +2072,13 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             ),
             transport=dispatch_raw.get("transport", DispatchConfig.transport),
             bus_port=dispatch_raw.get("bus_port", default_port("dispatch_bus", base=port_base)),
-            timeout_sec=dispatch_raw.get("timeout_sec", 300),
-            inactivity_sec=dispatch_raw.get("inactivity_sec", 120),
+            timeout_sec=dispatch_raw.get("timeout_sec", DispatchConfig.timeout_sec),
+            inactivity_sec=dispatch_raw.get("inactivity_sec", DispatchConfig.inactivity_sec),
             max_turns=max_turns,
-            channel_strip_prefix=dispatch_raw.get("channel_strip_prefix", ""),
-            network=dispatch_raw.get("network", "bridge"),
+            channel_strip_prefix=dispatch_raw.get(
+                "channel_strip_prefix", DispatchConfig.channel_strip_prefix
+            ),
+            network=dispatch_raw.get("network", DispatchConfig.network),
             env=dispatch_raw.get("env", []),
             tier=dispatch_raw.get("tier"),
         )
@@ -2062,13 +2119,13 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             raise BuildProfileError(
                 f"bluesky.live_max_runs must be an integer >= 1 (got {live_max_runs!r})"
             )
-        live_max_rows_per_run = bluesky_raw.get(
-            "live_max_rows_per_run", BlueskyConfig.live_max_rows_per_run
+        live_max_bytes_per_run = bluesky_raw.get(
+            "live_max_bytes_per_run", BlueskyConfig.live_max_bytes_per_run
         )
-        if not is_positive_int(live_max_rows_per_run):
+        if not is_positive_int(live_max_bytes_per_run):
             raise BuildProfileError(
-                "bluesky.live_max_rows_per_run must be an integer >= 1 "
-                f"(got {live_max_rows_per_run!r})"
+                "bluesky.live_max_bytes_per_run must be an integer >= 1 "
+                f"(got {live_max_bytes_per_run!r})"
             )
         settle_tolerance = bluesky_raw.get("settle_tolerance", BlueskyConfig.settle_tolerance)
         if (
@@ -2115,7 +2172,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             settle_timeout_s=float(settle_timeout_s),
             settle_tolerance=float(settle_tolerance),
             live_max_runs=live_max_runs,
-            live_max_rows_per_run=live_max_rows_per_run,
+            live_max_bytes_per_run=live_max_bytes_per_run,
             external=external,
         )
 
@@ -2251,7 +2308,6 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     return BuildProfile(
         name=raw.get("name", ""),
         project_name=raw.get("project_name"),
-        data=raw.get("data"),
         machine=raw.get("machine"),
         deploy=parse_deploy_block(raw),
         deploy_services=raw.get("deploy_services", True),
@@ -2276,7 +2332,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         web_panels=raw.get("web_panels", []),
         default_panel=raw.get("default_panel"),
         panel_presets=raw.get("panel_presets", {}),
-        claude_md_template=raw.get("claude_md_template"),
+        claude_md_template=_claude_md_template(raw),
         artifact_server=_block(raw, "artifact_server"),
         dispatch=dispatch,
         bluesky=bluesky,

@@ -2,7 +2,7 @@
 
 ``preset_hash`` is stamped into ``.osprey-manifest.json`` at build time, and
 each login's digest into the provenance header of the file ``osprey
-init`` materializes from it; the deploy-side staleness advisory compares both,
+init`` materializes from it; the drift and preset-update checks compare both,
 so a hash that moves reports drift on every already-deployed project. The
 digests below are deliberately hardcoded rather than recomputed — a test that
 derives its expectation from the code under test would pin nothing.
@@ -37,7 +37,7 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:e322c477cd42221e9649b3f3b2ab4177701be22142e6fb6b984ac1cc1c31fe02"),
+    "demo": ("sha256:df1db339234e046d52d74cd7f9b2b37eaa9fd2ac65724142c8db8acff53c878c"),
     "hello-world": ("sha256:93890612a70173a6dde7f0a912b929738732a61b157186262377da32d869f9cf"),
     "tiers/admin": ("sha256:197ef2a65251887b0af8a2a03dac1494b366d2bb3fdabe42c5f8227fdc729736"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),
@@ -45,17 +45,16 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     "tiers/channel-finder": (
         "sha256:fae0acda4aeea5d60ce3815317c71cdeb521c94b8fe386da5b6dac9146dccb5f"
     ),
-    "tiers/knowledge": ("sha256:73c2cc7786478434689f4824f4de88de0c85cd9c666f6231f4e432595506816f"),
-    "tiers/logbook": ("sha256:5386977660a6d0ce083984abc91cad3b6ea3bb26accb8e1c899319fa9546d00b"),
+    "tiers/knowledge": ("sha256:807cebbe516e4e0d58b291d64d502e893823b1408d48c3f38926aef81fc69d9c"),
+    "tiers/logbook": ("sha256:615bbc1fe3ad1d3e6101531664e48100159a95bf98178cbdc7daa190f72cb4f1"),
 }
 
 
 # application name -> the digest ``osprey init`` records for its copy in the
 # application's ``.provenance``. An application is deploy-visible source as a
 # preset is: moving its digest reports every copy in a deployment as drifted.
-PINNED_APP_TREE_DIGESTS: dict[str, str] = {
-    "orbit-bump": ("sha256:6ea5135ff2b83aed5746aef774473ff310e658d6326c7aa23a10a4db2abc29d6"),
-}
+# No preset ships one today.
+PINNED_APP_TREE_DIGESTS: dict[str, str] = {}
 
 
 def test_bundled_preset_set_is_pinned():
@@ -81,7 +80,8 @@ def test_every_bundled_preset_hash_is_unchanged():
 
 def test_every_bundled_application_tree_is_pinned_and_unchanged():
     """Every application the presets ship is classified here, at its pinned digest."""
-    actual = {path.name: app_tree_digest(path) for path in PRESET_APPS_DIR.iterdir()}
+    shipped = PRESET_APPS_DIR.iterdir() if PRESET_APPS_DIR.is_dir() else ()
+    actual = {path.name: app_tree_digest(path) for path in shipped}
     assert actual == PINNED_APP_TREE_DIGESTS
 
 

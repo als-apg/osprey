@@ -18,10 +18,12 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import click
 
 from osprey.cli import output
+from osprey.cli.precondition_refusal import render_precondition_refusal
 from osprey.cli.styles import Styles, console
-from osprey.deployment.errors import DeploymentPreconditionError
+from osprey.deployment.errors import DeploymentPreconditionError, DeployStepFailedError
 from osprey_connectors.config import load_project_config
 from osprey_connectors.logger import get_logger
+from osprey_facility.errors import FacilityError
 
 from .repo_resolver import repo_option
 
@@ -29,6 +31,10 @@ if TYPE_CHECKING:
     from .phase_reporter import PhaseReporter
 
 logger = get_logger("deploy")
+
+#: What a verb's catch-all lets through untouched: each reports itself on the
+#: command line (a facility error through the root group's adapter).
+_REPORTS_ITSELF = (click.Abort, click.ClickException, FacilityError)
 
 
 def _display_name(repo_root: Path) -> str:
@@ -139,26 +145,34 @@ def _abort_unmet_precondition(
     nothing_done: str | None = None,
     mark: bool = True,
 ) -> NoReturn:
-    """Render an unmet deploy precondition: what is not true, then the one fix.
+    """Render an unmet deploy precondition, then stop.
 
-    Every :class:`~osprey.deployment.errors.DeploymentPreconditionError` carries
-    the same three fields, so ONE renderer serves all of them: no verb
-    hand-writes a per-error string, and a new precondition needs no new handler
-    here. The fields land on :func:`_abort`'s three in order, which is why the
-    error type was given them.
+    The shape is :func:`~osprey.cli.precondition_refusal.render_precondition_refusal`'s,
+    whose arguments these are; the ``click.Abort`` is what ends the run.
+    """
+    render_precondition_refusal(exc, nothing_done=nothing_done, mark=mark)
+    raise click.Abort()
+
+
+def _end_on_failed_step(failure: DeployStepFailedError) -> NoReturn:
+    """End a start that came up short of one step: say which, then exit 1.
+
+    The stack is running and stays running, so this is neither the refusal
+    :func:`_abort` renders nor a deployment that failed. It is the last thing
+    the verb prints, under the summary card, so the run's final line names what
+    is missing; and it exits non-zero, so a script, a service unit or a CI job
+    does not read a deployment with an unseeded store as a finished one.
 
     Args:
-        exc: The refusal, carrying ``summary``/``reason``/``remedy``.
-        nothing_done: What is unchanged as a result ("Nothing was started."),
-            for the verbs that act. ``None`` for the read-only verbs, which
-            changed nothing whether they refused or not.
-        mark: ``False`` where the refusal left through an open phase, whose ``✗``
-            is already the run's one failure marker. Decided by the CALLER, not
-            here: this same renderer serves the read-only verbs, which refuse
-            outside any phase and so have no marker to continue.
+        failure: The step that failed, with its cause and remedy.
     """
-    cause = exc.reason if nothing_done is None else f"{exc.reason}\n{nothing_done}"
-    _abort(exc.summary, cause, exc.remedy, mark=mark)
+    output.report("")
+    output.fail(
+        f"{failure.step} failed. The rest of the deployment is running.",
+        failure.cause,
+        failure.remedy,
+    )
+    raise click.exceptions.Exit(1)
 
 
 def _stdin_is_a_terminal() -> bool:
@@ -211,6 +225,9 @@ def gate_start_from_build(
     * ``NO_BUILD`` — refuse. ``--as-built`` is NOT an escape here and saying so
       is the point: there is no build to start as-built. ``--build`` is, because
       it makes one.
+    * ``NO_PROTECTED_PATHS`` — refuse, naming ``osprey build``; ``--as-built``
+      starts the stack anyway, and the warning says the python executor
+      refuses agent code until the next build.
 
     Version skew warns on every outcome and blocks none: a framework upgrade
     must not stand between an operator and the stack they already have.
@@ -231,6 +248,7 @@ def gate_start_from_build(
         click.UsageError: When both flags were passed.
     """
     from osprey.deployment.staleness import DriftState, check_drift
+    from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE
 
     if chain_build and as_built:
         raise click.UsageError(
@@ -270,13 +288,19 @@ def gate_start_from_build(
         # is established, and saying so is the warning. On UNRESOLVABLE nothing
         # is known either way — the build may match the profile perfectly — and
         # claiming a mismatch there would be inventing a finding out of a failed
-        # comparison.
-        consequence = (
-            "The running stack will not match profile.yml until the next `osprey build`."
-            if report.state is DriftState.DRIFT
-            else "Whether the running stack matches profile.yml is unknown, and stays "
-            "unknown until the comparison can be made."
-        )
+        # comparison. A render without the protected-path list starts, and its
+        # message already names what that costs; the rest of the stack is fine.
+        if report.state is DriftState.DRIFT:
+            consequence = (
+                "The running stack will not match profile.yml until the next `osprey build`."
+            )
+        elif report.state is DriftState.NO_PROTECTED_PATHS:
+            consequence = "Every other service starts as rendered."
+        else:
+            consequence = (
+                "Whether the running stack matches profile.yml is unknown, and stays "
+                "unknown until the comparison can be made."
+            )
         output.warn(
             "Starting build/ as it was rendered (--as-built)", f"{report.message} {consequence}"
         )
@@ -286,11 +310,14 @@ def gate_start_from_build(
     # and they are not interchangeable. Naming one of them as *the* remedy
     # would be a recommendation this verb cannot honestly make, so both are
     # spelled in the cause as an aligned block and the operator picks.
+    if report.state is DriftState.NO_PROTECTED_PATHS:
+        as_built_line = f"start build/ as it was rendered; {NO_PROTECTED_PATHS_CONSEQUENCE}"
+    else:
+        as_built_line = "start build/ as it was rendered, leaving the change unbuilt"
     _abort(
         report.message,
         f"osprey {verb} --build      re-render build/ from profile.yml, then start it\n"
-        f"osprey {verb} --as-built   start build/ as it was rendered, leaving the "
-        f"change unbuilt\n"
+        f"osprey {verb} --as-built   {as_built_line}\n"
         "Nothing was started.",
     )
 
@@ -655,12 +682,14 @@ def up_verb(
       $ osprey up --build --dev
     """
     from osprey.cli.main import lifecycle_reporter
-    from osprey.cli.repo_resolver import find_repo_root
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import up_as_built
     from osprey.deployment.container_ownership import ForeignCheckoutError
+    from osprey.repo_retired import deployment_root
 
-    repo_root = find_repo_root(repo)
+    # Before anything starts, stops, renders or mints: a repo holding anything
+    # at a retired path is refused at the verb's entry, `--as-built` included.
+    repo_root = deployment_root(repo)
     # Asked before the reporter is installed, so a start chained from `init --up`
     # leaves the card to the verb that owns the run (see `owns_summary_card`).
     owns_card = owns_summary_card()
@@ -681,19 +710,25 @@ def up_verb(
         # on the detached path; the attached one os.execvpe-replaces this process.
         previous = Path.cwd()
         os.chdir(repo_root)
+        failed_step: DeployStepFailedError | None = None
         try:
             # Attached starts never close this phase: `up_as_built` hands the
             # terminal to compose with os.execvpe and this process is gone. That
             # is the documented shape — phases up to the exec point, then the
             # live log stream, and no summary card.
             with reporter.phase(f"Starting {_display_name(repo_root)}"):
-                up_as_built(
-                    repo_root,
-                    detached=detached,
-                    dev_mode=dev,
-                    keep_archiver_base=keep_archiver_base,
-                    reuse_stores=reuse_stores,
-                )
+                try:
+                    up_as_built(
+                        repo_root,
+                        detached=detached,
+                        dev_mode=dev,
+                        keep_archiver_base=keep_archiver_base,
+                        reuse_stores=reuse_stores,
+                    )
+                except DeployStepFailedError as e:
+                    # The stack did start, so the phase closes as done; the run
+                    # ends on the step below, after the card.
+                    failed_step = e
         except ForeignCheckoutError as e:
             # Another copy of this repo holds the project name. The same refusal
             # `reset` prints, named for this verb; the phase printed the ✗.
@@ -713,7 +748,7 @@ def up_verb(
         except KeyboardInterrupt:
             output.warn("Operation cancelled by user")
             raise click.Abort() from None
-        except (click.Abort, click.ClickException):
+        except _REPORTS_ITSELF:
             raise
         except Exception as e:
             # Some deploy failures carry a cause OSPREY can name and the raw
@@ -725,10 +760,13 @@ def up_verb(
         finally:
             os.chdir(previous)
 
-        # Reached only on a detached start that succeeded: every refusal above
-        # aborts, and an attached one never comes back from `up_as_built`.
+        # Reached only on a detached start that brought the stack up: every
+        # refusal above aborts, and an attached one never comes back from
+        # `up_as_built`.
         if owns_card and detached:
             print_summary_card(repo_root, "running")
+        if failed_step is not None:
+            _end_on_failed_step(failed_step)
 
 
 @click.command("down")
@@ -749,13 +787,17 @@ def down_verb(repo: Path | None) -> None:
     It renders nothing. If build/ is gone or was never rendered, down does not
     re-derive the compose files from profile.yml to stop with -- those files
     describe what would be started now, not what is running. Instead it stops the
-    containers this repo labelled as its own, which is the recovery path for a
-    build/ deleted while the stack was up.
+    services the last start recorded, in the compose project it recorded. That is
+    the recovery path for a build/ deleted while the stack was up.
 
-    That fallback has one honest limit. Containers are labelled when they are
-    CREATED, so a stack started before this version of OSPREY carries no label
-    and cannot be found this way. Run `osprey build` to restore build/, and down
-    works normally again.
+    While another checkout of this repo holds the project name, down refuses,
+    names that copy, and stops nothing.
+
+    A deployment whose record names no services, or a repo with no record, is
+    stopped by the label this repo put on its containers instead. Containers are
+    labelled when they are CREATED, so a stack started before this version of
+    OSPREY carries no label and cannot be found this way. Run `osprey build` to
+    restore build/, and down works normally again.
 
     Examples:
 
@@ -771,6 +813,7 @@ def down_verb(repo: Path | None) -> None:
     from osprey.cli.repo_resolver import find_repo_root
     from osprey.cli.summary_card import print_summary_card
     from osprey.deployment.container_lifecycle import down_deployment
+    from osprey.deployment.container_ownership import ForeignCheckoutError
 
     repo_root = find_repo_root(repo)
 
@@ -786,13 +829,22 @@ def down_verb(repo: Path | None) -> None:
             # The card is the verb's, not the library's: `down_deployment` is
             # also what `restart` and `reset` stop with, and a "stopped" card
             # printed from inside it would land in the middle of both.
-            with reporter.phase(f"Stopping {_display_name(repo_root)}"):
-                down_deployment(repo_root)
+            try:
+                with reporter.phase(f"Stopping {_display_name(repo_root)}"):
+                    down_deployment(repo_root)
+            except ForeignCheckoutError as e:
+                # Another copy of this repo holds the project name; the phase
+                # printed the ✗.
+                from .foreign_refusal import render_foreign_refusal
+
+                render_foreign_refusal(e, "osprey down", mark=False)
+                output.note("Nothing was stopped.")
+                raise click.Abort() from None
             print_summary_card(repo_root, "stopped")
     except KeyboardInterrupt:
         output.warn("Operation cancelled by user")
         raise click.Abort() from None
-    except (click.Abort, click.ClickException):
+    except _REPORTS_ITSELF:
         raise
     except Exception as e:
         _abort("Could not stop this deployment", str(e))
@@ -887,12 +939,13 @@ def restart_verb(
       $ osprey restart --as-built -d
     """
     from osprey.cli.main import lifecycle_reporter
-    from osprey.cli.repo_resolver import find_repo_root
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import restart_deployment
     from osprey.deployment.container_ownership import ForeignCheckoutError
+    from osprey.repo_retired import deployment_root
 
-    repo_root = find_repo_root(repo)
+    # Before anything stops, renders or mints, as `osprey up` refuses.
+    repo_root = deployment_root(repo)
     owns_card = owns_summary_card()
     with lifecycle_reporter() as reporter:
         gate_start_from_build(
@@ -903,19 +956,24 @@ def restart_verb(
 
         previous = Path.cwd()
         os.chdir(repo_root)
+        failed_step: DeployStepFailedError | None = None
         try:
             # One phase for the stop and the start together, because that is what
             # the verb is: `restart_deployment` recreates the containers, and a
             # stop reported as finished while the start is still to come would
             # invite reading the ✓ as "it is down now".
             with reporter.phase(f"Restarting {_display_name(repo_root)}"):
-                restart_deployment(
-                    repo_root,
-                    detached=detached,
-                    dev_mode=dev,
-                    keep_archiver_base=keep_archiver_base,
-                    reuse_stores=reuse_stores,
-                )
+                try:
+                    restart_deployment(
+                        repo_root,
+                        detached=detached,
+                        dev_mode=dev,
+                        keep_archiver_base=keep_archiver_base,
+                        reuse_stores=reuse_stores,
+                    )
+                except DeployStepFailedError as e:
+                    # As for `up`: the stack is back, and the run ends on the step.
+                    failed_step = e
         except ForeignCheckoutError as e:
             # Same refusal as `up`, raised before the stop, so nothing stopped.
             from .foreign_refusal import render_foreign_refusal
@@ -930,7 +988,7 @@ def restart_verb(
         except KeyboardInterrupt:
             output.warn("Operation cancelled by user")
             raise click.Abort() from None
-        except (click.Abort, click.ClickException):
+        except _REPORTS_ITSELF:
             raise
         except Exception as e:
             _abort("Restart failed", str(e))
@@ -941,6 +999,8 @@ def restart_verb(
         # ends inside compose's log stream, which the card cannot follow.
         if owns_card and detached:
             print_summary_card(repo_root, "running")
+        if failed_step is not None:
+            _end_on_failed_step(failed_step)
 
 
 @click.command("status")
@@ -1000,7 +1060,7 @@ def status_verb(repo: Path | None, show_agents: bool) -> None:
     except KeyboardInterrupt:
         output.warn("Operation cancelled by user")
         raise click.Abort() from None
-    except (click.Abort, click.ClickException):
+    except _REPORTS_ITSELF:
         raise
     except Exception as e:
         _abort("Could not report this deployment's status", str(e))
@@ -1063,7 +1123,7 @@ def logs_verb(repo: Path | None, service: str | None, follow: bool, tail: int | 
     except KeyboardInterrupt:
         output.warn("Operation cancelled by user")
         raise click.Abort() from None
-    except (click.Abort, click.ClickException):
+    except _REPORTS_ITSELF:
         raise
     except Exception as e:
         _abort("Could not read this deployment's logs", str(e))

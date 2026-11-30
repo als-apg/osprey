@@ -123,7 +123,7 @@ export function mountReviewView(ctx) {
     if (key === stageKey) return;
     stageKey = key;
     if (!config) {
-      renderState(scroll, { icon: 'clock', message: 'Reading the draft…' });
+      renderState(scroll, { loading: true, message: 'Reading the draft' });
       return;
     }
     /** @type {Record<string, import('./config-sections.js').Flag>} */

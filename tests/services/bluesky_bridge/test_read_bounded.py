@@ -87,7 +87,7 @@ def test_read_data_started_but_zero_events_reports_full_shape(client: TestClient
 def test_read_data_returns_all_rows_when_under_max_rows(client: TestClient) -> None:
     _feed("run-3", [{"x": 1.0}, {"x": 2.0}], stop=True)
     body = client.get("/runs/run-3/data").json()
-    assert body["columns"] == [{"name": "x", "unit": None}]
+    assert body["columns"] == [{"name": "x", "unit": None, "shape": None}]
     assert body["rows"] == [[1.0], [2.0]]
     assert body["row_count"] == 2
     assert body["truncated"] is False
@@ -102,17 +102,21 @@ def test_read_data_caps_at_max_rows_and_flags_truncated(client: TestClient) -> N
     assert body["truncated"] is True
 
 
-def test_read_data_offset_paginates_forward(client: TestClient) -> None:
-    _feed("run-5", [{"x": float(i)} for i in range(5)], stop=True)
-    body = client.get("/runs/run-5/data?max_rows=2&offset=2").json()
-    assert body["rows"] == [[2.0], [3.0]]
-    assert body["truncated"] is True
-
-
-def test_read_data_tail_returns_most_recent_rows(client: TestClient) -> None:
-    _feed("run-6", [{"x": float(i)} for i in range(5)], stop=True)
-    body = client.get("/runs/run-6/data?max_rows=2&tail=true").json()
-    assert body["rows"] == [[3.0], [4.0]]
+@pytest.mark.parametrize(
+    ("run_id", "query", "expected_rows"),
+    [
+        pytest.param("run-5", "max_rows=2&offset=2", [[2.0], [3.0]], id="offset-paginates-forward"),
+        pytest.param(
+            "run-6", "max_rows=2&tail=true", [[3.0], [4.0]], id="tail-returns-most-recent-rows"
+        ),
+    ],
+)
+def test_read_data_window_is_truncated(
+    client: TestClient, run_id: str, query: str, expected_rows: list[list[float]]
+) -> None:
+    _feed(run_id, [{"x": float(i)} for i in range(5)], stop=True)
+    body = client.get(f"/runs/{run_id}/data?{query}").json()
+    assert body["rows"] == expected_rows
     assert body["truncated"] is True
 
 
@@ -148,7 +152,7 @@ def test_read_data_after_stop_omits_partial(client: TestClient) -> None:
 def test_read_data_row_count_is_true_total_even_past_storage_cap(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(live_rows.MAX_ROWS_PER_RUN_ENV, "3")
+    monkeypatch.setenv(live_rows.MAX_BYTES_PER_RUN_ENV, str(3 * live_rows.VALUE_BYTES))
     _feed("run-10", [{"x": float(i)} for i in range(5)], stop=True)
     body = client.get("/runs/run-10/data").json()
     assert len(body["rows"]) == 3

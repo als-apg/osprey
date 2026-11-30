@@ -531,19 +531,6 @@
   gap: var(--space-4);
 }
 
-/* === Loading overlay === */
-.loading-overlay {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-7);
-}
-
-.loading-text {
-  margin-top: var(--space-4);
-  color: var(--text-secondary);
-}
-
 /* === The one screen: rail | list | reader ===
  *
  * layout.js stamps three attributes on .app-container and every delta below
@@ -800,6 +787,15 @@
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+}
+
+/* A run over a list that shows rows: the loading bar on the list's top edge,
+   over the rows it keeps (list.js). */
+.ariel-list-refresh {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: -2px;
 }
 
 /* The "n new" pill: rows the agent created above where the list is scrolled

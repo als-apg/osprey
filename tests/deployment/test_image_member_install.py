@@ -14,7 +14,8 @@ what pip is actually asked to do:
 - the standalone Virtual Accelerator image (``docker/virtual-accelerator/
   Containerfile``) builds every ``./packages/*/`` member from source before the
   framework, each under its own stream's ``SETUPTOOLS_SCM_PRETEND_VERSION``
-  (osprey-connectors' own number, everything else the framework's);
+  (osprey-connectors' and osprey-facility's own numbers, everything else the
+  framework's);
 - the service Dockerfiles whose dev wheel layer resolves the framework wheel
   with an extra pass every staged non-framework wheel in that same pip call.
 """
@@ -48,6 +49,12 @@ RESOLVING_SERVICES = {
 
 OSPREY_VERSION = "2026.9.23.dev7"
 OSPREY_CONNECTORS_VERSION = "2026.10.0.post3+g123456789"
+OSPREY_FACILITY_VERSION = "2026.11.2.post1+g987654321"
+#: The members on their own calendar stream, each with the build arg carrying its number.
+OWN_STREAM_VERSIONS = {
+    "osprey-connectors": ("OSPREY_CONNECTORS_VERSION", OSPREY_CONNECTORS_VERSION),
+    "osprey-facility": ("OSPREY_FACILITY_VERSION", OSPREY_FACILITY_VERSION),
+}
 
 
 def _run_bodies(text: str) -> list[str]:
@@ -56,7 +63,13 @@ def _run_bodies(text: str) -> list[str]:
 
 
 def _record_pip(tmp_path: pathlib.Path) -> tuple[dict[str, str], pathlib.Path]:
-    """An env whose ``pip`` appends ``<SCM version>\\t<argv>`` per call and exits 0."""
+    """An env whose ``pip`` appends ``<SCM version>\\t<argv>`` per call and exits 0.
+
+    Its ``python`` exits 0 too: each install ends in ``python -m
+    osprey.deployment.pyaml_owner``, which would otherwise run against this
+    host's environment rather than the recipe's. That every image calls the
+    check, and what it decides, is ``tests/deployment/test_pyaml_one_owner.py``'s.
+    """
     log = tmp_path / "pip-calls.log"
     stub_bin = tmp_path / "bin"
     stub_bin.mkdir()
@@ -68,6 +81,9 @@ def _record_pip(tmp_path: pathlib.Path) -> tuple[dict[str, str], pathlib.Path]:
         "exit 0\n"
     )
     stub.chmod(0o755)
+    python = stub_bin / "python"
+    python.write_text("#!/bin/sh\nexit 0\n")
+    python.chmod(0o755)
     env = dict(os.environ, PATH=f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}")
     env.pop("SETUPTOOLS_SCM_PRETEND_VERSION", None)
     return env, log
@@ -95,9 +111,12 @@ def _run_containerfile_install(
     members: tuple[str, ...],
     *,
     failing: str | None = None,
-    connectors_version: str | None = OSPREY_CONNECTORS_VERSION,
+    unset: str | None = None,
 ) -> tuple[subprocess.CompletedProcess, list[tuple[str, list[str]]]]:
-    """Execute the install RUN in a staged tree holding *members* under packages/."""
+    """Execute the install RUN in a staged tree holding *members* under packages/.
+
+    *unset* names a build arg left at its empty default.
+    """
     workdir = tmp_path / "opt-osprey"
     for member in members:
         (workdir / "packages" / member).mkdir(parents=True)
@@ -111,8 +130,9 @@ def _run_containerfile_install(
             )
         )
     env["OSPREY_VERSION"] = OSPREY_VERSION
-    # A Containerfile ARG with an empty default reaches RUN as an empty variable.
-    env["OSPREY_CONNECTORS_VERSION"] = connectors_version or ""
+    for arg, value in OWN_STREAM_VERSIONS.values():
+        # A Containerfile ARG with an empty default reaches RUN as an empty variable.
+        env[arg] = "" if arg == unset else value
     result = subprocess.run(
         ["sh", "-c", _containerfile_install_body()],
         cwd=workdir,
@@ -168,25 +188,32 @@ def _pretend_versions(calls: list[tuple[str, list[str]]]) -> dict[str, str]:
 def test_containerfile_member_builds_carry_the_pretend_version(tmp_path):
     """The staged context has no .git, so every source build — members and
     framework alike — needs the host-resolved version handed to setuptools-scm.
-    osprey-connectors has its own calendar stream, so it gets its own number;
-    every other build gets the framework's."""
+    osprey-connectors and osprey-facility each have their own calendar stream,
+    so each gets its own number; every other build gets the framework's."""
     _, calls = _run_containerfile_install(tmp_path, WORKSPACE_MEMBERS)
     versions = _pretend_versions(calls)
     assert set(versions) == {*WORKSPACE_MEMBERS, "framework"}, calls
     for build, version in versions.items():
-        expected = OSPREY_CONNECTORS_VERSION if build == "osprey-connectors" else OSPREY_VERSION
+        expected = OWN_STREAM_VERSIONS.get(build, (None, OSPREY_VERSION))[1]
         assert version == expected, f"{build} built with {version!r}, not {expected!r}"
 
 
-def test_containerfile_connectors_falls_back_to_the_framework_version(tmp_path):
-    """A caller that passes only OSPREY_VERSION (any from before the split)
-    still builds: connectors carries the framework's number, as it used to."""
-    _, calls = _run_containerfile_install(tmp_path, WORKSPACE_MEMBERS, connectors_version=None)
-    assert set(_pretend_versions(calls).values()) == {OSPREY_VERSION}, calls
+@pytest.mark.parametrize("member", sorted(OWN_STREAM_VERSIONS))
+def test_containerfile_refuses_an_own_stream_member_without_its_version(tmp_path, member):
+    """The framework's number sits outside the framework's floor on an
+    own-stream member, so a build missing that member's arg stops before any
+    pip call rather than failing later at ``pip check``."""
+    arg = OWN_STREAM_VERSIONS[member][0]
+    result, calls = _run_containerfile_install(tmp_path, WORKSPACE_MEMBERS, unset=arg)
+    assert result.returncode != 0
+    assert f"packages/{member}/" in result.stderr, result.stderr
+    built = _pretend_versions(calls)
+    assert member not in built and "framework" not in built, calls
 
 
-def test_containerfile_declares_the_connectors_version_arg():
-    assert re.search(r"^ARG OSPREY_CONNECTORS_VERSION=$", CONTAINERFILE.read_text(), re.M)
+@pytest.mark.parametrize("arg", sorted(arg for arg, _ in OWN_STREAM_VERSIONS.values()))
+def test_containerfile_declares_each_own_stream_version_arg(arg):
+    assert re.search(rf"^ARG {arg}=$", CONTAINERFILE.read_text(), re.M)
 
 
 def test_containerfile_member_loop_covers_an_unlisted_member(tmp_path):

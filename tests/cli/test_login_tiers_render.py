@@ -26,8 +26,9 @@ import yaml
 from tests._builds import Restorable
 from tests.fixtures.lifecycle_repo import (
     EXEMPLAR_DIRNAME,
+    LISTED_APP,
+    add_scaffold_app,
     build_exemplar_repo,
-    enable_orbit_bump,
     preserved_environ,
 )
 
@@ -49,9 +50,9 @@ _ROSTER_TIERS = {"alice": "asked", "bob": "never", "carol": "allowed"}
 #: Where the two shared-container configs are staged, under ``build/``.
 _BLUESKY = Path("services/bluesky/config.yml")
 _WORKER = Path("services/dispatch_worker/config.yml")
-#: The example application's container, turned on in each build here: it holds
+#: The scaffold application's container, added to each build here: it holds
 #: the map because it drives the target.
-_APP = Path("services/orbit-bump/config.yml")
+_APP = Path(f"services/{LISTED_APP}/config.yml")
 
 
 @contextmanager
@@ -85,7 +86,7 @@ def _build(base: Path, *, tiered: bool = True) -> Path:
     base.mkdir(parents=True, exist_ok=True)
     with _pinned_env():
         repo = build_exemplar_repo(base / EXEMPLAR_DIRNAME, seed_env=True)
-        enable_orbit_bump(repo)
+        add_scaffold_app(repo)
         if not tiered:
             profile = repo / "profile.yml"
             text = profile.read_text(encoding="utf-8")
@@ -123,8 +124,14 @@ def _expected_flatten(build: Path, staged_path: Path) -> dict[str, Any]:
 
     A container on the compose network names the deployed machines by service:
     the Bluesky lanes always, the dispatch worker unless its ``network:`` is host.
+    A container that answers for the logins it serves, as the lanes do, holds
+    the highest tier a login in its map holds; the worker keeps the root's.
     """
-    from osprey.deployment.compose_generator import in_network_gateways
+    from osprey.deployment.compose_generator import (
+        answers_for_logins,
+        in_network_gateways,
+        with_shared_container_tier,
+    )
 
     root = _load(build / "config.yml")
     service = staged_path.parent.name
@@ -133,7 +140,11 @@ def _expected_flatten(build: Path, staged_path: Path) -> dict[str, Any]:
         and ((root.get("services") or {}).get(service) or {}).get("network") == "host"
     ):
         return root
-    return in_network_gateways(root, list(root.get("deployed_services") or []))
+    expected = in_network_gateways(root, list(root.get("deployed_services") or []))
+    if answers_for_logins(root, service):
+        login_tiers = _load(build / staged_path)["control_system"]["login_tiers"]
+        expected = with_shared_container_tier(expected, login_tiers)
+    return expected
 
 
 def _expected_map() -> dict[str, str]:

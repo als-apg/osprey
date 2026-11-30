@@ -9,6 +9,9 @@
  * correctly, the info accent, and the corpus-strip height).
  */
 
+/* The IOCs view (#/servers). */
+@import url('servers.css');
+
 /* ================================================================
    Local Extensions
    ================================================================ */
@@ -113,6 +116,13 @@ a:hover { color: var(--color-accent-light); }
   height: 100%;
   max-width: none;
   padding: 0;
+}
+
+/* A view that waits for its first data: the loading state sits in the middle
+   of the pane, not under the toolbar. */
+.view-container:has(> .osprey-loading.osprey-state) {
+  height: 100%;
+  box-sizing: border-box;
 }
 
 .view-container > * {
@@ -877,26 +887,8 @@ textarea.form-input {
 }
 
 /* ================================================================
-   Loading & Empty States
+   Empty States
    ================================================================ */
-
-.loading-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid var(--text-muted);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite; /* hygiene-allow-scale: decorative animation timing, not interaction-transition scale */
-}
-
-.loading-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-3);
-  padding: var(--space-6);
-  color: var(--text-secondary);
-}
 
 .empty-state {
   text-align: center;
@@ -1022,10 +1014,6 @@ textarea.form-input {
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 
 @keyframes pulse {

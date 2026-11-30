@@ -378,7 +378,7 @@ async def test_the_live_row_recorders_plan_metadata_carries_no_reserved_key() ->
         live_rows._clear()
 
     assert recorded is not None
-    assert recorded["plan"] == {"name": "grid_scan", "kwargs": _GRID_SCAN_ARGS}
+    assert recorded.plan == {"name": "grid_scan", "kwargs": _GRID_SCAN_ARGS}
 
 
 async def test_the_reserved_key_an_item_arrived_with_never_reaches_the_worker() -> None:

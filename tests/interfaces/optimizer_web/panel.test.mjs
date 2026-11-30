@@ -223,6 +223,26 @@ test("follows jobs/current to the agent's draft and names its target and environ
   expect(screenId()).toBe('review');
 });
 
+test('the first poll shows the draft it adopts at once, not a loading state, while its environment follows', async () => {
+  const stub = sidecar();
+  const environment = gate();
+  stub.world.held['/environments/injector'] = environment.promise;
+  const panel = createPanel({
+    api: createApi({ prefix: '', fetchImpl: stub.fetchImpl }),
+    setTimer: vi.fn(() => 1),
+    clearTimer: vi.fn(),
+  });
+  const booting = panel.boot();
+  // Before the first read the stage is loading; "No draft" is an answer, and there is none yet.
+  expect($('#stage .osprey-loading')).not.toBeNull();
+  await vi.waitFor(() => expect(field('method')?.textContent).toContain('upper_confidence_bound'));
+  // The environment is not back: the review shows the stored draft all the same.
+  expect(screenId()).toBe('review');
+  expect($('#stage .osprey-loading')).toBeNull();
+  environment.open();
+  await booting;
+});
+
 test('Start sends the rendered revision and fetches nothing at click time', async () => {
   const { start, calls, world } = await bootPanel();
   world.jobs.j1.revision = 'rev-SERVER-NOW';

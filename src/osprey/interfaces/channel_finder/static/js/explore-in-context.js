@@ -9,7 +9,7 @@
  * derive from one shared filtered set (see chunk-filter.js) so a search match on
  * any page is always found — fixing the disjoint-scope bug in issue #299. (hygiene-allow-color: issue number, not a hex color)
  *
- * Read-only: corrections go into data/facility/fixes.yaml and take effect with
+ * Read-only: corrections go into facility/provenance/fixes.yaml and take effect with
  * `osprey build`.
  */
 
@@ -18,6 +18,8 @@ import { esc, messageOf } from './utils.js';
 import { filterChannels, totalChunksFor, clampChunkIdx, pageSlice } from './chunk-filter.js';
 import { bridgeHtml, directorySize, reportCurated } from './curated-bridge.js';
 import { state } from './state.js';
+import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { loadingStateHtml } from '/design-system/js/panel-state.js';
 
 /** @type {any[]} */
 let allChannels = []; // the ENTIRE in-context database (loaded once)
@@ -25,8 +27,10 @@ let filterWords = ''; // as typed; the shared query beside All PVs
 let filterText = ''; // lower-cased, what the filter matches with
 let chunkIdx = 0;
 const CHUNK_SIZE = 50;
-/** Bumped on every mount and unmount, so a late count lands on no old page. */
-let generation = 0;
+/** The mounts: a remount or an unmount retires this one, so a late count lands on no old page. */
+const mounts = createLatestRequest();
+/** @type {import('/design-system/js/latest-request.js').LatestToken|null} */
+let mount = null;
 /** PVs in the whole directory, asked for on the first miss; null until known. */
 /** @type {number|null} */
 let directoryPvs = null;
@@ -42,14 +46,14 @@ function getFiltered() {
  * @param {HTMLElement} container
  */
 export async function mountInContext(container) {
-  generation += 1;
+  mount = mounts.begin();
   directoryPvs = null;
   directoryAsked = false;
   filterWords = state.directory ? state.scopeQuery : '';
   filterText = filterWords.toLowerCase();
   container.innerHTML = `
     <div class="cf-corrections-info">
-      Corrections go in <code>data/facility/fixes.yaml</code> and take effect with <code>osprey build</code>.
+      Corrections go in <code>facility/provenance/fixes.yaml</code> and take effect with <code>osprey build</code>.
     </div>
     <div class="filter-bar">
       <span class="filter-label">Filter:</span>
@@ -58,7 +62,7 @@ export async function mountInContext(container) {
       <span class="filter-label" id="ic-count"></span>
     </div>
     <div id="ic-table-area">
-      <div class="loading-center"><div class="loading-spinner"></div> Loading channels...</div>
+      ${loadingStateHtml('Loading channels')}
     </div>
     <div class="pagination" id="ic-pagination"></div>
     <div id="ic-bridge"></div>
@@ -81,7 +85,7 @@ export async function mountInContext(container) {
 }
 
 export function unmountInContext() {
-  generation += 1;
+  mounts.cancel();
   allChannels = [];
   filterWords = '';
   filterText = '';
@@ -175,9 +179,9 @@ function renderBridge() {
   slot.innerHTML = bridgeHtml(filterWords, total, directoryPvs);
   if (total === 0 && state.directory && !directoryAsked) {
     directoryAsked = true;
-    const mounted = generation;
+    const mine = mount;
     void directorySize().then((size) => {
-      if (mounted !== generation) return;
+      if (!mine?.isCurrent()) return;
       directoryPvs = size;
       const line = document.getElementById('ic-bridge');
       if (line) line.innerHTML = bridgeHtml(filterWords, getFiltered().length, size);

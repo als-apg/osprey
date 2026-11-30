@@ -9,7 +9,7 @@ description: The operator's guidance, with pointers to the facts page and the fa
      It is auto-loaded as a rule for the main agent,
      and served via the facility_description MCP tool for sub-agents,
      together with the build's generated facts.
-     Edit it in the repo, at `rules/facility.md`: each build copies that
+     Edit it in the repo, at `agent/rules/facility.md`: each build copies that
      copy in here, and `osprey build` never overwrites it. -->
 
 ## Identity and facts
@@ -27,6 +27,7 @@ and facility-specific behaviors, use the `facility_knowledge` tools:
 - `list_concepts` — browse the facility knowledge index
 - `read_concept` — retrieve a specific concept document by ID
 - `search` — full-text search across the knowledge bundle
+- `view_asset` — look at an image a concept embeds, by its bundle path
 
 A `[label](facility:ADDRESS)` link in a knowledge page names that channel
 address or device id of the facility file; that string is what the channel and
@@ -50,6 +51,6 @@ use. Read them before naming a place, a kind of device or a group.
 
 ---
 
-*The identity lives in `data/facility/identity.yaml`. This file holds the
+*The identity lives in `facility/identity.yaml`. This file holds the
 operator's own guidance; OSPREY never overwrites it. Populate the knowledge
 bundle via `osprey knowledge` commands.*

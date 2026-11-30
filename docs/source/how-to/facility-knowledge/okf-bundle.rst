@@ -96,7 +96,7 @@ Working with a Bundle
 
       .. code-block:: text
 
-         data/facility/knowledge/
+         facility/knowledge/
          ├── index.md            ← bundle root index (CLI-generated)
          ├── subsystems/         ← how the major systems work (vacuum, timing, safety…)
          │   ├── index.md        ← sub-directory index (CLI-generated)
@@ -112,10 +112,10 @@ Working with a Bundle
       The ``demo`` preset ships an Example Research Facility bundle
       you can read as a worked example, then replace with your own.
 
-      Author the bundle in your **profile** (``data/facility/knowledge/`` in the deployment repository),
-      not in the built project: each build copies the profile's ``data/`` tree
-      over the project's, so an edit made in the project is lost on the next
-      rebuild. See :doc:`../build-profiles`.
+      Author the bundle in your **profile** (``facility/knowledge/`` in the deployment repository),
+      not in the built project: each build copies ``facility/`` into
+      ``build/data/facility/``, so an edit made in the project is lost on the
+      next rebuild. See :doc:`../build-profiles`.
 
       .. _authoring-concept-documents:
 
@@ -160,12 +160,12 @@ Working with a Bundle
       .. code-block:: yaml
 
          facility_knowledge:
-           bundle_path: data/facility/knowledge
+           bundle_path: facility/knowledge
 
       Relative paths are resolved against the project root — the deployment
       repo, not the ``build/`` render inside it, which every ``osprey build``
       re-creates. For the ``demo`` preset the example bundle is
-      scaffolded into ``data/facility/knowledge/`` automatically.
+      scaffolded into ``facility/knowledge/`` automatically.
 
       .. _shared-bundle-multi-user:
 
@@ -178,7 +178,7 @@ Working with a Bundle
       Two consequences are worth knowing before you debug either of them.
 
       *The mounted bundle hides the one baked into the image.* Each build copies
-      the profile's ``data/`` tree into the terminal image, so the image ships a
+      the deployment's ``facility/`` tree into the terminal image, so the image ships a
       bundle of its own — and the mount covers it. That is intended: the bundle is
       operational knowledge that changes between image builds. Edit the
       deployment's bundle to change what a running terminal sees; edit the
@@ -201,19 +201,22 @@ Working with a Bundle
    .. tab-item:: Connecting to OSPREY
 
       The ``osprey_facility_knowledge`` MCP server reads the OKF bundle at
-      startup and exposes it to the agent through five tools:
+      startup and exposes it to the agent through six tools:
 
       * ``list_concepts`` — browse the index to discover what topics exist
       * ``read_concept`` — retrieve a document by its concept ID (its bundle
-        path minus the ``.md`` extension, e.g. ``subsystems/timing-system``)
+        path minus the ``.md`` extension, e.g. ``subsystems/timing-system``),
+        with the images it embeds (see `Images`_)
       * ``search`` — ranked search across all concept documents (see
         `Searching the Bundle`_)
+      * ``view_asset`` — look at an image stored in the bundle, by the path
+        ``read_concept`` lists
       * ``capabilities`` — report the bundle's path, size and concept types
       * ``draft_concept`` — author a new concept document (requires human approval)
 
-      Each of the three read tools also names a ``url`` per concept — the link
-      that opens it in the KNOWLEDGE panel. It is relative to the page the
-      operator is on, so the agent can cite a concept as a markdown link on a
+      ``list_concepts``, ``read_concept`` and ``search`` also name a ``url`` per
+      concept — the link that opens it in the KNOWLEDGE panel. It is relative to the
+      page the operator is on, so the agent can cite a concept as a markdown link on a
       single-user deployment and behind a per-user mount alike. In the operator
       chat, clicking such a link opens the KNOWLEDGE panel in
       the workspace at that concept.
@@ -221,10 +224,10 @@ Working with a Bundle
       **The facility-knowledge subagent.** When it is enabled in a project's
       config, the main OSPREY agent delegates facility knowledge questions to this
       dedicated specialist rather than handling them inline. The subagent has
-      access only to the three read-only tools (``list_concepts``,
-      ``read_concept``, ``search``) and follows a fixed retrieval strategy: list
-      first to orient, search to narrow, read to synthesize, then submit the
-      result.
+      access only to the four read-only tools (``list_concepts``,
+      ``read_concept``, ``search``, ``view_asset``) and follows a fixed
+      retrieval strategy: list first to orient, search to narrow, read to
+      synthesize, then submit the result.
 
       It is enabled by default in the ``demo`` preset. To enable or
       disable it in a generated project, set the agent's ``enabled`` flag under
@@ -261,7 +264,7 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge regen-index data/facility/knowledge
+         $ osprey knowledge regen-index facility/knowledge
 
       When called without an argument the bundle path is read from
       ``facility_knowledge.bundle_path`` in ``config.yml``.  Or via the Python
@@ -272,7 +275,7 @@ Working with a Bundle
          from osprey.services.facility_knowledge.okf.index import regenerate_indexes
          from pathlib import Path
 
-         regenerate_indexes(Path("data/facility/knowledge"))
+         regenerate_indexes(Path("facility/knowledge"))
 
       The root ``index.md`` holds the bundle's metadata as frontmatter:
       ``okf_version``, and any ``title``, ``description``, ``license`` or
@@ -287,8 +290,8 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge validate data/facility/knowledge
-         All files in data/facility/knowledge are valid.
+         $ osprey knowledge validate facility/knowledge
+         All files in facility/knowledge are valid.
 
       Concept documents are checked at the *authoring* level (``type``,
       ``title``, and ``description`` must be present and non-empty).  A Markdown
@@ -297,8 +300,10 @@ Working with a Bundle
       whose name starts with ``.`` are not in the bundle.  Index files are checked
       for frontmatter compliance (OKF §8) and must match what ``regen-index``
       writes, so a page added, removed or retitled without regenerating fails; a
-      ``log.md`` must have no frontmatter.  The command exits 0 on a clean bundle, 1
-      if any file fails.
+      ``log.md`` must have no frontmatter.  Each image a concept embeds that is
+      missing, of a type the bundle does not allow, over the size limit or
+      without alt text gets a warning (see `Images`_).  The command exits 0 on a
+      clean bundle, 1 if any file fails; image warnings do not fail it.
 
       **seed-from-ttl** — seeds one OKF stub document per device of the build's
       graph view, ``build/data/graph/facility.ttl`` in the deployment repo
@@ -306,7 +311,7 @@ Working with a Bundle
 
       .. code-block:: console
 
-         $ osprey knowledge seed-from-ttl data/facility/knowledge
+         $ osprey knowledge seed-from-ttl facility/knowledge
 
       Idempotency rules applied per stub:
 
@@ -326,11 +331,46 @@ Working with a Bundle
          documents.
 
       Each stub carries a ``device_id`` key in its frontmatter: the facility
-      file's device id. Under ``data/facility/knowledge``, that key links the
+      file's device id. Under ``facility/knowledge``, that key links the
       page to a facility device:
       ``osprey build`` and ``osprey facility validate`` warn, once per page,
       when the value is no device id in ``facility.json``, and go on building.
       A page without the key is not linked and never warns.
+
+
+Images
+======
+
+Some knowledge is easier to show than to describe: a pickup geometry, a rack
+layout, a timing diagram. A concept can embed an image stored in the bundle;
+the KNOWLEDGE panel shows it in the document, and the agent can look at it.
+The example bundle's ``devices/bpm`` concept embeds a figure kept in
+``figures/`` beside it:
+
+.. code-block:: markdown
+
+   ![Cross-section of a button BPM](figures/bpm-button-pickups.png)
+
+The target resolves like a link (see `The Core Ideas`_), here to
+``devices/figures/bpm-button-pickups.png``. A reference-style image and a raw
+HTML ``<img>`` work the same way.
+
+* **Types** — PNG, JPEG, GIF, WebP and SVG, judged by the file's content, not
+  its name. At most 10 MB.
+* **Alt text** — every image needs it: the panel shows it when the image cannot
+  be shown, and the agent reads it before deciding to look.
+* **Remote images are not loaded.** An ``https:``, ``//`` or ``data:`` target
+  shows its alt text, with a link to an ``http(s):`` address.
+* **SVG is panel-only.** The agent cannot view it.
+* **Markdown inside a raw HTML block**, such as ``![…](…)`` within a
+  ``<div>``, is checked by ``validate`` and listed to the agent, but the panel
+  may not show it. Use ``<img>`` there.
+
+``read_concept`` lists each in-bundle image with its path, alt text and whether
+the agent can view it; ``view_asset`` returns the image. An image larger than
+512 KiB or longer than 1024 px on a side reaches the agent scaled down. A model
+on a route that carries no images gets a note in its place (see
+:ref:`what-the-translated-route-does-not-carry`).
 
 
 Searching the Bundle
@@ -355,7 +395,7 @@ Tuning ranked search
 .. code-block:: yaml
 
    facility_knowledge:
-     bundle_path: data/facility/knowledge
+     bundle_path: facility/knowledge
      search:
        rerank: false        # default
        candidate_limit: 40  # omit to use qmd's own default

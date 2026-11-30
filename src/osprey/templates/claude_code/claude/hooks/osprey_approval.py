@@ -205,7 +205,7 @@ import sys
 import time
 import tokenize
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import (
@@ -1538,12 +1538,19 @@ def _revision_match_line(pinned, current_revision) -> str:
 # Pre-flight: what a launch would actually move, before the human decides
 # ---------------------------------------------------------------------------
 # `POST /plans/{name}/preview` walks the plan without a RunEngine consuming it
-# and answers with the channels the plan declares plus the setpoints it would
-# drive them to. It is TOTAL — always HTTP 200, always the same keys — so this
-# hook branches on `ok` alone and renders either the trajectory or the reason
-# there is none. Nothing here may block, delay unboundedly, or fail an approval
+# and answers with the channels the plan declares, the setpoints it would drive
+# them to, and every channel write the launch makes, per channel. It is TOTAL —
+# always HTTP 200, always the same keys — so this hook branches on `ok` alone and
+# renders either the walk or the reason there is none. The block it renders is
+# the hazard line (the walk's write total for this launch, never the plan's
+# static `writes` flag), the declared channels, the writes list and the
+# trajectory. Nothing here may block, delay unboundedly, or fail an approval
 # prompt: an approver who cannot see the trajectory still has to be able to
 # decide.
+
+# How many channels the writes list names individually. The rest are counted on
+# one line with their writes, so the hazard line's total stays checkable.
+_WRITES_LISTED_CHANNELS = 10
 
 # How many moves from each end of the trajectory the prompt names individually.
 # The middle is elided with its own count, so the prompt states the exact total
@@ -1624,6 +1631,7 @@ _MAX_PREVIEWED_QUEUE_ITEMS = 3
 # bridge's reading of the plan's declaration is what this prompt reports.
 _ROLE_HEADLINES = {
     "movable": "Channels this launch would move",
+    "triggered": "Channels this launch would trigger",
     "readable": "Channels this launch would read",
 }
 
@@ -1652,8 +1660,8 @@ def _declared_channel_lines(preview) -> list[str]:
     The grouping is the bridge's own reading of the plan's role declaration
     against these parameters — this hook does no schema walking and guesses
     nothing from a name. Groups render in whichever order the bridge sent
-    them (the route contract puts movable first; this function preserves
-    that order rather than establishing it).
+    them (the route contract puts movable first, then triggered, then
+    readable; this function preserves that order rather than establishing it).
     """
     if not isinstance(preview, dict):
         return []
@@ -1739,7 +1747,7 @@ def _trajectory_lines(preview) -> list[str]:
     moves = moves if isinstance(moves, list) else []
     total = preview.get("total_moves")
     if not total:
-        return ["Setpoint trajectory: no moves — this launch would read only."]
+        return ["Setpoint trajectory: no moves."]
 
     if preview.get("truncated"):
         headline = (
@@ -1752,13 +1760,136 @@ def _trajectory_lines(preview) -> list[str]:
     return [headline] + _bounded_move_lines(moves)
 
 
+_UNKNOWN_HAZARD_LINE = "Hazard: unknown — the pre-flight did not walk this launch."
+
+
+def _walked_writes(preview):
+    """``(writes, total)`` from a walk that completed, else ``None``.
+
+    A count is an ``int`` that is not a ``bool``; anything else is no walk.
+    """
+    if not isinstance(preview, dict) or not preview.get("ok"):
+        return None
+    writes = preview.get("writes")
+    total = preview.get("total_writes")
+    if not isinstance(writes, list) or not isinstance(total, int) or isinstance(total, bool):
+        return None
+    return writes, total
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _hazard_line(preview) -> str:
+    """What this launch writes, as its own walk found it.
+
+    Read from the pre-flight's write total for these parameters, never from
+    the plan's declared ``writes`` flag: the walk is the launch's fact. A
+    preview that did not walk states that it does not know.
+    """
+    walked = _walked_writes(preview)
+    if walked is None:
+        return _UNKNOWN_HAZARD_LINE
+    writes, total = walked
+    if total == 0:
+        return "Hazard: read-only — this launch writes nothing."
+    return (
+        f"Hazard: this launch writes {_plural(total, 'value')} "
+        f"to {_plural(len(writes), 'channel')}."
+    )
+
+
+def _write_entry_line(entry) -> str:
+    """One ``ADDRESS — C writes of VALUE`` line, every part escaped to stay on it."""
+    if not isinstance(entry, dict):
+        return f"  {_sanitize_label(entry)}"
+    channel = _sanitize_label(entry.get("channel"))
+    device = entry.get("device")
+    named = (
+        f" (device {_sanitize_label(device)})"
+        if device is not None and device != entry.get("channel")
+        else ""
+    )
+    count = entry.get("count")
+    counted = (
+        _plural(count, "write")
+        if isinstance(count, int) and not isinstance(count, bool)
+        else f"{_sanitize_label(count)} writes"
+    )
+    value = entry.get("value")
+    stated = ", values vary" if value is None else f" of {_sanitize_label(value)}"
+    return f"  {channel}{named} — {counted}{stated}"
+
+
+def _writes_lines(preview) -> list[str]:
+    """Every channel the launch writes, with its count and value; nothing if none.
+
+    Bounded at ``_WRITES_LISTED_CHANNELS`` lines; the channels past it are
+    counted with their writes on one line.
+    """
+    walked = _walked_writes(preview)
+    if walked is None or walked[1] == 0:
+        return []
+    writes = walked[0]
+    lines = ["Writes, per channel:"]
+    lines.extend(_write_entry_line(entry) for entry in writes[:_WRITES_LISTED_CHANNELS])
+    hidden = writes[_WRITES_LISTED_CHANNELS:]
+    if hidden:
+        hidden_writes = 0
+        for entry in hidden:
+            count = entry.get("count") if isinstance(entry, dict) else None
+            if isinstance(count, int) and not isinstance(count, bool):
+                hidden_writes += count
+        lines.append(
+            f"  … {len(hidden)} more {'channel' if len(hidden) == 1 else 'channels'}, "
+            f"{_plural(hidden_writes, 'write')}, not shown …"
+        )
+    return lines
+
+
+def _stop_writes_lines(preview) -> list[str]:
+    """What the run may write if it stops a positioner mid-move; nothing if none.
+
+    Read from the same walk as the writes list and kept apart from it: these
+    writes are made only if the run stops while a move is unfinished.
+    """
+    walked = _walked_writes(preview)
+    stops = preview.get("stop_writes") if walked is not None else None
+    if not isinstance(stops, list) or not stops:
+        return []
+    lines = ["May be written if the run stops mid-move:"]
+    for entry in stops[:_WRITES_LISTED_CHANNELS]:
+        if not isinstance(entry, dict):
+            lines.append(f"  {_sanitize_label(entry)}")
+            continue
+        channel = _sanitize_label(entry.get("channel"))
+        device = entry.get("device")
+        named = (
+            f" (device {_sanitize_label(device)})"
+            if device is not None and device != entry.get("channel")
+            else ""
+        )
+        lines.append(f"  {channel}{named} — {_sanitize_label(entry.get('value'))}")
+    hidden = len(stops) - _WRITES_LISTED_CHANNELS
+    if hidden > 0:
+        lines.append(f"  … {hidden} more {'channel' if hidden == 1 else 'channels'}, not shown …")
+    return lines
+
+
 def _preview_lines(preview) -> list[str]:
-    """The whole pre-flight block: declared channels, then the trajectory."""
-    return _declared_channel_lines(preview) + _trajectory_lines(preview)
+    """The whole pre-flight block: hazard, declared channels, writes, stops, trajectory."""
+    return (
+        [_hazard_line(preview)]
+        + _declared_channel_lines(preview)
+        + _writes_lines(preview)
+        + _stop_writes_lines(preview)
+        + _trajectory_lines(preview)
+    )
 
 
 def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
-    """Render a plan's authoring metadata, provenance/trust tier, validation, and source.
+    """Render a plan's provenance/trust tier, validation, and source.
 
     This is the human backstop for the plan-validator's documented, accepted
     residual (a `getattr`/string-concat obfuscated body that passes the
@@ -1774,20 +1905,6 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
     plan_entry = next(
         (p for p in plans if isinstance(p, dict) and p.get("name") == plan_name), None
     )
-    metadata = (plan_entry or {}).get("metadata")
-    if metadata:
-        # `writes` is the whole of the authoring declaration this prompt reads.
-        # Which channels a launch touches is NOT authored metadata — it is read
-        # off the plan's role-typed parameter fields, and reaches this prompt
-        # through the pre-flight (see `_declared_channel_lines`), for the exact
-        # parameters staged rather than as a plan-wide claim.
-        lines.append(
-            "Hazard: writes to hardware"
-            if metadata.get("writes")
-            else "Hazard: read-only (no hardware writes declared)"
-        )
-    else:
-        lines.append("Hazard: unavailable (no authoring metadata — built-in plan)")
 
     source_info = _bridge_get_json(base_url, f"/plans/{plan_name}/source")
     provenance = (source_info or {}).get("provenance") or (plan_entry or {}).get("provenance")
@@ -1946,13 +2063,39 @@ def _budgeted_preview_lines(base_url: str, plan_name, plan_args, deadline: float
     refusal) keeps its own reason word: those name something the approver can
     act on, where a spent budget names only this prompt's own impatience.
     """
+    return _budgeted_preview(base_url, plan_name, plan_args, deadline)[1]
+
+
+def _budgeted_preview(
+    base_url: str, plan_name, plan_args, deadline: float
+) -> tuple[Any, list[str]]:
+    """``(preview, lines)``: one pre-flight fetched within *deadline*, and its lines.
+
+    ``preview`` is the bridge's answer, or ``None`` when none arrived; the
+    lines are what :func:`_budgeted_preview_lines` renders for it.
+    """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return [_BUDGET_SPENT_TRAJECTORY_LINE]
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
     preview = _fetch_preview(base_url, plan_name, plan_args, remaining)
     if preview is None and time.monotonic() >= deadline:
-        return [_BUDGET_SPENT_TRAJECTORY_LINE]
-    return _preview_lines(preview)
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
+    return preview, _preview_lines(preview)
+
+
+def _resolved_plan_args(preview, staged):
+    """The argument set to print and whether it is the pre-flight's resolved set.
+
+    The pre-flight resolves the staged arguments the way the enqueue does, so
+    its ``plan_args`` is the set the queued item will carry, defaults
+    included: that set comes back with the flag ``True``. When it resolved
+    none (the arguments are not a valid set, or no pre-flight answered) the
+    pair is *staged*, the draft as typed, with the flag ``False``.
+    """
+    resolved = preview.get("plan_args") if isinstance(preview, dict) else None
+    if isinstance(resolved, dict):
+        return resolved, True
+    return staged, False
 
 
 def _item_trajectory_lines(base_url: str, item: dict, deadline: float) -> list[str]:
@@ -2328,9 +2471,13 @@ def _describe_queue_add(
     `queue_add` carries only a pinned `draft_revision` (no run record exists
     yet — the bridge mints the run *from* the draft at enqueue). So this
     fetches the shared plan draft (`GET /draft`) and renders exactly what would
-    be queued: the plan name and args currently staged, whether the draft still
-    matches the pinned revision, the channels and setpoint trajectory the
-    launch would actually drive (see :func:`_preview_lines`), the plan's
+    be queued: the plan name, the complete argument set the pre-flight
+    resolved from the staged args (the line is labelled 'Plan args' for the
+    resolved set and 'Plan args (as typed)' for the staged set), whether the draft still
+    matches the pinned revision, the hazard line (what this launch's own walk
+    writes), the declared channels, the writes list per channel and the
+    setpoint trajectory the launch would actually drive (see
+    :func:`_preview_lines`), the plan's
     provenance/validation/source (see :func:`_describe_plan_provenance`), and
     whether the queue is already draining — which is what decides whether
     approving this enqueue is approving an execution.
@@ -2393,14 +2540,17 @@ def _describe_queue_add(
     plan_name = draft["plan_name"]
     lines.append(f"Plan: {_sanitize_label(plan_name)}")
 
-    plan_args = draft.get("plan_args")
+    staged = draft.get("plan_args")
+    preview, preview_lines = _budgeted_preview(base_url, plan_name, staged, _preview_deadline())
+    plan_args, resolved = _resolved_plan_args(preview, staged)
     if plan_args:
-        lines.append(f"Plan args: {json.dumps(plan_args)}")
+        label = "Plan args" if resolved else "Plan args (as typed)"
+        lines.append(f"{label}: {json.dumps(plan_args)}")
 
     # Before the source block: the trajectory is the answer to "what would this
     # move", and burying it under a plan body the approver has to scroll past
     # is the same as not showing it.
-    lines.extend(_budgeted_preview_lines(base_url, plan_name, plan_args, _preview_deadline()))
+    lines.extend(preview_lines)
     lines.extend(_describe_plan_provenance(base_url, plan_name))
     return lines
 
@@ -2771,8 +2921,8 @@ def _describe_stop_run(
 
     This is the emergency halt for a plan already moving hardware, so the
     prompt has to be honest in BOTH directions. It is not a routine stop — the
-    remaining points are discarded and the hardware stays wherever the plan
-    left it — and it is also not something to hesitate over when a machine
+    remaining points are discarded and a device without a stop command keeps
+    moving — and it is also not something to hesitate over when a machine
     needs stopping. Naming what is running is what lets the approver tell which
     situation they are in.
     """
@@ -2781,8 +2931,9 @@ def _describe_stop_run(
     lines = [
         "⚠️  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
         "queue halt. The running plan's remaining points are discarded, the data "
-        "already collected is kept, and the hardware is left wherever the plan moved "
-        "it (an abort returns nothing to a starting position)."
+        "already collected is kept, and an abort returns nothing to a starting "
+        "position. A device with a stop command is sent it; one without keeps moving "
+        "to its target."
     ]
     lines.extend(_queue_activity_lines(snapshot))
     return lines

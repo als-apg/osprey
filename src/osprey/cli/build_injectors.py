@@ -37,7 +37,11 @@ from osprey.cli.build_profile_schema import (
     ServiceDef,
     osprey_declares_binding,
 )
-from osprey.deployment.compose_generator import AGENT_RECORD_TEMPLATE_DIR, TEMPLATE_FILENAME
+from osprey.deployment.compose_generator import (
+    AGENT_RECORD_TEMPLATE_DIR,
+    SERVICES_DIR,
+    TEMPLATE_FILENAME,
+)
 from osprey.deployment.graphdb_service import (
     DEFAULT_TTL_PATH,
     GRAPHDB_SERVICE_NAME,
@@ -50,6 +54,7 @@ from osprey.deployment.host_binding import (
     osprey_owns_binding,
 )
 from osprey.optimizer_connection import OPTIMIZER_PANEL_READ_TIMEOUT_S
+from osprey.repo_layout import entry as root_entry
 from osprey.utils.config_writer import (
     anchored_append,
     anchored_put,
@@ -397,7 +402,7 @@ def _copy_service_templates(project_path: Path) -> int:
         logger.warning("Service templates directory not found. Skipping the service copy.")
         return 0
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
 
@@ -517,7 +522,7 @@ def _inject_profile_services(
 
     config = load_config_document(config_path)
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -620,7 +625,7 @@ def write_app_configs(
         services: The projected entries, each naming its application.
     """
     for key, service in services.items():
-        target = project_path / "services" / key / APP_CONFIG_FILE
+        target = project_path / SERVICES_DIR / key / APP_CONFIG_FILE
         target.parent.mkdir(parents=True, exist_ok=True)
         settings = build_profile.apps[service.config["app"]].config
         target.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
@@ -711,7 +716,7 @@ def _declare_bundled_host_bindings(
             owned = osprey_owns_binding(
                 bundled,
                 template=service.template,
-                claimed=(profile_dir / "services" / str(key)).is_dir(),
+                claimed=(profile_dir / root_entry("services").path / str(key)).is_dir(),
             )
         entry = BUNDLED_HOST_BINDINGS.get(bundled)
         if entry is None or not owned:
@@ -848,7 +853,7 @@ def _inject_dispatch(
     # 2. Copy bundled compose templates (located the same way as service templates).
     pkg_services = bundled_services_dir()
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -1326,8 +1331,8 @@ def _facility_plan_keys(bluesky: BlueskyConfig) -> dict[str, Any]:
         keys["settle_tolerance"] = bluesky.settle_tolerance
     if bluesky.live_max_runs != BlueskyConfig.live_max_runs:
         keys["live_max_runs"] = bluesky.live_max_runs
-    if bluesky.live_max_rows_per_run != BlueskyConfig.live_max_rows_per_run:
-        keys["live_max_rows_per_run"] = bluesky.live_max_rows_per_run
+    if bluesky.live_max_bytes_per_run != BlueskyConfig.live_max_bytes_per_run:
+        keys["live_max_bytes_per_run"] = bluesky.live_max_bytes_per_run
     return keys
 
 
@@ -1399,7 +1404,7 @@ def _inject_bluesky(
         logger.warning("No package template for bluesky service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     # ONE template directory serves every lane: the lanes differ in their config
@@ -1693,7 +1698,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         logger.warning("No package template for virtual_accelerator service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "virtual_accelerator"
@@ -1790,7 +1795,8 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
         )
     logger.debug(
         "    Data:       requires <project>/data/simulator/addresses.json "
-        "(the build writes it from data/facility/; without it the IOC exits)."
+        f"(the build writes it from {root_entry('facility').path}/; "
+        "without it the IOC exits)."
     )
     logger.debug(
         "    Images:     `osprey up` builds the virtual-accelerator image "
@@ -1855,7 +1861,7 @@ def _inject_bluesky_web(bluesky_web: BlueskyWebConfig, project_path: Path) -> No
         logger.warning("No package template for bluesky_web service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "bluesky_web"
@@ -1950,7 +1956,7 @@ def _inject_optimizer_web(optimizer_web: OptimizerWebConfig, project_path: Path)
         logger.warning("No package template for the optimizer_web service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     _refresh_service_dir(
@@ -2055,7 +2061,7 @@ def _inject_nextcloud_bridge(
         logger.warning("No package template for nextcloud_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "nextcloud_bridge"
@@ -2155,7 +2161,7 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
         logger.warning("No package template for gchat_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "gchat_bridge"
@@ -2258,7 +2264,7 @@ def _inject_teams_bridge(teams_bridge: TeamsBridgeProfileConfig, project_path: P
         logger.warning("No package template for teams_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "teams_bridge"
@@ -2368,7 +2374,7 @@ def _inject_slack_bridge(slack_bridge: SlackBridgeProfileConfig, project_path: P
         logger.warning("No package template for slack_bridge service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     dest_dir = dest_services_root / "slack_bridge"
@@ -2470,7 +2476,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
     #    with a different command — so there is nothing to build here either.
     pkg_services = bundled_services_dir()
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     owned = _user_owned_services(project_path)
@@ -2608,7 +2614,7 @@ def _inject_optimizer(optimizer: OptimizerConfig, project_path: Path) -> None:
         logger.warning("No package template for the optimizer service at %s", src_dir)
         return
 
-    dest_services_root = project_path / "services"
+    dest_services_root = project_path / SERVICES_DIR
     dest_services_root.mkdir(exist_ok=True)
     _copy_shared_service_partials(dest_services_root)
     _refresh_service_dir(
@@ -2659,3 +2665,77 @@ def _inject_optimizer(optimizer: OptimizerConfig, project_path: Path) -> None:
             "    Envs dir:   %s mounted read-only at /app/environments",
             optimizer.environments_dir,
         )
+
+
+#: The server fleet service's ``services:`` key; its compose service is ``server-fleet``.
+SERVER_FLEET_SERVICE = "server_fleet"
+
+
+def _inject_server_fleet(project_path: Path) -> bool:
+    """Wire the server fleet service into a built project when ``channel_directory.fleet`` is set.
+
+    The fleet predicate is read off the project's ``config.yml`` (the
+    ``channel_directory_fleet`` predicate: the sub-block is present), so the
+    service follows the config whichever way it was authored. With it unset
+    nothing is written and the render is untouched.
+
+    1. Copy the bundled ``templates/services/server_fleet/`` compose template into
+       ``<project>/services/server_fleet/``.
+    2. Write ``services.server_fleet`` (``path`` and ``port``) and register it in
+       ``deployed_services``. An authored port is kept; else the layout's
+       ``server_fleet`` slot at this deployment's port base, the port
+       :func:`osprey.server_fleet_connection.fleet_url` resolves.
+
+    Its role (it reads the target) is the bundled template's
+    (``compose_generator.BUNDLED_SERVICE_ROLES``), which stages its
+    ``config.yml`` with the deployed machines readdressed by compose name.
+
+    Args:
+        project_path: Root of the built project.
+
+    Returns:
+        Whether the service was injected.
+    """
+    from osprey.port_layout import default_port, resolve_port_base
+
+    config_path = project_path / "config.yml"
+    if not config_path.exists():
+        return False
+    config = load_config_document(config_path)
+    section = config.get("channel_directory")
+    if not isinstance(section, Mapping) or section.get("fleet") is None:
+        return False
+
+    src_dir = bundled_services_dir() / SERVER_FLEET_SERVICE
+    if not src_dir.is_dir():
+        logger.warning("No package template for the server fleet service at %s", src_dir)
+        return False
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir,
+        dest_services_root / SERVER_FLEET_SERVICE,
+        SERVER_FLEET_SERVICE,
+        _user_owned_services(project_path),
+    )
+
+    config.setdefault("services", {})
+    previous = config["services"].get(SERVER_FLEET_SERVICE)
+    port = previous.get("port") if isinstance(previous, Mapping) else None
+    if not port:
+        port = default_port(SERVER_FLEET_SERVICE, base=resolve_port_base(config))
+    block: dict[str, Any] = {"path": f"./services/{SERVER_FLEET_SERVICE}", "port": int(port)}
+    anchored_put(
+        config["services"],
+        SERVER_FLEET_SERVICE,
+        _carry_authored_keys(config["services"], SERVER_FLEET_SERVICE, block),
+    )
+    deployed = config.get("deployed_services", []) or []
+    if SERVER_FLEET_SERVICE not in [str(s) for s in deployed]:
+        anchored_append(deployed, SERVER_FLEET_SERVICE)
+    config["deployed_services"] = deployed
+    save_config_document(config_path, config)
+
+    logger.debug("  ✓ Injected the server fleet service (127.0.0.1:%d)", int(port))
+    return True

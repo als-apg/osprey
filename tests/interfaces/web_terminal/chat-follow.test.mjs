@@ -65,7 +65,7 @@ const finished = (/** @type {string} */ prompt, /** @type {string} */ answer) =>
     content: answer,
     events: [
       { type: 'text', content: answer },
-      { type: 'result', is_error: false, duration_ms: 1000 },
+      { type: 'result', ends_turn: true, is_error: false, duration_ms: 1000 },
     ],
   },
 ];
@@ -94,7 +94,7 @@ test('a transcript read that a new turn overtook leaves the log to that turn, wh
   expect(entries()).toEqual(['read the orbit', 'Reading.', 'and the tunes?', 'Nominal.']);
   expect(busy()).toBe(true);
 
-  follower.frame({ type: 'result', is_error: false, duration_ms: 500, seq: 8 });
+  follower.frame({ type: 'result', ends_turn: true, is_error: false, duration_ms: 500, seq: 8 });
   expect(reads).toHaveLength(2);
   reads[1].resolve([
     ...finished('read the orbit', 'It is flat.'),
@@ -152,8 +152,26 @@ test('a reconnect whose transcript read fails keeps drawing the turn, and reads 
   follower.frame({ type: 'text', content: 'It is flat.', seq: 5 });
   expect(entries()).toEqual(['read the orbit', 'Reading.', 'It is flat.']);
 
-  follower.frame({ type: 'result', is_error: false, duration_ms: 900, seq: 6 });
+  follower.frame({ type: 'result', ends_turn: true, is_error: false, duration_ms: 900, seq: 6 });
   expect(reads).toHaveLength(2);
+});
+
+test('of two reconnect reads, the newer one draws the log even when the older lands last', async () => {
+  const { follower, reads, entries, running: busy } = mount();
+  follower.frame({ type: 'hello', seq: 0, in_flight: false, pending: [] });
+  follower.frame({ type: 'turn_start', prompt: 'read the orbit', seq: 1 });
+  follower.frame({ type: 'text', content: 'Reading.', seq: 2 });
+  follower.frame({ type: 'hello', seq: 4, in_flight: true, pending: [] });
+  follower.frame({ type: 'hello', seq: 6, in_flight: true, pending: [] });
+  expect(reads).toHaveLength(2);
+
+  reads[1].resolve(running('read the orbit', 'Reading. It is flat.'));
+  await settle();
+  reads[0].resolve(running('read the orbit', 'Reading.'));
+  await settle();
+
+  expect(entries()).toEqual(['read the orbit', 'Reading. It is flat.']);
+  expect(busy()).toBe(true);
 });
 
 test("each snapshot passes on the chat's model, and no agent passes on the default", () => {
@@ -174,4 +192,20 @@ test("each snapshot passes on the chat's model, and no agent passes on the defau
     stop();
   }
   expect(models).toEqual(['claude-x', null, null, 'claude-default', null, null]);
+});
+
+test('a switch made in any tab passes on the new model and draws nothing', () => {
+  const { follower, entries } = mount();
+  /** @type {Array<string | null>} */
+  const models = [];
+  const stop = onChat('model', ({ model }) => models.push(model));
+  try {
+    follower.frame({ type: 'hello', seq: 0, in_flight: false, pending: [], model: 'claude-x' });
+    follower.frame({ type: 'model', seq: 1, model: 'claude-y' });
+  } finally {
+    stop();
+  }
+  expect(models).toEqual(['claude-x', 'claude-y']);
+  expect(entries()).toEqual([]);
+  expect(follower.following()).toBe(false);
 });
