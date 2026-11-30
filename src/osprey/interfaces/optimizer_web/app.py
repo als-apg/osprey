@@ -43,6 +43,11 @@ _PANEL_MOUNTS: tuple[tuple[str, str], ...] = (("/optimizer", _OPTIMIZER_PANEL_DI
 #: read waits on machine reads the service itself cuts off only at 60-75 s.
 _CLIENT_TIMEOUT = httpx.Timeout(OPTIMIZER_TIMEOUT_S, connect=5.0)
 
+#: An idle connection is dropped before the service closes it. The service
+#: (uvicorn) closes a connection idle for 5 s, and the panel polls every 5 s:
+#: a request sent on a connection the service is closing gets no response.
+_CLIENT_LIMITS = httpx.Limits(keepalive_expiry=2.0)
+
 
 def resolve_service_url() -> str:
     """The optimizer base URL this sidecar relays to.
@@ -69,7 +74,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Launched as `uvicorn ...:app`, bypassing every Osprey entry point.
     configure_logging()
 
-    client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT)
+    client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS)
     _app.state.client = client
     _app.state.optimizer_url = resolve_service_url()
     try:
