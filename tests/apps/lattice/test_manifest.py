@@ -95,3 +95,16 @@ def test_the_tool_server_loads_neither_the_backend_nor_the_numerics() -> None:
     }
     imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert not imported & {"lattice_app.server", "lattice_app.jobs", "numpy", "at"}
+
+
+def test_a_roster_login_named_after_the_app_is_not_refused() -> None:
+    from osprey.apps.rules import Reserved, validate
+
+    # A facility's shared login is often called "lattice"; the app's spool and state
+    # directories file under another name so both can be deployed together.
+    roster = Reserved(
+        frozenset(), frozenset(), frozenset(), frozenset(), roster_users=frozenset({APP_NAME})
+    )
+
+    validate([_manifest()], logins={}, reserved=roster)
+    assert _manifest().audit_identity == "lattice-app"
