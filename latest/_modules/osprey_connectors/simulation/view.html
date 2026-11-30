@@ -63,7 +63,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 29, 2026"/>
+    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
   </head>
   
   
@@ -1141,8 +1141,9 @@
 <span class="sd">        it starts. :meth:`open` does not hold a view whose files were written</span>
 <span class="sd">        in the last two seconds, and warming a view no later caller is given</span>
 <span class="sd">        would be thrown away; so a view just built is waited for, once, and</span>
-<span class="sd">        opened again before it is read. A view still being rewritten after</span>
-<span class="sd">        that is warmed as it is, and the next caller reads it again.</span>
+<span class="sd">        opened again before it is read. The wait is two seconds at most. A</span>
+<span class="sd">        view still being rewritten after that, or dated ahead of this host&#39;s</span>
+<span class="sd">        clock, is warmed as it is, and the next caller reads it again.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ViewSchemaError: as :meth:`find` and :meth:`warm` raise it.</span>
@@ -1154,7 +1155,10 @@
         <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">project_dir</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">view</span><span class="p">:</span>
             <span class="n">newest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">stat</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">stat</span> <span class="ow">in</span> <span class="n">_signature</span><span class="p">(</span><span class="n">view</span><span class="o">.</span><span class="n">path</span><span class="p">)</span> <span class="k">if</span> <span class="n">stat</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
             <span class="n">unsettled_ns</span> <span class="o">=</span> <span class="n">newest</span> <span class="o">+</span> <span class="n">_SETTLE_NS</span> <span class="o">-</span> <span class="n">time</span><span class="o">.</span><span class="n">time_ns</span><span class="p">()</span>
-            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">unsettled_ns</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">/</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="n">_SETTLE_MARGIN_S</span><span class="p">)</span>
+            <span class="c1"># Never longer than the settle time: a file dated ahead of this</span>
+            <span class="c1"># host&#39;s clock would otherwise be waited for until the clock</span>
+            <span class="c1"># reaches it.</span>
+            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="nb">min</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">unsettled_ns</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">_SETTLE_NS</span><span class="p">)</span> <span class="o">/</span> <span class="mf">1e9</span> <span class="o">+</span> <span class="n">_SETTLE_MARGIN_S</span><span class="p">)</span>
             <span class="n">view</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">project_dir</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">view</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">return</span> <span class="kc">None</span>
