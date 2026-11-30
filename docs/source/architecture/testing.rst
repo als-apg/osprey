@@ -219,10 +219,13 @@ it land on the same instant. ``--now`` freezes the anchor, so a seeded run is
 reproducible.
 
 **What apply writes.** The active set goes into
-``var/agent_data/simulation/active_scenarios``. The ARIEL logbook is purged and
-reseeded from the active scenarios' own entries, and the affected windows of the
-stored archive are rewritten from their archive events, so live values, history
-and narrative tell one story.
+``var/agent_data/simulation/active_scenarios`` for the ``va`` instance, or
+``var/agent_data/simulation/standin/active_scenarios`` for ``--target
+standin``. For the ``va`` set, the ARIEL logbook is purged and reseeded from
+the active scenarios' own entries, and the affected windows of the stored
+archive are rewritten from their archive events, so live values, history and
+narrative tell one story. A set applied to the stand-in changes nothing
+stored.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads
