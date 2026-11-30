@@ -93,17 +93,24 @@
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
 
+/* The caption takes the room and wraps inside itself; the view switch keeps
+   its place at the right of the first line, whatever the caption's length. */
 .opt-out-chart-head {
   flex: none;
   min-height: var(--control-h-sm);
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-1) var(--space-3);
 }
 
+.opt-out-chart-head > .osprey-seg {
+  flex: none;
+}
+
 .opt-out-caption {
+  flex: 1 1 0;
   min-width: 0;
+  min-height: var(--control-h-sm);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -208,7 +208,7 @@ export function mountOutcomeView(ctx) {
   const chartArea = h(
     'section',
     { class: 'opt-out-chart', 'aria-label': 'Run' },
-    h('div', { class: 'opt-out-chart-head' }, caption, h('span', { class: 'opt-grow' }), seg),
+    h('div', { class: 'opt-out-chart-head' }, caption, seg),
     viewHost
   );
 
