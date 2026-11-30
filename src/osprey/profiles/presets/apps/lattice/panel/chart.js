@@ -151,6 +151,33 @@ export function diffusionColor(value) {
 }
 
 /**
+ * A line thinned to what the chart can show: per pixel column its first, lowest,
+ * highest and last point, in order. The drawn line is the same, and the SR's 14,366
+ * twiss points become about 2,000, which a browser drawing without a GPU can afford.
+ * @param {[number, number][]} run points in pixels, x ascending
+ * @returns {[number, number][]}
+ */
+export function thin(run) {
+  /** @type {[number, number][]} */
+  const out = [];
+  let i = 0;
+  while (i < run.length) {
+    const column = Math.floor(run[i][0]);
+    let j = i;
+    let low = i;
+    let high = i;
+    while (j + 1 < run.length && Math.floor(run[j + 1][0]) === column) {
+      j += 1;
+      if (run[j][1] < run[low][1]) low = j;
+      if (run[j][1] > run[high][1]) high = j;
+    }
+    for (const k of [...new Set([i, low, high, j])].sort((a, b) => a - b)) out.push(run[k]);
+    i = j + 1;
+  }
+  return out;
+}
+
+/**
  * One chart as an SVG string.
  * @param {PlotSpec} spec
  */
@@ -218,7 +245,9 @@ export function plot(spec) {
     if (mode !== 'points') {
       for (const run of runs) {
         if (run.length < 2) continue;
-        const path = run.map(([x, y], i) => `${i ? 'L' : 'M'}${r(x)} ${r(y)}`).join('');
+        const path = thin(run)
+          .map(([x, y], i) => `${i ? 'L' : 'M'}${r(x)} ${r(y)}`)
+          .join('');
         parts.push(
           `<path class="lt-line" style="stroke:${series.color}" d="${path}${series.close ? 'Z' : ''}"/>`
         );

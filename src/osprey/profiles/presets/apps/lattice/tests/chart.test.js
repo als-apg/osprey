@@ -6,6 +6,7 @@ import {
   fmt,
   plot,
   resonanceSegments,
+  thin,
   ticks,
 } from '../panel/chart.js';
 
@@ -101,6 +102,25 @@ describe('plot', () => {
     expect(svg.match(/<circle/g)).toHaveLength(2);
     expect(svg).toContain('fill:blue');
     expect(svg).not.toContain('<path');
+  });
+
+  it('thins a long line to a few points per pixel column, keeping its peaks', () => {
+    const x = Array.from({ length: 14366 }, (_, i) => i);
+    const y = x.map((i) => (i === 7000 ? 100 : Math.sin(i / 50)));
+    const svg = plot({ xLabel: 's', yLabel: 'β', series: [{ label: 'βx', color: 'red', x, y }] });
+    const ys = (svg.match(/[ML][\d.]+ [\d.]+/g) ?? []).map((p) => Number(p.split(' ')[1]));
+    expect(ys.length).toBeLessThanOrEqual(4 * 568);
+    // The one-point peak survives: near the top of the plot, far above the sine's band.
+    expect(Math.min(...ys)).toBeLessThan(40);
+  });
+
+  it('keeps a short line as it is', () => {
+    const run = /** @type {[number, number][]} */ ([
+      [0, 5],
+      [10, 3],
+      [20, 7],
+    ]);
+    expect(thin(run)).toEqual(run);
   });
 
   it('escapes a label', () => {
