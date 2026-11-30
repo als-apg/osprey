@@ -519,7 +519,8 @@ async def archiver_read(
                     "configuration_error",
                     f"archiver.auto_bin_points must be a positive integer (got {target_points!r}).",
                     [
-                        "Fix archiver.auto_bin_points in config.yml, or remove it to use "
+                        "Fix archiver.auto_bin_points under `config:` in profile.yml, or remove it "
+                        "to use "
                         f"the default of {DEFAULT_AUTO_BIN_POINTS}.",
                     ],
                 )

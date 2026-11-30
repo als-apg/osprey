@@ -1275,7 +1275,7 @@ async def run_watch(
     if not config.ingestion or not config.ingestion.source_url:
         raise ValueError(
             "No ingestion source configured. "
-            "Set ingestion.source_url in config.yml or use --source."
+            "Set ariel.ingestion.source_url under `config:` in profile.yml, or use --source."
         )
     _resolve_entry_expander(config, progress)
 

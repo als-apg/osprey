@@ -256,7 +256,10 @@ def test_legacy_pipelines_section(tmp_path: Path, caplog):
     assert app.state.ariel_config is None
     assert app.state.config_path == config_file
     assert "pipelines" in app.state.config_errors[0]
-    assert app.state.config_remedy == "fix the named key in config.yml and restart"
+    assert (
+        app.state.config_remedy
+        == "fix the named key under `config:` in profile.yml, run `osprey build` and restart"
+    )
     create.assert_not_awaited()
     _banner(caplog, "CONFIGURATION INVALID")
 
@@ -281,7 +284,10 @@ def test_pre_existing_validate_error_is_a_warning(tmp_path: Path, service_double
     assert app.state.config_errors == [
         "search_modules.semantic.model is required when semantic search is enabled"
     ]
-    assert app.state.config_remedy == "fix the named key in config.yml and restart"
+    assert (
+        app.state.config_remedy
+        == "fix the named key under `config:` in profile.yml, run `osprey build` and restart"
+    )
     assert app.state.ariel_service is not None
 
     banner = _banner(caplog, "CONFIGURATION WARNING")
