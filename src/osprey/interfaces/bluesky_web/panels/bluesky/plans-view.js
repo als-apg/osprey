@@ -72,6 +72,7 @@ import { planDetailState, planListState, queueReach } from './plan-states.js';
 import { renderSchemaForm } from './schema-form.js';
 import { icon } from '/design-system/js/icons.js';
 import { openInfoPopover } from '/design-system/js/info-popover.js';
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { initPanelSidebar } from '/design-system/js/panel-sidebar.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { writeTitle } from '/design-system/js/tooltip.js';
@@ -662,20 +663,20 @@ export function createPlansView({
   }
 
   /**
-   * Bumped by every `selectPlan` call. A call that is no longer the newest
-   * after one of its `await`s returns without touching the view: a slow source
+   * The newest `selectPlan` call. A call that is no longer the newest after
+   * one of its `await`s returns without touching the view: a slow source
    * answer for an earlier selection must not repaint the form under a later
    * one, because the enqueue names the selected plan and sends the form's
    * values.
    */
-  let selectGeneration = 0;
+  const selections = createLatestRequest();
 
   /**
    * @param {string} name
    */
   async function selectPlan(name) {
-    const generation = ++selectGeneration;
-    const superseded = () => generation !== selectGeneration;
+    const selection = selections.begin();
+    const superseded = () => !selection.isCurrent();
     selectedName = name;
     // Reset the transient launch gate synchronously, before the await below,
     // so a still-in-flight source fetch for a newly-selected plan can never
@@ -692,7 +693,8 @@ export function createPlansView({
       // the operator read the WHOLE plan. The sidecar proxy forwards the query
       // param verbatim; the bridge clamps it server-side.
       const response = await fetch(
-        api(`/plans/${encodeURIComponent(name)}/source?max_chars=200000`)
+        api(`/plans/${encodeURIComponent(name)}/source?max_chars=200000`),
+        { signal: selection.signal }
       );
       if (superseded()) return;
       if (!response.ok) {
