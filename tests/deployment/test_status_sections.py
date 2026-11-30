@@ -856,7 +856,7 @@ def test_an_agent_file_of_the_deployment_names_its_own_model(lifecycle_repo):
 
     text = report(lifecycle_repo, show_agents=True)
 
-    assert "claude-opus-5-5  (agents/site-helper.md)" in text
+    assert "claude-opus-5-5  (agent/agents/site-helper.md)" in text
     assert "no model: line (Claude Code chooses)" in text
 
 
