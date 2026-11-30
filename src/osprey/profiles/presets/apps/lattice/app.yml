@@ -19,7 +19,7 @@ panel:
     - [GET, /api/state]
     - [GET, /api/result]
     - [GET, /api/export]
-  roster_grant: {single_user_alias: true}
+  roster_grant: {}
 tools:
   module: lattice_app.tools
   read: [lattice_state, lattice_result, lattice_export]
