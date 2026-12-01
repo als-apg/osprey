@@ -693,6 +693,44 @@ class TestCreateServer:
         assert isinstance(srv._bundle, OKFBundle)
         assert result is srv.mcp
 
+    def test_configured_sidecar_reaches_the_bundle(self, fixture_bundle: Path, monkeypatch):
+        """With ``services.qmd`` configured, search is wired to the sidecar.
+
+        Without a client the bundle falls back to substring search silently,
+        so the agent never ranks even while the sidecar answers.
+        """
+        import osprey.mcp_server.facility_knowledge.server as srv
+        import osprey_connectors.workspace as ws
+        from osprey.deployment.qmd_service import (
+            OKF_CORPUS,
+            corpus_url_env,
+            resolve_qmd_corpus_config,
+        )
+
+        monkeypatch.setattr(srv, "_bundle", None)
+        monkeypatch.delenv(corpus_url_env(OKF_CORPUS), raising=False)
+
+        config_file = fixture_bundle.parent / "config.yml"
+        config_file.write_text("", encoding="utf-8")
+        config = {
+            "facility_knowledge": {
+                "bundle_path": str(fixture_bundle),
+                "search": {"candidate_limit": 7},
+            },
+            "services": {"qmd": {}},
+        }
+        assert resolve_qmd_corpus_config(config, OKF_CORPUS) is not None
+
+        monkeypatch.setattr(ws, "resolve_config_path", lambda: config_file)
+        monkeypatch.setattr(ws, "load_osprey_config", lambda: config)
+
+        srv.create_server()
+
+        assert srv._bundle is not None
+        assert srv._bundle.qmd_client is not None
+        assert srv._bundle.qmd_client.is_configured
+        assert srv._bundle.search_settings.candidate_limit == 7
+
     def test_missing_key_sets_none(self, tmp_path: Path, monkeypatch):
         """create_server() with no facility_knowledge key leaves _bundle=None (no crash)."""
         import osprey.mcp_server.facility_knowledge.server as srv
