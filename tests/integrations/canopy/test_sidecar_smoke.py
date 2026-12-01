@@ -213,6 +213,20 @@ def test_front_serves_behind_the_credential_and_relays_a_value(running):
     assert first_value(sidecar, time.monotonic() + 30.0) is not None
 
 
+def test_the_manifest_is_read_ahead_and_the_listing_has_a_directory(running):
+    """A user who never saved a screen has no personal store; the listing directory is there all the same."""
+    sidecar, _ = running
+    assert not sidecar.drafts_dir.exists()
+    assert sidecar.listing_cache_dir.is_dir()
+    assert sidecar.front_env()["CANOPY_CACHE_DIR"] == str(sidecar.listing_cache_dir)
+
+    assert sidecar.warm() is not None
+
+
+def test_reading_ahead_from_a_sidecar_that_does_not_answer_is_no_failure(launch):
+    assert launch().warm() is None
+
+
 def test_a_record_flip_replaces_data_and_keeps_front_and_both_ports(running):
     """A new generation: another DATA pid, the same FRONT, the same ports, values back."""
     sidecar, state_dir = running

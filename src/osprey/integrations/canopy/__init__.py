@@ -197,6 +197,7 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
         "CANOPY_PUSH_DIR",
+        "CANOPY_CACHE_DIR",
         "CANOPY_VIEWS_DIR",
         "CANOPY_VIEWER_DIST",
         "CANOPY_TRACE_DIST",

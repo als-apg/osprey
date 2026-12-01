@@ -592,6 +592,10 @@ async def _launch_sidecar(app: FastAPI, panel_id: str) -> None:
     setattr(app.state, attr, sidecar.url)
     logger.info("%s sidecar available at %s", panel_id, sidecar.url)
     _record_sidecar_status(app, panel_id, SidecarStatus.running())
+    # What a sidecar's first visitor would wait for is fetched now, beside the start.
+    warm = getattr(sidecar, "warm", None)
+    if warm is not None:
+        threading.Thread(target=warm, name=f"{panel_id}-warm", daemon=True).start()
 
     loop = asyncio.get_running_loop()
 
