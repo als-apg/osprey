@@ -28,9 +28,11 @@ container that mounts a user volume runs as the runtime uid (``1000:1000``);
 one that mounts only the host stage runs as the invoking user, who wrote the
 stage, and under podman with ``--userns keep-id``, which is what makes that
 user the stage's owner inside a rootless container. That is the only
-difference between the two runtimes' argv. A rootless podman on cgroup v1
-would start the container without its two limits, so the module refuses that
-host (``EXIT_RUNTIME_LIMITS``) before any container runs.
+difference between the two runtimes' argv. Podman starts a container whose
+limits it cannot apply (rootless on cgroup v1 it drops both), so under podman
+the module runs only when ``podman info`` lists the ``memory`` and ``pids``
+cgroup controllers, and refuses anything else, an unreadable answer included
+(``EXIT_RUNTIME_LIMITS``), before any container runs.
 
 **Common rules.** The module refuses to run as uid 0 and unless the
 effective uid owns ``web/canopy/library``. ``<user>`` must match the roster

@@ -278,8 +278,15 @@ def _podman(monkeypatch: pytest.MonkeyPatch, info: str | None) -> list[list[str]
     return calls
 
 
-@pytest.mark.parametrize("info", ["true v2\n", "false v1\n", "false v2\n"])
-def test_a_resolved_podman_runtime_runs_the_review(
+@pytest.mark.parametrize(
+    "info",
+    [
+        'v2 ["cpu","io","memory","pids"]\n',
+        'v2 ["pids","memory"]\n',
+        'v1 ["cpuset","memory","pids"]\n',
+    ],
+)
+def test_a_podman_that_lists_both_controllers_runs_the_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], info: str
 ) -> None:
     """``CONTAINER_RUNTIME=podman`` resolves podman, which lists like docker does."""
@@ -290,26 +297,62 @@ def test_a_resolved_podman_runtime_runs_the_review(
     assert [call[:2] for call in calls] == [["podman", "info"], ["podman", "volume"]]
 
 
-def test_a_rootless_podman_on_cgroup_v1_is_refused_with_its_own_code(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("info", "said"),
+    [
+        ("v1 []\n", "no memory and no pids cgroup controller (cgroup v1)"),  # rootless, cgroup v1
+        ('v2 ["cpu","pids"]\n', "no memory cgroup controller (cgroup v2)"),
+        ('v2 ["cpu","memory"]\n', "no pids cgroup controller (cgroup v2)"),
+        ("v2 null\n", "did not report its cgroup controllers"),
+        ('v2 "memory pids"\n', "did not report its cgroup controllers"),
+        ('v3 ["memory","pids"]\n', "did not report its cgroup controllers"),
+        ('["memory","pids"]\n', "did not report its cgroup controllers"),
+        ("v2 [memory pids]\n", "did not report its cgroup controllers"),
+        ("true v2\n", "did not report its cgroup controllers"),
+        ("", "did not report its cgroup controllers"),
+        (None, "did not report its cgroup controllers"),  # the probe exits non-zero
+    ],
+)
+def test_a_podman_that_does_not_show_both_controllers_is_refused_with_its_own_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    info: str | None,
+    said: str,
 ) -> None:
-    """There podman drops the memory and pid limits and starts the container anyway."""
+    """Podman starts a container whose limits it cannot apply, so anything but a yes refuses."""
     root = _deployment(tmp_path)
-    calls = _podman(monkeypatch, "true v1\n")
+    calls = _podman(monkeypatch, info)
     assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_RUNTIME_LIMITS
-    assert capsys.readouterr().err == (
-        "push: rootless podman on cgroup v1 cannot enforce the review container's memory and "
-        "pid limits; push review needs cgroup v2 on this host\n"
-    )
+    assert said in capsys.readouterr().err
     assert [call[:2] for call in calls] == [["podman", "info"]]
 
 
-@pytest.mark.parametrize("info", [None, "", "true\n"])
-def test_a_podman_that_does_not_report_its_cgroups_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: str | None
+def test_a_probe_that_exits_non_zero_is_refused_whatever_it_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _deployment(tmp_path)
-    _podman(monkeypatch, info)
+    monkeypatch.setenv("CONTAINER_RUNTIME", "podman")
+    _fake_probe(monkeypatch, "podman")
+
+    def _run(cmd, **_kwargs):
+        return subprocess.CompletedProcess(cmd, 125, stdout=b'v2 ["memory","pids"]\n', stderr=b"")
+
+    scoped(monkeypatch, deployment_module, "subprocess", run=_run)
+    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_RUNTIME_LIMITS
+
+
+def test_a_podman_info_that_cannot_be_run_is_a_start_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _deployment(tmp_path)
+    monkeypatch.setenv("CONTAINER_RUNTIME", "podman")
+    _fake_probe(monkeypatch, "podman")
+
+    def _run(cmd, **_kwargs):
+        raise subprocess.TimeoutExpired(cmd, 60)
+
+    scoped(monkeypatch, deployment_module, "subprocess", run=_run)
     assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_CONTAINER_START
 
 

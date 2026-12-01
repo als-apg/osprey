@@ -147,24 +147,49 @@ def _load_deployment(repo: str | None, library: str | None) -> Deployment:
 
 
 def _refuse_unenforced_limits(runtime: str) -> None:
-    """Refuse a rootless podman on cgroup v1, which starts a container without its limits.
+    """Refuse a podman that does not show it can hold the review container's limits.
 
-    There podman drops ``--memory`` and ``--pids-limit`` with a warning and runs
-    the container anyway; no review container runs without them.
+    Podman starts a container whose ``--memory`` and ``--pids-limit`` it cannot
+    apply: rootless on cgroup v1 it drops both with a warning. ``podman info``
+    lists the cgroup controllers podman may use (rootless on cgroup v2, the
+    ones delegated to the user; rootless on cgroup v1, none), so the review
+    runs only when that list holds both ``memory`` and ``pids``. An answer that
+    cannot be read is refused like one that lacks them.
     """
-    probe = [runtime, "info", "--format", "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}"]
+    probe = [
+        runtime,
+        "info",
+        "--format",
+        "{{.Host.CgroupsVersion}} {{json .Host.CgroupControllers}}",
+    ]
     try:
         done = subprocess.run(probe, capture_output=True, check=False, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
         raise Refusal(EXIT_CONTAINER_START, f"cannot run {runtime} info: {exc}") from None
-    said = done.stdout.decode("utf-8", "replace").split()
-    if done.returncode != 0 or len(said) != 2:
-        raise Refusal(EXIT_CONTAINER_START, f"{runtime} info did not report its cgroup version")
-    if said == ["true", "v1"]:
+    version, _, listed = done.stdout.decode("utf-8", "replace").strip().partition(" ")
+    try:
+        controllers = json.loads(listed)
+    except ValueError:
+        controllers = None
+    known = (
+        done.returncode == 0
+        and version in ("v1", "v2")
+        and isinstance(controllers, list)
+        and all(isinstance(name, str) for name in controllers)
+    )
+    if not known:
         raise Refusal(
             EXIT_RUNTIME_LIMITS,
-            "rootless podman on cgroup v1 cannot enforce the review container's memory and pid "
-            "limits; push review needs cgroup v2 on this host",
+            f"{runtime} info did not report its cgroup controllers, so the review container's "
+            "memory and pid limits cannot be shown to hold",
+        )
+    missing = [name for name in ("memory", "pids") if name not in controllers]
+    if missing:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            f"{runtime} cannot enforce the review container's memory and pid limits here: no "
+            f"{' and no '.join(missing)} cgroup controller (cgroup {version}); push review needs "
+            "cgroup v2 with the memory and pids controllers delegated to this user",
         )
 
 
