@@ -292,6 +292,10 @@ class McpServerDef:
     condition: str | None = None
     # The application this server is projected for; None for any other server.
     app: str | None = None
+    # An application server's confirm tools as bare names: each acts outside
+    # the control system and is put to a person on every call. Projected from
+    # the application's ``tools.confirm``; None for any other server.
+    confirms: list[str] | None = None
 
 
 ListsMode = Literal["own", "add"]

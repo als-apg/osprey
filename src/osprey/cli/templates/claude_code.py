@@ -637,6 +637,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # hook_config.json. Read from the rendered `apps.<name>` leaves, so
         # every render path writes the same file.
         "app_approvals": _app_approvals(config),
+        # Each application confirm tool's declaration, keyed the same way: the
+        # tools the approval hook puts to a person on every call.
+        "app_confirms": _app_declarations(config, "confirm"),
         "app_error_types": _app_error_types(config),
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
@@ -677,12 +680,21 @@ def _app_approvals(config: Mapping[str, Any]) -> dict[str, Any]:
 
     Each entry gains ``app``, the application name its path names.
     """
+    return _app_declarations(config, "approval")
+
+
+def _app_declarations(config: Mapping[str, Any], kind: str) -> dict[str, Any]:
+    """Every ``apps.<name>.<kind>.<tool>`` entry, keyed ``mcp__<name>__<tool>``.
+
+    *kind* is ``approval`` (the write tools) or ``confirm`` (the tools a person
+    confirms on every call). Each entry gains ``app``.
+    """
     declared: dict[str, Any] = {}
     for name, block in _app_blocks(config):
-        approval = block.get("approval")
-        if not isinstance(approval, Mapping):
+        entries = block.get(kind)
+        if not isinstance(entries, Mapping):
             continue
-        for tool, entry in approval.items():
+        for tool, entry in entries.items():
             if isinstance(entry, Mapping):
                 declared[f"mcp__{name}__{tool}"] = {"app": name, **entry}
     return declared

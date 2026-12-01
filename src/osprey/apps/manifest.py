@@ -309,6 +309,28 @@ class Approval(_Strict):
     require: Require = Field(default_factory=Require)
 
 
+class ConfirmBind(_Strict):
+    """What a confirm tool's card binds the call to: digests of its own inputs."""
+
+    input_digests: list[InputDigest] = Field(default_factory=list)
+
+
+class Confirm(_Strict):
+    """A tool that acts outside the control system and that a person confirms on every call.
+
+    The call is put to the person at the terminal whatever the login's write
+    tier and the write switch say, is never run in a dispatch job, and is
+    recorded like a write's approval. ``route`` is the one write route of the
+    panel's backend the tool calls; the agent reaches it on every login that
+    shows the application, with no launch token.
+    """
+
+    tool: NonEmpty
+    prompt: NonEmpty
+    route: AgentRoute | None = None
+    bind: ConfirmBind = Field(default_factory=ConfirmBind)
+
+
 class ToolErrors(_Strict):
     unreachable: NonEmpty | None = None
     refused: NonEmpty | None = None
@@ -322,6 +344,7 @@ class Tools(_Strict):
     deny_in_jobs: StrictBool = False
     read: list[NonEmpty] = Field(default_factory=list)
     approval: list[Approval] = Field(default_factory=list)
+    confirm: list[Confirm] = Field(default_factory=list)
     errors: ToolErrors | None = None
 
 

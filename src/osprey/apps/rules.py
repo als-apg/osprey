@@ -18,7 +18,7 @@ import keyword
 import posixpath
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -482,9 +482,11 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
 
     named = [(f"tools.read.{i}", name) for i, name in enumerate(tools.read)]
     named += [(f"tools.approval.{i}.tool", e.tool) for i, e in enumerate(tools.approval)]
+    named += [(f"tools.confirm.{i}.tool", e.tool) for i, e in enumerate(tools.confirm)]
     for field, name in named:
         if (taken := reserved_tool_name(name)) is not None:
             refuse(field, *taken)
+    _check_confirm(m, refuse)
 
     get_routes = {r.path for r in m.panel.agent_routes if r.method == "GET"} if m.panel else set()
     for index, entry in enumerate(tools.approval):
@@ -574,6 +576,63 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
                     "nor a field its bind produces",
                 )
     return out
+
+
+def _check_confirm(m: AppManifest, refuse: Callable[[str, str, str], None]) -> None:
+    """The rules of ``tools.confirm``: one class per tool, a write route of its own, bound digests."""
+    tools = m.tools
+    assert tools is not None
+    elsewhere = {*tools.read, *(entry.tool for entry in tools.approval)}
+    agent_routes = {(r.method, r.path) for r in m.panel.agent_routes} if m.panel else set()
+    seen: set[str] = set()
+    for index, entry in enumerate(tools.confirm):
+        at = f"tools.confirm.{index}"
+        if entry.tool in elsewhere or entry.tool in seen:
+            refuse(
+                f"{at}.tool",
+                "confirm_tool_once",
+                f"{entry.tool} is listed more than once; a confirm tool is named in "
+                "tools.confirm alone, and once",
+            )
+        seen.add(entry.tool)
+        route = entry.route
+        if route is not None:
+            if m.panel is None:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_panel",
+                    f"{entry.tool} calls a route of the panel's backend, and the application "
+                    "has no panel",
+                )
+            if not route.is_write:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_method",
+                    f"{entry.tool} names the {route.method} route {route.path}; a confirm "
+                    "route is a write route, and a read route belongs in panel.agent_routes",
+                )
+            if (route.method, route.path) in agent_routes:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_once",
+                    f"{route.method} {route.path} is also in panel.agent_routes; a route is "
+                    "either a confirm tool's or opened by the login's write tier, never both",
+                )
+        bound: set[str] = set()
+        for i, digest in enumerate(entry.bind.input_digests):
+            field = f"{at}.bind.input_digests.{i}.field"
+            name = digest.field
+            if not name.startswith(APPROVED_PREFIX) or name == APPROVED_TARGET:
+                refuse(
+                    field,
+                    "bound_field_name",
+                    f"{entry.tool} binds {name!r}; a confirm tool's bound field is named "
+                    f"{APPROVED_PREFIX}* and is not {APPROVED_TARGET}, which names a control "
+                    "target the call does not act on",
+                )
+            elif name in bound:
+                refuse(field, "bound_twice", f"{entry.tool} binds {name!r} more than once")
+            bound.add(name)
 
 
 def _inside(into: str) -> bool:

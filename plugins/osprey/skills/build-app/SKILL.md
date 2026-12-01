@@ -170,7 +170,7 @@ container has nothing to read it, so its `config:` is refused.
 
 Edit `app.yml` last-to-first as you add things, but understand it first: a
 route the tools call must be in `panel.agent_routes`; a tool must be under
-`tools.read` or `tools.approval`; the backend container that writes needs
+`tools.read`, `tools.approval` or `tools.confirm`; the backend container that writes needs
 `drives_target: true`. Take keys and defaults from the summary.
 
 `contract` is checked before anything else in the file: it must be the number
@@ -305,6 +305,25 @@ Hold to these, and take their exact rule names from the summary:
 - A login arms the app when it shows it and its tier is `asked` or `allowed`;
   write routes and the launch token exist only there.
 
+## Actions outside the control system
+
+A tool that changes something that is not the machine (opens a merge request,
+files a ticket, sends a report) goes under `tools.confirm`, not `tools.read`:
+`{tool, prompt, route, bind.input_digests}`. Every call is put to the person at
+the terminal on every login, read-only and shared ones included; the write tier,
+the write switch and the approval policy do not decide it, and no dispatch job
+runs it.
+
+- `route` is the one write route the tool calls, and is not in `agent_routes`.
+- The prompt reads `{{ input.<arg> }}` only; there is no state.
+- Bind every argument that decides what the action does; every digest listed
+  is required. The tool starts with `check_approved_call`, as a write tool does.
+- A token for the other service stays in the container: name it under the
+  container's `env`, and tell the deployer to list it under `env.required` in
+  `profile.yml`.
+- A tool that proposes a CANOPY draft reads it with `read_canopy_draft(id)`
+  and sends the bytes to its backend; no container is handed a login's drafts.
+
 ## Common mistakes
 
 - A panel value computed in JavaScript from several routes, with no single
@@ -316,7 +335,8 @@ Hold to these, and take their exact rule names from the summary:
 - A write tool that forwards the agent's arguments instead of the bound
   values, or a backend that skips the re-read.
 - A new route used by a tool but missing from `agent_routes` (the door
-  refuses the call), or a new tool missing from `tools.read` / `tools.approval`.
+  refuses the call), or a new tool missing from `tools.read` / `tools.approval` /
+  `tools.confirm`.
 - An absolute panel address (`/api/state`): works on the bare port, breaks
   behind the terminal.
 - A class added in HTML or JS with no CSS rule, or panel markup changed
