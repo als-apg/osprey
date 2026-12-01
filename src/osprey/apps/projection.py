@@ -267,20 +267,25 @@ def project_login(
     audience, ``agent_routes`` lists every declared route and ``launch_token_env``
     names the panel's launch token when the manifest asks for one; on any other
     login ``agent_routes`` lists the safe-method routes only and no launch token
-    is named. ``access`` (who on the login sees and opens the panel, resolved at
-    build) is carried only when the login's entry spells one.
+    is named. ``confirm_routes`` lists the routes the application's confirm
+    tools call, on every login alike: a person confirms each of those calls, so
+    the login's write tier does not decide them. ``access`` (who on the login
+    sees and opens the panel, resolved at build) is carried only when the
+    login's entry spells one.
 
     Every shown application with ``tools:`` is projected as one facility server
     (``mcp_servers.<name>``, so its tools are ``mcp__<name>__<tool>``) running
     ``tools.module`` beside the agent: its reads are allowed, its approval tools
-    are its ``writes:``, and a ``shown_when: panel`` server carries the
-    condition ``panel:<panel id>``. The server is the same on every tier; the
+    are its ``writes:``, its confirm tools its ``confirms:``, and a
+    ``shown_when: panel`` server carries the condition ``panel:<panel id>``. The server is the same on every tier; the
     render's ``control_system.writes`` denies or gates those writes. Beside it
     the render carries ``apps.<name>.approval.<tool>`` (each approval entry),
+    ``apps.<name>.confirm.<tool>`` (each confirm entry, when there is one),
     ``apps.<name>.tools`` (the read list and the error guidance texts) and
     ``dispatch.denied_app_tools``, the full names of every tool a dispatch job
-    may not run: every tool of a ``deny_in_jobs`` application and every
-    approval tool that binds fetched state. That list is always present.
+    may not run: every tool of a ``deny_in_jobs`` application, every approval
+    tool that binds fetched state and every confirm tool. That list is always
+    present.
 
     Every shown application with subagents (*agents*, as
     :func:`~osprey.apps.loader.check_deployment` read them) carries
@@ -341,6 +346,9 @@ def project_login(
         ]
         if armed and panel.launch_token:
             block["launch_token_env"] = launch_token_env(manifest.name)
+        confirm_routes = _confirm_routes(manifest)
+        if confirm_routes:
+            block["confirm_routes"] = confirm_routes
         if "read_timeout_s" in panel.model_fields_set:
             block["read_timeout_s"] = panel.read_timeout_s
         for key in PANEL_PRESENTATION_KEYS:
@@ -386,6 +394,15 @@ def project_login(
             },
             "tools": {"read": list(tools.read), "errors": errors},
         }
+        if tools.confirm:
+            apps[manifest.name]["confirm"] = {
+                entry.tool: {
+                    "prompt": entry.prompt,
+                    "bind": entry.bind.model_dump(),
+                    "errors": dict(errors),
+                }
+                for entry in tools.confirm
+            }
         if manifest.name in shown_agents:
             apps[manifest.name]["agents"] = shown_agents[manifest.name]
         denied.extend(f"mcp__{manifest.name}__{tool}" for tool in _denied_in_jobs(tools))
@@ -411,6 +428,8 @@ def _project_server(manifest: AppManifest, tools: Tools) -> dict[str, Any]:
         "writes": [entry.tool for entry in tools.approval],
         "app": manifest.name,
     }
+    if tools.confirm:
+        server["confirms"] = [entry.tool for entry in tools.confirm]
     if tools.shown_when == "panel" and manifest.panel is not None:
         server["condition"] = f"{PANEL_CONDITION_PREFIX}{manifest.panel.id}"
     return server
@@ -424,14 +443,30 @@ def _tool_errors(tools: Tools) -> dict[str, str | None]:
     }
 
 
+def _confirm_routes(manifest: AppManifest) -> list[dict[str, str]]:
+    """Every route a confirm tool of *manifest* calls, each once, in declared order."""
+    routes: list[dict[str, str]] = []
+    for entry in manifest.tools.confirm if manifest.tools is not None else ():
+        if entry.route is None:
+            continue
+        route = {"method": entry.route.method, "path": entry.route.path}
+        if route not in routes:
+            routes.append(route)
+    return routes
+
+
 def _denied_in_jobs(tools: Tools) -> list[str]:
+    confirm = [entry.tool for entry in tools.confirm]
     if tools.deny_in_jobs:
-        return _merge_names(tools.read, (entry.tool for entry in tools.approval))
-    return [
-        entry.tool
-        for entry in tools.approval
-        if entry.state_path is not None or entry.bind.state_fields
-    ]
+        return _merge_names(tools.read, (entry.tool for entry in tools.approval), confirm)
+    return _merge_names(
+        (
+            entry.tool
+            for entry in tools.approval
+            if entry.state_path is not None or entry.bind.state_fields
+        ),
+        confirm,
+    )
 
 
 def _merge_names(*lists: Iterable[str]) -> list[str]:

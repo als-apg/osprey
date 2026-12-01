@@ -161,6 +161,14 @@ def test_serve_tools_reads_the_declared_tools_from_the_rendered_config(
         served(_server())
 
 
+def test_serve_tools_serves_a_tool_declared_as_a_confirm_tool(served, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OSPREY_APP_NAME", APP)
+    config = _declaring(_config(), "read_knob")
+    config["apps"][APP]["confirm"] = {"propose_knob": {"prompt": "Propose the knob"}}
+    _write_config(tmp_path / "config.yml", monkeypatch, config)
+    assert isinstance(served(_server("propose_knob")), FastMCP)
+
+
 @pytest.mark.usefixtures("rendered")
 def test_serve_tools_refuses_a_server_no_application_names(served, monkeypatch):
     monkeypatch.delenv("OSPREY_APP_NAME")

@@ -28,7 +28,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup, escape
 
-from osprey.apps.manifest import help_page_refusal, launch_token_env
+from osprey.apps.manifest import help_page_refusal, is_write_method, launch_token_env
 from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
@@ -979,6 +979,12 @@ def _load_panel_config() -> tuple[set[str], list[dict], str | None]:
                 "agentRoutes": _panel_agent_routes(
                     str(panel_id), spec.get("agent_routes"), spec.get("app")
                 ),
+                # The write routes the application's confirm tools call: the
+                # agent reaches them on every login, because a person confirms
+                # each call at this terminal (routes/proxy.py).
+                "confirmRoutes": _panel_agent_routes(
+                    str(panel_id), spec.get("confirm_routes"), spec.get("app"), confirm=True
+                ),
             }
             # The NAME of the variable holding this panel's launch token, never
             # its value: this dict reaches the browser. Absent on a render that
@@ -1052,7 +1058,9 @@ def _hold_panel_launch_tokens(app: FastAPI, custom_panels: list[dict]) -> None:
             logger.warning("Panel %s names %s, which holds no value", panel["id"], name)
 
 
-def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict[str, str]]:
+def _panel_agent_routes(
+    panel_id: str, routes: object, app: object, *, confirm: bool = False
+) -> list[dict[str, str]]:
     """Validate ``web.panels.<id>.agent_routes`` into ``{method, path}`` entries.
 
     Each entry is exactly ``{method, path}``: the method is upper-cased, the
@@ -1060,13 +1068,18 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
     under ``/panel/<id>`` by the proxy, never here. Agent routes are an
     application's door, so a panel that declares them names its ``app``.
 
+    With *confirm*, the key read is ``confirm_routes``, the routes of the
+    application's confirm tools, and every entry is a write route: a read
+    route needs no person's answer and belongs in ``agent_routes``.
+
     Raises:
-        ValueError: Any entry of another shape, or routes on a panel that names
-            no application, naming the config key.
+        ValueError: Any entry of another shape, routes on a panel that names
+            no application, or a confirm route with a safe method, naming the
+            config key.
     """
     if routes is None:
         return []
-    key = f"web.panels.{panel_id}.agent_routes"
+    key = f"web.panels.{panel_id}.{'confirm_routes' if confirm else 'agent_routes'}"
     if not isinstance(routes, list):
         raise ValueError(f"{key} must be a list of {{method, path}} entries")
     if routes and not app:
@@ -1087,7 +1100,10 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
                 f"{key}: {route!r} is not a {{method, path}} entry with a "
                 "backend-root-relative path"
             )
-        entries.append({"method": route["method"].strip().upper(), "path": route["path"]})
+        method = route["method"].strip().upper()
+        if confirm and not is_write_method(method):
+            raise ValueError(f"{key}: {route!r} is not a write route")
+        entries.append({"method": method, "path": route["path"]})
     return entries
 
 

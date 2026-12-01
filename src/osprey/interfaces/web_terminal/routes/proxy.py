@@ -348,8 +348,28 @@ def application_panels(custom_panels: list[dict]) -> dict[str, ApplicationPanel]
         if not panel.get("app"):
             continue
         routes = tuple((route["method"], route["path"]) for route in panel.get("agentRoutes") or [])
-        panels[str(panel["id"])] = ApplicationPanel(str(panel["app"]), routes)
+        confirm = tuple(
+            (route["method"], route["path"]) for route in panel.get("confirmRoutes") or []
+        )
+        panels[str(panel["id"])] = ApplicationPanel(
+            str(panel["app"]), routes, confirm_routes=confirm
+        )
     return panels
+
+
+def _agent_confirm_route(scope: Request | WebSocket, panel_id: str, method: str, path: str) -> bool:
+    """Whether this is the agent calling one of ``panel_id``'s confirm routes.
+
+    A confirm route is the write route of an application tool that a person
+    confirms on every call, so the login's write tier does not decide it. Only
+    the agent's call is let past the tier: the caller holds the panel token,
+    and the method and path are exactly a declared pair. The operator's
+    browser on an unarmed login stays read-only.
+    """
+    if (scope.scope.get("state") or {}).get(PANEL_ADMISSION_STATE_KEY) is not True:
+        return False
+    application = panel_registry_of(scope.app).applications.get(panel_id)
+    return application is not None and application.confirms(method, f"/{path}")
 
 
 def _login_arms_writes(config_path: Path | None) -> bool:
@@ -2337,10 +2357,16 @@ async def _forward_to_panel(
         return _panel_unavailable(panel_id)
 
     # An application panel on a login that does not arm it is read-only here:
-    # a write method is refused before anything leaves the terminal.
+    # a write method is refused before anything leaves the terminal. The one
+    # exception is the agent's call to a confirm route, which a person
+    # confirmed at this terminal.
     method = request.method.upper()
     unarmed_application = await _unarmed_application(request, panel_id)
-    if unarmed_application is not None and is_write_method(method):
+    if (
+        unarmed_application is not None
+        and is_write_method(method)
+        and not _agent_confirm_route(request, panel_id, method, path)
+    ):
         return Response(
             content=_unarmed_refusal(request, unarmed_application, method),
             status_code=403,
