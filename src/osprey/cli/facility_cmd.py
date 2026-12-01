@@ -78,11 +78,13 @@ resolve against them, and no file outside the layer's directory changes. Every
 refusal prints one ``source-invalid`` line on stderr, and the verb then writes
 no layer file and exits 1.
 
-``osprey facility export mml --ring R --mode M --part A --out DIR`` writes part A
-of a Middle Layer configuration, generated from the model by
-:func:`osprey_facility.layers.mml.generate.generate` with the lattice hook of
-:mod:`osprey_facility.layers.mml.lattice`. It needs no MATLAB and writes nothing
-into the facility. A value the model does not state exits 1 and names it.
+``osprey facility export mml --ring R --mode M [--part P ...] --out DIR`` writes a
+Middle Layer configuration generated from the model by
+:func:`osprey_facility.layers.mml.generate.export`: part A (the start-up state,
+with the lattice hook of :mod:`osprey_facility.layers.mml.lattice`), part B (the
+data files) and part C (the stage files), all three unless ``--part`` names some.
+It needs no MATLAB and writes nothing into the facility. A value the model does
+not state exits 1, names it and writes no file.
 
 Note: the facility package and the build's render are imported inside the
 command body, so ``osprey --help`` does not load them.
@@ -1174,6 +1176,9 @@ def export_group() -> None:
 MML_OWNERSHIP = "mml-export/ownership/{ring}-{mode}-{part}.csv"
 MML_FORM = "imported/mml-only/form.csv"
 MML_GUARD = "mml-export/protection/owner-log.csv"
+#: The control-room values of part A: typed Middle-Layer-only facts, stated in the
+#: configuration and not applied. Read when it exists.
+MML_CONTROL_ROOM = "imported/mml-only/control-room.csv"
 
 
 @export_group.command("mml")
@@ -1182,9 +1187,11 @@ MML_GUARD = "mml-export/protection/owner-log.csv"
 @click.option("--mode", required=True, help="The operational mode, as the table is named.")
 @click.option(
     "--part",
-    required=True,
-    type=click.Choice(["A"]),
-    help="The part of the configuration; A is the state a start-up leaves.",
+    "parts",
+    multiple=True,
+    type=click.Choice(["A", "B", "C"]),
+    help="A part to write (repeatable; default all): A the state a start-up leaves, "
+    "B the data files, C the stage files.",
 )
 @click.option(
     "--out",
@@ -1194,25 +1201,40 @@ MML_GUARD = "mml-export/protection/owner-log.csv"
 )
 @click.pass_context
 def export_mml(
-    ctx: click.Context, repo: Path | None, ring: str, mode: str, part: str, out: Path
+    ctx: click.Context,
+    repo: Path | None,
+    ring: str,
+    mode: str,
+    parts: tuple[str, ...],
+    out: Path,
 ) -> None:
-    """Write part A of a Middle Layer configuration, generated from the model.
+    """Write a Middle Layer configuration, generated from the model.
 
     Part A is the accelerator object, the accelerator data and the lattice a
-    Middle Layer start-up leaves. Each value is formed from the model alone, so
-    the command needs no MATLAB and writes nothing into the facility.
+    Middle Layer start-up leaves; part B the data files it reads; part C the
+    values its functions read at their sites. Each value is formed from the model
+    alone, so the command needs no MATLAB and writes nothing into the facility.
 
     \b
     It reads, under the machine root:
       mml-export/ownership/<ring>-<mode>-<part>.csv  the owner and fact of each value
       imported/mml-only/form.csv                     the form of the structs, if present
       mml-export/protection/owner-log.csv            the guard of protected values, if present
+      imported/mml-only/control-room.csv             the control-room values, if present
 
-    It writes <part>.json for each part, mml_generated_load.m, record.json and
-    owners.csv into OUT. Two runs on one model write the same bytes. Exits 1
-    and writes no file when the model does not state a value (each value path
-    and its fact path are named), when a guarded value disagrees with its
-    guard, when the table is absent, or while the profile does not resolve.
+    \b
+    It writes into OUT:
+      A  <part>.json per part, mml_generated_load.m, record.json, owners.csv, and the
+         control-room block control-room.json and owners-control-room.csv (stated,
+         not applied by mml_generated_load.m)
+      B  files/<copy path>.json per data file, files/SHA256SUMS, owners-B.csv
+      C  tables/<stem>.json per stage file, owners-C.csv
+      install/ (the install and path steps) and config.json, the manifest
+
+    Two runs on one model write the same bytes. Exits 1 and writes no file when
+    the model does not state a value (each value path and its fact path are
+    named), when a guarded value disagrees with its guard, when a table is
+    absent, or while the profile does not resolve.
     """
     from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
@@ -1227,28 +1249,36 @@ def export_mml(
         ctx.exit(1)
 
     machine = roots.machine
-    table = machine / MML_OWNERSHIP.format(ring=ring, mode=mode, part=part)
-    if not table.is_file():
-        fail(
-            f"No ownership table for ring {ring}, mode {mode}, part {part}.",
-            f"{_shown(table, repo_root)} does not exist.",
-        )
-        ctx.exit(1)
+    wanted = [part for part in gen.ALL_PARTS if not parts or part in parts]
+    tables = {}
+    for part in wanted:
+        table = machine / MML_OWNERSHIP.format(ring=ring, mode=mode, part=part)
+        if not table.is_file():
+            fail(
+                f"No ownership table for ring {ring}, mode {mode}, part {part}.",
+                f"{_shown(table, repo_root)} does not exist.",
+            )
+            ctx.exit(1)
+        tables[part] = table
     form = machine / MML_FORM
     guard = machine / MML_GUARD
     form_path = form if form.is_file() else None
+    facts = MML_CONTROL_ROOM if (machine / MML_CONTROL_ROOM).is_file() else None
     try:
-        generated = gen.generate(
+        files = gen.export(
             machine,
-            table,
+            tables,
             form=form_path,
             guard=guard if guard.is_file() else None,
             lattice=lattice.hook(form_path),
-            strict=True,
+            control_room_facts=facts,
         )
     except gen.GenerateError as error:  # a missing fact, a guard, a malformed table
-        fail(f"Part {part} of ring {ring}, mode {mode} is not generated.", str(error))
+        fail(
+            f"Part {', '.join(wanted)} of ring {ring}, mode {mode} is not generated.",
+            str(error),
+        )
         ctx.exit(1)
 
-    for path in gen.write(generated, out):
+    for path in gen.write_files(files, out):
         report(f"wrote {_shown(path, repo_root)}")

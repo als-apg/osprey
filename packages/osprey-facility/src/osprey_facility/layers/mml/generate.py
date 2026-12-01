@@ -167,12 +167,16 @@ host path the generator added.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import fnmatch
+import gzip
+import hashlib
 import io
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib.resources import files as _package_files
 from pathlib import Path
 from typing import Any
 
@@ -185,9 +189,15 @@ from osprey_facility.layers.mml.record import Cell, Char, Handle, Numeric, Struc
 from osprey_facility.layers.mml.rows import ROWS_FILE
 
 __all__ = [
+    "ALL_PARTS",
+    "CONFIG",
+    "CONTROL_ROOM",
+    "INSTALL",
     "LOADER",
     "OWNERS",
     "PARTS",
+    "ControlRoom",
+    "Records",
     "GenerateError",
     "Generated",
     "GuardError",
@@ -198,9 +208,14 @@ __all__ = [
     "Model",
     "Owner",
     "Row",
+    "control_room",
+    "export",
     "generate",
+    "generate_records",
+    "install_files",
     "read_table",
     "write",
+    "write_files",
 ]
 
 #: The owner kinds of the ownership table.
@@ -1404,9 +1419,9 @@ def _loader(parts: Sequence[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _owners_csv(owners: Sequence[Owner]) -> str:
+def _owners_csv(owners: Sequence[Owner], header: str = _HEADER) -> str:
     buffer = io.StringIO()
-    buffer.write(_HEADER + "\n")
+    buffer.write(header + "\n")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(_OWNER_COLUMNS)
     for owner in owners:
@@ -1506,6 +1521,442 @@ def write(generated: Generated, out: str | Path) -> list[Path]:
     written = []
     for name, data in generated.files().items():
         target = folder / name
+        target.write_bytes(data)
+        written.append(target)
+    return sorted(written)
+
+
+# ── Parts B and C: records value path by value path ──────────────────────────
+
+#: Every part a configuration has, in the order they are written.
+ALL_PARTS = ("A", "B", "C")
+#: The configuration's one manifest.
+CONFIG = "config.json"
+#: The control-room block: the stated values of part A, and their owners.
+CONTROL_ROOM = ("control-room.json", "owners-control-room.csv")
+#: Where the install files go, and the MATLAB files of the package copied there.
+INSTALL = "install"
+_INSTALL_FILES = (
+    "mml_generated_install.m",
+    "mml_generated_path.m",
+    "mml_write_datafile.m",
+    "mmlgen_value.m",
+)
+_HEADERS = {
+    "B": "# Written by the part B generator of osprey-facility; do not edit.",
+    "C": "# Written by the part C generator of osprey-facility; do not edit.",
+    "control-room": "# Written by the control-room block of osprey-facility; do not edit.",
+}
+_RECORD_STEP = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)|\((\d+)\)|\{(\d+)\}")
+_DECIMAL = re.compile(r"^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$")
+_STEM = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+
+def _record_steps(path: str) -> list[tuple[str, str | int]]:
+    """The steps of a value path inside a record: ``.f``, ``(i)`` and ``{i}``."""
+    steps: list[tuple[str, str | int]] = []
+    at = 0
+    while at < len(path):
+        match = _RECORD_STEP.match(path, at)
+        if match is None:
+            raise GenerateError(f"{path!r} is no value path of a record")
+        name, element, cell = match.groups()
+        steps.append(
+            ("field", name)
+            if name
+            else ("element", int(element))
+            if element
+            else ("cell", int(cell))
+        )
+        at = match.end()
+    return steps
+
+
+def _at(value: Value, steps: Sequence[tuple[str, str | int]], path: str) -> Value:
+    """The value at ``steps`` inside ``value``."""
+    if not steps:
+        return value
+    return _visit(value, steps, path, None)
+
+
+def _put(value: Value, steps: Sequence[tuple[str, str | int]], new: Value, path: str) -> Value:
+    """``value`` with ``new`` at ``steps``."""
+    if not steps:
+        return new
+    return _visit(value, steps, path, new)
+
+
+def _visit(
+    value: Value, steps: Sequence[tuple[str, str | int]], path: str, new: Value | None
+) -> Value:
+    kind, key = steps[0]
+    if kind == "cell":
+        if not isinstance(value, Cell) or not 1 <= int(key) <= len(value.data):
+            raise GenerateError(f"{path}: the record holds no cell element {{{key}}} there")
+        index, rest = int(key) - 1, steps[1:]
+        inner = value.data[index]
+        if new is None:
+            return _at(inner, rest, path)
+        data = list(value.data)
+        data[index] = _put(inner, rest, new, path)
+        return dataclasses.replace(value, data=tuple(data))
+    if not isinstance(value, Struct):
+        raise GenerateError(f"{path}: the record holds no struct there")
+    if kind == "element":
+        if len(steps) < 2 or steps[1][0] != "field" or not 1 <= int(key) <= len(value.elements):
+            raise GenerateError(f"{path}: the record holds no struct element ({key}) there")
+        index, name, rest = int(key) - 1, str(steps[1][1]), steps[2:]
+    else:
+        if len(value.elements) != 1:
+            raise GenerateError(f"{path}: a field of a struct array names no element")
+        index, name, rest = 0, str(key), steps[1:]
+    if name not in value.fields:
+        raise GenerateError(f"{path}: the record holds no field {name} there")
+    column = value.fields.index(name)
+    inner = value.elements[index][column]
+    if new is None:
+        return _at(inner, rest, path)
+    elements = [list(e) for e in value.elements]
+    elements[index][column] = _put(inner, rest, new, path)
+    return dataclasses.replace(value, elements=tuple(tuple(e) for e in elements))
+
+
+def _record_file(model: Model, file: str) -> Value | None:
+    """The value of a typed record file of the facility (``.json`` or ``.json.gz``),
+    or ``None`` when the file is no record."""
+    key = f"record:{file}"
+    if key not in model._files:
+        path = model.facility / file
+        found: Value | None = None
+        if path.is_file() and file.endswith((".json", ".json.gz")):
+            data = path.read_bytes()
+            if file.endswith(".gz"):
+                data = gzip.decompress(data)
+            if b'"record"' in data[:200]:
+                try:
+                    found = record.loads(data)
+                except record.RecordError as exc:
+                    raise GenerateError(
+                        f"{file}: the record does not decode: {exc.message}"
+                    ) from exc
+        model._files[key] = found
+    return model._files[key]
+
+
+def _node(value: Any) -> Value | None:
+    """A typed-record entry a fact states (``class``, ``size`` and its data), decoded."""
+    if not (isinstance(value, dict) and "class" in value and "size" in value):
+        return None
+    try:
+        return record.loads(json.dumps({"record": record.FORMAT, "value": value}))
+    except record.RecordError as exc:
+        raise _Unstated(f"the typed value does not decode: {exc.message}") from exc
+
+
+def _typed_fact(model: Model, fact_path: str) -> Value | None:
+    """The value of a typed row (``matlab_class``, ``size``, ``value``) the fact path
+    names by its last step ``value``, or ``None`` when it names none."""
+    file, _, keys = fact_path.partition("#")
+    steps = _split_steps(keys) if keys else []
+    if not steps or steps[-1] != "value":
+        return None
+    head = f"{file}#{'/'.join(steps[:-1])}" if steps[:-1] else file
+    found = model.resolve(head)
+    if not found or not all(isinstance(f, dict) and set(_TYPED) <= set(f) for f in found):
+        return None
+    if len(found) > 1:
+        raise _Unstated(f"the fact names {len(found)} typed rows")
+    return _typed(found[0])
+
+
+def _fact_value(model: Model, fact_path: str) -> Value:
+    """The value one fact path of a part B or C row names.
+
+    In order: a value path into a typed record file of the facility
+    (``<file>.json.gz#<value path>``, the whole record for an empty one); a typed
+    row; then the fact's value as part A forms a single value (a number, a text, a
+    list), where a typed-record entry is decoded and a CSV text that reads as a
+    decimal number is a ``double``; a last step ``HW2PhysicsParams`` or
+    ``Physics2HWParams`` reads the conversion record before it as part A's fields of
+    those names do. A fact found several times names one value only where each is
+    the same.
+    """
+    file, _, keys = fact_path.partition("#")
+    held = _record_file(model, file)
+    if held is not None:
+        return _at(held, _record_steps(keys), fact_path)
+    typed = _typed_fact(model, fact_path)
+    if typed is not None:
+        return typed
+    found = model.resolve(fact_path)
+    head, _, leaf = fact_path.rpartition("/")
+    if not found and leaf in _PARAMS and "#" in head:
+        # A conversion's parameter field (``.../conversion/Physics2HWParams``) reads
+        # the conversion record as part A's ``*Params`` fields do.
+        records = [r for r in model.resolve(head) if isinstance(r, dict)]
+        found = [p for p in (_conversion(r, leaf) for r in records) if p is not None]
+    if not found:
+        raise _Unstated("the fact path is not found in the model")
+    values: list[Value] = []
+    for item in found:
+        value = item if isinstance(item, Numeric) else _node(item)
+        if (
+            value is None
+            and file.endswith(".csv")
+            and isinstance(item, str)
+            and _DECIMAL.match(item.strip())
+        ):
+            value = record.numeric(float(item))
+        if value is None:
+            decoded = _decode(item, "")
+            if isinstance(decoded, _Blank):
+                raise _Unstated("the model states it as null")
+            value = decoded
+        values.append(value)
+    if len({record.dumps(v) for v in values}) > 1:
+        raise _Unstated(f"the fact names {len(values)} values that differ")
+    return values[0]
+
+
+@dataclass(frozen=True)
+class Records:
+    """A generated part B or C: its records by name, each value's owner, what was
+    missing."""
+
+    part: str
+    records: Mapping[str, Value]
+    owners: tuple[Owner, ...]
+    missing: tuple[Missing, ...] = ()
+
+    def files(self) -> dict[str, bytes]:
+        """Every output file of the part by its path in the configuration folder.
+
+        Part B: ``files/<copy path>.json`` per data file and ``files/SHA256SUMS``;
+        part C: ``tables/<stem>.json`` per stage file; and ``owners-<part>.csv``.
+        """
+        folder = "files" if self.part == "B" else "tables"
+        out = {f"{folder}/{name}.json": record.dumps(v) for name, v in self.records.items()}
+        if self.part == "B":
+            out["files/SHA256SUMS"] = "".join(
+                f"{hashlib.sha256(data).hexdigest()}  {path[len('files/') :]}\n"
+                for path, data in sorted(out.items())
+            ).encode("utf-8")
+        out[f"owners-{self.part}.csv"] = _owners_csv(self.owners, _HEADERS[self.part]).encode()
+        return dict(sorted(out.items()))
+
+
+def _split_b(value_path: str) -> tuple[str, list[tuple[str, str | int]]]:
+    """The copy path and the record steps of a part B value path
+    ``<copy path>#<variable><field path>``: the variable is the value of
+    ``.variables.<variable>``, and an empty one is the whole record."""
+    copy, hash_, inner = value_path.partition("#")
+    if not copy or not hash_:
+        raise GenerateError(f"{value_path}: a part B value path is <copy path>#<variable>...")
+    if not inner:
+        return copy, []
+    match = re.match(r"[A-Za-z][A-Za-z0-9_]*", inner)
+    if match is None:
+        raise GenerateError(f"{value_path}: the variable of a part B value path is a name")
+    rest = _record_steps(inner[match.end() :])
+    return copy, [("field", "variables"), ("field", match.group()), ("field", "value"), *rest]
+
+
+def _split_c(value_path: str) -> tuple[str, str]:
+    """The stem and the site of a part C value path ``<stem>.<site>``."""
+    stem, dot, site = value_path.partition(".")
+    if not dot or not _STEM.match(stem) or not _STEM.match(site):
+        raise GenerateError(f"{value_path}: a part C value path is <stem>.<site>")
+    return stem, site
+
+
+def generate_records(
+    facility: str | Path, ownership: str | Path, part: str, *, strict: bool = True
+) -> Records:
+    """Part B (data files) or part C (stage files) from the model.
+
+    Each row of the table is one value, its owner's fact path the only source of it.
+    Part B: a value path is ``<copy path>#<variable><field path>``; the row
+    ``<copy path>#`` names the whole record of the data file (its format and the
+    form of each variable), and every other row's value replaces the value at its
+    path, shorter paths first, so each value belongs to the row of the longest path
+    that prefixes it. Part C: a value path is ``<stem>.<site>``; each stage file is a
+    1x1 struct of its sites in table order. A ``logic`` row is no value of a
+    generated record: part C leaves its site out, part B refuses it.
+
+    Raises:
+        GenerateError: The table is malformed, names a logic row of part B, or a
+            path its record does not hold.
+        MissingFact: ``strict`` and the model does not state a value.
+    """
+    if part not in ("B", "C"):
+        raise GenerateError(f"part {part} is not generated as records")
+    model = Model(facility)
+    table = read_table(ownership)
+    owners: list[Owner] = []
+    missing: list[Missing] = []
+    values: dict[str, Value] = {}
+    for row in table:
+        if row.owner == "logic":
+            if part == "B":
+                raise GenerateError(f"{row.value_path}: a part B value has no logic owner")
+            owners.append(Owner(row.value_path, row.owner, row.fact_path, "logic"))
+            continue
+        try:
+            values[row.value_path] = _fact_value(model, row.fact_path)
+        except _Unstated as exc:
+            missing.append(Missing(row.value_path, row.fact_path, str(exc)))
+            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            continue
+        owners.append(Owner(row.value_path, row.owner, row.fact_path, "generated"))
+    if missing and strict:
+        raise MissingFact(missing)
+    records: dict[str, Value] = {}
+    if part == "C":
+        sites: dict[str, list[tuple[str, Value]]] = {}
+        for row in table:
+            stem, site = _split_c(row.value_path)
+            sites.setdefault(stem, [])
+            if row.value_path in values:
+                sites[stem].append((site, values[row.value_path]))
+        records = {stem: record.scalar_struct(pairs) for stem, pairs in sites.items()}
+    else:
+        placed: dict[str, list[tuple[int, list[tuple[str, str | int]], str]]] = {}
+        for order, row in enumerate(table):
+            copy, steps = _split_b(row.value_path)
+            placed.setdefault(copy, []).append((order, steps, row.value_path))
+        for copy, rows in placed.items():
+            frame = [r for r in rows if not r[1]]
+            if not frame:
+                raise GenerateError(f"{copy}: no row {copy}# states the record of the file")
+            if frame[0][2] not in values:
+                continue
+            value = values[frame[0][2]]
+            for _, steps, path in sorted(rows, key=lambda r: (len(r[1]), r[0])):
+                if steps and path in values:
+                    value = _put(value, steps, values[path], path)
+            records[copy] = value
+    return Records(part, records, tuple(owners), tuple(missing))
+
+
+# ── The control-room block, the install files and the manifest ────────────────
+
+
+@dataclass(frozen=True)
+class ControlRoom:
+    """The values the control-room branch of a start-up sets: stated, not applied."""
+
+    value: Struct
+    owners: tuple[Owner, ...]
+
+    def files(self) -> dict[str, bytes]:
+        values, owners = CONTROL_ROOM
+        return {
+            values: record.dumps(self.value),
+            owners: _owners_csv(self.owners, _HEADERS["control-room"]).encode("utf-8"),
+        }
+
+
+def control_room(facility: str | Path, facts: str | None) -> ControlRoom:
+    """The control-room block from the typed facts file ``facts`` (relative to
+    ``facility``; rows ``path``, ``matlab_class``, ``size``, ``value``): a 1x1
+    struct of the parts, each value at its value path, in row order, and one owner
+    row per value path, status ``stated``. No ``facts`` gives an empty block.
+    ``mml_generated_load.m`` does not read it: these values are data, stated for the
+    branch no generated start-up runs.
+
+    Raises:
+        GenerateError: A row is not a struct field path, does not decode, or
+            repeats a value path.
+    """
+    model = Model(facility)
+    rows = model.load(facts) if facts else None
+    pairs: list[tuple[str, Value]] = []
+    owners: list[Owner] = []
+    seen: set[str] = set()
+    for entry in rows or []:
+        path = entry.get("path") or ""
+        if not _FIELD_PATH.match(path) or path in seen:
+            raise GenerateError(f"{facts}: {path!r} is no struct field path, or repeats")
+        seen.add(path)
+        try:
+            value = _typed(entry)
+        except _Unstated as exc:
+            raise GenerateError(f"{facts}: {path}: {exc}") from exc
+        pairs.append((path, value))
+        glob = re.sub(r"([*?\[\]])", r"[\1]", path).replace("/", "[/]")
+        owners.append(Owner(path, "ml-only", f"{facts}#path={glob}/value", "stated"))
+    return ControlRoom(_plain_struct(_tree(pairs)), tuple(owners))
+
+
+def _plain_struct(tree: Mapping[str, Any]) -> Struct:
+    return record.scalar_struct(
+        (name, _plain_struct(node) if isinstance(node, dict) else node)
+        for name, node in tree.items()
+    )
+
+
+def install_files() -> dict[str, bytes]:
+    """The MATLAB install files of the package, by their path under ``install/``."""
+    folder = _package_files("osprey_facility.layers.mml").joinpath("matlab", "generated")
+    return {f"{INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
+
+
+def export(
+    facility: str | Path,
+    tables: Mapping[str, str | Path],
+    *,
+    form: str | Path | None = None,
+    guard: str | Path | None = None,
+    lattice: LatticeHook | None = None,
+    control_room_facts: str | None = None,
+) -> dict[str, bytes]:
+    """Every file of the configuration of the parts ``tables`` names, by path.
+
+    Part A writes :meth:`Generated.files` and the control-room block; parts B and C
+    :meth:`Records.files`. Every configuration has the install files under
+    ``install/`` (copied byte for byte from the package) and ``config.json``, its
+    one manifest: the parts written, the install folder and step, the path step,
+    and the control-room block where part A is written. Generation is strict: a
+    missing fact stops it before any file is formed.
+    """
+    files: dict[str, bytes] = {}
+    parts = [p for p in ALL_PARTS if p in tables]
+    for part in parts:
+        if part == "A":
+            generated = generate(
+                facility, tables[part], form=form, guard=guard, lattice=lattice, strict=True
+            )
+            files.update(generated.files())
+            files.update(control_room(facility, control_room_facts).files())
+        else:
+            files.update(generate_records(facility, tables[part], part, strict=True).files())
+    files.update(install_files())
+    manifest: dict[str, Any] = {
+        "schema": 1,
+        "parts": parts,
+        "install": f"{INSTALL}/",
+        "install_step": f"{INSTALL}/mml_generated_install.m",
+        "path_step": f"{INSTALL}/mml_generated_path.m",
+    }
+    if "A" in parts:
+        manifest["loader"] = f"{LOADER}.m"
+        manifest["control_room"] = {
+            "values": CONTROL_ROOM[0],
+            "owners": CONTROL_ROOM[1],
+            "applied": False,
+        }
+    files[CONFIG] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    return dict(sorted(files.items()))
+
+
+def write_files(files: Mapping[str, bytes], out: str | Path) -> list[Path]:
+    """Write ``files`` (paths relative to ``out``) into the folder ``out``; the
+    written paths, sorted."""
+    folder = Path(out)
+    written = []
+    for name, data in files.items():
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         written.append(target)
     return sorted(written)

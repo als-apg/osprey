@@ -1243,3 +1243,260 @@ def test_deck_places_derived_from_a_device_list_the_table_does_not_own(facility:
     assert reasons[".AO.PICK.AT.ATIndex"] == (
         "it is derived from .AO.OTHER.DeviceList, which the table does not own"
     )
+
+
+# ── Parts B and C, the control-room block and the export ──────────────────────
+
+
+def _variable(value: record.Value) -> Struct:
+    """A variable of a data-file record, as the recorder writes it."""
+    return record.scalar_struct(
+        [
+            ("class", char("double" if isinstance(value, Numeric) else "char")),
+            ("size", numeric([float(n) for n in value.size])),
+            ("global", Numeric("logical", (1, 1), (0,))),
+            ("sparse", Numeric("logical", (1, 1), (0,))),
+            ("complex", Numeric("logical", (1, 1), (0,))),
+            ("value", value),
+        ]
+    )
+
+
+#: The held data file: a gain, a struct whose unit the model states, a cell.
+HELD = record.scalar_struct(
+    [
+        ("format", char("-v7")),
+        (
+            "variables",
+            record.scalar_struct(
+                [
+                    ("Gain", _variable(numeric(0.5))),
+                    (
+                        "Config",
+                        _variable(
+                            record.scalar_struct(
+                                [
+                                    ("FamilyName", char("PICK")),
+                                    ("UnitsString", char("mm")),
+                                    ("Data", numeric([1.0, 2.0, 3.0])),
+                                ]
+                            )
+                        ),
+                    ),
+                    ("Notes", _variable(Cell((1, 2), (char("a"), char("b"))))),
+                ]
+            ),
+        ),
+    ]
+)
+
+B_TABLE = [
+    ("data/pick.mat#", "data file", "generic", "held/pick.json.gz#"),
+    ("data/pick.mat#Gain", "held data", "generic", "held/pick.json.gz#.variables.Gain.value"),
+    ("data/pick.mat#Config", "held data", "generic", "held/pick.json.gz#.variables.Config.value"),
+    ("data/pick.mat#Config.UnitsString", "unit", "generic", "chans.yaml#id=c:PB:X/unit"),
+    ("data/pick.mat#Notes", "held data", "generic", "held/pick.json.gz#.variables.Notes.value"),
+    ("data/ramp.txt#", "data file", "generic", "held/pick.json.gz#"),
+]
+
+C_TABLE = [
+    ("first.s1", "unit", "generic", "chans.yaml#id=c:PB:X/unit"),
+    ("first.s2c4", "function setting", "ml-only", "vals.csv#path=first.s2c4/value"),
+    ("first.s3", "limit", "generic", "guard.csv#site=s3/value"),
+    ("second.s9", "lattice element", "generic", "deck.json#elements/FamName=QF/Length"),
+    ("second.s10", "decision", "logic", ""),
+]
+
+
+def _ownership(path: Path, rows: list[tuple[str, str, str, str]]) -> Path:
+    head = "value_path,class,owner,fact_path,held,derived_from,reason,source\n"
+    body = "".join(f"{v},{c},{o},{f},,,,\n" for v, c, o, f in rows)
+    path.write_text("# a comment line\n" + head + body)
+    return path
+
+
+@pytest.fixture
+def records_facility(tmp_path: Path) -> Path:
+    """A made-up facility of held data files, channels, typed values and a deck."""
+    root = tmp_path / "facility"
+    (root / "held").mkdir(parents=True)
+    (root / "held" / "pick.json.gz").write_bytes(gzip_bytes(record.dumps(HELD)))
+    (root / "chans.yaml").write_text(yaml.safe_dump([{"id": "c:PB:X", "unit": "mm"}]))
+    (root / "vals.csv").write_text(
+        "path,kind,matlab_class,size,value\nfirst.s2c4,setting,double,1x2,"
+        "3ff0000000000000;4000000000000000\n"
+    )
+    (root / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.1,s3\n")
+    deck = {"elements": [{"FamName": "QF", "Length": 0.25}, {"FamName": "QF", "Length": 0.25}]}
+    (root / "deck.json").write_text(json.dumps(deck))
+    (root / "room.csv").write_text(
+        "path,kind,matlab_class,size,value,source\n"
+        ".AO.PICK.Monitor.Mode,mode string,char,1x6,Online,s:1\n"
+        ".AD.Directory.Data,directory,char,1x5,/data,s:2\n"
+    )
+    return root
+
+
+def gzip_bytes(data: bytes) -> bytes:
+    import gzip
+
+    return gzip.compress(data, mtime=0)
+
+
+def test_part_b_takes_each_value_from_its_fact(records_facility: Path, tmp_path: Path) -> None:
+    """A part B record is the held record with each fact-owned value in place: the
+    count of fact-substituted paths is the generic plus ml-only rows of the table."""
+    table = _ownership(tmp_path / "b.csv", B_TABLE)
+    result = gen.generate_records(records_facility, table, "B")
+    assert sorted(result.records) == ["data/pick.mat", "data/ramp.txt"]
+    assert record.compare(HELD, result.records["data/pick.mat"]) == []
+    substituted = [o for o in result.owners if o.status == "generated"]
+    assert len(substituted) == sum(1 for r in B_TABLE if r[2] in ("generic", "ml-only"))
+    files = result.files()
+    assert set(files) == {
+        "files/data/pick.mat.json",
+        "files/data/ramp.txt.json",
+        "files/SHA256SUMS",
+        "owners-B.csv",
+    }
+    sums = files["files/SHA256SUMS"].decode().splitlines()
+    assert [line.split("  ")[1] for line in sums] == ["data/pick.mat.json", "data/ramp.txt.json"]
+    import hashlib
+
+    assert sums[0].split("  ")[0] == hashlib.sha256(files["files/data/pick.mat.json"]).hexdigest()
+
+
+def test_changing_one_fact_changes_exactly_the_paths_it_owns(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A changed fact changes the values of the rows that name it and nothing else;
+    the difference names the path and both values."""
+    table = _ownership(tmp_path / "b.csv", B_TABLE)
+    before = gen.generate_records(records_facility, table, "B").records["data/pick.mat"]
+    (records_facility / "chans.yaml").write_text(yaml.safe_dump([{"id": "c:PB:X", "unit": "um"}]))
+    after = gen.generate_records(records_facility, table, "B").records["data/pick.mat"]
+    differences = record.compare(before, after)
+    assert differences
+    assert all(d.path.startswith(".variables.Config.value.UnitsString") for d in differences)
+
+
+def test_a_part_b_fact_the_model_does_not_state_is_missing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    rows = [
+        *B_TABLE[:3],
+        ("data/pick.mat#Config.UnitsString", "unit", "generic", "chans.yaml#id=c:XX/unit"),
+    ]
+    table = _ownership(tmp_path / "b.csv", rows)
+    with pytest.raises(gen.MissingFact) as caught:
+        gen.generate_records(records_facility, table, "B")
+    assert "data/pick.mat#Config.UnitsString" in str(caught.value)
+    assert "chans.yaml#id=c:XX/unit" in str(caught.value)
+    lenient = gen.generate_records(records_facility, table, "B", strict=False)
+    assert [m.value_path for m in lenient.missing] == ["data/pick.mat#Config.UnitsString"]
+
+
+def test_a_part_b_record_needs_its_file_row_and_no_logic(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    table = _ownership(tmp_path / "b.csv", B_TABLE[1:2])
+    with pytest.raises(gen.GenerateError, match="states the record"):
+        gen.generate_records(records_facility, table, "B")
+    table = _ownership(tmp_path / "b.csv", [*B_TABLE, ("data/pick.mat#Gain2", "x", "logic", "")])
+    with pytest.raises(gen.GenerateError, match="no logic owner"):
+        gen.generate_records(records_facility, table, "B")
+    table = _ownership(
+        tmp_path / "b.csv",
+        [*B_TABLE, ("data/pick.mat#Nope", "x", "generic", "chans.yaml#id=c:PB:X/unit")],
+    )
+    with pytest.raises(gen.GenerateError, match="no field Nope"):
+        gen.generate_records(records_facility, table, "B", strict=False)
+
+
+def test_part_c_is_one_struct_of_sites_per_stem(records_facility: Path, tmp_path: Path) -> None:
+    """Each stem's stage file is a 1x1 struct of its sites in table order: a typed
+    row, a CSV number, a fact several elements state alike; a logic site is left
+    out and listed."""
+    table = _ownership(tmp_path / "c.csv", C_TABLE)
+    result = gen.generate_records(records_facility, table, "C")
+    first, second = result.records["first"], result.records["second"]
+    assert first.fields == ("s1", "s2c4", "s3")
+    assert first["s1"] == char("mm")
+    assert first["s2c4"] == numeric([1.0, 2.0])
+    assert first["s3"] == numeric(0.1)
+    assert second.fields == ("s9",)
+    assert second["s9"] == numeric(0.25)
+    assert {o.value_path: o.status for o in result.owners}["second.s10"] == "logic"
+    assert set(result.files()) == {"tables/first.json", "tables/second.json", "owners-C.csv"}
+
+
+def test_a_part_c_fact_of_differing_values_is_missing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
+    table = _ownership(tmp_path / "c.csv", C_TABLE)
+    with pytest.raises(gen.MissingFact, match="first.s3"):
+        gen.generate_records(records_facility, table, "C")
+
+
+def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
+    """The control-room values form a struct of the parts at their value paths, and
+    each has one owner row of status stated."""
+    block = gen.control_room(records_facility, "room.csv")
+    assert block.value["AO"]["PICK"]["Monitor"]["Mode"] == char("Online")
+    assert block.value["AD"]["Directory"]["Data"] == char("/data")
+    assert [(o.value_path, o.owner, o.status) for o in block.owners] == [
+        (".AO.PICK.Monitor.Mode", "ml-only", "stated"),
+        (".AD.Directory.Data", "ml-only", "stated"),
+    ]
+    assert block.owners[0].fact_path == "room.csv#path=.AO.PICK.Monitor.Mode/value"
+    assert set(block.files()) == {"control-room.json", "owners-control-room.csv"}
+    assert gen.control_room(records_facility, None).value.fields == ()
+
+
+def test_the_loader_does_not_read_the_control_room_block() -> None:
+    assert "control-room" not in gen._loader(("AO", "AD", "THERING"))
+
+
+def test_the_install_files_are_the_package_files_byte_for_byte() -> None:
+    from importlib.resources import files
+
+    folder = files("osprey_facility.layers.mml").joinpath("matlab", "generated")
+    shipped = {p.name: p.read_bytes() for p in folder.iterdir() if p.name.endswith(".m")}
+    assert gen.install_files() == {f"install/{n}": data for n, data in shipped.items()}
+    assert len(shipped) == 4
+
+
+def test_the_export_writes_parts_install_and_manifest_twice_alike(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    tables = {
+        "B": _ownership(tmp_path / "b.csv", B_TABLE),
+        "C": _ownership(tmp_path / "c.csv", C_TABLE),
+    }
+    first = gen.export(records_facility, tables)
+    assert first == gen.export(records_facility, tables)
+    manifest = json.loads(first["config.json"])
+    assert manifest["parts"] == ["B", "C"]
+    assert manifest["path_step"] == "install/mml_generated_path.m"
+    assert manifest["install_step"] == "install/mml_generated_install.m"
+    assert "control_room" not in manifest
+    assert {n for n in first if n.startswith("install/")} == set(gen.install_files())
+    written = gen.write_files(first, tmp_path / "out")
+    assert {p.relative_to(tmp_path / "out").as_posix() for p in written} == set(first)
+
+
+def test_a_conversion_parameter_step_reads_the_conversion(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A last step Physics2HWParams reads the conversion record before it: the
+    inverse of its factor, as part A's field of that name."""
+    conversion = {"conversion": {"hardware_unit": "A", "physics_unit": "rad", "factor": 4.0}}
+    (records_facility / "conv.yaml").write_text(yaml.safe_dump(conversion))
+    rows = [
+        ("first.s1", "conversion", "generic", "conv.yaml#conversion/Physics2HWParams"),
+        ("first.s2", "conversion", "generic", "conv.yaml#conversion/HW2PhysicsParams"),
+    ]
+    result = gen.generate_records(records_facility, _ownership(tmp_path / "c.csv", rows), "C")
+    assert result.records["first"]["s1"] == numeric(0.25)
+    assert result.records["first"]["s2"] == numeric(4.0)

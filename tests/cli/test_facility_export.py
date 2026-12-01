@@ -1,4 +1,4 @@
-"""``osprey facility export mml``: part A of a Middle Layer configuration, from the model.
+"""``osprey facility export mml``: a Middle Layer configuration, from the model.
 
 Each case copies one initialised demo repo and writes a small made-up model into
 its ``facility/``: a deck, the facts only the Middle Layer has, a form and the
@@ -19,6 +19,8 @@ from click.testing import CliRunner, Result
 
 from osprey import repo_layout
 from osprey.cli.main import cli
+from osprey_facility.layers.mml import generate as gen
+from osprey_facility.layers.mml import record
 from tests._builds import init_project
 
 _TABLE_HEAD = "value_path,class,owner,fact_path,held,derived_from,reason,source\n"
@@ -58,6 +60,26 @@ _NAMES = (
 )
 
 
+_ROOM = "path,kind,matlab_class,size,value,source\n.AD.Directory,directory,char,1x5,/data,s\n"
+
+_HELD = record.scalar_struct(
+    [
+        ("format", record.char("-v7")),
+        (
+            "variables",
+            record.scalar_struct([("E", record.scalar_struct([("value", record.numeric(1.0))]))]),
+        ),
+    ]
+)
+_B_ROWS = [
+    "data/one.mat#,data file,generic,held/one.json#,held,,,",
+    "data/one.mat#E,ring constant,generic,simulation/decks/ring.json#properties/energy,,,,",
+]
+_C_ROWS = [
+    "first.s1,machine name,ml-only,imported/mml-only/names.csv#path=.AD.Machine/value,,,,",
+]
+
+
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A demo repo, initialised once for this module and never edited."""
@@ -76,9 +98,20 @@ def _model(facility: Path, rows: list[str]) -> None:
     only.mkdir(parents=True, exist_ok=True)
     (only / "names.csv").write_text(_NAMES)
     (only / "form.csv").write_text("path,fact,value\n" + "".join(f"{f}\n" for f in _FORM))
+    (only / "control-room.csv").write_text(_ROOM)
     ownership = facility / "mml-export" / "ownership"
     ownership.mkdir(parents=True, exist_ok=True)
     (ownership / "ring-1-A.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in rows))
+
+
+def _records(facility: Path) -> None:
+    """Add the held data file and the tables of parts B and C."""
+    held = facility / "held"
+    held.mkdir(parents=True, exist_ok=True)
+    (held / "one.json").write_bytes(record.dumps(_HELD))
+    ownership = facility / "mml-export" / "ownership"
+    (ownership / "ring-1-B.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _B_ROWS))
+    (ownership / "ring-1-C.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _C_ROWS))
 
 
 @pytest.fixture
@@ -90,9 +123,16 @@ def repo(initialised: Path, tmp_path: Path) -> Path:
     return copy
 
 
-def _export(repo: Path, out: Path, *extra: str, ring: str = "ring", mode: str = "1") -> Result:
+def _export(
+    repo: Path,
+    out: Path,
+    *extra: str,
+    ring: str = "ring",
+    mode: str = "1",
+    parts: tuple[str, ...] = ("A",),
+) -> Result:
     args = ["facility", "export", "mml", "--repo", str(repo), "--ring", ring, "--mode", mode]
-    args += ["--part", "A", "--out", str(out), *extra]
+    args += [a for p in parts for a in ("--part", p)] + ["--out", str(out), *extra]
     # No MATLAB is on the path: the generator is a pure function of the model.
     return CliRunner().invoke(cli, args, env={"PATH": ""})
 
@@ -118,8 +158,19 @@ def test_two_runs_write_the_same_bytes_for_the_whole_of_part_a(repo: Path, tmp_p
         "mml_generated_load.m",
         "owners.csv",
         "record.json",
+        "control-room.json",
+        "owners-control-room.csv",
+        "config.json",
     }
     assert files == _files(second)
+    install = {f"install/{p.name}": p.read_bytes() for p in (first / "install").iterdir()}
+    assert install == gen.install_files()
+    manifest = json.loads(files["config.json"])
+    assert manifest["parts"] == ["A"]
+    assert manifest["control_room"]["values"] == "control-room.json"
+    assert "control-room" not in files["mml_generated_load.m"].decode()
+    room = list(csv.DictReader(files["owners-control-room.csv"].decode().splitlines()[1:]))
+    assert [(r["value_path"], r["status"]) for r in room] == [(".AD.Directory", "stated")]
     owners = list(csv.DictReader(files["owners.csv"].decode().splitlines()[1:]))
     assert {row["status"] for row in owners} == {"generated"}
     assert any(row["value_path"] == ".L{2}.PolynomB" for row in owners)
@@ -159,9 +210,53 @@ def test_a_ring_and_mode_with_no_table_exits_non_zero(repo: Path, tmp_path: Path
     assert "mml-export/ownership/ring-2-A.csv" in result.output
 
 
-def test_only_part_a_is_generated(repo: Path, tmp_path: Path) -> None:
-    """Part A is the only part the generator writes; any other part is a usage error."""
+def test_without_part_every_part_is_written(repo: Path, tmp_path: Path) -> None:
+    """With no --part the command writes parts A, B and C, the install files and the
+    manifest naming the three, twice the same bytes."""
+    _records(_facility(repo))
+    first, second = tmp_path / "first", tmp_path / "second"
+    one = _export(repo, first, parts=())
+    assert one.exit_code == 0, one.output
+    assert _export(repo, second, parts=()).exit_code == 0
+
+    def tree(folder: Path) -> dict[str, bytes]:
+        return {
+            p.relative_to(folder).as_posix(): p.read_bytes()
+            for p in folder.rglob("*")
+            if p.is_file()
+        }
+
+    files = tree(first)
+    assert files == tree(second)
+    assert json.loads(files["config.json"])["parts"] == ["A", "B", "C"]
+    assert {"files/data/one.mat.json", "files/SHA256SUMS", "owners-B.csv"} <= set(files)
+    assert {"tables/first.json", "owners-C.csv"} <= set(files)
+    written = record.loads(files["files/data/one.mat.json"])
+    energy = written["variables"]["E"]["value"]
+    assert energy == record.numeric(_DECK["properties"]["energy"])
+
+
+def test_part_b_alone_writes_its_records_and_no_part_a(repo: Path, tmp_path: Path) -> None:
+    _records(_facility(repo))
+    out = tmp_path / "out"
+    result = _export(repo, out, parts=("B",))
+    assert result.exit_code == 0, result.output
+    names = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    assert "AO.json" not in names and "control-room.json" not in names
+    assert json.loads((out / "config.json").read_text())["parts"] == ["B"]
+    sums = (out / "files" / "SHA256SUMS").read_text().split()
+    assert sums[1] == "data/one.mat.json"
+
+
+def test_an_unknown_part_is_a_usage_error(repo: Path, tmp_path: Path) -> None:
+    """The parts are a fixed choice; any other is a usage error."""
     args = ["facility", "export", "mml", "--repo", str(repo), "--ring", "ring", "--mode", "1"]
-    result = CliRunner().invoke(cli, [*args, "--part", "B", "--out", str(tmp_path / "out")])
+    result = CliRunner().invoke(cli, [*args, "--part", "Z", "--out", str(tmp_path / "out")])
     assert result.exit_code == 2
     assert "--part" in result.output
+
+
+def test_a_part_with_no_table_exits_non_zero(repo: Path, tmp_path: Path) -> None:
+    result = _export(repo, tmp_path / "out", parts=("C",))
+    assert result.exit_code != 0
+    assert "mml-export/ownership/ring-1-C.csv" in result.output
