@@ -14,151 +14,128 @@ the `[Unreleased]` section below when a release is cut.
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-01
+
 ### Added
 
-- A queued Bluesky plan at the *asked* switch position now waits for a person to
-  approve its writes from the write-authorization chip, or with `osprey
-  write-authorization approve`, before it moves anything. While it waits, the
-  queue reads *awaiting approval* and the running plan names who has to approve
-  it and where. It asks again when it needs more writes, a wider range or more
-  time than was approved, up to three times per run. At *allowed* the plan
-  approves itself, as often as it needs; at *off* nothing changes. Turning
-  writes off while a plan waits ends the plan and withdraws its request, so a
-  later approval moves nothing; turning them to *allowed* lets it go on without
-  asking. A plan that sets a channel to `True` or `False` is approved and
-  written as `1` or `0`. A request left by a queue worker that stopped while it
-  waited is withdrawn when the worker starts again. (#2337)
-- The channel roster carries the `idle` a status channel states and the `timeout_s` a command states. (#2892)
-- The example facility has a sample stage and a detector at end station ES1 (#2892, #2893). (#2892)
-- A run that stops while a positioner is still moving writes the positioner's `stopped_by` channel, as the run's owner and through the usual write checks; a refused or failed stop ends the run with an error naming the positioner. (#2892)
-- A plan moves a setpoint that states `started_by`: it writes the target, fires the start command and waits for the command's status; pausing or aborting the run cancels an unfinished move. The start command is no plan device of its own. (#2892)
-- The simulator reads a status that states `responds` as non-idle for `for_s` seconds after each write to its command, then idle. (#2892)
-- The simulator view carries a setpoint's `started_by`, so the simulation moves its readback when the start command is written; the channel roster carries it too. (#2892)
-- A readback on a 1-D waveform channel is recorded as an array of the length the facility file states. A waveform of more than one dimension is no plan device, and the build names each one. (#2893)
-- A facility device that states `acquire` and `results` is a Bluesky detector, named by its device id: a plan triggers it, the trigger waits for the acquire command's status, and each result is recorded under its address. A plan whose devices record one column twice is refused before it writes. The build's plan-device line counts every kind of device. A run describes each column by its channel's value type: text as text, a switch as a boolean, a number as a number; an enum channel is recorded as its word, with its words as the column's choices. (#2893)
-- A plan may mark a channel parameter triggered: the plan fires the device, waits for its act and records it. (#2893)
-- A run's figure and analysis find a Bluesky detector's results, and
-  `list_devices` states each device's kind and the columns a detector records;
-  the dry run rehearses each device with the run's own columns, and names each
-  one it rehearsed against a stand-in. (#2893)
+- Bluesky plans move positioners. A setpoint that states `started_by` is moved
+  by writing the target, firing the start command and waiting for its status; a
+  run that stops while the positioner still moves writes its `stopped_by`
+  channel. A command that states `start_window_s` judges a start with no effect
+  after that window, so a move to where the stage already sits ends after it.
+  (#2892)
+- Bluesky plans trigger detectors. A facility device that states `acquire` and
+  `results` is a detector, named by its device id: a plan triggers it, waits for
+  the acquire command's status and records each result under its address. A
+  plan may mark a channel parameter triggered. A 1-D waveform channel is
+  recorded as an array of the length the facility file states; a waveform of
+  more than one dimension is no plan device, and the build names each one.
+  `list_devices` states each device's kind and the columns a detector records.
+  (#2893)
+- The simulator serves both: a status that states `responds` reads non-idle for
+  `for_s` seconds after a write to its command, and a readback follows its
+  setpoint when the start command is written. The example facility has a sample
+  stage and a detector at end station ES1. (#2892, #2893)
+- A queued Bluesky plan at the *asked* switch position waits for a person to
+  approve its writes, from the write-authorization chip or with `osprey
+  write-authorization approve`, before it moves anything. The queue reads
+  *awaiting approval* and names who has to approve. The request covers every
+  write the plan's devices make, a triggered command as well as a setpoint, and
+  the approval prompt states them per channel with value and count. The plan
+  asks again when it needs more writes, a wider range or more time, up to three
+  times per run. At *allowed* the plan approves itself; turning writes off while
+  it waits ends the plan and withdraws the request. (#2337)
+- The Bluesky results table plots an array cell, such as a detector's spectrum:
+  the cell shows a small sketch, and clicking it opens its plot under the table.
+  The CSV export writes an array cell as one field holding its list.
 - An application's backend can read and search a qmd corpus. A `runtime: osprey`
   container lists the corpora it needs under `containers.<key>.corpora` in
   `app.yml`; each is bound read-only into the container, and
   `osprey.apps.sdk.corpus(name)` gives its directory (`path`) and its search
   (`search(query, limit=...)`, raising `CorpusUnavailable` while the sidecar is
   down). `osprey validate` and `osprey build` refuse a name `services.qmd.corpora`
-  does not declare with a `source`. The plugin's `build-app` skill covers it. (#3114)
-- The design system's icon set gains `clipboard-list`, for a panel that shows
-  procedures or checklists. A panel's `icon:` (`web.panels.<id>.icon`, an
-  application's `app.yml`) can name it. (#3122)
-- A CANOPY screen library may hold a `navigation.json` beside `screens/`, which
-  orders and groups its screens in the viewer's sidebar. `osprey build` admits
-  the file, and refuses one the viewer would not draw as written or that names a
-  screen the library does not hold.
+  does not declare with a `source`. (#3114)
 - The model name under the Agent chat's composer opens a menu of the models the
   provider serves. A pick switches the chat from its next prompt on; a new
   conversation, or a trip to the terminal and back, starts on the deployment's
   model again.
-- A command fired under a further address of its wiring record waits on that record's status.
-- The Health panel shows how often the web terminal stalled for more than half a
-  second in the last hour, and the longest stall.
+- A panel tile in the Web Terminal shows that it is loading: a thin bar sweeps
+  along the tile's top edge until the panel can be driven. The bar is a
+  design-system primitive (`.osprey-loading-bar`, `loading.js`), and
+  `renderState(host, {loading: true, message})` (`panel-state.js`) fills a pane
+  that waits for its first data with the same mark; the built-in panels and the
+  application template use it. `markPageReady()` now also tells the terminal
+  (`{type: 'osprey-page-ready', state: 'ready' | 'failed'}`).
+- The Health panel shows how often the web terminal's event loop was held for
+  more than half a second in the last hour, and the longest hold; the terminal
+  logs a warning with the length for each one.
+- A CANOPY screen library may hold a `navigation.json` beside `screens/`, which
+  orders and groups its screens in the viewer's sidebar. `osprey build` admits
+  the file, and refuses one the viewer would not draw as written or that names a
+  screen the library does not hold.
+- The design system's icon set gains `clipboard-list`, which a panel's `icon:`
+  can name. (#3122)
 - The example facility's booster `BR` has a physics model: a static periodic
   deck of the 75 m ring (24 bends, 32 quadrupoles, 32 correctors, 20 BPMs) and
   a measurement file, so the simulator serves `[BR, BTS, LTB, SR]` and the
-  booster's BPM positions read its closed orbit. The graph example `q1c` lists
-  up to 1000 devices, since the example now holds 537 magnets.
-- A positioner move, a trigger and an acquisition whose command states `start_window_s` judge a start with no effect after that window, so a move to where the stage already sits ends after it.
+  booster's BPM positions read its closed orbit.
 - `control_system.connector.virtual_accelerator.evolve: true` runs the
   simulator's time-driven models in process, so a test of an application can
   take shots with no container: state it in the `profile=` of
-  `osprey.apps.sdk.testing.synthetic_deployment`. A shot's outcome lives in the
-  connector that took the request.
-- The web terminal logs a warning, with the length, each time its event loop was
-  held for more than half a second, so a page that froze has a line in the log.
-- **A panel tile in the Web Terminal shows that it is loading.** A thin bar
-  sweeps along the tile's top edge from the moment the panel is opened or
-  reloaded until the panel can be driven, with *Loading* and the panel's name
-  on a tile still blank after 0.4 s and a line that says so after 8 s.
-  `markPageReady()` now also tells the terminal
-  (`{type: 'osprey-page-ready', state: 'ready' | 'failed'}`), and the bar is a
-  design-system primitive (`.osprey-loading-bar`, `.osprey-loading`,
-  `loading.js`) that the start-up screen uses too.
-
-  **Loading looks the same in every panel.** `renderState(host, {loading: true,
-  message})` (`panel-state.js`) fills a pane that waits for its first data with
-  the same mark and bar, and the Logbook, Knowledge, Health, Channels,
-  Artifacts, Events, Bluesky and optimizer panels, the terminal's drawers
-  and the application template use it in place of their own spinners and bare
-  "Loading..." lines. A region that already shows data keeps it while it reads
-  again.
-- The Bluesky results table plots an array cell, such as a detector's spectrum: each array cell shows a small sketch, and clicking it opens its plot under the table. The CSV export writes an array cell as one field holding its list, and the default figure names each array column it does not draw. The cell whose plot is open is shown as selected, like the chosen plan.
-- A Virtual Accelerator turn-by-turn monitor may now state a button pickup. The
-  ring's `turn_by_turn` settings state `pickup` for every monitor, or `pickups`
-  for single ones: a round pipe's radius, button angles and button width, or a
-  table of button responses on a grid for any other chamber, with the buttons
-  each plane adds and subtracts and an optional scale. The monitor's sum and
-  positions are then formed from the button signals at the beam position each
-  turn, so the sum depends on where the beam is and a position far from the
-  centre shows the pickup's own distortion. Each button takes a gain,
-  `button_<n>` on the monitor's `turn_sum` record, so uneven or dead buttons
-  show as a position offset. A monitor that states no pickup reads as before,
-  bit for bit. With a pickup, a centred beam reads the same sum as before to
-  floating-point rounding. The served positions are the raw difference over sum
-  times the scale; no linearisation is applied.
-- A turn-by-turn ring of the Virtual Accelerator takes an aperture per element.
-  The new `apertures` list of the `turn_by_turn` settings states a chamber for
-  the elements of a pyAT class, for a named deck element or for a range along
-  the ring, beside the ring-wide `aperture`; a rectangular aperture may state
-  `[low, high]` limits per plane, so a chamber that opens to one side is stated
-  as it is. A shot and the trajectory response both track through them.
-- A turn-by-turn ring launches its bunch in six dimensions. The `turn_by_turn`
-  block's `jitter` takes all six coordinates (`x`, `px`, `y`, `py`, `delta`,
-  `ct`), `twiss` states the optics the beam arrives with and `mismatch` a factor
-  on their beta functions. New wiring signals `offset_<coordinate>` and
-  `mismatch_<plane>` hold a static injection error and the mismatch as
-  setpoints, so a scenario's `overrides` state them and a client moves them
-  between shots. A block that states none of this launches as before.
-- A Virtual Accelerator turn-by-turn monitor's sum now takes its own gain. A
-  scenario states `gain` on a monitor's `turn_sum` record, and that monitor's
-  sum reads the injected bunch and the stored beam times it, before the sum's
-  noise and floor, so monitors no longer all read the same sum for the same
-  charge. Positions are untouched.
-- A turn-by-turn ring kicks a shot with pulsed magnets. A wiring record with
-  `engine: {signal: pulsed_kick, plane: x}` names a deck element and holds the
-  magnet's setting; `scale` converts it to radians and `pulse` states the share
-  of the kick on each turn from the first. The kick acts on the tracked shot
-  only, never on the closed orbit, so an injection kicker's set point moves the
-  first turns.
-- A turn-by-turn ring says what became of its last shot. Three new wiring
-  signals beside `turns_tracked`: `shot_status` (`1` tracked, `2` the bunch could
-  not be set up, `3` an unexpected error), `turns_survived` (the last turn the
-  beam reached the last armed monitor) and `monitors_reached` (the armed monitors
-  the beam reached on the first turn). A shot that is not tracked is now logged
-  with its reason, an unexpected error with its traceback, instead of reading as
-  a lost beam.
-- The example facility takes its stage and detector signal roles from the shared vocabulary; its `vocabulary/signals.yaml` declares only `counts_readback` and `spectrum_readback`.
+  `osprey.apps.sdk.testing.synthetic_deployment`.
+- The Virtual Accelerator's turn-by-turn ring models more of a real shot. Each
+  is stated in the ring's `turn_by_turn` settings or its wiring, and a ring that
+  states none of it behaves as before:
+  - a button pickup per monitor (`pickup`, `pickups`), so sum and positions are
+    formed from the button signals and show the pickup's own distortion, with a
+    gain per button;
+  - an aperture per element (`apertures`), by pyAT class, element name or range,
+    with `[low, high]` limits per plane;
+  - a bunch launched in six dimensions: `jitter` on all six coordinates, the
+    arriving `twiss`, a `mismatch` factor, and `offset_<coordinate>` and
+    `mismatch_<plane>` setpoints a scenario or a client moves between shots;
+  - a gain on a monitor's sum (`gain` on its `turn_sum` record);
+  - pulsed magnets (`engine: {signal: pulsed_kick, plane: x}`) that kick the
+    tracked shot only, never the closed orbit;
+  - what became of the last shot: `shot_status`, `turns_survived` and
+    `monitors_reached` beside `turns_tracked`.
 
 ### Changed
 
-- A command whose status states `idle` and which states `timeout_s` is a triggerable device, fired and waited for, and no longer a settable. (#2893)
-- An application's `vendor:` entry may carry its version in a directory of `into`
-  instead of the file name (`panel/vendor/pdfjs-6.5.438/wasm/jbig2.wasm`), so a
-  library that loads sibling files by fixed names can be declared. The version
-  still counts only as a whole token of one path component, and an entry whose
-  `into` carries it nowhere is still refused. (#3124)
-- The channel finder starts the alarm feed when it comes up instead of on the first `alarms` request, that route waits at most 0.25 s for a feed still loading before answering `alarm feed still loading`, and the graph index's `statistics` and `ontology` answers are served from memory until the index file changes.
-- **Breaking change:** every `app.yml` declares `contract: 1`, the application
-  contract it is written for; `osprey build`, `osprey app check` and
-  `osprey validate` refuse a missing or different number, and `osprey build`
-  now runs the app import rules too.
-- One release workflow, `release-package.yml`, now publishes both released
-  component packages (`osprey-connectors-v*`, `osprey-facility-v*`) from a single
-  stream table, and each stream gates on its own CI lanes. `osprey-panels` is
-  not published and has no tag stream. The
-  connectors compatibility lanes are generalised to osprey-facility, and the
-  framework release verifies every declared package floor together. A
-  hyphenated pre-release tag such as `-rc1` is refused; use `rc1`.
-- The framework, `osprey-facility`, `osprey-optimizer` and `pyaml-cs-osprey` require `osprey-connectors>=2026.11.16`, the first release whose simulator serves a status that leaves its idle value for a stated time after a write to its command (`responds`) and moves a readback when its start command is written (`started_by`), and that carries `osprey_connectors.command.fire`. Against an older release a facility that states `responds` would build and its status would never leave idle.
+- **Breaking change:** the facility source tree under `data/facility/` is
+  regrouped, and a tree still laid out the old way is refused. Sources move:
+
+  - `classes.yaml`, `signals.yaml` to `vocabulary/`
+  - `models.yaml`, `seeds.yaml`, `decks/`, `measurement/`, `scenarios/` to
+    `simulation/`
+  - `fixes.yaml`, `documents.yaml`, `policy.yaml` to `provenance/`
+  - `benchmarks/cross_paradigm/queries/` to `benchmarks/channel_finder/`
+
+  `identity.yaml`, `limits.yaml`, `records/`, `knowledge/`, `ariel/` and
+  `imported/` stay. Authored `deck:` values change from `decks/<model>.json` to
+  `simulation/decks/<model>.json`. Every command that reads or writes the tree
+  (`osprey build`, `osprey validate`, `osprey facility validate`, `show` and
+  `import`, `osprey scaffold pull`) now stops before reading anything when a
+  retired path is present and prints the `mkdir -p`, `git mv` (or `mv`) and
+  `deck:` edit lines that move the tree; when nothing listed needs you first, the
+  block's last line runs `osprey init --revalidate <repo>`. A file present at
+  both an old and a new path is reported and left to you. To migrate, run
+  `osprey init --revalidate`, or paste the printed lines; the tree then builds to
+  the same facts as before. `osprey init` writes the new layout.
+
+  App repositories that build trees for `osprey.apps.sdk.testing.write_tree`
+  update the keys by hand: `models.yaml` becomes `simulation/models.yaml`, and
+  likewise for the other moved files and directories; `model()` now defaults to
+  the new models file.
+
+  A machine repository mounted from another repository (`machine:`) is moved in
+  that repository, not by `--revalidate` in the deployment, which lists it under
+  what is left for you. Upgrade OSPREY in every deployment that mounts it first;
+  each deployment's builds then refuse the machine and print the commands that
+  move it. Next, move the machine repository (upgrade OSPREY there, run
+  `osprey init --revalidate` or the printed commands, commit), then commit the
+  new submodule commit in each deployment. An older OSPREY reads a moved machine
+  without the moved files and says nothing, so the upgrade comes first.
 - **Breaking change:** the deployment root no longer has a `data/` directory,
   and the `data:` profile key is retired. Sources move:
 
@@ -266,6 +243,20 @@ the `[Unreleased]` section below when a release is cut.
   `osprey.service` or `ci-extra.yml` anywhere else is listed with its line
   number and never rewritten: in `systemctl --user enable osprey.service` it is
   the unit's name, not the file.
+- New profiles now require OSPREY 2026.12.0 or later (`requires_osprey_version:
+  '>=2026.12.0'`), because the regrouped repo layout needs this release to read;
+  an older OSPREY stops with the version message on such a repo instead of
+  reading it in part.
+- **Rebuild required:** after upgrading, run `osprey build`. The python executor
+  refuses agent code on a build output without the protected-path list it now
+  writes, and `osprey up` and `osprey restart` refuse to start such a build
+  unless you pass `--as-built`. `osprey build` warns when your profile states a
+  path-shaped value under a configuration key OSPREY does not know as a path;
+  that path is not protected.
+- **Breaking change:** every `app.yml` declares `contract: 1`, the application
+  contract it is written for; `osprey build`, `osprey app check` and
+  `osprey validate` refuse a missing or different number, and `osprey build`
+  now runs the app import rules too.
 - **Breaking change:** the example facility's booster bends and quadrupoles no
   longer have a current and status per magnet. The 64 addresses
   `BR:MAG:{DIPOLE,QF,QD}:NN:CURRENT:{SP,RB}` and `:STATUS:{READY,FAULT}` are gone; each
@@ -273,48 +264,11 @@ the `[Unreleased]` section below when a release is cut.
   `BR:MAG:{DIPOLE,QF,QD}-RAMP:01:CURRENT:{SP,RB}`. The booster gains 16
   horizontal and 16 vertical correctors (`BR:MAG:{HCM,VCM}:NN`, limited to ±6 A)
   and 12 more BPMs.
-- **Rebuild required:** after upgrading, run `osprey build`. The python executor
-  refuses agent code on a build output without the protected-path list it now
-  writes, and `osprey up` and `osprey restart` refuse to start such a build
-  unless you pass `--as-built`. `osprey build` warns when your profile states a
-  path-shaped value under a configuration key OSPREY does not know as a path;
-  that path is not protected.
-- The framework requires `osprey-facility>=2026.11.1`, the first release that carries the regrouped facility tree.
-- The framework requires `osprey-facility>=2026.11.2`, the first release that states start and stop commands, detectors and the stage and detector signal roles.
-- **Breaking change:** the facility source tree under `data/facility/` is
-  regrouped, and a tree still laid out the old way is refused. Sources move:
-
-  - `classes.yaml`, `signals.yaml` to `vocabulary/`
-  - `models.yaml`, `seeds.yaml`, `decks/`, `measurement/`, `scenarios/` to
-    `simulation/`
-  - `fixes.yaml`, `documents.yaml`, `policy.yaml` to `provenance/`
-  - `benchmarks/cross_paradigm/queries/` to `benchmarks/channel_finder/`
-
-  `identity.yaml`, `limits.yaml`, `records/`, `knowledge/`, `ariel/` and
-  `imported/` stay. Authored `deck:` values change from `decks/<model>.json` to
-  `simulation/decks/<model>.json`. Every command that reads or writes the tree
-  (`osprey build`, `osprey validate`, `osprey facility validate`, `show` and
-  `import`, `osprey scaffold pull`) now stops before reading anything when a
-  retired path is present and prints the `mkdir -p`, `git mv` (or `mv`) and
-  `deck:` edit lines that move the tree; when nothing listed needs you first, the
-  block's last line runs `osprey init --revalidate <repo>`. A file present at
-  both an old and a new path is reported and left to you. To migrate, run
-  `osprey init --revalidate`, or paste the printed lines; the tree then builds to
-  the same facts as before. `osprey init` writes the new layout.
-
-  App repositories that build trees for `osprey.apps.sdk.testing.write_tree`
-  update the keys by hand: `models.yaml` becomes `simulation/models.yaml`, and
-  likewise for the other moved files and directories; `model()` now defaults to
-  the new models file.
-
-  A machine repository mounted from another repository (`machine:`) is moved in
-  that repository, not by `--revalidate` in the deployment, which lists it under
-  what is left for you. Upgrade OSPREY in every deployment that mounts it first;
-  each deployment's builds then refuse the machine and print the commands that
-  move it. Next, move the machine repository (upgrade OSPREY there, run
-  `osprey init --revalidate` or the printed commands, commit), then commit the
-  new submodule commit in each deployment. An older OSPREY reads a moved machine
-  without the moved files and says nothing, so the upgrade comes first.
+- The framework requires `osprey-facility>=2026.11.2` and
+  `osprey-connectors>=2026.11.16`; `osprey-optimizer` and `pyaml-cs-osprey`
+  require the same connectors release. These are the first releases that carry
+  the regrouped facility tree, start and stop commands, detectors, and a
+  simulator that serves `responds` and `started_by`.
 - Every framework reader of `facility.json` checks the document's version header
   and uses none of a document whose version it does not declare: a reader that
   refuses an unreadable file refuses it, a soft reader treats it as absent, and
@@ -322,7 +276,6 @@ the `[Unreleased]` section below when a release is cut.
   refuses a write when the facility document is missing, unreadable, of an
   undeclared version, not an object, or without a channel list. The facility
   description no longer imports the framework, click or pyaml-cs-osprey.
-- A further address of a wiring record (under `also`) settles on the record's readback within the record's `tolerance`, in the Bluesky device file and in `osprey.runtime.settle`.
 - Each simulator instance of a deployment has an active scenario set of its own,
   so the live stand-in can run a set of errors while the virtual accelerator runs
   the clean model. `osprey sim apply` and `osprey sim list` take
@@ -341,47 +294,38 @@ the `[Unreleased]` section below when a release is cut.
   set and prints the set it followed until then. Until the build, both instances
   follow the `va` set, the commands say so, and `--target standin` is refused. A
   deployment with one instance behaves and renders as before.
-- The approval prompt states what each launch writes, per channel with its value and count, from the launch's own pre-flight walk; a plan that does not declare `writes: true` and would write is refused before its first write (#2892, #2893).
-- The second limits finding of `osprey facility validate` lists every limits record that serves its setpoint not writable, each with what it lacks: a missing `min_value` or `max_value` on a float or int setpoint, `writable: true` on any other. A record marked `writable: false` is no longer listed.
-- A panel's static files are now stored by the browser and revalidated with an `ETag` (`Cache-Control: no-cache`, answered `304`) instead of being sent whole on every use, text answers over 1 KB leave the web terminal gzipped, and a panel page names the shared style sheets, images and fonts at the shell's fingerprinted immutable address. The rendered nginx config reaches each terminal through a named `upstream` with `keepalive`, and the unauthenticated asset location forwards `Accept-Encoding` and the conditional headers.
-- A device's place from its `located_in` claims no longer waits on a claim that is contested: a contested claim removes only itself, a claim is coarse only beside an accepted one, and the accepted claims that remain must agree on one place (of a place and a place inside it, the finer). A device whose claims disagree only on the unit of a rack the other claims agree on is now placed in that rack; no claim's unit is copied, and a key with no accepted claim still projects nothing.
-- New profiles now require OSPREY 2026.12.0 or later (`requires_osprey_version:
-  '>=2026.12.0'`), because the regrouped repo layout needs this release to read;
-  an older OSPREY stops with the version message on such a repo instead of
-  reading it in part.
-- A channel's `unit` and settle `tolerance` are fields of the channel roster's `ChannelRecord`; the Bluesky device-file writer reads them, and each command's completion, off the roster instead of from separate tables. The device file is unchanged.
-- Each column of a run's data states its shape. The bridge bounds a run's live buffer in bytes, `bluesky.live_max_bytes_per_run`, which replaces `bluesky.live_max_rows_per_run`. `get_run_data` gives an array column too wide for one answer as each cell's length, min and max, and the results table shows an array cell as its length and range.
-- **The Web Terminal's shell page fetches its own style sheets in two requests
-  instead of twenty-three.** The sheets the shell owns are served concatenated
-  at fingerprinted, immutable addresses (`/static/_v/<fingerprint>/_bundle/base.css`
-  ahead of the vendored sheets, `…/shell.css` behind them), in the order the
-  page used to link them, compressed and kept by the browser until a file
-  changes. Each sheet is still served at its own address for the pages that
-  link it singly. A sheet is added to the shell in `SHELL_STYLE_BUNDLES`
-  (`web_terminal/app.py`), not as a `<link>` in `index.html`.
-- The web terminal reads the simulator view of a project that has a simulator as
-  it starts, before its panel servers are launched, and the health panel runs its
-  first refresh once the terminal is ready instead of on the first `/checks`
-  request. On a large facility the first page loaded after a start then does not
-  wait seconds on that first read. Start-up waits at most 20 s for the view; a
-  read that takes longer is left running and logged. A start-up refresh that
-  abandoned a worker thread is not kept and suppresses nothing: the first
-  `/checks` answers `warming` and starts a refresh of its own.
-- A Virtual Accelerator monitor's read-out faults now act on its turn-by-turn
-  arrays as they act on its orbit reading. The `offset`, `gain`, `polarity`,
-  `noise` and `roll` a scenario states on a monitor's orbit reading reach
-  `turn_x` and `turn_y` in the same order, so first-turn steering is rehearsed
-  on the imperfect monitors the closed-orbit tools already see.
+- A command whose status states `idle` and which states `timeout_s` is a triggerable device, fired and waited for, and no longer a settable. (#2893)
+- Each column of a run's data states its shape. The bridge bounds a run's live buffer in bytes, `bluesky.live_max_bytes_per_run`, which replaces `bluesky.live_max_rows_per_run`. `get_run_data` gives an array column too wide for one answer as each cell's length, min and max.
+- `ariel.vocabulary.path` reads a relative path inside `data/facility/` as the
+  render's copy of a facility file, beside the `config.yml` that states it: the
+  path the build states for a shipped vocabulary, which a profile may state too.
+  Any other relative path still names a file under the project root.
+- A Virtual Accelerator monitor's read-out faults (`offset`, `gain`,
+  `polarity`, `noise`, `roll`) now act on its turn-by-turn arrays as they act on
+  its orbit reading.
 - A `calibration` on a Virtual Accelerator turn-by-turn wiring record now stops
   `osprey facility validate` and `osprey build`. The engine never read it, so
   the record was served unconverted while the facility file said otherwise.
   Remove it; a monitor's own sum scale is the `gain` fault of its `turn_sum`
   record.
-- `ariel.vocabulary.path` reads a relative path inside `data/facility/` as the
-  render's copy of a facility file, beside the `config.yml` that states it: the
-  path the build states for a shipped vocabulary, which a profile may state too.
-  Any other relative path still names a file under the project root.
-- A queued plan asks for approval of every write its devices make, a triggered command or a command a move fires as well as a setpoint, so a plan that only triggers waits for approval like one that sets. A plan that does not declare `writes: true` and would write is refused before anybody is asked to approve it (#2892, #2893).
+- The second limits finding of `osprey facility validate` lists every limits record that serves its setpoint not writable, each with what it lacks: a missing `min_value` or `max_value` on a float or int setpoint, `writable: true` on any other. A record marked `writable: false` is no longer listed.
+- A device's place from its `located_in` claims no longer waits on a claim that is contested: a contested claim removes only itself, a claim is coarse only beside an accepted one, and the accepted claims that remain must agree on one place (of a place and a place inside it, the finer). A device whose claims disagree only on the unit of a rack the other claims agree on is now placed in that rack; no claim's unit is copied, and a key with no accepted claim still projects nothing.
+- An application's `vendor:` entry may carry its version in a directory of `into`
+  instead of the file name (`panel/vendor/pdfjs-6.5.438/wasm/jbig2.wasm`), so a
+  library that loads sibling files by fixed names can be declared. The version
+  still counts only as a whole token of one path component, and an entry whose
+  `into` carries it nowhere is still refused. (#3124)
+- The Web Terminal loads faster. The shell page fetches its own style sheets in
+  two requests instead of twenty-three, a panel's static files are kept by the
+  browser and revalidated with an `ETag`, and text answers over 1 KB are
+  gzipped. A sheet is added to the shell in `SHELL_STYLE_BUNDLES`
+  (`web_terminal/app.py`), not as a `<link>` in `index.html`. The rendered nginx
+  config reaches each terminal through a named `upstream` with `keepalive`.
+- On a large facility the first page after a start no longer waits seconds: the
+  web terminal reads the simulator view as it starts (waiting at most 20 s), the
+  health panel runs its first refresh once the terminal is ready and answers
+  `warming` until then, and the channel finder starts the alarm feed when it
+  comes up instead of on the first `alarms` request.
 
 ### Removed
 
@@ -418,36 +362,21 @@ the `[Unreleased]` section below when a release is cut.
 
 ### Fixed
 
-- The run export's CSV keeps every sample of an array cell, and a stored run's data serves an integer reading as an integer, as a live run does. (#2893)
-- The run export's CSV spells every number as the Results panel's own CSV
-  export does (`2`, not `2.0`; `1e+21`, not `1e21`), so a run's CSV reads the
-  same whichever button produced it. An integer keeps every digit. (#2893)
-- MCP servers no longer wait about 8 s at every start on a host without
-  internet. The framework's servers, app tool servers and the `hello-world`
-  example server start FastMCP without its banner, which is what asked PyPI
-  for a newer FastMCP release before the server answered `initialize`. (#3090)
-- Every session the web terminal's sidebar lists can be deleted. A session only
-  the agent record holds, with the operator named on it, was refused with "No
-  such session"; it is now deleted like any other, and another operator's
-  session is still refused. A stream of audit rows with no conversation in it is
-  no longer listed as an "Untitled session" once the record outgrows one scan. (#3110)
-- The qmd search client dials the sidecar directly and no longer follows the
-  environment's proxy variables. A process handed `HTTP_PROXY` without a matching
-  `NO_PROXY` entry, as an application container that lists `corpora` is on a
-  host behind a proxy, sent every search to the proxy and got its refusal back. (#3120)
-- An application's corpus search (`corpus(name).search`) no longer runs the qmd
-  sidecar's LLM reranker. On a host without a GPU a query took 20 to 30 seconds,
-  so a healthy sidecar read as `CorpusUnavailable` or the panel's request timed
-  out; the keyword and vector legs now rank the hits and a query answers at once. (#3127)
-- The abort texts in the Bluesky panel, the `stop_run` tool, its approval prompt and the agent's skill no longer say the hardware stays where it is: a device with a stop command is sent it, and one without keeps moving to its target.
-- An application backend served by the testing kit (`osprey.apps.sdk.testing`)
-  no longer refuses every write as `owner_unknown`. `serve(login)` now gives a
-  container that drives the target the login-to-tier map a build stages for it,
-  each admitted owner at the login's write ceiling, and `serve(login,
-  tiers={owner: "never"})` states another tier for a test of a refusal.
-- A tool approval or question card that arrives in the chat view no longer takes
-  the keyboard focus. Focus stays in the field or panel you are using, so a Space
-  or Enter meant for it cannot answer the card; a screen reader announces the card.
+- The web terminal no longer stops answering for seconds at a time on a large facility. A full garbage collection walked every object of the facility data the terminal holds and kept every thread waiting; that data is now kept out of collection once start-up has read it.
+- A shared container that answers for the logins it serves (a Bluesky lane, the
+  optimizer, an application backend that sets `drives_target`) is staged at the
+  highest tier a login in `control_system.login_tiers` holds, not at the root
+  render's `control_system.writes`. A deployment whose root render is `never`
+  and whose tiers lift single logins to `asked` or `allowed` had every write
+  through such a container refused `tier_never`, whoever asked. Each write is
+  still held to its owner's tier and switch; the dispatch worker keeps the tier
+  of the render it runs. Rebuild to restage the containers' configs.
+- A plan that writes to the machine without declaring `writes: true`, or that
+  was registered with no authoring metadata, is refused: at validation, and
+  before its first write. Before, the first passed validation and the second
+  could write anything its devices stated.
+- A channel whose address holds `.` or `/` (an EPICS field such as `.RBV`) is no Bluesky plan device, and the build names each one. Before, such a channel passed the launch checks and the approval, then aborted the run at its first reading.
+- A setpoint paired with a waveform readback, or a waveform setpoint whose move cannot be confirmed, is no longer offered as a plan device; the build names each one.
 - A Bluesky queue add that the queue server does not answer in time is checked
   against the queue before its draft revision is freed: an item that carries the
   add's run id counts as the add, so a retry cannot queue the plan a second time.
@@ -459,6 +388,8 @@ the `[Unreleased]` section below when a release is cut.
   plan. "Add to queue" and "Run" now stop and show the reason when the bridge
   refused an edit that the form still shows, or when a number field holds text
   the form cannot read.
+- The abort texts in the Bluesky panel, the `stop_run` tool, its approval prompt and the agent's skill no longer say the hardware stays where it is: a device with a stop command is sent it, and one without keeps moving to its target.
+- Reading a running scan's data no longer fails with `HTTP 500` when a channel returns an array, and a run whose data holds a cell that is not a number, text or array now loads, with that cell reading `refused`. A live run and a stored run serve the same values, and the run export's CSV spells every number as the Results panel's own CSV export does. (#2893)
 - The hierarchical channel finder's `get_options` now offers the options under every
   value a level above is selected with. Selecting all twelve storage-ring sectors used
   to offer only the first sector's devices, so a request for every storage-ring BPM
@@ -469,80 +400,54 @@ the `[Unreleased]` section below when a release is cut.
   its headline. The hierarchical channel finder is also told to select options only by
   the names `get_options` lists, since a wildcard or a name built from a pattern is
   refused.
-- A run column whose descriptor states its shape with numpy integers (a device that computes the size from an array) now shows that shape, on the live and the stored run; it showed none.
-- Validating a session plan now refuses a plan that writes to the machine without declaring `writes: true`, in the words the launch uses; before, the plan passed validation and was refused only when launched.
-- In the example facility, the booster's 20 BPM valid flags and its DCCT current
-  no longer read a healthy beam while the gun is off or a screen is in the beam
-  before or inside the booster: they follow the injector's gate chain, reading
-  `FALSE` and 1% of the current, as the transfer lines' beam readings do.
-- In the example facility, the ES1 detector head temperature `ES1:DET:MCA:01:TEMPERATURE:RB` reads about 25 °C instead of 0 °C.
+- A channel listed under a wiring record's `also` is read with that record's signal, readback pair, unit, settle tolerance and completion: in the facility facts the agent reads, the simulator view, the plan devices and the channel roster. Such a channel used to be reported as carrying no signal.
+- The limits file (`channel_limits.json`) marks a bool, enum, string or waveform setpoint writable when its limits record says `writable: true`.
 - The build refuses a facility MCP server whose write tool (in `writes:` or its
   gated `permissions` entries) takes the name of a framework tool: `execute`,
   `execute_file`, `pyaml_measure`, `channel_write` or any `queue_*` name. Rename
   the tool on the server. Applications already follow this rule.
-- The facility facts the agent reads now count a channel listed under a wiring record's `also` with that record's signal and readback pair. Such a channel used to be reported as carrying no signal, and a setpoint's further address was left out of the paired setpoints.
-- The simulator view, the plan devices and the channel roster read a further address's unit, settle tolerance and completion from its wiring record.
-- Text a new deployment is handed names what it really holds: the build README
-  draws the facility tree the repo has, rendered comments cite package names
-  instead of source-checkout paths, and `osprey channel-finder benchmark --help`
-  names the output directory it writes to.
-- The `README.md` that `osprey init` writes names only the entries the new
-  repository has: a `hello-world` repository is no longer told about `tiers/`,
-  `apps/` or `watchdogs/`, and the CI pipeline files appear only where they were
-  emitted.
-- `osprey init --revalidate` stops with a refusal when git does not answer within 30 s, instead of waiting without limit.
-- The limits file (`channel_limits.json`) marks a bool, enum, string or waveform setpoint writable when its limits record says `writable: true`.
-- Reading a running scan's data no longer fails with `HTTP 500` when a channel returns an array. A live run and a stored run now serve an array reading as the same list of numbers.
-- Aborting a run while a detector or another triggered device is acquiring ends the run as aborted. The pause that begins the abort now waits for the trigger it cut to end; before, the abort could arrive first and the run ended as failed.
-- A channel whose address holds `.` or `/` (an EPICS field such as `.RBV`) is no Bluesky plan device, and the build names each one. Before, such a channel passed the launch checks and the approval, then aborted the run at its first reading.
-
-  A setpoint of more than one dimension is no Bluesky plan device either, and the build names each one, as it does a readback of more than one dimension.
+- MCP servers no longer wait about 8 s at every start on a host without
+  internet. The framework's servers, app tool servers and the `hello-world`
+  example server start FastMCP without its banner, which is what asked PyPI
+  for a newer FastMCP release before the server answered `initialize`. (#3090)
+- The qmd search client dials the sidecar directly and no longer follows the
+  environment's proxy variables. A process handed `HTTP_PROXY` without a matching
+  `NO_PROXY` entry, as an application container that lists `corpora` is on a
+  host behind a proxy, sent every search to the proxy and got its refusal back. (#3120)
+- Every session the web terminal's sidebar lists can be deleted. A session only
+  the agent record holds, with the operator named on it, was refused with "No
+  such session"; it is now deleted like any other, and another operator's
+  session is still refused. A stream of audit rows with no conversation in it is
+  no longer listed as an "Untitled session" once the record outgrows one scan. (#3110)
+- A tool approval or question card that arrives in the chat view no longer takes
+  the keyboard focus. Focus stays in the field or panel you are using, so a Space
+  or Enter meant for it cannot answer the card; a screen reader announces the card.
+- A session whose first prompt is an instruction is no longer titled with the
+  opening words of a reply to it, such as "I'd be happy to". The prompt is sent
+  to the naming model as text to name, and a reply that answers it is discarded,
+  so the session keeps the title made from its first prompt.
+- An application backend served by the testing kit (`osprey.apps.sdk.testing`)
+  no longer refuses every write as `owner_unknown`. `serve(login)` now gives a
+  container that drives the target the login-to-tier map a build stages for it,
+  each admitted owner at the login's write ceiling, and `serve(login,
+  tiers={owner: "never"})` states another tier for a test of a refusal.
 - `osprey build` no longer warns about an unrecognized top-level entry for a
   directory the profile names under a key whose path the build protects from
   agent code, such as `optimizer.environments_dir`, `bluesky.plan_dir`,
   `bluesky.external.parameter_schemas`, `bluesky.plan_dirs` or a
   `services.qmd.corpora` source. Any other unrecognized entry beside them is
   still reported.
+- `osprey build` now shows a refusal it cannot proceed past (for example `--dev` that cannot build the local wheel) with its reason and fix line, instead of reporting it as an unexpected error.
+- `osprey init --revalidate` stops with a refusal when git does not answer within 30 s, instead of waiting without limit.
 - The pyaml-tools skill names each pyAML view by its path from the deployment root (`build/data/pyaml/<model>/configuration.yaml`), so the `Accelerator.load` call it hands the Python executor finds the file.
-- `osprey build` now shows a refusal it cannot proceed past (for example `--dev` that cannot build the local wheel) with its reason and fix line, instead of reporting it as an unexpected error; the error's own text, as a log or a test report shows it, now ends with the same `→` fix line.
-- Messages that tell you to change a setting now point at the `config:` block of
-  `profile.yml` instead of the generated `config.yml`, `osprey reset --help` lists
-  the current source zone, and agent model pin errors name `agent/agents/<agent>.md`.
-- A run whose data holds a cell of bytes that are not text now loads: the cell
-  reads `refused: not text`. Every cell of a run's data is a number, text, an
-  array or a refusal, from the live buffer and from storage alike: a date reads as
-  ISO 8601 text in UTC (`2026-11-24T10:00:00.5Z`, or `2026-11-24` for a date
-  without a time), and a value with no such spelling (a complex number, a set)
-  reads `refused: not a number, text or array`.
-  A missing value of any kind, such as a date with no time recorded, reads as an
-  empty cell, like a missing number.
-- `osprey scaffold claim --help` names `ops/services/` as where a claimed service goes.
-- A setpoint paired with a waveform readback is no longer offered as a plan device whose every move timed out; the build names it with the other setpoints whose move cannot be confirmed.
-- A session whose first prompt is an instruction is no longer titled with the
-  opening words of a reply to it, such as "I'd be happy to". The prompt is sent
-  to the naming model as text to name, and a reply that answers it is discarded,
-  so the session keeps the title made from its first prompt.
-- A shared container that answers for the logins it serves (a Bluesky lane, the
-  optimizer, an application backend that sets `drives_target`) is staged at the
-  highest tier a login in `control_system.login_tiers` holds, not at the root
-  render's `control_system.writes`. A deployment whose root render is `never`
-  and whose tiers lift single logins to `asked` or `allowed` had every write
-  through such a container refused `tier_never`, whoever asked. Each write is
-  still held to its owner's tier and switch; the dispatch worker keeps the tier
-  of the render it runs. Rebuild to restage the containers' configs.
-- On a slow host, the `--dev` refusal for a member wheel built at `0.0.postN` now says that git did not answer in time, where it used to leave out the line naming the fetch command.
-- A command that states `timeout_s` and whose limits record states no `confirm` is written `confirm: false` in `channel_limits.json`: its status confirms the write, not a re-read.
-- A plan registered with no authoring metadata is now refused at its first write, like a plan that declares `writes: false`. Before, it could write anything its devices stated.
-- A Virtual Accelerator model whose pickup statement names a table now starts
-  from a rendered deployment. The facility build accepted the table, but the
-  render copied the deck alone into the simulator view, so the served model
-  failed with "table cannot be read". The view now carries each table beside
-  its copy of the deck, as `decks/<model>.<file name>`, and its settings name
-  that copy. An engine plug-in whose settings name files beside the deck states
-  `served_settings(settings, carry)` to have them carried.
-- A Bluesky settable on a 1-D waveform channel is recorded as an array of the length the facility file states; before, a run described it as a scalar and recorded an array under it. A waveform setpoint whose move cannot be confirmed, one with a separate readback or one whose limits record states `confirm: false`, is no plan device, and the build names each one.
-- The web terminal no longer stops answering for seconds at a time on a large facility. A full garbage collection walked every object of the facility data the terminal holds and kept every thread waiting; that data is now kept out of collection once start-up has read it, and a full collection that still takes long is logged with its length and its survivors are kept out as well.
-- `osprey write-authorization --help` says queued Bluesky plans file approval requests there too, not only optimizer runs.
+- Help and generated text name the current layout: messages that tell you to
+  change a setting point at the `config:` block of `profile.yml` instead of the
+  generated `config.yml`, the `README.md` that `osprey init` writes names only
+  the entries the new repository has, and the help of `osprey reset`, `osprey
+  scaffold claim`, `osprey write-authorization` and `osprey channel-finder
+  benchmark` names the current paths and uses.
+- In the example facility, the booster's BPM valid flags and its DCCT current
+  no longer read a healthy beam while the gun is off or a screen is in the beam.
 
 ### Security
 
