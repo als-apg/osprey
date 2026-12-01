@@ -230,7 +230,7 @@ async def create_connector() -> Any:
     register_builtin_connectors()  # idempotent; must run before create
     # A degraded lane was built as the baseline type while addressing a
     # machine this config never tied to that type, so the type's limits block
-    # does not describe it. `type_posture=False` leaves the instance without a
+    # does not describe it. `per_type_limits=False` leaves the instance without a
     # type stamp, and that changes two things `connect()` does: the limits
     # validator it loads keys on the deployment-wide
     # `control_system.limits_checking` block, the only limits posture the
@@ -250,7 +250,7 @@ async def create_connector() -> Any:
         # deployment is exactly where the two differ, and the machine this
         # worker drives is the one its lane declares.
         control_target=resolve_lane_identity()[1],
-        type_posture=not lane_degraded,
+        per_type_limits=not lane_degraded,
     )
     await connector.connect(type_config)
     logger.info(

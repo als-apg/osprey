@@ -46,7 +46,7 @@ def registered_in_process():
 class _RecordingFactory:
     """Stands in for the factory, recording the target each site names.
 
-    Stamps the instance the way the real factory does, ``type_posture`` included,
+    Stamps the instance the way the real factory does, ``per_type_limits`` included,
     so a site that builds without the type stamp (the degraded bridge lane) is
     observed doing it.
     Both entry points are recorded: the one-call ``create`` and the two-step
@@ -56,9 +56,11 @@ class _RecordingFactory:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, str | None]] = []
 
-    def _stamped(self, config: Any, control_target: str | None, type_posture: bool = True) -> Any:
+    def _stamped(
+        self, config: Any, control_target: str | None, per_type_limits: bool = True
+    ) -> Any:
         return SimpleNamespace(
-            _connector_type=(config or {}).get("type") if type_posture else None,
+            _connector_type=(config or {}).get("type") if per_type_limits else None,
             _control_target=control_target,
             connect=_noop_connect,
             disconnect=_noop_disconnect,
@@ -69,10 +71,10 @@ class _RecordingFactory:
         return self._stamped(config, control_target)
 
     def build(
-        self, config: Any = None, *, control_target: str | None = None, type_posture: bool = True
+        self, config: Any = None, *, control_target: str | None = None, per_type_limits: bool = True
     ) -> tuple[Any, dict[str, Any]]:
         self.calls.append((config, control_target))
-        connector = self._stamped(config, control_target, type_posture)
+        connector = self._stamped(config, control_target, per_type_limits)
         type_config = (config or {}).get("connector", {}).get((config or {}).get("type"), {})
         return connector, type_config
 
