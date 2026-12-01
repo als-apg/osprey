@@ -1293,6 +1293,12 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     labels. These stop with ``seed-invalid`` for what the seed sits beside or
     names and ``value-invalid`` for a type or a number.
 
+    A channel whose seed states ``momentary`` is an unwired bool, enum, int or
+    float command whose seed states no ``responds`` and no value of its own
+    beside ``nominal``; ``for_s`` is a finite number > 0. These stop with
+    ``seed-invalid`` for what the seed sits on or beside and ``value-invalid``
+    for a type or a number.
+
     A setpoint that states ``started_by`` names, by its record's address, a
     bool, int or float command other than itself and its pair, which states
     ``timeout_s``, whose status states ``idle``, and which no other setpoint
@@ -1489,6 +1495,8 @@ class _Records:
             seed = channel.get("simulation")
             if isinstance(seed, dict) and isinstance(seed.get("responds"), dict):
                 yield from self._responds(address, channel, status_of, idle_refused=idle_refused)
+            if isinstance(seed, dict) and isinstance(seed.get("momentary"), dict):
+                yield from self._momentary(address, channel, address in status_of)
         yield from self._started_by(status_of)
         yield from self._stopped_by(status_of)
         for record in self.index.limits:
@@ -1927,6 +1935,58 @@ class _Records:
                 "seed-invalid",
                 "`responds` states no `value` on a status without exactly two labels",
                 "state `responds.value`",
+            )
+
+    def _momentary(
+        self, address: str, channel: Mapping[str, Any], command: bool
+    ) -> Iterator[FacilityBuildError]:
+        """A command's ``momentary`` states the seconds it reads a written value.
+
+        The first rule that fails ends the checks: what serves the channel,
+        whether it is a command, its type, what the seed sits beside, then
+        ``for_s``.
+        """
+        seed = channel["simulation"]
+        for_s = seed["momentary"].get("for_s")
+        files = self._seed_files(channel)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        wired = self.index.wired.get(address)
+        value_type = self._type(address)
+        beside = [key for key in (*_OWN_VALUE_KEYS, "responds") if key in seed]
+        if wired:
+            models = ", ".join(sorted(wired))
+            yield stop(
+                "seed-invalid",
+                f"`momentary` on a channel model {models} wires",
+                f"remove `momentary`; model `{models}` serves {address}",
+            )
+        elif not command:
+            yield stop(
+                "seed-invalid",
+                "`momentary` on a channel that is no command",
+                "remove `momentary`; only a command falls back from a written value",
+            )
+        elif value_type == "string" or is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `momentary`",
+                "state `momentary` on a bool, enum, int or float command",
+            )
+        elif beside:
+            yield stop(
+                "seed-invalid",
+                f"`momentary` beside {quoted_slots(beside)}",
+                f"remove {quoted_slots(beside)}; a momentary command reads its `nominal` once "
+                "its time has run out",
+            )
+        elif not (_finite(for_s) and for_s > 0):
+            yield stop(
+                "value-invalid",
+                f"`momentary.for_s` {for_s!r} is not a finite number > 0",
+                "state `momentary.for_s` as the seconds the command reads a written value",
             )
 
     def _responds_value(

@@ -789,6 +789,27 @@ or waveform channel, ``for_s`` is not a finite number above zero, or ``value``
 does not fit the channel's type. A ``to`` that names no channel stops the
 build with ``reference-missing``.
 
+``momentary`` makes a command fall back, as a push button does. A command
+normally holds what was written to it; one that states ``momentary`` reads a
+written value for ``for_s`` seconds, then its ``nominal`` again (the zero of
+its type, or its first label, when the seed states none). A second write while
+the time runs starts it again, and the fall-back arrives on the simulator's
+next tick after ``for_s``, up to one tick late. Only a client's write starts
+the time: a value an active scenario sets is held. The readback the command's
+write echoed into keeps the echo.
+
+.. code-block:: yaml
+
+   ES1:MOT:STAGE:01:STOP:SP:
+     nominal: 'FALSE'
+     momentary:
+       for_s: 0.5
+
+The build stops with ``seed-invalid`` when a model wires the channel, the
+channel is no command, or the seed states ``responds`` or a value of its own
+beside ``momentary``. It stops with ``value-invalid`` when the command is a
+string or waveform channel or ``for_s`` is not a finite number above zero.
+
 At run time the ``gate`` acts on the channel's held value, after a ``linear``
 sum; ``drift`` and ``noise`` are added on top and ``clamp`` applied. A gated
 float reads its value

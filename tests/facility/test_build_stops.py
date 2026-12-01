@@ -286,6 +286,11 @@ def responding(**slots: Any) -> dict[str, Any]:
     return {"simulation": {"responds": {"to": "Q1:ON", "for_s": 0.5, **slots}}}
 
 
+def momentary(**slots: Any) -> dict[str, Any]:
+    """A command's seed stating ``momentary`` with ``slots`` changed."""
+    return {"momentary": {"for_s": 0.5, **slots}}
+
+
 #: A second command on the plain tree's quadrupole, and the idle status it pairs with.
 RESET_COMMAND = {
     "id": "Q1:RESET",
@@ -694,6 +699,23 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
         "`responds` without `value` on a status not of two labels",
     ),
     ("seed_invalid__responds_value_idle", "seed-invalid", "`responds.value` equal to `idle`"),
+    ("seed_invalid__momentary_wired", "seed-invalid", "`momentary` on a wired channel"),
+    (
+        "seed_invalid__momentary_no_command",
+        "seed-invalid",
+        "`momentary` on a channel that is no command",
+    ),
+    (
+        "seed_invalid__momentary_beside_own_value",
+        "seed-invalid",
+        "`momentary` beside `responds` or a value of the seed's own",
+    ),
+    (
+        "value_invalid__momentary_type",
+        "value-invalid",
+        "`momentary` on a string or waveform command",
+    ),
+    ("value_invalid__momentary_for_s", "value-invalid", "`momentary.for_s` not > 0"),
     (
         "seed_missing__band_excludes_zero",
         "seed-missing",
@@ -2581,6 +2603,56 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         (
             "facility: seed-invalid: channel Q1:STATE — `responds.value` 'OFF' is the status's "
             "`idle`; fix: state as `responds.value` a value other than `idle`"
+        ),
+    ),
+    "seed_invalid__momentary_wired": (
+        _injection(
+            update("records/channels.yaml", 0, simulation={"momentary": {"for_s": 0.5}}),
+        ),
+        (
+            "facility: seed-invalid: channel INJ:SHOT:REQ — `momentary` on a channel model CHAIN "
+            "wires; fix: remove `momentary`; model `CHAIN` serves INJ:SHOT:REQ"
+        ),
+    ),
+    "seed_invalid__momentary_no_command": (
+        _plain(update("records/channels.yaml", 0, simulation=momentary())),
+        (
+            "facility: seed-invalid: channel Q1:SP — `momentary` on a channel that is no "
+            "command; fix: remove `momentary`; only a command falls back from a written value"
+        ),
+    ),
+    "seed_invalid__momentary_beside_own_value": (
+        _plain(
+            commanded(
+                on={
+                    "value_type": "float",
+                    "options": None,
+                    "simulation": {**momentary(), "linear": {"BPM1:X": 1.0}},
+                }
+            )
+        ),
+        (
+            "facility: seed-invalid: channel Q1:ON — `momentary` beside `linear`; fix: remove "
+            "`linear`; a momentary command reads its `nominal` once its time has run out"
+        ),
+    ),
+    "value_invalid__momentary_type": (
+        _plain(
+            commanded(
+                on={"value_type": "string", "options": None, "simulation": momentary()},
+            )
+        ),
+        (
+            "facility: value-invalid: channel Q1:ON — a string channel carries `momentary`; fix: "
+            "state `momentary` on a bool, enum, int or float command"
+        ),
+    ),
+    "value_invalid__momentary_for_s": (
+        _plain(commanded(on={"simulation": momentary(for_s=0)})),
+        (
+            "facility: value-invalid: channel Q1:ON — `momentary.for_s` 0 is not a finite "
+            "number > 0; fix: state `momentary.for_s` as the seconds the command reads a "
+            "written value"
         ),
     ),
     "seed_missing__band_excludes_zero": (

@@ -1708,6 +1708,21 @@
       "title": "ModelInput",
       "type": "object"
     },
+    "Momentary": {
+      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.",
+      "properties": {
+        "for_s": {
+          "description": "The seconds the command reads a written value; above 0.",
+          "title": "For S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "for_s"
+      ],
+      "title": "Momentary",
+      "type": "object"
+    },
     "Noise": {
       "description": "Additive Gaussian noise, stating exactly one of `absolute`, `relative`.",
       "properties": {
@@ -2647,6 +2662,18 @@
           "default": null,
           "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
           "title": "Linear"
+        },
+        "momentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Momentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`."
         },
         "noise": {
           "anyOf": [
