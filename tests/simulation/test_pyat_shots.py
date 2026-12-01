@@ -556,6 +556,8 @@ KICKER = "HCM01"
 def _kick_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **words: Any) -> Any:
     record = _record("pulsed_kick", KICK, element=KICKER, write=True)
     record["engine"].update({"plane": "x", "scale": 1.0e-4, **words})
+    # The default a record carries is the start value the build computed for it.
+    record["default"] = engine.start_values(demo["deck"], [record], _settings(demo))[KICK]
     records = [*demo["wiring"], *_turn_records(), record]
     model = engine.build(MODEL, records, demo["deck"], _settings(demo), active or {})
     engine.advance(model, 0.0)
@@ -593,6 +595,28 @@ class TestAPulsedKick:
         model.set({KICK: 3.0e-5})
         (kick,) = _seen_kicks(model, monkeypatch)
         assert (kick.plane, kick.angle, kick.pulse) == (1, 3.0e-5, (1.0,))
+
+    def test_the_kick_starts_at_the_stated_start(self, demo, monkeypatch):
+        model = _kick_ring(demo, start=3.0)
+        assert _value(model, KICK) == 3.0
+        (kick,) = _seen_kicks(model, monkeypatch)
+        assert kick.angle == pytest.approx(3.0e-4)
+
+    def test_a_write_moves_a_kick_that_has_a_start(self, demo, monkeypatch):
+        model = _kick_ring(demo, start=3.0)
+        model.set({KICK: 1.0})
+        assert _value(model, KICK) == 1.0
+        (kick,) = _seen_kicks(model, monkeypatch)
+        assert kick.angle == pytest.approx(1.0e-4)
+
+    def test_a_reset_returns_the_kick_to_its_start(self, demo):
+        model = _kick_ring(demo, start=3.0)
+        model.set({KICK: 1.0})
+        model.reset()
+        assert _value(model, KICK) == 3.0
+
+    def test_the_active_scenario_wins_over_the_start(self, demo):
+        assert _value(_kick_ring(demo, active={KICK: 2.0}, start=3.0), KICK) == 2.0
 
     def test_a_kick_at_zero_changes_no_shot(self, demo, ring):
         np.testing.assert_array_equal(_first_shot(ring)[0], _first_shot(_kick_ring(demo))[0])
