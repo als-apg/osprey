@@ -96,7 +96,7 @@ MAIN_HITS = [
     caught(f"{M}/obs_loop.m:6", f"{M}/obs_loop.m:6", f"{M}/obs_loop.m:5", "copy",
            "obs:loop", "first pass", [f"{M}/obs_loop.m:6", f"{M}/obs_main.m:3"]),
     caught(f"{M}/obs_loop.m:6", f"{M}/obs_loop.m:6", f"{M}/obs_loop.m:5", "copy",
-           "obs:loop", {"$credential": "observe-selftest-site"},
+           "obs:loop", "key <credential:observe-selftest-site> in the message",
            [f"{M}/obs_loop.m:6", f"{M}/obs_main.m:3"]),
     caught(f"{M}/obs_nested.m:6", f"{M}/obs_nested.m:6", f"{M}/obs_nested.m:5", "copy",
            "obs:inner", "inner", [f"{M}/obs_nested.m:6", f"{M}/obs_main.m:4"]),
@@ -122,12 +122,23 @@ MAIN_HITS = [
          [f"{G}/obs_gen_set.m:3", f"{M}/obs_main.m:11"]),
 ]  # fmt: skip
 
-#: What the recorder was handed: breakpoint, kind, site, the frame's variables.
+#: The error record the recorder makes of a writer refusal whose path holds the
+#: mask's literal: the literal is masked in place, the class and path are kept.
+MASKED_PATH = ".outputs{1}('<credential:observe-selftest-site>')"
+REFUSAL = {
+    "identifier": "mml_record:class",
+    "message": f"class matlab.ui.Figure at {MASKED_PATH} is not a class of the typed record",
+    "class": "matlab.ui.Figure",
+    "path": MASKED_PATH,
+}
+
+#: What the recorder was handed: breakpoint, kind, site, the frame's variables;
+#: and the error record it made.
 MAIN_RECORDER = [
     {"breakpoint": RECORD_POINT, "kind": "record_point", "site": f"{M}/obs_record.m:4",
-     "workspace": ["mode"]},
+     "workspace": ["mode"], "error": REFUSAL},
     {"breakpoint": GENERIC_ENTRY, "kind": "generic_entry", "site": f"{G}/obs_gen_set.m:3",
-     "workspace": ["a", "b"]},
+     "workspace": ["a", "b"], "error": REFUSAL},
 ]  # fmt: skip
 
 NO_UNCAUGHT = {"site": "", "identifier": "", "message": "", "stack": []}
