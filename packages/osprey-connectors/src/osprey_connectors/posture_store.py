@@ -1487,6 +1487,8 @@ def _write_refusal(
     unowned = _unowned_refusal(section, target)
     if unowned is not None:
         return unowned, None
+    if target is None:  # refused above already; said here for the type
+        return "target_unknown", None
 
     resolved = current_owner(owner)
     if resolved is NO_OWNER and _is_dispatch_run():

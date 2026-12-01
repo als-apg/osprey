@@ -206,7 +206,7 @@ def fixed(channels: str | Sequence[str]) -> Any:
     """
     stated = channels if isinstance(channels, str) else tuple(channels)
     default = stated if isinstance(stated, str) else list(stated)
-    info = Field(default=default, json_schema_extra={FIXED_KEY: True})
+    info = FieldInfo(default=default, json_schema_extra={FIXED_KEY: True})
     # Field metadata is what pydantic applies to the field's type, so the
     # refusal travels with the field into the model and into any adapter built
     # from it (pinned by this module's tests).
