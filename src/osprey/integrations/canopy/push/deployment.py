@@ -41,8 +41,8 @@ from .refusals import (
     EXIT_NOT_ON_ROSTER,
     EXIT_NOT_OWNER,
     EXIT_ROOT_UID,
+    EXIT_RUNTIME_LIMITS,
     EXIT_RUNTIME_MISSING,
-    EXIT_RUNTIME_PODMAN,
     EXIT_STALE,
     Refusal,
 )
@@ -141,9 +141,56 @@ def _load_deployment(repo: str | None, library: str | None) -> Deployment:
         runtime = get_runtime_command(config)[0]
     except RuntimeError as exc:
         raise Refusal(EXIT_RUNTIME_MISSING, f"no container runtime: {exc}") from None
-    if runtime != "docker":
-        raise Refusal(EXIT_RUNTIME_PODMAN, "push review requires docker in this release")
+    if runtime == "podman":
+        _refuse_unenforced_limits(runtime)
     return Deployment(root, config, Path(library) if library else root / LIBRARY_SUBPATH, runtime)
+
+
+def _refuse_unenforced_limits(runtime: str) -> None:
+    """Refuse a podman that does not show it can hold the review container's limits.
+
+    Podman starts a container whose ``--memory`` and ``--pids-limit`` it cannot
+    apply: rootless on cgroup v1 it drops both with a warning. ``podman info``
+    lists the cgroup controllers podman may use (rootless on cgroup v2, the
+    ones delegated to the user; rootless on cgroup v1, none), so the review
+    runs only when that list holds both ``memory`` and ``pids``. An answer that
+    cannot be read is refused like one that lacks them.
+    """
+    probe = [
+        runtime,
+        "info",
+        "--format",
+        "{{.Host.CgroupsVersion}} {{json .Host.CgroupControllers}}",
+    ]
+    try:
+        done = subprocess.run(probe, capture_output=True, check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refusal(EXIT_CONTAINER_START, f"cannot run {runtime} info: {exc}") from None
+    version, _, listed = done.stdout.decode("utf-8", "replace").strip().partition(" ")
+    try:
+        controllers = json.loads(listed)
+    except ValueError:
+        controllers = None
+    known = (
+        done.returncode == 0
+        and version in ("v1", "v2")
+        and isinstance(controllers, list)
+        and all(isinstance(name, str) for name in controllers)
+    )
+    if not known:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            f"{runtime} info did not report its cgroup controllers, so the review container's "
+            "memory and pid limits cannot be shown to hold",
+        )
+    missing = [name for name in ("memory", "pids") if name not in controllers]
+    if missing:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            f"{runtime} cannot enforce the review container's memory and pid limits here: no "
+            f"{' and no '.join(missing)} cgroup controller (cgroup {version}); push review needs "
+            "cgroup v2 with the memory and pids controllers delegated to this user",
+        )
 
 
 def _refuse_non_owner(library: Path) -> None:
