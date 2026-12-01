@@ -150,6 +150,26 @@ def _wired_in(model: str) -> Callable[[Path, Any], None]:
     return paste
 
 
+def _slices_restated_in(model: str) -> Callable[[Path, Any], None]:
+    """``models.yaml`` with each slice of *block*'s records replacing *model*'s slice of that element."""
+
+    def paste(path: Path, block: Any) -> None:
+        models = _load(path)
+        (named,) = [row for row in models if row.get("name") == model]
+        for record in block:
+            (wired,) = [row for row in named["wiring"] if row["address"] == record["address"]]
+            for restated in record["slices"]:
+                (index,) = [
+                    i
+                    for i, held in enumerate(wired["slices"])
+                    if held["element"] == restated["element"]
+                ]
+                wired["slices"][index] = restated
+        _dump(path, models)
+
+    return paste
+
+
 def _update(path: Path, block: Any) -> None:
     """A mapping file with *block*'s keys replacing the file's."""
     data = _load(path) if path.exists() else {}
@@ -204,6 +224,10 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
+    "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
+        source_path("models"),
+        _slices_restated_in("BR"),
+    ),
     "- id: SR:MAG:BEND:CURRENT:SP": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:BEND:CURRENT:SP": (source_path("models"), _wired_in("SR")),
 }

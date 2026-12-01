@@ -855,15 +855,14 @@ The deck states the design, so the setpoint's start value is the first
 element's value over its ``weight``, the same for a family whatever its
 magnets' factors, and the simulated machine starts with each magnet at that
 value through its own ``factor``. The response matrix is computed on that
-machine.
+machine. Two slices of a family, each stating its magnet's ``factor``:
 
 .. code-block:: yaml
 
-   - address: RING:MAG:QF:CURRENT:SP
+   - address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP
      slices:
-     - {element: QF_A, weight: 0.5, factor: 1.003}
-     - {element: QF_B, weight: 0.5, factor: 0.998}
-     engine: {attribute: PolynomB, index: 1}
+     - {element: BU1, device: BR/DIPOLE01, factor: 1.003}
+     - {element: BU2, device: BR/DIPOLE02, factor: 0.998}
 
 A readback record reads the setpoint record that names the same element (or
 the same elements in its slices), engine ``attribute`` and ``index``. How a
