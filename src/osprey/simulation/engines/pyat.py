@@ -871,8 +871,8 @@ def start_values(
     factor at the block's, a pulsed kick at the ``start`` its engine block
     states, every other signal at 0. A readback takes its paired setpoint's value
     when that setpoint is in ``wiring``, else zero. The built model serves a
-    readback from the setpoint record on its element (or slices), attribute
-    and index, and two readbacks start there: one stating another calibration
+    readback from the setpoint record on its elements, attribute and index,
+    whatever weights that setpoint states, and two readbacks start there: one stating another calibration
     than that setpoint takes the setpoint's physics value through its own (a
     readback of a deck property such as ``energy`` takes the value of that
     setpoint's curve at the setpoint's start value), and
@@ -921,7 +921,8 @@ def start_values(
             naming the model, for a ``turn_by_turn`` block
             :func:`pyat_turn_settings.normalise` refuses, or one whose
             ``levels`` state a level for an element no turn array is wired
-            to.
+            to; for a readback that names a setpoint's elements with weights
+            other than that setpoint's.
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
@@ -953,10 +954,10 @@ def start_values(
             whole_outputs.add(address)
     values: dict[str, float | list[float]] = {}
     pending: list[str] = []
-    drivers: dict[tuple[Any, ...], Any] = {}
+    setpoints: dict[tuple[Any, ...], list[Any]] = {}
     for record in records:
         if field(record, "address") not in readbacks:
-            drivers.setdefault(_target(record), record)
+            setpoints.setdefault(_target(record), []).append(record)
     through: dict[str, tuple[Any, Any, Any]] = {}
     for record in records:
         address = field(record, "address")
@@ -966,7 +967,10 @@ def start_values(
         pair = readbacks.get(address)
         if address in readbacks and pair != address:
             pending.append(address)
-            driver = drivers.get(_target(record))
+            try:
+                driver = _driver(record, setpoints)
+            except _Unpaired as unpaired:
+                raise _stop(deck, record_id, "wiring", unpaired.detail, unpaired.remedy) from None
             if driver is None:
                 continue
             if not _states_its_own_calibration(record, driver):
@@ -1362,13 +1366,82 @@ def _index_plane(index: Any) -> str | None:
     return _INDEX_PLANES.get(index)
 
 
-def _target(record: Mapping[str, Any]) -> tuple[Any, ...]:
-    """What a record drives: its element or slices, and its engine attribute and index."""
-    slices = tuple(
-        (field(piece, "element"), field(piece, "weight")) for piece in field(record, "slices") or ()
+def _target(record: Any) -> tuple[Any, ...]:
+    """What a record drives: its elements, and its engine attribute and index.
+
+    The elements are its slices' in order, or its one ``element``. The weights
+    are no part of it: how a value is split between the elements is the
+    setpoint's to state (:func:`_driver`).
+    """
+    slices = field(record, "slices")
+    elements = (
+        tuple(field(piece, "element") for piece in slices)
+        if slices
+        else (field(record, "element"),)
     )
     block = field(record, "engine")
-    return (field(record, "element"), slices, field(block, "attribute"), field(block, "index"))
+    return (elements, field(block, "attribute"), field(block, "index"))
+
+
+def _weights(record: Any) -> tuple[float, ...]:
+    """A record's weight on each of its elements; an element stating none weighs 1."""
+    slices = field(record, "slices") or (None,)
+    return tuple(
+        1.0 if (weight := field(piece, "weight")) is None else float(weight) for piece in slices
+    )
+
+
+class _Unpaired(ValueError):
+    """A reading on a setpoint's elements that no setpoint there is the driver of."""
+
+    def __init__(self, detail: str, remedy: str) -> None:
+        super().__init__(f"{detail}; {remedy}")
+        self.detail = detail
+        self.remedy = remedy
+
+
+def _driver(reading: Any, setpoints: Mapping[tuple[Any, ...], list[Any]]) -> Any:
+    """The setpoint record a reading reads back, or ``None`` when none drives its target.
+
+    A reading is paired with the setpoint on the same elements, attribute and
+    index. The weights are the setpoint's: a reading states none (each of its
+    elements then weighs 1), or the ones of the setpoint it reads.
+
+    Raises:
+        _Unpaired: the reading states weights no setpoint on its elements
+            has, or states none where the setpoints there are split in more
+            than one way.
+    """
+    candidates = setpoints.get(_target(reading), [])
+    if not candidates:
+        return None
+    own = _weights(reading)
+    for candidate in candidates:
+        if _weights(candidate) == own:
+            return candidate
+
+    def stated(weights: tuple[float, ...]) -> str:
+        return ", ".join(f"{weight:g}" for weight in weights)
+
+    address = field(reading, "address")
+    splits = {_weights(candidate) for candidate in candidates}
+    names = ", ".join(str(field(candidate, "address")) for candidate in candidates)
+    if any(weight != 1.0 for weight in own):
+        detail = (
+            f"{address} names the elements of setpoint {names} with weights {stated(own)}, "
+            f"where the setpoint states {' and '.join(stated(split) for split in sorted(splits))}"
+        )
+        raise _Unpaired(
+            detail,
+            "drop the reading's weights, which are its setpoint's to state, "
+            "or state the setpoint's own",
+        )
+    if len(splits) > 1:
+        raise _Unpaired(
+            f"{address} names the elements of setpoints {names}, which split them differently",
+            "state the weights of the setpoint it reads",
+        )
+    return candidates[0]
 
 
 def _stated_calibration(record: Any) -> tuple[Any, Any, str]:
@@ -1497,8 +1570,9 @@ def build(
     * a monitor reading (an engine ``axis`` and no ``attribute``) is read off
       the solved orbit;
     * a readback naming an element and an engine ``attribute`` reads back the
-      setpoint that drives the same element or slices, attribute and index,
-      or its own ``default`` when no setpoint does. It reads through that
+      setpoint that drives the same elements, attribute and index, or its own
+      ``default`` when no setpoint does. The weights are the setpoint's: the
+      readback states none, or that setpoint's. It reads through that
       setpoint's calibration; where its record states another -- another
       curve, inverse or energy scaling -- the setpoint's physics value is read
       through the readback's own, so several readbacks may show one quantity
@@ -1568,7 +1642,9 @@ def build(
             refuses, an ``error_elements`` element the deck does not hold
             exactly once among them, or for a record naming no element that
             reads no plane of the tunes or the chromaticity.
-        ValueError: an entry cannot be built as a variable, a default or an
+        ValueError: an entry cannot be built as a variable, a readback names
+            a setpoint's elements with weights other than that setpoint's, a
+            default or an
             active value lies outside its ``value_range``, a key of
             ``active`` names no setpoint and no fault of the model, an
             element error or the ring-length error lies outside its bounds
@@ -1617,11 +1693,10 @@ def build(
     entries = list(wiring)
 
     writes = {str(entry["address"]) for entry in entries if entry.get("direction") == "write"}
-    setpoints: dict[tuple[Any, ...], str] = {}
-    drivers: dict[str, Mapping[str, Any]] = {}
+    setpoints: dict[tuple[Any, ...], list[Any]] = {}
     for entry in entries:
         if entry.get("direction") == "write":
-            drivers.setdefault(setpoints.setdefault(_target(entry), str(entry["address"])), entry)
+            setpoints.setdefault(_target(entry), []).append(entry)
 
     channels: list[Any] = []
     for entry in entries:
@@ -1669,10 +1744,14 @@ def build(
         if entry.get("direction") == "read" and (
             deck_property or (_names_element(entry) and attribute is not None)
         ):
-            source = setpoints.get(_target(entry))
+            try:
+                driver = _driver(entry, setpoints)
+            except _Unpaired as unpaired:
+                raise ValueError(f"model {model}: {unpaired}") from None
+            source = None if driver is None else str(driver["address"])
             own = None
-            if source is not None and _states_its_own_calibration(entry, drivers[source]):
-                if deck_property and (scaled := _scaled_on_a_deck_property(entry, drivers[source])):
+            if driver is not None and _states_its_own_calibration(entry, driver):
+                if deck_property and (scaled := _scaled_on_a_deck_property(entry, driver)):
                     raise ValueError(f"model {model}: {address} {scaled}; {_SCALED_REMEDY}")
                 own = ReadbackCalibration.from_wiring(entry)
             channels.append(

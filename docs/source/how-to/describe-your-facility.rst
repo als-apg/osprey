@@ -839,7 +839,10 @@ value and the engine's physics value, as a ``linear`` gain and offset or a
 ``table``.
 
 A readback record reads the setpoint record that names the same element (or
-slices), engine ``attribute`` and ``index``. A readback that states the
+the same elements in its slices), engine ``attribute`` and ``index``. How a
+value is split between the elements is the setpoint's to state: a readback's
+slices state no ``weight``, and a readback that states weights other than
+its setpoint's stops the build. A readback that states the
 setpoint's calibration, or none, reads the setpoint's value on the setpoint's
 way back. A readback that states another calibration reads the same physics
 value through its own: the setpoint's ``curve`` gives the physics value, and

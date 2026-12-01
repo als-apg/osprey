@@ -600,3 +600,95 @@ class TestDescribe:
     def test_an_unknown_record_names_its_address(self, record: dict[str, Any]):
         with pytest.raises(ValueError, match="LINE:A"):
             engine.describe(record)
+
+
+LINE_SOLVE = {"pyat": {"solve": "single_pass", "twiss_in": TWISS}}
+SPLIT = "LINE:Q:SP"
+SPLIT_READBACK = "LINE:Q:RB"
+
+
+def _split(direction: str, address: str, weights: tuple[float, float], **more: Any) -> dict:
+    """A record on the quadrupoles A and B, as the facility hands it: every weight filled."""
+    return {
+        "id": f"LINE/{address}",
+        "address": address,
+        "direction": direction,
+        "slices": [
+            {"element": "A", "weight": weights[0]},
+            {"element": "B", "weight": weights[1]},
+        ],
+        "engine": {"attribute": "PolynomB", "index": 1},
+        "default": 1.0,
+        **more,
+    }
+
+
+class TestAReadingPairsWithItsSetpointByElement:
+    """A reading's slices name the magnets; the split between them is the set point's."""
+
+    def _values(self, deck: Path, reading: Any, *setpoints: Any) -> dict[str, Any]:
+        return engine.start_values(
+            deck, [*setpoints, reading], {}, readbacks={str(reading["address"]): None}
+        )
+
+    def test_a_reading_stating_no_weights_follows_a_weighted_setpoint(self, ab_deck: Path):
+        setpoint = _split("write", SPLIT, (0.5, -0.5))
+        reading = _split("read", SPLIT_READBACK, (1.0, 1.0), default=-7.0)
+
+        model = engine.build("LINE", [setpoint, reading], ab_deck, LINE_SOLVE)
+        model.set({SPLIT: 1.25})
+
+        assert model.get([SPLIT_READBACK])[SPLIT_READBACK] == pytest.approx(1.25)
+        values = self._values(ab_deck, reading, setpoint)
+        assert values[SPLIT_READBACK] == pytest.approx(values[SPLIT])
+
+    def test_a_reading_naming_one_element_follows_the_setpoint_on_that_element(self, ab_deck: Path):
+        setpoint = {**_split("write", SPLIT, (2.0, 1.0)), "slices": [{"element": "A", "weight": 2}]}
+        reading = {
+            "id": f"LINE/{SPLIT_READBACK}",
+            "address": SPLIT_READBACK,
+            "direction": "read",
+            "element": "A",
+            "engine": {"attribute": "PolynomB", "index": 1},
+            "default": -7.0,
+        }
+
+        model = engine.build("LINE", [setpoint, reading], ab_deck, LINE_SOLVE)
+        model.set({SPLIT: 1.25})
+
+        assert model.get([SPLIT_READBACK])[SPLIT_READBACK] == pytest.approx(1.25)
+
+    def test_a_reading_stating_other_weights_stops_the_build(self, ab_deck: Path):
+        setpoint = _split("write", SPLIT, (0.5, -0.5))
+        reading = _split("read", SPLIT_READBACK, (0.5, 0.5))
+
+        with pytest.raises(ValueError, match=SPLIT_READBACK) as built:
+            engine.build("LINE", [setpoint, reading], ab_deck, LINE_SOLVE)
+        with pytest.raises(FacilityBuildError) as started:
+            self._values(ab_deck, reading, setpoint)
+
+        assert started.value.record_id == f"LINE/{SPLIT_READBACK}"
+        for text in (str(built.value), started.value.detail):
+            assert f"{SPLIT_READBACK} names the elements of setpoint {SPLIT}" in text
+            assert "weights 0.5, 0.5" in text and "0.5, -0.5" in text
+
+    def test_a_reading_stating_a_setpoints_weights_reads_that_setpoint(self, ab_deck: Path):
+        first = _split("write", SPLIT, (0.5, -0.5))
+        second = _split("write", "LINE:Q2:SP", (0.25, 0.25))
+        reading = _split("read", SPLIT_READBACK, (0.25, 0.25))
+
+        model = engine.build("LINE", [first, second, reading], ab_deck, LINE_SOLVE)
+        model.set({"LINE:Q2:SP": 0.75})
+
+        assert model.get([SPLIT_READBACK])[SPLIT_READBACK] == pytest.approx(0.75)
+
+    def test_a_reading_stating_no_weights_among_setpoints_split_two_ways_stops_the_build(
+        self, ab_deck: Path
+    ):
+        first = _split("write", SPLIT, (0.5, -0.5))
+        second = _split("write", "LINE:Q2:SP", (0.25, 0.25))
+        reading = _split("read", SPLIT_READBACK, (1.0, 1.0))
+
+        with pytest.raises(ValueError, match="LINE:Q2:SP") as built:
+            engine.build("LINE", [first, second, reading], ab_deck, LINE_SOLVE)
+        assert "state the weights of the setpoint it reads" in str(built.value)
