@@ -1350,8 +1350,11 @@ def test_part_b_takes_each_value_from_its_fact(records_facility: Path, tmp_path:
     result = gen.generate_records(records_facility, table, "B")
     assert sorted(result.records) == ["data/pick.mat", "data/ramp.txt"]
     assert record.compare(HELD, result.records["data/pick.mat"]) == []
-    substituted = [o for o in result.owners if o.status == "generated"]
-    assert len(substituted) == sum(1 for r in B_TABLE if r[2] in ("generic", "ml-only"))
+    statuses = {o.value_path: o.status for o in result.owners}
+    held = [r[0] for r in B_TABLE if r[3].startswith("held/")]
+    assert [p for p, s in statuses.items() if s == "held"] == held
+    substituted = [p for p, s in statuses.items() if s == "generated"]
+    assert substituted == ["data/pick.mat#Config.UnitsString"]
     files = result.files()
     assert set(files) == {
         "files/data/pick.mat.json",
@@ -1411,6 +1414,39 @@ def test_a_part_b_record_needs_its_file_row_and_no_logic(
     )
     with pytest.raises(gen.GenerateError, match="no field Nope"):
         gen.generate_records(records_facility, table, "B", strict=False)
+
+
+def test_a_fact_found_once_per_selected_device_is_a_matrix(records_facility: Path) -> None:
+    """A fact path that selects devices (``=[...]``) and finds a row of numbers per
+    device names one matrix, a device per row in the model's order."""
+    (records_facility / "devs.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "rows": [
+                    {"device": "a", "device_list": [1, 2]},
+                    {"device": "b", "device_list": [1, 3]},
+                    {"device": "c", "device_list": [2, 1]},
+                ],
+                "family": [{"name": "F", "devices": ["a", "c"]}],
+            }
+        )
+    )
+    model = gen.Model(records_facility)
+    value = gen._fact_value(
+        model, "devs.yaml#rows/device=[devs.yaml#family/name=F/devices]/device_list"
+    )
+    assert value == record.numeric([[1.0, 2.0], [2.0, 1.0]])
+    with pytest.raises(gen._Unstated, match="values that differ"):
+        gen._fact_value(model, "devs.yaml#rows/device=*/device_list")
+
+
+def test_a_json_fact_with_a_record_key_is_no_typed_record(records_facility: Path) -> None:
+    """Only a document whose top-level ``record`` is the record format is decoded as
+    a typed record; another JSON fact with a ``record`` key is a plain fact."""
+    (records_facility / "facts.json").write_text(json.dumps({"record": "x", "value": 2.5}))
+    model = gen.Model(records_facility)
+    assert gen._record_file(model, "facts.json") is None
+    assert gen._fact_value(model, "facts.json#value") == record.numeric(2.5)
 
 
 def test_part_c_is_one_struct_of_sites_per_stem(records_facility: Path, tmp_path: Path) -> None:

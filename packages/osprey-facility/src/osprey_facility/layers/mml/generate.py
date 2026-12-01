@@ -157,7 +157,9 @@ them into a folder:
   the parts in order, so it compares with a recorded start-up value by value
   (:func:`~osprey_facility.layers.mml.record.compare`).
 * ``owners.csv``: each value path of the generated parts with its owner and fact
-  path from the table, and its status: ``generated``, ``logic`` or ``missing``.
+  path from the table, and its status: ``generated``, ``logic`` or ``missing``
+  (``owners-B.csv`` and ``owners-C.csv`` add ``held``: a value copied from a held
+  typed record).
 
 Every file is the same bytes for the same model: the records are canonical
 (sorted keys), the rows keep the table's order, and no file holds a time or a
@@ -1632,7 +1634,11 @@ def _record_file(model: Model, file: str) -> Value | None:
             data = path.read_bytes()
             if file.endswith(".gz"):
                 data = gzip.decompress(data)
-            if b'"record"' in data[:200]:
+            try:
+                document = json.loads(data)
+            except ValueError:
+                document = None
+            if isinstance(document, dict) and document.get("record") == record.FORMAT:
                 try:
                     found = record.loads(data)
                 except record.RecordError as exc:
@@ -1714,8 +1720,27 @@ def _fact_value(model: Model, fact_path: str) -> Value:
             value = decoded
         values.append(value)
     if len({record.dumps(v) for v in values}) > 1:
-        raise _Unstated(f"the fact names {len(values)} values that differ")
+        rows = _device_rows(fact_path, values)
+        if rows is None:
+            raise _Unstated(f"the fact names {len(values)} values that differ")
+        return rows
     return values[0]
+
+
+def _device_rows(fact_path: str, values: Sequence[Value]) -> Value | None:
+    """The values a fact path finds once per device of a selector (``=[...]``) as one
+    matrix, a device per row in the order the model lists them; ``None`` unless
+    every value is a real double row of one length."""
+    if "=[" not in fact_path:
+        return None
+    if not all(
+        isinstance(v, Numeric) and v.cls == "double" and v.imag is None and v.size[0] == 1
+        for v in values
+    ):
+        return None
+    if len({v.size for v in values}) != 1:
+        return None
+    return record.numeric([list(v.to_numpy().ravel()) for v in values])  # type: ignore[union-attr]
 
 
 @dataclass(frozen=True)
@@ -1775,6 +1800,8 @@ def generate_records(
     """Part B (data files) or part C (stage files) from the model.
 
     Each row of the table is one value, its owner's fact path the only source of it.
+    Its owner status is ``held`` where the fact path names a held typed record of the
+    facility (the value is copied), ``generated`` where a model fact states it.
     Part B: a value path is ``<copy path>#<variable><field path>``; the row
     ``<copy path>#`` names the whole record of the data file (its format and the
     form of each variable), and every other row's value replaces the value at its
@@ -1807,7 +1834,11 @@ def generate_records(
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
             owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
             continue
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, "generated"))
+        # A value copied from a held typed record is ``held``; one a model fact
+        # states is ``generated``.
+        copied = _record_file(model, row.fact_path.partition("#")[0]) is not None
+        status = "held" if copied else "generated"
+        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
     if missing and strict:
         raise MissingFact(missing)
     records: dict[str, Value] = {}
