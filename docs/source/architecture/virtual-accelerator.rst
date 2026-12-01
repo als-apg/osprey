@@ -367,8 +367,11 @@ The model-only roster is the wiring's own. Each fault is named
 a channel address. A monitor reading carries ``offset``, ``gain``, ``noise``
 and ``polarity`` on its own axis, and a monitor one ``roll``, on its x-axis
 reading or its only one. A setpoint on ``PolynomB`` or ``KickAngle`` carries
-``cal_factor`` and ``cal_offset``; a calibration is the supply's, so where one
-element is driven by two setpoints, each is miscalibrated alone. A cavity
+``cal_factor``, ``cal_offset`` and ``polarity``; all three are the supply's, so
+where one element is driven by two setpoints, each is miscalibrated alone. The
+supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``: a
+``polarity`` of -1 is a supply wired the wrong way, and ``cal_factor`` states
+no sign. A cavity
 setpoint carries the one field that names a real error of it: ``cal_offset``
 on ``Frequency`` and on ``TimeLag``, ``cal_factor`` on ``Voltage``
 (:ref:`va-rf-setpoints`). A monitor's
