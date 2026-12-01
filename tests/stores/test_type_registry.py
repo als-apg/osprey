@@ -268,6 +268,63 @@ class TestViewer:
 
 
 # ---------------------------------------------------------------------------
+# Which config the process registry reads
+# ---------------------------------------------------------------------------
+
+
+def _write_config(repo: Path, label: str) -> Path:
+    """A rendered config under *repo* declaring one extension type labelled *label*."""
+    (repo / "build").mkdir(parents=True)
+    config = repo / "build" / "config.yml"
+    config.write_text(
+        f"project_root: {repo}\n"
+        "artifact_server:\n"
+        "  extension_types:\n"
+        "    beam:\n"
+        f"      label: {label}\n"
+        "      base_form: tables\n"
+    )
+    return config
+
+
+class TestReadConfigBlock:
+    """``_read_config_block`` reads the primed default, else resolves one without priming."""
+
+    def test_primed_process_reads_its_default_config(self, tmp_path, monkeypatch):
+        from osprey_connectors import config as config_mod
+
+        primed = _write_config(tmp_path / "primed", "Primed")
+        resolved = _write_config(tmp_path / "resolved", "Resolved")
+        config_mod.get_config_builder(config_path=str(primed), set_as_default=True)
+        monkeypatch.setenv("OSPREY_CONFIG", str(resolved))
+
+        block, root = tr._read_config_block()
+
+        assert block["extension_types"]["beam"]["label"] == "Primed"
+        assert root == tmp_path / "primed"
+
+    def test_unprimed_process_reads_the_resolved_config_without_priming(
+        self, tmp_path, monkeypatch
+    ):
+        from osprey_connectors import config as config_mod
+
+        resolved = _write_config(tmp_path / "resolved", "Resolved")
+        monkeypatch.setenv("OSPREY_CONFIG", str(resolved))
+        assert config_mod.default_config_path() is None
+
+        block, root = tr._read_config_block()
+
+        assert block["extension_types"]["beam"]["label"] == "Resolved"
+        assert root == tmp_path / "resolved"
+        assert config_mod.default_config_path() is None
+
+    def test_unprimed_process_with_no_config_reads_nothing(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+
+        assert tr._read_config_block() == ({}, None)
+
+
+# ---------------------------------------------------------------------------
 # Lazy load
 # ---------------------------------------------------------------------------
 

@@ -553,8 +553,8 @@ def write_gateway_only_warnings(config: Mapping[str, Any]) -> list[str]:
     it is off, and the network backs that by giving the run a read-only gateway
     to read through. A connector block whose ``gateways`` has a ``write_access``
     entry and no ``read_only`` one reads through its write gateway while off
-    (:func:`~osprey_connectors.control_system._gateway_role._selected_role`), so
-    only the software layer holds. That is a supported shape, not an error; the
+    (that is the gateway role the connector selects for such a table), so only
+    the software layer holds. That is a supported shape, not an error; the
     build says so and names the key that adds the second layer.
 
     Walks the connector blocks *config* spells — a machine type the profile does
