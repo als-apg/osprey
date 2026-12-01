@@ -222,6 +222,7 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "SR:MAG:SEPTUM:01:CURRENT:WAVEFORM:": (source_path("seeds"), _update),
     "GTL:DIAG:BPM:01:SUM:RB:": (source_path("seeds"), _update),
     "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("seeds"), _update),
+    "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("seeds"), _update),
     "ES1:MOT:STAGE:01:STOP:SP:": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
@@ -231,6 +232,11 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     ),
     "- id: SR:MAG:BEND:CURRENT:SP": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:BEND:CURRENT:SP": (source_path("models"), _wired_in("SR")),
+}
+
+#: The files a pasted block names that the page does not show, by path in the tree.
+TREE_FILES: dict[str, str] = {
+    "simulation/values/mca_spectrum.csv": "0.0\n" * 1024,
 }
 
 #: Blocks that show part of a preset record, by first line: the preset file.
@@ -306,6 +312,9 @@ def test_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
     shutil.copytree(PRESET, facility)
     for first, (relative, paste) in PASTED.items():
         paste(facility / relative, _block(FACILITY_PAGE, first).data)
+    for relative, text in TREE_FILES.items():
+        (facility / relative).parent.mkdir(parents=True, exist_ok=True)
+        (facility / relative).write_text(text, encoding="utf-8")
     assert _validates(facility) == ""
 
 

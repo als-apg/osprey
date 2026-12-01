@@ -439,15 +439,24 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     return entry
 
 
-def _seeds_document(doc: Mapping[str, Any]) -> dict[str, Any]:
+def _seeds_document(doc: Mapping[str, Any], facility_dir: Path) -> dict[str, Any]:
     # `follows` is decided at build time and carried by a setpoint's `pair` in
-    # variables.json; the runtime reads seeds for values and motion only.
+    # variables.json; the runtime reads seeds for values and motion only. A
+    # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
+    from osprey_facility.seed_files import NOMINAL_FILE, read_numbers
+
     seeds = {}
     for channel in doc.get("channels", []):
         seed = channel.get("simulation")
         if seed is None:
             continue
-        kept = {key: copy.deepcopy(value) for key, value in seed.items() if key != "follows"}
+        kept = {
+            key: copy.deepcopy(value)
+            for key, value in seed.items()
+            if key not in ("follows", NOMINAL_FILE)
+        }
+        if NOMINAL_FILE in seed:
+            kept["nominal"] = read_numbers(facility_dir / str(seed[NOMINAL_FILE]))
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
         if kept:
@@ -639,7 +648,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),
-        SEEDS_FILE: _seeds_document(doc),
+        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir),
         FOLLOWS_FILE: _follows_document(doc),
         SCENARIOS_FILE: _scenarios_document(inputs),
     }

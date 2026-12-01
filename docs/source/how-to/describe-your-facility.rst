@@ -661,6 +661,24 @@ and needs no seed. The build stops with ``seed-invalid`` when a nominal, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
+A waveform's start value may be long: a table of some hundred thousand
+samples is a megabyte of YAML. ``nominal_file`` names a text file that holds
+it, by its path relative to the facility tree, in place of ``nominal``:
+
+.. code-block:: yaml
+
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     nominal_file: simulation/values/mca_spectrum.csv
+
+The file holds the channel's numbers in the order an inline list has,
+separated by commas or white space; a line that starts with ``#`` is skipped.
+The facility file keeps the path, and the simulator starts the channel at the
+file's numbers. The build stops with ``seed-invalid`` when the path leaves the
+facility tree, names no file there, or sits beside ``nominal`` or on a wired
+channel, and with ``value-invalid`` when the channel is no waveform, the file
+holds a word that is no finite number, or it holds another count of numbers
+than the channel's ``shape`` takes.
+
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
 on. The trace's shape is fixed in code, not in the seed; with ``enable`` off

@@ -583,6 +583,11 @@ classes:
       nominal:
         range: Any
         description: The value at start, of the channel's value_type.
+      nominal_file:
+        description: >-
+          On a waveform channel, in place of `nominal`: a text file of the
+          value at start, relative to the facility tree. Its numbers are
+          separated by commas or white space, in the order of an inline list.
       noise:
         range: Noise
         inlined: true

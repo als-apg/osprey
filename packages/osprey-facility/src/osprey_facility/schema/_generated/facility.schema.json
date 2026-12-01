@@ -2697,6 +2697,19 @@
           "description": "The value at start, of the channel's value_type.",
           "title": "Nominal"
         },
+        "nominal_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
+          "title": "Nominal File"
+        },
         "pulse": {
           "anyOf": [
             {
