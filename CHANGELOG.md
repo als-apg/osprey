@@ -461,6 +461,9 @@ the `[Unreleased]` section below when a release is cut.
   setpoints; the channel roster indexes its channels once.
 - The panel `osprey app new` copies could not be scrolled when its content was
   taller than the tile; the panel's root now scrolls.
+- The first open of the screen viewer after a terminal start no longer waits
+  for the whole screen library to be read (about twelve seconds for 7,500
+  screens on a network file system).
 
 ### Security
 
