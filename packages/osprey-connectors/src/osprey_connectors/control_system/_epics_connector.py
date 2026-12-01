@@ -1042,9 +1042,10 @@ class EPICSConnector(ControlSystemConnector):
         )
 
         gateways: _Gateways = config.get("gateways") or _Gateways()
-        # The whole write verdict, the same one the reference monitor takes.
+        # The whole write verdict, the same one the reference monitor takes;
+        # for a process with no owner to ask yet, the terms that name none.
         try:
-            writes_enabled = self._writes_enabled
+            writes_enabled = self._gateway_writes_enabled
         except (FileNotFoundError, KeyError, RuntimeError):
             writes_enabled = False  # Can't tell -> assume the safe (read-only) path
 

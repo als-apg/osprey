@@ -1090,6 +1090,31 @@ class ControlSystemConnector(ABC):
         self._last_verdict = verdict
         return verdict.allowed
 
+    @property
+    def _gateway_writes_enabled(self) -> bool:
+        """Whether this connector selects a gateway that carries writes when it connects.
+
+        :attr:`_writes_enabled` for a process that has one owner to ask: the
+        gateway follows that owner's switch. A process that serves whichever
+        owner a call binds (:func:`~osprey_connectors.posture_store.serves_any_owner`)
+        has none to ask at connect, and the verdict refuses it ``owner_unknown``
+        whatever any switch says; it selects by
+        :func:`~osprey_connectors.posture_store.unowned_verdict` instead, so a
+        write a later owner is allowed has a gateway to go out on. The choice
+        decides no write: each one is judged by the whole verdict under the
+        owner bound for it.
+
+        A subclass that overrides :attr:`_writes_enabled` is answered by its
+        own check alone. May raise what :attr:`_writes_enabled` raises.
+        """
+        if self._writes_enabled:
+            return True
+        if _overrides_writes_enabled(self) or write_authorization.named_authorization():
+            return False
+        if not posture_store.serves_any_owner():
+            return False
+        return posture_store.unowned_verdict(_monitor_section(), self._control_target).allowed
+
     def current_value_reader(self) -> "CurrentValueReader | None":
         """This connector's own way to read a channel's present value.
 

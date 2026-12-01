@@ -61,7 +61,10 @@ floor for a write no target or owner can be named for: its first two terms and
 nothing else, so it reports no position.
 
 Both are blind to a session's hold, because they also choose the gateway a
-connector child connects on. The hold is decided where a write executes:
+connector child connects on. A process that serves whichever owner a call binds
+(:func:`serves_any_owner`) has no owner to ask when it connects; it chooses its
+gateway by :func:`unowned_verdict`, the terms of :func:`write_verdict` that
+name no owner, and each of its writes is decided by the whole verdict. The hold is decided where a write executes:
 :func:`session_hold_refusal` asks it alone, and :func:`execution_verdict` is
 :func:`write_verdict` with the hold placed after its first two terms.
 
@@ -183,9 +186,11 @@ __all__ = [
     "launch_posture_stamp",
     "owner_tier_term",
     "parse_posture_value",
+    "serves_any_owner",
     "session_hold_refusal",
     "stamped_agent_data_root",
     "state_dir",
+    "unowned_verdict",
     "write_ceiling",
     "write_verdict",
 ]
@@ -1297,6 +1302,52 @@ def backstop_verdict(section: object) -> WriteVerdict:
     return WriteVerdict(allowed=reason is None, reason=reason, target=None, kind=None)
 
 
+def serves_any_owner() -> bool:
+    """Whether this process answers for whichever owner a later call binds.
+
+    True on the last rung of :func:`current_owner` under a bound tree: the
+    process holds every owner's record, none is bound or stamped now, and it is
+    not a dispatch run (a job that runs for no login never gains an owner). A
+    lane's queueserver between plans and an application backend between
+    requests are such processes. Never raises.
+    """
+    return current_owner() is NO_OWNER and not _is_dispatch_run()
+
+
+def unowned_verdict(section: object, target: str | None) -> WriteVerdict:
+    """Whether a write to *target* could be allowed for some owner: the terms that name none.
+
+    The first three terms of :func:`write_verdict`, in its order:
+    ``readonly_run``, ``tier_never``, ``target_unknown``. It asks no owner and
+    opens no record, so it reports no position.
+
+    It decides no write. It is what a process that serves any owner
+    (:func:`serves_any_owner`) selects its gateway by when it connects, because
+    no switch can be asked before an owner is bound; every write of that
+    process is then decided by :func:`write_verdict` under the owner bound for
+    it.
+
+    Args:
+        section: The ``control_system`` section of the resolved config.
+        target: The control target the process connects to.
+
+    Returns:
+        A :class:`WriteVerdict` whose ``position`` is always ``None``. Never
+        raises: an exception anywhere in the terms refuses as ``tier_never``.
+    """
+    named = target if isinstance(target, str) else None
+    try:
+        reason = _unowned_refusal(section, target)
+    except Exception:  # a verdict that cannot be reached refuses; it never raises
+        logger.warning(
+            "Unowned verdict for %r could not be reached; refusing", target, exc_info=True
+        )
+        reason = "tier_never"
+    return WriteVerdict(
+        allowed=reason is None, reason=reason, target=named, kind=_verdict_kind(section, target)
+    )
+
+
 def session_hold_refusal(
     *, root: Path | str | None = None, session_keys: Sequence[str] | None = None
 ) -> WriteVerdict | None:
@@ -1400,6 +1451,24 @@ def _with_hold(
     return replace(held, target=verdict.target, kind=verdict.kind)
 
 
+def _unowned_refusal(section: object, target: str | None) -> str | None:
+    """The first of the terms of :func:`write_verdict` that name no owner to refuse, else ``None``.
+
+    ``readonly_run``, ``tier_never``, ``target_unknown``, in that order. May raise.
+    """
+    if is_readonly_run():
+        return "readonly_run"
+    if not tier_allows(section):
+        return "tier_never"
+    if target is None:  # resolve_target refuses it too; said here for the type
+        return "target_unknown"
+    try:
+        resolve_target(section, target)
+    except Exception:  # ValueError by contract; anything else is no resolution either
+        return "target_unknown"
+    return None
+
+
 def _write_refusal(
     section: object,
     target: str | None,
@@ -1415,16 +1484,9 @@ def _write_refusal(
     # Imported here, not at module scope: ``control_context`` imports this module.
     from osprey_connectors import control_context
 
-    if is_readonly_run():
-        return "readonly_run", None
-    if not tier_allows(section):
-        return "tier_never", None
-    if target is None:  # resolve_target refuses it too; said here for the type
-        return "target_unknown", None
-    try:
-        resolve_target(section, target)
-    except Exception:  # ValueError by contract; anything else is no resolution either
-        return "target_unknown", None
+    unowned = _unowned_refusal(section, target)
+    if unowned is not None:
+        return unowned, None
 
     resolved = current_owner(owner)
     if resolved is NO_OWNER and _is_dispatch_run():

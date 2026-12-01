@@ -501,7 +501,7 @@ def _selection_writes_enabled(connector: ControlSystemConnector) -> bool:
     connector with no posture to read went through no write gateway.
     """
     try:
-        return bool(connector._writes_enabled)
+        return bool(connector._gateway_writes_enabled)
     except (AttributeError, FileNotFoundError, KeyError, RuntimeError):
         return False
 
