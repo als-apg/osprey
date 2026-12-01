@@ -1248,8 +1248,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         Args:
             record: The wiring record: ``address``, the engine block's
                 ``signal``, the monitor ``element`` when it names one, and the
-                computed ``default`` -- when it states none, a pulsed
-                kick's ``start`` and any other signal's start value.
+                computed ``default`` -- the signal's start value when it
+                states none.
             **scalar_fields: ``ScalarVariable`` fields, each winning over the
                 one the record states.
 
@@ -1258,12 +1258,11 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         """
         fields = _scalar_fields(record, scalar_fields, writable=True)
         signal = str(field(field(record, "engine"), "signal"))
+        fields.setdefault("default_value", SIGNALS.get(signal, 0.0))
         element = field(record, "element")
-        start = SIGNALS.get(signal, 0.0)
         if signal == PULSED_KICK:
-            plane, scale, pulse, start = kick_words(record)
+            plane, scale, pulse = kick_words(record)
             fields.update(plane=plane, scale=scale, pulse=pulse)
-        fields.setdefault("default_value", start)
         return cls(signal=signal, monitor=None if element is None else str(element), **fields)
 
     def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
