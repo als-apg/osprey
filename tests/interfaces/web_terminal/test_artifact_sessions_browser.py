@@ -953,6 +953,9 @@ def _many_sessions(project_dir: Path, session_dir: Path) -> None:  # noqa: ARG00
 @pytest.fixture
 def crowded_hub():
     with hermetic_hub(e2e=True, seed=_many_sessions) as running:
+        # The record ingests the seeded transcripts on its first read. Done
+        # here, that cost is not part of the page's wait for its first listing.
+        running.record.ingest()
         yield running
 
 
