@@ -794,30 +794,8 @@ role at the top. It holds the theme
 (see :doc:`theming`), **Settings**, the tour and the **Activity log**
 (see :ref:`agent-record-read-a-session`).
 
-Light and dark from anywhere
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-To switch between light and dark without opening **☰ More**, press ⌘⇧L on
-macOS or Ctrl+Shift+L on other systems. The command palette has the same
-switch (**Switch to light theme** or **Switch to dark theme**) and the three
-**Appearance** choices.
-
-A right-click where the terminal has no other menu (a splitter, the settings
-drawer, the page of a panel) opens a short menu:
-
-- **Switch to light** or **Switch to dark**.
-- **Search everything**. It opens the command palette.
-- **Keyboard shortcuts**. It opens the list in **☰ More**.
-- **Settings**.
-
-In a pane's own window, the menu has the first row only. On a link, an image,
-a text field or selected text you get the browser's menu, and
-Shift+right-click shows it everywhere.
-
-With the focus in a panel, these shortcuts still work: light and dark, the
-command palette (⌘K), **Settings** (⌘,) and the sidebar labels (⌘\\). A panel
-that runs at an opaque origin (a page the agent wrote) or at another address
-does not pass keys or right-clicks on: click outside the panel first.
+⌘⇧L (Ctrl+Shift+L on other systems) switches between light and dark. So does
+a right-click where the terminal has no other menu.
 
 .. _web-terminal-sign-out:
 
