@@ -1156,7 +1156,9 @@ a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
 holds. A bunch launched off axis with the kicker's set point at the value
 that puts it on axis is the off-axis injection scheme: state the launch in
-the block and the set point as the record's ``start``. The trajectory response matrix is computed without pulsed kicks.
+the block and the set point as the record's ``start``. The trajectory
+response matrix is computed with every pulsed magnet at its ``start``, as it
+is with every corrector at the value the deck holds.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples. The
 samples before ``trigger_sample`` see the stored beam only, and injected

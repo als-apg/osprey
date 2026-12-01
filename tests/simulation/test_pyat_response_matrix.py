@@ -432,6 +432,20 @@ def _first_turn(
     return np.array(values)
 
 
+KICKER = "HCM01"
+
+
+def _pulsed_kick(**words: Any) -> dict[str, Any]:
+    """A pulsed magnet's setting on the demo's first horizontal corrector element."""
+    return {
+        "id": "SR:INJ:KICKER:SP",
+        "address": "SR:INJ:KICKER:SP",
+        "element": KICKER,
+        "direction": "write",
+        "engine": {"signal": "pulsed_kick", "plane": "x", **words},
+    }
+
+
 class TestTrajectory:
     def test_the_matrix_times_a_small_kick_predicts_the_tracked_first_turn_difference(self, demo):
         settings = _turn_settings(demo)
@@ -618,6 +632,44 @@ class TestTrajectory:
 
         assert result.columns == []
         assert list(result.unsolved) == [CORRECTOR_X]
+
+    def test_the_first_turn_is_tracked_with_each_pulsed_kick_at_its_start(self, demo, monkeypatch):
+        from osprey.simulation.engines import pyat_turns
+
+        seen: dict[str, Any] = {}
+        track = pyat_turns.track_shot
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            seen.update(kwargs)
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", spy)
+        kick = _pulsed_kick(scale=1.0e-6, start=20.0, pulse=[1.0, 0.4])
+
+        result = _trajectory(
+            demo, _turn_settings(demo), {CORRECTOR_Y: 0.01}, [*_turn_wiring(demo), kick]
+        )
+
+        assert result.columns == [CORRECTOR_Y]
+        (pulsed,) = seen["pulsed"]
+        assert pulsed.element == _lattice_index(demo["deck"])[KICKER]
+        assert (pulsed.plane, pulsed.pulse) == (0, (1.0, 0.4))
+        assert pulsed.angle == pytest.approx(2.0e-5)
+
+    def test_a_pulsed_kick_at_its_start_moves_the_first_turn_the_response_is_taken_about(
+        self, demo
+    ):
+        settings = _turn_settings(demo, aperture={"x": 0.01, "y": 0.01})
+        steps = {CORRECTOR_Y: 0.01}
+
+        def answer(start: float) -> engine.ResponseMatrix:
+            wiring = [*_turn_wiring(demo), _pulsed_kick(scale=1.0, start=start)]
+            return _trajectory(demo, settings, steps, wiring)
+
+        assert answer(0.0).columns == [CORRECTOR_Y]
+        thrown = answer(0.05)
+        assert thrown.columns == []
+        assert "with no corrector stepped" in thrown.unsolved[CORRECTOR_Y]
 
     def test_a_ring_that_is_not_turn_by_turn_refuses_the_trajectory(self, demo):
         with pytest.raises(engine.RequestRefused, match="turn-by-turn"):
