@@ -774,8 +774,8 @@ and the terminal shows *No room to reattach <panel>.*
 
 Closing the window closes the pane. Reloading the window (Cmd+R) keeps the
 pane in it. After you reload the terminal, the windows are closed and their
-panes are back in place. The terminal's keyboard shortcuts do not work in the
-window.
+panes are back in place. In the window, ⌘⇧L (Ctrl+Shift+L) switches between
+light and dark. The terminal's other keyboard shortcuts do not work there.
 
 .. note::
 
@@ -793,6 +793,31 @@ The More menu
 role at the top. It holds the theme
 (see :doc:`theming`), **Settings**, the tour and the **Activity log**
 (see :ref:`agent-record-read-a-session`).
+
+Light and dark from anywhere
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Press ⌘⇧L on macOS, or Ctrl+Shift+L on other systems, to switch between light
+and dark. The command palette has the same switch (**Switch to light theme**
+or **Switch to dark theme**) and the three **Appearance** choices.
+
+A right-click where the terminal has no other menu (a splitter, the settings
+drawer, the page of a panel) opens a short menu:
+
+- **Switch to light** or **Switch to dark**.
+- **Search everything**. It opens the command palette.
+- **Keyboard shortcuts**. It opens the list of shortcuts.
+- **Settings**.
+
+In a panel's own window, the menu has the first row only. A place that has a
+menu of its own keeps that menu. On a link, an image, a text field and
+selected text you get the menu of the browser, and Shift+right-click shows the
+menu of the browser everywhere.
+
+With the focus in a panel, the theme shortcut, ⌘K, ⌘, and ⌘\\ work as they do
+in the terminal. A panel that runs at an opaque origin (a page the agent
+wrote) or at another address does not pass keys or right-clicks on: click
+outside the panel first.
 
 .. _web-terminal-sign-out:
 
