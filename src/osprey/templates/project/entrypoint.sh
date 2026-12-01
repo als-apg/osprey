@@ -213,7 +213,8 @@ PY
 # they are mounted, OSPREY_FACILITY_BUNDLE_DIR (the knowledge bundle),
 # OSPREY_ARIEL_MIRROR_DIR (the ARIEL qmd mirror this container's own exporter
 # writes), OSPREY_SIMULATOR_LOG_DIR (the simulator's model logs),
-# OSPREY_GUARDED_RUN_DIR (guarded runs' locks), OSPREY_WRITE_REQUESTS_DIR
+# OSPREY_GUARDED_RUN_DIR (guarded runs' locks), OSPREY_CANOPY_VALUE_SETS_DIR
+# (the screen viewer's saved value sets), OSPREY_WRITE_REQUESTS_DIR
 # (programs' write-authorization requests, read-only) and
 # OSPREY_WRITE_LEDGER_VIEW_DIR (the programs' write ledger, read-only).
 # Iterating what
@@ -547,6 +548,9 @@ join_mounted_groups() {
     join_mounted_group OSPREY_GUARDED_RUN_DIR "${OSPREY_GUARDED_RUN_DIR:-}"
     probe_mounted_dir OSPREY_GUARDED_RUN_DIR "${OSPREY_GUARDED_RUN_DIR:-}" write
 
+    join_mounted_group OSPREY_CANOPY_VALUE_SETS_DIR "${OSPREY_CANOPY_VALUE_SETS_DIR:-}"
+    probe_mounted_dir OSPREY_CANOPY_VALUE_SETS_DIR "${OSPREY_CANOPY_VALUE_SETS_DIR:-}" write
+
     join_mounted_group OSPREY_WRITE_REQUESTS_DIR "${OSPREY_WRITE_REQUESTS_DIR:-}"
     probe_mounted_dir OSPREY_WRITE_REQUESTS_DIR "${OSPREY_WRITE_REQUESTS_DIR:-}" read
 
@@ -627,6 +631,10 @@ join_mounted_groups() {
 #   * OSPREY_GUARDED_RUN_DIR      `var/guarded_run/`: the per-target locks
 #                                 every container running the agent takes,
 #                                 each under its own uid.
+#   * OSPREY_CANOPY_VALUE_SETS_DIR
+#                                 `var/canopy_value_sets/`: the value sets a
+#                                 screen saves, which every web terminal
+#                                 reads and replaces, each under its own uid.
 #   * OSPREY_AGENT_RECORD_SPOOL_ROOT
 #                                 `var/spool/`: the spool every source appends
 #                                 to under its own uid, and agent-record
@@ -667,7 +675,8 @@ hand_back_state_zone() {
     set --
     for _hb_dir in "${OSPREY_CONTROL_CONTEXT_DIR:-}" \
         "${OSPREY_CONTROL_CONTEXT_TREE:-}" "${OSPREY_SIMULATOR_LOG_DIR:-}" \
-        "${OSPREY_GUARDED_RUN_DIR:-}" "${OSPREY_AGENT_RECORD_SPOOL_ROOT:-}" \
+        "${OSPREY_GUARDED_RUN_DIR:-}" "${OSPREY_CANOPY_VALUE_SETS_DIR:-}" \
+        "${OSPREY_AGENT_RECORD_SPOOL_ROOT:-}" \
         "${OSPREY_AGENT_RECORD_DIR:-}" "${OSPREY_AGENT_RECORD_ARCHIVE_DIR:-}" \
         "${OSPREY_SPOOL_DIR:-}" "${OSPREY_STATE_DIR:-}"; do
         # Unset is an ordinary topology — a dispatch worker writes no owner

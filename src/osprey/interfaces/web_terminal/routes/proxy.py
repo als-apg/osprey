@@ -61,7 +61,7 @@ from urllib.parse import ParseResult, urljoin, urlparse, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketState
@@ -69,6 +69,7 @@ from websockets.asyncio.client import connect as _WebSocketConnect
 
 from osprey.apps.manifest import is_write_method
 from osprey.dispatch import DISPATCHER_MCP_PATH
+from osprey.integrations.canopy import value_sets
 from osprey.interfaces._assets import CACHE_REVALIDATE, AssetSet
 from osprey.interfaces._media_types import STATIC_TEXT_TYPES as _STATIC_TEXT_TYPES
 from osprey.interfaces._media_types import asset_media_type as _asset_media_type
@@ -79,6 +80,7 @@ from osprey.interfaces.common_middleware import (
     FIRST_PARTY_PANEL_STATIC,
     FIRST_PARTY_PANEL_VIEWERS,
     MOUNT_SEGMENT_RE,
+    OWNER_STATE_KEY,
     PANEL_ADMISSION_STATE_KEY,
     PANEL_ASSET_SUBPATHS,
     PANEL_CAP_SEGMENT,
@@ -100,8 +102,10 @@ from osprey.interfaces.web_terminal.panel_cap import opaque_panel_kind, verify_r
 from osprey.interfaces.web_terminal.panel_sandbox import apply_panel_sandbox, builtin_entry_pages
 from osprey.interfaces.web_terminal.routes.watchdog import live_session_keys, session_is_live
 from osprey.interfaces.web_terminal.routes.workspace_activity import observe_set_workspace
+from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
 from osprey.profiles.web_panels import SIDECAR_PANELS, ApplicationPanel
 from osprey.registry.web import FRAMEWORK_WEB_SERVERS, panel_url_state_attr
+from osprey.runtime.session import served_target
 from osprey.services.auth_sidecar.identity_headers import same_domain, same_value
 from osprey.utils.http_proxy import HOP_BY_HOP
 from osprey.utils.launch_token import LAUNCH_TOKEN_HEADER
@@ -2257,6 +2261,158 @@ async def proxy_panel_artifacts_viewer(key: str, request: Request) -> Response:
         path,
         media_type="text/javascript",
         headers={"x-content-type-options": "nosniff", **ASSET_CORS_HEADERS},
+    )
+
+
+#: Where the viewer keeps saved value sets, relative to the viewer: the
+#: ``valueSets.path`` of the ``config.json`` the terminal relays to it.
+VIEWER_VALUE_SETS_PATH = "value-sets"
+
+#: The largest body of a save, in bytes; a longer one is refused unread.
+VALUE_SET_MAX_BODY_BYTES = 1024 * 1024
+
+#: The headers that would let the viewer's server answer its configuration
+#: with something other than the whole document.
+_PARTIAL_ANSWER_HEADERS = frozenset({b"if-none-match", b"if-modified-since", b"accept-encoding"})
+
+
+def _viewer_unavailable(request: Request) -> Response | None:
+    """The answer for a caller this terminal serves no viewer to, or ``None``."""
+    if not _resolve_panel_url(request, CANOPY_PANEL_ID) or panel_withheld(request, CANOPY_PANEL_ID):
+        return _panel_unavailable(CANOPY_PANEL_ID)
+    return None
+
+
+def _detail(status_code: int, sentence: str) -> JSONResponse:
+    """A refusal in the shape the viewer shows: one sentence under ``detail``."""
+    return JSONResponse(
+        {"detail": sentence},
+        status_code=status_code,
+        headers={"cache-control": "no-store"},
+    )
+
+
+def _viewer_host_routes() -> dict[str, dict[str, str]]:
+    """The ``config.json`` keys for what this terminal serves the viewer now.
+
+    A key the viewer does not find is a feature it reports as not available,
+    so each is named only when the host can serve it: saved value sets when
+    the store of the control target the terminal is on can be used.
+    """
+    routes: dict[str, dict[str, str]] = {}
+    try:
+        value_sets.value_sets_dir(served_target())
+    except Exception:
+        logger.warning("Saved value sets are not served: the store cannot be used", exc_info=True)
+    else:
+        routes["valueSets"] = {"path": VIEWER_VALUE_SETS_PATH}
+    return routes
+
+
+@router.get(f"/panel/{CANOPY_PANEL_ID}/config.json")
+async def proxy_viewer_config(request: Request) -> Response:
+    """The viewer's configuration, with the routes this terminal serves it added.
+
+    MUST stay declared above :func:`proxy_panel`, whose catch-all would relay
+    the viewer's own answer unchanged.
+
+    The viewer reads from ``config.json`` where its host keeps saved value
+    sets. Its own server writes that document and knows nothing of the host,
+    so the terminal relays the document through the panel hop, credentials
+    and all, and adds its keys (:func:`_viewer_host_routes`). The document is
+    asked for whole and answered ``no-store``: a validator of the viewer's
+    would name a body without the keys. An answer that is not a JSON object
+    is relayed as it came.
+    """
+    scope = dict(request.scope)
+    scope["headers"] = [
+        (name, value)
+        for name, value in request.scope["headers"]
+        if name.lower() not in _PARTIAL_ANSWER_HEADERS
+    ]
+    relayed = await _forward_to_panel(
+        CANOPY_PANEL_ID, "config.json", Request(scope, request.receive)
+    )
+    if relayed.status_code != 200:
+        return relayed
+    try:
+        document = json.loads(relayed.body)
+    except ValueError:
+        return relayed
+    if not isinstance(document, dict):
+        return relayed
+    document.update(await run_in_threadpool(_viewer_host_routes))
+    return JSONResponse(document, headers={"cache-control": "no-store"})
+
+
+async def _capped_body(request: Request, limit: int) -> bytes | None:
+    """The request's body, or ``None`` once it is longer than *limit* bytes."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            return None
+    return bytes(body)
+
+
+def _not_a_number(text: str) -> float:
+    raise ValueError(f"{text} is not a JSON number")
+
+
+@router.api_route(
+    f"/panel/{CANOPY_PANEL_ID}/{VIEWER_VALUE_SETS_PATH}/{{set_id}}", methods=["GET", "PUT"]
+)
+async def viewer_value_set(set_id: str, request: Request) -> Response:
+    """Read or replace one saved value set of the control target the terminal is on.
+
+    MUST stay declared above :func:`proxy_panel`: the viewer's own server has
+    no such route.
+
+    ``GET`` answers the stored ``{id, name, values, updated}``, or ``404``.
+    ``PUT`` takes ``{name, values}`` and stores it as the whole set: ``201``
+    when the id held none, ``200`` when it replaced one. The store is the one
+    of the control target this terminal is on at the request
+    (:func:`~osprey.runtime.session.served_target`), so a set saved against
+    one target is never served for another. Every refusal is
+    ``{"detail": "<one sentence>"}``.
+
+    A save writes nothing to a control system, so it is not held to the write
+    state: the writes of a restore are the viewer's, judged one by one where
+    every write of a screen is.
+    """
+    unavailable = _viewer_unavailable(request)
+    if unavailable is not None:
+        return unavailable
+    try:
+        if request.method == "GET":
+            target = await run_in_threadpool(served_target)
+            found = await run_in_threadpool(value_sets.read_set, target, set_id)
+            if found is None:
+                return _detail(404, f"Nothing is saved under {set_id}.")
+            return JSONResponse(found, headers={"cache-control": "no-store"})
+        raw = await _capped_body(request, VALUE_SET_MAX_BODY_BYTES)
+        if raw is None:
+            return _detail(413, "The set of values is too large to save.")
+        try:
+            body = json.loads(raw, parse_constant=_not_a_number)
+        except (ValueError, RecursionError):
+            return _detail(422, "A saved set is sent as JSON: its name and its values.")
+        target = await run_in_threadpool(served_target)
+        stored, created = await run_in_threadpool(value_sets.write_set, target, set_id, body)
+    except value_sets.ValueSetRefused as exc:
+        return _detail(422, exc.detail)
+    except value_sets.ValueSetStoreError as exc:
+        logger.warning("Saved value set %s: %s", set_id, exc.detail)
+        return _detail(503, exc.detail)
+    logger.info(
+        "Saved value set %s for %s (%d channels) by %s",
+        set_id,
+        target,
+        len(stored["values"]),
+        getattr(request.state, OWNER_STATE_KEY, None) or acting_identity(),
+    )
+    return JSONResponse(
+        stored, status_code=201 if created else 200, headers={"cache-control": "no-store"}
     )
 
 

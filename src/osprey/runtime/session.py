@@ -345,6 +345,19 @@ def _fallback_target(section: dict[str, Any]) -> str:
     return types.TARGET_LIVE
 
 
+def served_target() -> str:
+    """The control target a session opened now would serve.
+
+    The record's target when the deployment has a control context, otherwise
+    the fallback a session takes without one. For a process that is not a
+    session and has to name the target the sessions beside it are on.
+    """
+    record = _read_record()
+    if record is not None:
+        return str(record.target)
+    return _fallback_target(_control_system_section())
+
+
 #: What names the sessions a process writes for: a zero-argument callable read
 #: at each verdict, or ``None`` for the environment's session key.
 SessionKeys = Callable[[], Sequence[str]] | None

@@ -14,7 +14,7 @@ in it before ``exec gosu``. The set of directories is named by the render
 (``OSPREY_SPOOL_DIR``, ``OSPREY_CONTROL_CONTEXT_DIR``,
 ``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_FACILITY_BUNDLE_DIR``,
 ``OSPREY_ARIEL_MIRROR_DIR``, ``OSPREY_SIMULATOR_LOG_DIR``,
-``OSPREY_GUARDED_RUN_DIR``)
+``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_CANOPY_VALUE_SETS_DIR``)
 and the gid is stat'd off the mount, never passed in. Root and system gids are refused, because a mount
 that presents one must not hand the agent's user a privileged group. The join
 grants membership and says only that. Whether a directory actually grants the
@@ -70,6 +70,9 @@ SIMULATOR_LOG_VAR = "OSPREY_SIMULATOR_LOG_DIR"
 #: Guarded runs' per-target locks, shared by every container that
 #: runs the agent, each under its own uid.
 GUARDED_RUN_VAR = "OSPREY_GUARDED_RUN_DIR"
+#: The screen viewer's saved value sets, read and replaced by every web
+#: terminal, each under its own uid.
+VALUE_SETS_VAR = "OSPREY_CANOPY_VALUE_SETS_DIR"
 #: Programs' write-authorization requests, bound READ-ONLY into every web
 #: terminal, which shows them on the approve card. Outside ``var/``.
 WRITE_REQUESTS_VAR = "OSPREY_WRITE_REQUESTS_DIR"
@@ -101,6 +104,7 @@ RENDER_NAMED_VARS = frozenset(
         MIRROR_VAR,
         SIMULATOR_LOG_VAR,
         GUARDED_RUN_VAR,
+        VALUE_SETS_VAR,
         WRITE_REQUESTS_VAR,
         WRITE_LEDGER_VIEW_VAR,
         AGENT_RECORD_SPOOL_VAR,
@@ -326,6 +330,7 @@ class TestScriptShape:
             CONTROL_TREE_VAR,
             SIMULATOR_LOG_VAR,
             GUARDED_RUN_VAR,
+            VALUE_SETS_VAR,
             AGENT_RECORD_SPOOL_VAR,
             AGENT_RECORD_DIR_VAR,
             AGENT_RECORD_ARCHIVE_VAR,
@@ -353,6 +358,7 @@ class TestScriptShape:
             CONTROL_TREE_VAR,
             SIMULATOR_LOG_VAR,
             GUARDED_RUN_VAR,
+            VALUE_SETS_VAR,
             AGENT_RECORD_SPOOL_VAR,
             AGENT_RECORD_DIR_VAR,
             AGENT_RECORD_ARCHIVE_VAR,

@@ -361,6 +361,51 @@ repository documents the dialog in full, in
 ``docs/confirmed-and-staged-writes.md`` at the commit ``--pins`` names for
 ``canopy-screen-runtime``.
 
+.. _canopy-saved-values:
+
+Save and restore a set of values
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A screen can keep the present values of a list of channels under a name and
+write them back later, with the actions ``save_values`` and
+``restore_values`` on two buttons. The saved set lives with the deployment,
+not in the browser: it is still there after the screen is closed, and a set
+saved on one console is the set a restore on another console writes.
+
+.. code-block:: json
+
+   {
+     "id": "save-user",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 20, "width": 120, "height": 32 },
+     "props": {
+       "label": "Save",
+       "actions": [
+         {
+           "type": "save_values",
+           "set": "${DEV}-user",
+           "pvs": ["${DEV}:Gap:Setpoint", "${DEV}:Mode:Setpoint"]
+         }
+       ]
+     }
+   }
+
+- **Save** reads the channels and writes nothing to the machine, so it works
+  whatever the write switch says. A second save under the same name replaces
+  the whole set.
+- **Restore** writes the saved values to the channels its own ``pvs`` list
+  names, and to no other. It always opens the dialog, which shows each
+  channel's present value beside the saved one, and every one of its writes
+  is checked like any write from a screen.
+- **One store per control target.** A set saved while the terminal is on the
+  simulator is not found on the live machine, and the other way round.
+
+The sets are files under ``var/canopy_value_sets/<target>/`` in the
+deployment repository, one per set. ``osprey build`` creates the directory
+and the web terminals' compose file binds it into each of them. Anyone who can open the panel can save
+a set, and the agent of a terminal can write these files as well, so read
+the values in the restore dialog before you confirm it.
+
 Make a drawn shape clickable
 ----------------------------
 
