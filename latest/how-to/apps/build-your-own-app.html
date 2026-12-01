@@ -61,7 +61,7 @@
     <link rel="icon" href="../../_static/logo.svg"/>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
-    <link rel="next" title="Architecture" href="../../architecture/index.html" />
+    <link rel="next" title="Lattice" href="lattice.html" />
     <link rel="prev" title="Build Your Own OSPREY Apps" href="index.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
@@ -484,6 +484,7 @@
 </details></li>
 <li class="toctree-l1 current active has-children"><a class="reference internal" href="index.html">OSPREY Apps</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
 <li class="toctree-l2 current active"><a class="current reference internal" href="#">Build Your Own App</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lattice.html">Lattice</a></li>
 </ul>
 </details></li>
 </ul>
@@ -1019,6 +1020,40 @@ than a tab at login.</p>
 <span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">,</span><span class="nt"> panel_hidden</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
+</section>
+<section id="per-deployment-container-settings">
+<h2>Per-deployment container settings<a class="headerlink" href="#per-deployment-container-settings" title="Link to this heading">#</a></h2>
+<p>Three things about a container are the deployment’s and not the app’s, so
+they are set in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> under <code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.services.&lt;key&gt;</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">lattice</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">services</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">lattice</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">network</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
+<span class="w">        </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">EPICS_CA_ADDR_LIST</span><span class="p p-Indicator">]</span>
+<span class="w">        </span><span class="nt">mounts</span><span class="p">:</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="nv">/nfs/physics/lattices</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/lattices</span><span class="p p-Indicator">}</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="nv">/usr/local/oag/bin</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/opt/oag/bin</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">network</span></code></dt><dd><p><code class="docutils literal notranslate"><span class="pre">bridge</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">host</span></code>
+(<a class="reference internal" href="../deploy-project/networking.html#deployment-network-attachment"><span class="std std-ref">Network attachment: bridge or host</span></a>).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">env</span></code></dt><dd><p>Host environment variable names passed into the container, added to the
+manifest’s.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">mounts</span></code></dt><dd><p>Host directories or files bound into a <code class="docutils literal notranslate"><span class="pre">runtime:</span> <span class="pre">osprey</span></code> container,
+always read-only: a lattice repository on a network share, a physics
+code’s binaries the project image does not carry. <code class="docutils literal notranslate"><span class="pre">source</span></code> is an absolute
+host path, written out (no variable); <code class="docutils literal notranslate"><span class="pre">target</span></code> is an absolute container
+path outside <code class="docutils literal notranslate"><span class="pre">/app</span></code> and <code class="docutils literal notranslate"><span class="pre">/osprey</span></code>. A source that does not exist fails
+the start. The build refuses a source that holds, or lies inside, the
+deployment’s guarded-run, limits, control-context or identity paths. An
+<code class="docutils literal notranslate"><span class="pre">image:</span></code> container states its binds in its own compose fragment.</p>
+</dd>
+</dl>
 </section>
 <section id="skills-and-agent-parity">
 <span id="how-to-apps-skills"></span><h2>Skills and agent parity<a class="headerlink" href="#skills-and-agent-parity" title="Link to this heading">#</a></h2>
@@ -1565,11 +1600,11 @@ are listed in <code class="docutils literal notranslate"><span class="pre">ospre
       </div>
     </a>
     <a class="right-next"
-       href="../../architecture/index.html"
+       href="lattice.html"
        title="next page">
       <div class="prev-next-info">
         <p class="prev-next-subtitle">next</p>
-        <p class="prev-next-title">Architecture</p>
+        <p class="prev-next-title">Lattice</p>
       </div>
       <i class="fa-solid fa-angle-right"></i>
     </a>
@@ -1610,6 +1645,7 @@ are listed in <code class="docutils literal notranslate"><span class="pre">ospre
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-panel">The panel</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writes-and-approvals">Writes and approvals</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#logins">Logins</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#per-deployment-container-settings">Per-deployment container settings</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#skills-and-agent-parity">Skills and agent parity</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#subagents">Subagents</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#test-your-app">Test your app</a></li>
