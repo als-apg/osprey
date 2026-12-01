@@ -83,7 +83,9 @@ async def write_plan(
     ``TriggeredChannels`` / ``ReadableChannels`` for a list field,
     ``MovableChannel`` / ``TriggeredChannel`` / ``ReadableChannel`` for one
     channel inside a nested model. A command the plan fires and waits for is
-    triggered, never movable. Every consumer
+    triggered, never movable. A channel the plan itself states, and no
+    operator chooses, keeps its role type and takes ``fixed(...)`` from the
+    same module as its default. Every consumer
     (dry-run mocks, the pre-queue channel check, the devices your
     ``build_plan`` is handed, the default figure) reads those fields, so an
     undeclared channel is simply not available to the plan.

@@ -75,8 +75,15 @@ from pydantic import BaseModel, ValidationError
 from osprey.utils.module_loading import load_by_path
 
 from .figure import REASON_RENDER_NOT_SUPPORTED_FOR_SESSION_PLANS, Figure, RowWindow
-from .plan_fields import MOVABLE_ROLE, TRIGGERED_ROLE, channel_roles, validate_field_value
-from .plan_metadata import check_presentation_names, parse_plan_metadata
+from .plan_fields import (
+    MOVABLE_ROLE,
+    TRIGGERED_ROLE,
+    channel_roles,
+    check_fixed_fields,
+    fixed_fields,
+    validate_field_value,
+)
+from .plan_metadata import PlanMetadata, check_presentation_names, parse_plan_metadata
 from .plan_types import PlanSpec, Provenance
 from .plan_validation import hash_plan_body
 from .session_dir import resolve_session_plan_dir
@@ -435,6 +442,8 @@ def _load_plan_file(
     factory -- to its field's own rule, like a typed value
     (`_check_defaults`): a plan whose own default breaks its own bounds is
     refused here rather than run with a value no operator could have typed. The
+    gate holds a fixed channel field (`plan_fields.fixed`) to what the mark
+    can be held for, and refuses a layout that places one (`_check_fixed`). The
     gate also holds the metadata's presentation keys to the plan's own
     parameters (`check_presentation_names`): a layout naming a field
     ``PARAMS`` lacks is an authoring error, not a row the form drops.
@@ -486,6 +495,7 @@ def _load_plan_file(
                 f"channel field — triggering a device writes to it"
             )
         _check_defaults(path, params_schema)
+        _check_fixed(path, meta, params_schema)
         spec = PlanSpec(
             name=meta.name,
             plan=build_plan,
@@ -500,6 +510,24 @@ def _load_plan_file(
         logger.warning("plan_loader: quarantining %s (%s): %s", path, provenance, exc)
         return
     _register_plan(registry, meta.name, provenance, str(path), spec)
+
+
+def _check_fixed(path: Path, meta: PlanMetadata, params_schema: type[BaseModel]) -> None:
+    """Refuse a plan whose fixed fields the mark cannot hold for, or whose layout places one.
+
+    The first is `plan_fields.check_fixed_fields`. The second: a fixed field
+    draws no control, so a layout row naming it places nothing.
+    """
+    try:
+        check_fixed_fields(params_schema)
+    except ValueError as exc:
+        raise PlanLoaderError(f"{path}: {exc}") from exc
+    placed = {name for row in meta.layout or () for name in row}
+    fixed_placed = sorted(placed.intersection(fixed_fields(params_schema)))
+    if fixed_placed:
+        raise PlanLoaderError(
+            f"{path}: PLAN_METADATA layout names fixed parameter(s): {', '.join(fixed_placed)}"
+        )
 
 
 def _check_defaults(path: Path, params_schema: type[BaseModel]) -> None:

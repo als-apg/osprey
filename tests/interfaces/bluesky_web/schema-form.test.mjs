@@ -355,6 +355,47 @@ describe('orm schema (channel lists + segmented sweep + bounded scalars + layout
   });
 });
 
+describe('a field the plan fixes', () => {
+  const FIXED_SCHEMA = {
+    properties: {
+      span: { default: 1.0, title: 'Span', type: 'number' },
+      monitors: {
+        default: ['MON:1', 'MON:2'],
+        items: { type: 'string' },
+        title: 'Monitors',
+        type: 'array',
+        'x-channel-role': 'readable',
+        'x-fixed': true,
+      },
+    },
+  };
+
+  test('draws no control and is not collected', () => {
+    const collect = renderSchemaForm(form, FIXED_SCHEMA);
+
+    expect($$(form, '.field-name').map((n) => n.textContent)).toEqual(['Span']);
+    expect(Object.keys(collect.fields)).toEqual(['span']);
+    expect(collect()).toEqual({ span: 1 });
+  });
+
+  test('a draft value for it is not applied to any control', () => {
+    const collect = renderSchemaForm(form, FIXED_SCHEMA);
+
+    collect.applyValues({ span: 2, monitors: ['MON:1', 'MON:2'] });
+
+    expect(collect()).toEqual({ span: 2 });
+  });
+
+  test('a plan with only fixed fields has nothing to set', () => {
+    const collect = renderSchemaForm(form, {
+      properties: { monitors: FIXED_SCHEMA.properties.monitors },
+    });
+
+    expect(form.querySelector('.param-empty')).not.toBeNull();
+    expect(collect()).toEqual({});
+  });
+});
+
 describe('grid_scan schema (axes table + toggle)', () => {
   test('renders axes as an editable table seeded with one blank row', () => {
     renderSchemaForm(form, GRID_SCAN_SCHEMA);
