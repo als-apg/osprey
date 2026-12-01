@@ -51,9 +51,10 @@ Each item is an entry marked **Breaking change** or **Rebuild required** in
 - **Rebuild.** `osprey up` refuses a build made before this release unless you
   pass `--as-built`; the python executor runs no agent code on it.
 
-Also in this release: Bluesky plans move positioners and trigger detectors, a
-queued plan waits for write approval at *asked*, and an application's backend
-can search a qmd corpus.
+Also in this release: a `lattice` app computes optics, chromaticity, apertures
+and tune footprint of the facility's decks (off by default), Bluesky plans move
+positioners and trigger detectors, a queued plan waits for write approval at
+*asked*, and an application's backend can search a qmd corpus.
 
 The sections below are the 2026.11.0 notes, written for an upgrade from
 2026.6.2.
