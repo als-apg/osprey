@@ -126,6 +126,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, overload
 
 import numpy as np
@@ -961,6 +962,15 @@ class Composite(LUMEModel):
     def models(self) -> list[str]:
         """The served physics models, sorted by name."""
         return sorted(self._children)
+
+    @property
+    def faulted(self) -> Mapping[str, ChannelFault]:
+        """The active channel faults by served address, read-only.
+
+        As the composite last applied its scenarios: reading it does not reload
+        them. A fault with a ``read`` changes what its address reads.
+        """
+        return MappingProxyType(self._faulted)
 
     @property
     def active(self) -> list[str]:

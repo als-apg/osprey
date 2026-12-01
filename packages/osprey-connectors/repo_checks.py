@@ -56,6 +56,12 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.connection.Credential": "a connector author declares its credentials",
     "osprey_connectors.connection.Login": "a connector author declares how it logs in",
     "osprey_connectors.connection.LoginKind": "a connector author names its login kind",
+    "osprey_connectors.control_context.record_path_under": (
+        "a test fixture places the control-context record under an agent-data root it holds"
+    ),
+    "osprey_connectors.control_system.clear_long_lived_session_mark": (
+        "a test process starts each test unmarked by an earlier test's session"
+    ),
     "osprey_connectors.control_system.raise_for_write_result": (
         "a caller holding one write result raises for a write that did not go through"
     ),
@@ -92,6 +98,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "the pool hands every caller its connector in this type"
     ),
     "osprey_connectors.ipc.READONLY": "a caller asks the pool for a readonly child by this value",
+    "osprey_connectors.logger.QUIET_THIRD_PARTY_LOGGERS": (
+        "a test guard saves and restores the levels configure_logging() raises"
+    ),
     "osprey_connectors.put_log.PutLog": "an out-of-tree put-log backend subclasses it",
     "osprey_connectors.recovery.Recovery": "a recovery answers what it did in this type",
     "osprey_connectors.recovery.Supervised": "a supervisor's target meets this protocol",
@@ -188,6 +197,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "a word of the limits-mode vocabulary a config states"
     ),
     "osprey_connectors.types.SERVED": "a word of the serving vocabulary a config states",
+    "osprey_connectors.types.reset_second_real_block_warnings": (
+        "a test process forgets the once-per-shape warning between tests"
+    ),
     "osprey_connectors.write_authorization.Approver": "a grant says who approved it in this type",
     "osprey_connectors.write_authorization.ChannelRange": (
         "a grant and a request bound each channel in this type"
