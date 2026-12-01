@@ -25,16 +25,16 @@ This module is stdlib-only at import time.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
 import os
 import re
-import secrets
 import stat
 import time
 from pathlib import Path
 from typing import Any
+
+from osprey_connectors.safety_file import atomic_replace
 
 __all__ = [
     "MAX_CHANNELS",
@@ -323,9 +323,8 @@ def write_set(target: str, set_id: str, body: object) -> tuple[dict[str, Any], b
     }
     payload = json.dumps(stored, allow_nan=False).encode("utf-8")
     final = f"{set_id}.json"
-    temporary = f".{set_id}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
-    unwritable = ValueSetStoreError(f"The saved set {set_id} could not be stored.")
-    dir_fd = _open_target_dir(_target_dir(target))
+    directory = _target_dir(target)
+    dir_fd = _open_target_dir(directory)
     try:
         try:
             os.stat(final, dir_fd=dir_fd, follow_symlinks=False)
@@ -333,21 +332,9 @@ def write_set(target: str, set_id: str, body: object) -> tuple[dict[str, Any], b
         except FileNotFoundError:
             created = True
         try:
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-            fd = os.open(temporary, flags, _FILE_MODE, dir_fd=dir_fd)
-            try:
-                os.fchmod(fd, _FILE_MODE)
-                with os.fdopen(fd, "wb", closefd=False) as handle:
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(fd)
-            finally:
-                os.close(fd)
-            os.rename(temporary, final, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            atomic_replace(directory / final, payload, mode=_FILE_MODE)
         except OSError:
-            with contextlib.suppress(OSError):
-                os.unlink(temporary, dir_fd=dir_fd)
-            raise unwritable from None
+            raise ValueSetStoreError(f"The saved set {set_id} could not be stored.") from None
     finally:
         os.close(dir_fd)
     return stored, created
