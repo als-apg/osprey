@@ -26,6 +26,8 @@ function mml_stub_arm(config)
 %                    MML_RECORD_CREDENTIAL(SITE), whatever the value
 %     mask           the mask table (a JSON object site id -> secret), or ''
 %     readings       the condition's reading table: a list of {channel, value}
+%                    (MML_STUB_READINGS replaces it for a step and puts it
+%                    back)
 %     default_readings  what a read with no value returns: '' (absent; the
 %                    read is a fault, see MML_STUB_LINK) or 'zero' (a double
 %                    zero in the caller's shape, logged under defaults/)
@@ -64,7 +66,7 @@ function mml_stub_arm(config)
 %   in a global or the root object's application data.
 %
 %   See also MML_STUB_PLACE, MML_STUB_LINK, MML_STUB_PROMPT, MML_STUB_ENTRY,
-%   MML_OBSERVE_ARM.
+%   MML_STUB_READINGS, MML_OBSERVE_ARM.
 
 quiet = stubs_quiet();
 restore = onCleanup(@() stubs_quiet(quiet));
@@ -95,10 +97,7 @@ for item = items(option(config, 'channel_rules'))
     S.rules(end + 1) = struct('pattern', stubs_glob(item{1}.channel), 'site', item{1}.site);
 end
 S.mask = stubs_mask_table(expand(char(option(config, 'mask'))));
-S.readings = containers.Map('KeyType', 'char', 'ValueType', 'any');
-for item = items(option(config, 'readings'))
-    S.readings(item{1}.channel) = item{1}.value;
-end
+S.readings = stubs_readings(option(config, 'readings'));
 S.defaults = char(option(config, 'default_readings'));
 if ~any(strcmp(S.defaults, {'', 'zero'}))
     error('mml_stub:config', 'default_readings is ''zero'' or absent, not %s', S.defaults);

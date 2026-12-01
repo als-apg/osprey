@@ -1,4 +1,4 @@
-"""The stand-ins' host self-test: three observed sessions on synthetic functions.
+"""The stand-ins' host self-test: four observed sessions on synthetic functions.
 
     python3 mml_stub_selftest.py --harness H --wrapper W --sessions S --out OUT
 
@@ -24,6 +24,12 @@ readings, prompt answers and monitor partners) and ``mask.json``:
   (one channel three times from one site, two channels of four elements, one
   channel as text) and are counted under ``stubs/defaults/``. The session
   ends by itself.
+- ``readings``: the stand-ins armed with ``default_readings: zero``; the
+  readings are replaced twice (``mml_stub_readings``, by a JSON text and by a
+  struct) and then put back. A read returns the reading in force, a channel
+  the table in force does not name reads as the default, a read-back and a
+  monitor partner answer as before, and the writes and the defaults records
+  are numbered on through the changes. The session ends by itself.
 
 OUT/<case>/ receives what the observer wrote (observe/), what the stand-ins
 wrote (stubs/) and the driver's result (driver.json); OUT/selftest.txt the
@@ -56,13 +62,14 @@ CASES = {
     "main": ("stb_main", ("machine/stb_main.m", 5), 1800),
     "shadow": ("stb_shadow", ("machine/stb_shadow.m", 4), 1800),
     "defaults": ("stb_defaults", ("machine/stb_defaults.m", 3), 1800),
+    "readings": ("stb_readings", ("machine/stb_readings.m", 3), 1800),
 }
 
 #: The exit status of each case: main ends ok, the shadow check stops its session.
-EXITS = {"main": 0, "shadow": 8, "defaults": 0}
+EXITS = {"main": 0, "shadow": 8, "defaults": 0, "readings": 0}
 
 #: The cases whose stand-ins return a default for a read with no value.
-DEFAULTS = {"defaults"}
+DEFAULTS = {"defaults", "readings"}
 
 
 def quote(text: str) -> str:
@@ -188,7 +195,7 @@ def main() -> int:
         checks.append((f"the {case} session exits {EXITS[case]}", driver["exit"] == EXITS[case]))
         stopped = (target / "stubs/stop.json").is_file()
         ended = (target / "observe/end.json").is_file()
-        if case in ("main", "defaults"):
+        if EXITS[case] == 0:
             checks.append((f"the {case} session ran to its end", ended and not stopped))
         else:
             checks.append(("the shadow check stopped its session", stopped and not ended))

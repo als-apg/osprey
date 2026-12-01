@@ -22,6 +22,9 @@ These tests hold that fixture without MATLAB:
 - with ``default_readings: zero``, a read with no value returns a double zero
   in the caller's shape and is counted per channel and source site, after the
   read-back, partner and reading rules; without it the read stays a fault;
+- readings replaced for a step are the only readings in force until the armed
+  ones are put back, and the stand-ins' records are numbered on through it
+  (held once the self-test has recorded that session);
 - no stubbed name, entry or rule is written into the stand-ins' code;
 - the sources the fixture was made from are the sources in this tree, or the
   fixture is stale and the self-test must be run again.
@@ -280,7 +283,7 @@ def outputs() -> list[Path]:
     """Every file the self-test wrote."""
     return [
         p
-        for case in ("main", "shadow", "defaults")
+        for case in ("main", "shadow", "defaults", "readings")
         for p in (FIXTURE / case).rglob("*")
         if p.is_file()
     ] + [FIXTURE / "selftest.txt", FIXTURE / "sources.sha256"]
@@ -437,8 +440,47 @@ class TestDefaultReadings:
 
     def test_without_the_option_a_read_with_no_value_stays_a_fault(self):
         assert "default_readings" not in selftest_module().stub_config("main")
+        assert selftest_module().stub_config("readings")["default_readings"] == "zero"
         assert selftest_module().stub_config("defaults")["default_readings"] == "zero"
         assert not (FIXTURE / "main/stubs/defaults").exists()
+
+
+R = f"{M}/stb_readings.m"
+
+
+class TestReplacedReadings:
+    """The session that replaces the readings and puts them back. The fixture holds
+    it from the self-test run that first recorded it on."""
+
+    @pytest.fixture(autouse=True)
+    def recorded(self):
+        if not (FIXTURE / "readings").is_dir():
+            pytest.skip("the readings session is not recorded yet: re-run the self-test")
+
+    def test_a_read_returns_the_reading_in_force(self):
+        writes = {w["channel"]: w["value"] for w in numbered(FIXTURE / "readings/stubs/writes")}
+        assert writes["SYN:Result"] == [
+            7.5,  # the armed reading
+            9.5, 3.0, 4.5,  # the step's readings, and the read-back ahead of them
+            2.0, 0.0,  # the second table whole: the armed channel has no reading
+            7.5, 0.0, 4.5,  # the armed readings again; the monitor partner as before
+        ]  # fmt: skip
+
+    def test_the_records_are_numbered_on_through_the_changes(self):
+        writes = numbered(FIXTURE / "readings/stubs/writes")
+        assert [w["channel"] for w in writes] == ["SYN01:SP", "SYN:Result"]
+        found = numbered(FIXTURE / "readings/stubs/defaults")
+        assert [(d["channel"], d["site"], d["count"], d["last"]) for d in found] == [
+            ("SYN:Lifetime", f"{R}:9", [1.0], [1.0]),
+            ("SYN:Step", f"{R}:11", [1.0], [2.0]),
+        ]
+
+    def test_a_change_of_the_readings_writes_no_record_and_is_no_fault(self):
+        assert not (FIXTURE / "readings/stubs/faults").exists()
+        assert len(numbered(FIXTURE / "readings/stubs/places")) == 2
+        assert load(FIXTURE / "readings/observe/end.json")["status"] == "ok"
+        driver = load_json(FIXTURE / "readings/driver.json")
+        assert (driver["exit"], driver["timed_out"]) == (0, False)
 
 
 class TestTheSelfTest:
@@ -449,7 +491,7 @@ class TestTheSelfTest:
         assert failed == []
         assert "failed: 0" in lines
         assert f"checks: {len(passed)}" in lines
-        assert len(passed) == 9
+        assert len(passed) == 3 * sum((FIXTURE / case).is_dir() for case in selftest_module().CASES)
 
     def test_the_fixture_names_no_host_path(self):
         text = "".join(p.read_text(encoding="utf-8") for p in outputs())
