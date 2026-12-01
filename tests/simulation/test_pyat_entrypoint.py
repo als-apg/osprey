@@ -692,3 +692,51 @@ class TestAReadingPairsWithItsSetpointByElement:
         with pytest.raises(ValueError, match="LINE:Q2:SP") as built:
             engine.build("LINE", [first, second, reading], ab_deck, LINE_SOLVE)
         assert "state the weights of the setpoint it reads" in str(built.value)
+
+
+class TestAMagnetsOwnFactor:
+    """A slice's factor is the magnet's residual: on what it delivers, off the start value."""
+
+    def _record(self, **more: Any) -> dict:
+        return {
+            "id": f"LINE/{SPLIT}",
+            "address": SPLIT,
+            "direction": "write",
+            "slices": [
+                {"element": "A", "weight": 2.0, "factor": 1.25},
+                {"element": "B", "weight": -1.0, "factor": 0.8},
+            ],
+            "engine": {"attribute": "PolynomB", "index": 1},
+            **more,
+        }
+
+    def test_the_start_value_is_the_decks_over_the_weight_alone(self, ab_deck: Path):
+        values = engine.start_values(ab_deck, [self._record()], {})
+        assert values[SPLIT] == pytest.approx(K_A / 2.0)
+
+    def test_a_write_lands_on_each_magnet_times_its_weight_and_factor(self, ab_deck: Path):
+        model = engine.build("LINE", [self._record(default=K_A / 2.0)], ab_deck, LINE_SOLVE)
+        model.set({SPLIT: 0.4})
+
+        elements = {element.FamName: element for element in model.lattice}
+        assert elements["A"].PolynomB[1] == pytest.approx(0.4 * 2.0 * 1.25)
+        assert elements["B"].PolynomB[1] == pytest.approx(0.4 * -1.0 * 0.8)
+        assert model.get([SPLIT])[SPLIT] == pytest.approx(0.4)
+
+    def test_the_built_lattice_holds_the_start_value_through_each_factor(self, ab_deck: Path):
+        start = engine.start_values(ab_deck, [self._record()], {})[SPLIT]
+        model = engine.build("LINE", [self._record(default=start)], ab_deck, LINE_SOLVE)
+
+        elements = {element.FamName: element for element in model.lattice}
+        assert elements["A"].PolynomB[1] == pytest.approx(K_A * 1.25)
+        assert model.get([SPLIT])[SPLIT] == pytest.approx(start)
+
+    @pytest.mark.parametrize("factor", [0.0, -1.0, float("nan"), float("inf"), "big", True])
+    def test_a_factor_is_a_finite_number_above_zero(self, ab_deck: Path, factor: Any):
+        record = self._record(default=1.0)
+        record["slices"][1]["factor"] = factor
+        with pytest.raises(ValueError, match="slice B states factor"):
+            engine.build("LINE", [record], ab_deck, LINE_SOLVE)
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(ab_deck, [record], {})
+        assert "slice B states factor" in caught.value.detail

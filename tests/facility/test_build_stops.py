@@ -465,6 +465,11 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("pair_invalid__weight_zero", "pair-invalid", "a slice weight zero"),
     ("pair_invalid__weight_non_finite", "pair-invalid", "a slice weight non-finite"),
     (
+        "pair_invalid__factor_not_above_zero",
+        "pair-invalid",
+        "a slice factor not a finite number above 0",
+    ),
+    (
         "pair_invalid__endpoint_unnamed",
         "pair-invalid",
         "a wired `endpoint_of` device named by no slice",
@@ -1702,6 +1707,26 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         (
             "facility: pair-invalid: wiring optics/Q1:SP — slice weight inf is zero or not "
             "finite; fix: give every slice a finite, non-zero weight"
+        ),
+    ),
+    "pair_invalid__factor_not_above_zero": (
+        _plain(
+            put(
+                "simulation/models.yaml",
+                [
+                    {
+                        **NO_DECK,
+                        "wiring": [
+                            {"address": "Q1:SP", "slices": [{"element": "Q1", "factor": -1.0}]}
+                        ],
+                    }
+                ],
+            )
+        ),
+        (
+            "facility: pair-invalid: wiring optics/Q1:SP — slice factor -1.0 is not a finite "
+            "number above 0; fix: give the factor as what the magnet gives of its design, 1 as "
+            "designed; a magnet wound the other way states a negative weight"
         ),
     ),
     "pair_invalid__endpoint_unnamed": (

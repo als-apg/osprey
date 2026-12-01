@@ -2121,6 +2121,7 @@ class Slice(ConfiguredBaseModel):
 
     element: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
     weight: Optional[float] = Field(default=None, description="""Absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice']} })
+    factor: Optional[float] = Field(default=None, description="""What this element gives of its design at the same setpoint, a number above 0; absent means 1. It is no part of the start value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice']} })
     device: Optional[str] = Field(default=None, description="""Absent means the channel's device.""", json_schema_extra = { "linkml_meta": {'domain_of': ['OnTarget', 'Slice', 'RelationEnd']} })
     curve: Optional[Curve] = Field(default=None, description="""This slice's own hardware-to-physics conversion; absent means the record's `calibration.curve`. The first slice states none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice', 'Calibration']} })
 

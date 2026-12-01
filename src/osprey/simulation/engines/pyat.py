@@ -771,6 +771,19 @@ def _check_error_elements(loaded: _Loaded, deck: Deck, settings: Any, model_id: 
 
 
 def _read_element(loaded: _Loaded, deck: Deck, record: Any, record_id: str) -> float | None:
+    """A record's physics start value: its first element's attribute over the first weight.
+
+    A slice's ``factor`` is no part of it: the deck states the design, and the
+    factor is what the magnet makes of it.
+    """
+    from osprey.simulation.engines.pyat_variables import slice_factors
+
+    try:
+        slice_factors(record)
+    except ValueError as refused:
+        detail = str(refused).partition(": ")[2]
+        stated, _, remedy = detail.partition("; ")
+        raise _stop(deck, record_id, "wiring", stated, remedy) from None
     slices = field(record, "slices")
     if slices:
         first = slices[0]
@@ -2013,6 +2026,7 @@ def response_matrix(
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
     records = list(wiring)
+    _deliver_factors(loaded, lattice, deck, records)
 
     origin = turns.injection_index if trajectory and turns is not None else 0
 
@@ -2157,6 +2171,36 @@ def response_matrix(
         row_positions=row_positions,
         column_positions=[places[column] for column in solved],
     )
+
+
+def _deliver_factors(loaded: _Loaded, lattice: Any, deck: Deck, records: list[Any]) -> None:
+    """Put every setpoint slice's ``factor`` on the field its element holds in ``lattice``.
+
+    The deck states each magnet's design; a built model holds it through the
+    factors once its setpoints are written. This makes a freshly loaded copy
+    that same lattice.
+    """
+    from osprey.simulation.engines.pyat_variables import slice_factors
+
+    for record in records:
+        if field(record, "direction") != "write" or not _names_element(record):
+            continue
+        block = field(record, "engine")
+        attribute, index = field(block, "attribute"), field(block, "index")
+        if attribute is None or turn_settings.signal_of(record) is not None:
+            continue
+        factors = slice_factors(record)
+        if all(factor == 1.0 for factor in factors):
+            continue
+        record_id = str(field(record, "id") or field(record, "address"))
+        names = [field(piece, "element") for piece in field(record, "slices")]
+        for name, factor in zip(names, factors, strict=True):
+            element = lattice[_element_index(loaded, deck, str(name), record_id, "wiring")]
+            held = getattr(element, str(attribute))
+            if index is None:
+                setattr(element, str(attribute), held * factor)
+            else:
+                held[int(index)] *= factor
 
 
 #: The turn-buffer signals the trajectory response's rows are, and the plane each reads.

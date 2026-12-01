@@ -63,6 +63,16 @@ def test_a_linear_multipole_scales_by_its_slice_lengths(tmp_path: Path) -> None:
     assert "calibration_offset" not in model
 
 
+def test_a_slices_factor_scales_the_model_as_its_weight_does(tmp_path: Path) -> None:
+    tree = measured_tree()
+    first, second = _wiring(tree, "SR", "QF:SP")["slices"]
+    first["factor"], second["factor"] = 1.1, 0.7
+    model = _model(tmp_path, tree, "SR", "QF:SP")
+    assert model is not None
+    # Two slices of 0.25 m, weight 1, gain 0.01.
+    assert model["calibration_factor"] == pytest.approx(0.01 * 0.25 * (1.1 + 0.7) * BRHO)
+
+
 def test_a_kick_scales_by_its_weights_alone(tmp_path: Path) -> None:
     model = _model(tmp_path, measured_tree(), "LINE", "LCOR:H:SP")
     assert model is not None

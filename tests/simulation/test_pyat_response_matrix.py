@@ -323,6 +323,34 @@ class TestSinglePass:
         assert abs(matrix[rows.index("BPM_3:X"), 0]) > 0.0
 
 
+class TestAMagnetsOwnFactor:
+    def test_the_response_is_taken_on_the_deck_as_its_magnets_deliver_it(self, line, tmp_path):
+        focusing = {
+            "id": "LINE/QF_2:SP",
+            "address": "QF_2:SP",
+            "direction": "write",
+            "slices": [{"element": "QF_2", "weight": 1.0, "factor": 1.3}],
+            "engine": {"attribute": "PolynomB", "index": 1},
+            "default": 1.2,
+        }
+        lattice = at.load_lattice(str(line))
+        for element in lattice:
+            if element.FamName == "QF_2":
+                element.PolynomB[1] *= 1.3
+                element.K = element.PolynomB[1]
+        delivered = tmp_path / "delivered.json"
+        at.save_lattice(lattice, str(delivered))
+
+        def answer(deck: Path, wiring: list[dict[str, Any]]) -> np.ndarray:
+            return engine.response_matrix(
+                deck, wiring, LINE_SETTINGS, [LINE_KICK], {LINE_KICK: 1.0e-4}
+            ).matrix
+
+        with_factor = answer(line, [*LINE_WIRING, focusing])
+        np.testing.assert_allclose(with_factor, answer(delivered, LINE_WIRING), rtol=1e-9)
+        assert not np.allclose(with_factor, answer(line, LINE_WIRING), rtol=1e-3)
+
+
 # -- the first-turn trajectory response -----------------------------------------
 
 INJECTION = "INJ"

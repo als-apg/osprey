@@ -838,6 +838,33 @@ A wiring record's ``calibration`` converts between the channel's hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
 ``table``.
 
+A record that drives several elements names them as ``slices`` in place of
+``element``. Each slice states its ``element`` and may state two numbers,
+which say different things:
+
+- ``weight``: the share of the record's value the element takes, by design.
+  ``1`` (the default) for an element that carries the whole value, ``0.5``
+  for each half of a magnet the deck splits in two, a negative number for a
+  magnet wound the other way.
+- ``factor``: what this one magnet gives of its design at the same setpoint,
+  a number above 0 and ``1`` by default. A magnet measured 0.3 % strong
+  states ``1.003``.
+
+A write puts the value times ``weight`` times ``factor`` on each element.
+The deck states the design, so the setpoint's start value is the first
+element's value over its ``weight``, the same for a family whatever its
+magnets' factors, and the simulated machine starts with each magnet at that
+value through its own ``factor``. The response matrix is computed on that
+machine.
+
+.. code-block:: yaml
+
+   - address: RING:MAG:QF:CURRENT:SP
+     slices:
+     - {element: QF_A, weight: 0.5, factor: 1.003}
+     - {element: QF_B, weight: 0.5, factor: 0.998}
+     engine: {attribute: PolynomB, index: 1}
+
 A readback record reads the setpoint record that names the same element (or
 the same elements in its slices), engine ``attribute`` and ``index``. How a
 value is split between the elements is the setpoint's to state: a readback's

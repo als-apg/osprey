@@ -912,6 +912,11 @@ classes:
       weight:
         range: float
         description: Absent means 1.
+      factor:
+        range: float
+        description: >-
+          What this element gives of its design at the same setpoint, a
+          number above 0; absent means 1. It is no part of the start value.
       device:
         description: Absent means the channel's device.
       curve:

@@ -230,11 +230,43 @@ def _slice_curves(record: Any) -> tuple[Calibration | None, ...]:
     return tuple(curves)
 
 
+def slice_factors(record: Any) -> tuple[float, ...]:
+    """Each slice's own ``factor``, in slice order; 1 where a slice states none.
+
+    A record naming ``element`` is one slice of factor 1.
+
+    Raises:
+        ValueError: a slice states a factor that is not a finite number above
+            0. A factor states no sign: a magnet wound the other way is a
+            negative ``weight``.
+    """
+    factors: list[float] = []
+    for piece in field(record, "slices") or (None,):
+        factor = field(piece, "factor")
+        if factor is None:
+            factors.append(1.0)
+            continue
+        if (
+            isinstance(factor, bool)
+            or not isinstance(factor, (int, float))
+            or not math.isfinite(factor)
+            or factor <= 0
+        ):
+            raise ValueError(
+                f"wiring {_record_id(record)}: slice {field(piece, 'element')} states factor "
+                f"{factor!r}; give a finite number above 0, 1 for a magnet as designed"
+            )
+        factors.append(float(factor))
+    return tuple(factors)
+
+
 def _element_bindings(record: Any) -> list[ElementBinding]:
     """One element binding per slice of a record, on its engine attribute.
 
     A record naming ``element`` is one slice of weight 1; a slice stating no
-    weight weighs 1. The first slice is the one a read comes from.
+    weight weighs 1. A binding's weight is what the element takes of the
+    record's value: the slice's ``weight`` times its ``factor``
+    (:func:`slice_factors`). The first slice is the one a read comes from.
     """
     block = field(record, "engine")
     attribute = field(block, "attribute")
@@ -254,9 +286,9 @@ def _element_bindings(record: Any) -> list[ElementBinding]:
             element_name=element,
             attribute=str(attribute),
             index=None if index is None else int(index),
-            weight=1.0 if weight is None else float(weight),
+            weight=(1.0 if weight is None else float(weight)) * factor,
         )
-        for element, weight in pieces
+        for (element, weight), factor in zip(pieces, slice_factors(record), strict=True)
     ]
 
 
@@ -290,6 +322,14 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     finite non-zero number: one for a piece that carries the whole value,
     ``1/n`` for a piece that takes an equal share of a divisible one, and
     negative for a magnet wound the other way.
+
+    **What a slice factor means.** A magnet that gives more or less than its
+    design at the same setpoint states that as its slice's ``factor``, a
+    finite number above 0. It multiplies what a write puts on the element
+    beside the weight, and a read divides it out again. The deck states the
+    design: the setpoint's start value is the first element's value over the
+    first weight, the factor left out, and the built lattice holds that start
+    value through every factor.
 
     **What a slice curve means.** A magnet a supply feeds in series converts
     the current the supply delivers through its own curve, which its slice
@@ -1457,5 +1497,6 @@ __all__ = [
     "pilot_tone_on",
     "rf_on",
     "turn_variable_from_wiring",
+    "slice_factors",
     "variable_from_wiring",
 ]

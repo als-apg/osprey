@@ -2816,6 +2816,24 @@ class _Records:
                     "give every slice a finite, non-zero weight",
                 )
                 continue
+            bad = [
+                piece["factor"]
+                for piece in slices or []
+                if isinstance(piece, dict)
+                and "factor" in piece
+                and not (_finite(piece["factor"]) and piece["factor"] > 0)
+            ]
+            if bad:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(entry, "slices"),
+                    f"slice factor {', '.join(str(f) for f in bad)} is not a finite number above 0",
+                    "give the factor as what the magnet gives of its design, 1 as designed; "
+                    "a magnet wound the other way states a negative weight",
+                )
+                continue
             # The first slice is the one read back through `calibration.inverse`,
             # so it converts through `calibration.curve` and states no curve of its own.
             if slices and isinstance(slices[0], dict) and slices[0].get("curve") is not None:

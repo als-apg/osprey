@@ -2753,6 +2753,19 @@
           "title": "Element",
           "type": "string"
         },
+        "factor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What this element gives of its design at the same setpoint, a number above 0; absent means 1. It is no part of the start value.",
+          "title": "Factor"
+        },
         "weight": {
           "anyOf": [
             {
