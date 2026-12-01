@@ -37,8 +37,7 @@ gain.
 
 **The sum of a turn-by-turn monitor has one fault, its own gain.** The
 monitor's ``turn_sum`` record carries ``gain`` (:data:`SUM_GAIN_IDENTITY`),
-held on the monitor's element as :data:`SUM_GAIN_ATTRIBUTE`
-(:func:`sum_gain`): the factor on what that monitor's sum reads of the beam,
+held on the monitor's element as :data:`SUM_GAIN_ATTRIBUTE`: the factor on what that monitor's sum reads of the beam,
 injected and stored, so two monitors read one charge differently. It is the
 sum's alone: no position reads it, and the position faults never reach the
 sum.
@@ -50,6 +49,14 @@ monitor's element (:func:`button_attribute`, :func:`button_gains`): the factor
 on that button's signal, before the sum and the positions are formed from the
 buttons. An imbalance between the buttons so shows as an offset in the
 positions, with no offset stated.
+
+**A fault multiplies what the model states of the monitor.** A model may
+state a monitor's known signal level with its settings (the turn-by-turn
+block's ``levels``): a base value of the sum gain and of each button gain.
+The base is part of the model, present under every scenario and written by
+none; the monitor reads the beam with the base times the fault
+(:func:`sum_gain`, :func:`button_gains`). A fault is so the deviation from
+the base, and at its identity the monitor reads its stated level.
 
 **Element errors are keyed by the element, not by an address.** One series
 supply address feeds many magnets, so a magnet's own misalignment and its own
@@ -84,7 +91,7 @@ from __future__ import annotations
 
 import math
 import weakref
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -711,34 +718,44 @@ def button_attribute(number: int) -> str:
     return f"{BUTTON_GAIN_ATTRIBUTE_PREFIX}{number}"
 
 
-def button_gains(element: Any, buttons: int) -> list[float] | None:
-    """The button gains ``element`` holds, or ``None`` where every one is 1.
+def button_gains(
+    element: Any, buttons: int, base: Sequence[float] | None = None
+) -> list[float] | None:
+    """The gain each button reads the beam with, or ``None`` where every one is 1.
 
     Args:
-        element: A monitor's deck element.
+        element: A monitor's deck element, which holds the button gain
+            faults.
         buttons: How many buttons its pickup has.
+        base: The base value of each button's gain the model states, in
+            order; ``None`` for a monitor that states none, every base 1.
 
     Returns:
-        The gain of each button in order, 1 for one the element holds none
-        for; ``None`` where all are 1.
+        Each button's base times its fault in order, the fault 1 for a
+        button the element holds none for; ``None`` where all are 1.
     """
     gains = [
         float(getattr(element, button_attribute(number), BUTTON_GAIN_IDENTITY))
         for number in range(1, buttons + 1)
     ]
+    if base is not None:
+        gains = [float(level) * gain for level, gain in zip(base, gains, strict=True)]
     return None if all(gain == BUTTON_GAIN_IDENTITY for gain in gains) else gains
 
 
-def sum_gain(element: Any) -> float:
-    """The sum gain ``element`` holds; 1 where it holds none.
+def sum_gain(element: Any, base: float = SUM_GAIN_IDENTITY) -> float:
+    """The factor on the beam sum a monitor reads: its base times its fault.
 
     Args:
-        element: A monitor's deck element.
+        element: A monitor's deck element, which holds the sum gain fault;
+            1 where it holds none.
+        base: The base value of the sum gain the model states; 1 for a
+            monitor that states none.
 
     Returns:
         The factor on the beam sum that monitor reads.
     """
-    return float(getattr(element, SUM_GAIN_ATTRIBUTE, SUM_GAIN_IDENTITY))
+    return float(base) * float(getattr(element, SUM_GAIN_ATTRIBUTE, SUM_GAIN_IDENTITY))
 
 
 def _normal(address: str | None, width: float, t_ms: int | float) -> float:

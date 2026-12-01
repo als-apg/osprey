@@ -918,7 +918,9 @@ def start_values(
             that is not float, or a monitor signal whose element is not a
             monitor (an ``ElementStop`` when the deck does not hold it once);
             naming the model, for a ``turn_by_turn`` block
-            :func:`pyat_turn_settings.normalise` refuses.
+            :func:`pyat_turn_settings.normalise` refuses, or one whose
+            ``levels`` state a level for an element no turn array is wired
+            to.
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
@@ -1103,6 +1105,22 @@ def _turn_start_values(
                     f"declare the channel's shape as [{block.samples}]",
                 )
         values[address] = turn_settings.start_value(signal, block)
+    read = {
+        str(field(record, "element"))
+        for record in records
+        if turn_settings.signal_of(record) in turn_settings.ARRAY_SIGNALS
+    }
+    for element, _ in block.levels:
+        if element not in read:
+            key = f"pyat.{turn_settings.BLOCK_KEY}.{turn_settings.LEVELS_KEY}"
+            raise _stop(
+                deck,
+                model_id,
+                "model",
+                f"settings key {key} states a level for {element}, but no turn array "
+                "is wired to that element",
+                "name the deck element of a monitor whose turn arrays are wired, or drop the level",
+            )
     return values
 
 
