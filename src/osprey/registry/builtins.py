@@ -37,9 +37,11 @@ class FrameworkRegistryProvider(RegistryConfigProvider):
             # and exclusions to it; no adapter is imported at registry init.
             providers=[],
             # The connectors the connectors package ships, from its own table:
-            # the module paths name implementation modules of that package,
-            # which only it spells. Listed here and not only registered by the
-            # factory because the two paths populate the registry independently:
+            # the module paths name implementation modules private to that
+            # package, so each class is loaded through the table's own
+            # ``load()`` and never imported by path. Listed here and not only
+            # registered by the factory because the two paths populate the
+            # registry independently:
             # ``initialize_registry()`` registers what this provider lists and
             # nothing else, and it is the setup step every python executor
             # sandbox runs.
@@ -50,6 +52,7 @@ class FrameworkRegistryProvider(RegistryConfigProvider):
                     module_path=builtin.module_path,
                     class_name=builtin.class_name,
                     description=builtin.description,
+                    loader=builtin.load,
                 )
                 for builtin in BUILTIN_CONNECTORS
             ],

@@ -3,8 +3,8 @@
  * The documents of a window's panel frames (frame-docs.js):
  *   npx vitest run tests/interfaces/web_terminal/frame-docs.test.mjs
  *
- * Covered: the frames there at the call, a frame added later (on its load),
- * a frame whose document cannot be read, and stopping.
+ * Covered: the frames there at the call, a frame added later (at once, and
+ * again on its load), a frame whose document cannot be read, and stopping.
  */
 
 import { test, expect, afterEach, vi } from 'vitest';
@@ -43,6 +43,17 @@ test('hands over a frame document again on each load', () => {
   frame.dispatchEvent(new Event('load'));
 
   expect(seen).toHaveBeenCalledTimes(1);
+  expect(seen).toHaveBeenCalledWith(frame.contentDocument, frame);
+  stop();
+});
+
+test('hands over a frame added later without waiting for its load', async () => {
+  const seen = vi.fn();
+  const stop = watchFrameDocs(document, seen);
+
+  const frame = addFrame();
+  await Promise.resolve();
+
   expect(seen).toHaveBeenCalledWith(frame.contentDocument, frame);
   stop();
 });

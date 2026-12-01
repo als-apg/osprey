@@ -701,6 +701,45 @@ def test_the_base_menu_and_the_shortcuts_work_inside_a_panel(hub, page):
     page.keyboard.press("Escape")
 
 
+def test_a_panel_without_the_menu_styles_gets_the_menu_drawn_over_it(hub, page):
+    """A same-origin page that does not use the design system (CANOPY's viewer),
+    still loading an image: the menu answers before the frame's ``load``."""
+    _boot_hermetic(page, hub)
+    page.route("**/still-loading.png", lambda route: None)  # never answered
+    page.evaluate(
+        """() => {
+          const frame = document.createElement('iframe');
+          frame.id = 'plain-panel';
+          frame.srcdoc = '<body style="margin:0"><main style="height:300px">plain</main>'
+            + '<img src="/still-loading.png"></body>';
+          Object.assign(frame.style, {
+            position: 'fixed', left: '300px', top: '120px', width: '400px', height: '300px',
+            border: '0', zIndex: '50',
+          });
+          document.body.append(frame);
+        }"""
+    )
+    panel = page.frame_locator("#plain-panel")
+    expect(panel.locator("main")).to_be_visible(timeout=5_000)
+    assert panel.locator("html").evaluate("el => el.ownerDocument.readyState") == "interactive"
+    other = "dark" if _mode(page) == "light" else "light"
+
+    panel.locator("main").click(button="right", position={"x": 40, "y": 30})
+
+    # Drawn by the hub, at the pointer: the frame's offset plus the click's.
+    menu = page.locator(_MENU)
+    expect(menu).to_have_count(1, timeout=5_000)
+    expect(menu).to_have_attribute("aria-label", "OSPREY")
+    assert _labels(menu) == [f"Switch to {other}", *_BASE_ROWS], _labels(menu)
+    expect(panel.locator(_MENU)).to_have_count(0)
+    box = menu.bounding_box()
+    assert (round(box["x"]), round(box["y"])) == (340, 150), box
+
+    # A click back in the panel closes it.
+    panel.locator("main").click(position={"x": 200, "y": 200})
+    expect(menu).to_have_count(0, timeout=5_000)
+
+
 # --- reveal and submenus ----------------------------------------------------------
 
 

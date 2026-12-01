@@ -314,7 +314,7 @@ def _read_config_block() -> tuple[Any, Path | None]:
     from osprey_connectors import config as config_mod
     from osprey_connectors.workspace import resolve_config_path, resolve_project_root
 
-    if getattr(config_mod, "_default_config", None) is not None:
+    if config_mod.default_config_path() is not None:
         cb = config_mod.get_config_builder()
     else:
         path = resolve_config_path()

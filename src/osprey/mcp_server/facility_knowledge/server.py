@@ -237,7 +237,11 @@ def create_server() -> FastMCP:
     """
     global _bundle, _bundle_error
 
-    from osprey.services.facility_knowledge.okf.bundle import OKFBundle, OKFBundleError
+    from osprey.services.facility_knowledge.okf.bundle import (
+        OKFBundle,
+        OKFBundleError,
+        ranked_search_kwargs,
+    )
     from osprey_connectors.workspace import load_osprey_config, resolve_config_path
 
     config_path = resolve_config_path()
@@ -264,7 +268,7 @@ def create_server() -> FastMCP:
 
     if bundle_path is not None:
         try:
-            _bundle = OKFBundle(bundle_path)
+            _bundle = OKFBundle(bundle_path, **ranked_search_kwargs(config))
             logger.info("Facility knowledge bundle loaded from %s", bundle_path)
         except OKFBundleError as exc:
             logger.error("Failed to load facility knowledge bundle: %s", exc)

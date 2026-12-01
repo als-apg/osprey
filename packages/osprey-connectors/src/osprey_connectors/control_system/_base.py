@@ -451,20 +451,29 @@ def mark_long_lived_session() -> None:
     readonly refusal in this process uses the deployment-wide wording: the
     process was started by the deployment, not submitted as one readonly
     script, so "resubmit it with execution_mode='readwrite'" would send the
-    operator to a script that does not exist. Irreversible for the process.
+    operator to a script that does not exist. Nothing in a deployed process
+    clears it; :func:`clear_long_lived_session_mark` exists for test processes.
     """
     global _long_lived_session
     _long_lived_session = True
 
 
-def _reset_long_lived_session_for_tests() -> None:
-    """Clear the :func:`mark_long_lived_session` mark. Tests only.
+def clear_long_lived_session_mark() -> None:
+    """Clear the :func:`mark_long_lived_session` mark.
 
-    A test process opens many sessions; each test starts from an unmarked
-    process so the readonly wording does not depend on test order.
+    For a process that hosts many sessions one after another and needs each to
+    start unmarked — a test process above all, so the readonly wording does not
+    depend on test order. A deployed process has no reason to call it.
     """
     global _long_lived_session
     _long_lived_session = False
+
+
+#: Deprecated in place: the old private spelling of
+#: :func:`clear_long_lived_session_mark`. Kept because the test trees of
+#: released frameworks, which the compatibility lanes run against this
+#: package, still call it.
+_reset_long_lived_session_for_tests = clear_long_lived_session_mark
 
 
 def _readonly_is_deployment_wide() -> bool:
@@ -1050,6 +1059,25 @@ class ControlSystemConnector(ABC):
     def transport(self) -> str | None:
         """The factory-stamped wire this instance speaks (``None`` off the factory)."""
         return self._transport
+
+    @property
+    def control_target(self) -> str | None:
+        """The factory-stamped control target this instance was built for.
+
+        ``None`` off the factory, and on an instance whose caller named no
+        target (see :meth:`ConnectorFactory.build_control_system_connector`).
+        """
+        return self._control_target
+
+    @property
+    def limits_validator(self) -> "LimitsValidator | None":
+        """The limits validator ``connect()`` installed, or ``None`` when none is.
+
+        ``None`` before ``connect()`` and when limits checking is off for this
+        connector's posture. A fail-safe validator that blocks every write says
+        why in its :attr:`~LimitsValidator.failsafe_reason`.
+        """
+        return self._limits_validator
 
     # The verdict the last :attr:`_writes_enabled` evaluation reached, so the
     # refusal it leads to is worded from the same answer without reading the

@@ -7741,12 +7741,12 @@ def _start_as_built(
 def _warn_on_timezone_drift(config: dict) -> None:
     """Promote a host-vs-facility timezone divergence at the start of an up.
 
-    The same divergence :func:`osprey_connectors.config._warn_on_tz_drift`
-    records when a timestamp is first stamped — but that record is a library
-    warning the altitude gate keeps off the terminal while a lifecycle verb
-    runs, and it fires minutes into the start, wherever the first timestamp
-    happens to be minted. The operator-facing copy of it belongs to the verb:
-    stated once, up front, from the same two values.
+    The same divergence ``osprey_connectors.config`` records when a timestamp
+    is first stamped — but that record is a library warning the altitude gate
+    keeps off the terminal while a lifecycle verb runs, and it fires minutes
+    into the start, wherever the first timestamp happens to be minted. The
+    operator-facing copy of it belongs to the verb: stated once, up front, from
+    the same two values.
 
     Only an explicit ``system.timezone`` counts, for the connectors check's
     reason: the implicit UTC default would make every host with ``$TZ`` set
