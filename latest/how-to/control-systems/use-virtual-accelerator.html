@@ -1554,35 +1554,41 @@ below. Unstated, a monitor reads the beam position as it is.</p></td>
 <td><p>The pickups of single monitors, a list of items read in order; see
 <em>Button pickups</em> below.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">levels</span></code></p></td>
+<td><p>none</p></td>
+<td><p>The known signal levels of single monitors, a list of items: the base
+value of a monitor’s sum gain and of its button gains; see <em>Known
+levels</em> below. Unstated, every base is <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>Sum per unit of the shot’s charge.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>Sum per unit of stored current.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sum_floor</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sum_floor</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.0</span></code></p></td>
 <td><p>The lowest sum a sample reads.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">position_noise</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_noise</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0e-5</span></code></p></td>
 <td><p>Position noise sigma, metres.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sum_noise</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sum_noise</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.0</span></code></p></td>
 <td><p>Sum noise sigma.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">floor_noise</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">floor_noise</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0e-3</span></code></p></td>
 <td><p>Position noise sigma where the sum is at the floor, metres.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tone_period</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tone_period</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
 <td><p>Samples between pilot-tone spikes, a whole number of at least 1.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tone_amplitude</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tone_amplitude</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>Pilot-tone spike size.</p></td>
 </tr>
@@ -1592,7 +1598,7 @@ below. Unstated, a monitor reads the beam position as it is.</p></td>
 <p>Every number but <code class="docutils literal notranslate"><span class="pre">launch</span></code>, <code class="docutils literal notranslate"><span class="pre">alpha</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code> in <code class="docutils literal notranslate"><span class="pre">twiss</span></code>, and a
 rectangle’s limits is finite and not negative; an unknown key, also inside
 <code class="docutils literal notranslate"><span class="pre">launch</span></code>, <code class="docutils literal notranslate"><span class="pre">jitter</span></code>, <code class="docutils literal notranslate"><span class="pre">twiss</span></code>, <code class="docutils literal notranslate"><span class="pre">mismatch</span></code>, <code class="docutils literal notranslate"><span class="pre">aperture</span></code>, an
-<code class="docutils literal notranslate"><span class="pre">apertures</span></code> item, <code class="docutils literal notranslate"><span class="pre">pickup</span></code> or a <code class="docutils literal notranslate"><span class="pre">pickups</span></code> item, stops the build. The apertures decide when an RF-off bunch
+<code class="docutils literal notranslate"><span class="pre">apertures</span></code> item, <code class="docutils literal notranslate"><span class="pre">pickup</span></code>, a <code class="docutils literal notranslate"><span class="pre">pickups</span></code> item or a <code class="docutils literal notranslate"><span class="pre">levels</span></code> item, stops the build. The apertures decide when an RF-off bunch
 is lost; they are the facility’s to calibrate.</p>
 <p><strong>Apertures per element.</strong> A vacuum chamber is not one pipe: it narrows in the
 bends and opens to one side at a septum. <code class="docutils literal notranslate"><span class="pre">aperture</span></code> states the ring’s
@@ -1740,8 +1746,8 @@ turn 1 sits at index <code class="docutils literal notranslate"><span class="pre
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot’s charge times the share of the bunch still alive times
 <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>, plus, with the RF on, the stored current held before the
-shot times <code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code>, the whole times the monitor’s own sum gain,
-plus noise, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>. Positions
+shot times <code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code>, the whole times the monitor’s own sum gain
+(its known level times its fault), plus noise, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch’s
 centroid, plus <code class="docutils literal notranslate"><span class="pre">position_noise</span></code>; where the sum is at the floor they are
 <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code>.</p>
@@ -1775,6 +1781,43 @@ sum of a monitor with a gain of 1. A scenario states it per monitor:</p>
 <code class="docutils literal notranslate"><span class="pre">SIM:RING:BPM01:TBT:SUM/gain</span></code>. Where two records read one monitor’s sum,
 the first carries the gain. A <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code> record takes no other fault field,
 and a <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> or <code class="docutils literal notranslate"><span class="pre">turn_y</span></code> record none at all.</p>
+<p><strong>Known levels.</strong> Part of what a monitor’s sum reads is no error. The
+attenuation of its cables and the coupling of its pickup are properties of
+the machine as built, known before there is beam, and the same whatever
+errors a scenario adds. A model states them with its settings, under
+<code class="docutils literal notranslate"><span class="pre">levels</span></code> of the turn-by-turn block:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">settings</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">pyat</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">turn_by_turn</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">pickup</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shape</span><span class="p">:</span><span class="w"> </span><span class="nv">round</span><span class="p p-Indicator">,</span><span class="nt"> radius</span><span class="p">:</span><span class="w"> </span><span class="nv">0.016</span><span class="p p-Indicator">,</span><span class="nt"> buttons</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">45</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">135</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">225</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">315</span><span class="p p-Indicator">],</span><span class="w"> </span><span class="nv">...</span><span class="p p-Indicator">}</span>
+<span class="w">      </span><span class="nt">levels</span><span class="p">:</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">elements</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BPM01</span><span class="p p-Indicator">],</span><span class="nt"> sum</span><span class="p">:</span><span class="w"> </span><span class="nv">0.861</span><span class="p p-Indicator">,</span><span class="nt"> buttons</span><span class="p">:</span><span class="w"> </span><span class="nv">0.945</span><span class="p p-Indicator">}</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">elements</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BPM02</span><span class="p p-Indicator">],</span><span class="nt"> sum</span><span class="p">:</span><span class="w"> </span><span class="nv">0.912</span><span class="p p-Indicator">,</span><span class="nt"> buttons</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">0.95</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.94</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.95</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">0.94</span><span class="p p-Indicator">]}</span>
+<span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">elements</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">BPM03</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">BPM04</span><span class="p p-Indicator">],</span><span class="nt"> sum</span><span class="p">:</span><span class="w"> </span><span class="nv">0.951</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>Each item names its monitors’ deck elements under <code class="docutils literal notranslate"><span class="pre">elements</span></code> and states
+<code class="docutils literal notranslate"><span class="pre">sum</span></code>, <code class="docutils literal notranslate"><span class="pre">buttons</span></code> or both. <code class="docutils literal notranslate"><span class="pre">sum</span></code> is the base value of the monitor’s sum
+gain. <code class="docutils literal notranslate"><span class="pre">buttons</span></code> is the base value of its button gains: one number for
+every button, or one number per button in the pickup’s button order. A base
+left out is <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
+<p>A monitor reads the beam with the base times the fault: its sum gain is
+<code class="docutils literal notranslate"><span class="pre">sum</span></code> times the fault <code class="docutils literal notranslate"><span class="pre">gain</span></code>, and the gain of button <code class="docutils literal notranslate"><span class="pre">n</span></code> is its base
+times the fault <code class="docutils literal notranslate"><span class="pre">button_&lt;n&gt;</span></code>. The faults keep their names, their identity
+of <code class="docutils literal notranslate"><span class="pre">1</span></code> and their bounds, so a scenario states a deviation from the known
+level and not the level itself: on a monitor with <code class="docutils literal notranslate"><span class="pre">sum:</span> <span class="pre">0.861</span></code> a fault
+<code class="docutils literal notranslate"><span class="pre">gain</span></code> of <code class="docutils literal notranslate"><span class="pre">1.04</span></code> reads the beam sum times 0.895. A dead button is the
+fault <code class="docutils literal notranslate"><span class="pre">0</span></code>, whatever its base.</p>
+<p>A level is part of the model and no fault. It is there with no scenario
+active and under every scenario set, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> does not change
+it, and it is not in the fault roster. It changes with the model’s settings,
+when the deployment is built again.</p>
+<p>The build stops <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code>, naming the model, on a <code class="docutils literal notranslate"><span class="pre">levels</span></code> item
+that names no element of the deck or an element no turn array is wired to,
+names a monitor that an earlier item names, states neither <code class="docutils literal notranslate"><span class="pre">sum</span></code> nor
+<code class="docutils literal notranslate"><span class="pre">buttons</span></code>, states a level that is not a finite number above 0, states
+<code class="docutils literal notranslate"><span class="pre">buttons</span></code> for a monitor with no pickup, or states a list of another length
+than the monitor’s pickup has buttons.</p>
 <p><strong>Button pickups.</strong> A real monitor does not measure a position. It has
 buttons on the chamber wall, each reads more of a beam that is closer to it,
 and the electronics form the sum and the two positions from the button
@@ -1917,7 +1960,8 @@ as wide as the chamber.</p>
 <li><p>The injected weight of a sample is the shot’s charge times the share of
 the bunch alive times <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>; the stored weight is, with the
 RF on, the stored current times <code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code>.</p></li>
-<li><p>Each button’s signal is its gain times the sum of the injected weight
+<li><p>Each button’s signal is its gain (its known level times its fault) times
+the sum of the injected weight
 times its response at the bunch’s centroid and the stored weight times its
 response at zero. The injected bunch and the stored beam so add at the
 buttons, not as two positions.</p></li>
@@ -1929,7 +1973,8 @@ monitor’s sum gain not, exceeds <code class="docutils literal notranslate"><sp
 <li><p>The positions take <code class="docutils literal notranslate"><span class="pre">position_noise</span></code>, then the monitor’s read-out
 faults, <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code> where there is no beam, and the pilot tone, as
 without a pickup.</p></li>
-<li><p>The sum array is the beam sum times the monitor’s sum gain, plus
+<li><p>The sum array is the beam sum times the monitor’s sum gain (its known
+level times its fault), plus
 <code class="docutils literal notranslate"><span class="pre">sum_noise</span></code>, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>, plus the pilot tone, as without
 a pickup.</p></li>
 </ol>
@@ -1938,8 +1983,9 @@ gain 1 reads the sum it reads without a pickup; the two agree to floating-
 point rounding, not bit for bit.</p>
 <p>Each button has a gain of its own, a fault on the monitor’s <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code>
 record beside the sum gain: <code class="docutils literal notranslate"><span class="pre">button_1</span></code> to <code class="docutils literal notranslate"><span class="pre">button_&lt;N&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code> when
-unstated and between 0 and 10. A facility states measured button gains there
-and a scenario weakens or kills a button:</p>
+unstated and between 0 and 10. A facility states the button gains it knows
+of its pickups as <code class="docutils literal notranslate"><span class="pre">levels</span></code> of the model, above, and a scenario weakens or
+kills a button:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">faults</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">RING</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">SIM:RING:BPM01:TBT:SUM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">button_1</span><span class="p">:</span><span class="w"> </span><span class="nv">0.95</span><span class="p p-Indicator">}</span>
