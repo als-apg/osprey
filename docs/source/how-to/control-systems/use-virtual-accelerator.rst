@@ -67,8 +67,9 @@ The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
 ``texture`` alone serves the same channels with no physics behind them: a
 setpoint holds the value written to it and a readback follows its seed. The
-second shipped engine models an injection chain, and any other engine is a
-plug-in; both are covered in :ref:`va-serving-your-own-model`.
+two other shipped engines model an injection chain and a device's state
+ladder, and any other engine is a plug-in; all are covered in
+:ref:`va-serving-your-own-model`.
 
 What channels it serves
 =======================
@@ -790,6 +791,81 @@ outcome:
 
 A deployment whose sessions span processes serves the simulator from its
 container.
+
+.. _va-state-ladder:
+
+A device state its commands set
+-------------------------------
+
+A power supply or an RF station is switched by commands: a press of *Standby*
+or *On* takes it to that state, and status bits show how far up it is. A
+screen that draws those commands needs something behind them that answers a
+press. The shipped ``ladder`` engine is that: a device whose state is one
+rung of an ordered ladder. Like the injection chain it needs no deck. With
+invented addresses:
+
+.. code-block:: yaml
+
+   - name: SUPPLY
+     engine: ladder
+     settings:
+       ladder:
+         rungs: ["off", standby, ready, run]   # lowest first
+         bits: cumulative
+         start: standby
+     inputs:
+       - {address: PS:MODE, engine: {refused_while: Local}}
+       - {address: PS:PERMIT, engine: {refused_while: 0}}
+     wiring:
+       - address: PS:OFF:CMD
+         engine: {rung: "off", signal: command}
+       - address: PS:STANDBY:CMD
+         engine: {rung: standby, signal: command}
+       - address: PS:STANDBY:ON
+         engine: {rung: standby, signal: state}
+       - address: PS:READY:ON
+         engine: {rung: ready, signal: state}
+       - address: PS:RUN:CMD
+         engine: {rung: run, signal: command}
+       - address: PS:RUN:ON
+         engine: {rung: run, signal: state}
+
+The settings state the ladder:
+
+- ``rungs``: the rungs' names, lowest first. Quote a name YAML reads as true
+  or false, such as ``"off"``.
+- ``bits``: how the state bits follow the rung. Under ``cumulative`` the bit
+  of the rung the device is on and of every rung below reads 1, as on a device
+  that reports *standby reached*, *ready reached*, *running*. Under
+  ``one_of`` only the bit of the rung it is on reads 1.
+- ``start``: the rung the device is on when the simulator boots or is reset.
+  Without it the device starts below the lowest rung, with no bit set.
+
+Each wiring record names its ``rung`` and its ``signal``:
+
+- ``command``: a client write of a non-zero value takes the device to the
+  rung. The channel then reads what was written.
+- ``state``: the rung's bit, 1 or 0.
+
+A rung has one of each at most. One with a command and no state has no bit:
+above, a press of ``PS:OFF:CMD`` clears every bit. One with a state and no
+command is reached only on the way to a higher rung: a press of
+``PS:RUN:CMD`` sets ``PS:READY:ON`` too.
+
+**What refuses a press.** A device ignores its commands while it is under
+local control or a permit is down. Each of the model's ``inputs`` names a
+channel that refuses the commands and, as ``refused_while``, the value under
+which it does: a label of an enum or bool channel, or a number. While any of
+them reads its value a press does nothing; the command still reads what was
+written. An input is a channel the ladder does not wire: another model's
+record, or one no model wires, which a scenario or a client then sets. The
+value is compared with what the channel reads, so one the channel never reads
+refuses nothing.
+
+Only a client's write is a press. A scenario's override of a command, a
+restore and a replayed write put the value back and move nothing, and a
+simulator in process answers a press only when it evolves
+(:ref:`Shots in process <va-in-process-evolve>`).
 
 .. _va-turn-by-turn:
 

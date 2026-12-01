@@ -857,12 +857,12 @@ classes:
 
   ModelInput:
     description: >-
-      One record another model of the facility wires, read by this model as
-      an input.
+      One channel this model reads as an input and does not wire: a record
+      another model of the facility wires, or a channel no model wires.
     attributes:
       address:
         required: true
-        description: The address another model wires.
+        description: The channel's address.
       engine:
         range: Any
         description: The consuming engine's own words for the input.

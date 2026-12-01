@@ -176,6 +176,14 @@ current refreshes ``fast``, and the setpoints and the stored current refresh
 ``pass``. It is the only source of shots. Declaring a chain is in
 :ref:`va-injection-chain`.
 
+The shipped ``ladder`` engine (``osprey.simulation.engines.ladder``) is the
+third, and deckless too. It holds a discrete device state: a client write of
+one of its commands takes the device to that command's rung, and its state
+bits, which refresh ``event``, show the rung. Nothing in it happens with
+time, so it has no deadline; it states the time contract because a press is
+a client write. It reads the channels that refuse its commands as model
+inputs. Declaring one is in :ref:`va-state-ladder`.
+
 A ``pyat`` ring whose settings state a ``turn_by_turn`` block is time-driven
 too. It reads a chain's shot counter, charge and stored current as model
 inputs; a rise of the counter outside a baseline is a shot, which the next

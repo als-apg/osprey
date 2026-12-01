@@ -2075,11 +2075,11 @@ class Model(ConfiguredBaseModel):
 
 class ModelInput(ConfiguredBaseModel):
     """
-    One record another model of the facility wires, read by this model as an input.
+    One channel this model reads as an input and does not wire: a record another model of the facility wires, or a channel no model wires.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    address: str = Field(default=..., description="""The address another model wires.""", json_schema_extra = { "linkml_meta": {'domain_of': ['GateInput',
+    address: str = Field(default=..., description="""The channel's address.""", json_schema_extra = { "linkml_meta": {'domain_of': ['GateInput',
                        'LinearTerm',
                        'ModelInput',
                        'Wiring',

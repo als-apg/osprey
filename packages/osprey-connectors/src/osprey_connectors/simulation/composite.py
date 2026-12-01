@@ -97,7 +97,8 @@ rebuild discards what a child had pending. Built without it, the default, the
 composite calls none of the four names.
 
 **Inputs.** A model may declare inputs, each an ``{address, engine}`` record
-naming a channel another model produces. The children are ordered so every
+naming a channel another model produces or one no model wires, which the
+texture produces. The children are ordered so every
 producer precedes its consumers, ties in name order, so a view without inputs
 keeps name order and makes no delivery call. A consumer whose engine exports
 ``take_inputs(model, inputs, t_s, *, baseline)`` gets one ``(record, value)``

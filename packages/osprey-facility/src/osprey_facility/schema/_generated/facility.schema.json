@@ -1683,10 +1683,10 @@
       "type": "object"
     },
     "ModelInput": {
-      "description": "One record another model of the facility wires, read by this model as an input.",
+      "description": "One channel this model reads as an input and does not wire: a record another model of the facility wires, or a channel no model wires.",
       "properties": {
         "address": {
-          "description": "The address another model wires.",
+          "description": "The channel's address.",
           "title": "Address",
           "type": "string"
         },

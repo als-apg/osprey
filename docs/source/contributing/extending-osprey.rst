@@ -379,8 +379,9 @@ What a plug-in is given and asked for:
   ``client_write`` alone. ``build`` receives no clock, so the composite calls
   ``advance`` right after a build, a rebuild or a reset. Only the served
   venue drives the contract; in process the model serves its start values.
-- **Model inputs.** An engine whose models read other models' records states
-  two optional functions. ``describe_input(input_record)`` is called at
+- **Model inputs.** An engine whose models read channels they do not wire,
+  other models' records or channels no model wires, states two optional
+  functions. ``describe_input(input_record)`` is called at
   facility build with one input's ``{address, engine}`` record; raising
   ``ValueError`` refuses it, and the build stops ``engine-invalid`` with its
   text, naming the input. ``take_inputs(model, inputs, t_s, *, baseline)``
@@ -392,7 +393,9 @@ What a plug-in is given and asked for:
   how a model tells its inputs apart; ``build`` is unchanged. A model that
   declares inputs over an engine without ``take_inputs`` is refused at build.
   ``osprey.simulation.engines.pyat`` states both, and the time contract, for
-  a turn-by-turn ring (:ref:`va-turn-by-turn`).
+  a turn-by-turn ring (:ref:`va-turn-by-turn`);
+  ``osprey.simulation.engines.ladder`` states both for the channels that
+  refuse a device's commands (:ref:`va-state-ladder`).
 - **The response kind.** An optional ``response_matrix`` is called with the
   keyword ``kind``, ``"orbit"`` or ``"trajectory"``, and names each corrector
   without a column in ``unsolved`` with its text. One whose signature takes
