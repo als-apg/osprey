@@ -27,7 +27,10 @@
  * A wired document's panel frames on this origin are wired with it, each as
  * its document loads (frame-docs.js). No registered place lives in a panel, so
  * there the fallback alone answers — after the panel's own listeners, like
- * everywhere else. The menu opens in the panel's document.
+ * everywhere else. The menu opens in the panel's document when that document
+ * loads the design system's menu styles, and otherwise over the panel in the
+ * nearest document holding it that does ({@link menuSite}): a page that does
+ * not use the design system (CANOPY's viewer, JupyterLab) is not restyled.
  *
  * Imports only the design system's context-menu.js and the leaf frame-docs.js:
  * pane-window.js imports this module and must stay a leaf of the panel stack.
@@ -76,6 +79,66 @@ export function registerPlace(place) {
   return () => {
     places = places.filter((p) => p !== place);
   };
+}
+
+/**
+ * The frame each wired panel document is shown in.
+ * @type {WeakMap<Document, HTMLIFrameElement>}
+ */
+const holders = new WeakMap();
+
+/**
+ * Whether each document draws the design system's menu, kept per document.
+ * @type {WeakMap<Document, boolean>}
+ */
+const styled = new WeakMap();
+
+/**
+ * Whether `doc` loads the menu's styles: a probe carrying the menu's class is
+ * positioned as the stylesheet positions the menu.
+ * @param {Document} doc
+ * @returns {boolean}
+ */
+function drawsMenus(doc) {
+  const known = styled.get(doc);
+  if (known !== undefined) return known;
+  const view = doc.defaultView;
+  if (!view || !doc.body) return false;
+  const probe = doc.createElement('div');
+  probe.className = 'osprey-context-menu';
+  probe.hidden = true;
+  doc.body.append(probe);
+  const answer = view.getComputedStyle(probe).position === 'fixed';
+  probe.remove();
+  // A document still loading may not have its stylesheets yet: ask again.
+  if (answer || doc.readyState === 'complete') styled.set(doc, answer);
+  return answer;
+}
+
+/**
+ * Where a menu for `el` is drawn: `el` itself when its document loads the
+ * menu's styles, else the frame holding that document, in the next document
+ * up, and so on, with the offset from `el`'s viewport to the frame's. Null
+ * when no document from `el`'s up through the wired ones draws menus. The
+ * frame holding a document is the one {@link installPlaceMenus} wired it from.
+ * @param {Element} el
+ * @returns {{ anchorEl: Element, dx: number, dy: number } | null}
+ */
+export function menuSite(el) {
+  let anchorEl = el;
+  let dx = 0;
+  let dy = 0;
+  for (;;) {
+    const doc = anchorEl.ownerDocument;
+    if (!doc) return null;
+    if (drawsMenus(doc)) return { anchorEl, dx, dy };
+    const frame = holders.get(doc);
+    if (!frame) return null;
+    const r = frame.getBoundingClientRect();
+    dx += r.left + frame.clientLeft;
+    dy += r.top + frame.clientTop;
+    anchorEl = frame;
+  }
 }
 
 /**
@@ -149,10 +212,11 @@ function onContextMenu(e) {
   const { items, ariaLabel } = menuFor(found, e);
   if (items.length === 0) return;
   e.preventDefault();
+  const site = menuSite(found.el) ?? { anchorEl: found.el, dx: 0, dy: 0 };
   openContextMenu({
-    x: e.clientX,
-    y: e.clientY,
-    anchorEl: /** @type {HTMLElement} */ (found.el),
+    x: e.clientX + site.dx,
+    y: e.clientY + site.dy,
+    anchorEl: /** @type {HTMLElement} */ (site.anchorEl),
     ariaLabel,
     items,
   });
@@ -167,7 +231,19 @@ function onKeyDown(e) {
   if (items.length === 0) return;
   // Stops the native menu a Windows/Firefox key would fire next.
   e.preventDefault();
-  openContextMenuAt(/** @type {HTMLElement} */ (found.el), { ariaLabel, items });
+  const site = menuSite(found.el);
+  if (!site || site.anchorEl === found.el) {
+    openContextMenuAt(/** @type {HTMLElement} */ (found.el), { ariaLabel, items });
+    return;
+  }
+  const rect = found.el.getBoundingClientRect();
+  openContextMenu({
+    x: rect.left + 8 + site.dx,
+    y: rect.bottom + site.dy,
+    anchorEl: /** @type {HTMLElement} */ (site.anchorEl),
+    ariaLabel,
+    items,
+  });
 }
 
 /**
@@ -175,9 +251,11 @@ function onKeyDown(e) {
  * origin it holds, now or later. Idempotent per document: the hub calls it at
  * boot, pane-window on every dress of a pop-out (again after a reload).
  * @param {Document | null | undefined} doc
+ * @param {HTMLIFrameElement} [frame] - the frame `doc` is shown in, for a panel
  * @returns {void}
  */
-export function installPlaceMenus(doc) {
+export function installPlaceMenus(doc, frame) {
+  if (doc && frame) holders.set(doc, frame);
   if (!doc || installed.has(doc)) return;
   const target = doc.defaultView ?? doc;
   if (typeof target.addEventListener !== 'function') return;

@@ -14,18 +14,19 @@
  * window, so a pop-out window lists the theme row alone.
  *
  * The browser keeps its menu on a link, an image, a video, editable text and
- * selected text: Open in New Tab, Save Image and Copy are the browser's. It
- * also keeps it in a document that does not load the design system's menu
- * styles (a page an agent wrote, shown in a frame), where the menu would be
- * drawn unstyled. Shift+right-click reaches the browser's menu everywhere, as
- * for every OSPREY menu (context-menu.js).
+ * selected text: Open in New Tab, Save Image and Copy are the browser's. In a
+ * panel whose page does not load the design system's menu styles (CANOPY's
+ * viewer), the menu is drawn over the panel by the document holding it
+ * (place-menu.js menuSite); with no such document, the browser keeps its menu.
+ * Shift+right-click reaches the browser's menu everywhere, as for every
+ * OSPREY menu (context-menu.js).
  *
  * No import-time side effects: app.js installs it.
  */
 
 import { getTheme, modeOf, toggleTheme } from '/design-system/js/theme-manager.js';
 import { hintFor } from './key-bindings.js';
-import { setFallbackPlace } from './place-menu.js';
+import { menuSite, setFallbackPlace } from './place-menu.js';
 
 /** @typedef {import('/design-system/js/context-menu.js').MenuItem} MenuItem */
 
@@ -43,33 +44,6 @@ const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
  * @typedef {object} BaseMenuDeps
  * @property {() => void} openPalette - opens the command palette
  */
-
-/**
- * Whether each document draws the design system's menu, kept per document.
- * @type {WeakMap<Document, boolean>}
- */
-const styled = new WeakMap();
-
-/**
- * Whether `doc` loads the menu's styles: a probe carrying the menu's class is
- * positioned as the stylesheet positions the menu.
- * @param {Document} doc
- * @returns {boolean}
- */
-function drawsMenus(doc) {
-  const known = styled.get(doc);
-  if (known !== undefined) return known;
-  const view = doc.defaultView;
-  if (!view || !doc.body) return false;
-  const probe = doc.createElement('div');
-  probe.className = 'osprey-context-menu';
-  probe.hidden = true;
-  doc.body.append(probe);
-  const answer = view.getComputedStyle(probe).position === 'fixed';
-  probe.remove();
-  styled.set(doc, answer);
-  return answer;
-}
 
 /**
  * Whether a selection covers part of `el`.
@@ -144,7 +118,7 @@ export function installBaseMenu(deps) {
     ariaLabel: ARIA_LABEL,
     build: (el, event) => {
       const doc = el.ownerDocument;
-      if (!doc || !drawsMenus(doc)) return [];
+      if (!doc || !menuSite(el)) return [];
       // The menu key on nothing in particular is the browser's.
       if (event.type === 'keydown' && (el === doc.body || el === doc.documentElement)) return [];
       if (el.closest(BROWSER_KEEPS) || holdsSelection(el)) return [];

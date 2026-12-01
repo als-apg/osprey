@@ -335,16 +335,25 @@ describe('panel frames and pop-out windows', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  test('a panel that does not load the menu styles keeps the browser menu', () => {
+  test('a panel that does not load the menu styles gets the menu drawn over it by the hub', () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
+    frame.getBoundingClientRect = () => /** @type {DOMRect} */ ({ left: 300, top: 100 });
     const doc = /** @type {Document} */ (frame.contentDocument);
-    doc.body.innerHTML = '<main class="page"></main>';
+    doc.body.innerHTML = '<main class="page"><a class="link" href="/x">x</a></main>';
     frame.dispatchEvent(new Event('load'));
 
     const event = rightClick(/** @type {Element} */ (doc.querySelector('.page')));
 
-    expect(event.defaultPrevented).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(labels(doc)).toEqual([]);
+    expect(labels(document)).toEqual(ALL);
+    const menu = /** @type {HTMLElement} */ (document.querySelector('.osprey-context-menu'));
+    expect([menu.style.left, menu.style.top]).toEqual(['340px', '150px']);
+
+    cm.closeContextMenu();
+    const onLink = rightClick(/** @type {Element} */ (doc.querySelector('.link')));
+    expect(onLink.defaultPrevented).toBe(false);
   });
 
   test('outside the hub window the theme row stands alone', () => {
