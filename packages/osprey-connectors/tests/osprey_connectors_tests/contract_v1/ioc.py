@@ -284,6 +284,20 @@ class SoftIOC:
             )
         return float(self.reader.get(name, timeout=10.0))
 
+    def await_value(self, name: str, value: float, *, within_s: float = 10.0) -> float:
+        """What the IOC holds for *name* once it holds *value*, or at *within_s*.
+
+        For a write nobody confirmed: the put is in flight when the call returns,
+        so the IOC is read until the value lands. Returns the last read either
+        way; the caller asserts on it.
+        """
+        deadline = time.monotonic() + within_s
+        held = self.get(name)
+        while abs(held - value) > 1e-9 * max(1.0, abs(value)) and time.monotonic() < deadline:
+            time.sleep(0.05)
+            held = self.get(name)
+        return held
+
     def __enter__(self) -> SoftIOC:
         return self.start()
 

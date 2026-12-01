@@ -314,7 +314,8 @@ async def test_proxy_an_explicit_confirm_reaches_the_child(
         result = await proxy.write_channel(FIRST, value, confirm=False)
 
         assert result.outcome is WriteOutcome.UNREQUESTED
-        assert ioc.get(FIRST) == pytest.approx(value)
+        # Nobody waited for the put: the value lands after the call returns.
+        assert ioc.await_value(FIRST, value) == pytest.approx(value)
 
 
 async def test_proxy_a_channel_the_child_cannot_reach_raises_unreachable_in_the_parent(
