@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -620,6 +620,11 @@ because running is guarded. <a class="reference internal" href="queue.html"><spa
 <h2>Step 4: Follow it<a class="headerlink" href="#step-4-follow-it" title="Link to this heading">#</a></h2>
 <p>On the <strong>BLUESKY</strong> tab, the status chip in the toolbar reads <em>running</em>. The
 plan sits at the top of the <strong>Queue</strong> view with its progress.</p>
+<p>If your write switch for the machine is at <em>asked</em>, the chip first reads
+<em>awaiting approval</em>, and nothing has moved yet. Approve the plan’s writes from
+the web terminal’s write switch (<strong>Programs → Review</strong>) or with
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">write-authorization</span> <span class="pre">approve</span></code>, and the plan goes on. At <em>allowed</em> it
+goes straight through (<a class="reference internal" href="queue.html"><span class="doc">Plans and the Queue</span></a>).</p>
 <p>When the plan finishes, it moves to <strong>History</strong> below, and the chip reads
 <em>ready</em> again. The queue is still armed, so the next plan you run goes
 straight through.</p>

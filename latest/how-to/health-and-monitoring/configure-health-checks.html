@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -827,6 +827,11 @@ included), a provider’s ping (one small completion), or first opening the MCP
 tile.
 The tab appears only when <code class="docutils literal notranslate"><span class="pre">system-health</span></code> is in the build’s <code class="docutils literal notranslate"><span class="pre">web_panels</span></code>
 list; its LED reflects sidecar liveness only.</p>
+<p>Inside a web terminal the panels band also carries an <strong>event loop</strong> row: how
+often the terminal’s event loop was held for more than half a second in the
+last hour, and the longest hold. Any stall makes it a warning. The terminal’s
+log has one warning line per stall, with its time and length. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>
+does not show this row.</p>
 <p>Title, host, port, and auto-launch live under <code class="docutils literal notranslate"><span class="pre">health.title</span></code> and
 <code class="docutils literal notranslate"><span class="pre">health.web</span></code> (all optional):</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
@@ -837,6 +842,11 @@ list; its LED reflects sidecar liveness only.</p>
 <span class="w">  </span><span class="nt">health.web.auto_launch</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">      </span><span class="c1"># default true</span>
 </pre></div>
 </div>
+<p>The first refresh runs as the dashboard’s server starts (inside a web
+terminal, once the terminal is ready), not on the first request.
+Until it has a report, the panel shows its loading state, <code class="docutils literal notranslate"><span class="pre">/checks</span></code> answers
+<code class="docutils literal notranslate"><span class="pre">warming:</span> <span class="pre">true</span></code>, and the health dot on the control-target chip reads
+<em>warming</em>.</p>
 <p>The sidecar re-reads <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> and the project <code class="docutils literal notranslate"><span class="pre">.env</span></code> on each refresh,
 so most edits are picked up on the next poll without a restart. The exception
 is <code class="docutils literal notranslate"><span class="pre">control_system</span></code>: once a connector is open, that change is surfaced as a

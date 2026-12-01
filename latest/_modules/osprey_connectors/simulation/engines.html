@@ -1,0 +1,1073 @@
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>osprey_connectors.simulation.engines &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+<link href="../../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script src="../../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
+<link rel="preload" as="script" href="../../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+
+    <script src="../../../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=30646c52"></script>
+    <script src="../../../_static/design-tabs.js?v=f930bc37"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = '_modules/osprey_connectors/simulation/engines';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.16.1';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/_modules/osprey_connectors/simulation/engines.html" />
+    <link rel="icon" href="../../../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../../../genindex.html" />
+    <link rel="search" title="Search" href="../../../search.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+        
+      
+      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar hide-on-wide">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-home"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../../index.html" class="nav-link">Module code</a></li>
+    
+    
+    <li class="breadcrumb-item"><a href="../simulation.html" class="nav-link">osprey_connectors.simulation</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">osprey_connectors.simulation.engines</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <h1>Source code for osprey_connectors.simulation.engines</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;The engine plug-in contract: the entry-point group, the protocol, calibration.</span>
+
+<span class="sd">Every simulation engine registers a module under :data:`ENGINE_GROUP`, and</span>
+<span class="sd">this module is the one place the group&#39;s name is written. A build reaches an</span>
+<span class="sd">engine only through its entry point, never by importing the module by name,</span>
+<span class="sd">and :class:`EnginePlugin` states the contract the module implements: the five</span>
+<span class="sd">functions every engine provides and the optional names it may add</span>
+<span class="sd">(:data:`OPTIONAL_NAMES`, among them the :data:`TIME_CONTRACT`).</span>
+
+<span class="sd">An engine that cannot answer a request because the facility file it was built</span>
+<span class="sd">from is wrong raises :class:`FacilityDefectError`; the caller reports the</span>
+<span class="sd">request as refused by a facility-file defect, not as an engine failure.</span>
+
+<span class="sd">Wiring calibrations are the curve between a hardware value and a physics</span>
+<span class="sd">value. A curve maps a channel&#39;s hardware value to the engine&#39;s physics value;</span>
+<span class="sd">its inverse maps back. Either direction is a straight line (:class:`Linear`)</span>
+<span class="sd">or a sampled table (:class:`Table`). A wiring record states its curves as</span>
+<span class="sd">``{linear: {gain, offset}}`` or ``{table: {grid, values}}``, read by attribute</span>
+<span class="sd">or by key; :func:`curve_from_record` turns one into these dataclasses,</span>
+<span class="sd">:func:`evaluate` applies it and :func:`shifted` moves it along its hardware</span>
+<span class="sd">axis.</span>
+
+<span class="sd">The way back from a physics value to hardware units is one rule,</span>
+<span class="sd">:func:`to_hardware`: the record&#39;s ``inverse`` when it states one, else the</span>
+<span class="sd">algebraic inverse of a ``linear`` curve. A ``table`` without an ``inverse``,</span>
+<span class="sd">and a linear gain of 0, have no way back (:class:`NoInverse`).</span>
+
+<span class="sd">A physics value stated at the deck energy is worth :func:`energy_factor` of</span>
+<span class="sd">itself at another energy when it scales with the beam rigidity</span>
+<span class="sd">(``energy_scaling: brho``).</span>
+
+<span class="sd">The module is pure stdlib at import time: it loads neither numpy nor an</span>
+<span class="sd">engine library, so a reader that only needs the group&#39;s name or the</span>
+<span class="sd">calibration math pays for nothing else.</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">TypeAlias</span><span class="p">,</span> <span class="n">runtime_checkable</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">lume.model</span><span class="w"> </span><span class="kn">import</span> <span class="n">LUMEModel</span>
+
+<span class="c1">#: A value the engine contract leaves to the engine: the deck, settings and</span>
+<span class="c1">#: wiring an engine reads, and the facility records it is handed. The package</span>
+<span class="c1">#: names its open values ``osprey_connectors._contract_types.ContractAny``, but</span>
+<span class="c1">#: this module stays stdlib-only, so its one open value is named here.</span>
+<span class="n">_EngineAny</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="n">Any</span>  <span class="c1"># type: ignore[explicit-any]</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;ENGINE_GROUP&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;OPTIONAL_NAMES&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;REST_MASS_GEV&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;RIGIDITY_PER_MOMENTUM&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;TIME_CONTRACT&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Calibration&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;EnginePlugin&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;FacilityDefectError&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Linear&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;NoInverse&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Table&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;brho&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;check_inverse&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;curve_from_record&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;energy_factor&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;evaluate&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;field&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;shifted&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;to_hardware&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;to_physics&quot;</span><span class="p">,</span>
+<span class="p">]</span>
+
+<span class="c1">#: The entry-point group every engine plug-in registers under. It is named</span>
+<span class="c1">#: after this module, which owns it; every reader and every entry-point table</span>
+<span class="c1">#: takes the name from here.</span>
+<span class="n">ENGINE_GROUP</span> <span class="o">=</span> <span class="s2">&quot;osprey_connectors.simulation.engines&quot;</span>
+
+<span class="c1">#: The optional functions by which time and client writes reach a model.</span>
+<span class="n">TIME_CONTRACT</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;advance&quot;</span><span class="p">,</span> <span class="s2">&quot;next_deadline&quot;</span><span class="p">,</span> <span class="s2">&quot;emitted&quot;</span><span class="p">,</span> <span class="s2">&quot;client_write&quot;</span><span class="p">)</span>
+
+<span class="c1">#: Every name a plug-in may state beyond :class:`EnginePlugin`&#39;s, each looked</span>
+<span class="c1">#: up on the module by name; ``deckless_start_values`` and the ``*_ERRORS``</span>
+<span class="c1">#: tuples are values, the rest are functions.</span>
+<span class="n">OPTIONAL_NAMES</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="o">*</span><span class="n">TIME_CONTRACT</span><span class="p">,</span>
+    <span class="s2">&quot;deck_length&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;deckless_start_values&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;describe_input&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;element_index&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;error_text&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;fault_variables&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;polynomial_kicks&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;readout&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;response_matrix&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;scenario_stops&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;served_settings&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;take_inputs&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;REFUSAL_ERRORS&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SOLVE_ERRORS&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<div class="viewcode-block" id="FacilityDefectError">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.FacilityDefectError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">FacilityDefectError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A request refused because the facility file it was built from is wrong.</span>
+
+<span class="sd">    An engine raises it, or a subclass of it, when a request names something</span>
+<span class="sd">    the facility file states wrongly or not at all, so the request has no</span>
+<span class="sd">    answer until the file is fixed. The caller reports the refusal as a</span>
+<span class="sd">    facility-file defect with this exception&#39;s text, never as a failure of the</span>
+<span class="sd">    engine. The text names the defect and where in the file it sits.</span>
+<span class="sd">    &quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="EnginePlugin">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin">[docs]</a>
+<span class="nd">@runtime_checkable</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">EnginePlugin</span><span class="p">(</span><span class="n">Protocol</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The functions an engine plug-in module states.</span>
+
+<span class="sd">    A facility build calls the first four without building a model; the</span>
+<span class="sd">    virtual accelerator calls ``build`` once per served model.</span>
+<span class="sd">    ``isinstance(module, EnginePlugin)`` checks each is present, not its</span>
+<span class="sd">    signature.</span>
+
+<span class="sd">    A plug-in may state these names too, each looked up on the module by name:</span>
+
+<span class="sd">    ======================================  ============================================  ==========================================</span>
+<span class="sd">    name                                    what it gives                                 a module without it</span>
+<span class="sd">    ======================================  ============================================  ==========================================</span>
+<span class="sd">    ``advance(model, t_s)``                 applies every step due by epoch second        the model is never advanced</span>
+<span class="sd">                                            ``t_s``; the first call after a build or a</span>
+<span class="sd">                                            reset anchors the model&#39;s time</span>
+<span class="sd">    ``client_write(model, values, t_s)``    tells the engine a client wrote these         a client write starts nothing</span>
+<span class="sd">                                            setpoints, already forwarded; the one call</span>
+<span class="sd">                                            that starts what a client write triggers</span>
+<span class="sd">    ``deck_length(deck, *, model=None)``    the length of the deck&#39;s lattice in metres    the model states no ring length</span>
+<span class="sd">                                            (a ring&#39;s circumference)</span>
+<span class="sd">    ``deckless_start_values``               ``True``: ``start_values`` may be called      ``start_values`` is not called without a</span>
+<span class="sd">                                            with no deck                                  deck</span>
+<span class="sd">    ``describe_input(input_record)``        checks one model input&#39;s ``{address,          every input&#39;s ``engine`` block is</span>
+<span class="sd">                                            engine}`` record at facility build;           accepted as given</span>
+<span class="sd">                                            raising ``ValueError`` refuses it and the</span>
+<span class="sd">                                            build stops naming the input</span>
+<span class="sd">    ``element_index(deck, element,``        the element&#39;s lattice index: ring order,      the model states no ring order</span>
+<span class="sd">    ``*, model=None)``                      which tells co-located elements apart</span>
+<span class="sd">    ``emitted(model)``                      the addresses of ``event`` channels fired     the model emits nothing</span>
+<span class="sd">                                            since the last call, cleared as returned</span>
+<span class="sd">    ``error_text(exc)``                     the one line a failed build reports           the exception&#39;s own text</span>
+<span class="sd">    ``fault_variables(wiring, settings)``   every fault a model built from the wiring     the model declares no faults</span>
+<span class="sd">                                            and its settings declares, by address or by</span>
+<span class="sd">                                            element, without a deck load. Raising</span>
+<span class="sd">                                            ``ValueError`` refuses the model: the build</span>
+<span class="sd">                                            stops ``engine-invalid`` with its text</span>
+<span class="sd">    ``next_deadline(model)``                the epoch second of the model&#39;s next due      the model has no deadline</span>
+<span class="sd">                                            step, or ``None``</span>
+<span class="sd">    ``polynomial_kicks(deck, elements)``    a deck copy carrying named kicks as dipole    the pyAML view stops ``engine-invalid``</span>
+<span class="sd">                                            polynomials; stand-in until pyAML reads a     when design correctors need it</span>
+<span class="sd">                                            dipole kick held in ``KickAngle``</span>
+<span class="sd">    ``readout(model, values, t_ms)``        what each monitor reads of ``values``, its    a monitor reads its beam truth as given</span>
+<span class="sd">                                            beam truth at epoch millisecond ``t_ms``</span>
+<span class="sd">    ``response_matrix(...)``                called with ``(deck, wiring, settings,        ``model_response_matrix`` ends without a</span>
+<span class="sd">                                            correctors, step)`` and the keyword           result; the response check stops</span>
+<span class="sd">                                            ``kind``, ``&quot;orbit&quot;`` or ``&quot;trajectory&quot;``:</span>
+<span class="sd">                                            the response of the wired monitors,</span>
+<span class="sd">                                            ``rows``, ``columns``, ``matrix`` and the</span>
+<span class="sd">                                            ``unsolved`` correctors with their texts.</span>
+<span class="sd">                                            ``row_positions`` and ``column_positions``</span>
+<span class="sd">                                            place each row and column by lattice element</span>
+<span class="sd">                                            index, counted for ``&quot;trajectory&quot;`` from the</span>
+<span class="sd">                                            injection element; an answer without them,</span>
+<span class="sd">                                            or with ``None``, states no positions and</span>
+<span class="sd">                                            callers get none. For ``&quot;trajectory&quot;`` the</span>
+<span class="sd">                                            rows are the monitors&#39; turn-buffer records.</span>
+<span class="sd">                                            One that takes no ``kind`` is called without</span>
+<span class="sd">                                            it for ``&quot;orbit&quot;``, and any other kind is</span>
+<span class="sd">                                            refused naming the engine. Raising one of</span>
+<span class="sd">                                            ``REFUSAL_ERRORS`` refuses the request with</span>
+<span class="sd">                                            its text; a ``FacilityDefectError``</span>
+<span class="sd">                                            refuses it as a facility-file defect; a</span>
+<span class="sd">                                            return with no column is refused with the</span>
+<span class="sd">                                            ``unsolved`` map</span>
+<span class="sd">    ``scenario_stops(wiring, faults)``      ``(fault, detail, remedy)`` per refusal of a  no scenario stops</span>
+<span class="sd">                                            scenario&#39;s faults on the model, channel-</span>
+<span class="sd">                                            keyed ones included, without a deck load;</span>
+<span class="sd">                                            each stops the build ``engine-invalid``</span>
+<span class="sd">                                            with the plug-in&#39;s remedy</span>
+<span class="sd">    ``served_settings(settings, carry)``    the settings a served view holds: for each    the view holds the settings as authored</span>
+<span class="sd">                                            file they name beside the deck, ``carry``     and copies the deck alone</span>
+<span class="sd">                                            takes its path as stated, relative to the</span>
+<span class="sd">                                            deck&#39;s directory, and returns the path the</span>
+<span class="sd">                                            view serves it under, relative to its copy</span>
+<span class="sd">                                            of the deck; called at facility build,</span>
+<span class="sd">                                            without a deck load</span>
+<span class="sd">    ``take_inputs(model, inputs, t_s,``     stores ``inputs``: one pair                   the build refuses a model that declares</span>
+<span class="sd">    ``*, baseline)``                        ``(input_record, value)`` per declared        inputs</span>
+<span class="sd">                                            input, the record its ``{address, engine}``</span>
+<span class="sd">                                            and the</span>
+<span class="sd">                                            value the producer&#39;s current plain value;</span>
+<span class="sd">                                            ``baseline=True`` marks a starting point</span>
+<span class="sd">    ``REFUSAL_ERRORS``                      the exceptions meaning &quot;the request is not    no exception is a request refusal</span>
+<span class="sd">                                            one this engine answers&quot;; stand-in until</span>
+<span class="sd">                                            lume-base states it</span>
+<span class="sd">    ``SOLVE_ERRORS``                        the exceptions meaning &quot;this request has no   every exception is a failure, never a</span>
+<span class="sd">                                            solve&quot;; stand-in until lume-base states       refusal</span>
+<span class="sd">                                            ``SolveError``</span>
+<span class="sd">    ======================================  ============================================  ==========================================</span>
+
+<span class="sd">    The four names of :data:`TIME_CONTRACT` make an engine time-driven: a lazy</span>
+<span class="sd">    state machine with no thread of its own. The same calls and clock readings</span>
+<span class="sd">    always yield the same values. A model&#39;s ``set`` only stores values and</span>
+<span class="sd">    never starts time-driven behaviour, since restore, rollback, journal replay</span>
+<span class="sd">    and scenario writes all reach it; what a client write triggers lives behind</span>
+<span class="sd">    ``client_write`` alone. ``build`` receives no clock, so the caller calls</span>
+<span class="sd">    ``advance`` right after a build, a rebuild or a reset. The caller advances</span>
+<span class="sd">    every built child on every pass, whether or not it has a step due. A model</span>
+<span class="sd">    that declares inputs gets ``take_inputs`` immediately before its</span>
+<span class="sd">    ``advance``, with the values its producers hold on that same pass.</span>
+<span class="sd">    ``take_inputs`` only stores, like ``set``; what a new value starts happens</span>
+<span class="sd">    in the ``advance`` that follows. ``baseline=True`` means the delivery is a</span>
+<span class="sd">    starting point: compare nothing against what was held before. The</span>
+<span class="sd">    ``engine`` block travelling with every delivery is how a model tells its</span>
+<span class="sd">    inputs apart; ``build`` is unchanged. :data:`OPTIONAL_NAMES` lists every</span>
+<span class="sd">    name of this table.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+<div class="viewcode-block" id="EnginePlugin.locate">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin.locate">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">locate</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">deck</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="n">element</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;An element&#39;s entrance and length along the deck.&quot;&quot;&quot;</span>
+        <span class="o">...</span></div>
+
+
+<div class="viewcode-block" id="EnginePlugin.prepare">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin.prepare">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">prepare</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">deck</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="n">settings</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_EngineAny</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The model&#39;s settings, checked against the deck and normalised once.&quot;&quot;&quot;</span>
+        <span class="o">...</span></div>
+
+
+<div class="viewcode-block" id="EnginePlugin.start_values">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin.start_values">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">start_values</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">deck</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="n">wiring</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="n">settings</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">readbacks</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">value_types</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">shapes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Each wired channel&#39;s operating point, derived from the deck.&quot;&quot;&quot;</span>
+        <span class="o">...</span></div>
+
+
+<div class="viewcode-block" id="EnginePlugin.describe">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin.describe">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">describe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">wiring_record</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;What a wiring record is: its engine_role, plane and refresh, and any marks.&quot;&quot;&quot;</span>
+        <span class="o">...</span></div>
+
+
+<div class="viewcode-block" id="EnginePlugin.build">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.EnginePlugin.build">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">wiring</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="n">deck</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="n">settings</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span>
+        <span class="n">active</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EngineAny</span><span class="p">]</span> <span class="o">=</span> <span class="o">...</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">LUMEModel</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The LUME model that serves one model&#39;s wiring over its deck.&quot;&quot;&quot;</span>
+        <span class="o">...</span></div>
+</div>
+
+
+
+<span class="c1"># -- Calibration -------------------------------------------------------------</span>
+
+<span class="c1">#: Electron rest mass in GeV. A deck&#39;s energy is kinetic, so the rest mass is</span>
+<span class="c1">#: what turns it into a momentum.</span>
+<span class="n">REST_MASS_GEV</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.51099906e-3</span>
+
+<span class="c1">#: Tesla-metres of rigidity per GeV/c of momentum: 1e9 divided by the speed of</span>
+<span class="c1">#: light in metres per second.</span>
+<span class="n">RIGIDITY_PER_MOMENTUM</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span> <span class="o">/</span> <span class="mf">2.99792458</span>
+
+
+<div class="viewcode-block" id="Linear">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.Linear">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Linear</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A straight-line conversion ``y = gain * x + offset``.&quot;&quot;&quot;</span>
+
+    <span class="n">gain</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">offset</span><span class="p">:</span> <span class="nb">float</span></div>
+
+
+
+<div class="viewcode-block" id="Table">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.Table">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Table</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A sampled conversion: piecewise linear through ``(grid, values)``.</span>
+
+<span class="sd">    ``grid`` is strictly monotonic, so the curve is well defined everywhere;</span>
+<span class="sd">    beyond either end the consumer extrapolates along the last segment.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">grid</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">values</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span></div>
+
+
+
+<span class="c1">#: Either shape a conversion may take.</span>
+<span class="n">Calibration</span> <span class="o">=</span> <span class="n">Linear</span> <span class="o">|</span> <span class="n">Table</span>
+
+
+<div class="viewcode-block" id="field">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.field">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">field</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_EngineAny</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return one field of a record read by key or by attribute.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        record: A mapping, an object with attributes, or ``None``.</span>
+<span class="sd">        name: The field name.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The field&#39;s value, or ``None`` when the record does not carry it.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="curve_from_record">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.curve_from_record">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">curve_from_record</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Turn a facility-file curve into a :data:`Calibration`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: ``{linear: {gain, offset}}`` or ``{table: {grid, values}}``,</span>
+<span class="sd">            as a mapping or an object with those attributes; ``None`` for no</span>
+<span class="sd">            curve.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The curve as :class:`Linear` or :class:`Table`, or ``None`` when</span>
+<span class="sd">        ``curve`` is ``None`` or states neither shape.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">linear</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="s2">&quot;linear&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">linear</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Linear</span><span class="p">(</span><span class="n">gain</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">field</span><span class="p">(</span><span class="n">linear</span><span class="p">,</span> <span class="s2">&quot;gain&quot;</span><span class="p">)),</span> <span class="n">offset</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">field</span><span class="p">(</span><span class="n">linear</span><span class="p">,</span> <span class="s2">&quot;offset&quot;</span><span class="p">)))</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="s2">&quot;table&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">table</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Table</span><span class="p">(</span>
+            <span class="n">grid</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">field</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="s2">&quot;grid&quot;</span><span class="p">)),</span>
+            <span class="n">values</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">field</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="s2">&quot;values&quot;</span><span class="p">)),</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="kc">None</span></div>
+
+
+
+<div class="viewcode-block" id="evaluate">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.evaluate">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">evaluate</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">Calibration</span><span class="p">,</span> <span class="n">x</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Apply a curve to one value.</span>
+
+<span class="sd">    A table interpolates linearly between its samples and extrapolates along</span>
+<span class="sd">    its first or last segment beyond the grid.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: The conversion to apply.</span>
+<span class="sd">        x: The value on the curve&#39;s input side.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The value on the curve&#39;s output side.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">Linear</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">curve</span><span class="o">.</span><span class="n">gain</span> <span class="o">*</span> <span class="n">x</span> <span class="o">+</span> <span class="n">curve</span><span class="o">.</span><span class="n">offset</span>
+    <span class="n">grid</span><span class="p">,</span> <span class="n">values</span> <span class="o">=</span> <span class="n">curve</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="n">curve</span><span class="o">.</span><span class="n">values</span>
+    <span class="k">if</span> <span class="n">grid</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">grid</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">values</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">values</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+    <span class="n">segment</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span> <span class="o">-</span> <span class="mi">2</span>
+    <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">x</span> <span class="o">&lt;</span> <span class="n">grid</span><span class="p">[</span><span class="n">index</span><span class="p">]:</span>
+            <span class="n">segment</span> <span class="o">=</span> <span class="n">index</span> <span class="o">-</span> <span class="mi">1</span>
+            <span class="k">break</span>
+    <span class="n">x0</span><span class="p">,</span> <span class="n">x1</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="n">segment</span><span class="p">],</span> <span class="n">grid</span><span class="p">[</span><span class="n">segment</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="n">y0</span><span class="p">,</span> <span class="n">y1</span> <span class="o">=</span> <span class="n">values</span><span class="p">[</span><span class="n">segment</span><span class="p">],</span> <span class="n">values</span><span class="p">[</span><span class="n">segment</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">y0</span> <span class="o">+</span> <span class="p">(</span><span class="n">y1</span> <span class="o">-</span> <span class="n">y0</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">x</span> <span class="o">-</span> <span class="n">x0</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">x1</span> <span class="o">-</span> <span class="n">x0</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="shifted">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.shifted">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">shifted</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">Calibration</span><span class="p">,</span> <span class="n">by</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">on_values</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Calibration</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Move a curve along its hardware axis.</span>
+
+<span class="sd">    A forward curve (hardware in) answers at ``x + by`` what ``curve``</span>
+<span class="sd">    answers at ``x``. A way back (hardware out, ``on_values``) answers</span>
+<span class="sd">    ``by`` more than ``curve`` at every input.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: The conversion to move.</span>
+<span class="sd">        by: How far, in hardware units.</span>
+<span class="sd">        on_values: Whether the hardware axis is the curve&#39;s output.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The moved curve; ``curve`` itself when ``by`` is 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">by</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">curve</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">Linear</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">on_values</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">Linear</span><span class="p">(</span><span class="n">gain</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">gain</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">offset</span> <span class="o">+</span> <span class="n">by</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">Linear</span><span class="p">(</span><span class="n">gain</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">gain</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">offset</span> <span class="o">-</span> <span class="n">curve</span><span class="o">.</span><span class="n">gain</span> <span class="o">*</span> <span class="n">by</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">on_values</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Table</span><span class="p">(</span><span class="n">grid</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">value</span> <span class="o">+</span> <span class="n">by</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">curve</span><span class="o">.</span><span class="n">values</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">Table</span><span class="p">(</span><span class="n">grid</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">point</span> <span class="o">+</span> <span class="n">by</span> <span class="k">for</span> <span class="n">point</span> <span class="ow">in</span> <span class="n">curve</span><span class="o">.</span><span class="n">grid</span><span class="p">),</span> <span class="n">values</span><span class="o">=</span><span class="n">curve</span><span class="o">.</span><span class="n">values</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="NoInverse">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.NoInverse">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">NoInverse</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A calibration with no way back from a physics value to hardware units.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        reason: ``table`` for a sampled curve stating no ``inverse``,</span>
+<span class="sd">            ``zero-gain`` for a linear curve of gain 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+<div class="viewcode-block" id="NoInverse.__init__">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.NoInverse.__init__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">reason</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;table&quot;</span><span class="p">,</span> <span class="s2">&quot;zero-gain&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">reason</span> <span class="o">==</span> <span class="s2">&quot;table&quot;</span><span class="p">:</span>
+            <span class="n">message</span> <span class="o">=</span> <span class="s2">&quot;a table calibration has no inverse&quot;</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">message</span> <span class="o">=</span> <span class="s2">&quot;the linear calibration&#39;s gain is 0, so it has no inverse&quot;</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">reason</span> <span class="o">=</span> <span class="n">reason</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="check_inverse">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.check_inverse">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">check_inverse</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">inverse</span><span class="p">:</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Refuse a calibration :func:`to_hardware` cannot map back.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: Hardware to physics; ``None`` for no calibration.</span>
+<span class="sd">        inverse: Physics to hardware as the record states it, or ``None``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NoInverse: ``inverse`` is ``None`` and ``curve`` is a table or a</span>
+<span class="sd">            linear curve of gain 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">inverse</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">curve</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">Table</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">NoInverse</span><span class="p">(</span><span class="s2">&quot;table&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">curve</span><span class="o">.</span><span class="n">gain</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">NoInverse</span><span class="p">(</span><span class="s2">&quot;zero-gain&quot;</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="to_physics">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.to_physics">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">to_physics</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">hardware</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Map a hardware value to the engine&#39;s physics value.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: Hardware to physics; ``None`` for no calibration, under which</span>
+<span class="sd">            the hardware value is the physics value.</span>
+<span class="sd">        hardware: The value in the channel&#39;s unit.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The physics value.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">curve</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">hardware</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">evaluate</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">hardware</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="to_hardware">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.to_hardware">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">to_hardware</span><span class="p">(</span><span class="n">curve</span><span class="p">:</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">inverse</span><span class="p">:</span> <span class="n">Calibration</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">physics</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Map a physics value back to hardware units.</span>
+
+<span class="sd">    ``inverse`` when present, else the algebraic inverse of a linear</span>
+<span class="sd">    ``curve``; with neither, the physics value is the hardware value.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        curve: Hardware to physics; ``None`` for no calibration.</span>
+<span class="sd">        inverse: Physics to hardware as the record states it, or ``None``.</span>
+<span class="sd">        physics: The engine&#39;s value.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The value in the channel&#39;s unit.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        NoInverse: ``inverse`` is ``None`` and ``curve`` is a table or a</span>
+<span class="sd">            linear curve of gain 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">check_inverse</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">inverse</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">inverse</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">evaluate</span><span class="p">(</span><span class="n">inverse</span><span class="p">,</span> <span class="n">physics</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">curve</span><span class="p">,</span> <span class="n">Linear</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">physics</span> <span class="o">-</span> <span class="n">curve</span><span class="o">.</span><span class="n">offset</span><span class="p">)</span> <span class="o">/</span> <span class="n">curve</span><span class="o">.</span><span class="n">gain</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">physics</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="brho">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.brho">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">brho</span><span class="p">(</span><span class="n">energy_gev</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the beam rigidity in tesla-metres at a kinetic energy.</span>
+
+<span class="sd">    The rest mass enters the momentum twice, so the massless form ``E / c``</span>
+<span class="sd">    is not used: at a few GeV it is high by parts in ten thousand.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        energy_gev: The kinetic energy in GeV.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The rigidity in tesla-metres.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">energy_gev</span><span class="p">)</span> <span class="o">+</span> <span class="n">REST_MASS_GEV</span>
+    <span class="k">return</span> <span class="n">RIGIDITY_PER_MOMENTUM</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">total</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">REST_MASS_GEV</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="energy_factor">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.energy_factor">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">energy_factor</span><span class="p">(</span><span class="n">energy_gev</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">deck_energy_gev</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return what a rigidity-scaled physics value is worth at ``energy_gev``.</span>
+
+<span class="sd">    A calibration states its physics value at the deck energy. The same</span>
+<span class="sd">    hardware value bends a stiffer beam less, in the ratio of the two</span>
+<span class="sd">    rigidities, and the factor is one at the deck energy.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        energy_gev: The energy the beam is at, in GeV.</span>
+<span class="sd">        deck_energy_gev: The energy the calibration was stated at, in GeV.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``brho(deck_energy_gev) / brho(energy_gev)``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">brho</span><span class="p">(</span><span class="n">deck_energy_gev</span><span class="p">)</span> <span class="o">/</span> <span class="n">brho</span><span class="p">(</span><span class="n">energy_gev</span><span class="p">)</span></div>
+
+</pre></div>
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
+<script defer src="../../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+    <br/>
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.16.1.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>

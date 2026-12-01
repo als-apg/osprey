@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -897,7 +897,11 @@ needs no arguments: run it anywhere inside the deployment repository.</p>
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, so the services that come up are always the ones you can read
 on disk. It reads <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> for one thing: a fingerprint. If the profile
 has changed since the build, <code class="docutils literal notranslate"><span class="pre">up</span></code> refuses and says what moved, because
-starting would deploy something other than what the profile now describes.</p>
+starting would deploy something other than what the profile now describes.
+It also refuses a build whose <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> carries no protected-path list,
+such as one made before the list existed: run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. Started with
+<code class="docutils literal notranslate"><span class="pre">--as-built</span></code>, the python executor runs no agent code until the next build
+(<a class="reference internal" href="../architecture/python-executor.html#python-executor-protected-paths"><span class="std std-ref">What executed code may not change</span></a>).</p>
 <p>One exception, by design: a deployment with web terminals re-renders that stack
 at every start — its compose file, nginx config, landing page, and any login
 whose project is missing. Those follow the user roster rather than the build, so
@@ -925,7 +929,7 @@ osprey checkout instead of the published release. Needs a dev build
 (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span> <span class="pre">--dev</span></code>), or <code class="docutils literal notranslate"><span class="pre">--build</span></code> to chain one.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--build</span></code> — Re-render <code class="docutils literal notranslate"><span class="pre">build/</span></code> from <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> first, then start it.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--as-built</span></code> — Start <code class="docutils literal notranslate"><span class="pre">build/</span></code> as it was rendered, even though <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
-has moved on.</p>
+has moved on or the build lacks the protected-path list.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--keep-archiver-base</span></code> — Keep the existing archiver history even when the
 profile’s retention/cadence knobs no longer match it. Without it, changed knobs
 rebuild the base series and discard recorded samples.</p>
@@ -1156,7 +1160,9 @@ verbs end to end.</p>
 <section id="osprey-write-authorization">
 <span id="cli-osprey-write-authorization"></span><h2>osprey write-authorization<a class="headerlink" href="#osprey-write-authorization" title="Link to this heading">#</a></h2>
 <p>Approve, list and revoke a program’s bounded write authorization without a web
-terminal (see <a class="reference internal" href="../how-to/control-systems/use-connectors.html#how-to-write-from-a-program"><span class="std std-ref">Writing from a program</span></a>). Inside a deployment repo, or
+terminal (see <a class="reference internal" href="../how-to/control-systems/use-connectors.html#how-to-write-from-a-program"><span class="std std-ref">Writing from a program</span></a>). A queued Bluesky plan at
+<em>asked</em> files its request here too: <code class="docutils literal notranslate"><span class="pre">list</span></code> shows it, and <code class="docutils literal notranslate"><span class="pre">approve</span></code> lets the
+plan run (<a class="reference internal" href="../how-to/bluesky/queue.html"><span class="doc">Plans and the Queue</span></a>). Inside a deployment repo, or
 with <code class="docutils literal notranslate"><span class="pre">--repo</span> <span class="pre">DIRECTORY</span></code>, the verbs act on the deployment’s control-context
 tree as the login a request names, and read the requests from
 <code class="docutils literal notranslate"><span class="pre">var/write_ledger/requests</span></code> and, for a program run on the host, from each
@@ -1488,7 +1494,10 @@ system). <code class="docutils literal notranslate"><span class="pre">--database
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">channel-finder</span> <span class="pre">benchmark</span> <span class="pre">--model</span> <span class="pre">PROVIDER/WIRE_ID</span> <span class="pre">[--queries</span> <span class="pre">SPEC]</span> <span class="pre">[--runs-per-query</span> <span class="pre">N]</span> <span class="pre">[--concurrency</span> <span class="pre">N]</span> <span class="pre">[--output-dir</span> <span class="pre">DIR]</span> <span class="pre">[--queries-path</span> <span class="pre">PATH]</span> <span class="pre">[-v]</span></code></dt><dd><p>Run the benchmark harness against a channel-finder pipeline using a
 LiteLLM-form model id (e.g. <code class="docutils literal notranslate"><span class="pre">anthropic/claude-haiku-4-5</span></code>). Saves per-run
-JSON results for accuracy/cost analysis.</p>
+JSON results for accuracy/cost analysis under <code class="docutils literal notranslate"><span class="pre">--output-dir</span></code>. The default
+is <code class="docutils literal notranslate"><span class="pre">data/benchmarks/results/</span></code> beside the loaded <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, which is
+<code class="docutils literal notranslate"><span class="pre">build/data/benchmarks/results/</span></code> on a host; the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+wipes it. Pass <code class="docutils literal notranslate"><span class="pre">--output-dir</span></code> to keep the results.</p>
 </dd>
 </dl>
 <p>A graph-mode project has no channel database file: <code class="docutils literal notranslate"><span class="pre">validate</span></code> and <code class="docutils literal notranslate"><span class="pre">preview</span></code>
@@ -2086,8 +2095,9 @@ a symlink on the way to a target is always refused.</p>
 user-owned).</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span> <span class="pre">NAME</span></code></dt><dd><p>Move an artifact out of <code class="docutils literal notranslate"><span class="pre">build/</span></code> and into the repository’s profile, into
-the convention directory for its kind (<code class="docutils literal notranslate"><span class="pre">rules/safety.md</span></code>,
-<code class="docutils literal notranslate"><span class="pre">skills/orbit-check/</span></code>, <code class="docutils literal notranslate"><span class="pre">services/postgresql/</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks/my-guard</span></code>). A
+the convention directory for its kind (<code class="docutils literal notranslate"><span class="pre">agent/rules/safety.md</span></code>,
+<code class="docutils literal notranslate"><span class="pre">agent/skills/orbit-check/</span></code>, <code class="docutils literal notranslate"><span class="pre">ops/services/postgresql/</span></code>,
+<code class="docutils literal notranslate"><span class="pre">agent/hooks/my-guard</span></code>). A
 file moves as a file; skills and services move as whole directories. The
 build copy is <em>moved</em>, not copied — it lives in one place until the next
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> renders it again.</p>

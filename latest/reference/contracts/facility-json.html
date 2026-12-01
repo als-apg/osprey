@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -498,8 +498,8 @@ the build that writes it and every program that reads it – the panel engine, a
 fork of it, the framework’s own readers, or a reader in another language. What
 the records mean is in <a class="reference internal" href="../../architecture/facility-file.html#architecture-facility-file"><span class="std std-ref">Facility File and Its Views</span></a>; this page covers the
 version rules only.</p>
-<p>Parts of the contract are not enforced yet. Each rule below says whether it
-holds today or is a target, and which phase of the package split makes it hold.
+<p>Some rules hold without a test. Each rule below says whether a test enforces
+it.
 Every reader checks the version today: the panel engine and each framework
 reader in <a class="reference internal" href="#the-readers">The readers</a>.</p>
 <section id="producer">
@@ -645,7 +645,7 @@ validate a document without OSPREY’s source tree or the framework.
 <thead>
 <tr class="row-odd"><th class="head"><p>Rule</p></th>
 <th class="head"><p>Status</p></th>
-<th class="head"><p>Where it holds, or the phase that makes it hold</p></th>
+<th class="head"><p>Where it holds</p></th>
 </tr>
 </thead>
 <tbody>

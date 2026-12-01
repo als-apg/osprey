@@ -22,7 +22,7 @@ Everything on this page assumes a development checkout --- see
 Each seam's registration lives in your deployment's own registry module. The
 framework finds that file through the ``registry_path`` key in its
 ``config.yml``. Set it in your profile's ``config:`` block, as
-``registry_path: project/registry.py``. ``application.registry_path`` is
+``registry_path: ops/project/registry.py``. ``application.registry_path`` is
 accepted as an alias, and the ``REGISTRY_PATH`` environment variable outranks
 both, as :doc:`/reference/configuration/environment-variables` records. Without
 one of them the framework loads only its own components, and nothing you

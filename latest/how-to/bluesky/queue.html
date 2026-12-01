@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -608,8 +608,8 @@ work in.</p>
 Panels</label><div class="sd-tab-content docutils">
 <p>The <strong>PLAN</strong> tab composes; the <strong>BLUESKY</strong> tab runs and watches. A
 status chip in BLUESKY’s toolbar names the queue’s state on every view —
-<em>ready</em>, <em>running</em>, <em>stopped</em>, <em>stopping after current</em>. Click the chip
-to read what each button does.</p>
+<em>ready</em>, <em>running</em>, <em>awaiting approval</em>, <em>stopped</em>, <em>stopping after
+current</em>. Click the chip to read what each button does.</p>
 <ul class="simple">
 <li><p><strong>Run</strong> (PLAN) — on an armed queue, queues exactly the draft on your
 screen after a confirming click, and it runs now. On a stopped queue
@@ -808,6 +808,17 @@ carries that person’s name, and its writes follow that person’s tier and
 write switch (<a class="reference internal" href="../web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">The control-target chip</span></a>) wherever the plan runs.
 The lane reads the person’s tier from the login→tier map the build renders
 into its config; a name the map does not hold is refused.</p>
+<p class="sd-card-text">At <em>asked</em>, a queued plan that writes moves nothing until its owner
+approves its writes. It files one request for the setpoints and commands
+it will send, and the chip reads <em>awaiting approval</em>; its note names who
+must approve.
+Approve it from the web terminal’s write switch (<strong>Programs → Review</strong>) or
+with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">write-authorization</span> <span class="pre">approve</span></code>. A plan that needs more steps,
+a wider range or more time asks again, at most three times per run. At
+<em>allowed</em> the plan approves its own writes. Turning the switch to <em>off</em>
+while it waits ends the plan and withdraws the request. A denial, or a
+request nobody answers within 15 minutes, ends the plan; nothing is
+restored on its behalf. Abort drops the plan and its request.</p>
 <p class="sd-card-text">Not every route in is a named one. The same panel served at an address of
 its own is a service door rather than a terminal, and a login there names
 nobody. The queue server, in turn, is the facility’s rather than OSPREY’s,

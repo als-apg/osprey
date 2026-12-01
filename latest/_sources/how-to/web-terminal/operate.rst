@@ -216,8 +216,9 @@ Beneath the composer, a context meter shows how full the context window is.
 From 80 percent it suggests ``/compact`` or a new conversation.
 On the same line, a tag shows the name of the model that answers in the chat.
 Hover over the tag to see the full model ID. Click it to switch to another
-model the provider serves, between turns; a new conversation starts on the
-default model again.
+model the provider serves, between turns; it answers from the next prompt.
+A new conversation, or a switch to the terminal and back, returns to the
+deployment's model.
 
 Attaching a file
 ~~~~~~~~~~~~~~~~

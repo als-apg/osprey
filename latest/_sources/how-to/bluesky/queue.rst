@@ -29,8 +29,8 @@ One queue, three ways to drive it
 
       The **PLAN** tab composes; the **BLUESKY** tab runs and watches. A
       status chip in BLUESKY's toolbar names the queue's state on every view —
-      *ready*, *running*, *stopped*, *stopping after current*. Click the chip
-      to read what each button does.
+      *ready*, *running*, *awaiting approval*, *stopped*, *stopping after
+      current*. Click the chip to read what each button does.
 
       - **Run** (PLAN) — on an armed queue, queues exactly the draft on your
         screen after a confirming click, and it runs now. On a stopped queue
@@ -223,6 +223,18 @@ quirks worth knowing:
    write switch (:ref:`web-terminal-session-posture`) wherever the plan runs.
    The lane reads the person's tier from the login→tier map the build renders
    into its config; a name the map does not hold is refused.
+
+   At *asked*, a queued plan that writes moves nothing until its owner
+   approves its writes. It files one request for the setpoints and commands
+   it will send, and the chip reads *awaiting approval*; its note names who
+   must approve.
+   Approve it from the web terminal's write switch (**Programs → Review**) or
+   with ``osprey write-authorization approve``. A plan that needs more steps,
+   a wider range or more time asks again, at most three times per run. At
+   *allowed* the plan approves its own writes. Turning the switch to *off*
+   while it waits ends the plan and withdraws the request. A denial, or a
+   request nobody answers within 15 minutes, ends the plan; nothing is
+   restored on its behalf. Abort drops the plan and its request.
 
    Not every route in is a named one. The same panel served at an address of
    its own is a service door rather than a terminal, and a login there names

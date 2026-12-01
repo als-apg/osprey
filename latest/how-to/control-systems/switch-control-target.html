@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -910,9 +910,9 @@ channel the switch reads to prove that target is reachable.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">va</span></code></p></td>
-<td><p>Shipped set to a channel the demo facility serves. The build stops
-while it names a channel the facility file does not hold, so an
-imported facility replaces it with one of its own readbacks.</p></td>
+<td><p>Derived by the build from the first readback the served models
+hold. A stated value is an override, and the build stops while it
+names a channel the facility file does not hold.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">live</span></code></p></td>
 <td><p>Shipped <strong>commented out</strong>. A facility’s channel names cannot be guessed,
@@ -1353,7 +1353,8 @@ should.</p>
 hold an active scenario set, so the stand-in can run a set of errors while the
 simulator runs the clean model. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">--target</span> <span class="pre">standin</span> <span class="pre">&lt;names&gt;</span></code>
 replaces the stand-in’s set and <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> the simulator’s; without
-<code class="docutils literal notranslate"><span class="pre">--target</span></code> the command acts on the deployment’s own target. The logbook and
+<code class="docutils literal notranslate"><span class="pre">--target</span></code> it acts on the deployment’s own target when that is <code class="docutils literal notranslate"><span class="pre">va</span></code> or
+<code class="docutils literal notranslate"><span class="pre">standin</span></code>, else on <code class="docutils literal notranslate"><span class="pre">va</span></code>. The logbook and
 the stored archive follow the simulator’s set, so a set applied to the
 stand-in changes its telemetry and nothing stored.</p>
 <p>On a laptop the second container is a real cost: a second simulator runs for

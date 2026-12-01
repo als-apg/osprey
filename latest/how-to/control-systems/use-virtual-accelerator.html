@@ -68,7 +68,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -763,6 +763,9 @@ the deployment’s own target when the deployment runs that instance, else on
 <li><p>A scenario file states where it starts: <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> on every instance,
 <code class="docutils literal notranslate"><span class="pre">start_on:</span> <span class="pre">[standin]</span></code> on the stand-in alone
 (<a class="reference internal" href="../../reference/configuration/scenario-files.html#reference-scenario-files"><span class="std std-ref">Scenario files</span></a>).</p></li>
+<li><p>A profile states the start sets with <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>: a
+list is every instance’s start set, and <code class="docutils literal notranslate"><span class="pre">{va:</span> <span class="pre">[...],</span> <span class="pre">standin:</span> <span class="pre">[...]}</span></code>
+gives each instance its own (<a class="reference internal" href="../../reference/configuration/config.html"><span class="doc">Runtime Configuration — config.yml</span></a>).</p></li>
 <li><p>The logbook, the stored archive and the example sessions follow the <code class="docutils literal notranslate"><span class="pre">va</span></code>
 set. A set applied to the stand-in changes its telemetry and nothing stored.
 On a deployment whose own target is the stand-in, that is what a plain
@@ -924,7 +927,7 @@ it.</p>
 on them; <a class="reference internal" href="../../reference/cli.html#cli-osprey-sim"><span class="std std-ref">osprey sim</span></a> has their options.</p>
 <section id="the-scenarios-the-demo-ships">
 <h3>The scenarios the demo ships<a class="headerlink" href="#the-scenarios-the-demo-ships" title="Link to this heading">#</a></h3>
-<p>The demo preset ships seven scenarios in
+<p>The demo preset ships eight scenarios in
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/</span></code>:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
@@ -973,6 +976,11 @@ once, both visible only through an orbit-response measurement.</p></td>
 <td><p>Three past agent sessions (a sector-7 beam loss, an approved corrector
 nudge, an orbit review), with the archive events and logbook entries
 behind them.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bts-server-stopped</span></code></p></td>
+<td><p>The BTS transfer-line IOC <code class="docutils literal notranslate"><span class="pre">sim-BTS</span></code> stops. The BTS magnet currents
+and BPM positions give no answer; every other channel keeps
+answering.</p></td>
 </tr>
 </tbody>
 </table>

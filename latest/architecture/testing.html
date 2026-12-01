@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -866,10 +866,13 @@ it: an archive event placed with <code class="docutils literal notranslate"><spa
 it land on the same instant. <code class="docutils literal notranslate"><span class="pre">--now</span></code> freezes the anchor, so a seeded run is
 reproducible.</p>
 <p><strong>What apply writes.</strong> The active set goes into
-<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code>. The ARIEL logbook is purged and
-reseeded from the active scenarios’ own entries, and the affected windows of the
-stored archive are rewritten from their archive events, so live values, history
-and narrative tell one story.</p>
+<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> for the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance, or
+<code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/standin/active_scenarios</span></code> for <code class="docutils literal notranslate"><span class="pre">--target</span>
+<span class="pre">standin</span></code>. For the <code class="docutils literal notranslate"><span class="pre">va</span></code> set, the ARIEL logbook is purged and reseeded from
+the active scenarios’ own entries, and the affected windows of the stored
+archive are rewritten from their archive events, so live values, history and
+narrative tell one story. A set applied to the stand-in changes nothing
+stored.</p>
 <p><strong>Two venues, one simulator.</strong> The simulator serves the same view in process and
 from its container over Channel Access (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). Either re-reads
 the state file when it changes and starts again at the new set’s start state;

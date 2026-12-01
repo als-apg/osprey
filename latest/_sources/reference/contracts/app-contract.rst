@@ -141,6 +141,10 @@ History
      - What it broke
    * - 1
      - Every app: ``contract`` is a required key of ``app.yml``.
+       ``osprey.apps.sdk`` no longer exports ``closed_orbit_models``,
+       ``model_members``, ``Member``, ``ModelMembers``, ``prewrite_verdict``
+       and ``WriteVerdictView``; ``model_response_matrix`` and
+       ``ResponseMatrix`` stay.
 
 Before contract 1
 -----------------

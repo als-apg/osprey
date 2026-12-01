@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -1130,11 +1130,13 @@ the pattern. Both carry the expansion groups the query was going to use.</p>
 <span class="w">        </span><span class="nt">fuzzy_threshold</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.3</span><span class="w">            </span><span class="c1"># default: 0.3</span>
 </pre></div>
 </div>
-<p>A relative <code class="docutils literal notranslate"><span class="pre">path</span></code> resolves against the project root of the <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>
-that was loaded (the deployment repo, not its <code class="docutils literal notranslate"><span class="pre">build/</span></code> render). That is the
-same rule as <code class="docutils literal notranslate"><span class="pre">qmd_export.mirror_path</span></code> and <code class="docutils literal notranslate"><span class="pre">facility_knowledge.bundle_path</span></code>.
-The panel, the CLI and the MCP server therefore all read the same file, no
-matter where the process was started.</p>
+<p>A relative <code class="docutils literal notranslate"><span class="pre">path</span></code> under the render’s facility directory, such as
+<code class="docutils literal notranslate"><span class="pre">data/facility/ariel/vocabulary.yml</span></code> (the value the build states),
+names the render’s copy and resolves beside the <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> that states it.
+Any other relative <code class="docutils literal notranslate"><span class="pre">path</span></code> resolves against the project root (the deployment
+repo, not its <code class="docutils literal notranslate"><span class="pre">build/</span></code> render), the same rule as <code class="docutils literal notranslate"><span class="pre">qmd_export.mirror_path</span></code>
+and <code class="docutils literal notranslate"><span class="pre">facility_knowledge.bundle_path</span></code>. The panel, the CLI and the MCP server
+therefore all read the same file, no matter where the process was started.</p>
 <p><code class="docutils literal notranslate"><span class="pre">expand_entries</span></code> expands entry text before it is embedded and before it is
 written to the qmd mirror. It has no effect while <code class="docutils literal notranslate"><span class="pre">enabled</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code>
 (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">ariel</span> <span class="pre">status</span></code> warns <code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.expand_entries</span> <span class="pre">is</span> <span class="pre">on</span> <span class="pre">and</span> <span class="pre">has</span>
@@ -1156,8 +1158,8 @@ defaults.</p>
 </section>
 <section id="checking-the-file-and-reading-the-status">
 <h4>Checking the file, and reading the status<a class="headerlink" href="#checking-the-file-and-reading-the-status" title="Link to this heading">#</a></h4>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>ariel<span class="w"> </span>vocab-check<span class="w">                            </span><span class="c1"># the configured file</span>
-osprey<span class="w"> </span>ariel<span class="w"> </span>vocab-check<span class="w"> </span>facility/ariel/vocabulary.yml<span class="w">  </span><span class="c1"># any file</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>ariel<span class="w"> </span>vocab-check<span class="w">                            </span><span class="c1"># the configured file (the render&#39;s copy)</span>
+osprey<span class="w"> </span>ariel<span class="w"> </span>vocab-check<span class="w"> </span>facility/ariel/vocabulary.yml<span class="w">  </span><span class="c1"># any file, such as your edit</span>
 osprey<span class="w"> </span>ariel<span class="w"> </span>vocab-check<span class="w"> </span>--json<span class="w">                     </span><span class="c1"># one JSON document</span>
 </pre></div>
 </div>
@@ -1174,7 +1176,9 @@ when <code class="docutils literal notranslate"><span class="pre">expand_entries
 <li><p><code class="docutils literal notranslate"><span class="pre">Vocabulary:</span> <span class="pre">disabled</span></code>.</p></li>
 </ul>
 <p>Its <code class="docutils literal notranslate"><span class="pre">--json</span></code> output carries the same verdict under <code class="docutils literal notranslate"><span class="pre">vocabulary</span></code>. Run
-<code class="docutils literal notranslate"><span class="pre">vocab-check</span></code> on every edit, before you deploy. The file is read once, when
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">ariel</span> <span class="pre">vocab-check</span> <span class="pre">facility/ariel/vocabulary.yml</span></code> on every edit,
+before you build and deploy; the bare command checks the render’s copy, which
+changes only at the next build. The file is read once, when
 the configuration is parsed, so a mistake in it is a startup problem rather
 than a search that quietly stops expanding.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">e1:…</span></code> value is the <strong>vocabulary key</strong>: the expansion rule and a
@@ -1213,7 +1217,11 @@ a search that found nothing.</p></li>
 generic failure.</p></li>
 <li><p>Browsing entries, status and publishing keep working, and so does the settings
 editor. That is the point: you can set <code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.enabled:</span> <span class="pre">false</span></code>
-or repoint <code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.path</span></code> from the panel itself, then restart.</p></li>
+or repoint <code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.path</span></code> from the panel itself, then restart.
+The editor writes the rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, which the next
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> replaces. Make the lasting change under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.ariel.vocabulary.enabled=false</span></code>), or
+fix the file.</p></li>
 <li><p>The MCP server refuses to start, naming the same key, so the OSPREY agent
 never gets a half-working search.</p></li>
 </ul>

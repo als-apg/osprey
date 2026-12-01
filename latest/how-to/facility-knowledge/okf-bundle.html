@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -684,10 +684,12 @@ description: DC power supplies for all storage-ring magnets.
 <p>Optional fields: <code class="docutils literal notranslate"><span class="pre">tags</span></code> (list of strings). Documents cross-reference
 each other with Markdown links, as shown in
 <a class="reference internal" href="#the-core-ideas">The Core Ideas</a> above.</p>
-<p><strong>Pointing the server at the bundle.</strong> Add a <code class="docutils literal notranslate"><span class="pre">facility_knowledge</span></code> block
-to <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">facility_knowledge</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">bundle_path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">facility/knowledge</span>
+<p><strong>Pointing the server at the bundle.</strong> Set
+<code class="docutils literal notranslate"><span class="pre">facility_knowledge.bundle_path</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
+(<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.facility_knowledge.bundle_path=facility/knowledge</span></code>),
+then run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">facility_knowledge.bundle_path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">facility/knowledge</span>
 </pre></div>
 </div>
 <p>Relative paths are resolved against the project root — the deployment
@@ -750,12 +752,13 @@ access only to the four read-only tools (<code class="docutils literal notransla
 retrieval strategy: list first to orient, search to narrow, read to
 synthesize, then submit the result.</p>
 <p>It is enabled by default in the <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset. To enable or
-disable it in a generated project, set the agent’s <code class="docutils literal notranslate"><span class="pre">enabled</span></code> flag under
-<code class="docutils literal notranslate"><span class="pre">claude_code.agents</span></code> in <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">claude_code</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">agents</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">facility-knowledge</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w">   </span><span class="c1"># disable the subagent (omit to keep it enabled)</span>
+disable it in a generated project, set
+<code class="docutils literal notranslate"><span class="pre">claude_code.agents.facility-knowledge.enabled</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
+(<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.claude_code.agents.facility-knowledge.enabled=false</span></code>),
+then run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">claude_code.agents.facility-knowledge.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span><span class="w">   </span><span class="c1"># omit to keep it enabled</span>
 </pre></div>
 </div>
 <div class="admonition note">

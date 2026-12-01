@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -924,8 +924,12 @@ well, and expanding both sides is what improves dense search.</p>
 <p><strong>Turning it on, or editing the vocabulary while it is on.</strong> The
 vocabulary file ships inside the image, so do these steps in order:</p>
 <ol class="arabic simple">
-<li><p>Edit <code class="docutils literal notranslate"><span class="pre">facility/ariel/vocabulary.yml</span></code> and/or set <code class="docutils literal notranslate"><span class="pre">expand_entries:</span> <span class="pre">true</span></code>;
-run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">ariel</span> <span class="pre">vocab-check</span></code>.</p></li>
+<li><p>Edit <code class="docutils literal notranslate"><span class="pre">facility/ariel/vocabulary.yml</span></code> and/or set
+<code class="docutils literal notranslate"><span class="pre">ariel.vocabulary.expand_entries:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code> in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>; run
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">ariel</span> <span class="pre">vocab-check</span> <span class="pre">facility/ariel/vocabulary.yml</span></code>. The bare
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">ariel</span> <span class="pre">vocab-check</span></code> checks the render’s copy, which changes
+only at the next build.</p></li>
 <li><p>Rebuild and redeploy the image.</p></li>
 <li><p>Restart the sync service. Its startup line prints the new key, and its
 first poll rewrites the qmd mirror; there is no manual <code class="docutils literal notranslate"><span class="pre">qmd-resync</span></code>

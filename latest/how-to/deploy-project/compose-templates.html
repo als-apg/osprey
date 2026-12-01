@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Nov 30, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 01, 2026"/>
   </head>
   
   
@@ -667,10 +667,11 @@ make another service depend on it with <code class="docutils literal notranslate
 </section>
 <section id="service-template-ownership">
 <h2>Service Template Ownership<a class="headerlink" href="#service-template-ownership" title="Link to this heading">#</a></h2>
-<p>The service templates under <code class="docutils literal notranslate"><span class="pre">&lt;project&gt;/services/</span></code> are framework-managed, so
-an edit made to one in place is overwritten on the next build; to keep an edit,
-claim the template into the build profile with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span>
-<span class="pre">services/&lt;name&gt;</span></code> (<a class="reference internal" href="../build-profiles.html#profile-claim"><span class="std std-ref">Taking ownership of a framework artifact</span></a>).</p>
+<p>The service templates under <code class="docutils literal notranslate"><span class="pre">build/services/</span></code> are framework-managed, so
+an edit made to one in place is overwritten on the next build. To keep an edit,
+claim the template with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span> <span class="pre">services/&lt;name&gt;</span></code>
+(<a class="reference internal" href="../build-profiles.html#profile-claim"><span class="std std-ref">Taking ownership of a framework artifact</span></a>). The claim moves it to <code class="docutils literal notranslate"><span class="pre">ops/services/&lt;name&gt;/</span></code>, and the
+next build copies it from there.</p>
 </section>
 <section id="overriding-service-images">
 <h2>Overriding Service Images<a class="headerlink" href="#overriding-service-images" title="Link to this heading">#</a></h2>
