@@ -1141,11 +1141,12 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
-- ``start``: the value the record holds from the start, in the record's own
-  unit; ``0`` by default. It is the magnet's designed setting and part of the
-  model: the record reads it at boot and after a reset, a write or an active
-  scenario's value replaces it, and ``scale`` makes it the kick as it does a
-  written value.
+- ``start``: the kicker's setting when the ring boots or is reset, in the
+  record's own unit; ``0`` by default. A ring whose injected bunch only
+  passes its first turn with the kicker on needs it: without one every shot
+  is lost from boot. It is the magnet's designed setting and part of the
+  model: a write or an active scenario's value replaces it, and ``scale``
+  makes it the kick as it does a written value.
 
 .. code-block:: yaml
 
@@ -1162,9 +1163,9 @@ holds. A bunch launched off axis with the kicker at the value that puts it on
 axis is the off-axis injection scheme: state the launch in the block and the
 kicker's value as its ``start``, and the ring injects that way from boot. The
 trajectory response matrix is computed with every pulsed magnet at its
-``start``, never at a written value or a scenario's, as it is computed from the
-block's ``launch`` without the offset records. A ring that states no ``start``
-is answered without pulsed kicks.
+``start``, never at a written value or a scenario's, just as it uses the
+block's ``launch`` and ignores the ``offset_*`` records. When no pulsed magnet
+states a ``start``, the response matrix is computed without pulsed kicks.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
 block's ``samples`` where it states more. The

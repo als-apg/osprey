@@ -66,8 +66,8 @@ the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
 the record is worth (1 by default), and a ``pulse``, the share of the kick the
 bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
-``start``, the value the record holds from the start, in the record's own unit
-(0 by default). A shot is kicked at the record's element by what the record
+``start``, the record's setting at boot and after a reset, in the record's own
+unit (0 by default). A shot is kicked at the record's element by what the record
 holds; the closed orbit is not. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
@@ -905,7 +905,7 @@ def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
 
 
 def kick_start(record: Any) -> float:
-    """The value a :data:`PULSED_KICK` record holds from the start, in its own unit.
+    """A :data:`PULSED_KICK` record's setting at boot and after a reset, in its own unit.
 
     The engine block's ``start``, or the signal's 0 when it states none. The
     record's ``scale`` makes it the kick, as it does a written value.
@@ -918,7 +918,7 @@ def kick_start(record: Any) -> float:
     if start is None:
         return SIGNALS[PULSED_KICK]
     if not _is_number(start):
-        raise ValueError(f"{field(record, 'address')}: start {start!r} is not a number")
+        raise ValueError(f"{field(record, 'address')}: start {start!r} is not a finite number")
     return float(start)
 
 
