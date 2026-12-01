@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -1945,8 +1945,7 @@ def response_matrix(
 
     The ``trajectory`` kind answers on a turn-by-turn ring only. Each arm
     tracks one particle, without jitter, from the declared launch offsets for
-    one turn from the injection element, through the declared apertures, kicked
-    by each wired pulsed magnet with its record at the ``start`` it states; a
+    one turn from the injection element, through the declared apertures; a
     monitor upstream of the injection reads the end of that turn. Its rows
     are the monitors' turn-buffer records, the wiring signals ``turn_x`` and
     ``turn_y``, in the order the bunch meets them and in the arrays' metres;
@@ -2091,10 +2090,9 @@ def response_matrix(
         simulator = PyATSimulator(lattice)
         turn_places = [(place + origin) % len(lattice) for place, _, _ in turn_rows]
         turn_axes = [axis for _, axis, _ in turn_rows]
-        pulsed = _pulsed_at_start(loaded, deck, records)
 
         def measure() -> np.ndarray:
-            return _first_turn(lattice, turns, turn_places, turn_axes, pulsed)
+            return _first_turn(lattice, turns, turn_places, turn_axes)
 
         try:
             measure()
@@ -2162,33 +2160,13 @@ def response_matrix(
 _TURN_BUFFER_AXES = {"turn_x": "x", "turn_y": "y"}
 
 
-def _pulsed_at_start(loaded: _Loaded, deck: Deck, records: list[Any]) -> list[Any]:
-    """The kick of each wired pulsed magnet with its record at the ``start`` it states."""
-    from osprey.simulation.engines.pyat_turns import PulsedKick
-
-    kicks = []
-    for record in records:
-        if turn_settings.signal_of(record) != turn_settings.PULSED_KICK:
-            continue
-        address = str(field(record, "address"))
-        record_id = str(field(record, "id") or address)
-        index = _element_index(loaded, deck, str(field(record, "element")), record_id, "wiring")
-        plane, scale, pulse, start = turn_settings.kick_words(record)
-        kicks.append(PulsedKick(index, plane, scale * start, pulse))
-    return kicks
-
-
 def _first_turn(
     lattice: Any,
     turns: turn_settings.TurnSettings,
     places: list[int],
     axes: list[str],
-    pulsed: Sequence[Any] = (),
 ) -> np.ndarray:
     """One particle's first-turn position at each lattice index and plane, in metres.
-
-    ``pulsed`` are the kicks the particle meets on that turn
-    (:class:`~osprey.simulation.engines.pyat_turns.PulsedKick`).
 
     Raises:
         OrbitSolveError: the particle is lost before a monitor; its text says
@@ -2202,9 +2180,7 @@ def _first_turn(
     elements = sorted(set(places))
     row = {place: position for position, place in enumerate(elements)}
     try:
-        reading = single_particle(
-            lattice, turns.injection_index, elements, turns.launch, pulsed=pulsed
-        )
+        reading = single_particle(lattice, turns.injection_index, elements, turns.launch)
     except at.AtError as exc:
         raise OrbitSolveError(
             f"first-turn tracking from {turns.injection_element} failed: {error_text(exc)}"
