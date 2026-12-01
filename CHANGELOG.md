@@ -99,6 +99,15 @@ the `[Unreleased]` section below when a release is cut.
     tracked shot only, never the closed orbit;
   - what became of the last shot: `shot_status`, `turns_survived` and
     `monitors_reached` beside `turns_tracked`.
+- A `lattice` app ships, off by default (`--set 'apps.lattice={}'`): optics,
+  chromaticity, dynamic and momentum aperture and tune footprint of the
+  facility's decks, each computed once per deployment and cached. The facility
+  chooses the analyses, their settings and the engine per model (pyAT, elegant,
+  or its own command). The agent reads the results with `lattice_state`,
+  `lattice_result` and `lattice_export`.
+- `apps.<name>.services.<key>.mounts` binds host directories or files read-only
+  into an app's `runtime: osprey` container, for data and binaries the project
+  image does not carry.
 
 ### Changed
 
@@ -448,6 +457,10 @@ the `[Unreleased]` section below when a release is cut.
   benchmark` names the current paths and uses.
 - In the example facility, the booster's BPM valid flags and its DCCT current
   no longer read a healthy beam while the gun is off or a screen is in the beam.
+- `osprey build` no longer takes over an hour on a facility with many
+  setpoints; the channel roster indexes its channels once.
+- The panel `osprey app new` copies could not be scrolled when its content was
+  taller than the tile; the panel's root now scrolls.
 
 ### Security
 
