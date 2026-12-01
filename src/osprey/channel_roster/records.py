@@ -25,7 +25,7 @@ raises there instead of rendering a blank.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from string import Formatter
@@ -318,9 +318,14 @@ class RosterResult:
     records: tuple[ChannelRecord, ...] = ()
     source: RosterSource | None = None
     absence: RosterAbsence | None = None
+    _by_address: Mapping[str, ChannelRecord] = field(
+        init=False, repr=False, compare=False, default_factory=dict
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "records", tuple(self.records))
+        # Built once: a caller asks `completion` of every setpoint in turn.
+        object.__setattr__(self, "_by_address", {record.address: record for record in self.records})
         if self.source is None:
             if self.records:
                 raise ValueError("A roster with records must name the source they came from.")
@@ -350,7 +355,7 @@ class RosterResult:
             ``timeout_s`` and start window; ``None`` when ``address`` is no command with a
             bound whose status states ``idle``.
         """
-        records = {record.address: record for record in self.records}
+        records = self._by_address
         command = records.get(address)
         if command is None or not command.command or command.timeout_s is None:
             return None
