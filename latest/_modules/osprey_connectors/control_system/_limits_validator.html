@@ -749,6 +749,15 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">failsafe_reason</span> <span class="o">=</span> <span class="n">failsafe_reason</span></div>
 
 
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">database_version</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The ``_version`` the loaded limits database states, as written.</span>
+
+<span class="sd">        ``None`` when the database states none, and on a validator that loaded</span>
+<span class="sd">        no database (a fail-safe one, or one enforcing over an empty database).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_raw_db</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;_version&quot;</span><span class="p">)</span>
+
 <div class="viewcode-block" id="LimitsValidator.resolve_database_path">
 <a class="viewcode-back" href="../../../reference/connectors-api/contracts.html#osprey_connectors.control_system.LimitsValidator.resolve_database_path">[docs]</a>
     <span class="nd">@staticmethod</span>

@@ -904,21 +904,33 @@
 <span class="sd">    readonly refusal in this process uses the deployment-wide wording: the</span>
 <span class="sd">    process was started by the deployment, not submitted as one readonly</span>
 <span class="sd">    script, so &quot;resubmit it with execution_mode=&#39;readwrite&#39;&quot; would send the</span>
-<span class="sd">    operator to a script that does not exist. Irreversible for the process.</span>
+<span class="sd">    operator to a script that does not exist. Nothing in a deployed process</span>
+<span class="sd">    clears it; :func:`clear_long_lived_session_mark` exists for test processes.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">global</span> <span class="n">_long_lived_session</span>
     <span class="n">_long_lived_session</span> <span class="o">=</span> <span class="kc">True</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_reset_long_lived_session_for_tests</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Clear the :func:`mark_long_lived_session` mark. Tests only.</span>
+<div class="viewcode-block" id="clear_long_lived_session_mark">
+<a class="viewcode-back" href="../../../reference/connectors-api/contracts.html#osprey_connectors.control_system.clear_long_lived_session_mark">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">clear_long_lived_session_mark</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Clear the :func:`mark_long_lived_session` mark.</span>
 
-<span class="sd">    A test process opens many sessions; each test starts from an unmarked</span>
-<span class="sd">    process so the readonly wording does not depend on test order.</span>
+<span class="sd">    For a process that hosts many sessions one after another and needs each to</span>
+<span class="sd">    start unmarked — a test process above all, so the readonly wording does not</span>
+<span class="sd">    depend on test order. A deployed process has no reason to call it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">global</span> <span class="n">_long_lived_session</span>
-    <span class="n">_long_lived_session</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">_long_lived_session</span> <span class="o">=</span> <span class="kc">False</span></div>
+
+
+
+<span class="c1">#: Deprecated in place: the old private spelling of</span>
+<span class="c1">#: :func:`clear_long_lived_session_mark`. Kept because the test trees of</span>
+<span class="c1">#: released frameworks, which the compatibility lanes run against this</span>
+<span class="c1">#: package, still call it.</span>
+<span class="n">_reset_long_lived_session_for_tests</span> <span class="o">=</span> <span class="n">clear_long_lived_session_mark</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_readonly_is_deployment_wide</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
@@ -1512,6 +1524,25 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">transport</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The factory-stamped wire this instance speaks (``None`` off the factory).&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transport</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">control_target</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The factory-stamped control target this instance was built for.</span>
+
+<span class="sd">        ``None`` off the factory, and on an instance whose caller named no</span>
+<span class="sd">        target (see :meth:`ConnectorFactory.build_control_system_connector`).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_control_target</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">limits_validator</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">&quot;LimitsValidator | None&quot;</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The limits validator ``connect()`` installed, or ``None`` when none is.</span>
+
+<span class="sd">        ``None`` before ``connect()`` and when limits checking is off for this</span>
+<span class="sd">        connector&#39;s posture. A fail-safe validator that blocks every write says</span>
+<span class="sd">        why in its :attr:`~LimitsValidator.failsafe_reason`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_limits_validator</span>
 
     <span class="c1"># The verdict the last :attr:`_writes_enabled` evaluation reached, so the</span>
     <span class="c1"># refusal it leads to is worded from the same answer without reading the</span>

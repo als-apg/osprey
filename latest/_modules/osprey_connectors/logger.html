@@ -475,6 +475,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">config_flag</span><span class="p">,</span> <span class="n">get_config_value</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;QUIET_THIRD_PARTY_LOGGERS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ComponentLogger&quot;</span><span class="p">,</span>
     <span class="s2">&quot;configure_logging&quot;</span><span class="p">,</span>
     <span class="s2">&quot;get_logger&quot;</span><span class="p">,</span>
@@ -925,7 +926,7 @@
 
 <span class="c1">#: Third-party loggers that ``configure_logging()`` raises to WARNING. They are</span>
 <span class="c1">#: chatty at INFO and their output is noise in an operator&#39;s terminal.</span>
-<span class="n">_QUIET_THIRD_PARTY_LOGGERS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+<span class="n">QUIET_THIRD_PARTY_LOGGERS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
     <span class="s2">&quot;httpx&quot;</span><span class="p">,</span>
     <span class="s2">&quot;httpcore&quot;</span><span class="p">,</span>
     <span class="s2">&quot;requests&quot;</span><span class="p">,</span>
@@ -933,6 +934,11 @@
     <span class="s2">&quot;LiteLLM&quot;</span><span class="p">,</span>
     <span class="s2">&quot;claude_agent_sdk&quot;</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="c1">#: Deprecated in place: the old private spelling of</span>
+<span class="c1">#: :data:`QUIET_THIRD_PARTY_LOGGERS`. Kept because the test trees of released</span>
+<span class="c1">#: frameworks, which the compatibility lanes run against this package, still</span>
+<span class="c1">#: import it.</span>
+<span class="n">_QUIET_THIRD_PARTY_LOGGERS</span> <span class="o">=</span> <span class="n">QUIET_THIRD_PARTY_LOGGERS</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_HandlerSettings</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
@@ -1134,7 +1140,7 @@
     <span class="k">if</span> <span class="n">problem</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">_warn_settings_unavailable</span><span class="p">(</span><span class="n">problem</span><span class="p">)</span>
 
-    <span class="k">for</span> <span class="n">lib</span> <span class="ow">in</span> <span class="n">_QUIET_THIRD_PARTY_LOGGERS</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">lib</span> <span class="ow">in</span> <span class="n">QUIET_THIRD_PARTY_LOGGERS</span><span class="p">:</span>
         <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="n">lib</span><span class="p">)</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">WARNING</span><span class="p">)</span></div>
 
 

@@ -3587,6 +3587,28 @@ empty deployment, and for a writer it is what a route reports as
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.control_context.record_path_under">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">record_path_under</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#record_path_under"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.record_path_under" title="Link to this definition">#</a></dt>
+<dd><p>The record’s path under an explicit agent-data <em>root</em>.</p>
+<p>The one place the three path hops are spelled, for a caller that holds a
+root rather than an environment and means the file of the identity it is
+itself acting as — a test fixture, and any same-process writer.</p>
+<p>The identity hop is <a class="reference internal" href="utilities.html#osprey_connectors.identity.acting_identity" title="osprey_connectors.identity.acting_identity"><code class="xref py py-func docutils literal notranslate"><span class="pre">acting_identity()</span></code></a>,
+the same rung the state directory ends on, so a caller that holds the root
+this process is stamped with names the file this process reads. A writer
+preparing ANOTHER identity’s directory is not that caller and gets the
+wrong path here; it names the identity instead, through
+<code class="xref py py-func docutils literal notranslate"><span class="pre">osprey.deployment.compose_generator.control_target_identity_dir()</span></code>.
+The container bind deliberately does not apply: a caller passing a root has
+said which tree it means, and that is a statement about the host layout.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>Path</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.report_path">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">report_path</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">server_pid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#report_path"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.report_path" title="Link to this definition">#</a></dt>
 <dd><p>The report path of <em>server_pid</em>, or <code class="docutils literal notranslate"><span class="pre">None</span></code> without an agent-data root.</p>
@@ -4693,6 +4715,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.read_record_status"><code class="docutils literal notranslate"><span class="pre">read_record_status()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.read_report"><code class="docutils literal notranslate"><span class="pre">read_report()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.record_path"><code class="docutils literal notranslate"><span class="pre">record_path()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.record_path_under"><code class="docutils literal notranslate"><span class="pre">record_path_under()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.report_path"><code class="docutils literal notranslate"><span class="pre">report_path()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.report_paths"><code class="docutils literal notranslate"><span class="pre">report_paths()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.set_switch"><code class="docutils literal notranslate"><span class="pre">set_switch()</span></code></a></li>

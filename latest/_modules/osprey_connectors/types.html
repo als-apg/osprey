@@ -538,6 +538,7 @@
     <span class="s2">&quot;machine_kind&quot;</span><span class="p">,</span>
     <span class="s2">&quot;most_restrictive_limits_posture&quot;</span><span class="p">,</span>
     <span class="s2">&quot;published_machine_kind&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;reset_second_real_block_warnings&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_archiver_settings&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_archiver_type&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_control_system_type&quot;</span><span class="p">,</span>
@@ -562,6 +563,20 @@
 <span class="c1">#: itself — a deployment has one, and a test that edits a config gets a fresh</span>
 <span class="c1">#: line for the shape it edited to.</span>
 <span class="n">_SECOND_REAL_BLOCK_WARNED</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+
+
+<div class="viewcode-block" id="reset_second_real_block_warnings">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.reset_second_real_block_warnings">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">reset_second_real_block_warnings</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Forget which config shapes the second-real-block warning was said about.</span>
+
+<span class="sd">    The next resolve of any shape says it again. For a process that resolves</span>
+<span class="sd">    many configs and must not let one resolve&#39;s memo decide whether a later one</span>
+<span class="sd">    warns — a test process above all.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_SECOND_REAL_BLOCK_WARNED</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span></div>
+
+
 
 <span class="c1"># -- Control system connector types (have implementations) --</span>
 <span class="n">EPICS</span> <span class="o">=</span> <span class="s2">&quot;epics&quot;</span>

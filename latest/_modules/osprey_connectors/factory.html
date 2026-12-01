@@ -680,7 +680,11 @@
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.factory.ConnectorFactory.build_control_system_connector">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">build_control_system_connector</span><span class="p">(</span>
-        <span class="bp">cls</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">control_target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">cls</span><span class="p">,</span>
+        <span class="n">config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">control_target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">per_type_limits</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">ControlSystemConnector</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Build a control system connector and its type config, without connecting.</span>
@@ -698,12 +702,28 @@
 <span class="sd">                - connector: Dict with connector-specific configs</span>
 <span class="sd">            control_target: The control target this connector is being built</span>
 <span class="sd">                for — ``live``, ``va`` or ``standin``. Stamped on the instance</span>
-<span class="sd">                as ``_control_target`` and used to index the per-target</span>
+<span class="sd">                (read back as :attr:`ControlSystemConnector.control_target`)</span>
+<span class="sd">                and used to index the per-target</span>
 <span class="sd">                narrowing in the control-context record, and nothing else: the</span>
 <span class="sd">                deployment half of the write posture stays keyed on the</span>
 <span class="sd">                connector *type*. Callers</span>
 <span class="sd">                that have no target to name leave it ``None``, which is the</span>
 <span class="sd">                behaviour every caller had before the stamp existed.</span>
+<span class="sd">            per_type_limits: Which limits posture ``connect()`` loads. ``True``</span>
+<span class="sd">                (the default) stamps the type on the instance, so ``connect()``</span>
+<span class="sd">                loads the type&#39;s ``control_system.connector.&lt;type&gt;.limits_checking``</span>
+<span class="sd">                block, or the deployment-wide one when the type has none.</span>
+<span class="sd">                ``False`` leaves the instance with no type stamp, so</span>
+<span class="sd">                ``connect()`` loads the deployment-wide</span>
+<span class="sd">                ``control_system.limits_checking`` posture and its refusals</span>
+<span class="sd">                name those deployment-wide keys: for a caller that builds a</span>
+<span class="sd">                type only as a vehicle for a machine this config never tied to</span>
+<span class="sd">                that type (a worker lane that fell back to the deployment&#39;s</span>
+<span class="sd">                baseline type, say), whose limits block therefore does not</span>
+<span class="sd">                describe it. Nothing else moves: the transport and target</span>
+<span class="sd">                stamps and the type config returned are the same either way,</span>
+<span class="sd">                and so is everything ``connect()`` reads from that config,</span>
+<span class="sd">                gateways included.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(connector, type_config)`` — the stamped but *unconnected*</span>
@@ -773,7 +793,9 @@
         <span class="c1"># The one seam between construction and connect(): the write posture and</span>
         <span class="c1"># the limits posture are both per connector type, and connect() itself</span>
         <span class="c1"># already consults the stamp to load them.</span>
-        <span class="n">connector</span><span class="o">.</span><span class="n">_connector_type</span> <span class="o">=</span> <span class="n">connector_type</span>
+        <span class="c1"># A caller that asked for no type posture keeps the instance unstamped,</span>
+        <span class="c1"># which is exactly what connect() reads as &quot;no per-type block&quot;.</span>
+        <span class="n">connector</span><span class="o">.</span><span class="n">_connector_type</span> <span class="o">=</span> <span class="n">connector_type</span> <span class="k">if</span> <span class="n">per_type_limits</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="c1"># On the same seam, the wire this instance speaks: computed once from the</span>
         <span class="c1"># type and the serving leaf, and echoed by a host child so its parent can</span>
         <span class="c1"># refuse a child that built the other venue.</span>
@@ -804,7 +826,11 @@
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.factory.ConnectorFactory.create_control_system_connector">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">create_control_system_connector</span><span class="p">(</span>
-        <span class="bp">cls</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">control_target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">cls</span><span class="p">,</span>
+        <span class="n">config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">control_target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">per_type_limits</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlSystemConnector</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Create, configure and connect a control system connector.</span>
@@ -819,6 +845,8 @@
 <span class="sd">                :meth:`build_control_system_connector` documents it.</span>
 <span class="sd">            control_target: The control target this connector is being built</span>
 <span class="sd">                for, stamped on the instance as</span>
+<span class="sd">                :meth:`build_control_system_connector` documents it.</span>
+<span class="sd">            per_type_limits: Whether the instance takes its type&#39;s posture, as</span>
 <span class="sd">                :meth:`build_control_system_connector` documents it.</span>
 
 <span class="sd">        Returns:</span>
@@ -841,7 +869,7 @@
 <span class="sd">            &gt;&gt;&gt; connector = await ConnectorFactory.create_control_system_connector(config)</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">connector</span><span class="p">,</span> <span class="n">type_config</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">build_control_system_connector</span><span class="p">(</span>
-            <span class="n">config</span><span class="p">,</span> <span class="n">control_target</span><span class="o">=</span><span class="n">control_target</span>
+            <span class="n">config</span><span class="p">,</span> <span class="n">control_target</span><span class="o">=</span><span class="n">control_target</span><span class="p">,</span> <span class="n">per_type_limits</span><span class="o">=</span><span class="n">per_type_limits</span>
         <span class="p">)</span>
         <span class="k">await</span> <span class="n">connector</span><span class="o">.</span><span class="n">connect</span><span class="p">(</span><span class="n">type_config</span><span class="p">)</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Created control system connector: </span><span class="si">{</span><span class="n">connector</span><span class="o">.</span><span class="n">_connector_type</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>

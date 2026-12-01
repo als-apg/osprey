@@ -636,7 +636,7 @@ by <a class="reference internal" href="#osprey_connectors.factory.ConnectorFacto
 
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.factory.ConnectorFactory.build_control_system_connector">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">build_control_system_connector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">control_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.build_control_system_connector"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">build_control_system_connector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">control_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">per_type_limits</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.build_control_system_connector"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="Link to this definition">#</a></dt>
 <dd><p>Build a control system connector and its type config, without connecting.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -655,12 +655,28 @@ hardware.</p></li>
 </p></li>
 <li><p><strong>control_target</strong> (<em>str</em><em> | </em><em>None</em>) – The control target this connector is being built
 for — <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>. Stamped on the instance
-as <code class="docutils literal notranslate"><span class="pre">_control_target</span></code> and used to index the per-target
+(read back as <code class="xref py py-attr docutils literal notranslate"><span class="pre">ControlSystemConnector.control_target</span></code>)
+and used to index the per-target
 narrowing in the control-context record, and nothing else: the
 deployment half of the write posture stays keyed on the
 connector <em>type</em>. Callers
 that have no target to name leave it <code class="docutils literal notranslate"><span class="pre">None</span></code>, which is the
 behaviour every caller had before the stamp existed.</p></li>
+<li><p><strong>per_type_limits</strong> (<em>bool</em>) – Which limits posture <code class="docutils literal notranslate"><span class="pre">connect()</span></code> loads. <code class="docutils literal notranslate"><span class="pre">True</span></code>
+(the default) stamps the type on the instance, so <code class="docutils literal notranslate"><span class="pre">connect()</span></code>
+loads the type’s <code class="docutils literal notranslate"><span class="pre">control_system.connector.&lt;type&gt;.limits_checking</span></code>
+block, or the deployment-wide one when the type has none.
+<code class="docutils literal notranslate"><span class="pre">False</span></code> leaves the instance with no type stamp, so
+<code class="docutils literal notranslate"><span class="pre">connect()</span></code> loads the deployment-wide
+<code class="docutils literal notranslate"><span class="pre">control_system.limits_checking</span></code> posture and its refusals
+name those deployment-wide keys: for a caller that builds a
+type only as a vehicle for a machine this config never tied to
+that type (a worker lane that fell back to the deployment’s
+baseline type, say), whose limits block therefore does not
+describe it. Nothing else moves: the transport and target
+stamps and the type config returned are the same either way,
+and so is everything <code class="docutils literal notranslate"><span class="pre">connect()</span></code> reads from that config,
+gateways included.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -692,7 +708,7 @@ derivable from the first, so they travel together.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.factory.ConnectorFactory.create_control_system_connector">
-<span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">create_control_system_connector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">control_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.create_control_system_connector"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.create_control_system_connector" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">create_control_system_connector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">control_target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">per_type_limits</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.create_control_system_connector"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.create_control_system_connector" title="Link to this definition">#</a></dt>
 <dd><p>Create, configure and connect a control system connector.</p>
 <p>The whole build in one call, and what almost every caller wants.
 <a class="reference internal" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="osprey_connectors.factory.ConnectorFactory.build_control_system_connector"><code class="xref py py-meth docutils literal notranslate"><span class="pre">build_control_system_connector()</span></code></a> is the same build stopped one
@@ -705,6 +721,8 @@ the type stamp and <code class="docutils literal notranslate"><span class="pre">
 <a class="reference internal" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="osprey_connectors.factory.ConnectorFactory.build_control_system_connector"><code class="xref py py-meth docutils literal notranslate"><span class="pre">build_control_system_connector()</span></code></a> documents it.</p></li>
 <li><p><strong>control_target</strong> (<em>str</em><em> | </em><em>None</em>) – The control target this connector is being built
 for, stamped on the instance as
+<a class="reference internal" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="osprey_connectors.factory.ConnectorFactory.build_control_system_connector"><code class="xref py py-meth docutils literal notranslate"><span class="pre">build_control_system_connector()</span></code></a> documents it.</p></li>
+<li><p><strong>per_type_limits</strong> (<em>bool</em>) – Whether the instance takes its type’s posture, as
 <a class="reference internal" href="#osprey_connectors.factory.ConnectorFactory.build_control_system_connector" title="osprey_connectors.factory.ConnectorFactory.build_control_system_connector"><code class="xref py py-meth docutils literal notranslate"><span class="pre">build_control_system_connector()</span></code></a> documents it.</p></li>
 </ul>
 </dd>
@@ -1490,6 +1508,17 @@ rehearsal.</p>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘simulator’]</p>
 </dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.types.reset_second_real_block_warnings">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">reset_second_real_block_warnings</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#reset_second_real_block_warnings"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.reset_second_real_block_warnings" title="Link to this definition">#</a></dt>
+<dd><p>Forget which config shapes the second-real-block warning was said about.</p>
+<p>The next resolve of any shape says it again. For a process that resolves
+many configs and must not let one resolve’s memo decide whether a later one
+warns — a test process above all.</p>
+<dl class="field-list simple">
 </dl>
 </dd></dl>
 
@@ -2424,6 +2453,7 @@ block are both covered.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.machine_kind"><code class="docutils literal notranslate"><span class="pre">machine_kind()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.most_restrictive_limits_posture"><code class="docutils literal notranslate"><span class="pre">most_restrictive_limits_posture()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.published_machine_kind"><code class="docutils literal notranslate"><span class="pre">published_machine_kind()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.reset_second_real_block_warnings"><code class="docutils literal notranslate"><span class="pre">reset_second_real_block_warnings()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_archiver_settings"><code class="docutils literal notranslate"><span class="pre">resolve_archiver_settings()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_archiver_type"><code class="docutils literal notranslate"><span class="pre">resolve_archiver_type()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_control_system_type"><code class="docutils literal notranslate"><span class="pre">resolve_control_system_type()</span></code></a></li>

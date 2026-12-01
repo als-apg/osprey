@@ -620,6 +620,7 @@
     <span class="s2">&quot;read_record_status&quot;</span><span class="p">,</span>
     <span class="s2">&quot;read_report&quot;</span><span class="p">,</span>
     <span class="s2">&quot;record_path&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;record_path_under&quot;</span><span class="p">,</span>
     <span class="s2">&quot;report_path&quot;</span><span class="p">,</span>
     <span class="s2">&quot;report_paths&quot;</span><span class="p">,</span>
     <span class="s2">&quot;set_switch&quot;</span><span class="p">,</span>
@@ -877,7 +878,9 @@
 <span class="c1"># -- path resolution --------------------------------------------------------</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_record_path_under</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<div class="viewcode-block" id="record_path_under">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.record_path_under">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">record_path_under</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The record&#39;s path under an explicit agent-data *root*.</span>
 
 <span class="sd">    The one place the three path hops are spelled, for a caller that holds a</span>
@@ -893,7 +896,14 @@
 <span class="sd">    The container bind deliberately does not apply: a caller passing a root has</span>
 <span class="sd">    said which tree it means, and that is a statement about the host layout.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">root</span> <span class="o">/</span> <span class="n">STATE_DIR_NAME</span> <span class="o">/</span> <span class="n">acting_identity</span><span class="p">()</span> <span class="o">/</span> <span class="n">RECORD_FILENAME</span>
+    <span class="k">return</span> <span class="n">root</span> <span class="o">/</span> <span class="n">STATE_DIR_NAME</span> <span class="o">/</span> <span class="n">acting_identity</span><span class="p">()</span> <span class="o">/</span> <span class="n">RECORD_FILENAME</span></div>
+
+
+
+<span class="c1">#: Deprecated in place: the old private spelling of :func:`record_path_under`.</span>
+<span class="c1">#: Kept because the test trees of released frameworks, which the compatibility</span>
+<span class="c1">#: lanes run against this package, still call it.</span>
+<span class="n">_record_path_under</span> <span class="o">=</span> <span class="n">record_path_under</span>
 
 
 <div class="viewcode-block" id="record_path">
@@ -2198,7 +2208,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_report_path_under</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">server_pid</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The report path of *server_pid* under an explicit agent-data *root*.</span>
 
-<span class="sd">    Through the same three hops as :func:`_record_path_under`, identity</span>
+<span class="sd">    Through the same three hops as :func:`record_path_under`, identity</span>
 <span class="sd">    included: every family of file in this directory moves together, so a</span>
 <span class="sd">    caller that finds the record under a root finds the reports beside it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>

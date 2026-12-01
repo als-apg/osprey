@@ -881,6 +881,23 @@ runs on.</p>
 <dd><p>The factory-stamped wire this instance speaks (<code class="docutils literal notranslate"><span class="pre">None</span></code> off the factory).</p>
 </dd></dl>
 
+<dl class="py property">
+<dt class="sig sig-object py" id="osprey_connectors.control_system.ControlSystemConnector.control_target">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">control_target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_system.ControlSystemConnector.control_target" title="Link to this definition">#</a></dt>
+<dd><p>The factory-stamped control target this instance was built for.</p>
+<p><code class="docutils literal notranslate"><span class="pre">None</span></code> off the factory, and on an instance whose caller named no
+target (see <code class="xref py py-meth docutils literal notranslate"><span class="pre">ConnectorFactory.build_control_system_connector()</span></code>).</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="osprey_connectors.control_system.ControlSystemConnector.limits_validator">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">limits_validator</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.control_system.LimitsValidator" title="osprey_connectors.control_system.LimitsValidator"><span class="pre">LimitsValidator</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.control_system.ControlSystemConnector.limits_validator" title="Link to this definition">#</a></dt>
+<dd><p>The limits validator <code class="docutils literal notranslate"><span class="pre">connect()</span></code> installed, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when none is.</p>
+<p><code class="docutils literal notranslate"><span class="pre">None</span></code> before <code class="docutils literal notranslate"><span class="pre">connect()</span></code> and when limits checking is off for this
+connector’s posture. A fail-safe validator that blocks every write says
+why in its <code class="xref py py-attr docutils literal notranslate"><span class="pre">failsafe_reason</span></code>.</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.control_system.ControlSystemConnector.current_value_reader">
 <span class="sig-name descname"><span class="pre">current_value_reader</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_system/_base.html#ControlSystemConnector.current_value_reader"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_system.ControlSystemConnector.current_value_reader" title="Link to this definition">#</a></dt>
@@ -1317,6 +1334,14 @@ Raises exceptions directly instead of returning result objects.</p>
 </dl>
 </dd></dl>
 
+<dl class="py property">
+<dt class="sig sig-object py" id="osprey_connectors.control_system.LimitsValidator.database_version">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">database_version</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">object</span></span><a class="headerlink" href="#osprey_connectors.control_system.LimitsValidator.database_version" title="Link to this definition">#</a></dt>
+<dd><p>The <code class="docutils literal notranslate"><span class="pre">_version</span></code> the loaded limits database states, as written.</p>
+<p><code class="docutils literal notranslate"><span class="pre">None</span></code> when the database states none, and on a validator that loaded
+no database (a fail-safe one, or one enforcing over an empty database).</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.control_system.LimitsValidator.resolve_database_path">
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">resolve_database_path</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">db_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">project_root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">config_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_system/_limits_validator.html#LimitsValidator.resolve_database_path"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_system.LimitsValidator.resolve_database_path" title="Link to this definition">#</a></dt>
@@ -1639,6 +1664,17 @@ the re-read itself failed, so what the channel holds is unknown.</p></li>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.control_system.clear_long_lived_session_mark">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_system.</span></span><span class="sig-name descname"><span class="pre">clear_long_lived_session_mark</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_system/_base.html#clear_long_lived_session_mark"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_system.clear_long_lived_session_mark" title="Link to this definition">#</a></dt>
+<dd><p>Clear the <a class="reference internal" href="#osprey_connectors.control_system.mark_long_lived_session" title="osprey_connectors.control_system.mark_long_lived_session"><code class="xref py py-func docutils literal notranslate"><span class="pre">mark_long_lived_session()</span></code></a> mark.</p>
+<p>For a process that hosts many sessions one after another and needs each to
+start unmarked — a test process above all, so the readonly wording does not
+depend on test order. A deployed process has no reason to call it.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.control_system.mapping_config_lookup">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_system.</span></span><span class="sig-name descname"><span class="pre">mapping_config_lookup</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_system/_limits_validator.html#mapping_config_lookup"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_system.mapping_config_lookup" title="Link to this definition">#</a></dt>
 <dd><p>A <code class="docutils literal notranslate"><span class="pre">get_config_value</span></code>-shaped lookup over an already-loaded config.</p>
@@ -1669,7 +1705,8 @@ mappings and answers <em>default</em> for any segment that is not there.</p>
 readonly refusal in this process uses the deployment-wide wording: the
 process was started by the deployment, not submitted as one readonly
 script, so “resubmit it with execution_mode=’readwrite’” would send the
-operator to a script that does not exist. Irreversible for the process.</p>
+operator to a script that does not exist. Nothing in a deployed process
+clears it; <a class="reference internal" href="#osprey_connectors.control_system.clear_long_lived_session_mark" title="osprey_connectors.control_system.clear_long_lived_session_mark"><code class="xref py py-func docutils literal notranslate"><span class="pre">clear_long_lived_session_mark()</span></code></a> exists for test processes.</p>
 <dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -2292,6 +2329,8 @@ Without one, neither is passed.</p></li>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.transport"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.transport</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.control_target"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.control_target</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.limits_validator"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.limits_validator</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.current_value_reader"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.current_value_reader()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.__init_subclass__"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.__init_subclass__()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.ControlSystemConnector.connect"><code class="docutils literal notranslate"><span class="pre">ControlSystemConnector.connect()</span></code></a></li>
@@ -2311,6 +2350,7 @@ Without one, neither is passed.</p></li>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator"><code class="docutils literal notranslate"><span class="pre">LimitsValidator</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator.__init__"><code class="docutils literal notranslate"><span class="pre">LimitsValidator.__init__()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator.database_version"><code class="docutils literal notranslate"><span class="pre">LimitsValidator.database_version</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator.resolve_database_path"><code class="docutils literal notranslate"><span class="pre">LimitsValidator.resolve_database_path()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator.configured_database_path"><code class="docutils literal notranslate"><span class="pre">LimitsValidator.configured_database_path()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.LimitsValidator.load_configured_database"><code class="docutils literal notranslate"><span class="pre">LimitsValidator.load_configured_database()</span></code></a></li>
@@ -2331,6 +2371,7 @@ Without one, neither is passed.</p></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.WriteOutcome.UNREQUESTED"><code class="docutils literal notranslate"><span class="pre">WriteOutcome.UNREQUESTED</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.clear_long_lived_session_mark"><code class="docutils literal notranslate"><span class="pre">clear_long_lived_session_mark()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.mapping_config_lookup"><code class="docutils literal notranslate"><span class="pre">mapping_config_lookup()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.mark_long_lived_session"><code class="docutils literal notranslate"><span class="pre">mark_long_lived_session()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_system.raise_for_write_result"><code class="docutils literal notranslate"><span class="pre">raise_for_write_result()</span></code></a></li>
