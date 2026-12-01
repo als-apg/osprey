@@ -40,6 +40,13 @@ but ``injection_element`` defaulted:
   and the ring's pickup where none does. A table's path is relative to the
   directory of the model's deck, and a served view carries the table beside
   its copy of the deck (:func:`served_settings`);
+* ``levels`` -- the known signal levels of single monitors, a list. Each item
+  names its monitors' deck elements under ``elements`` and states ``sum``, the
+  base value of the monitor's sum gain, ``buttons``, the base value of its
+  button gains (one number for every button, or one per button of the
+  monitor's pickup), or both. A level is part of the model: it is there under
+  every scenario, and a fault on the same monitor multiplies it. 1 when
+  unstated;
 * ``sum_per_charge``, ``sum_per_stored``, ``sum_floor``, ``position_noise``,
   ``sum_noise``, ``floor_noise``, ``tone_period``, ``tone_amplitude`` -- the
   monitor readout, in :class:`~osprey.simulation.engines.pyat_turn_readout.TurnReadout`'s
@@ -89,8 +96,10 @@ __all__ = [
     "ElementAperture",
     "INPUT_SIGNALS",
     "LAUNCH_KEYS",
+    "LEVELS_KEY",
     "MISMATCH_SIGNALS",
     "MONITOR_SIGNALS",
+    "MonitorLevel",
     "OFFSET_SIGNALS",
     "PICKUPS_KEY",
     "PICKUP_KEY",
@@ -123,6 +132,10 @@ PICKUP_KEY = "pickup"
 PICKUPS_KEY = "pickups"
 #: The key of a list item that names the item's monitor elements.
 ELEMENTS_KEY = "elements"
+#: Its key for the known signal levels of single monitors, a list.
+LEVELS_KEY = "levels"
+#: The keys a ``levels`` item states a level by; it states at least one.
+LEVEL_KEYS: tuple[str, ...] = ("sum", "buttons")
 
 #: The launch offsets' keys, in the order pyAT tracks them.
 LAUNCH_KEYS: tuple[str, ...] = ("x", "px", "y", "py", "delta", "ct")
@@ -176,6 +189,7 @@ KEYS: frozenset[str] = frozenset(
         "apertures",
         PICKUP_KEY,
         PICKUPS_KEY,
+        LEVELS_KEY,
         "tone_period",
         *_SIZE_KEYS,
         *_READOUT_DEFAULTS,
@@ -277,6 +291,20 @@ class ElementAperture:
 
 
 @dataclass(frozen=True)
+class MonitorLevel:
+    """The known signal level of one monitor: the base its faults multiply.
+
+    Attributes:
+        sum: The base value of the monitor's sum gain; 1 when unstated.
+        buttons: The base value of each button's gain, in the pickup's
+            order; ``None`` when unstated, every button at 1.
+    """
+
+    sum: float = 1.0
+    buttons: tuple[float, ...] | None = None
+
+
+@dataclass(frozen=True)
 class TurnSettings:
     """A turn-by-turn ring's settings block, checked and defaulted.
 
@@ -302,6 +330,8 @@ class TurnSettings:
         pickup: The button pickup of every monitor, or ``None`` for none.
         pickups: The pickups of single monitors, each with its deck
             element's name, in the order stated.
+        levels: The known signal level of each monitor that states one,
+            by its deck element's name.
     """
 
     injection_element: str
@@ -322,6 +352,20 @@ class TurnSettings:
     mismatch: tuple[float, float] = (1.0, 1.0)
     pickup: Pickup | None = None
     pickups: tuple[tuple[str, Pickup], ...] = ()
+    levels: tuple[tuple[str, MonitorLevel], ...] = ()
+
+    def level_of(self, monitor: str) -> MonitorLevel | None:
+        """The known signal level of the monitor at deck element ``monitor``.
+
+        Returns:
+            The level the ``levels`` item that names it states, else
+            ``None``: a monitor whose sum gain and button gains are its
+            faults alone.
+        """
+        for element, level in self.levels:
+            if element == monitor:
+                return level
+        return None
 
     def pickup_of(self, monitor: str) -> Pickup | None:
         """The pickup of the monitor at deck element ``monitor``.
@@ -473,8 +517,11 @@ def normalise(
             states an ``apertures`` item that selects no element, or states a
             pickup that
             :func:`~osprey.simulation.engines.pyat_pickup.parse` refuses or
-            that names an element the deck does not hold; whatever
-            ``index_of`` raises.
+            that names an element the deck does not hold, or states a
+            ``levels`` item that names no element of the deck, names a
+            monitor a second time, states a level that is not a finite
+            number above 0, or states button levels that do not fit the
+            monitor's pickup; whatever ``index_of`` raises.
     """
     from osprey.simulation.engines import pyat_pickup
     from osprey.simulation.engines.pyat_turn_readout import TurnReadout
@@ -691,6 +738,89 @@ def normalise(
                 ) from error
         stated = pyat_pickup.parse(item, name, directory, stop, extra_keys=(ELEMENTS_KEY,))
         pickups.extend((monitor, stated) for monitor in monitors)
+    stated_levels = block.get(LEVELS_KEY, [])
+    if not isinstance(stated_levels, list | tuple):
+        raise stop(f"{where}.{LEVELS_KEY} is not a list", "state levels as a list of items")
+
+    def pickup_of(monitor: str) -> Pickup | None:
+        for named, own in reversed(pickups):
+            if named == monitor:
+                return own
+        return pickup
+
+    def level(value: Any, name: str) -> float:
+        if not _is_number(value) or value <= 0:
+            raise stop(
+                f"{where}.{name} is {value!r}",
+                f"give {name} as a finite number above 0; 1 is a monitor with no known "
+                "level, and a dead button is a fault, not a level",
+            )
+        return float(value)
+
+    levels: dict[str, MonitorLevel] = {}
+    for position, item in enumerate(stated_levels):
+        name = f"{LEVELS_KEY}[{position}]"
+        if not isinstance(item, Mapping):
+            raise stop(
+                f"{where}.{name} is not a map",
+                f"state each item as a map of {ELEMENTS_KEY} with {' or '.join(LEVEL_KEYS)}",
+            )
+        _known(item, frozenset((ELEMENTS_KEY, *LEVEL_KEYS)), f"{where}.{name}", stop)
+        monitors = item.get(ELEMENTS_KEY)
+        if (
+            not isinstance(monitors, list | tuple)
+            or not monitors
+            or not all(isinstance(monitor, str) and monitor for monitor in monitors)
+        ):
+            raise stop(
+                f"{where}.{name}.{ELEMENTS_KEY} is {monitors!r}",
+                "state each item as a level with elements, the list of its monitors' "
+                "deck element names",
+            )
+        if not any(key in item for key in LEVEL_KEYS):
+            raise stop(
+                f"{where}.{name} states no level",
+                f"state {' or '.join(LEVEL_KEYS)}, or drop the item",
+            )
+        base_sum = level(item["sum"], f"{name}.sum") if "sum" in item else 1.0
+        given = item.get("buttons")
+        every: float | None = None
+        each: tuple[float, ...] | None = None
+        if isinstance(given, list | tuple):
+            each = tuple(
+                level(value, f"{name}.buttons[{index}]") for index, value in enumerate(given)
+            )
+        elif "buttons" in item:
+            every = level(given, f"{name}.buttons")
+        for monitor in monitors:
+            try:
+                select("element", monitor)
+            except ValueError as error:
+                raise stop(
+                    f"{where}.{name}: {error}", "name monitors the deck holds, or drop the item"
+                ) from error
+            if monitor in levels:
+                raise stop(
+                    f"{where}.{name} names element {monitor} a second time",
+                    "state the level of a monitor in one item",
+                )
+            own = pickup_of(monitor)
+            if own is None and (every is not None or each is not None):
+                raise stop(
+                    f"{where}.{name}.buttons states button levels for {monitor}, "
+                    "which states no pickup",
+                    f"state the monitor's pickup under {PICKUP_KEY} or {PICKUPS_KEY}, "
+                    "or drop buttons",
+                )
+            if each is not None and own is not None and len(each) != own.buttons:
+                raise stop(
+                    f"{where}.{name}.buttons states {len(each)} levels for {monitor}, "
+                    f"whose pickup has {own.buttons} buttons",
+                    f"give buttons as one number, or as {own.buttons} numbers in the "
+                    "pickup's button order",
+                )
+            buttons = (every,) * own.buttons if every is not None and own is not None else each
+            levels[monitor] = MonitorLevel(sum=base_sum, buttons=buttons)
     sizes = {key: number(block, key, 0.0, key) for key in _SIZE_KEYS}
     readout = {key: number(block, key, default, key) for key, default in _READOUT_DEFAULTS.items()}
     return TurnSettings(
@@ -708,6 +838,7 @@ def normalise(
         readout=TurnReadout(tone_period=tone_period, **readout),
         pickup=pickup,
         pickups=tuple(pickups),
+        levels=tuple(levels.items()),
         **sizes,
     )
 
@@ -804,7 +935,12 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     if extra:
         raise ValueError(f"{address} names signal {signal} beside {', '.join(extra)}")
     if field(record, "calibration") is not None:
-        hint = "; a monitor's own sum scale is its fault `gain`" if signal == "turn_sum" else ""
+        hint = (
+            f"; a monitor's own sum scale is its `sum` under {BLOCK_KEY}.{LEVELS_KEY} "
+            "in the model's settings, and its error the fault `gain`"
+            if signal == "turn_sum"
+            else ""
+        )
         raise ValueError(
             f"{address}: signal {signal} states a calibration, but a turn-by-turn record is "
             f"served as the engine holds it, through no curve; remove the calibration{hint}"

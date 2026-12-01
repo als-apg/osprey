@@ -522,6 +522,7 @@ class TurnByTurnModel(PyATLatticeModel):
             addresses = (x_address, y_address, sum_address)
             element = self.simulator.element(name)
             pickup = self._pickups.get(name)
+            level = settings.level_of(name)
             arrays[name] = pyat_turn_readout.monitor_turn_arrays(
                 alive=reading.alive[row],
                 centroid_x=reading.x[row],
@@ -535,9 +536,13 @@ class TurnByTurnModel(PyATLatticeModel):
                 shot=shot,
                 readout=settings.readout,
                 faults=self._faults(name, x_address, y_address, shot),
-                sum_gain=sum_gain(element),
+                sum_gain=sum_gain(element, 1.0 if level is None else level.sum),
                 pickup=pickup,
-                button_gains=None if pickup is None else button_gains(element, pickup.buttons),
+                button_gains=None
+                if pickup is None
+                else button_gains(
+                    element, pickup.buttons, None if level is None else level.buttons
+                ),
             )
         return arrays, reading
 
