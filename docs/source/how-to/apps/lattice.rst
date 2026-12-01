@@ -27,20 +27,17 @@ its charts, its scalars, and *CSV* and *SDDS* downloads of its table; the line
 under the toolbar names the engine, the deck and the settings behind them. A
 failed analysis shows its reason and stays failed until *Retry* or a restart.
 
-.. grid:: 1 1 2 2
-   :gutter: 2
+.. figure:: /_static/screenshots/lattice_panel_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The lattice panel: the analysis switch, the beta functions and dispersion along the ring, and the tunes, chromaticities and file downloads beside them
 
-   .. grid-item::
-
-      .. image:: /_static/screenshots/lattice_panel_light.png
-         :alt: The lattice panel in the light theme: the analysis switch, the beta functions and dispersion along the ring, and the tunes, chromaticities and file downloads beside them
-         :width: 100%
-
-   .. grid-item::
-
-      .. image:: /_static/screenshots/lattice_panel_dark.png
-         :alt: The lattice panel in the dark theme
-         :width: 100%
+.. figure:: /_static/screenshots/lattice_panel_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The lattice panel: the analysis switch, the beta functions and dispersion along the ring, and the tunes, chromaticities and file downloads beside them
 
 The *Optics* analysis of the example facility's storage ring, computed by
 pyAT. Captured with OSPREY |captured_lattice_panel|.
