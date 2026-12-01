@@ -377,8 +377,13 @@ def monitor_turn_arrays(
     sum_gain: float = 1.0,
     pickup: Pickup | None = None,
     button_gains: Sequence[float] | None = None,
+    samples: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One monitor's ``x``, ``y`` and ``sum`` arrays for one shot.
+
+    A record longer than ``trigger_sample`` plus the tracked turns reads the
+    beam, after the last tracked turn, as that turn left it: the same alive
+    share and centroid, each sample with its own noise.
 
     Args:
         alive: The share of the bunch alive at the monitor, one per turn.
@@ -404,13 +409,16 @@ def monitor_turn_arrays(
             position as it is.
         button_gains: Each button's gain, read only with a pickup; ``None``
             is 1 on every button.
+        samples: The samples of each array, ``trigger_sample`` plus the
+            tracked turns or more; ``None`` is exactly that many.
 
     Returns:
-        ``(x, y, sum)``, float64 arrays of ``trigger_sample + turns`` samples, no NaN.
+        ``(x, y, sum)``, float64 arrays of ``samples`` samples, no NaN.
 
     Raises:
-        ValueError: The per-turn inputs differ in length, or the trigger sample
-            is negative.
+        ValueError: The per-turn inputs differ in length, the trigger sample
+            is negative, or ``samples`` is fewer than the trigger sample plus
+            the tracked turns.
     """
     trigger_sample = int(trigger_sample)
     if trigger_sample < 0:
@@ -422,6 +430,16 @@ def monitor_turn_arrays(
         raise ValueError(
             "alive share and centroids must be one sample per turn each: "
             f"got {alive.shape}, {centroid_x.shape}, {centroid_y.shape}"
+        )
+    held = 0 if samples is None else int(samples) - trigger_sample - alive.shape[0]
+    if held < 0:
+        raise ValueError(
+            f"a record of {samples} samples is shorter than the trigger sample "
+            f"{trigger_sample} plus the {alive.shape[0]} tracked turns"
+        )
+    if held and alive.shape[0]:
+        alive, centroid_x, centroid_y = (
+            np.pad(per_turn, (0, held), mode="edge") for per_turn in (alive, centroid_x, centroid_y)
         )
     address_x, address_y, address_sum = addresses
     injected, stored = beam_sum(

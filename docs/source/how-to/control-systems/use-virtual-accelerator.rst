@@ -910,7 +910,7 @@ that does stops the build. Each wiring record's ``signal``:
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
-``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``, here
+``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``; every other record is a
 plain float.
 
@@ -932,6 +932,11 @@ plain float.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
+   * - ``samples``
+     - ``trigger_sample + turns``
+     - Samples of every turn array, a whole number of at least
+       ``trigger_sample + turns``. State it where the machine's buffer is
+       longer than the turns worth tracking.
    * - ``particles``
      - ``16``
      - Particles tracked per shot.
@@ -1161,9 +1166,14 @@ trajectory response matrix is computed with every pulsed magnet at its
 block's ``launch`` without the offset records. A ring that states no ``start``
 is answered without pulsed kicks.
 
-**The arrays.** Each array holds ``trigger_sample + turns`` samples. The
+**The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
+block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
-turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
+turn 1 sits at index ``trigger_sample``. In a longer record the samples
+after the last tracked turn read the beam as that turn left it, the same
+share alive at the same place, each with its own noise: a record of 100,000
+samples needs no 100,000 tracked turns, and what it shows after the last
+tracked turn is no tracking. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
@@ -1531,8 +1541,7 @@ refused. A client timeout shorter than the tracking is the client's.
 malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of ``trigger_sample + turns``
-samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block's samples, any other turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

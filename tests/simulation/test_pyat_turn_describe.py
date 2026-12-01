@@ -803,6 +803,40 @@ class TestStartValues:
             "SR:INJ:MY": 1.5,
         }
 
+    def test_a_stated_record_length_is_the_arrays_shape(self, deck: Path) -> None:
+        values = engine.start_values(
+            deck,
+            _turn_wiring(),
+            _settings(samples=SAMPLES + 15),
+            value_types=_types(),
+            shapes=_shapes(SAMPLES + 15),
+        )
+        assert all(len(values[address]) == SAMPLES + 15 for address in ARRAYS)
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(
+                deck,
+                _turn_wiring(),
+                _settings(samples=SAMPLES + 15),
+                value_types=_types(),
+                shapes=_shapes(),
+            )
+        assert f"declare the channel's shape as [{SAMPLES + 15}]" in caught.value.remedy
+
+    @pytest.mark.parametrize("samples", [SAMPLES - 1, 0, 2.5, "long", True])
+    def test_a_record_shorter_than_its_tracked_turns_is_refused(
+        self, deck: Path, samples: Any
+    ) -> None:
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(
+                deck,
+                _turn_wiring(),
+                _settings(samples=samples),
+                value_types=_types(),
+                shapes=_shapes(),
+            )
+        assert f"turn_by_turn.samples is {samples!r}" in caught.value.detail
+        assert f"a whole number >= {SAMPLES}" in caught.value.remedy
+
     def test_every_record_has_a_start_value(self, deck: Path) -> None:
         orbit = {"id": "SR/B1:X", "address": "B1:X", "element": "BPM1", "engine": {"axis": "x"}}
         values = engine.start_values(

@@ -1117,8 +1117,10 @@ def _turn_start_values(
                     deck,
                     record_id,
                     "wiring",
-                    f"{address} is a turn array of shape {shape}; it holds trigger_sample "
-                    f"{block.trigger_sample} + turns {block.turns} samples",
+                    f"{address} is a turn array of shape {shape}; it holds "
+                    f"{block.samples} samples, trigger_sample {block.trigger_sample} + turns "
+                    f"{block.turns}"
+                    + ("" if block.samples == block.trigger_sample + block.turns else " or more"),
                     f"declare the channel's shape as [{block.samples}]",
                 )
         values[address] = turn_settings.start_value(signal, block, record)

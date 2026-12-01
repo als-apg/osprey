@@ -9,6 +9,9 @@ but ``injection_element`` defaulted:
 * ``turns`` and ``trigger_sample`` -- a shot tracks ``turns`` turns, and every
   turn array holds ``trigger_sample + turns`` samples, injected turn 1 at index
   ``trigger_sample``;
+* ``samples`` -- the samples of every turn array where the record is longer
+  than that, a whole number of ``trigger_sample + turns`` or more. The samples
+  after the last tracked turn read the beam as that turn left it;
 * ``particles`` -- the particles of one tracked bunch;
 * ``launch`` -- the launch offsets, a map of ``x px y py delta ct``;
 * ``emittance_x``, ``emittance_y``, ``sigma_delta``, ``sigma_z`` -- the
@@ -182,6 +185,7 @@ KEYS: frozenset[str] = frozenset(
         "injection_element",
         "turns",
         "trigger_sample",
+        "samples",
         "particles",
         "launch",
         "twiss",
@@ -200,7 +204,7 @@ KEYS: frozenset[str] = frozenset(
 
 #: The signals a monitor element's records carry.
 MONITOR_SIGNALS: frozenset[str] = frozenset({"arm", "armed", "turn_x", "turn_y", "turn_sum"})
-#: The array signals: ``trigger_sample + turns`` samples per monitor.
+#: The array signals: the block's ``samples`` per monitor.
 ARRAY_SIGNALS: frozenset[str] = frozenset({"turn_x", "turn_y", "turn_sum"})
 #: The static launch offset's signals, in :data:`LAUNCH_KEYS`' order: each
 #: is added to its launch coordinate.
@@ -315,6 +319,8 @@ class TurnSettings:
         injection_index: That element's index in the deck.
         turns: The turns one shot tracks.
         trigger_sample: The samples a turn array holds before turn 1.
+        samples: The samples of one turn array, ``trigger_sample + turns``
+            or more.
         particles: The particles of a tracked bunch.
         launch: Six launch offsets in pyAT's order ``x px y py delta ct``.
         emittance_x: Horizontal emittance, metre-radians.
@@ -355,6 +361,12 @@ class TurnSettings:
     pickup: Pickup | None = None
     pickups: tuple[tuple[str, Pickup], ...] = ()
     levels: tuple[tuple[str, MonitorLevel], ...] = ()
+    samples: int = 0
+
+    def __post_init__(self) -> None:
+        """Give an array its shortest length where the block states none."""
+        if not self.samples:
+            object.__setattr__(self, "samples", self.trigger_sample + self.turns)
 
     def level_of(self, monitor: str) -> MonitorLevel | None:
         """The known signal level of the monitor at deck element ``monitor``.
@@ -380,11 +392,6 @@ class TurnSettings:
             if element == monitor:
                 return pickup
         return self.pickup
-
-    @property
-    def samples(self) -> int:
-        """The samples of one turn array: ``trigger_sample + turns``."""
-        return self.trigger_sample + self.turns
 
 
 def _block(settings: Any) -> Any:
@@ -576,6 +583,7 @@ def normalise(
 
     turns = whole("turns", DEFAULT_TURNS, 1)
     trigger_sample = whole("trigger_sample", DEFAULT_TRIGGER_SAMPLE, 0)
+    samples = whole("samples", trigger_sample + turns, trigger_sample + turns)
     particles = whole("particles", DEFAULT_PARTICLES, 1)
     tone_period = whole("tone_period", DEFAULT_TONE_PERIOD, 1)
     launch_map = sub_map("launch", LAUNCH_KEYS)
@@ -830,6 +838,7 @@ def normalise(
         injection_index=index_of(element),
         turns=turns,
         trigger_sample=trigger_sample,
+        samples=samples,
         particles=particles,
         launch=launch,
         jitter=jitter,

@@ -543,6 +543,7 @@ class TurnByTurnModel(PyATLatticeModel):
                 else button_gains(
                     element, pickup.buttons, None if level is None else level.buttons
                 ),
+                samples=settings.samples,
             )
         return arrays, reading
 
