@@ -199,6 +199,10 @@ Application Contract*; this skill does not restate it.
   `CorpusUnavailable` and answer without ranking: the sidecar may be down or
   still indexing while the files read fine. Tests use `corpus_stand_in` from
   `osprey.apps.sdk.testing`.
+- Host files the facility keeps elsewhere (lattice decks, a physics code's
+  install) reach a `runtime: osprey` container through the deployment's
+  `apps.<name>.services.<container>.mounts`, always read-only. Read their
+  paths from the app's config; the app does not name host paths.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 
@@ -235,6 +239,9 @@ Application Contract*; this skill does not restate it.
   only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- The panel's root scrolls: the design system pins `html` and `body` to the
+  tile and hides their overflow, so keep the root's `height: 100%` and
+  `overflow-y: auto` from the scaffold, or content below the tile is cut off.
 - Export the functions that render state and test them in
   `tests/*.test.js` (Vitest, DOM). The test builds its own DOM, so a new
   field goes into the test's markup too.
