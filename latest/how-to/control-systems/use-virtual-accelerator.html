@@ -1467,8 +1467,8 @@ for an attenuation or a mode the software sets; it may name an element.</p></li>
 of that plane. Each starts at the block’s <code class="docutils literal notranslate"><span class="pre">mismatch</span></code> and names no
 element.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>: the setting of a pulsed magnet, which kicks a shot at
-its <code class="docutils literal notranslate"><span class="pre">element</span></code> on the first turns only. It starts at <code class="docutils literal notranslate"><span class="pre">0</span></code>; see <em>Pulsed
-magnets</em> below.</p></li>
+its <code class="docutils literal notranslate"><span class="pre">element</span></code> on the first turns only. It starts at its <code class="docutils literal notranslate"><span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">0</span></code>
+when it states none; see <em>Pulsed magnets</em> below.</p></li>
 </ul>
 <p>Declare <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>, <code class="docutils literal notranslate"><span class="pre">pilot_tone</span></code>, <code class="docutils literal notranslate"><span class="pre">stored</span></code>, <code class="docutils literal notranslate"><span class="pre">offset_*</span></code>,
 <code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code> and <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code> channels <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
@@ -1726,20 +1726,29 @@ It is the magnet’s calibration, and its sign the kick’s direction.</p></li>
 first; <code class="docutils literal notranslate"><span class="pre">[1.0]</span></code> by default, a pulse shorter than one revolution. A
 kicker still at 30 % when the bunch returns is <code class="docutils literal notranslate"><span class="pre">[1.0,</span> <span class="pre">0.3]</span></code>. The turns
 after the last get no kick.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start</span></code>: the value the record holds from the start, in the record’s own
+unit; <code class="docutils literal notranslate"><span class="pre">0</span></code> by default. It is the magnet’s designed setting and part of the
+model: the record reads it at boot and after a reset, a write or an active
+scenario’s value replaces it, and <code class="docutils literal notranslate"><span class="pre">scale</span></code> makes it the kick as it does a
+written value.</p></li>
 </ul>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">RING</span>
 <span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SIM:RING:INJ:KICKER:VOLTAGE</span>
 <span class="w">      </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">INJ_KICKER</span>
-<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">signal</span><span class="p">:</span><span class="w"> </span><span class="nv">pulsed_kick</span><span class="p p-Indicator">,</span><span class="nt"> plane</span><span class="p">:</span><span class="w"> </span><span class="nv">x</span><span class="p p-Indicator">,</span><span class="nt"> scale</span><span class="p">:</span><span class="w"> </span><span class="nv">-2.0e-7</span><span class="p p-Indicator">,</span><span class="nt"> pulse</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1.0</span><span class="p p-Indicator">]}</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">signal</span><span class="p">:</span><span class="w"> </span><span class="nv">pulsed_kick</span><span class="p p-Indicator">,</span><span class="nt"> plane</span><span class="p">:</span><span class="w"> </span><span class="nv">x</span><span class="p p-Indicator">,</span><span class="nt"> scale</span><span class="p">:</span><span class="w"> </span><span class="nv">-2.0e-7</span><span class="p p-Indicator">,</span><span class="nt"> pulse</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1.0</span><span class="p p-Indicator">],</span><span class="nt"> start</span><span class="p">:</span><span class="w"> </span><span class="nv">4500.0</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
 <p>The element is one the deck’s tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
-holds. A bunch launched off axis with the kicker’s set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.</p>
+holds. A bunch launched off axis with the kicker at the value that puts it on
+axis is the off-axis injection scheme: state the launch in the block and the
+kicker’s value as its <code class="docutils literal notranslate"><span class="pre">start</span></code>, and the ring injects that way from boot. The
+trajectory response matrix is computed with every pulsed magnet at its
+<code class="docutils literal notranslate"><span class="pre">start</span></code>, never at a written value or a scenario’s, as it is computed from the
+block’s <code class="docutils literal notranslate"><span class="pre">launch</span></code> without the offset records. A ring that states no <code class="docutils literal notranslate"><span class="pre">start</span></code>
+is answered without pulsed kicks.</p>
 <p><strong>The arrays.</strong> Each array holds <code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code> samples. The
 samples before <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code> see the stored beam only, and injected
 turn 1 sits at index <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code>. The tracking starts at the injection
