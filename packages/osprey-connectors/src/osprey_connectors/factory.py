@@ -241,7 +241,7 @@ class ConnectorFactory:
         config: Mapping[str, object] | None = None,
         *,
         control_target: str | None = None,
-        type_posture: bool = True,
+        per_type_limits: bool = True,
     ) -> tuple[ControlSystemConnector, dict[str, object]]:
         """
         Build a control system connector and its type config, without connecting.
@@ -266,7 +266,7 @@ class ConnectorFactory:
                 connector *type*. Callers
                 that have no target to name leave it ``None``, which is the
                 behaviour every caller had before the stamp existed.
-            type_posture: Which limits posture ``connect()`` loads. ``True``
+            per_type_limits: Which limits posture ``connect()`` loads. ``True``
                 (the default) stamps the type on the instance, so ``connect()``
                 loads the type's ``control_system.connector.<type>.limits_checking``
                 block, or the deployment-wide one when the type has none.
@@ -352,7 +352,7 @@ class ConnectorFactory:
         # already consults the stamp to load them.
         # A caller that asked for no type posture keeps the instance unstamped,
         # which is exactly what connect() reads as "no per-type block".
-        connector._connector_type = connector_type if type_posture else None
+        connector._connector_type = connector_type if per_type_limits else None
         # On the same seam, the wire this instance speaks: computed once from the
         # type and the serving leaf, and echoed by a host child so its parent can
         # refuse a child that built the other venue.
@@ -384,7 +384,7 @@ class ConnectorFactory:
         config: Mapping[str, object] | None = None,
         *,
         control_target: str | None = None,
-        type_posture: bool = True,
+        per_type_limits: bool = True,
     ) -> ControlSystemConnector:
         """
         Create, configure and connect a control system connector.
@@ -400,7 +400,7 @@ class ConnectorFactory:
             control_target: The control target this connector is being built
                 for, stamped on the instance as
                 :meth:`build_control_system_connector` documents it.
-            type_posture: Whether the instance takes its type's posture, as
+            per_type_limits: Whether the instance takes its type's posture, as
                 :meth:`build_control_system_connector` documents it.
 
         Returns:
@@ -423,7 +423,7 @@ class ConnectorFactory:
             >>> connector = await ConnectorFactory.create_control_system_connector(config)
         """
         connector, type_config = cls.build_control_system_connector(
-            config, control_target=control_target, type_posture=type_posture
+            config, control_target=control_target, per_type_limits=per_type_limits
         )
         await connector.connect(type_config)
         logger.debug(f"Created control system connector: {connector._connector_type}")

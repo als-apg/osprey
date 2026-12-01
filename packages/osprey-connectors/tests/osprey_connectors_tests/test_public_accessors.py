@@ -115,16 +115,16 @@ def test_limits_validator_is_read_only() -> None:
         FakeConnector().limits_validator = None  # type: ignore[misc]
 
 
-# -- build_control_system_connector(type_posture=False) ---------------------
+# -- build_control_system_connector(per_type_limits=False) ---------------------
 
 
-async def test_no_type_posture_reads_the_deployment_wide_limits(deployment) -> None:
+async def test_no_per_type_limits_reads_the_deployment_wide_limits(deployment) -> None:
     section = deployment(_section(deployment_enabled=True))
     stamped, stamped_config = ConnectorFactory.build_control_system_connector(
         section, control_target=types.TARGET_VA
     )
     unstamped, unstamped_config = ConnectorFactory.build_control_system_connector(
-        section, control_target=types.TARGET_VA, type_posture=False
+        section, control_target=types.TARGET_VA, per_type_limits=False
     )
 
     await stamped.connect(stamped_config)
@@ -140,15 +140,17 @@ async def test_no_type_posture_reads_the_deployment_wide_limits(deployment) -> N
     assert unstamped_config == stamped_config
 
 
-async def test_no_type_posture_takes_a_deployment_wide_off(deployment) -> None:
+async def test_no_per_type_limits_takes_a_deployment_wide_off(deployment) -> None:
     section = deployment(_section(deployment_enabled=False))
 
-    connector = await ConnectorFactory.create_control_system_connector(section, type_posture=False)
+    connector = await ConnectorFactory.create_control_system_connector(
+        section, per_type_limits=False
+    )
 
     assert connector.limits_validator is None
 
 
-async def test_the_type_posture_is_the_default(deployment) -> None:
+async def test_the_per_type_limits_is_the_default(deployment) -> None:
     section = deployment(_section(deployment_enabled=False))
 
     connector = await ConnectorFactory.create_control_system_connector(section)
