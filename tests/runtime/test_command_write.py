@@ -213,8 +213,8 @@ class _Connector:
     """Records every batch it is asked to write; each result is the outcome set for its address."""
 
     def __init__(self, target: str | None = "live", validator: Any = "default") -> None:
-        self._control_target = target
-        self._limits_validator = _validator() if validator == "default" else validator
+        self.control_target = target
+        self.limits_validator = _validator() if validator == "default" else validator
         self.outcomes: dict[str, WriteOutcome] = {}
         self.calls: list[tuple[list[tuple[str, Any]], dict[str, Any]]] = []
 
@@ -348,6 +348,22 @@ async def test_a_connector_driving_another_target_than_the_runs_is_refused() -> 
 
 async def test_a_connector_naming_no_target_is_refused() -> None:
     assert "names no control target" in (await _refused(_Connector(target=None), [ARM])).reason
+
+
+async def test_only_the_public_stamps_are_read_off_the_connector() -> None:
+    """A stamp held only under the connector's private attribute names no target."""
+    connector = _Connector(target=None)
+    connector._control_target = "live"  # the private spelling behind the public accessor
+
+    assert "names no control target" in (await _refused(connector, [ARM])).reason
+
+
+async def test_an_object_with_no_control_target_at_all_is_refused_as_naming_none() -> None:
+    """``command_write`` takes any object: one without the attribute is refused, not raised on."""
+    connector = _Connector()
+    del connector.control_target
+
+    assert "names no control target" in (await _refused(connector, [ARM])).reason
 
 
 async def test_a_connector_on_the_baseline_stand_in_drives_the_baseline_target() -> None:
@@ -515,6 +531,14 @@ async def test_a_connector_with_no_limits_validator_is_refused_while_limits_are_
     reason = (await _refused(_Connector(validator=None), [ARM])).reason
 
     assert "enforcing limits validator" in reason
+
+
+async def test_an_object_with_no_limits_validator_at_all_is_refused_while_limits_are_on() -> None:
+    """An object without the attribute reads as carrying no validator, and is refused."""
+    connector = _Connector()
+    del connector.limits_validator
+
+    assert "enforcing limits validator" in (await _refused(connector, [ARM])).reason
 
 
 @pytest.mark.parametrize(
