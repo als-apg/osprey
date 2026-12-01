@@ -15,7 +15,7 @@ import pytest
 from packaging.version import Version
 
 from osprey.cli.build_profile_load import (
-    _PROFILE_SCHEMA_MIN_OSPREY,
+    _LOGIN_VOCABULARY_RELEASE,
     RETIRED_APPROVAL_POLICY_REFUSED_FROM,
     RETIRED_ROSTER_KEYS_REFUSED_FROM,
     RETIRED_SPELLINGS_LAST_RELEASE_LINE,
@@ -35,8 +35,8 @@ def test_the_sunset_phrase_names_no_version_and_no_date():
 
 
 def test_the_last_reading_line_is_the_one_after_the_vocabulary_release():
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-    assert RETIRED_SPELLINGS_LAST_RELEASE_LINE == (floor.major, floor.minor + 1)
+    vocabulary = Version(_LOGIN_VOCABULARY_RELEASE)
+    assert RETIRED_SPELLINGS_LAST_RELEASE_LINE == (vocabulary.major, vocabulary.minor + 1)
 
 
 @pytest.mark.parametrize(

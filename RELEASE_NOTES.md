@@ -1,42 +1,60 @@
-# Osprey Framework - Latest Release (v2026.11.1)
+# Osprey Framework - Latest Release (v2026.12.0)
 
-**Follow-up to 2026.11.0: simulation engines move to the connectors package,
-the channel directory is named in channel and server words, and
-`osprey facility panels` draws operator screens from the facility description.**
+**The facility tree is regrouped and the facility description moves to its own
+package, `osprey-facility`.**
 
 Install with
 
     uv tool install osprey-framework
 
-It requires `osprey-connectors>=2026.11.15`, released on its own version
-stream; a deployment that pins versions pins both. Framework 2026.11.0 does
-not find its simulation engines under `osprey-connectors` 2026.11.15 or newer,
-so upgrade the framework and `osprey-connectors` together.
+It requires `osprey-connectors>=2026.11.16` and `osprey-facility>=2026.11.2`,
+each released on its own version stream; a deployment that pins versions pins
+all three.
 
-## Upgrading from 2026.11.0
+## Upgrading from 2026.11.1
 
-Each item is an entry marked **Breaking change** in `CHANGELOG.md`, section
-2026.11.1, which states it in full.
+Upgrade OSPREY in every deployment first, then run
 
-- **Simulation engines.** A package that ships its own engine renames its
-  entry-point table from `osprey.simulation.engines` to
-  `osprey_connectors.simulation.engines` and reinstalls.
-- **Channel directory.** The config section `pv_directory` is
-  `channel_directory`, the MCP server `pv-directory` is `channel-directory`,
-  and the tools `pv_record` and `ioc_record` are `channel_record` and
-  `server_record`. The build names an old config key; old tool names in a
-  facility's own prompts, skills and permission rules are not checked.
-- **Facility file.** `build/facility.json` is version 4. Run `osprey build`,
-  then `osprey facility panels write` where panels were written before.
-- **Panels.** A panel under `panels/` is served only if its entry page loads
-  `/design-system/js/page-ready.js` first, declares
-  `data-page-ready="pending"` and calls `markPageReady()`. `osprey build` and
-  `osprey app check` name a panel that does not.
-- **Apps.** `panel.roster_grant.single_user_alias` is removed from `app.yml`;
-  write `roster_grant: {}`.
-- **Artifact store.** A tool of your own passes `deliver=True` when it saves a
-  file meant for the person who asked; other saves are no longer posted to a
-  chat by a dispatch run.
+    osprey init --revalidate
+
+in each one. Every command that reads a deployment stops on a tree still laid
+out the old way and prints the lines that move it; `--revalidate` runs them.
+Then run `osprey build`.
+
+Each item is an entry marked **Breaking change** or **Rebuild required** in
+`CHANGELOG.md`, section 2026.12.0, which states it in full.
+
+- **Facility tree.** Under the facility source directory, the vocabulary files
+  move to `vocabulary/`, the model, deck, measurement and scenario files to
+  `simulation/`, and the fix, document and policy files to `provenance/`.
+  Authored `deck:` values gain the `simulation/` prefix.
+- **Deployment root.** `data/` is gone: `data/facility/` is `facility/`, and the
+  landing page and CANOPY content are under `web/`. Agent sources (`rules/`,
+  `skills/`, `agents/`, `hooks/`, ...) are under `agent/`, and `services/`,
+  `project/`, `scripts/`, `osprey.service` and `ci-extra.yml` under `ops/`.
+  Leftovers in `data/` and paths inside your own scripts, Dockerfiles and CI
+  extras are listed for you, not moved.
+- **A machine repository mounted from another repository** is moved in that
+  repository, after every deployment that mounts it has upgraded OSPREY.
+- **Facility description package.** `osprey.facility.*` and
+  `osprey.simulation.sessions` are imported from `osprey_facility`; measurement
+  kinds register under the `osprey_facility.kinds` entry-point group.
+- **Panels command.** `osprey facility panels` is the `osprey-panels` command
+  of the `osprey-panels` package, installed from a checkout; it is not on PyPI.
+- **Apps.** Every `app.yml` declares `contract: 1`. `osprey.apps.sdk` no longer
+  exports `closed_orbit_models`, `model_members`, `Member`, `ModelMembers`,
+  `prewrite_verdict` and `WriteVerdictView`.
+- **Orbit bump application.** It is removed; delete `apps/orbit-bump/` and its
+  `apps:` entry. The Bluesky plan `orbit_bump_sweep` stays.
+- **Example facility.** The synthetic line `LINE` is gone, and the booster's
+  bends and quadrupoles are driven by one supply per family.
+- **Rebuild.** `osprey up` refuses a build made before this release unless you
+  pass `--as-built`; the python executor runs no agent code on it.
+
+Also in this release: a `lattice` app computes optics, chromaticity, apertures
+and tune footprint of the facility's decks (off by default), Bluesky plans move
+positioners and trigger detectors, a queued plan waits for write approval at
+*asked*, and an application's backend can search a qmd corpus.
 
 The sections below are the 2026.11.0 notes, written for an upgrade from
 2026.6.2.

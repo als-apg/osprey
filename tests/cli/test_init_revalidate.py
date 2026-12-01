@@ -384,7 +384,7 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
     ),
     #: The previous version floor and provider-catalog verb.
     (
-        "requires_osprey_version: '>=2026.10.0'\n",
+        "requires_osprey_version: '>=2026.12.0'\n",
         "requires_osprey_version: '>=2026.9.0'\n",
     ),
     #: The previous release's preset, which has moved on since.
