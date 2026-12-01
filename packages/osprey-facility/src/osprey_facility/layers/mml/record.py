@@ -156,6 +156,7 @@ __all__ = [
     "char",
     "compare",
     "dumps",
+    "from_entry",
     "host_paths",
     "is_canonical",
     "loads",
@@ -163,6 +164,7 @@ __all__ = [
     "read",
     "resolve_path",
     "scalar_struct",
+    "to_entry",
     "tokenize_path",
     "write",
 ]
@@ -764,6 +766,18 @@ def dumps(value: Value) -> bytes:
     )
 
 
+def to_entry(value: Value, path: str = "") -> dict[str, Any]:
+    """The JSON entry of ``value``, as it sits inside a record document.
+
+    ``path`` names the value in an error. A document that holds entries
+    besides the record's own (the chain state record) is built from these.
+
+    Raises:
+        RecordError: ``value`` holds a class outside the typed record.
+    """
+    return _entry(value, path)
+
+
 def write(value: Value, path: str | Path) -> Path:
     """Write the record of ``value`` to ``path``, in canonical bytes."""
     data = dumps(value)
@@ -942,6 +956,16 @@ def loads(data: bytes | str) -> Value:
     if document["record"] != FORMAT:
         raise RecordError(f"record format {document['record']!r} is not {FORMAT}")
     return _value(document["value"], "")
+
+
+def from_entry(entry: Any, path: str = "") -> Value:
+    """The value a JSON entry holds (the inverse of :func:`to_entry`).
+
+    Raises:
+        RecordError: ``entry`` is no entry of the typed record; the message
+            names ``path``.
+    """
+    return _value(entry, path)
 
 
 def _no_constant(name: str) -> Any:

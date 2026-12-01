@@ -13,12 +13,18 @@ record folder (``mml_record_state.m``, ``mml_record_lattice.m``,
   codec tests' :data:`VALUE_SET`);
 - ``partial.json``: a synthetic MAT file holding a table between two recordable
   variables, recorded in part (the table named with its class and cause);
+- ``chain/0000-state.json`` ... ``0002-state.json``: the chain records of that
+  state and of two changes of it (a global changed and a key added that holds a
+  table; AO changed in both places and a global gone);
+- ``omitted.json``: the whole record of the state with the table key, which is
+  left out and named;
 - ``selftest.txt``: the result of each check the self-test made;
 - ``sources.sha256``: the SHA-256 of each source file the fixture depends on.
 
 These tests hold that fixture without MATLAB:
 
-- each record is byte-equal to :func:`record.dumps` of the expected value, built
+- each record is byte-equal to :func:`record.dumps` (or, for the chain,
+  :func:`state.dumps_chain`) of the expected value, built
   here from the self-test's inputs, never from the fixture (only the recording
   date is taken from the fixture, after its form is checked);
 - no form of a secret of ``mask.json`` is left in any record;
@@ -40,7 +46,7 @@ from urllib.parse import quote
 import numpy as np
 import pytest
 
-from osprey_facility.layers.mml import record
+from osprey_facility.layers.mml import record, state
 from osprey_facility.layers.mml.record import (
     Cell,
     Char,
@@ -70,7 +76,8 @@ PACKAGE = Path(__file__).resolve().parents[2]
 RECORD_DIR = "src/osprey_facility/layers/mml/matlab/record"
 
 #: The records the self-test writes.
-RECORDS = ("state.json", "lattice.json", "datafile.json", "partial.json")
+CHAIN = tuple(f"chain/{k:04d}-state.json" for k in range(3))
+RECORDS = ("state.json", "lattice.json", "datafile.json", "partial.json", "omitted.json", *CHAIN)
 
 #: The files the fixture must list: the three recorders, the writer and reader
 #: they use, and the self-test with its inputs.
@@ -85,6 +92,7 @@ REQUIRED_SOURCES = {
         "mml_record_loads.m",
         "mml_record_read.m",
         "mml_record_write.m",
+        "mml_record_refusal.m",
         "private/state_date.m",
         "private/state_finish.m",
         "private/state_mask.m",
@@ -127,6 +135,15 @@ REQUIRED_CHECKS = (
         "the live state is unchanged",
         "the recorder adds no global",
         "the recorder adds no application data",
+        "the chain record writes a part once",
+        "the prints name every part",
+        "an unchanged part is written as the base",
+        "a changed part is written in full",
+        "a part the record cannot hold is left out and named, and the record goes on",
+        "the whole record names a left-out part in omitted",
+        "a part changed in two places is written once",
+        "a part that is gone has no part",
+        "a left-out part stays named in a delta",
         "a missing mask table is refused",
         "a form the mask cannot replace is refused",
         "the lattice in full",
@@ -287,6 +304,63 @@ def expected_state(date: str) -> Struct:
     )
 
 
+def _changed_ao() -> Struct:
+    """AO with the QF set-point range the self-test's last change gives it."""
+    ao = _ao()
+    qf = ao["QF"]
+    setpoint = record.scalar_struct(
+        {"ChannelNames": char("Ring:QF1:SP"), "Range": numeric([0.0, 300.0])}
+    )
+    qf = Struct(qf.size, qf.fields, ((*qf.elements[0][:2], setpoint),))
+    return Struct(ao.size, ao.fields, ((ao.elements[0][0], qf),))
+
+
+#: The table key of the chain's second and third record, left out.
+TABLE_LEFT_OUT = state.Omission(
+    "appdata.SyntheticTable", "table", ".appdata.SyntheticTable.t", "mml_record:class"
+)
+
+
+def expected_parts(step: int) -> dict[str, record.Value]:
+    """The state's parts after the self-test's change STEP (0: none)."""
+    whole = state.loads_state(record.dumps(expected_state("2000-01-01T00:00:00Z")))
+    parts = dict(whole.parts)
+    if step >= 1:
+        parts["globals.GLOBAL_COUNT"] = numeric(np.int32(8))
+    if step >= 2:
+        parts["AO"] = parts["appdata.AcceleratorObjects"] = _changed_ao()
+        del parts["globals.GLOBAL_COUNT"]
+    return parts
+
+
+def expected_chain(step: int) -> dict[str, state.Base | state.Same | record.Value]:
+    """The parts of chain record STEP as the writer marks them, stated in full."""
+    parts = expected_parts(step)
+    if step == 0:
+        marked: dict[str, state.Base | state.Same | record.Value] = dict(parts)
+        marked["globals.THERING"] = state.Same("THERING")
+        marked["appdata.AcceleratorData"] = state.Same("AD")
+        marked["appdata.AcceleratorObjects"] = state.Same("AO")
+        return marked
+    marked = {name: state.Base() for name in parts}
+    if step == 1:
+        marked["globals.GLOBAL_COUNT"] = parts["globals.GLOBAL_COUNT"]
+    else:
+        marked["AO"] = parts["AO"]
+        marked["appdata.AcceleratorObjects"] = state.Same("AO")
+    return marked
+
+
+def _session(date: str) -> Struct:
+    return scalar_struct(
+        {
+            "mode": char("mode-2"),
+            "OperationalMode": char("Mode 2 - synthetic optics"),
+            "date": char(date),
+        }
+    )
+
+
 def expected_lattice(date: str) -> Struct:
     return scalar_struct(
         {
@@ -384,6 +458,15 @@ def _date(name: str) -> str:
     return date.rows[0]
 
 
+def _chain_date(name: str) -> str:
+    entry = json.loads((FIXTURE / name).read_text(encoding="ascii"))["parts"]["session"]
+    session = record.from_entry(entry)
+    assert isinstance(session, Struct)
+    date = session["date"]
+    assert isinstance(date, Char) and DATE.fullmatch(date.text), f"{name}: the date is not UTC ISO"
+    return date.text
+
+
 def _secrets() -> dict[str, str]:
     return json.loads((FIXTURE / "mask.json").read_text(encoding="utf-8"))
 
@@ -450,6 +533,39 @@ class TestTheBytes:
             for name in (*RECORDS, "selftest.txt", "sources.sha256")
         )
         assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+
+
+class TestTheChain:
+    @pytest.mark.parametrize("step", range(3))
+    def test_each_chain_record_is_the_writers_bytes(self, step):
+        name = CHAIN[step]
+        expected = state.dumps_chain(
+            _session(_chain_date(name)),
+            expected_chain(step),
+            (TABLE_LEFT_OUT,) if step else (),
+            CHAIN[step - 1].split("/")[1] if step else None,
+        )
+        actual = (FIXTURE / name).read_bytes()
+        if actual != expected:
+            got = json.loads(actual)["parts"]
+            want = json.loads(expected)["parts"]
+            shown = [k for k in sorted(set(got) | set(want)) if got.get(k) != want.get(k)]
+            pytest.fail(f"{name} differs from the writer's bytes in parts {shown or 'layout'}")
+
+    def test_the_last_record_rebuilds_the_whole_state(self):
+        read = state.read_state(FIXTURE / CHAIN[2])
+        assert read.value == state.whole_value(
+            _session(_chain_date(CHAIN[2])), expected_parts(2), (TABLE_LEFT_OUT,)
+        )
+        assert read.fresh == {"session", "AO", "appdata.AcceleratorObjects"}
+
+    def test_the_whole_record_names_the_left_out_part(self):
+        _held(
+            "omitted.json",
+            state.whole_value(
+                _session(_date("omitted.json")), expected_parts(1), (TABLE_LEFT_OUT,)
+            ),
+        )
 
 
 class TestTheMask:

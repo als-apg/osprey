@@ -9,6 +9,13 @@ function failed = mml_state_selftest(out)
 %                     (THERING among them) and root application data,
 %                     with texts that hold the secrets of mask.json in each
 %                     form the mask covers;
+%     chain/0000-state.json, 0001-state.json, 0002-state.json
+%                     MML_RECORD_STATE's chain records of that state and
+%                     of two changes of it (a global changed and a key
+%                     added that the record cannot hold; AO changed and a
+%                     global gone);
+%     omitted.json    the whole record of the state with that key: the
+%                     key left out and named;
 %     lattice.json    MML_RECORD_LATTICE of a synthetic lattice;
 %     datafile.json   MML_RECORD_DATAFILE of a synthetic MAT file that
 %                     holds every recordable class (MML_STATE_VALUE_SET);
@@ -28,7 +35,7 @@ function failed = mml_state_selftest(out)
 %       addpath('<package>/tests/osprey_facility_tests/fixtures/mml_state')
 %       mml_state_selftest('<output folder>')
 %
-%   and copy the six files here.
+%   and copy the files and the chain folder here.
 
 here = fileparts(mfilename('fullpath'));
 recordDir = fileparts(which('mml_record_dumps'));
@@ -136,6 +143,63 @@ check('the live state is unchanged', strcmp(live.Plain, ['pw=', A]) ...
     && strcmp(liveMap('password'), A) && GLOBAL_TOKEN(1) == "token " + B);
 check('the recorder adds no global', isequal(sort(who('global')), globalsBefore));
 check('the recorder adds no application data', isequal(sort(fieldnames(getappdata(0))), keysBefore));
+
+% ------------------------------------------------------------------ the chain
+% 0000: the state above, each part once. 0001: one global changed, a key added
+% that holds a value the record cannot hold. 0002: AO changed (in both places),
+% a global gone.
+chainDir = fullfile(out, 'chain');
+if ~exist(chainDir, 'dir')
+    mkdir(chainDir);
+end
+f0 = fullfile(chainDir, '0000-state.json');
+[~, p0] = mml_record_state(f0, 'mode-2', mask, []);
+c0 = jsondecode(file_text(f0));
+check('the chain record writes a part once', strcmp(c0.record, 'osprey-mml-state/2') ...
+    && ~isfield(c0, 'base') && isfield(c0.parts.AO, 'class') ...
+    && isequal(c0.parts.appdata.AcceleratorObjects, struct('x_same', 'AO')) ...
+    && isequal(c0.parts.globals.THERING, struct('x_same', 'THERING')));
+check('the prints name every part', isequal({p0.name}, {'AO', 'AD', 'THERING', ...
+    'globals.GLOBAL_COUNT', 'globals.GLOBAL_TOKEN', 'globals.THERING', ...
+    'appdata.AcceleratorData', 'appdata.AcceleratorObjects', 'appdata.SyntheticCharMap', ...
+    'appdata.SyntheticMap', 'appdata.SyntheticSettings'}) ...
+    && all(cellfun(@(b) isa(b, 'uint8') && ~isempty(b), {p0.bytes})));
+GLOBAL_COUNT = int32(8);
+setappdata(0, 'SyntheticTable', struct('t', table(1)));
+f1 = fullfile(chainDir, '0001-state.json');
+[~, p1] = mml_record_state(f1, 'mode-2', mask, struct('file', '0000-state.json', 'prints', p0));
+c1 = jsondecode(file_text(f1));
+check('an unchanged part is written as the base', strcmp(c1.base, '0000-state.json') ...
+    && isequal(c1.parts.AO, struct('x_base', true)) ...
+    && isequal(c1.parts.appdata.AcceleratorObjects, struct('x_base', true)) ...
+    && isequal(c1.parts.appdata.SyntheticSettings, struct('x_base', true)));
+check('a changed part is written in full', isfield(c1.parts.globals.GLOBAL_COUNT, 'class'));
+check('a part the record cannot hold is left out and named, and the record goes on', ...
+    ~isfield(c1.parts.appdata, 'SyntheticTable') && isfield(c1, 'omitted') ...
+    && ~isempty(strfind(file_text(f1), '.appdata.SyntheticTable.t')) ...
+    && ~isempty(strfind(file_text(f1), '"table"')) ...
+    && ~isempty(p1(strcmp({p1.name}, 'appdata.SyntheticTable')).omission));
+whole = fullfile(out, 'omitted.json');
+mml_record_state(whole, 'mode-2', mask);
+w = mml_record_read(whole);
+check('the whole record names a left-out part in omitted', ...
+    isequal(fieldnames(w), {'session'; 'AO'; 'AD'; 'THERING'; 'globals'; 'appdata'; 'omitted'}) ...
+    && ~isfield(w.appdata, 'SyntheticTable') && strcmp(w.omitted.part, 'appdata.SyntheticTable') ...
+    && strcmp(w.omitted.class, 'table') && strcmp(w.omitted.path, '.appdata.SyntheticTable.t') ...
+    && strcmp(w.omitted.identifier, 'mml_record:class'));
+AO.QF.Setpoint.Range = [0, 300];
+setappdata(0, 'AcceleratorObjects', AO);
+clear global GLOBAL_COUNT
+f2 = fullfile(chainDir, '0002-state.json');
+mml_record_state(f2, 'mode-2', mask, struct('file', '0001-state.json', 'prints', p1));
+c2 = jsondecode(file_text(f2));
+check('a part changed in two places is written once', isfield(c2.parts.AO, 'class') ...
+    && isequal(c2.parts.appdata.AcceleratorObjects, struct('x_same', 'AO')) ...
+    && isequal(c2.parts.THERING, struct('x_base', true)));
+check('a part that is gone has no part', ~isfield(c2.parts.globals, 'GLOBAL_COUNT'));
+check('a left-out part stays named in a delta', isfield(c2, 'omitted') ...
+    && ~isfield(c2.parts.appdata, 'SyntheticTable'));
+rmappdata(0, 'SyntheticTable');
 
 refused = fullfile(out, 'refused.json');
 try
@@ -303,7 +367,7 @@ fixtures = 'tests/osprey_facility_tests/fixtures';
 files = {};
 for name = {'mml_record_credential.m', 'mml_record_dumps.m', 'mml_record_loads.m', ...
         'mml_record_read.m', 'mml_record_write.m', 'mml_record_state.m', ...
-        'mml_record_lattice.m', 'mml_record_datafile.m'}
+        'mml_record_lattice.m', 'mml_record_datafile.m', 'mml_record_refusal.m'}
     files(end + 1, :) = {fullfile(recordDir, name{1}), [record, '/', name{1}]}; %#ok<AGROW>
 end
 helpers = [dir(fullfile(recordDir, 'private', 'record_*.m')); ...
