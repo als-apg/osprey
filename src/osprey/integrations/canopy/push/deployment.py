@@ -41,8 +41,8 @@ from .refusals import (
     EXIT_NOT_ON_ROSTER,
     EXIT_NOT_OWNER,
     EXIT_ROOT_UID,
+    EXIT_RUNTIME_LIMITS,
     EXIT_RUNTIME_MISSING,
-    EXIT_RUNTIME_PODMAN,
     EXIT_STALE,
     Refusal,
 )
@@ -141,9 +141,31 @@ def _load_deployment(repo: str | None, library: str | None) -> Deployment:
         runtime = get_runtime_command(config)[0]
     except RuntimeError as exc:
         raise Refusal(EXIT_RUNTIME_MISSING, f"no container runtime: {exc}") from None
-    if runtime != "docker":
-        raise Refusal(EXIT_RUNTIME_PODMAN, "push review requires docker in this release")
+    if runtime == "podman":
+        _refuse_unenforced_limits(runtime)
     return Deployment(root, config, Path(library) if library else root / LIBRARY_SUBPATH, runtime)
+
+
+def _refuse_unenforced_limits(runtime: str) -> None:
+    """Refuse a rootless podman on cgroup v1, which starts a container without its limits.
+
+    There podman drops ``--memory`` and ``--pids-limit`` with a warning and runs
+    the container anyway; no review container runs without them.
+    """
+    probe = [runtime, "info", "--format", "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}}"]
+    try:
+        done = subprocess.run(probe, capture_output=True, check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refusal(EXIT_CONTAINER_START, f"cannot run {runtime} info: {exc}") from None
+    said = done.stdout.decode("utf-8", "replace").split()
+    if done.returncode != 0 or len(said) != 2:
+        raise Refusal(EXIT_CONTAINER_START, f"{runtime} info did not report its cgroup version")
+    if said == ["true", "v1"]:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            "rootless podman on cgroup v1 cannot enforce the review container's memory and pid "
+            "limits; push review needs cgroup v2 on this host",
+        )
 
 
 def _refuse_non_owner(library: Path) -> None:

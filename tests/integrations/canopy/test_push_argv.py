@@ -36,9 +36,9 @@ def _golden(name: str, argv: list[str]) -> None:
     assert json.loads(path.read_text(encoding="utf-8")) == argv, f"update {path} deliberately"
 
 
-def _list_argv() -> list[str]:
+def _list_argv(runtime: str = "docker") -> list[str]:
     return push.container_argv(
-        "docker",
+        runtime,
         "list",
         nonce=NONCE,
         image=IMAGE,
@@ -49,9 +49,9 @@ def _list_argv() -> list[str]:
     )
 
 
-def _stream_argv() -> list[str]:
+def _stream_argv(runtime: str = "docker") -> list[str]:
     return push.container_argv(
-        "docker",
+        runtime,
         "show-stream",
         nonce=NONCE,
         image=IMAGE,
@@ -62,9 +62,9 @@ def _stream_argv() -> list[str]:
     )
 
 
-def _check_argv() -> list[str]:
+def _check_argv(runtime: str = "docker") -> list[str]:
     return push.container_argv(
-        "docker",
+        runtime,
         "show-check",
         nonce=NONCE,
         image=IMAGE,
@@ -176,10 +176,10 @@ def test_a_container_mounts_exactly_one_of_volume_and_stage() -> None:
         )
 
 
-def test_the_helper_refuses_any_runtime_but_docker() -> None:
-    with pytest.raises(ValueError, match="requires docker"):
+def test_the_helper_refuses_an_unknown_runtime() -> None:
+    with pytest.raises(ValueError, match="docker or podman"):
         push.container_argv(
-            "podman",
+            "nerdctl",
             "x",
             nonce=NONCE,
             image=IMAGE,
@@ -190,6 +190,33 @@ def test_the_helper_refuses_any_runtime_but_docker() -> None:
         )
 
 
+# --- podman: the docker argv, and keep-id for the stage -------------------------------------------
+
+
+@pytest.mark.parametrize("build", [_list_argv, _stream_argv])
+def test_under_podman_a_volume_container_differs_only_in_the_binary(build) -> None:
+    """The terminals wrote the volume as uid 1000 of the same rootless user namespace."""
+    assert build("podman") == ["podman", *build()[1:]]
+
+
+def test_under_podman_the_stage_container_keeps_the_invoking_users_ids() -> None:
+    """In the default rootless namespace the invoking user is uid 0 and would not own the stage."""
+    docker, podman = _check_argv(), _check_argv("podman")
+    at = docker.index("--mount")
+    assert podman == ["podman", *docker[1:at], "--userns", "keep-id", *docker[at:]]
+    assert podman[podman.index("--user") + 1] == "501:20"
+
+
+@pytest.mark.parametrize("build", [_list_argv, _stream_argv, _check_argv])
+def test_under_podman_every_container_is_hardened_as_under_docker(build) -> None:
+    argv = build("podman")
+    assert argv[:3] == ["podman", "run", "--rm"]
+    assert "--read-only" in argv
+    for flag, value in HARDENING:
+        assert argv[argv.index(flag) + 1] == value
+    assert argv.count("--mount") == 1
+
+
 def test_the_fixed_scripts_hold_no_host_path_and_no_git() -> None:
     for script in (container.LIST_SCRIPT, container.STREAM_SCRIPT, container.CHECK_SCRIPT):
         assert "/Users" not in script and "/home" not in script
@@ -197,7 +224,7 @@ def test_the_fixed_scripts_hold_no_host_path_and_no_git() -> None:
     assert "canopy" not in container.LIST_SCRIPT and "canopy" not in container.STREAM_SCRIPT
 
 
-# --- the podman refusal through main --------------------------------------------------------------
+# --- the runtime through main ------------------------------------------------------------------
 
 
 def _deployment(tmp_path: Path) -> Path:
@@ -235,15 +262,71 @@ def _clean_runtime(monkeypatch: pytest.MonkeyPatch):
     runtime_helper.reset_runtime_cache()
 
 
-def test_a_resolved_podman_runtime_is_refused_with_its_own_code(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """``CONTAINER_RUNTIME=podman`` resolves podman, which this release refuses."""
-    root = _deployment(tmp_path)
+def _podman(monkeypatch: pytest.MonkeyPatch, info: str | None) -> list[list[str]]:
+    """Resolve podman, answer ``podman info`` with ``info`` (``None``: it fails); the calls made."""
     monkeypatch.setenv("CONTAINER_RUNTIME", "podman")
     _fake_probe(monkeypatch, "podman")
-    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_RUNTIME_PODMAN
-    assert capsys.readouterr().err == "push: push review requires docker in this release\n"
+    calls: list[list[str]] = []
+
+    def _run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        if cmd[1] == "info" and info is not None:
+            return subprocess.CompletedProcess(cmd, 0, stdout=info.encode(), stderr=b"")
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"")
+
+    scoped(monkeypatch, deployment_module, "subprocess", run=_run)
+    return calls
+
+
+@pytest.mark.parametrize("info", ["true v2\n", "false v1\n", "false v2\n"])
+def test_a_resolved_podman_runtime_runs_the_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], info: str
+) -> None:
+    """``CONTAINER_RUNTIME=podman`` resolves podman, which lists like docker does."""
+    root = _deployment(tmp_path)
+    calls = _podman(monkeypatch, info)
+    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_OK
+    assert capsys.readouterr().out == "bob: no volume\n"
+    assert [call[:2] for call in calls] == [["podman", "info"], ["podman", "volume"]]
+
+
+def test_a_rootless_podman_on_cgroup_v1_is_refused_with_its_own_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """There podman drops the memory and pid limits and starts the container anyway."""
+    root = _deployment(tmp_path)
+    calls = _podman(monkeypatch, "true v1\n")
+    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_RUNTIME_LIMITS
+    assert capsys.readouterr().err == (
+        "push: rootless podman on cgroup v1 cannot enforce the review container's memory and "
+        "pid limits; push review needs cgroup v2 on this host\n"
+    )
+    assert [call[:2] for call in calls] == [["podman", "info"]]
+
+
+@pytest.mark.parametrize("info", [None, "", "true\n"])
+def test_a_podman_that_does_not_report_its_cgroups_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: str | None
+) -> None:
+    root = _deployment(tmp_path)
+    _podman(monkeypatch, info)
+    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_CONTAINER_START
+
+
+def test_docker_is_not_probed_for_its_cgroups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _deployment(tmp_path)
+    _fake_probe(monkeypatch, "docker")
+    calls: list[list[str]] = []
+
+    def _run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"")
+
+    scoped(monkeypatch, deployment_module, "subprocess", run=_run)
+    assert push.main(["--repo", str(root), "list"]) == refusals.EXIT_OK
+    assert [call[:2] for call in calls] == [["docker", "volume"]]
 
 
 def test_no_usable_runtime_is_its_own_refusal(

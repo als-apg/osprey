@@ -74,8 +74,11 @@ it needs, where it should go, and a note. Nothing is published yet. The user
 gets a request id and passes it to you.
 
 You review it on the host, from inside the deployment, as the user who owns
-``web/canopy/library``. Do not use ``sudo``: put that user in the ``docker``
-group instead. Docker is the only container runtime the review supports.
+``web/canopy/library``. Do not use ``sudo``: under Docker, put that user in the
+``docker`` group instead. The review runs under the deployment's container
+runtime, Docker or rootless podman. A rootless podman host must use cgroup v2:
+on cgroup v1 podman cannot limit a container's memory and process count, and
+the review refuses to run there.
 
 .. code-block:: bash
 
