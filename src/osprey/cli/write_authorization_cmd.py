@@ -246,22 +246,42 @@ def _find_request(scope: _Scope, request: str, logins: list[str]) -> Path:
     return places[0] / f"{request}.json"
 
 
+def _declined_by(directory: Path | None, authorization: str) -> str | None:
+    """Who declined *authorization*, when its grant in *directory* is a decline; else ``None``."""
+    from osprey_connectors import write_authorization as wa
+
+    if directory is None:
+        return None
+    try:
+        grant = wa.read_grant(directory, authorization)
+    except ValueError:  # not an id: no grant carries it
+        return None
+    if grant is None or not grant.declined or grant.revoked is None:
+        return None
+    return grant.revoked.by
+
+
 def _no_request(scope: _Scope, request: str, path: Path, logins: list[str]) -> str:
     """Why *request* names no pending request, as the operator can act on it.
 
     A request named by its file is reported by its file. One named by id is
-    looked up among the owners' authorizations: an approved request's grant
-    carries its id, so a grant there means it was approved already.
+    looked up among the owners' authorizations: an answered request's grant
+    carries its id, so a grant there means it was approved, or declined,
+    already.
     """
     if Path(request).suffix == ".json" or os.sep in request:
         return f"No request at {path}."
     for login in logins:
         directory = scope.grants_dir(login)
         if directory is not None and (directory / f"{request}.json").exists():
+            by = _declined_by(directory, request)
+            if by is not None:
+                return f"Request {request} was declined by {by}."
             return f"Request {request} was already approved."
     return (
-        f"No pending request {request}: it was already approved, withdrawn when its run "
-        "ended, or never filed. `osprey write-authorization list` shows what is pending."
+        f"No pending request {request}: it was already approved or declined, withdrawn "
+        "when its run ended, or never filed. `osprey write-authorization list` shows what "
+        "is pending."
     )
 
 
@@ -345,6 +365,11 @@ def approve(
             f"Outside a deployment only this account ({acting_identity()}) can approve; "
             f"the request names {login}. Run this in the deployment repo, or pass --repo."
         )
+    declined_by = _declined_by(scope.grants_dir(login), wanted.id)
+    if declined_by is not None:
+        raise click.ClickException(
+            f"{wanted.id} was declined by {declined_by}; nothing was approved."
+        )
     ceiling = _ceiling(scope, login, in_container=scope.holder_in_container(path))
     if ceiling in ("never", "unknown"):
         raise click.ClickException(
@@ -380,6 +405,11 @@ def approve(
     except wa.AuthorizationRefused as exc:
         raise click.ClickException(f"Not approved ({exc.reason}): {exc}") from None
     except FileExistsError:
+        declined_by = _declined_by(scope.grants_dir(login), wanted.id)
+        if declined_by is not None:
+            raise click.ClickException(
+                f"{wanted.id} was declined by {declined_by}; nothing was approved."
+            ) from None
         raise click.ClickException(f"{wanted.id} is approved already.") from None
     except (OSError, RuntimeError, ValueError) as exc:
         fail("Not approved: nothing was written", str(exc))
@@ -457,6 +487,7 @@ def list_(owner: str | None, as_json: bool, repo: Path | None) -> None:
         row = grant_summary(grant, used=standing.used, now_ns=now)
         row["in_force"] = standing.in_force
         row["self_issued"] = grant.approver.surface == wa.SELF_ISSUE_SURFACE
+        row["declined"] = grant.declined
         grants.append(row)
     pending: list[dict[str, Any]] = []
     issued = {row["id"] for row in grants}
@@ -508,7 +539,12 @@ def list_(owner: str | None, as_json: bool, repo: Path | None) -> None:
             grid.add_column(column)
         for row in grants:
             spent = "?" if row["used"] is None else str(row["used"])
-            state = "in force" if row["in_force"] else ("revoked" if row["revoked"] else "ended")
+            if row["in_force"]:
+                state = "in force"
+            elif row["declined"]:
+                state = f"declined by {row['revoked']['by']}"
+            else:
+                state = "revoked" if row["revoked"] else "ended"
             grid.add_row(
                 row["id"],
                 row["owner"],
@@ -551,6 +587,8 @@ def revoke(authorization: str, owner: str | None, repo: Path | None) -> None:
         whose = "self-issued" if login is None else f"{login}'s"
         if marked:
             report(f"Revoked {authorization} ({whose}), by {by}: its next write is refused.")
+        elif (declined_by := _declined_by(directory, authorization)) is not None:
+            note(f"{authorization} was declined by {declined_by}: it never allowed a write.")
         else:
             note(f"{authorization} was already revoked.")
         return

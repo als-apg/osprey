@@ -115,6 +115,7 @@ import {
 } from './control-target-chip.js';
 import { renderCard, renderFoot, renderRow } from './control-target-rows.js';
 import { programsSection, refreshPrograms, resetPrograms } from './write-authorization-panel.js';
+import { openWriteRequestReview } from './write-request-review.js';
 
 /**
  * The `target` value that turns every machine in this login's record off at
@@ -331,7 +332,6 @@ function openPopover() {
  * subscriber, so an approval, a run that ended or a step that moved shows
  * without reopening. One read at a time, and none while a switch request is
  * outstanding (the 500 ms fast tick is about the switch, not the programs).
- * An open approve card is kept by the panel across a re-read, and
  * {@link render} puts focus back where it was.
  */
 function rereadPrograms() {
@@ -346,6 +346,25 @@ function rereadPrograms() {
 /** Hide the popover; {@link onClosed} takes any confirm it raised with it. */
 function closePopover() {
   if (popover && isOpen()) closeShellPopover(popover);
+}
+
+/**
+ * Close the popover the way its own controls do, for a control outside it
+ * that opens something in its place (the sidebar's count and Review line open
+ * the review dialog). A no-op while it is closed.
+ */
+export function closeControlTargetPopover() {
+  closePopover();
+}
+
+/**
+ * Review one program's request: the popover gives way to the review dialog
+ * (write-request-review.js), which approves or declines it.
+ * @param {string} id
+ */
+function reviewRequest(id) {
+  closePopover();
+  openWriteRequestReview(id);
 }
 
 /** What every close leaves behind: no confirm, no status line. */
@@ -487,7 +506,7 @@ function render() {
     popover.append(status);
   }
 
-  const programs = programsSection(state.session_id ?? null, render);
+  const programs = programsSection(state.session_id ?? null, render, reviewRequest);
   if (programs) {
     popover.append(separator());
     popover.append(programs);

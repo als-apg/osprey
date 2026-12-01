@@ -38,6 +38,20 @@ posture route's envelope, ``{detail: {reason, phrase?, ceiling?}}``:
 * ``POST /api/terminal/write-authorizations/{id}/revoke`` ``{session_id?}`` —
   mark one of this login's grants revoked. The chip's off control for the
   machine does the same for every grant on it, through the switch's own writer.
+  A declined request's grant is answered as declined, not as missing.
+* ``POST /api/terminal/write-authorizations/requests/{id}/decline``
+  ``{session_id?}`` — refuse one request that names this login: the grant it
+  waits for is written already revoked
+  (:func:`osprey_connectors.write_authorization.decline_request`), so the
+  request leaves the pending list and the holder's wait ends with
+  ``auth_revoked`` rather than at the request's expiry. Like a revoke, it is
+  never refused for tier or a lock: it allows nothing. It is refused for a
+  request naming a machine this deployment does not configure, as an
+  approval is, and it never creates or changes this login's record.
+
+``GET /api/terminal/posture`` reports how many requests wait on this login
+(``write_requests_waiting``), counted by :func:`waiting_requests` as the
+listing counts them.
 
 Every gesture files one audit line, as the posture route's do.
 """
@@ -49,6 +63,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -75,9 +90,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-#: The audit subjects of the two gestures.
+#: The audit subjects of the three gestures.
 AUDIT_SUBJECT_APPROVE = "write_authorization_approve"
 AUDIT_SUBJECT_REVOKE = "write_authorization_revoke"
+AUDIT_SUBJECT_DECLINE = "write_authorization_decline"
 
 #: Route outcomes that are not write-verdict reasons: answers about the request.
 REASON_INVALID_ID = "invalid_request_id"
@@ -85,6 +101,7 @@ REASON_REQUEST_MISSING = "request_missing"
 REASON_REQUEST_UNREADABLE = "request_unreadable"
 REASON_OWNER_MISMATCH = "owner_mismatch"
 REASON_ALREADY_APPROVED = "already_approved"
+REASON_ALREADY_ANSWERED = "already_answered"
 REASON_NOT_TAKEN = "not_taken"
 REASON_GRANT_MISSING = "authorization_missing"
 
@@ -111,6 +128,12 @@ class ApproveRequest(BaseModel):
 
 class RevokeRequest(BaseModel):
     """``POST /api/terminal/write-authorizations/{id}/revoke``."""
+
+    session_id: str | None = None
+
+
+class DeclineRequest(BaseModel):
+    """``POST /api/terminal/write-authorizations/requests/{id}/decline``."""
 
     session_id: str | None = None
 
@@ -187,7 +210,7 @@ class _Facts:
     request_problem: str | None = None
     limits: dict[str, Any] | None = None
     limits_refused: approval.ApprovalRefused | None = None
-    approved: bool = False
+    answered: dict[str, str] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -229,9 +252,31 @@ def _read_request(request_id: str) -> tuple[wa.WriteRequest | None, str | None]:
         return None, REASON_REQUEST_UNREADABLE
 
 
-def _own_grant_exists(request_id: str) -> bool:
+def _declined_phrase(grant: wa.Grant | None) -> str | None:
+    """``Declined by <login>.`` for a declined request's grant; ``None`` for any other."""
+    if grant is None or not grant.declined or grant.revoked is None:
+        return None
+    return f"Declined by {grant.revoked.by}."
+
+
+def _own_answer(request_id: str) -> dict[str, str] | None:
+    """How this login answered *request_id* already, as a refusal's fields; ``None`` if not.
+
+    A declined request is ``already_answered`` with who declined it; any other
+    grant file under its id, readable or not, is ``already_approved``.
+    """
     directory = wa.authorizations_dir()
-    return directory is not None and (directory / f"{request_id}.json").exists()
+    if directory is None or not (directory / f"{request_id}.json").exists():
+        return None
+    phrase = _declined_phrase(wa.read_grant(directory, request_id))
+    if phrase is not None:
+        return {"reason": REASON_ALREADY_ANSWERED, "phrase": phrase}
+    return {"reason": REASON_ALREADY_APPROVED}
+
+
+def _configured_targets(config_path: Path | None) -> tuple[str, ...]:
+    """The control targets this terminal's render configures; ``()`` when unreadable. BLOCKING."""
+    return posture_routes._configured_target_names(section_of(rendered_config(config_path)))
 
 
 def _facts(config_path: Path | None, request_id: str) -> _Facts:
@@ -257,7 +302,7 @@ def _facts(config_path: Path | None, request_id: str) -> _Facts:
         )
         if verdict.reason in posture_routes._TURN_ON_LOCKS:
             facts.lock = verdict
-    facts.approved = _own_grant_exists(request_id)
+    facts.answered = _own_answer(request_id)
     if config is UNREADABLE or not isinstance(config, dict):
         facts.limits_refused = approval.ApprovalRefused(
             approval.LIMITS_UNAVAILABLE, "No approval without a readable render."
@@ -329,6 +374,33 @@ def _check_ids(session_id: str | None, request_id: str) -> None:
 # -- the routes ----------------------------------------------------------------------
 
 
+def waiting_requests(
+    login: str, answered: Iterable[str], *, now_ns: int
+) -> tuple[list[wa.WriteRequest], int]:
+    """The requests that wait on *login*, and how many request files could not be read.
+
+    Waiting: filed where this terminal reads requests, naming *login* as owner,
+    not answered by a grant of this login (one of *answered*, the ids of its
+    grants: approved, declined or self-issued) and not expired. Each id once.
+    BLOCKING; a directory that cannot be listed counts as one unreadable file.
+    """
+    seen = set(answered)
+    pending: list[wa.WriteRequest] = []
+    unreadable = 0
+    for directory in _request_directories():
+        try:
+            requests, broken = wa.list_requests(directory)
+        except OSError:
+            requests, broken = (), (directory,)
+        unreadable += len(broken)
+        for request in requests:
+            if request.owner != login or request.id in seen or now_ns >= request.expires_at_ns:
+                continue
+            seen.add(request.id)
+            pending.append(request)
+    return pending, unreadable
+
+
 def _listing() -> dict[str, Any]:
     """Pending requests for this login, and this login's grants. BLOCKING."""
     login = acting_identity()
@@ -357,22 +429,15 @@ def _listing() -> dict[str, Any]:
         row["self_issued"] = grant.approver.surface == wa.SELF_ISSUE_SURFACE
         row["revocable"] = found_in == own
         grants.append(row)
-    pending: list[dict[str, Any]] = []
-    approved = {row["id"] for row in grants}
-    for directory in _request_directories():
-        try:
-            requests, broken = wa.list_requests(directory)
-        except OSError:
-            requests, broken = (), (directory,)
-        unreadable += len(broken)
-        for request in requests:
-            if request.owner != login or request.id in approved or now >= request.expires_at_ns:
-                continue
-            approved.add(request.id)
-            pending.append(approval.card(request, [], now_ns=now) | {"channels": [
-                {"address": address, "min": bound.min, "max": bound.max}
-                for address, bound in request.channels.items()
-            ]})  # fmt: skip
+    requests, broken = waiting_requests(login, (row["id"] for row in grants), now_ns=now)
+    pending = [
+        approval.card(request, [], now_ns=now) | {"channels": [
+            {"address": address, "min": bound.min, "max": bound.max}
+            for address, bound in request.channels.items()
+        ]}
+        for request in requests
+    ]  # fmt: skip
+    unreadable += broken
     return {
         "login": login,
         "requests": pending,
@@ -415,8 +480,8 @@ async def get_write_request(request_id: str, request: Request):
         refusal = {key: value for key, value in lock.items() if key != "status"}
     elif facts.limits_refused is not None:
         refusal = {"reason": facts.limits_refused.reason, "phrase": facts.limits_refused.detail}
-    elif facts.approved:
-        refusal = {"reason": REASON_ALREADY_APPROVED}
+    elif facts.answered is not None:
+        refusal = dict(facts.answered)
     if refusal is not None:
         body["approvable"] = False
         body["refusal"] = refusal
@@ -438,7 +503,8 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
     * **503** ``limits_unavailable``; **422** ``not_in_limits`` /
       ``not_writable`` / ``not_numeric`` / ``outside_limits`` with ``phrase``.
     * **409** ``auth_overlap`` (another program holds a channel of it),
-      ``already_approved``; **410** ``auth_expired``.
+      ``already_approved``, ``already_answered`` with ``phrase`` (declined
+      already); **410** ``auth_expired``.
     * **503** ``record_unavailable``, ``not_taken`` (nothing was written).
     * **200** ``{authorization: {...}}``.
     """
@@ -496,7 +562,9 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
             status, exc.reason, phrase=f"{phrase} {exc.detail}" if exc.detail else phrase
         ) from exc
     except FileExistsError as exc:
-        raise refuse(409, REASON_ALREADY_APPROVED) from exc
+        answered = await run_in_threadpool(_own_answer, body.request_id)
+        fields = answered or {"reason": REASON_ALREADY_APPROVED}
+        raise refuse(409, **fields) from exc
     except (OSError, RuntimeError, ValueError) as exc:
         logger.warning("The approval %s was not taken", gesture, exc_info=True)
         raise refuse(503, REASON_NOT_TAKEN) from exc
@@ -518,11 +586,14 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
     return {"authorization": summary}
 
 
-def _revoke(authorization: str, login: str) -> bool:
+def _revoke(authorization: str, login: str) -> tuple[bool, wa.Grant | None]:
+    """Whether *authorization* was marked revoked now, and when not, its grant as it stands."""
     directory = wa.authorizations_dir()
     if directory is None:
         raise RuntimeError("No authorizations directory is reachable")
-    return bool(wa.revoke_grants(by=login, directory=directory, ids=[authorization]))
+    if wa.revoke_grants(by=login, directory=directory, ids=[authorization]):
+        return True, None
+    return False, wa.read_grant(directory, authorization)
 
 
 @router.post("/api/terminal/write-authorizations/{authorization}/revoke")
@@ -530,8 +601,10 @@ async def revoke_write_authorization(authorization: str, body: RevokeRequest, re
     """Mark one of this login's authorizations revoked: the holder's next write refuses.
 
     **200** ``{id, revoked}`` (``revoked`` false when it was already stopped or
-    is not this login's); **400** for a malformed id; **503** ``not_taken``.
-    A stop is never refused for tier, lock or a run in flight.
+    is not this login's; for a declined request, with ``reason``
+    ``already_answered`` and ``phrase`` ``Declined by <login>.``); **400** for
+    a malformed id; **503** ``not_taken``. A stop is never refused for tier,
+    lock or a run in flight.
     """
     from osprey.audit.envelope import DECISION_ALLOWED
 
@@ -540,7 +613,7 @@ async def revoke_write_authorization(authorization: str, body: RevokeRequest, re
     login = acting_identity()
     gesture = _gesture(login, "authorization", authorization)
     try:
-        revoked = await run_in_threadpool(_revoke, authorization, login)
+        revoked, standing = await run_in_threadpool(_revoke, authorization, login)
     except (OSError, RuntimeError) as exc:
         logger.warning("The revocation %s was not taken", gesture, exc_info=True)
         raise _refuse(
@@ -551,12 +624,93 @@ async def revoke_write_authorization(authorization: str, body: RevokeRequest, re
             reason=REASON_NOT_TAKEN,
             phrase=posture_routes.STOP_NOT_TAKEN_PHRASE,
         ) from exc
+    declined = None if revoked else _declined_phrase(standing)
+    if revoked:
+        outcome = "authorization_revoked"
+    elif declined is not None:
+        outcome = REASON_ALREADY_ANSWERED
+    else:
+        outcome = REASON_GRANT_MISSING
     posture_routes._push_control_context(request.app)
     posture_routes._record_control_gesture(
         session_id,
         subject=AUDIT_SUBJECT_REVOKE,
         decision=DECISION_ALLOWED,
-        reason="authorization_revoked" if revoked else REASON_GRANT_MISSING,
-        detail=f"{gesture} outcome={'authorization_revoked' if revoked else REASON_GRANT_MISSING}",
+        reason=outcome,
+        detail=f"{gesture} outcome={outcome}",
     )
-    return {"id": authorization, "revoked": revoked}
+    answer: dict[str, Any] = {"id": authorization, "revoked": revoked}
+    if declined is not None:
+        answer |= {"reason": REASON_ALREADY_ANSWERED, "phrase": declined}
+    return answer
+
+
+@router.post("/api/terminal/write-authorizations/requests/{request_id}/decline")
+async def decline_write_request(request_id: str, body: DeclineRequest, request: Request):
+    """Refuse one request that names this login: it leaves the list and its holder stops waiting.
+
+    The grant the holder waits for is written already revoked
+    (:func:`osprey_connectors.write_authorization.decline_request`); the
+    holder's next poll answers ``auth_revoked``. Every non-200 is
+    ``{detail: {reason, phrase?}}``:
+
+    * **400** ``invalid_session_id``, ``invalid_request_id``, ``unknown_target``
+      (the request names a machine this deployment does not configure).
+    * **404** ``request_missing``; **422** ``request_unreadable``.
+    * **403** ``owner_mismatch`` — the request names another login.
+    * **409** ``already_answered`` — approved or declined already.
+    * **410** ``auth_expired``; **503** ``record_unavailable``, ``not_taken``
+      (nothing was written).
+    * **200** ``{id, declined: true}``.
+
+    Never refused for tier, a lock or the limits database: a decline allows nothing.
+    """
+    from osprey.audit.envelope import DECISION_ALLOWED
+
+    session_id = body.session_id
+    _check_ids(session_id, request_id)
+    login = acting_identity()
+    gesture = _gesture(login, "request", request_id)
+
+    def refuse(status_code: int, reason: str, **fields: Any) -> HTTPException:
+        return _refuse(
+            session_id,
+            subject=AUDIT_SUBJECT_DECLINE,
+            gesture=gesture,
+            status_code=status_code,
+            reason=reason,
+            **fields,
+        )
+
+    wanted, problem = await run_in_threadpool(_read_request, request_id)
+    if wanted is None:
+        raise refuse(404 if problem == REASON_REQUEST_MISSING else 422, str(problem))
+    if wanted.owner != login:
+        raise refuse(403, REASON_OWNER_MISMATCH)
+    configured = await run_in_threadpool(_configured_targets, request.app.state.config_path)
+    if wanted.target not in configured:
+        raise refuse(400, posture_routes.POSTURE_REASON_UNKNOWN_TARGET)
+    try:
+        await run_in_threadpool(lambda: wa.decline_request(wanted, surface="chip"))
+    except wa.AuthorizationRefused as exc:
+        status = {"auth_expired": 410, "owner_foreign": 403}.get(exc.reason, 503)
+        phrase = refusal_phrase(exc.reason)
+        raise refuse(
+            status, exc.reason, phrase=f"{phrase} {exc.detail}" if exc.detail else phrase
+        ) from exc
+    except FileExistsError as exc:
+        raise refuse(409, REASON_ALREADY_ANSWERED) from exc
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.warning("The decline %s was not taken", gesture, exc_info=True)
+        raise refuse(503, REASON_NOT_TAKEN) from exc
+
+    posture_routes._push_control_context(request.app)
+    posture_routes._record_control_gesture(
+        session_id,
+        subject=AUDIT_SUBJECT_DECLINE,
+        decision=DECISION_ALLOWED,
+        reason="request_declined",
+        detail=f"{gesture} outcome=request_declined holder={wanted.holder} target={wanted.target}",
+    )
+    logger.info("Write request %s declined by %s for %s", request_id, login, wanted.holder)
+    return {"id": request_id, "declined": True}

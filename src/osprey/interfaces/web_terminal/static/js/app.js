@@ -52,6 +52,7 @@ import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
 import { initSidebarTarget } from './sidebar-target.js';
+import { listenForReviewMessages } from './write-request-review.js';
 import {
   initSidebarArtifacts,
   revealOnLoad,
@@ -267,8 +268,8 @@ export function initLoadReveal() {
  * popover, the roster and every gesture that changes where this session
  * writes, mounts beside it. A deployment without the picker
  * (`html[data-control-target="off"]`, stamped by the server) mounts neither
- * and reads nothing from the posture route; the block then shows the health
- * dot alone. Guarded: a failure here costs the block, not the rest of boot.
+ * and reads nothing from the posture route; the block then stays empty.
+ * Guarded: a failure here costs the block, not the rest of boot.
  */
 function initControlSystemBlock() {
   try {
@@ -631,6 +632,9 @@ export function initIframePasteBridge() {
       navigateAndActivatePanel('artifacts', '');
     }
   });
+  // A panel asking to show the operator a program's write request (the
+  // optimizer's run page): only a panel frame this hub embeds may ask.
+  listenForReviewMessages((source) => panelIdForMessageSource(source) !== null);
 
   // Drop zone: accept dragged artifacts onto the terminal container. Only a
   // drag its source lets be copied is the terminal's; a dock drag (a header

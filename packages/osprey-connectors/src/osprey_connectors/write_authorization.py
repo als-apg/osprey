@@ -109,7 +109,9 @@ reads the holders' requests from a read-only bind, :data:`REQUESTS_DIR_ENV_VAR`.
 A person acting as the owner approves it (:func:`approve_request`): under the
 owner's record lock, then the grants directory's — the one lock order every
 writer of both keeps — the grant is written under the request's own id, so the
-holder waits for exactly that id (:func:`approved_grant`). The switch's own
+holder waits for exactly that id (:func:`approved_grant`). A person who declines
+it (:func:`decline_request`) writes that grant already revoked, so the wait ends
+at once with ``auth_revoked``; the grant authorizes nothing. The switch's own
 writer, :func:`~osprey_connectors.control_context.set_switch`, revokes every
 grant on the machines a stop names inside its record lock
 (:func:`revoke_grants`), so a stop is one gesture and refuses the next write;
@@ -117,7 +119,7 @@ a stop whose marks cannot be written moves the record's epoch instead, which
 ends every grant of that owner. Every lock here is created at 0o660 whatever
 the umask, because a grants directory is written by several uids through its
 group. A listing removes grants that ended more than :data:`_PRUNE_AFTER_S` ago
-(:func:`prune_grants`).
+(:func:`prune_grants`); a declined request's grant ends at the request's expiry.
 
 This module imports nothing from ``osprey`` and sits above the record and the
 posture store, which it reads.
@@ -174,6 +176,7 @@ __all__ = [
     "authorizations_dir",
     "authorized_execution_verdict",
     "authorized_write_verdict",
+    "decline_request",
     "grant_standing",
     "ledger_dir",
     "list_grants",
@@ -181,6 +184,7 @@ __all__ = [
     "listed_grants",
     "named_authorization",
     "prune_grants",
+    "read_grant",
     "read_request",
     "renew_lease",
     "requests_dir",
@@ -420,6 +424,15 @@ class Grant:
     def live_at(self, now_ns: int) -> bool:
         """Not revoked and not expired at *now_ns*. The lease is the ledger's."""
         return self.revoked is None and now_ns < self.expires_at_ns
+
+    @property
+    def declined(self) -> bool:
+        """Written already revoked, at its issue: its owner declined the request.
+
+        Only :func:`decline_request` writes a grant whose revocation carries its
+        own issue time; a stop marks a grant later (:func:`revoke_grants`).
+        """
+        return self.revoked is not None and self.revoked.at_ns == self.issued_at_ns
 
 
 @dataclass(frozen=True)
@@ -1127,7 +1140,7 @@ def _judge(
     if grant.target != named:
         return refuse("auth_channel", f"The authorization covers {grant.target}, not this machine.")
     if grant.revoked is not None:
-        return refuse("auth_revoked", f"Stopped by {grant.revoked.by}.")
+        return refuse("auth_revoked", _stopped_by(grant))
     if record is None or record.switch_epoch != grant.switch_epoch:
         return refuse("auth_revoked", "The switch record has moved past its approval.")
     if now_ns >= grant.expires_at_ns:
@@ -1507,7 +1520,9 @@ def _live_grant(owner: str | NoOwner | None, authorization: str, now_ns: int) ->
         raise AuthorizationRefused("auth_unreadable")
     if grant.owner != resolved or grant.holder != acting_identity():
         raise AuthorizationRefused("auth_holder")
-    if grant.revoked is not None or record is None or record.switch_epoch != grant.switch_epoch:
+    if grant.revoked is not None:
+        raise AuthorizationRefused("auth_revoked", _stopped_by(grant))
+    if record is None or record.switch_epoch != grant.switch_epoch:
         raise AuthorizationRefused("auth_revoked")
     if now_ns >= grant.expires_at_ns:
         raise AuthorizationRefused("auth_expired")
@@ -1974,8 +1989,13 @@ _PRUNE_AFTER_S: Final = 3600.0
 
 
 def _ended_at(grant: Grant) -> int:
-    """When *grant* stopped standing for good: its stop or its expiry, the earlier."""
-    if grant.revoked is None:
+    """When *grant* stopped standing for good: its stop or its expiry, the earlier.
+
+    A declined request's grant counts as standing until the request's expiry, so
+    a listing keeps it until then: pruned earlier, the request it answers would
+    be listed as waiting again while its holder had not withdrawn it.
+    """
+    if grant.revoked is None or grant.declined:
         return grant.expires_at_ns
     return min(grant.revoked.at_ns, grant.expires_at_ns)
 
@@ -2500,13 +2520,7 @@ def approve_request(
     if surface not in _APPROVAL_SURFACES:
         raise ValueError(f"surface {surface!r} is not one of {_APPROVAL_SURFACES}")
     identity = approver or acting_identity()
-    if record_file is None:
-        if request.owner != acting_identity():
-            raise AuthorizationRefused("owner_foreign")
-        record_file = control_context.record_path()
-        if record_file is None:
-            raise RuntimeError("No agent-data root: there is no record to approve under")
-    record_file = Path(record_file)
+    record_file = _owner_record_file(request, record_file)
     directory = record_file.parent / AUTHORIZATIONS_DIR_NAME
     try:
         with control_context.held_epoch(record_file, request.target) as epoch:
@@ -2527,3 +2541,108 @@ def approve_request(
         raise AuthorizationRefused("record_unavailable") from exc
     control_context.invalidate_cache()
     return grant
+
+
+def _owner_record_file(request: WriteRequest, record_file: Path | None) -> Path:
+    """*record_file*, or this host's own record for an owner who is this process.
+
+    Raises:
+        AuthorizationRefused: ``owner_foreign`` — no *record_file*, and the
+            request's owner is not this process.
+        RuntimeError: No record path resolves.
+    """
+    if record_file is None:
+        if request.owner != acting_identity():
+            raise AuthorizationRefused("owner_foreign")
+        record_file = control_context.record_path()
+        if record_file is None:
+            raise RuntimeError("No agent-data root: there is no record to answer under")
+    return Path(record_file)
+
+
+def _stopped_by(grant: Grant) -> str:
+    """Who ended a revoked *grant*, as a holder is told it."""
+    assert grant.revoked is not None
+    if grant.declined:
+        return f"Declined by {grant.revoked.by}."
+    return f"Stopped by {grant.revoked.by}."
+
+
+def decline_request(
+    request: WriteRequest,
+    *,
+    surface: Literal["chip", "cli"],
+    record_file: Path | None = None,
+    approver: str | None = None,
+) -> Grant:
+    """Refuse *request*, as the person acting as its owner declines it.
+
+    The holder waits for a grant under the request's id (:func:`approved_grant`).
+    A decline writes that grant already revoked, by the person who declined,
+    at its issue time (:attr:`Grant.declined`), so the holder's wait ends at
+    once with ``auth_revoked`` (``Declined by <login>.``) rather than at the
+    request's expiry, and a later approval of the same id finds it answered.
+    A revoked grant authorizes no write, so no overlap check is made, and the
+    ceilings are not checked: a request past one can still be declined.
+
+    The record lock and the grants directory's lock are taken in the order
+    :func:`approve_request` takes them. The record is only read, never
+    written: a decline creates no record and moves no machine into one. The
+    grant carries the record's epoch, or ``0`` when there is no record or it
+    has no epoch; a revoked grant authorizes nothing whatever its epoch.
+
+    Raises:
+        ValueError: *surface* is not an approval surface; nothing is written.
+        AuthorizationRefused: ``record_unavailable`` for an unreadable record;
+            ``auth_expired`` for a request whose expiry has passed;
+            ``owner_foreign`` for no *record_file* and an owner who is not
+            this process.
+        FileExistsError: The request is approved or declined already.
+        RuntimeError: A lock was not acquired in time, or no record path resolves.
+        OSError: A write failed.
+    """
+    if surface not in _APPROVAL_SURFACES:
+        raise ValueError(f"surface {surface!r} is not one of {_APPROVAL_SURFACES}")
+    identity = approver or acting_identity()
+    record_file = _owner_record_file(request, record_file)
+    directory = record_file.parent / AUTHORIZATIONS_DIR_NAME
+    # control_context's own lock and reader: held_epoch would create the
+    # record, or stamp it, to have an epoch to yield.
+    with control_context._record_lock(record_file):
+        record, status = control_context._read(record_file)
+        if status == "unreadable":
+            raise AuthorizationRefused("record_unavailable")
+        epoch = 0 if record is None or record.switch_epoch is None else record.switch_epoch
+        now = _now_ns()
+        if now >= request.expires_at_ns:
+            raise AuthorizationRefused("auth_expired", "The request's expiry has passed.")
+        issued = request.grant(
+            switch_epoch=epoch,
+            approver=Approver(identity=identity, surface=surface, at_ns=now),
+            issued_at_ns=now,
+        )
+        grant = replace(issued, revoked=Revocation(at_ns=now, by=identity))
+        payload = grant.to_payload()
+        _parse_grant(json.dumps(payload))  # what is written must read back
+        _prepare_directory(directory)
+        path = directory / f"{grant.id}{_GRANT_SUFFIX}"
+        with _locked(directory / _DIRECTORY_LOCK_NAME):
+            if os.path.lexists(path):
+                raise FileExistsError(errno.EEXIST, f"{path} exists; nothing was written")
+            _write_json(path, payload)
+    return grant
+
+
+def read_grant(directory: Path, authorization: str) -> Grant | None:
+    """The grant *authorization* in *directory*, or ``None`` when absent or unreadable.
+
+    For a surface that names how a request was answered: a grant whose
+    :attr:`Grant.declined` is set is a refusal, not an approval. An unreadable
+    one is logged and answers ``None``.
+
+    Raises:
+        ValueError: *authorization* is not an id.
+    """
+    _authorization_id(authorization)
+    status, grant = _read_grant_at(_Place(Path(directory)), authorization)
+    return grant if status == "ok" else None

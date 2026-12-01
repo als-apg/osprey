@@ -4,8 +4,9 @@
 through the switch's one writer revokes the grants on the machines it names,
 a holder's request has a format read the fail-closed way, an approval issues
 the grant under the record lock and checks overlap against the owner's own
-grants and the holders' self-issued ones, and a listing prunes what has ended
-and shows what the holder's ledger ended.
+grants and the holders' self-issued ones, a decline answers the holder's wait
+with a grant that authorizes nothing, and a listing prunes what has ended and
+shows what the holder's ledger ended.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from osprey_connectors.write_authorization import (
     _self_issued_grants,
     approve_request,
     approved_grant,
+    decline_request,
     list_grants,
     list_requests,
     prune_grants,
@@ -447,6 +449,100 @@ class TestApproval:
         monkeypatch.setattr(wa, "_issue_grant", probe)
         approve_request(ask(), surface="cli")
         assert held == [True]
+
+
+# -- decline ---------------------------------------------------------------------
+
+
+class TestDecline:
+    def test_the_holder_hears_it_declined_at_once(self):
+        request = ask()
+        grant = decline_request(request, surface="chip")
+        assert grant.id == request.id and grant.declined
+        assert grant.revoked == Revocation(at_ns=grant.issued_at_ns, by=ME)
+        assert (grant.approver.identity, grant.approver.surface) == (ME, "chip")
+        assert grant.switch_epoch == epoch()
+        with pytest.raises(AuthorizationRefused) as refused:
+            approved_grant(request.id)
+        assert refused.value.reason == "auth_revoked"
+        assert refused.value.detail == f"Declined by {ME}."
+
+    def test_it_authorizes_no_write(self):
+        request = ask()
+        decline_request(request, surface="cli")
+        answer = wa._verdict(SECTION, TARGET, OPS, request.id, None, None)
+        assert (answer.allowed, answer.reason) == (False, "auth_revoked")
+        assert answer.detail == f"Declined by {ME}."
+        with pytest.raises(AuthorizationRefused):
+            start_lease(request.id)
+
+    def test_an_answered_request_is_answered_once(self):
+        approved = ask()
+        approve_request(approved, surface="chip")
+        with pytest.raises(FileExistsError):
+            decline_request(approved, surface="chip")
+        # A second program asking for the channel the first holds: a decline
+        # makes no overlap check, and then nothing can approve it.
+        declined = ask()
+        decline_request(declined, surface="chip")
+        with pytest.raises(FileExistsError):
+            approve_request(declined, surface="chip")
+        with pytest.raises(FileExistsError):
+            decline_request(declined, surface="chip")
+
+    def test_a_stop_is_not_a_decline(self):
+        grant = approve_request(ask(), surface="chip")
+        control_context.set_switch([TARGET], "off")
+        with pytest.raises(AuthorizationRefused) as refused:
+            approved_grant(grant.id)
+        assert str(refused.value.detail).startswith("Stopped by ")
+        (stopped,) = list_grants(own_dir())[0]
+        assert stopped.revoked is not None and not stopped.declined
+
+    def test_a_decline_is_listed_until_the_request_expires(self):
+        """Pruned an hour after it, the request would be listed as waiting again."""
+        hour = 3600 * 10**9
+        request = ask(expires_at_ns=time.time_ns() + 3 * hour)
+        grant = decline_request(request, surface="chip")
+        assert prune_grants(own_dir(), now_ns=grant.issued_at_ns + 2 * hour) == ()
+        assert prune_grants(own_dir(), now_ns=request.expires_at_ns + 2 * hour) == (grant.id,)
+
+    def test_an_expired_request_and_another_owners_refuse(self, monkeypatch):
+        theirs = _parse_request(request_payload(owner="bob"))
+        with pytest.raises(AuthorizationRefused) as refused:
+            decline_request(theirs, surface="cli")
+        assert refused.value.reason == "owner_foreign"
+        request = ask(expires_at_ns=time.time_ns() + 10**9)
+        monkeypatch.setattr(wa, "_now_ns", lambda: request.expires_at_ns)
+        with pytest.raises(AuthorizationRefused) as refused:
+            decline_request(request, surface="chip")
+        assert refused.value.reason == "auth_expired"
+        assert list_grants(own_dir()) == ((), ())
+
+    def test_an_unreadable_record_refuses_and_writes_nothing(self):
+        path = control_context.record_path()
+        assert path is not None
+        path.write_text("{")
+        with pytest.raises(AuthorizationRefused) as refused:
+            decline_request(ask(), surface="cli")
+        assert refused.value.reason == "record_unavailable"
+        assert list_grants(own_dir()) == ((), ())
+
+    def test_a_login_with_no_record_is_left_with_none(self):
+        path = control_context.record_path()
+        assert path is not None
+        path.unlink()
+        control_context.invalidate_cache()
+        request = ask()
+        grant = decline_request(request, surface="chip")
+        assert not path.exists()
+        assert grant.declined and grant.switch_epoch == 0
+        with pytest.raises(AuthorizationRefused) as refused:
+            approved_grant(request.id)
+        assert refused.value.reason == "auth_revoked"
+        assert refused.value.detail == f"Declined by {ME}."
+        assert not _grant_in_force(grant, None)
+        assert wa.read_grant(own_dir(), request.id) == grant
 
 
 # -- overlap ---------------------------------------------------------------------

@@ -619,11 +619,18 @@ html:not([data-sidebar="collapsed"]) #sidebar-agent-row {
 
    The chip IS the block: one button, tinted by the machine's kind while
    writes are asked or allowed (the same kind-to-colour map as the chip's
-   dot), laid out as one row — glyph, name, writes pill, health dot, caret.
-   Every rule is scoped to `.sidebar-target`, so the chip a JupyterLab page
-   draws from this same file keeps its own look. */
+   dot), laid out as one row — glyph, name, writes pill (the state dot inside
+   it), caret. While programs' write requests wait for this login, a count
+   rides the glyph's corner and the row grows a second line, its own button,
+   in the accent. Every rule is scoped to `.sidebar-target`, so the chip a
+   JupyterLab page draws from this same file keeps its own look. */
 .sidebar-target {
   margin: var(--space-2) 0;
+}
+
+/* No picker on this deployment: nothing to show. */
+.sidebar-target[data-target="none"] {
+  display: none;
 }
 
 /* Room for the block's one row before the chip's first read lands, so
@@ -639,8 +646,8 @@ html:not([data-control-target="off"]) .sidebar-target {
   height: auto;
   min-height: 40px;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto auto auto;
-  grid-template-areas: "glyph name state health caret";
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  grid-template-areas: "glyph name state caret";
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2);
@@ -705,16 +712,40 @@ html:not([data-control-target="off"]) .sidebar-target {
   justify-self: center;
 }
 
-/* The chip's own state dot rides the glyph's corner. */
-.sidebar-target .ctc-dot {
+/* The count of programs' write requests waiting, on the glyph's corner: the
+   accent, so it is not read as an error. A press on it opens the requests. */
+.sidebar-target-badge {
   grid-area: glyph;
   justify-self: end;
-  align-self: start;
+  position: relative;
+  top: -8px;
+  right: -6px;
   z-index: 1;
-  width: 7px;
-  height: 7px;
-  margin: -1px -1px 0 0;
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-bold);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
   box-shadow: 0 0 0 2px var(--surface-card);
+}
+
+.sidebar-target-badge[hidden] {
+  display: none;
+}
+
+/* The chip's own state dot sits in the writes pill, before the word: the
+   pill's left padding is its room. */
+.sidebar-target .ctc-dot {
+  grid-area: state;
+  justify-self: start;
+  z-index: 1;
+  margin-left: var(--space-1);
 }
 
 .sidebar-target-caret {
@@ -734,7 +765,7 @@ html:not([data-control-target="off"]) .sidebar-target {
 .sidebar-target .ctc-state {
   grid-area: state;
   justify-self: start;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-1) 0 calc(2 * var(--space-1) + 8px);
   border-radius: var(--radius-md);
   font-size: var(--text-md);
   font-weight: var(--weight-medium);
@@ -757,24 +788,60 @@ html:not([data-control-target="off"]) .sidebar-target {
   display: block;
 }
 
-.sidebar-target .sidebar-health {
-  grid-area: health;
-  width: 6px;
-  height: 6px;
+/* Requests waiting: the block takes the accent, and the chip's second line
+   hangs under it. */
+.sidebar-target[data-requests="true"] {
+  border-radius: var(--radius-xl);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 16%, transparent);
 }
 
-.sidebar-target .sidebar-health.warn {
-  background: var(--color-warning);
+.sidebar-target[data-requests="true"] .control-target-chip,
+.sidebar-target[data-requests="true"] .control-target-chip:hover {
+  border-color: var(--color-accent);
 }
 
-.sidebar-target .sidebar-health[hidden] {
+html:not([data-sidebar="collapsed"]) .sidebar-target[data-requests="true"] .control-target-chip {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.sidebar-target-requests {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: -1px;
+  padding: var(--space-2);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--surface-card));
+  border: 1px solid var(--color-accent);
+  border-top-color: color-mix(in srgb, var(--color-accent) 30%, var(--border-default));
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  cursor: pointer;
+}
+
+.sidebar-target-requests:hover {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--surface-card));
+}
+
+.sidebar-target-requests[hidden] {
   display: none;
 }
 
-/* No picker on this deployment: the health dot stands alone. */
-.sidebar-target[data-target="none"] > .sidebar-health:not([hidden]) {
-  display: block;
-  margin: 0 var(--space-3);
+.sidebar-target-requests-text {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-target-requests-go {
+  font-weight: var(--weight-semibold);
+  color: var(--color-accent);
 }
 
 /* ---- Collapsed sidebar: icons only, labels as tooltips ---- */
@@ -851,8 +918,11 @@ html[data-sidebar="collapsed"] .sidebar .osprey-nav-badge.sidebar-attention {
   background: var(--color-accent);
 }
 
-html[data-sidebar="collapsed"] .sidebar-target[data-target="none"] {
-  display: none;
+/* The block is the chip's width, so the accent ring of waiting requests
+   hugs it. */
+html[data-sidebar="collapsed"] .sidebar-target {
+  width: 40px;
+  margin-inline: auto;
 }
 
 html[data-sidebar="collapsed"] .sidebar-target .ctc-anchor {
@@ -868,9 +938,22 @@ html[data-sidebar="collapsed"] .sidebar-target .control-target-chip {
   place-content: center;
 }
 
+/* Collapsed, the chip's state dot leaves the hidden pill for the glyph's
+   bottom-right corner (the count keeps the top-right one), ringed in the
+   chip's surface: the write state still shows. */
+html[data-sidebar="collapsed"] .sidebar-target .ctc-dot {
+  grid-area: glyph;
+  justify-self: end;
+  align-self: end;
+  width: 7px;
+  height: 7px;
+  margin: 0 -1px -1px 0;
+  box-shadow: 0 0 0 2px var(--surface-card);
+}
+
 html[data-sidebar="collapsed"] .sidebar-target :is(
   .sidebar-target-caret,
-  .sidebar-health,
+  .sidebar-target-requests,
   .ctc-short,
   .ctc-state
 ) {
@@ -1775,7 +1858,8 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   color: var(--text-primary);
 }
 
-/* ---- Programs' write authorizations (write-authorization-panel.js) ---- */
+/* ---- Programs' write authorizations (write-authorization-panel.js,
+   write-request-review.js) ---- */
 
 /* A request waiting on this login, or an authorization it approved, one line
    each with its one action at the end. */
@@ -1840,7 +1924,6 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   margin: 0;
 }
 
-.wa-loading,
 .wa-note,
 .wa-status {
   color: var(--text-muted);
@@ -1850,10 +1933,176 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   color: var(--color-error);
 }
 
-.wa-actions {
+/* The review dialog: one size whatever request it shows (smaller only in a
+   smaller window), so choosing another never resizes it; the requests and the
+   card each scroll in their own column. Its overlay is the confirm's. */
+.wa-review-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(940px, calc(100vw - 48px));
+  height: min(600px, calc(100vh - 64px));
+  overflow: hidden;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-dialog);
+  transform: scale(0.95);
+  transition: transform var(--duration-base) ease;
+}
+
+.wa-review-overlay.visible .wa-review-dialog {
+  transform: scale(1);
+}
+
+.wa-review-dialog:focus {
+  outline: none;
+}
+
+.wa-review-head {
   display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.wa-review-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.wa-review-sub {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.wa-review-close {
+  margin-left: auto;
+}
+
+.wa-review-body {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.wa-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  overflow-y: auto;
+  border-right: 1px solid var(--border-default);
+}
+
+/* A re-read of the listing failed: this notice heads the list it keeps. */
+.wa-review-list-problem {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.wa-review-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  color: var(--text-primary);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.wa-review-item:hover {
+  background: var(--accent-tint-06);
+}
+
+.wa-review-item[aria-current="true"] {
+  background: var(--accent-tint-10);
+  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+
+.wa-review-item-title {
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.wa-review-item-facts {
+  color: var(--text-secondary);
+}
+
+.wa-review-item-left {
+  color: var(--color-warning);
+}
+
+.wa-review-detail {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  overflow-y: auto;
+}
+
+/* In the dialog the card is the column: no box of its own. */
+.wa-review-detail > .wa-card {
+  padding: 0;
+  border: none;
+}
+
+.wa-review-detail .wa-channels {
+  width: 100%;
+}
+
+.wa-review-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border-default);
+}
+
+.wa-review-say {
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-review-sentence,
+.wa-review-status {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.wa-review-sentence {
+  color: var(--text-secondary);
+}
+
+.wa-review-status[hidden] {
+  display: none;
+}
+
+.wa-review-status[data-tone="notice"] {
+  color: var(--text-muted);
+}
+
+.wa-review-status[data-tone="done"] {
+  color: var(--color-success);
+}
+
+.wa-review-status[data-tone="refused"] {
+  color: var(--color-error);
+}
+
+.wa-review-foot > .osprey-btn {
+  flex: none;
 }
 
 /* ---- Rail / tile-header context menu ---- */
@@ -2300,7 +2549,8 @@ html:not([data-agent-surface="terminal"]) #terminal-container {
    warning dialog, in this feature's own neutral tone: a posture switch is a
    deliberate operator action, not an error. */
 
-.posture-modal-overlay {
+.posture-modal-overlay,
+.wa-review-overlay {
   position: fixed;
   top: 0;
   left: 0;
@@ -2320,7 +2570,8 @@ html:not([data-agent-surface="terminal"]) #terminal-container {
   transition: opacity var(--duration-base) ease;
 }
 
-.posture-modal-overlay.visible {
+.posture-modal-overlay.visible,
+.wa-review-overlay.visible {
   opacity: 1;
 }
 
