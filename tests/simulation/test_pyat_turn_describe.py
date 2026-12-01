@@ -664,6 +664,9 @@ class TestDescribe:
             (_kick("K:EMPTY", plane="x", pulse=[]), "pulse [] is not a list of numbers"),
             (_kick("K:WORD", plane="x", pulse=[1.0, "half"]), "is not a list of numbers"),
             (_kick("K:ONE", plane="x", pulse=1.0), "is not a list of numbers"),
+            (_kick("K:START", plane="x", start="on"), "start 'on' is not a number"),
+            (_kick("K:INF", plane="x", start=float("inf")), "is not a number"),
+            (_kick("K:TRUE", plane="x", start=True), "start True is not a number"),
             (_kick("K:MORE", plane="x", attribute="KickAngle"), "beside attribute"),
         ],
         ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
@@ -906,6 +909,11 @@ class TestStartValues:
     def test_a_pulsed_kick_starts_at_zero(self, deck: Path) -> None:
         values = engine.start_values(deck, [_kick("K:KICK", plane="x")], _settings())
         assert values == {"K:KICK": 0.0}
+
+    def test_a_pulsed_kick_starts_at_its_stated_start(self, deck: Path) -> None:
+        # In the record's own unit: the scale makes it the kick, not the start value.
+        record = _kick("K:KICK", plane="x", scale=2.5e-4, start=4.9)
+        assert engine.start_values(deck, [record], _settings()) == {"K:KICK": 4.9}
 
     @pytest.mark.parametrize(("element", "count"), [("NOPE", 0), ("D", 2)])
     def test_a_pulsed_kicks_element_is_held_once(
