@@ -20,6 +20,34 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.11.17] - 2026-11-30
+
+### Added
+
+- The engine plug-in protocol names an optional `served_settings(settings,
+  carry)`. An engine whose settings name files beside the model's deck states
+  it, and a facility build then carries those files into the simulator view
+  with the deck and lists the settings naming the copies.
+- `SimulatorView.warm` reads everything a view otherwise reads on first use: each
+  file that is there, the models, the channel records and the served addresses.
+  `SimulatorView.warm_project` is the call a process that answers requests from
+  the view makes once as it starts: it warms the view the process holds, and
+  waits once, two seconds at most, for a view written in the last two seconds,
+  which is not held before then. A view still being rewritten after that wait, or
+  dated ahead of the host's clock, is read again by its next caller.
+  `SimulatorView.open` holds one view per directory however the path is spelled,
+  gives the view the resolved path, and lets go of the view of a directory that a
+  moved link no longer names.
+
+### Changed
+
+- The Kafka alarm feed folds a large batch of messages in chunks and gives the event loop a turn between them, so reading a long topic history no longer holds the process's other tasks.
+- `SimulatorView.open`, `of_render`, `of_project` and `find` answer one view per
+  directory for the life of the process and read it again only when a view file
+  changed. A health run or a directory probe no longer parses the facility file
+  on every call, which held a server's event loop for seconds on a large
+  facility. `SimulatorView(path)` still reads afresh.
+
 ## [2026.11.16] - 2026-11-23
 
 ### Added
