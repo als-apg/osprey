@@ -683,8 +683,12 @@ library included. Commit the library first.</p>
 it needs, where it should go, and a note. Nothing is published yet. The user
 gets a request id and passes it to you.</p>
 <p>You review it on the host, from inside the deployment, as the user who owns
-<code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>. Do not use <code class="docutils literal notranslate"><span class="pre">sudo</span></code>: put that user in the <code class="docutils literal notranslate"><span class="pre">docker</span></code>
-group instead. Docker is the only container runtime the review supports.</p>
+<code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>. Do not use <code class="docutils literal notranslate"><span class="pre">sudo</span></code>: under Docker, put that user in the
+<code class="docutils literal notranslate"><span class="pre">docker</span></code> group instead. The review runs under the deployment’s container
+runtime, Docker or rootless podman. A rootless podman host must use cgroup v2
+with the <code class="docutils literal notranslate"><span class="pre">memory</span></code> and <code class="docutils literal notranslate"><span class="pre">pids</span></code> controllers delegated to that user. Anywhere
+else podman starts a container without its memory and process limits (on
+cgroup v1 it drops both), so the review refuses to run there.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>~/my-assistant
 python<span class="w"> </span>-m<span class="w"> </span>osprey.integrations.canopy.push<span class="w"> </span>list<span class="w">                      </span><span class="c1"># every pending request</span>
 python<span class="w"> </span>-m<span class="w"> </span>osprey.integrations.canopy.push<span class="w"> </span>show<span class="w"> </span>bob/0123456789abcdef<span class="w">  </span><span class="c1"># the review</span>
