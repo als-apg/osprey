@@ -594,6 +594,16 @@ class TestAPulsedKick:
         (kick,) = _seen_kicks(model, monkeypatch)
         assert (kick.plane, kick.angle, kick.pulse) == (1, 3.0e-5, (1.0,))
 
+    def test_a_shot_before_any_write_takes_the_stated_start(self, demo, monkeypatch):
+        record = _record("pulsed_kick", KICK, element=KICKER, write=True)
+        record["engine"].update({"plane": "x", "scale": 1.0e-4, "start": 2.0})
+        record["default"] = engine.start_values(demo["deck"], [record], _settings(demo))[KICK]
+        records = [*demo["wiring"], *_turn_records(), record]
+        model = engine.build(MODEL, records, demo["deck"], _settings(demo), {})
+        engine.advance(model, 0.0)
+        (kick,) = _seen_kicks(model, monkeypatch)
+        assert kick.angle == pytest.approx(2.0e-4)
+
     def test_a_kick_at_zero_changes_no_shot(self, demo, ring):
         np.testing.assert_array_equal(_first_shot(ring)[0], _first_shot(_kick_ring(demo))[0])
 

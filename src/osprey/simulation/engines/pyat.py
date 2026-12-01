@@ -867,8 +867,9 @@ def start_values(
     algebraic inverse of a ``linear`` curve; with no calibration the physics
     value is the hardware value. A turn-by-turn record (its engine block names
     a ``signal``) starts at its signal's value: a turn array as
-    ``trigger_sample + turns`` zeros, ``rf_switch`` at 1 (on), every other
-    signal at 0. A readback takes its paired setpoint's value
+    ``trigger_sample + turns`` zeros, ``rf_switch`` at 1 (on), a mismatch
+    factor at the block's, a pulsed kick at the ``start`` its engine block
+    states, every other signal at 0. A readback takes its paired setpoint's value
     when that setpoint is in ``wiring``, else zero. The built model serves a
     readback from the setpoint record on its element (or slices), attribute
     and index, and two readbacks start there: one stating another calibration
@@ -1104,7 +1105,7 @@ def _turn_start_values(
                     f"{block.trigger_sample} + turns {block.turns} samples",
                     f"declare the channel's shape as [{block.samples}]",
                 )
-        values[address] = turn_settings.start_value(signal, block)
+        values[address] = turn_settings.start_value(record, block)
     read = {
         str(field(record, "element"))
         for record in records

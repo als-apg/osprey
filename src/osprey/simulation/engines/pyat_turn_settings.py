@@ -61,10 +61,11 @@ moves: ``offset_<coordinate>`` is added to the launch, and ``mismatch_x`` and
 ``mismatch_y`` replace the block's factors. A :data:`PULSED_KICK` record is
 the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
-the record is worth (1 by default), and a ``pulse``, the share of the kick the
-bunch meets on each turn from the first (``[1.0]`` by default, one turn). A
-shot is kicked at the record's element by what the record holds; the closed
-orbit is not. This module reads
+the record is worth (1 by default), a ``pulse``, the share of the kick the
+bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
+``start``, the value the record holds until it is written, in the record's own
+unit (0 by default). A shot is kicked at the record's element by what the
+record holds; the closed orbit is not. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
 its deck.
@@ -210,7 +211,7 @@ BEAM_SIGNALS: frozenset[str] = frozenset({*OFFSET_SIGNALS, *MISMATCH_SIGNALS})
 #: The signal of a pulsed magnet's setting: a kick on a shot's first turns.
 PULSED_KICK = "pulsed_kick"
 #: The words a :data:`PULSED_KICK` record's engine block may state beside the signal.
-KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse")
+KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse", "start")
 #: The ring's read-outs of its last shot: the turns it was tracked for, the
 #: turns the beam survived, the monitors the beam reached on the first turn,
 #: and how the shot ended.
@@ -863,17 +864,18 @@ def signal_of(record: Any) -> str | None:
     return None if signal is None else str(signal)
 
 
-def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
-    """A :data:`PULSED_KICK` record's plane, scale and pulse, checked and defaulted.
+def kick_words(record: Any) -> tuple[int, float, tuple[float, ...], float]:
+    """A :data:`PULSED_KICK` record's plane, scale, pulse and start, checked and defaulted.
 
     Returns:
         The plane's index in :data:`PLANES`, the radians per unit of the
-        record, and the share of the kick per turn.
+        record, the share of the kick per turn, and the value the record
+        holds until it is written, in the record's unit.
 
     Raises:
         ValueError: naming the address for a plane that is missing or is not
-            ``x`` or ``y``, a scale that is not a finite number, or a pulse
-            that is not a list of one or more finite numbers.
+            ``x`` or ``y``, a scale or a start that is not a finite number, or
+            a pulse that is not a list of one or more finite numbers.
     """
     address = field(record, "address")
     block = field(record, "engine")
@@ -890,7 +892,11 @@ def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
     pulse = [1.0] if pulse is None else pulse
     if not isinstance(pulse, (list, tuple)) or not pulse or not all(map(_is_number, pulse)):
         raise ValueError(f"{address}: pulse {pulse!r} is not a list of numbers")
-    return PLANES.index(plane), float(scale), tuple(float(share) for share in pulse)
+    start = field(block, "start")
+    start = 0.0 if start is None else start
+    if not _is_number(start):
+        raise ValueError(f"{address}: start {start!r} is not a number")
+    return PLANES.index(plane), float(scale), tuple(float(share) for share in pulse), float(start)
 
 
 def _is_number(value: Any) -> bool:
@@ -965,16 +971,23 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     return {"engine_role": "output", "plane": None, "refresh": "event", "kind": signal}
 
 
-def start_value(signal: str, block: TurnSettings) -> float | list[float]:
-    """A signal's start value.
+def start_value(record: Any, block: TurnSettings) -> float | list[float]:
+    """The start value of a wiring record that names a signal.
 
     Zeros of ``block.samples`` for an array, the block's own factor for a
-    mismatch, else the signal's scalar.
+    mismatch, the ``start`` its engine block states for a pulsed kick, else
+    the signal's scalar.
+
+    Raises:
+        ValueError: whatever :func:`kick_words` refuses.
     """
+    signal = str(signal_of(record))
     if signal in ARRAY_SIGNALS:
         return [0.0] * block.samples
     if signal in MISMATCH_SIGNALS:
         return block.mismatch[MISMATCH_SIGNALS.index(signal)]
+    if signal == PULSED_KICK:
+        return kick_words(record)[3]
     return SIGNALS[signal]
 
 

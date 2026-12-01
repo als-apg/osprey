@@ -905,8 +905,9 @@ that does stops the build. Each wiring record's ``signal``:
   of that plane. Each starts at the block's ``mismatch`` and names no
   element.
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
-  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
-  magnets* below.
+  its ``element`` on the first turns only. It starts at the ``start`` its
+  engine block states, ``0`` when it states none; see *Pulsed magnets*
+  below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
@@ -1136,6 +1137,11 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
+- ``start``: the value the record holds until it is written, in the
+  record's own unit; ``0`` by default. It is the magnet's operating set
+  point and part of the model: a ring whose injection needs the kick
+  states it here, and a scenario that does not name the record leaves it
+  there.
 
 .. code-block:: yaml
 
@@ -1143,14 +1149,14 @@ engine block states, beside the signal:
      wiring:
        - address: SIM:RING:INJ:KICKER:VOLTAGE
          element: INJ_KICKER
-         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 9500.0}
 
 The element is one the deck's tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
 holds. A bunch launched off axis with the kicker's set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.
+that puts it on axis is the off-axis injection scheme: state the launch in
+the block and the set point as the record's ``start``. The trajectory response matrix is computed without pulsed kicks.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples. The
 samples before ``trigger_sample`` see the stored beam only, and injected
