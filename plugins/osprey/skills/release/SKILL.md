@@ -226,6 +226,30 @@ release it is synced with every extra the test tree reaches for, not just
 `dev`. A module whose extra is absent skips itself, and a skipped module is a
 green that proved nothing.
 
+### Bring CANOPY up to date first
+
+A release ships the CANOPY that `src/osprey/integrations/canopy/proven.py`
+names. Before testing, check that those pins are current:
+
+```bash
+python3 src/osprey/integrations/canopy/proven.py --pins    # the pinned commits and their mirrors
+git ls-remote <mirror> refs/heads/osprey                   # each mirror's integration tip
+```
+
+Two things must hold for every repository of the payload:
+
+1. The mirror's `osprey` branch contains the upstream `main` it is built on
+   (`git merge-base --is-ancestor upstream/main mirror/osprey`). Where it does
+   not, merge upstream `main` into `osprey`, run that repository's own tests,
+   and push.
+2. The pin equals the mirror's `osprey` tip. Where it does not, rebuild the
+   payload from the tips and land the pin move as its own PR, with the
+   `canopy-contract` lane green, before the release-notes PR.
+
+A pin move is a normal PR with a changelog fragment, so its line folds into
+this release's notes. If a mirror cannot be brought level in time, say so in
+the release notes PR instead of releasing an unstated lag.
+
 ### Provision the host first
 
 Do this before the first test runs, not after reading the first skip list. A

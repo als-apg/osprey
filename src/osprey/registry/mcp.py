@@ -149,6 +149,11 @@ class ServerDefinition:
     # ``None`` for every other server. Its declared writes get the preflight
     # approval budget and reach the session's control target, not ``live``.
     app: str | None = None
+    # An application server's confirm tools (``mcp_servers.<n>.confirms``),
+    # bare names: each acts outside the control system, so no write hook gates
+    # it, and the approval hook puts every call of it to a person. ``()`` for
+    # every other server.
+    confirms: tuple[str, ...] = ()
 
     def withheld_optional_tools(self, ctx: Mapping) -> frozenset[str]:
         """The optional tools ``ctx`` withholds: those whose key, or its default, is falsy."""
@@ -2274,6 +2279,14 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
             HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_WRITES_CHECK, approval])
             for tool in _declared_write_rule_tools(name, writes, spec.get("permissions", {}))
         )
+    # A confirm tool acts outside the control system: the approval hook alone
+    # decides it, and its declaration (``apps.<app>.confirm``) makes that a
+    # person's answer on every call. It is asked for like every approval-only
+    # tool, so the headless and plan-mode floors read it as side-effecting.
+    confirms = _spec_confirms(name, spec, writes)
+    hooks_pre.extend(
+        HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_APPROVAL_PREFLIGHT]) for tool in confirms
+    )
     if pre_presets:
         sunset = _write_keys_sunset()
         if "writes_check" in pre_presets:
@@ -2328,7 +2341,7 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
         headers=headers,
         port=spec.get("port"),
         permissions_allow=perms.get("allow", []),
-        permissions_ask=perms.get("ask", []),
+        permissions_ask=[*perms.get("ask", []), *confirms],
         hooks_pre=hooks_pre,
         hooks_post=[_post_error(f"mcp__{name}__.*")]
         if perms.get("allow") or perms.get("ask") or app
@@ -2336,6 +2349,7 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
         writes=writes,
         condition=spec.get("condition"),
         app=app,
+        confirms=confirms,
     )
 
 
@@ -2365,6 +2379,56 @@ def _spec_writes(spec: dict) -> tuple[str, ...] | None:
     if not isinstance(raw, (list, tuple)):
         raise ValueError(f"`writes:` must be a list of tool names (got {type(raw).__name__})")
     return tuple(dict.fromkeys(str(tool) for tool in raw))
+
+
+def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tuple[str, ...]:
+    """A custom spec's ``confirms:`` list, deduplicated; ``()`` when absent.
+
+    Only an application's server carries one: the render's
+    ``apps.<app>.confirm.<tool>`` declaration is what makes each call a
+    person's to answer, and a server that names no application has none. A
+    tool is a write or a confirm tool, never both, and takes no name the
+    framework reserves or the permission lists already hold.
+
+    Raises:
+        ValueError: The list is malformed, sits on a server that names no
+            application, or names a tool another list of the spec names.
+    """
+    raw = spec.get("confirms")
+    if raw is None:
+        return ()
+    if not spec.get("app"):
+        raise ValueError(
+            f"MCP server '{name}' declares `confirms:` and names no application; the key "
+            "is projected from an application's tools.confirm"
+        )
+    if not isinstance(raw, (list, tuple)) or not all(
+        isinstance(tool, str) and tool and not _TOOL_PATTERN_CHARS & set(tool) for tool in raw
+    ):
+        raise ValueError(f"MCP server '{name}' `confirms:` must be a list of bare tool names")
+    confirms = tuple(dict.fromkeys(raw))
+    perms = spec.get("permissions") or {}
+    prefix = f"mcp__{name}__"
+    listed = {
+        str(entry).removeprefix(prefix)
+        for key in ("allow", "ask")
+        for entry in perms.get(key) or []
+    }
+    from osprey.apps.rules import reserved_tool_name
+
+    for tool in confirms:
+        taken = reserved_tool_name(tool)
+        if taken is not None:
+            raise ValueError(
+                f"MCP server '{name}' confirms entry {tool!r} takes a name the framework "
+                f"reserves: {taken[1]}. Rename the tool on the server."
+            )
+        if tool in (writes or ()) or tool in listed:
+            raise ValueError(
+                f"MCP server '{name}' names {tool!r} in `confirms:` and in another list; a "
+                "confirm tool is named there alone"
+            )
+    return confirms
 
 
 def _declared_write_rule_tools(name: str, writes: tuple[str, ...], perms: dict) -> list[str]:

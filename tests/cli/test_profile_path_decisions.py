@@ -105,6 +105,7 @@ NOT_A_PATH: dict[str, str] = {
     "mcp_servers.<name>.transport": "a word",
     "mcp_servers.<name>.hooks": "hook names",
     "mcp_servers.<name>.writes": "tool names",
+    "mcp_servers.<name>.confirms": "tool names",
     "mcp_servers.<name>.condition": "a condition expression",
     "mcp_servers.<name>.app": "an application name",
     "lifecycle.pre_build[].name": "a step name",

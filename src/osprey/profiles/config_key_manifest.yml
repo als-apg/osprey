@@ -1206,6 +1206,7 @@ keys:
     default_note: absent, every user of the login sees the panel
   web.panels.<app-panel>.agent_routes: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.app: {covered-by: web.panels.<app-panel>, default: n/a}
+  web.panels.<app-panel>.confirm_routes: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   web.panels.<app-panel>.description: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.description; the guard's fixture application declares none"}
   web.panels.<app-panel>.enabled: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.health_endpoint: {covered-by: web.panels.<app-panel>, default: n/a}
@@ -1245,6 +1246,14 @@ keys:
   apps.<app>.tools.errors: {covered-by: apps.<app>.tools, default: n/a}
   apps.<app>.tools.errors.unreachable: {covered-by: apps.<app>.tools.errors, default: n/a}
   apps.<app>.tools.errors.refused: {covered-by: apps.<app>.tools.errors, default: n/a}
+  apps.<app>.confirm: {rendered: false, covered-by: apps.<app>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>: {rendered: false, covered-by: apps.<app>.confirm, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.prompt: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.bind: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.bind.input_digests: {rendered: false, covered-by: apps.<app>.confirm.<tool>.bind, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors.unreachable: {rendered: false, covered-by: apps.<app>.confirm.<tool>.errors, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors.refused: {rendered: false, covered-by: apps.<app>.confirm.<tool>.errors, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   apps.<app>.approval: {covered-by: apps.<app>, default: n/a}
   apps.<app>.approval.<tool>: {covered-by: apps.<app>.approval, default: n/a}
   apps.<app>.approval.<tool>.prompt: {covered-by: apps.<app>.approval.<tool>, default: n/a}
@@ -2415,6 +2424,7 @@ keys:
   claude_code.servers.<server>.permissions.allow: {covered-by: claude_code.servers.<server>.permissions, default: n/a}
   claude_code.servers.<server>.condition: {covered-by: claude_code.servers.<server>, default: n/a}
   claude_code.servers.<server>.app: {covered-by: claude_code.servers.<server>, default: n/a}
+  claude_code.servers.<server>.confirms: {rendered: false, covered-by: claude_code.servers.<server>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   mcp_servers.<server>.hooks:
     evidence: 'sdef\.get\("hooks"\)'
     rendered: false
