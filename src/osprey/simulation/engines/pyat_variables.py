@@ -100,6 +100,7 @@ from osprey.simulation.engines.pyat_turn_settings import (
     SETTING_SIGNALS,
     SHOT_SIGNALS,
     SIGNALS,
+    kick_start,
     kick_words,
 )
 from osprey_connectors.simulation.engines import (
@@ -1248,8 +1249,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         Args:
             record: The wiring record: ``address``, the engine block's
                 ``signal``, the monitor ``element`` when it names one, and the
-                computed ``default`` -- the signal's start value when it
-                states none.
+                computed ``default`` -- the signal's start value, or a
+                pulsed kick's ``start``, when it states none.
             **scalar_fields: ``ScalarVariable`` fields, each winning over the
                 one the record states.
 
@@ -1258,8 +1259,9 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         """
         fields = _scalar_fields(record, scalar_fields, writable=True)
         signal = str(field(field(record, "engine"), "signal"))
-        fields.setdefault("default_value", SIGNALS.get(signal, 0.0))
         element = field(record, "element")
+        start = kick_start(record) if signal == PULSED_KICK else SIGNALS.get(signal, 0.0)
+        fields.setdefault("default_value", start)
         if signal == PULSED_KICK:
             plane, scale, pulse = kick_words(record)
             fields.update(plane=plane, scale=scale, pulse=pulse)

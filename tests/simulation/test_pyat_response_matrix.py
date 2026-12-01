@@ -670,3 +670,100 @@ class TestTrajectory:
         )
 
         np.testing.assert_array_equal(default.matrix, orbit.matrix)
+
+
+# -- a pulsed magnet's start value in the first-turn response -------------------
+
+KICK = "SR:INJ:KICKER:SP"
+KICKER = "HCM01"
+KICK_SCALE = 1.0e-4
+
+
+def _kick_record(**words: Any) -> dict[str, Any]:
+    """A pulsed magnet's setting on a corrector element of the demo deck."""
+    return {
+        "id": f"SR/{KICK}",
+        "address": KICK,
+        "element": KICKER,
+        "direction": "write",
+        "engine": {"signal": "pulsed_kick", "plane": "x", "scale": KICK_SCALE, **words},
+    }
+
+
+def _kicked_deck(demo: dict[str, Any], folder: Path, angle: float) -> Path:
+    """The demo deck with ``angle`` added to the kick the kicker element holds."""
+    lattice = at.load_lattice(str(demo["deck"]))
+    element = lattice[_lattice_index(demo["deck"])[KICKER]]
+    held = np.array(getattr(element, "KickAngle", (0.0, 0.0)), dtype=float)
+    element.KickAngle = held + np.array([angle, 0.0])
+    path = folder / f"kicked{Path(demo['deck']).suffix}"
+    at.save_lattice(lattice, str(path))
+    return path
+
+
+class TestAPulsedMagnetsStartValue:
+    STEPS = {CORRECTOR_X: 0.01, CORRECTOR_Y: 0.01}
+
+    def test_the_first_turn_is_tracked_with_the_start_kick(self, demo, monkeypatch):
+        from osprey.simulation.engines import pyat_turns
+
+        seen: list[Any] = []
+        track = pyat_turns.single_particle
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            seen.append(list(kwargs["pulsed"]))
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "single_particle", spy)
+        wiring = [*_turn_wiring(demo), _kick_record(start=3.0, pulse=[1.0, 0.5])]
+        _trajectory(demo, _turn_settings(demo), {CORRECTOR_X: 0.01}, wiring)
+
+        assert len(seen) == 3  # the unstepped turn and the two arms
+        for (kick,) in seen:
+            assert kick.element == _lattice_index(demo["deck"])[KICKER]
+            assert (kick.plane, kick.pulse) == (0, (1.0, 0.5))
+            assert kick.angle == pytest.approx(3.0 * KICK_SCALE)
+
+    def test_the_answer_is_that_of_a_deck_holding_the_kick_on_its_first_turn(self, demo, tmp_path):
+        settings = _turn_settings(demo)
+        wiring = [*_turn_wiring(demo), _kick_record(start=5.0)]
+
+        started = _trajectory(demo, settings, self.STEPS, wiring)
+        held = _trajectory(
+            {**demo, "deck": _kicked_deck(demo, tmp_path, 5.0 * KICK_SCALE)}, settings, self.STEPS
+        )
+
+        assert started.unsolved == {}
+        assert started.rows == held.rows
+        np.testing.assert_allclose(started.matrix, held.matrix, rtol=1e-9, atol=1e-12)
+
+    def test_a_start_kick_decides_whether_the_particle_passes(self, demo):
+        settings = _turn_settings(demo, aperture={"x": 0.01, "y": 0.01})
+
+        passed = _trajectory(demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record()])
+        lost = _trajectory(
+            demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record(start=500.0)]
+        )
+
+        assert passed.unsolved == {}
+        assert lost.columns == []
+        (text,) = {text.split(" (with no corrector")[0] for text in lost.unsolved.values()}
+        assert "lost on the first turn at element" in text
+
+    @pytest.mark.parametrize("words", [{}, {"start": 0.0}], ids=["unstated", "zero"])
+    def test_without_a_start_kick_the_answer_is_unchanged(self, demo, words):
+        settings = _turn_settings(demo)
+
+        plain = _trajectory(demo, settings, self.STEPS)
+        wired = _trajectory(
+            demo, settings, self.STEPS, [*_turn_wiring(demo), _kick_record(**words)]
+        )
+
+        np.testing.assert_array_equal(wired.matrix, plain.matrix)
+        assert wired.columns == plain.columns
+
+    def test_the_orbit_response_does_not_see_the_start_kick(self, demo):
+        plain = _matrix(demo, [CORRECTOR_X], 0.5)
+        wired = _matrix(demo, [CORRECTOR_X], 0.5, wiring=[*demo["wiring"], _kick_record(start=5.0)])
+
+        np.testing.assert_array_equal(wired.matrix, plain.matrix)

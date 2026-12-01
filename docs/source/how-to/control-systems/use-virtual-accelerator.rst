@@ -905,8 +905,8 @@ that does stops the build. Each wiring record's ``signal``:
   of that plane. Each starts at the block's ``mismatch`` and names no
   element.
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
-  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
-  magnets* below.
+  its ``element`` on the first turns only. It starts at its ``start``, ``0``
+  when it states none; see *Pulsed magnets* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
@@ -1136,6 +1136,11 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
+- ``start``: the value the record holds from the start, in the record's own
+  unit; ``0`` by default. It is the magnet's designed setting and part of the
+  model: the record reads it at boot and after a reset, a write or an active
+  scenario's value replaces it, and ``scale`` makes it the kick as it does a
+  written value.
 
 .. code-block:: yaml
 
@@ -1143,14 +1148,18 @@ engine block states, beside the signal:
      wiring:
        - address: SIM:RING:INJ:KICKER:VOLTAGE
          element: INJ_KICKER
-         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 
 The element is one the deck's tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
-holds. A bunch launched off axis with the kicker's set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.
+holds. A bunch launched off axis with the kicker at the value that puts it on
+axis is the off-axis injection scheme: state the launch in the block and the
+kicker's value as its ``start``, and the ring injects that way from boot. The
+trajectory response matrix is computed with every pulsed magnet at its
+``start``, never at a written value or a scenario's, as it is computed from the
+block's ``launch`` without the offset records. A ring that states no ``start``
+is answered without pulsed kicks.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples. The
 samples before ``trigger_sample`` see the stored beam only, and injected
