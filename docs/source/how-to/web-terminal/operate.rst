@@ -774,8 +774,8 @@ and the terminal shows *No room to reattach <panel>.*
 
 Closing the window closes the pane. Reloading the window (Cmd+R) keeps the
 pane in it. After you reload the terminal, the windows are closed and their
-panes are back in place. The terminal's keyboard shortcuts do not work in the
-window.
+panes are back in place. In the window, ⌘⇧L (Ctrl+Shift+L) switches between
+light and dark. The terminal's other keyboard shortcuts do not work there.
 
 .. note::
 
@@ -793,6 +793,9 @@ The More menu
 role at the top. It holds the theme
 (see :doc:`theming`), **Settings**, the tour and the **Activity log**
 (see :ref:`agent-record-read-a-session`).
+
+⌘⇧L (Ctrl+Shift+L on other systems) switches between light and dark. So does
+a right-click where the terminal has no other menu.
 
 .. _web-terminal-sign-out:
 

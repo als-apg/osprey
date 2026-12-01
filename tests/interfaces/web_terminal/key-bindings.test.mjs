@@ -43,6 +43,12 @@ describe('hintFor', () => {
     ['terminal-copy', 'Win32', 'Ctrl+Shift+C'],
     ['sidebar-toggle', 'MacIntel', '⌘\\'],
     ['sidebar-toggle', 'Linux x86_64', 'Ctrl+\\'],
+    ['theme-toggle', 'MacIntel', '⌘⇧L'],
+    ['theme-toggle', 'Linux x86_64', 'Ctrl+Shift+L'],
+    ['palette', 'MacIntel', '⌘K'],
+    ['palette', 'Win32', 'Ctrl+K'],
+    ['settings', 'MacIntel', '⌘,'],
+    ['settings', 'Linux x86_64', 'Ctrl+,'],
   ])('%s on %s reads %s', (id, platform, hint) => {
     stubPlatform(platform);
     expect(hintFor(id)).toBe(hint);
@@ -61,8 +67,14 @@ describe('hintFor', () => {
 });
 
 describe('platform descriptors', () => {
-  test('the bindings are exactly terminal-copy and sidebar-toggle (no new bindings)', () => {
-    expect(Object.keys(KEY_BINDINGS).sort()).toEqual(['sidebar-toggle', 'terminal-copy']);
+  test('the bindings are exactly these five', () => {
+    expect(Object.keys(KEY_BINDINGS).sort()).toEqual([
+      'palette',
+      'settings',
+      'sidebar-toggle',
+      'terminal-copy',
+      'theme-toggle',
+    ]);
   });
 
   test('terminal-copy is native on macOS (the browser copy) and claimed elsewhere', () => {
@@ -77,7 +89,14 @@ describe('platform descriptors', () => {
     ['terminal-copy', false, { key: 'C', ctrlKey: true, shiftKey: true }],
     ['sidebar-toggle', true, { key: '\\', metaKey: true }],
     ['sidebar-toggle', false, { key: '\\', ctrlKey: true }],
+    ['theme-toggle', true, { key: 'L', metaKey: true, shiftKey: true }],
+    ['theme-toggle', false, { key: 'L', ctrlKey: true, shiftKey: true }],
+    ['palette', true, { key: 'k', metaKey: true }],
+    ['palette', false, { key: 'k', ctrlKey: true }],
+    ['settings', true, { key: ',', metaKey: true }],
+    ['settings', false, { key: ',', ctrlKey: true }],
   ])('%s (mac=%s) claims the chord it hints', (id, mac, init) => {
+    stubPlatform(mac ? 'MacIntel' : 'Linux x86_64');
     const descriptor = bindingFor(id, mac);
     expect('matcher' in descriptor).toBe(true);
     if ('matcher' in descriptor) expect(descriptor.matcher(keyEvent(init))).toBe(true);
@@ -128,5 +147,57 @@ describe('sidebar-toggle matcher', () => {
     ['Ctrl+/', { key: '/', ctrlKey: true }],
   ])('leaves %s alone', (_name, init) => {
     expect(matches(keyEvent(init))).toBe(false);
+  });
+});
+
+describe('theme-toggle matcher', () => {
+  const matches = matcherFor('theme-toggle');
+
+  test.each([['l'], ['L']])('claims Cmd+Shift+%s on macOS', (key) => {
+    stubPlatform('MacIntel');
+    expect(matches(keyEvent({ key, metaKey: true, shiftKey: true }))).toBe(true);
+  });
+
+  test('claims Ctrl+Shift+L elsewhere', () => {
+    stubPlatform('Linux x86_64');
+    expect(matches(keyEvent({ key: 'L', ctrlKey: true, shiftKey: true }))).toBe(true);
+  });
+
+  test.each([
+    ['MacIntel', 'Ctrl+Shift+L', { key: 'L', ctrlKey: true, shiftKey: true }],
+    ['MacIntel', 'Cmd+L', { key: 'l', metaKey: true }],
+    ['MacIntel', 'Cmd+Ctrl+Shift+L', { key: 'L', metaKey: true, ctrlKey: true, shiftKey: true }],
+    ['MacIntel', 'Cmd+Alt+Shift+L', { key: 'L', metaKey: true, altKey: true, shiftKey: true }],
+    ['MacIntel', 'the keyup', { type: 'keyup', key: 'L', metaKey: true, shiftKey: true }],
+    ['Linux x86_64', 'Cmd+Shift+L', { key: 'L', metaKey: true, shiftKey: true }],
+    ['Linux x86_64', 'Ctrl+L', { key: 'l', ctrlKey: true }],
+    ['Linux x86_64', 'Ctrl+Shift+K', { key: 'K', ctrlKey: true, shiftKey: true }],
+  ])('on %s leaves %s alone', (platform, _name, init) => {
+    stubPlatform(platform);
+    expect(matches(keyEvent(init))).toBe(false);
+  });
+});
+
+describe('palette and settings matchers', () => {
+  test('the palette chord follows the platform', () => {
+    const matches = matcherFor('palette');
+    stubPlatform('MacIntel');
+    expect(matches(keyEvent({ key: 'K', metaKey: true }))).toBe(true);
+    expect(matches(keyEvent({ key: 'k', ctrlKey: true }))).toBe(false);
+    stubPlatform('Linux x86_64');
+    expect(matches(keyEvent({ key: 'k', ctrlKey: true }))).toBe(true);
+    expect(matches(keyEvent({ key: 'k', metaKey: true }))).toBe(false);
+    expect(matches(keyEvent({ key: 'j', ctrlKey: true }))).toBe(false);
+  });
+
+  test('the settings chord follows the platform and takes no Shift or Alt', () => {
+    const matches = matcherFor('settings');
+    stubPlatform('MacIntel');
+    expect(matches(keyEvent({ key: ',', metaKey: true }))).toBe(true);
+    expect(matches(keyEvent({ key: ',', metaKey: true, shiftKey: true }))).toBe(false);
+    expect(matches(keyEvent({ key: ',', metaKey: true, altKey: true }))).toBe(false);
+    expect(matches(keyEvent({ key: ',', ctrlKey: true }))).toBe(false);
+    stubPlatform('Linux x86_64');
+    expect(matches(keyEvent({ key: ',', ctrlKey: true }))).toBe(true);
   });
 });
