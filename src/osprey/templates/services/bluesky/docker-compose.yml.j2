@@ -54,7 +54,7 @@
 {%- set lane_keys = ['bluesky'] -%}
 {%- for second_lane_key in bluesky_second_lane_keys if second_lane_key in deployed_services %}{% set _ = lane_keys.append(second_lane_key) %}{% endfor -%}
 # The bluesky-bridge service owns the Bluesky RunEngine + ophyd-async devices
-# behind a FastAPI HTTP boundary (see src/osprey/services/bluesky_bridge/).
+# behind a FastAPI HTTP boundary (see the osprey.services.bluesky_bridge package).
 # Its image is built from the Dockerfile beside this file unless
 # services.bluesky.image names a different image, which this file then runs as
 # named with no build. OSPREY_BLUESKY_BRIDGE_IMAGE names one for a single shell

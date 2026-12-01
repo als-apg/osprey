@@ -24,30 +24,11 @@ of your `web/` content{% endif %}.
 
 ## Your source tree
 
-One level up, as a preset ships it:
+One level up, as this deployment holds it:
 
 ```
-facility/                             # The facility's authored sources
-├── identity.yaml                     # The facility's code and display name
-├── records/                          # places, devices, channels, groups, relations
-├── limits.yaml                       # Write limits, one record per channel
-├── vocabulary/
-│   └── classes.yaml                  # Device classes, their parents and aliases
-├── provenance/
-│   ├── documents.yaml                # The facility's documents and the system holding each
-│   └── policy.yaml                   # Which document kind wins for each relation
-├── simulation/
-│   ├── models.yaml                   # Each simulated model, its engine and wiring
-│   ├── decks/                        # The deck each model runs
-│   ├── measurement/                  # The measurement kinds each model offers
-│   ├── seeds.yaml                    # Simulated channels' nominal values and noise
-│   └── scenarios/                    # Simulation scenarios, one YAML file each
-├── knowledge/                        # Markdown knowledge bundle
-├── benchmarks/
-│   └── channel_finder/               # Benchmark query sources, one per channel-finder pipeline
-└── ariel/
-    └── vocabulary.yml                # Logbook shorthand -> the words entries use
-{% if ships_web -%}
+{% if facility_tree %}{{ facility_tree }}
+{% endif %}{% if ships_web -%}
 web/                                  # The web content
 ├── canopy/
 │   ├── library/screens/              # CANOPY screens

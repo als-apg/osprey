@@ -225,6 +225,9 @@ correct with on one side, the machine that disagrees with it on the other.
 - A scenario file states where it starts: ``start: true`` on every instance,
   ``start_on: [standin]`` on the stand-in alone
   (:ref:`reference-scenario-files`).
+- A profile states the start sets with ``simulation.default_scenarios``: a
+  list is every instance's start set, and ``{va: [...], standin: [...]}``
+  gives each instance its own (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -398,7 +401,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships seven scenarios in
+The demo preset ships eight scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -437,6 +440,10 @@ The demo preset ships seven scenarios in
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
+   * - ``bts-server-stopped``
+     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
+       and BPM positions give no answer; every other channel keeps
+       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see

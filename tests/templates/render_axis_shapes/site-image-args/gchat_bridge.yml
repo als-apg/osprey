@@ -1,6 +1,6 @@
 # The gchat-bridge service pulls Google Chat events from a Pub/Sub subscription
 # and dispatches mentions of the Chat app through the osprey.dispatch pair (see
-# src/osprey/bridges/google_chat/). It is a subscriber, not a server: it opens
+# the osprey.bridges.google_chat package). It is a subscriber, not a server: it opens
 # no listening socket, so it publishes no ports and declares no healthcheck.
 # Its image is built from the Dockerfile beside this file unless
 # services.gchat_bridge.image names a different image, which this file then runs as

@@ -24,6 +24,8 @@ from tests._builds import BuiltProject, init_project, run_build
 
 import osprey
 from osprey import repo_layout
+from osprey.facility.views import VIEWS_DIR
+from osprey.facility.views.facts import CONFIGURATION_FILE, PYAML_DIR
 from osprey_connectors.simulation.view import VARIABLES_FILE, VIEW_RELPATH
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -274,6 +276,32 @@ def test_the_pyat_prompt_names_the_bindings_file(built_demo: BuiltProject) -> No
         f"the rendered {PYAT_AGENT} has no {_CHANNEL_SECTION_HEADING!r} section, so the "
         "path may survive as a bare mention while the instruction that reads it is gone"
     )
+
+
+#: The pyAML view's directory relative to the deployment repo root, where
+#: ``mcp__python__execute`` runs.
+_PYAML_VIEW_DIR = f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{PYAML_DIR}"
+
+#: The pyAML skill's file in a render.
+PYAML_SKILL = Path(".claude") / "skills" / "pyaml-tools" / "SKILL.md"
+
+
+def test_the_pyaml_skill_names_each_view_from_the_deployment_root(
+    built_demo: BuiltProject,
+) -> None:
+    """The code the skill hands ``execute`` loads a file that is there.
+
+    ``mcp__python__execute`` runs at the deployment repo root, so each view is
+    named under the build directory, and each path the skill lists resolves
+    from that root.
+    """
+    skill = built_demo.build_dir / PYAML_SKILL
+    assert skill.is_file(), f"the demo render holds no {PYAML_SKILL}"
+    text = skill.read_text(encoding="utf-8")
+    assert f'Accelerator.load("{_PYAML_VIEW_DIR}/<model>/{CONFIGURATION_FILE}")' in text
+    listed = re.findall(rf"`({re.escape(_PYAML_VIEW_DIR)}/[^`/]+/{CONFIGURATION_FILE})`", text)
+    assert listed
+    assert [path for path in listed if not (built_demo.repo / path).is_file()] == []
 
 
 # ---------------------------------------------------------------------------

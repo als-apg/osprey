@@ -41,11 +41,23 @@ def test_the_manual_fallback_builds_what_the_release_workflow_builds() -> None:
     assert not missing, f"the release skill's framework fallback never runs: {missing}"
 
 
+def _joined(text: str) -> str:
+    """Shell text with line continuations folded and runs of blanks collapsed."""
+    return re.sub(r"[ \t]+", " ", text.replace("\\\n", " "))
+
+
 def test_the_quoted_e2e_invocation_is_the_one_ci_runs() -> None:
-    ci = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    quoted = re.search(r"It runs `(pytest tests/e2e/ [^`]+)`", _RELEASE_SKILL)
+    ci = _joined((_WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    block = next(
+        (b for b in _fenced(_RELEASE_SKILL, "bash") if "e2e_shared_lane.py ignores" in b), None
+    )
+    assert block, "the release skill no longer takes the ignore list from e2e_shared_lane.py"
+    quoted = re.search(r"uv run pytest tests/e2e/ .*", _joined(block))
     assert quoted, "the release skill no longer quotes the e2e-tests invocation"
-    assert f"uv run {quoted.group(1)} \\" in ci, f"ci.yml does not run `{quoted.group(1)}`"
+    assert quoted.group(0).strip() in ci, f"ci.yml does not run `{quoted.group(0).strip()}`"
+    assert "python3 scripts/ci/e2e_shared_lane.py ignores >" in ci, (
+        "ci.yml no longer computes the e2e-tests ignore list with e2e_shared_lane.py"
+    )
     counted = re.search(r"\b[\w-]+ `--ignore` flags", _RELEASE_SKILL)
     assert not counted, (
         f"{counted.group(0)!r}: the ignore list grows with every dedicated lane, "

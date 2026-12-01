@@ -1524,7 +1524,8 @@ def qmd_resync_command(rebuild: bool) -> None:
         output.fail(
             "the qmd markdown mirror has nowhere to write",
             str(e),
-            "set ariel.enhancement_modules.qmd_export.settings.mirror_path in config.yml",
+            "set ariel.enhancement_modules.qmd_export.settings.mirror_path "
+            "under `config:` in profile.yml",
         )
         raise SystemExit(1) from None
     except Exception as e:

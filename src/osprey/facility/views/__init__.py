@@ -35,6 +35,7 @@ __all__ = [
     "GRAPH_CLAIMS_KEY",
     "PIPELINE_MODE_KEY",
     "VIEWS",
+    "VIEWS_DIR",
     "View",
     "ViewInputs",
     "config_read",
@@ -42,6 +43,9 @@ __all__ = [
     "report_omitted",
     "view_bytes",
 ]
+
+#: The render's directory every view is written under, relative to the render.
+VIEWS_DIR = "data"
 
 #: The rendered config key that selects one channel-finder index view.
 PIPELINE_MODE_KEY = "channel_finder.pipeline_mode"

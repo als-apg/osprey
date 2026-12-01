@@ -556,6 +556,7 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
+        "pyaml_dir": _pyaml_dir(),
         "pyaml_view_present": bool(facility_facts["measurement_models"]),
         "measurement": hook_measurement(facility_facts, project_dir),
         # `ariel.attachments.view.enabled`: whether the ARIEL agents may look at
@@ -785,6 +786,19 @@ def _simulator_dir() -> str:
     from osprey_connectors.workspace import BUILD_DIR_NAME
 
     return f"{BUILD_DIR_NAME}/{VIEW_RELPATH}"
+
+
+def _pyaml_dir() -> str:
+    """The pyAML view's directory, relative to the deployment root.
+
+    Read from the view registry the render writes it by, for the same reason
+    as :func:`_simulator_dir`.
+    """
+    from osprey.facility.views import VIEWS, VIEWS_DIR
+    from osprey_connectors.workspace import BUILD_DIR_NAME
+
+    (path,) = (view.path for view in VIEWS if view.name == "pyaml")
+    return f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{path}"
 
 
 def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, str]]:

@@ -154,13 +154,15 @@ Working with a Bundle
       each other with Markdown links, as shown in
       `The Core Ideas`_ above.
 
-      **Pointing the server at the bundle.** Add a ``facility_knowledge`` block
-      to ``config.yml``:
+      **Pointing the server at the bundle.** Set
+      ``facility_knowledge.bundle_path`` under ``config:`` in ``profile.yml``
+      (``osprey set config.facility_knowledge.bundle_path=facility/knowledge``),
+      then run ``osprey build``:
 
       .. code-block:: yaml
 
-         facility_knowledge:
-           bundle_path: facility/knowledge
+         config:
+           facility_knowledge.bundle_path: facility/knowledge
 
       Relative paths are resolved against the project root — the deployment
       repo, not the ``build/`` render inside it, which every ``osprey build``
@@ -230,15 +232,16 @@ Working with a Bundle
       synthesize, then submit the result.
 
       It is enabled by default in the ``demo`` preset. To enable or
-      disable it in a generated project, set the agent's ``enabled`` flag under
-      ``claude_code.agents`` in ``config.yml``:
+      disable it in a generated project, set
+      ``claude_code.agents.facility-knowledge.enabled`` under ``config:`` in
+      ``profile.yml``
+      (``osprey set config.claude_code.agents.facility-knowledge.enabled=false``),
+      then run ``osprey build``:
 
       .. code-block:: yaml
 
-         claude_code:
-           agents:
-             facility-knowledge:
-               enabled: false   # disable the subagent (omit to keep it enabled)
+         config:
+           claude_code.agents.facility-knowledge.enabled: false   # omit to keep it enabled
 
       .. note::
 

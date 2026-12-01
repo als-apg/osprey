@@ -609,11 +609,13 @@ Configuration
            pattern_timeout_seconds: 10.0   # default: 10.0
            fuzzy_threshold: 0.3            # default: 0.3
 
-A relative ``path`` resolves against the project root of the ``config.yml``
-that was loaded (the deployment repo, not its ``build/`` render). That is the
-same rule as ``qmd_export.mirror_path`` and ``facility_knowledge.bundle_path``.
-The panel, the CLI and the MCP server therefore all read the same file, no
-matter where the process was started.
+A relative ``path`` under the render's facility directory, such as
+``data/facility/ariel/vocabulary.yml`` (the value the build states),
+names the render's copy and resolves beside the ``config.yml`` that states it.
+Any other relative ``path`` resolves against the project root (the deployment
+repo, not its ``build/`` render), the same rule as ``qmd_export.mirror_path``
+and ``facility_knowledge.bundle_path``. The panel, the CLI and the MCP server
+therefore all read the same file, no matter where the process was started.
 
 ``expand_entries`` expands entry text before it is embedded and before it is
 written to the qmd mirror. It has no effect while ``enabled`` is ``false``
@@ -640,8 +642,8 @@ Checking the file, and reading the status
 
 .. code-block:: bash
 
-   osprey ariel vocab-check                            # the configured file
-   osprey ariel vocab-check facility/ariel/vocabulary.yml  # any file
+   osprey ariel vocab-check                            # the configured file (the render's copy)
+   osprey ariel vocab-check facility/ariel/vocabulary.yml  # any file, such as your edit
    osprey ariel vocab-check --json                     # one JSON document
 
 Neither this command nor the vocabulary line of ``osprey ariel status`` needs a
@@ -658,7 +660,9 @@ fail the check.
 * ``Vocabulary: disabled``.
 
 Its ``--json`` output carries the same verdict under ``vocabulary``. Run
-``vocab-check`` on every edit, before you deploy. The file is read once, when
+``osprey ariel vocab-check facility/ariel/vocabulary.yml`` on every edit,
+before you build and deploy; the bare command checks the render's copy, which
+changes only at the next build. The file is read once, when
 the configuration is parsed, so a mistake in it is a startup problem rather
 than a search that quietly stops expanding.
 
@@ -701,6 +705,10 @@ everything else running:
 * Browsing entries, status and publishing keep working, and so does the settings
   editor. That is the point: you can set ``ariel.vocabulary.enabled: false``
   or repoint ``ariel.vocabulary.path`` from the panel itself, then restart.
+  The editor writes the rendered ``config.yml``, which the next
+  ``osprey build`` replaces. Make the lasting change under ``config:`` in
+  ``profile.yml`` (``osprey set config.ariel.vocabulary.enabled=false``), or
+  fix the file.
 * The MCP server refuses to start, naming the same key, so the OSPREY agent
   never gets a half-working search.
 

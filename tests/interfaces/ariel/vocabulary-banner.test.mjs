@@ -169,7 +169,7 @@ describe('degraded-configuration banner (initList)', () => {
       /** @type {any} */ ({
         status: 'configuration_warning',
         config_errors: ['search_modules.semantic.model: not set'],
-        remedy: 'fix the named key in config.yml and restart',
+        remedy: 'fix the named key under `config:` in profile.yml, run `osprey build` and restart',
         categories: { direct: { label: 'Direct', modes: [] } },
         default_mode: 'keyword',
         shared_parameters: [],
@@ -184,7 +184,9 @@ describe('degraded-configuration banner (initList)', () => {
     expect(el.classList.contains('config-banner')).toBe(true);
     expect(el.classList.contains('config-banner-warning')).toBe(true);
     expect(text(el)).toContain('search_modules.semantic.model: not set');
-    expect(text(el)).toContain('fix the named key in config.yml and restart');
+    expect(text(el)).toContain(
+      'fix the named key under `config:` in profile.yml, run `osprey build` and restart'
+    );
 
     expect(modeChip().disabled, 'mode chip stays enabled').toBe(false);
   });

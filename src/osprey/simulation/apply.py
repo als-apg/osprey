@@ -849,8 +849,8 @@ async def _export_qmd_mirror(ariel_config: dict, *, store_deadline_s: float | No
     except ModuleConfigError as exc:
         logger.warning(
             f"Logbook seeded, but the qmd mirror was not written: {exc}. "
-            f"Fix {exc.key} in config.yml; the sync service writes the mirror "
-            "once the vocabulary loads."
+            f"Fix {exc.key} under `config:` in profile.yml and run `osprey build`; "
+            "the sync service writes the mirror once the vocabulary loads."
         )
 
 

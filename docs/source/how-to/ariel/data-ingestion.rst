@@ -343,8 +343,12 @@ The built-in enhancement modules:
       **Turning it on, or editing the vocabulary while it is on.** The
       vocabulary file ships inside the image, so do these steps in order:
 
-      #. Edit ``facility/ariel/vocabulary.yml`` and/or set ``expand_entries: true``;
-         run ``osprey ariel vocab-check``.
+      #. Edit ``facility/ariel/vocabulary.yml`` and/or set
+         ``ariel.vocabulary.expand_entries: true`` under ``config:`` in
+         ``profile.yml``; run
+         ``osprey ariel vocab-check facility/ariel/vocabulary.yml``. The bare
+         ``osprey ariel vocab-check`` checks the render's copy, which changes
+         only at the next build.
       #. Rebuild and redeploy the image.
       #. Restart the sync service. Its startup line prints the new key, and its
          first poll rewrites the qmd mirror; there is no manual ``qmd-resync``

@@ -38,6 +38,8 @@ def _operator_files() -> list[Path]:
     files += sorted(_TEMPLATES.glob("apps/*/web/**/*.md"))
     files += sorted(_TEMPLATES.glob("**/web-terminal-context/*.md"))
     files += sorted(_TEMPLATES.glob("apps/*/agent/context/*.md"))
+    files += sorted(_TEMPLATES.glob("facilities/**/*.md"))
+    files += sorted(_TEMPLATES.glob("facilities/**/*.yml"))
     return files
 
 
