@@ -116,6 +116,24 @@ services:
       # says the machine a request's owner is on and what an owned write by
       # that owner is judged against.
       OSPREY_CONTROL_CONTEXT_TREE: {{ osprey_container_control_tree_dir }}
+{%- if not on_host %}
+{%- if 'bluesky' in (deployed_services | default([])) %}
+      # Each plan lane's bridge, by its in-network compose service key, as the
+      # plan web container is handed it: an application that drives a target
+      # asks the lanes serving it whether a plan runs there. Without these the
+      # lane resolves to the loopback URL of the bridge's PUBLISHED port, which
+      # from this network namespace is this container's own. No launch token:
+      # the application asks, it queues nothing. Gated on the deployment
+      # running the bridge and on the bridge network, as the dispatch worker's
+      # are: under host networking the published port is the right address.
+      BLUESKY_BRIDGE_URL: http://bluesky-bridge:{{ (services.bluesky | default({}, true)).port | default(osprey_ports.bluesky, true) }}
+{%- endif %}
+{%- for lane_key in (bluesky_second_lane_keys | default([])) %}
+{%- if lane_key in (deployed_services | default([])) %}
+      {{ lane_key | upper }}_BRIDGE_URL: http://{{ lane_key | replace('_', '-') }}-bridge:{{ services[lane_key].port }}
+{%- endif %}
+{%- endfor %}
+{%- endif %}
 {%- if svc.ca_env %}
       # Channel Access from the bridge: the target's name server, with broadcast
       # discovery off, since UDP discovery does not cross the container boundary.

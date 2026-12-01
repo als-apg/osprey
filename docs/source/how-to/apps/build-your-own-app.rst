@@ -242,7 +242,9 @@ exist, their channels, a model's response to its correctors — comes from the S
 carries no facility knowledge of its own and moves to another facility with the
 deployment. The Bluesky bridges the
 deployment runs for a target come from ``bridges_for_target(target)``: lane
-name to bridge URL, empty when none.
+name to bridge URL, empty when none. A backend container that drives a target
+is handed each lane's address inside the deployment's network, so the URLs
+answer from the container as they do from the host.
 
 A backend that writes its own audit records files them under
 ``audit_surface()``: the app's name, which its tool server's records already
