@@ -475,7 +475,9 @@ Each CANOPY takes about 270 MiB, and one runs for every login whose tier shows
 the panel, whether or not the tab is open. The agent's screenshot tool starts
 a headless browser that adds up to 450 MiB while it is in use.
 ``web.panels.canopy.vole_bytes_max`` caps the live-value buffers of one
-CANOPY. For a wall display that many people watch, use one shared card: ten
+CANOPY, and ``web.panels.canopy.max_array_elements`` the longest waveform it
+passes on to a screen: 100,000 elements unless set, and a longer waveform is
+shown cut to that length. For a wall display that many people watch, use one shared card: ten
 users on one screen are ten sets of subscriptions on the control system.
 
 .. _canopy-upgrading:

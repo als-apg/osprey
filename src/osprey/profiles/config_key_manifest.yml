@@ -3840,6 +3840,13 @@ keys:
       passed as CANOPY_VOLE__GLOBAL_BYTES_MAX. A value that is not an integer
       keeps the default.
     default: 268435456
+  web.panels.canopy.max_array_elements:
+    evidence: 'settings\.get\("max_array_elements"\)'
+    note: >-
+      The longest waveform, in elements, that CANOPY passes on to a screen,
+      passed as CANOPY_EPICS__MAX_ARRAY_ELEMENTS; a longer one is shown cut to
+      this length. A value that is not a positive integer keeps the default.
+    default: 100000
   web.panels.canopy.theme_file:
     path: protect
     evidence: '_panel_settings\(config\)\.get\("theme_file"\)'
