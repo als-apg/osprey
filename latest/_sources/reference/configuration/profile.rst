@@ -739,6 +739,12 @@ Each entry under ``mcp_servers:`` takes these keys:
      - absent
      - The application the server is projected for, by name (``[a-z0-9-]+``);
        absent for any other server.
+   * - ``confirms``
+     - absent
+     - The server's tools that act outside the control system, as bare tool
+       names: each call is put to the person at the terminal whatever the
+       write tier. Written by the projection of an application's
+       ``tools.confirm``, and refused on a server that names no ``app``.
 
 A key the entry does not define is ignored with a warning that names the release
 from which it is refused.

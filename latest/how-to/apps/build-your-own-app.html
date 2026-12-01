@@ -981,8 +981,106 @@ the tool server re-checks with <code class="docutils literal notranslate"><span 
 bound values against its state. Three checks, one declaration.</p>
 <p><strong>Dispatch jobs.</strong> An agent run the event dispatcher starts has nobody to show
 a card to. A write tool that binds the backend’s state never runs in such a
-job, and <code class="docutils literal notranslate"><span class="pre">deny_in_jobs:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">tools</span></code> keeps a job from running any of
-the app’s tools. Set it where every use of the app is an operator’s decision.</p>
+job, a <code class="docutils literal notranslate"><span class="pre">confirm</span></code> tool never does, and <code class="docutils literal notranslate"><span class="pre">deny_in_jobs:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">tools</span></code>
+keeps a job from running any of the app’s tools. Set it where every use of the app is an operator’s decision.</p>
+</section>
+<section id="actions-outside-the-control-system">
+<span id="how-to-apps-confirm"></span><h2>Actions outside the control system<a class="headerlink" href="#actions-outside-the-control-system" title="Link to this heading">#</a></h2>
+<p>Some tools change something that is not the machine: they open a merge request
+for a screen a colleague drafted, file a ticket, send a report. Such a tool
+writes no channel, so the write tier and the write switch say nothing about it.
+A <code class="docutils literal notranslate"><span class="pre">read</span></code> tool would run it with no question asked. Declare it under
+<code class="docutils literal notranslate"><span class="pre">tools.confirm</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># app.yml</span>
+<span class="nt">panel</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">container</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">backend</span>
+<span class="w">  </span><span class="nt">agent_routes</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">GET</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">/api/status</span><span class="p p-Indicator">]</span>
+<span class="nt">tools</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">module</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">share_screen.tools</span>
+<span class="w">  </span><span class="nt">read</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">share_status</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">confirm</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">propose_screen</span>
+<span class="w">      </span><span class="nt">prompt</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;Propose</span><span class="nv"> </span><span class="s">the</span><span class="nv"> </span><span class="s">draft</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">input.draft_id</span><span class="nv"> </span><span class="s">}}</span><span class="nv"> </span><span class="s">as</span><span class="nv"> </span><span class="s">a</span><span class="nv"> </span><span class="s">merge</span><span class="nv"> </span><span class="s">request:</span><span class="nv"> </span><span class="s">{{</span><span class="nv"> </span><span class="s">input.title</span><span class="nv"> </span><span class="s">}}&quot;</span>
+<span class="w">      </span><span class="nt">route</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">POST</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">/api/proposals</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">bind</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">input_digests</span><span class="p">:</span>
+<span class="w">          </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">field</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">approved_request</span>
+<span class="w">            </span><span class="nt">over</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">draft_id</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">title</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>Every call of a confirm tool is put to the person at the terminal:</p>
+<ul class="simple">
+<li><p><strong>On every login.</strong> A read-only login and a shared login ask the same
+question as an armed one. The login’s <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> tier, the
+write switch and the <code class="docutils literal notranslate"><span class="pre">approval</span></code> policy are not read, and none of them can
+turn the question off.</p></li>
+<li><p><strong>Only a person answers.</strong> A dispatch job never runs the tool, and neither
+does a session whose permission mode shows no prompt; each is refused with a
+sentence saying so. The write switch’s <em>allowed</em> position does not answer
+for it either.</p></li>
+<li><p><strong>Recorded.</strong> The question and its answer go to the agent record as an
+approval does, with <code class="docutils literal notranslate"><span class="pre">approver:</span> <span class="pre">human</span></code>.</p></li>
+</ul>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">prompt</span></code></dt><dd><p>The card’s text, over the call’s arguments (<code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">input.&lt;arg&gt;</span> <span class="pre">}}</span></code>). There
+is no <code class="docutils literal notranslate"><span class="pre">state</span></code>: the card is built from what the agent sent. It always
+carries the app, the tool and the line <em>This call acts outside the control
+system</em>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">route</span></code></dt><dd><p>The one write route of the panel’s backend the tool calls. The agent
+reaches it on every login that shows the app, with no launch token, and the
+operator’s browser does not on a login that does not arm the app. Leave
+the route out of <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code>: a route is either a confirm tool’s or
+opened by the write tier.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">bind.input_digests</span></code></dt><dd><p>Digests over named call arguments, as for a write tool. Every digest
+listed is required, so the arguments the tool runs with are the ones the
+person was shown. Bind every argument that decides what the action does.</p>
+</dd>
+</dl>
+<p>The tool starts with <code class="docutils literal notranslate"><span class="pre">check_approved_call</span></code>, as a write tool does. For a
+confirm tool it checks that the login offers the tool and that a person
+confirmed this call with these arguments, and refuses otherwise; the returned
+state has no <code class="docutils literal notranslate"><span class="pre">approved_target</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">propose_screen</span><span class="p">(</span>
+    <span class="n">draft_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">title</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">approved_request</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Propose one of your CANOPY drafts as a merge request.&quot;&quot;&quot;</span>
+    <span class="n">check_approved_call</span><span class="p">(</span><span class="s2">&quot;propose_screen&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;draft_id&quot;</span><span class="p">:</span> <span class="n">draft_id</span><span class="p">,</span> <span class="s2">&quot;title&quot;</span><span class="p">:</span> <span class="n">title</span><span class="p">})</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">draft</span> <span class="o">=</span> <span class="n">read_canopy_draft</span><span class="p">(</span><span class="n">draft_id</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">CanopyDraftUnavailable</span> <span class="k">as</span> <span class="n">unavailable</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ApprovalRefused</span><span class="p">(</span><span class="n">unavailable</span><span class="o">.</span><span class="n">reason</span><span class="p">,</span> <span class="n">unavailable</span><span class="o">.</span><span class="n">message</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">unavailable</span>
+    <span class="k">return</span> <span class="k">await</span> <span class="n">_panel_call</span><span class="p">(</span><span class="s2">&quot;POST&quot;</span><span class="p">,</span> <span class="s2">&quot;/api/proposals&quot;</span><span class="p">,</span> <span class="n">json</span><span class="o">=</span><span class="n">_proposal</span><span class="p">(</span><span class="n">draft</span><span class="p">,</span> <span class="n">title</span><span class="p">))</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">approved_request</span></code> is in the signature for the approval hook to fill in, as
+a write tool’s <code class="docutils literal notranslate"><span class="pre">approved_*</span></code> arguments are.</p>
+<p>The card is the tool’s guard, not the route’s. The backend receives the call
+from the agent with the login’s name on it (<a class="reference internal" href="#the-backend">The backend</a>) and decides what
+that login may ask for. Keep whatever the action needs to act elsewhere (a
+token for the other service) in the container: name it under the container’s
+<code class="docutils literal notranslate"><span class="pre">env</span></code>, and have the deployment list it under <code class="docutils literal notranslate"><span class="pre">env.required</span></code> in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> so that <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> refuses to start without it. A name under
+<code class="docutils literal notranslate"><span class="pre">env</span></code> reaches that container and nothing else, not the terminal, the tool
+server or the agent.</p>
+<section id="read-a-canopy-draft">
+<h3>Read a CANOPY draft<a class="headerlink" href="#read-a-canopy-draft" title="Link to this heading">#</a></h3>
+<p>A person building a screen by chat has it in their login’s draft store until
+it is proposed. <code class="docutils literal notranslate"><span class="pre">read_canopy_draft(draft_id)</span></code> reads one draft for a tool
+server: the screen document and each image it names, byte for byte, as a
+<code class="docutils literal notranslate"><span class="pre">CanopyDraft</span></code> (<code class="docutils literal notranslate"><span class="pre">screen</span></code>, <code class="docutils literal notranslate"><span class="pre">images</span></code> and <code class="docutils literal notranslate"><span class="pre">missing</span></code> by path in the store).
+The tool hands those to its backend; no container is given a login’s store.</p>
+<p>The function takes an id, never a path, and reads nothing outside the store:
+an image path that leaves it, a symbolic link and an SVG are refused, the
+screen and each image are held to 5 MiB, and a draft to 256 files and 32 MiB.
+On a login that does not show CANOPY it raises <code class="docutils literal notranslate"><span class="pre">CanopyDraftUnavailable</span></code> with
+the reason <code class="docutils literal notranslate"><span class="pre">canopy_not_shown</span></code>; the other reasons are <code class="docutils literal notranslate"><span class="pre">bad_draft_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">draft_not_found</span></code>, <code class="docutils literal notranslate"><span class="pre">draft_unreadable</span></code>, <code class="docutils literal notranslate"><span class="pre">draft_too_large</span></code> and
+<code class="docutils literal notranslate"><span class="pre">image_refused</span></code>. A shared login has one store, shared by everyone on it.</p>
+</section>
 </section>
 <section id="logins">
 <h2>Logins<a class="headerlink" href="#logins" title="Link to this heading">#</a></h2>
@@ -1191,6 +1289,11 @@ A route can still tell the two apart: an agent’s tool call arrives as
 <td><p><code class="docutils literal notranslate"><span class="pre">POST</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">approval</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p>a control that acts outside the control system</p></td>
+<td><p>the confirm tool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">POST</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">confirm</span></code></p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -1218,7 +1321,9 @@ no channel — compute a plan, drop it, rebuild a model — backs a <code class=
 tool even when its method is <code class="docutils literal notranslate"><span class="pre">POST</span></code>; the terminal still hands <code class="docutils literal notranslate"><span class="pre">POST</span></code>
 routes to the agent only on a login that arms the app. A route that
 writes a channel backs an <code class="docutils literal notranslate"><span class="pre">approval</span></code> tool, bound to what the operator
-saw (<a class="reference internal" href="#writes-and-approvals">Writes and approvals</a>).</p></li>
+saw (<a class="reference internal" href="#writes-and-approvals">Writes and approvals</a>). A route that changes something outside the
+control system, on another service, backs a <code class="docutils literal notranslate"><span class="pre">confirm</span></code> tool
+(<a class="reference internal" href="#actions-outside-the-control-system">Actions outside the control system</a>).</p></li>
 <li><p><strong>Write the skill from the table</strong>: which tool for which request, the
 arguments in the facility’s terms, how to read each status, what each
 refusal means, and the order — look, plan, show, then ask to write. Name
@@ -1545,30 +1650,35 @@ panel without it.</p></td>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools.approval</span></code></p></td>
 <td><p>Write tools, each with its approval entry (<a class="reference internal" href="#writes-and-approvals">Writes and approvals</a>).</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tools.deny_in_jobs</span></code> [false]</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tools.confirm</span></code></p></td>
+<td><p>Tools that act outside the control system, each <code class="docutils literal notranslate"><span class="pre">{tool,</span> <span class="pre">prompt,</span>
+<span class="pre">route,</span> <span class="pre">bind}</span></code>; a person confirms every call
+(<a class="reference internal" href="#actions-outside-the-control-system">Actions outside the control system</a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools.deny_in_jobs</span></code> [false]</p></td>
 <td><p>No dispatch job runs any of the app’s tools.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools.shown_when</span></code> [<code class="docutils literal notranslate"><span class="pre">always</span></code>]</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tools.shown_when</span></code> [<code class="docutils literal notranslate"><span class="pre">always</span></code>]</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">panel</span></code>: the tool server is present only where the login shows the
 panel.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tools.errors.unreachable</span></code>, <code class="docutils literal notranslate"><span class="pre">tools.errors.refused</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tools.errors.unreachable</span></code>, <code class="docutils literal notranslate"><span class="pre">tools.errors.refused</span></code></p></td>
 <td><p>The sentences the agent sees for a backend that does not answer, and
 for a refused call.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">audit_identity</span></code> [<code class="docutils literal notranslate"><span class="pre">name</span></code>]</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">audit_identity</span></code> [<code class="docutils literal notranslate"><span class="pre">name</span></code>]</p></td>
 <td><p>The name the containers’ spool and state directories file under;
 refused on an app with no container.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vendor</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vendor</span></code></p></td>
 <td><p>Files fetched into the app at build: <code class="docutils literal notranslate"><span class="pre">{url,</span> <span class="pre">into,</span> <span class="pre">sha256}</span></code> or
 <code class="docutils literal notranslate"><span class="pre">{package,</span> <span class="pre">version,</span> <span class="pre">file,</span> <span class="pre">into,</span> <span class="pre">sha256}</span></code> (an npm package through
 the CDN).</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">skills</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">skills</span></code></p></td>
 <td><p>The skills the app carries, each <code class="docutils literal notranslate"><span class="pre">skills/&lt;name&gt;/SKILL.md</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">agents</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">agents</span></code></p></td>
 <td><p>The subagents the app carries, each <code class="docutils literal notranslate"><span class="pre">agents/&lt;name&gt;.md</span></code>
 (<a class="reference internal" href="#subagents">Subagents</a>).</p></td>
 </tr>
@@ -1644,6 +1754,10 @@ are listed in <code class="docutils literal notranslate"><span class="pre">ospre
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-tool-server">The tool server</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-panel">The panel</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writes-and-approvals">Writes and approvals</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#actions-outside-the-control-system">Actions outside the control system</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#read-a-canopy-draft">Read a CANOPY draft</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#logins">Logins</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#per-deployment-container-settings">Per-deployment container settings</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#skills-and-agent-parity">Skills and agent parity</a></li>
