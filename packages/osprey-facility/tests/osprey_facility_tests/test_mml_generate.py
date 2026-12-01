@@ -1522,6 +1522,16 @@ def test_the_export_writes_parts_install_and_manifest_twice_alike(
     assert {p.relative_to(tmp_path / "out").as_posix() for p in written} == set(first)
 
 
+@pytest.mark.parametrize(
+    "name", ["../outside.m", "a/../../outside.m", "/abs/outside.m", "a//b.m", "./a.m", "a\\b.m"]
+)
+def test_a_generated_file_is_never_written_outside_its_folder(name: str, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    with pytest.raises(gen.GenerateError, match="inside its folder"):
+        gen.write_files({"ok.m": b"1", name: b"2"}, out)
+    assert not (tmp_path / "outside.m").exists()
+
+
 def test_a_conversion_parameter_step_reads_the_conversion(
     records_facility: Path, tmp_path: Path
 ) -> None:

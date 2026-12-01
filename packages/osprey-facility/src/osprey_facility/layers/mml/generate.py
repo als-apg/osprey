@@ -1982,11 +1982,18 @@ def export(
 
 def write_files(files: Mapping[str, bytes], out: str | Path) -> list[Path]:
     """Write ``files`` (paths relative to ``out``) into the folder ``out``; the
-    written paths, sorted."""
+    written paths, sorted. A path that would leave ``out`` is refused, and nothing
+    of it is written."""
     folder = Path(out)
+    root = folder.resolve()
     written = []
     for name, data in files.items():
+        parts = name.split("/")
+        if "\\" in name or any(part in ("", ".", "..") for part in parts):
+            raise GenerateError(f"{name}: a generated file's path is relative, inside its folder")
         target = folder / name
+        if not target.resolve().is_relative_to(root):
+            raise GenerateError(f"{name}: a generated file's path is relative, inside its folder")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         written.append(target)
