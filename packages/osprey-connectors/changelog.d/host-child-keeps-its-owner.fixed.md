@@ -1,0 +1,1 @@
+A connector-host child selects its gateway for the owner its pool key names, or as refused when the key names none. A child for no owner under a bound tree had selected the write gateway, and the pool refused it as disagreeing with its own verdict.

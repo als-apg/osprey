@@ -112,9 +112,10 @@ READOUT_IDENTITY: dict[str, float] = {
     "polarity": 1.0,
 }
 
-#: The supply calibration fields a magnet setpoint carries, each at its
-#: identity: a supply that delivers exactly what it was commanded.
-SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0}
+#: The supply fields a magnet setpoint carries, each at its identity: a supply
+#: that delivers exactly what it was commanded. ``polarity`` is the way the
+#: supply is wired, apart from its calibration error.
+SUPPLY_IDENTITY: dict[str, float] = {"cal_factor": 1.0, "cal_offset": 0.0, "polarity": 1.0}
 
 _SUPPLY_PREFIX = "supply_"
 
@@ -148,8 +149,8 @@ BUTTON_GAIN_ATTRIBUTE_PREFIX = "readout_gain_button_"
 #: real error of it: a frequency offset, a voltage scale error, a phase
 #: (time lag) offset.
 SUPPLY_FIELDS: dict[str, tuple[str, ...]] = {
-    "PolynomB": ("cal_factor", "cal_offset"),
-    "KickAngle": ("cal_factor", "cal_offset"),
+    "PolynomB": ("cal_factor", "cal_offset", "polarity"),
+    "KickAngle": ("cal_factor", "cal_offset", "polarity"),
     "Frequency": ("cal_offset",),
     "Voltage": ("cal_factor",),
     "TimeLag": ("cal_offset",),
@@ -160,8 +161,8 @@ MAX_MONITOR_GAIN = 10.0
 MAX_MONITOR_ROLL_RAD = 0.1
 #: A button's gain, inclusive: 0 is a dead button.
 BUTTON_GAIN_BOUNDS: tuple[float, float] = (0.0, MAX_MONITOR_GAIN)
-#: A factor of -1 is a polarity flip; a magnitude beyond 5x is never a real
-#: calibration error.
+#: A factor beyond 5x is never a real calibration error. A factor states no
+#: sign: a supply wired the wrong way is its ``polarity``.
 MAX_CALIBRATION_FACTOR = 5.0
 
 #: Fault field -> its inclusive (min, max). A field absent here is bounded by
@@ -170,7 +171,7 @@ FAULT_BOUNDS: dict[str, tuple[float, float]] = {
     "gain": (MIN_MONITOR_GAIN, MAX_MONITOR_GAIN),
     "noise": (0.0, math.inf),
     ROLL: (-MAX_MONITOR_ROLL_RAD, MAX_MONITOR_ROLL_RAD),
-    "cal_factor": (-MAX_CALIBRATION_FACTOR, MAX_CALIBRATION_FACTOR),
+    "cal_factor": (0.0, MAX_CALIBRATION_FACTOR),
 }
 
 #: The misalignment fields of an element error, each at its identity.
@@ -310,19 +311,21 @@ def bpm_read(
     return reading_x, reading_y
 
 
-def magnet_cal(setpoint: float, *, factor: float = 1.0, offset: float = 0.0) -> float:
+def magnet_cal(
+    setpoint: float, *, factor: float = 1.0, offset: float = 0.0, polarity: float = 1.0
+) -> float:
     """The value a supply delivers when ``setpoint`` is commanded.
 
     Args:
         setpoint: The commanded value, in the hardware unit.
-        factor: Multiplicative calibration error; ``-1.0`` is a polarity flip,
-            ``1.3`` a 30% error.
+        factor: Multiplicative calibration error; ``1.3`` is a 30% error.
         offset: Additive calibration error, in the unit of ``setpoint``.
+        polarity: ``-1.0`` for a supply wired the wrong way, else ``1.0``.
 
     Returns:
-        ``setpoint * factor + offset``.
+        ``(setpoint * factor + offset) * polarity``.
     """
-    return setpoint * factor + offset
+    return (setpoint * factor + offset) * polarity
 
 
 def supply_attribute(setpoint: str, field: str) -> str:
@@ -333,7 +336,7 @@ def supply_attribute(setpoint: str, field: str) -> str:
 
     Args:
         setpoint: The setpoint's address.
-        field: ``cal_factor`` or ``cal_offset``.
+        field: ``cal_factor``, ``cal_offset`` or ``polarity``.
 
     Returns:
         ``supply_<field>[<setpoint>]``.
@@ -342,18 +345,23 @@ def supply_attribute(setpoint: str, field: str) -> str:
 
 
 def supply_calibration(element: Any, setpoint: str) -> dict[str, float]:
-    """:func:`magnet_cal`'s ``factor`` and ``offset`` for one setpoint, as ``element`` holds them.
+    """:func:`magnet_cal`'s keywords for one setpoint, as ``element`` holds them.
 
     Args:
         element: The deck element the setpoint's calibration sits on.
         setpoint: The setpoint's address.
 
     Returns:
-        The two keywords, each at identity where the element carries none.
+        ``factor``, ``offset`` and ``polarity``, each at identity where the
+        element carries none.
     """
     return {
         keyword: float(getattr(element, supply_attribute(setpoint, field), SUPPLY_IDENTITY[field]))
-        for keyword, field in (("factor", "cal_factor"), ("offset", "cal_offset"))
+        for keyword, field in (
+            ("factor", "cal_factor"),
+            ("offset", "cal_offset"),
+            ("polarity", "polarity"),
+        )
     }
 
 
@@ -503,7 +511,7 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
     carries it. Where the settings' turn-by-turn block states a pickup for
     the monitor, that record also carries one gain per button,
     ``button_1`` to ``button_<N>``. A setpoint (``direction: write``) on ``PolynomB`` or
-    ``KickAngle`` carries ``cal_factor`` and ``cal_offset``; a cavity setpoint
+    ``KickAngle`` carries ``cal_factor``, ``cal_offset`` and ``polarity``; a cavity setpoint
     carries one of the two (:data:`SUPPLY_FIELDS`): ``cal_offset`` on
     ``Frequency`` and on ``TimeLag``, ``cal_factor`` on ``Voltage``.
 

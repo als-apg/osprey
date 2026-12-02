@@ -750,6 +750,13 @@ keys:
       Injected by the build from the profile's `gchat_bridge.mentions`, which is
       the one knob; rendered as GCHAT_MENTIONS.
     default: true
+  services.gchat_bridge.progress_card:
+    rendered: false
+    evidence: 'services\.gchat_bridge\.progress_card is sameas false'
+    note: >-
+      Injected by the build from the profile's `gchat_bridge.progress_card`,
+      which is the one knob; rendered as GCHAT_PROGRESS_CARD.
+    default: true
   services.teams_bridge.image:
     rendered: false
     evidence: 'OSPREY_TEAMS_BRIDGE_IMAGE:-\{\{ services\.teams_bridge\.image'
@@ -3840,6 +3847,14 @@ keys:
       passed as CANOPY_VOLE__GLOBAL_BYTES_MAX. A value that is not an integer
       keeps the default.
     default: 268435456
+  web.panels.canopy.max_array_elements:
+    rendered: false
+    evidence: 'settings\.get\("max_array_elements"\)'
+    note: >-
+      The longest waveform, in elements, that CANOPY passes on to a screen,
+      passed as CANOPY_EPICS__MAX_ARRAY_ELEMENTS; a longer one is shown cut to
+      this length. A value that is not a positive integer keeps the default.
+    default: 100000
   web.panels.canopy.theme_file:
     path: protect
     evidence: '_panel_settings\(config\)\.get\("theme_file"\)'

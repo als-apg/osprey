@@ -1873,6 +1873,7 @@ class Seed(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
     nominal: Optional[Any] = Field(default=None, description="""The value at start, of the channel's value_type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    nominal_file: Optional[str] = Field(default=None, description="""On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     noise: Optional[Noise] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Scenario']} })
     drift: Optional[Drift] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     clamp: Optional[list[Any]] = Field(default=None, description="""[low, high]; either side may be null.""", min_length=2, max_length=2, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed'], 'list_elements_ordered': True} })
@@ -1883,6 +1884,7 @@ class Seed(ConfiguredBaseModel):
     topoff_lifetime: Optional[TopoffLifetime] = Field(default=None, description="""The lifetime of a `topoff` channel, read as a constant.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     follows: Optional[str] = Field(default=None, description="""On a readback a setpoint names as its `pair`: the setpoint the simulation copies a write from into this readback, or `none` for no setpoint. Without it the simulation follows the readback when exactly one setpoint names it and the two hold values of one type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     responds: Optional[Responds] = Field(default=None, description="""On a status: after each write to the command `to` the simulated channel reads `value` for `for_s` seconds, then its `idle`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    momentary: Optional[Momentary] = Field(default=None, description="""On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
 
 
 class Topoff(ConfiguredBaseModel):
@@ -1932,8 +1934,17 @@ class Responds(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
     to: str = Field(default=..., description="""The address of the command whose write starts the act.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
-    for_s: float = Field(default=..., description="""The seconds the status reads `value`; above 0.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
+    for_s: float = Field(default=..., description="""The seconds the status reads `value`; above 0.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds', 'Momentary']} })
     value: Optional[Any] = Field(default=None, description="""The value while the act runs, typed by the channel like `idle`; left out on a status of two labels, the build writes the label that is not `idle` and records `simulation.responds.value` in `provenance.defaults`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds']} })
+
+
+class Momentary(ConfiguredBaseModel):
+    """
+    A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    for_s: float = Field(default=..., description="""The seconds the command reads a written value; above 0.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Responds', 'Momentary']} })
 
 
 class GateInput(ConfiguredBaseModel):
@@ -2064,11 +2075,11 @@ class Model(ConfiguredBaseModel):
 
 class ModelInput(ConfiguredBaseModel):
     """
-    One record another model of the facility wires, read by this model as an input.
+    One channel this model reads as an input and does not wire: a record another model of the facility wires, or a channel no model wires.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    address: str = Field(default=..., description="""The address another model wires.""", json_schema_extra = { "linkml_meta": {'domain_of': ['GateInput',
+    address: str = Field(default=..., description="""The channel's address.""", json_schema_extra = { "linkml_meta": {'domain_of': ['GateInput',
                        'LinearTerm',
                        'ModelInput',
                        'Wiring',
@@ -2121,6 +2132,7 @@ class Slice(ConfiguredBaseModel):
 
     element: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
     weight: Optional[float] = Field(default=None, description="""Absent means 1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice']} })
+    factor: Optional[float] = Field(default=None, description="""What this element gives of its design at the same setpoint, a number above 0; absent means 1. It is no part of the start value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice']} })
     device: Optional[str] = Field(default=None, description="""Absent means the channel's device.""", json_schema_extra = { "linkml_meta": {'domain_of': ['OnTarget', 'Slice', 'RelationEnd']} })
     curve: Optional[Curve] = Field(default=None, description="""This slice's own hardware-to-physics conversion; absent means the record's `calibration.curve`. The first slice states none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Slice', 'Calibration']} })
 
@@ -2423,6 +2435,7 @@ TopoffLifetime.model_rebuild()
 Pulse.model_rebuild()
 Gate.model_rebuild()
 Responds.model_rebuild()
+Momentary.model_rebuild()
 GateInput.model_rebuild()
 Noise.model_rebuild()
 Tolerance.model_rebuild()

@@ -807,6 +807,12 @@ restart of a terminal.
      - ``268435456``
      - Ceiling in bytes on the live-value buffers one user's CANOPY keeps in
        memory (256 MiB). A value that is not an integer keeps the default.
+   * - ``web.panels.canopy.max_array_elements``
+     - ``100000``
+     - The longest waveform, in elements, that CANOPY passes on to a screen.
+       A longer one is shown cut to this length, with a note on the value.
+       Raise it where the facility serves longer waveforms. A value that is
+       not a positive integer keeps the default.
    * - ``web.panels.canopy.theme_file``
      - unset
      - A colour theme for the panel. A relative path is read from the project

@@ -31,6 +31,7 @@ __all__ = [
     "GateRecord",
     "LinearTerm",
     "ModelEntry",
+    "MomentaryRecord",
     "NoiseRecord",
     "PulseRecord",
     "ResolvedCoupling",
@@ -124,6 +125,12 @@ class RespondsRecord(TypedDict):
     value: str | int
 
 
+class MomentaryRecord(TypedDict):
+    """A ``momentary`` seed: the seconds a command reads a written value before its nominal."""
+
+    for_s: float
+
+
 class SeedRecord(TypedDict, total=False):
     """One channel's seed in ``seeds.json``."""
 
@@ -137,6 +144,7 @@ class SeedRecord(TypedDict, total=False):
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord
     responds: RespondsRecord
+    momentary: MomentaryRecord
 
 
 class ChannelRecord(TypedDict):

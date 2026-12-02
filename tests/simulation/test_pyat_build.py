@@ -123,7 +123,8 @@ class TestFaultVariables:
         roster = engine.fault_variables(demo["wiring"])
         assert f"{MONITOR_X}/roll" in roster
         assert "SR:DIAG:BPM:01:POSITION:Y/roll" not in roster
-        assert roster[f"{CORRECTOR}/cal_factor"].value_range == (-5.0, 5.0)
+        assert roster[f"{CORRECTOR}/cal_factor"].value_range == (0.0, 5.0)
+        assert roster[f"{CORRECTOR}/polarity"].options == (-1.0, 1.0)
 
     def test_each_slot_names_the_element_its_address_is_wired_to(self, demo):
         roster = engine.fault_variables(demo["wiring"])

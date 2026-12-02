@@ -9,7 +9,12 @@ but ``injection_element`` defaulted:
 * ``turns`` and ``trigger_sample`` -- a shot tracks ``turns`` turns, and every
   turn array holds ``trigger_sample + turns`` samples, injected turn 1 at index
   ``trigger_sample``;
+* ``samples`` -- the samples of every turn array where the record is longer
+  than that, a whole number of ``trigger_sample + turns`` or more. The samples
+  after the last tracked turn read the beam as that turn left it;
 * ``particles`` -- the particles of one tracked bunch;
+* ``processes`` -- the processes a shot's particles are tracked on, 1 unless
+  stated;
 * ``launch`` -- the launch offsets, a map of ``x px y py delta ct``;
 * ``emittance_x``, ``emittance_y``, ``sigma_delta``, ``sigma_z`` -- the
   bunch's size;
@@ -63,8 +68,8 @@ the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
 the record is worth (1 by default), and a ``pulse``, the share of the kick the
 bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
-``start``, the value the record holds from the start, in the record's own unit
-(0 by default). A shot is kicked at the record's element by what the record
+``start``, the record's setting at boot and after a reset, in the record's own
+unit (0 by default). A shot is kicked at the record's element by what the record
 holds; the closed orbit is not. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
@@ -182,7 +187,9 @@ KEYS: frozenset[str] = frozenset(
         "injection_element",
         "turns",
         "trigger_sample",
+        "samples",
         "particles",
+        "processes",
         "launch",
         "twiss",
         "mismatch",
@@ -200,7 +207,7 @@ KEYS: frozenset[str] = frozenset(
 
 #: The signals a monitor element's records carry.
 MONITOR_SIGNALS: frozenset[str] = frozenset({"arm", "armed", "turn_x", "turn_y", "turn_sum"})
-#: The array signals: ``trigger_sample + turns`` samples per monitor.
+#: The array signals: the block's ``samples`` per monitor.
 ARRAY_SIGNALS: frozenset[str] = frozenset({"turn_x", "turn_y", "turn_sum"})
 #: The static launch offset's signals, in :data:`LAUNCH_KEYS`' order: each
 #: is added to its launch coordinate.
@@ -315,7 +322,10 @@ class TurnSettings:
         injection_index: That element's index in the deck.
         turns: The turns one shot tracks.
         trigger_sample: The samples a turn array holds before turn 1.
+        samples: The samples of one turn array, ``trigger_sample + turns``
+            or more.
         particles: The particles of a tracked bunch.
+        processes: The processes a shot's particles are tracked on.
         launch: Six launch offsets in pyAT's order ``x px y py delta ct``.
         emittance_x: Horizontal emittance, metre-radians.
         emittance_y: Vertical emittance, metre-radians.
@@ -355,6 +365,13 @@ class TurnSettings:
     pickup: Pickup | None = None
     pickups: tuple[tuple[str, Pickup], ...] = ()
     levels: tuple[tuple[str, MonitorLevel], ...] = ()
+    samples: int = 0
+    processes: int = 1
+
+    def __post_init__(self) -> None:
+        """Give an array its shortest length where the block states none."""
+        if not self.samples:
+            object.__setattr__(self, "samples", self.trigger_sample + self.turns)
 
     def level_of(self, monitor: str) -> MonitorLevel | None:
         """The known signal level of the monitor at deck element ``monitor``.
@@ -380,11 +397,6 @@ class TurnSettings:
             if element == monitor:
                 return pickup
         return self.pickup
-
-    @property
-    def samples(self) -> int:
-        """The samples of one turn array: ``trigger_sample + turns``."""
-        return self.trigger_sample + self.turns
 
 
 def _block(settings: Any) -> Any:
@@ -576,7 +588,9 @@ def normalise(
 
     turns = whole("turns", DEFAULT_TURNS, 1)
     trigger_sample = whole("trigger_sample", DEFAULT_TRIGGER_SAMPLE, 0)
+    samples = whole("samples", trigger_sample + turns, trigger_sample + turns)
     particles = whole("particles", DEFAULT_PARTICLES, 1)
+    processes = whole("processes", 1, 1)
     tone_period = whole("tone_period", DEFAULT_TONE_PERIOD, 1)
     launch_map = sub_map("launch", LAUNCH_KEYS)
     launch = tuple(
@@ -830,7 +844,9 @@ def normalise(
         injection_index=index_of(element),
         turns=turns,
         trigger_sample=trigger_sample,
+        samples=samples,
         particles=particles,
+        processes=processes,
         launch=launch,
         jitter=jitter,
         twiss=InjectedTwiss(**twiss),
@@ -896,7 +912,7 @@ def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
 
 
 def kick_start(record: Any) -> float:
-    """The value a :data:`PULSED_KICK` record holds from the start, in its own unit.
+    """A :data:`PULSED_KICK` record's setting at boot and after a reset, in its own unit.
 
     The engine block's ``start``, or the signal's 0 when it states none. The
     record's ``scale`` makes it the kick, as it does a written value.
@@ -909,7 +925,7 @@ def kick_start(record: Any) -> float:
     if start is None:
         return SIGNALS[PULSED_KICK]
     if not _is_number(start):
-        raise ValueError(f"{field(record, 'address')}: start {start!r} is not a number")
+        raise ValueError(f"{field(record, 'address')}: start {start!r} is not a finite number")
     return float(start)
 
 

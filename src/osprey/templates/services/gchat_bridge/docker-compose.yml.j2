@@ -190,6 +190,10 @@ services:
       # config without the key (hand-edited or older) renders the default, on.
       # `sameas false` so that only an explicit false turns mentions off.
       GCHAT_MENTIONS: "{{ 'false' if services.gchat_bridge.mentions is sameas false else 'true' }}"
+      # Whether the "on it" reply becomes a card showing what the run is doing
+      # until the answer arrives. From the profile's gchat_bridge.progress_card,
+      # with the same rule: only an explicit false turns the card off.
+      GCHAT_PROGRESS_CARD: "{{ 'false' if services.gchat_bridge.progress_card is sameas false else 'true' }}"
 {% if 'event_dispatcher' in deployed_services %}
 {%- if bridge_on_host %}
       # Co-deployed dispatcher, addressed across the HOST namespace: this

@@ -941,3 +941,116 @@ def test_resolve_plan_args_refuses_a_set_whose_factory_raises() -> None:
         plan_fields.resolve_plan_args(_Broken, {"span": 1.0})
 
     assert not isinstance(excinfo.value, ValidationError)
+
+
+# ---------------------------------------------------------------------------
+# fixed: a channel field the plan states and no operator chooses
+# ---------------------------------------------------------------------------
+
+
+class _FixedParams(BaseModel):
+    """A plan that fires one stated command and records two stated monitors."""
+
+    span: float = 1.0
+    command: TriggeredChannel = plan_fields.fixed("CMD:FIRE")
+    monitors: ReadableChannels = plan_fields.fixed(["MON:1", "MON:2"])
+
+
+def test_a_fixed_field_keeps_its_role_and_is_marked_in_the_schema() -> None:
+    assert channel_roles(_FixedParams) == [("command", "triggered"), ("monitors", "readable")]
+    assert plan_fields.fixed_fields(_FixedParams) == ["command", "monitors"]
+
+    properties = _FixedParams.model_json_schema()["properties"]
+    assert properties["monitors"][plan_fields.FIXED_KEY] is True
+    assert properties["monitors"][plan_fields.CHANNEL_ROLE_KEY] == "readable"
+    assert properties["monitors"]["default"] == ["MON:1", "MON:2"]
+    assert properties["command"]["default"] == "CMD:FIRE"
+    assert plan_fields.FIXED_KEY not in properties["span"]
+
+
+def test_a_fixed_field_is_part_of_the_resolved_arguments() -> None:
+    """The run's arguments state the fixed channels, so every consumer that
+    reads channels out of the arguments reads these too."""
+    resolved = plan_fields.resolve_plan_args(_FixedParams, {"span": 2.0})
+
+    assert resolved == {"span": 2.0, "command": "CMD:FIRE", "monitors": ["MON:1", "MON:2"]}
+    assert declared_channels(_FixedParams, resolved) == ["CMD:FIRE", "MON:1", "MON:2"]
+
+
+def test_two_resolutions_of_a_fixed_list_do_not_share_it() -> None:
+    first = _FixedParams()
+    first.monitors.append("MON:3")
+
+    assert _FixedParams().monitors == ["MON:1", "MON:2"]
+
+
+def test_a_fixed_field_takes_its_own_value_and_no_other() -> None:
+    assert validate_field_value(_FixedParams, "monitors", ["MON:1", "MON:2"]) == ["MON:1", "MON:2"]
+    assert validate_field_value(_FixedParams, "command", "CMD:FIRE") == "CMD:FIRE"
+
+    with pytest.raises(ValidationError) as excinfo:
+        validate_field_value(_FixedParams, "monitors", ["MON:9"])
+
+    error = excinfo.value.errors()[0]
+    assert error["type"] == "fixed_field"
+    assert "fixes this field" in error["msg"]
+
+
+def test_the_model_itself_refuses_another_value_for_a_fixed_field() -> None:
+    """The worker judges an item by the plan's model alone, so the refusal has
+    to be the model's own."""
+    assert _FixedParams.model_validate({"monitors": ["MON:1", "MON:2"]}).monitors == [
+        "MON:1",
+        "MON:2",
+    ]
+
+    with pytest.raises(ValidationError) as excinfo:
+        _FixedParams.model_validate({"monitors": ["MON:2", "MON:1"]})
+
+    assert excinfo.value.errors()[0]["type"] == "fixed_field"
+
+
+def test_resolve_plan_args_refuses_another_value_for_a_fixed_field() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        plan_fields.resolve_plan_args(_FixedParams, {"command": "CMD:OTHER"})
+
+    error = excinfo.value.errors()[0]
+    assert error["loc"] == ("command",)
+    assert "fixes this field" in error["msg"]
+
+
+def test_check_fixed_fields_passes_a_model_that_fixes_channel_fields() -> None:
+    plan_fields.check_fixed_fields(_FixedParams)
+    plan_fields.check_fixed_fields(_Params)
+
+
+def test_check_fixed_fields_refuses_a_fixed_field_that_holds_no_channel() -> None:
+    class _FixedNumber(BaseModel):
+        span: float = Field(1.0, json_schema_extra={plan_fields.FIXED_KEY: True})
+
+    with pytest.raises(ValueError, match="'span'.*only a channel field"):
+        plan_fields.check_fixed_fields(_FixedNumber)
+
+
+def test_check_fixed_fields_refuses_the_schema_mark_without_a_stated_value() -> None:
+    """The mark alone would hide a field the model does not hold."""
+
+    class _NoValue(BaseModel):
+        monitors: ReadableChannels = Field(
+            default_factory=list, json_schema_extra={plan_fields.FIXED_KEY: True}
+        )
+
+    with pytest.raises(ValueError, match="'monitors'.*states no value"):
+        plan_fields.check_fixed_fields(_NoValue)
+
+
+def test_check_fixed_fields_refuses_a_fixed_field_of_a_nested_model() -> None:
+    class _FixedAxis(BaseModel):
+        setpoint: MovableChannel = plan_fields.fixed("COR1")
+        start: float
+
+    class _Nested(BaseModel):
+        axes: list[_FixedAxis]
+
+    with pytest.raises(ValueError, match=r"'axes\[\]\.setpoint'.*own field of PARAMS"):
+        plan_fields.check_fixed_fields(_Nested)

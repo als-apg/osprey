@@ -1072,7 +1072,7 @@ def test_bpm_polarity_negates_the_demo_monitor_on_both_planes(
     assert both[x] == pytest.approx(-plain.get(x))
 
 
-@pytest.mark.parametrize("name", ["pyat", "injection"])
+@pytest.mark.parametrize("name", ["pyat", "injection", "ladder"])
 def test_the_composite_finds_each_bundled_engine_under_the_engine_group(name: str) -> None:
     """R7: the installed bundled engines resolve through the composite's own lookup."""
     found = {point.name: point.value for point in metadata.entry_points(group=ENGINE_GROUP)}

@@ -501,7 +501,7 @@ def _selection_writes_enabled(connector: ControlSystemConnector) -> bool:
     connector with no posture to read went through no write gateway.
     """
     try:
-        return bool(connector._writes_enabled)
+        return bool(connector._gateway_writes_enabled)
     except (AttributeError, FileNotFoundError, KeyError, RuntimeError):
         return False
 
@@ -1001,6 +1001,11 @@ def main(argv: list[str] | None = None) -> int:
     marks.mark("main")
     del argv  # the launch contract carries no arguments; config arrives on the wire
     removed = scrub_epics_env()
+    # A child answers for the owner its pool key stamped, or for nobody: no
+    # call it serves binds another, so its gateway is never chosen for one.
+    from osprey_connectors import posture_store
+
+    posture_store.keep_to_stamped_owner()
     channel_fd = _claim_frame_channel()
     # Handlers on stderr, explicitly: a record that reached stdout would sit in
     # the middle of a frame. Nothing here calls the framework's

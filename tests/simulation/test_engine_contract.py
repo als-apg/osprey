@@ -39,6 +39,7 @@ SOLVE_CALLERS = (
 FRAMEWORK_ENGINES = {
     "pyat": "osprey.simulation.engines.pyat",
     "injection": "osprey.simulation.engines.injection",
+    "ladder": "osprey.simulation.engines.ladder",
 }
 
 

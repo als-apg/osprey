@@ -57,6 +57,7 @@ services:
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-assistant/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run
+      - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets
       - OSPREY_TERMINAL_LANDING_URL=http://dls-deploy.dls.example.org:10000
       - OSPREY_TERMINAL_BIND_HOST=127.0.0.1
       - OSPREY_TERMINAL_WEB_PORT=10100
@@ -89,6 +90,12 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - ./var/guarded_run:/app/dls_controls-assistant/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group (OSPREY_CANOPY_VALUE_SETS_DIR above).
+      - ./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The
@@ -143,6 +150,7 @@ services:
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-assistant/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run
+      - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets
       - OSPREY_TERMINAL_LANDING_URL=http://dls-deploy.dls.example.org:10000
       - OSPREY_TERMINAL_BIND_HOST=127.0.0.1
       - OSPREY_TERMINAL_WEB_PORT=10101
@@ -175,6 +183,12 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - ./var/guarded_run:/app/dls_controls-assistant/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group (OSPREY_CANOPY_VALUE_SETS_DIR above).
+      - ./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The
@@ -229,6 +243,7 @@ services:
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-logbook/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-logbook/var/guarded_run
+      - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-logbook/var/canopy_value_sets
       - OSPREY_TERMINAL_LANDING_URL=http://dls-deploy.dls.example.org:10000
       - OSPREY_TERMINAL_BIND_HOST=127.0.0.1
       - OSPREY_TERMINAL_WEB_PORT=10199
@@ -262,6 +277,12 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - ./var/guarded_run:/app/dls_controls-logbook/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group (OSPREY_CANOPY_VALUE_SETS_DIR above).
+      - ./var/canopy_value_sets:/app/dls_controls-logbook/var/canopy_value_sets
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The
