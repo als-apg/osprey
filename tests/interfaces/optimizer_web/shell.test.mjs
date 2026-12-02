@@ -367,4 +367,123 @@ describe('createShell', () => {
     expect($('#edge-label').textContent).toBe('Run');
     expect($('#edge-dot').hidden).toBe(true);
   });
+
+  describe('the inspector drawer of a live run', () => {
+    let tile = 0;
+    /**
+     * Mount the shell on a tile `px` wide (the shell reads the root's width).
+     *
+     * @param {number} px
+     */
+    function mountTile(px) {
+      tile = px;
+      Object.defineProperty(document.getElementById('optimizer-root'), 'clientWidth', {
+        configurable: true,
+        get: () => tile,
+      });
+      return mount();
+    }
+    const drawer = () => document.getElementById('main')?.dataset.drawer;
+    const WAITING = RUN({ write_authorization: { state: 'awaiting' } });
+
+    test('a narrow tile opens it once, without taking the focus', () => {
+      const { show, $ } = mountTile(800);
+      show(WAITING);
+      expect(drawer()).toBe('open');
+      expect($('#edge-tab').getAttribute('aria-expanded')).toBe('true');
+      expect($('#inspector').hasAttribute('inert')).toBe(false);
+      expect($('#inspector').contains(document.activeElement)).toBe(false);
+      show(WAITING);
+      expect(drawer()).toBe('open');
+    });
+
+    test('closed, it stays closed for that run across polls and state changes', () => {
+      const { show } = mountTile(800);
+      show(WAITING);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(drawer()).toBe('closed');
+      show(WAITING);
+      expect(drawer()).toBe('closed');
+      show(RUN({}));
+      expect(drawer()).toBe('closed');
+      show(RUN({ status: 'paused' }));
+      expect(drawer()).toBe('closed');
+      show(RUN({}));
+      expect(drawer()).toBe('closed');
+    });
+
+    test('left open, it stays open while the run moves from waiting to running and paused', () => {
+      const { show } = mountTile(800);
+      show(WAITING);
+      show(RUN({}));
+      show(RUN({ status: 'paused' }));
+      expect(drawer()).toBe('open');
+    });
+
+    test('a second run opens it once more, and only once', () => {
+      const { shell, show, $ } = mountTile(800);
+      show(RUN({}));
+      $('#edge-tab').click();
+      expect(drawer()).toBe('closed');
+      show(RUN({ status: 'completed' }));
+      expect(drawer()).toBe('closed');
+      const second = RUN({ job_id: 'j2', write_authorization: { state: 'awaiting' } });
+      show(second);
+      expect(drawer()).toBe('open');
+      shell.fillInspector({ title: 'Run', body: [] });
+      $('#inspector [aria-label="Close the inspector"]').click();
+      expect(drawer()).toBe('closed');
+      show(second);
+      show(RUN({ job_id: 'j2' }));
+      expect(drawer()).toBe('closed');
+    });
+
+    test('an ended run does not open it by itself', () => {
+      const { show } = mountTile(800);
+      show(RUN({ status: 'completed' }));
+      expect(drawer()).toBe('closed');
+    });
+
+    test('a wide tile keeps the inspector beside the stage', () => {
+      const { show, $ } = mountTile(1400);
+      show(WAITING);
+      show(RUN({}));
+      expect(drawer()).toBe('closed');
+      expect($('#edge-tab').getAttribute('aria-expanded')).toBe('false');
+      expect($('#inspector').hasAttribute('inert')).toBe(false);
+    });
+
+    test('a tile that narrows during the run opens it once', () => {
+      /** @type {((entries: unknown[]) => void)[]} */
+      const resized = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          /** @param {(entries: unknown[]) => void} callback */
+          constructor(callback) {
+            resized.push(callback);
+          }
+          observe() {}
+          disconnect() {}
+        }
+      );
+      try {
+        const { show } = mountTile(1400);
+        show(RUN({}));
+        /** @param {number} px */
+        const resize = (px) => {
+          tile = px;
+          for (const callback of resized) callback([]);
+        };
+        resize(800);
+        expect(drawer()).toBe('open');
+        resize(1400);
+        expect(drawer()).toBe('closed');
+        resize(800);
+        expect(drawer()).toBe('closed');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
 });

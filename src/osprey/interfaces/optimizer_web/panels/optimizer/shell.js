@@ -15,6 +15,11 @@
  * the inspector a drawer over the stage, opened from an edge tab; Escape
  * closes it. On a screen where the decision is in the inspector (set-up,
  * review, a past run) the drawer opens by itself when the screen changes.
+ * The page of a live run (starting, waiting for approval, running, paused)
+ * opens it by itself once per run, so its knobs come into sight; the run page
+ * puts the drawer below its header, so Pause, Cancel and the write request
+ * stay in sight. Once closed, the drawer stays closed for that run, also when
+ * the run moves between those states.
  *
  * @module shell
  */
@@ -92,6 +97,17 @@ const DRAWER_OPENS = new Set([
   'review-no-owner',
   'result',
 ]);
+
+/**
+ * The job of a live run's page (waiting for approval, running, paused);
+ * null on any other screen.
+ *
+ * @param {Screen|null} screen
+ * @returns {string|null}
+ */
+function liveJob(screen) {
+  return screen && RUN_SCREENS.includes(screen.id) ? (screen.job?.job_id ?? null) : null;
+}
 
 /**
  * @typedef {import('./store.js').State} State
@@ -308,6 +324,8 @@ export function createShell({ actions, doc = document }) {
   let identityKey = '';
   let narrow = false;
   let drawer = false;
+  /** @type {Set<string>} The live runs whose page has already opened the drawer by itself. */
+  const openedFor = new Set();
   /** @type {import('/design-system/js/info-popover.js').InfoPopoverHandle|null} */
   let popover = null;
 
@@ -347,12 +365,24 @@ export function createShell({ actions, doc = document }) {
     }
   }
 
+  /**
+   * Whether the drawer opens by itself now for the live run on screen: in a
+   * narrow tile, the first time only.
+   */
+  function opensForRun() {
+    const job = liveJob(last.screen);
+    if (!narrow || !job || openedFor.has(job)) return false;
+    openedFor.add(job);
+    return true;
+  }
+
   function measure() {
     const width = els.root.clientWidth;
     const next = width > 0 && width <= NARROW_PX;
     if (next === narrow) return;
     narrow = next;
     drawer = narrow && !!last.screen && DRAWER_OPENS.has(last.screen.id);
+    if (opensForRun()) drawer = true;
     applyDrawer();
   }
 
@@ -421,7 +451,8 @@ export function createShell({ actions, doc = document }) {
    * @param {Screen} screen
    */
   function update(state, screen) {
-    const moved = last.screen?.id !== screen.id;
+    const before = last.screen;
+    const moved = before?.id !== screen.id;
     last.state = state;
     last.screen = screen;
     els.root.dataset.screen = screen.id;
@@ -445,10 +476,12 @@ export function createShell({ actions, doc = document }) {
     els.edgeDot.hidden = !EDGE_DOT.has(screen.id);
     els.edge.title = `Open the inspector: ${EDGE_LABELS[screen.id].toLowerCase()}`;
     if (els.filter.value !== state.filter) els.filter.value = state.filter;
-    if (moved) {
-      drawer = narrow && DRAWER_OPENS.has(screen.id);
-      applyDrawer();
-    }
+    const was = drawer;
+    // A live run that moves between waiting, running and paused keeps the drawer as it is.
+    const sameRun = !!liveJob(screen) && liveJob(screen) === liveJob(before);
+    if (moved && !sameRun) drawer = narrow && DRAWER_OPENS.has(screen.id);
+    if (opensForRun()) drawer = true;
+    if (moved || drawer !== was) applyDrawer();
   }
 
   els.chip.addEventListener('click', () => {
