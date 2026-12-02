@@ -3,7 +3,7 @@
 A panel can be enabled with nothing behind it, and the hub's proxy answers 404
 for such a panel. So the shell may not ask: no list or stream read reaches
 ``/panel/artifacts`` until the panel's config endpoint names a url, and they
-stop when it no longer does. The sidebar reads nothing of
+stop when it no longer does. The sidebar does not read the service checks of
 ``/panel/system-health``, served or not. Each case runs the real hub and proxy;
 a served panel is a small backend that answers the routes the sidebar reads. A
 restarted hub is two things here: what the hub publishes changes, and the
@@ -178,7 +178,7 @@ def test_an_unserved_panel_is_never_asked(tmp_path, chromium_browser, enabled):
 
 
 def test_a_served_panel_works_as_ever(tmp_path, chromium_browser):
-    """Served from the start: the lists fill and the stream opens; Health is not read."""
+    """Served from the start: the lists fill and the stream opens; the checks are not read."""
     with (
         run_app_server(_companion()) as companion,
         live_chat_server(
@@ -194,7 +194,8 @@ def test_a_served_panel_works_as_ever(tmp_path, chromium_browser):
         routes = _sidebar_routes(asked)
         for route in ("/api/artifacts/session-list", "/api/focus", "/api/events"):
             assert any(route in url for url in routes), f"never read {route}: {routes}"
-        assert not any(_HEALTH in url for url in asked), f"the sidebar read Health: {asked}"
+        # The rail polls a served panel's /health; the service checks belong to the panel.
+        assert not any(url.endswith("/checks") for url in asked), f"read the checks: {asked}"
         page.context.close()
 
 
