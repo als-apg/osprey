@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-828-g23fdd124bf",
+  "reviewed_against": "2026.11.1-893-gfd0f662dd5",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "fe6a5f5f0dbe35893cb49c5badcff7c4b8233504d4d8d2dd6e205edc7c323c4f",
@@ -16,7 +16,7 @@
     "apps/scaffold-app/panel/panel.js": "7117730dcba27d531cd3318a87e359eb34b00fb0e4649366a913ddce7b0dc857",
     "apps/scaffold-app/pyproject.toml": "f1834724374bc101fbb5f614798acde0666b8010941ee5915938c868dd1eaade",
     "apps/scaffold-app/scaffold_app/__init__.py": "4e029b619ee610aaee8d84a38f95d436bab95680d937aa435e9611b296fe694f",
-    "apps/scaffold-app/scaffold_app/server.py": "f4e4658513c2042afc1db3b614acb7e3c9d9b70c36366cbdab834d175369a5eb",
+    "apps/scaffold-app/scaffold_app/server.py": "9d46f421a39ac47a2dee5e7460adc2b5d4e77cde58cd9bb264ee7d240737179e",
     "apps/scaffold-app/scaffold_app/tools.py": "bcf6045779fa327b2ea3a2eeafddd4ddf2f5aae9010bc76f57e90eddd3fe3662",
     "apps/scaffold-app/skills/scaffold-app/SKILL.md": "c73be6b7ef5a657cb35452f97017a83c9ea8d3ca62098dba2b00d07bcd1a37cf",
     "apps/scaffold-app/tests/panel.test.js": "6ca164f8e40e5b0e432d8854af637a4ab608764b9cc4f5e4a265e0880d570c33",

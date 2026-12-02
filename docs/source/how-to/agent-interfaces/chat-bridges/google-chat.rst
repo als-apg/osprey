@@ -237,7 +237,7 @@ like a mention of itself.
    twice or drop it, and conversations lose their thread of context.
 
 While the Agent Works
-====================
+=====================
 
 A question that takes minutes should not look ignored. The bridge answers a
 question at once with a one-line "on it" reply. While the agent works, the

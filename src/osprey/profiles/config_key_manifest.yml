@@ -3848,6 +3848,7 @@ keys:
       keeps the default.
     default: 268435456
   web.panels.canopy.max_array_elements:
+    rendered: false
     evidence: 'settings\.get\("max_array_elements"\)'
     note: >-
       The longest waveform, in elements, that CANOPY passes on to a screen,
