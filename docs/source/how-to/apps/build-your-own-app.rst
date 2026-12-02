@@ -212,8 +212,11 @@ to the backend; ``owner_from_header`` reads it and ``owner_target`` turns it
 into that login's control target, the machine its chip points at. The backend
 never chooses a machine itself, and the same route answers two operators from
 two machines when their chips differ. Two Channel Access machines are the
-exception: a process has one Channel Access context, so ``build_connector``
-refuses a second until the backend restarts.
+exception: a process has one Channel Access context, so the connector refuses
+a second machine with ``CaContextInUseError`` while a connector for the first
+is still connected, and the backend passes that sentence on. A backend that
+must serve both at once takes its connectors from a ``ConnectorHostPool``,
+which runs each machine's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it
