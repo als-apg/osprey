@@ -475,10 +475,9 @@ the consuming engine's own words:
        engine: <the consuming engine's words for this input>
 
 An input is never wiring: the consumer reads its value, and wires nothing.
-A channel no model wires is the texture's, which serves it whatever the
-render serves. The view carries each model's ``inputs`` only when
-it declares some. The build stops on the consuming model, naming the input,
-when:
+A channel no model wires is served by the texture in every render. The view
+carries each model's ``inputs`` only when it declares some. The build stops
+on the consuming model, naming the input, when:
 
 - the address is no channel of the facility (``reference-missing``);
 - the address is one the model wires itself (``value-invalid``);
@@ -501,7 +500,8 @@ records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
 ``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
 per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
 ``scale``, ``pulse`` and ``start``. Each array channel is declared
-``value_type: waveform`` with ``shape: [<samples>]``, ``trigger_sample + turns`` unless the block states more. Each
+``value_type: waveform`` with ``shape: [<samples>]``,
+``trigger_sample + turns`` unless the block states more. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
 stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
 a malformed ``levels`` item, a level stated for an element no turn array is

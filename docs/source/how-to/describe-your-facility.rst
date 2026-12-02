@@ -813,8 +813,8 @@ written value for ``for_s`` seconds, then its ``nominal`` again (the zero of
 its type, or its first label, when the seed states none). A second write while
 the time runs starts it again, and the fall-back arrives on the simulator's
 next tick after ``for_s``, up to one tick late. Only a client's write starts
-the time: a value an active scenario sets is held. The readback the command's
-write echoed into keeps the echo.
+the time: a value an active scenario sets is held. The command's readback
+keeps the written value.
 
 .. code-block:: yaml
 
@@ -890,11 +890,10 @@ which say different things:
   states ``1.003``.
 
 A write puts the value times ``weight`` times ``factor`` on each element.
-The deck states the design, so the setpoint's start value is the first
-element's value over its ``weight``, the same for a family whatever its
-magnets' factors, and the simulated machine starts with each magnet at that
-value through its own ``factor``. The response matrix is computed on that
-machine. Two slices of a family, each stating its magnet's ``factor``:
+The setpoint starts at the design value, the first element's deck value over
+its ``weight``, whatever the factors, and each simulated magnet starts at
+that value through its own ``factor``; the response matrix is computed on
+that machine. Two slices of a family, each stating its magnet's ``factor``:
 
 .. code-block:: yaml
 
@@ -906,8 +905,8 @@ machine. Two slices of a family, each stating its magnet's ``factor``:
 A readback record reads the setpoint record that names the same element (or
 the same elements in its slices), engine ``attribute`` and ``index``. How a
 value is split between the elements is the setpoint's to state: a readback's
-slices state no ``weight``, and a readback that states weights other than
-its setpoint's stops the build. A readback that states the
+slices need no ``weight``, and one that states weights other than its
+setpoint's stops the build. A readback that states the
 setpoint's calibration, or none, reads the setpoint's value on the setpoint's
 way back. A readback that states another calibration reads the same physics
 value through its own: the setpoint's ``curve`` gives the physics value, and

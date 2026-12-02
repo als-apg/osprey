@@ -854,13 +854,11 @@ command is reached only on the way to a higher rung: a press of
 
 **What refuses a press.** A device ignores its commands while it is under
 local control or a permit is down. Each of the model's ``inputs`` names a
-channel that refuses the commands and, as ``refused_while``, the value under
-which it does: a label of an enum or bool channel, or a number. While any of
-them reads its value a press does nothing; the command still reads what was
-written. An input is a channel the ladder does not wire: another model's
-record, or one no model wires, which a scenario or a client then sets. The
-value is compared with what the channel reads, so one the channel never reads
-refuses nothing.
+channel the ladder does not wire (another model's record, or one no model
+wires, which a scenario or a client sets) and, as ``refused_while``, a label
+or a number. While any of them reads that value a press does nothing; the
+command still reads what was written. A value the channel never reads refuses
+nothing.
 
 Only a client's write is a press. A scenario's override of a command, a
 restore and a replayed write put the value back and move nothing, and a
@@ -1018,11 +1016,10 @@ plain float.
      - Particles tracked per shot.
    * - ``processes``
      - ``1``
-     - Processes the particles of a shot are tracked on, a whole number of
-       at least 1. A shot of many particles over many turns takes one core
-       for seconds; state the cores to give it, and its time falls almost in
-       step. Never more processes are used than there are particles. The
-       shot reads the same on any number.
+     - Processes a shot's particles are tracked on, a whole number of at
+       least 1. A shot of many particles over many turns keeps one core busy
+       for seconds; on more processes its time falls almost in step. No more
+       are used than there are particles.
    * - ``launch``
      - all ``0``
      - The bunch centroid at injection: ``x``, ``px``, ``y``, ``py``,
@@ -1253,11 +1250,9 @@ states a ``start``, the response matrix is computed without pulsed kicks.
 **The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
 block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
-turn 1 sits at index ``trigger_sample``. In a longer record the samples
-after the last tracked turn read the beam as that turn left it, the same
-share alive at the same place, each with its own noise: a record of 100,000
-samples needs no 100,000 tracked turns, and what it shows after the last
-tracked turn is no tracking. The tracking starts at the injection
+turn 1 sits at index ``trigger_sample``. The samples after the last tracked
+turn are not tracked: they read the beam as that turn left it, the same share
+alive at the same place, each with its own noise. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
@@ -1625,7 +1620,8 @@ refused. A client timeout shorter than the tracking is the client's.
 malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of the block's samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block's samples, any other
+turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

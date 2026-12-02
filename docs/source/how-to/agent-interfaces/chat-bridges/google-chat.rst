@@ -246,19 +246,17 @@ bridge edits that reply into a card that shows:
 - how long the agent has been working and how many steps it has taken,
 - the agent's checklist, when it keeps one, with each item marked done, in
   progress or still to do,
-- otherwise the last sentence the agent wrote,
+- otherwise the last line the agent wrote,
 - what it is doing right now, for example reading a file.
 
-The card changes in steps, at most every ten seconds and whenever the checklist
-changes. When the run ends the card reads *Done* or *Stopped*, and the answer
-follows as its own message, as before. Nothing else is posted in between.
+The card is redrawn at most once every ten seconds, and at once when the
+checklist changes. When the run ends the card reads *Done* or *Stopped*, and
+the answer follows as its own message. Nothing else is posted in between.
 
 The card needs no extra permission: a chat app may edit a message it posted
 itself. If Google refuses an edit, the card stays as it was and the answer still
-arrives.
-
-A question that was queued and is retried later, and one picked up again after
-the bridge restarted, are answered without a card.
+arrives. A question retried from the queue, or picked up again after the bridge
+restarted, is answered without a card.
 
 Set ``progress_card: false`` in the profile block to keep the "on it" reply a
 single line.

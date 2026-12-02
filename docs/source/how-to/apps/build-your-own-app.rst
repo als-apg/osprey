@@ -225,13 +225,12 @@ verdict (tier, switch, session), applies the limits and records the write —
 your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
 
-A backend connects once and then answers for every login, so no login's switch
-can be asked at the moment it connects. Where a target states a read gateway
-and a write gateway, the backend's connector therefore chooses between them by
-what the backend itself may do: the write gateway when the deployment's tier
-allows writes to that target, the read gateway otherwise. That choice permits
-nothing. Each write is still decided for the login it is made under, and a
-write made under no login is refused.
+A backend connects once and then answers for every login, so it has no one
+login's switch to ask when it connects. Where a target states a read gateway
+and a write gateway, its connector takes the write gateway when the
+deployment's tier allows writes to that target, and the read gateway
+otherwise. The choice allows no write: each one is still decided for the login
+it is made under, and a write under no login is refused.
 
 A route that must tell the agent from the operator calls
 ``caller_kind(request.headers)``, which answers ``agent`` or ``panel``. The

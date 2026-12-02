@@ -401,10 +401,10 @@ saved on one console is the set a restore on another console writes.
   simulator is not found on the live machine, and the other way round.
 
 The sets are files under ``var/canopy_value_sets/<target>/`` in the
-deployment repository, one per set. ``osprey build`` creates the directory
-and the web terminals' compose file binds it into each of them. Anyone who can open the panel can save
-a set, and the agent of a terminal can write these files as well, so read
-the values in the restore dialog before you confirm it.
+deployment repository, one per set; ``osprey build`` creates the directory
+and every web terminal mounts it. Anyone who can open the panel can save a
+set, and the agent of a terminal can write these files as well, so read the
+values in the restore dialog before you confirm it.
 
 .. _canopy-queue-plan:
 
@@ -441,10 +441,9 @@ panel and fill in the arguments by hand.
   plan panel does (:doc:`../bluesky/queue`). The press does not touch the
   draft that the plan panels share.
 - **It is checked like a write from the same screen.** The button is disabled
-  while the write switch stands at *off*. Where the switch asks before every write, the
-  press opens the dialog, and a press nobody confirmed is refused. A press
-  from a screen that was opened before the control target changed is refused
-  too.
+  while the write switch stands at *off*. Where the switch asks before every
+  write, the press opens the dialog, and a press nobody confirmed is refused.
+  So is a press from a screen opened before the control target changed.
 - **A queue that is already running needs a confirmation.** If the queue is
   running, starting, or set to start by itself, the plan would run straight
   away. Such a press is accepted only after the dialog was confirmed, whatever
@@ -456,8 +455,8 @@ panel and fill in the arguments by hand.
   own sentence, and nothing is queued.
 - **The plan goes to the queue of the control target the terminal is on.** A
   deployment with one queue for the simulator and one for the live machine
-  queues on the one that matches. Where no queue serves the target, the
-  viewer says that plans cannot be queued from here.
+  queues on the one that matches. Where no queue serves the target, or more
+  than one does, nothing is queued.
 
 Each write the plan makes later is checked when the plan makes it, for the
 person who pressed, like any write of a queued plan. Every press is in the
@@ -579,8 +578,9 @@ a headless browser that adds up to 450 MiB while it is in use.
 ``web.panels.canopy.vole_bytes_max`` caps the live-value buffers of one
 CANOPY, and ``web.panels.canopy.max_array_elements`` the longest waveform it
 passes on to a screen: 100,000 elements unless set, and a longer waveform is
-shown cut to that length. For a wall display that many people watch, use one shared card: ten
-users on one screen are ten sets of subscriptions on the control system.
+shown cut to that length. For a wall display that many people watch, use one
+shared card: ten users on one screen are ten sets of subscriptions on the
+control system.
 
 .. _canopy-upgrading:
 
