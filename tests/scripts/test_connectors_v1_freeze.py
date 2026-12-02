@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -23,8 +22,6 @@ def _load_guard():
     spec = importlib.util.spec_from_file_location("check_connectors_v1_freeze", GUARD_PATH)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    # scripts/ is not a package: registered before exec so annotations resolve.
-    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
