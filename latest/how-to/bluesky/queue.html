@@ -678,6 +678,10 @@ HTTP API</label><div class="sd-tab-content docutils">
 own tooling can too:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>POST   /queue/items        add the current draft revision (runs at once
                            on an armed queue — then needs the launch token)
+POST   /queue/plans        add one named plan with its arguments, without
+                           the draft: {plan, args, confirmed} (on an armed
+                           queue it needs the launch token and
+                           confirmed: true)
 POST   /queue/start        arm the queue (needs the launch token; may name
                            the queue it means — expected_plan_queue_uid)
 POST   /queue/stop         stop after the running item, and disarm
@@ -864,6 +868,12 @@ names the command that serves the simulator from its container.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">invalid_item</span></code></dt><dd><p class="sd-card-text">The staged arguments are not a valid set for the plan: a required
 parameter is missing or two values contradict each other. Nothing was
 queued. Correct the draft and add the new revision.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">confirmation_required</span></code></dt><dd><p class="sd-card-text">A plan was added by name (<code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/queue/plans</span></code>, the route a
+<a class="reference internal" href="../web-terminal/canopy.html#canopy-queue-plan"><span class="std std-ref">button of an operator screen</span></a> uses) while the
+queue was running or set to start by itself, and the request did not
+say that a person confirmed it. Nothing was queued. Confirm the dialog
+of the button, or add the plan while the queue waits.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">plan_registry_unreadable</span></code></dt><dd><p class="sd-card-text">The bridge could not read its plan registry, so it could not check the
 arguments. Nothing was queued and the draft’s revision is still unused,

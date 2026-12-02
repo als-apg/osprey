@@ -1208,9 +1208,10 @@ the texture’s.</p>
 for its simulated server, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:HEARTBEAT</span></code>, <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code> and
 <code class="docutils literal notranslate"><span class="pre">ENGINEER</span></code>, which the server pages of the channel directory and the server
 fleet read (<a class="reference internal" href="../how-to/use-channel-finder.html#channel-finder-directory"><span class="std std-ref">The Channel Directory</span></a>).</p>
-<p><strong>A model may read another model’s records.</strong> A model record’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code>
-lists records other models of the facility wire, each an <code class="docutils literal notranslate"><span class="pre">address</span></code> and an
-<code class="docutils literal notranslate"><span class="pre">engine</span></code> block in the consuming engine’s own words:</p>
+<p><strong>A model may read channels it does not wire.</strong> A model record’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code>
+lists channels the model reads: records other models of the facility wire,
+or channels no model wires. Each is an <code class="docutils literal notranslate"><span class="pre">address</span></code> and an <code class="docutils literal notranslate"><span class="pre">engine</span></code> block in
+the consuming engine’s own words:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">down</span>
 <span class="w">  </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;an engine that takes inputs&gt;</span>
 <span class="w">  </span><span class="nt">inputs</span><span class="p">:</span>
@@ -1218,12 +1219,12 @@ lists records other models of the facility wire, each an <code class="docutils l
 <span class="w">    </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;the consuming engine&#39;s words for this input&gt;</span>
 </pre></div>
 </div>
-<p>An input is never wiring: the producer alone wires the address, and the
-consumer reads its value. The view carries each model’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code> only when
-it declares some. The build stops on the consuming model, naming the input,
-when:</p>
+<p>An input is never wiring: the consumer reads its value, and wires nothing.
+A channel no model wires is served by the texture in every render. The view
+carries each model’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code> only when it declares some. The build stops
+on the consuming model, naming the input, when:</p>
 <ul class="simple">
-<li><p>the address is wired by no model (<code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>);</p></li>
+<li><p>the address is no channel of the facility (<code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>);</p></li>
 <li><p>the address is one the model wires itself (<code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>);</p></li>
 <li><p>the model lists the address twice (<code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>);</p></li>
 <li><p>the inputs form a cycle, a model reading, through other models, a record of
@@ -1243,7 +1244,8 @@ records with the signals <code class="docutils literal notranslate"><span class=
 <code class="docutils literal notranslate"><span class="pre">offset_&lt;coordinate&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">mismatch_&lt;plane&gt;</span></code>, and a <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code> record
 per pulsed magnet, naming its <code class="docutils literal notranslate"><span class="pre">element</span></code> and stating <code class="docutils literal notranslate"><span class="pre">plane</span></code> and optionally
 <code class="docutils literal notranslate"><span class="pre">scale</span></code>, <code class="docutils literal notranslate"><span class="pre">pulse</span></code> and <code class="docutils literal notranslate"><span class="pre">start</span></code>. Each array channel is declared
-<code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;trigger_sample</span> <span class="pre">+</span> <span class="pre">turns&gt;]</span></code>. Each
+<code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;samples&gt;]</span></code>,
+<code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code> unless the block states more. Each
 <code class="docutils literal notranslate"><span class="pre">arm</span></code> and the chain’s <code class="docutils literal notranslate"><span class="pre">request</span></code> are marked <code class="docutils literal notranslate"><span class="pre">command</span></code> by their engines. The build
 stops <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> on a malformed block, a malformed pickup statement,
 a malformed <code class="docutils literal notranslate"><span class="pre">levels</span></code> item, a level stated for an element no turn array is

@@ -621,7 +621,10 @@ the ceiling refuses nothing and stays on disk. <a class="reference internal" hre
 floor for a write no target or owner can be named for: its first two terms and
 nothing else, so it reports no position.</p>
 <p>Both are blind to a session’s hold, because they also choose the gateway a
-connector child connects on. The hold is decided where a write executes:
+connector child connects on. A process that serves whichever owner a call binds
+(<a class="reference internal" href="#osprey_connectors.posture_store.serves_any_owner" title="osprey_connectors.posture_store.serves_any_owner"><code class="xref py py-func docutils literal notranslate"><span class="pre">serves_any_owner()</span></code></a>) has no owner to ask when it connects; it chooses its
+gateway by <a class="reference internal" href="#osprey_connectors.posture_store.unowned_verdict" title="osprey_connectors.posture_store.unowned_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">unowned_verdict()</span></code></a>, the terms of <a class="reference internal" href="#osprey_connectors.posture_store.write_verdict" title="osprey_connectors.posture_store.write_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_verdict()</span></code></a> that
+name no owner, and each of its writes is decided by the whole verdict. The hold is decided where a write executes:
 <a class="reference internal" href="#osprey_connectors.posture_store.session_hold_refusal" title="osprey_connectors.posture_store.session_hold_refusal"><code class="xref py py-func docutils literal notranslate"><span class="pre">session_hold_refusal()</span></code></a> asks it alone, and <a class="reference internal" href="#osprey_connectors.posture_store.execution_verdict" title="osprey_connectors.posture_store.execution_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">execution_verdict()</span></code></a> is
 <a class="reference internal" href="#osprey_connectors.posture_store.write_verdict" title="osprey_connectors.posture_store.write_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_verdict()</span></code></a> with the hold placed after its first two terms.</p>
 <p>The switch is a property of one OWNER’s record, not of a process tree: no
@@ -1085,6 +1088,20 @@ environment’s session.</p></li>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.posture_store.keep_to_stamped_owner">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.posture_store.</span></span><span class="sig-name descname"><span class="pre">keep_to_stamped_owner</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/posture_store.html#keep_to_stamped_owner"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.posture_store.keep_to_stamped_owner" title="Link to this definition">#</a></dt>
+<dd><p>Declare that no call will ever bind this process an owner.</p>
+<p>Its owner is the one its environment stamps, or nobody, for as long as it
+lives. A connector-host child is such a process: the pool that spawned it
+keys it by owner and stamps that owner, and nothing it serves binds
+another. Such a process never serves any owner
+(<a class="reference internal" href="#osprey_connectors.posture_store.serves_any_owner" title="osprey_connectors.posture_store.serves_any_owner"><code class="xref py py-func docutils literal notranslate"><span class="pre">serves_any_owner()</span></code></a>), so with nobody stamped it selects its gateway
+as the verdict refuses it.</p>
+<dl class="field-list simple">
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.posture_store.launch_posture_stamp">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.posture_store.</span></span><span class="sig-name descname"><span class="pre">launch_posture_stamp</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">launch_posture</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/posture_store.html#launch_posture_stamp"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.posture_store.launch_posture_stamp" title="Link to this definition">#</a></dt>
 <dd><p>Compose the <a class="reference internal" href="#osprey_connectors.posture_store.LAUNCH_POSTURE_ENV_VAR" title="osprey_connectors.posture_store.LAUNCH_POSTURE_ENV_VAR"><code class="xref py py-data docutils literal notranslate"><span class="pre">LAUNCH_POSTURE_ENV_VAR</span></code></a> value for one launch.</p>
@@ -1149,6 +1166,24 @@ browser never fails a read.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>dict[str, str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.posture_store.serves_any_owner">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.posture_store.</span></span><span class="sig-name descname"><span class="pre">serves_any_owner</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/posture_store.html#serves_any_owner"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.posture_store.serves_any_owner" title="Link to this definition">#</a></dt>
+<dd><p>Whether this process answers for whichever owner a later call binds.</p>
+<p>True on the last rung of <a class="reference internal" href="#osprey_connectors.posture_store.current_owner" title="osprey_connectors.posture_store.current_owner"><code class="xref py py-func docutils literal notranslate"><span class="pre">current_owner()</span></code></a> under a bound tree: the
+process holds every owner’s record, none is bound or stamped now, and it is
+not a dispatch run (a job that runs for no login never gains an owner). A
+lane’s queueserver between plans and an application backend between
+requests are such processes. A process that declared
+<a class="reference internal" href="#osprey_connectors.posture_store.keep_to_stamped_owner" title="osprey_connectors.posture_store.keep_to_stamped_owner"><code class="xref py py-func docutils literal notranslate"><span class="pre">keep_to_stamped_owner()</span></code></a> is not: no later call binds it one. Never
+raises.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1232,6 +1267,35 @@ nowhere to record a switch that any reader would find.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><em>Path</em> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.posture_store.unowned_verdict">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.posture_store.</span></span><span class="sig-name descname"><span class="pre">unowned_verdict</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/posture_store.html#unowned_verdict"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.posture_store.unowned_verdict" title="Link to this definition">#</a></dt>
+<dd><p>Whether a write to <em>target</em> could be allowed for some owner: the terms that name none.</p>
+<p>The first three terms of <a class="reference internal" href="#osprey_connectors.posture_store.write_verdict" title="osprey_connectors.posture_store.write_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_verdict()</span></code></a>, in its order:
+<code class="docutils literal notranslate"><span class="pre">readonly_run</span></code>, <code class="docutils literal notranslate"><span class="pre">tier_never</span></code>, <code class="docutils literal notranslate"><span class="pre">target_unknown</span></code>. It asks no owner and
+opens no record, so it reports no position.</p>
+<p>It decides no write. It is what a process that serves any owner
+(<a class="reference internal" href="#osprey_connectors.posture_store.serves_any_owner" title="osprey_connectors.posture_store.serves_any_owner"><code class="xref py py-func docutils literal notranslate"><span class="pre">serves_any_owner()</span></code></a>) selects its gateway by when it connects, because
+no switch can be asked before an owner is bound; every write of that
+process is then decided by <a class="reference internal" href="#osprey_connectors.posture_store.write_verdict" title="osprey_connectors.posture_store.write_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_verdict()</span></code></a> under the owner bound for
+it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>section</strong> (<em>object</em>) – The <code class="docutils literal notranslate"><span class="pre">control_system</span></code> section of the resolved config.</p></li>
+<li><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The control target the process connects to.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>A <a class="reference internal" href="#osprey_connectors.posture_store.WriteVerdict" title="osprey_connectors.posture_store.WriteVerdict"><code class="xref py py-class docutils literal notranslate"><span class="pre">WriteVerdict</span></code></a> whose <code class="docutils literal notranslate"><span class="pre">position</span></code> is always <code class="docutils literal notranslate"><span class="pre">None</span></code>. Never
+raises: an exception anywhere in the terms refuses as <code class="docutils literal notranslate"><span class="pre">tier_never</span></code>.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.posture_store.WriteVerdict" title="osprey_connectors.posture_store.WriteVerdict"><em>WriteVerdict</em></a></p>
 </dd>
 </dl>
 </dd></dl>
@@ -4498,12 +4562,15 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.bound_state_dir"><code class="docutils literal notranslate"><span class="pre">bound_state_dir()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.current_owner"><code class="docutils literal notranslate"><span class="pre">current_owner()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.execution_verdict"><code class="docutils literal notranslate"><span class="pre">execution_verdict()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.keep_to_stamped_owner"><code class="docutils literal notranslate"><span class="pre">keep_to_stamped_owner()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.launch_posture_stamp"><code class="docutils literal notranslate"><span class="pre">launch_posture_stamp()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.owner_tier_term"><code class="docutils literal notranslate"><span class="pre">owner_tier_term()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.parse_posture_value"><code class="docutils literal notranslate"><span class="pre">parse_posture_value()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.serves_any_owner"><code class="docutils literal notranslate"><span class="pre">serves_any_owner()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.session_hold_refusal"><code class="docutils literal notranslate"><span class="pre">session_hold_refusal()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.stamped_agent_data_root"><code class="docutils literal notranslate"><span class="pre">stamped_agent_data_root()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.state_dir"><code class="docutils literal notranslate"><span class="pre">state_dir()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.unowned_verdict"><code class="docutils literal notranslate"><span class="pre">unowned_verdict()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.write_ceiling"><code class="docutils literal notranslate"><span class="pre">write_ceiling()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.posture_store.write_verdict"><code class="docutils literal notranslate"><span class="pre">write_verdict()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.AUTHORIZATIONS_DIR_NAME"><code class="docutils literal notranslate"><span class="pre">AUTHORIZATIONS_DIR_NAME</span></code></a></li>

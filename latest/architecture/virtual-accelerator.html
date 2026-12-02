@@ -674,6 +674,13 @@ the free-running cycle signal refresh <code class="docutils literal notranslate"
 current refreshes <code class="docutils literal notranslate"><span class="pre">fast</span></code>, and the setpoints and the stored current refresh
 <code class="docutils literal notranslate"><span class="pre">pass</span></code>. It is the only source of shots. Declaring a chain is in
 <a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-injection-chain"><span class="std std-ref">An injection chain</span></a>.</p>
+<p>The shipped <code class="docutils literal notranslate"><span class="pre">ladder</span></code> engine (<code class="docutils literal notranslate"><span class="pre">osprey.simulation.engines.ladder</span></code>) is the
+third, and deckless too. It holds a discrete device state: a client write of
+one of its commands takes the device to that command’s rung, and its state
+bits, which refresh <code class="docutils literal notranslate"><span class="pre">event</span></code>, show the rung. Nothing in it happens with
+time, so it has no deadline; it states the time contract because a press is
+a client write. It reads the channels that refuse its commands as model
+inputs. Declaring one is in <a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-state-ladder"><span class="std std-ref">A device state its commands set</span></a>.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">pyat</span></code> ring whose settings state a <code class="docutils literal notranslate"><span class="pre">turn_by_turn</span></code> block is time-driven
 too. It reads a chain’s shot counter, charge and stored current as model
 inputs; a rise of the counter outside a baseline is a shot, which the next
@@ -861,8 +868,11 @@ variable set refuses model writes outright. The read verbs are not gated.</p>
 a channel address. A monitor reading carries <code class="docutils literal notranslate"><span class="pre">offset</span></code>, <code class="docutils literal notranslate"><span class="pre">gain</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>
 and <code class="docutils literal notranslate"><span class="pre">polarity</span></code> on its own axis, and a monitor one <code class="docutils literal notranslate"><span class="pre">roll</span></code>, on its x-axis
 reading or its only one. A setpoint on <code class="docutils literal notranslate"><span class="pre">PolynomB</span></code> or <code class="docutils literal notranslate"><span class="pre">KickAngle</span></code> carries
-<code class="docutils literal notranslate"><span class="pre">cal_factor</span></code> and <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code>; a calibration is the supply’s, so where one
-element is driven by two setpoints, each is miscalibrated alone. A cavity
+<code class="docutils literal notranslate"><span class="pre">cal_factor</span></code>, <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code> and <code class="docutils literal notranslate"><span class="pre">polarity</span></code>; all three are the supply’s, so
+where one element is driven by two setpoints, each is miscalibrated alone. The
+supply delivers <code class="docutils literal notranslate"><span class="pre">(setpoint</span> <span class="pre">*</span> <span class="pre">cal_factor</span> <span class="pre">+</span> <span class="pre">cal_offset)</span> <span class="pre">*</span> <span class="pre">polarity</span></code>: a
+<code class="docutils literal notranslate"><span class="pre">polarity</span></code> of -1 is a supply wired the wrong way, and <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code> states
+no sign. A cavity
 setpoint carries the one field that names a real error of it: <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code>
 on <code class="docutils literal notranslate"><span class="pre">Frequency</span></code> and on <code class="docutils literal notranslate"><span class="pre">TimeLag</span></code>, <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code> on <code class="docutils literal notranslate"><span class="pre">Voltage</span></code>
 (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-rf-setpoints"><span class="std std-ref">RF setpoints</span></a>). A monitor’s

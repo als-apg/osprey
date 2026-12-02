@@ -125,6 +125,8 @@ These are the ones you create and set yourself.
         - The trigger to fire. Comes from the profile block.
       * - ``GCHAT_MENTIONS``
         - Whether @mentions are on. Comes from the profile block.
+      * - ``GCHAT_PROGRESS_CARD``
+        - Whether the progress card is on. Comes from the profile block.
       * - ``EVENT_DISPATCHER_TOKEN``, ``DISPATCH_WORKER_TOKEN``
         - The two shared secrets the bridge needs to reach the dispatcher and
           the worker, generated for you when unset — see
@@ -233,6 +235,31 @@ like a mention of itself.
    recent conversation — in a named volume mounted at ``/data``. Do not remove
    that volume. Without it, a restart in the middle of a question can answer it
    twice or drop it, and conversations lose their thread of context.
+
+While the Agent Works
+=====================
+
+A question that takes minutes should not look ignored. The bridge answers a
+question at once with a one-line "on it" reply. While the agent works, the
+bridge edits that reply into a card that shows:
+
+- how long the agent has been working and how many steps it has taken,
+- the agent's checklist, when it keeps one, with each item marked done, in
+  progress or still to do,
+- otherwise the last line the agent wrote,
+- what it is doing right now, for example reading a file.
+
+The card is redrawn at most once every ten seconds, and at once when the
+checklist changes. When the run ends the card reads *Done* or *Stopped*, and
+the answer follows as its own message. Nothing else is posted in between.
+
+The card needs no extra permission: a chat app may edit a message it posted
+itself. If Google refuses an edit, the card stays as it was and the answer still
+arrives. A question retried from the queue, or picked up again after the bridge
+restarted, is answered without a card.
+
+Set ``progress_card: false`` in the profile block to keep the "on it" reply a
+single line.
 
 Who Is in the Space, and @Mentions
 ==================================

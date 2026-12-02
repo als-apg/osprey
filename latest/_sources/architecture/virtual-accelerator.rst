@@ -176,6 +176,14 @@ current refreshes ``fast``, and the setpoints and the stored current refresh
 ``pass``. It is the only source of shots. Declaring a chain is in
 :ref:`va-injection-chain`.
 
+The shipped ``ladder`` engine (``osprey.simulation.engines.ladder``) is the
+third, and deckless too. It holds a discrete device state: a client write of
+one of its commands takes the device to that command's rung, and its state
+bits, which refresh ``event``, show the rung. Nothing in it happens with
+time, so it has no deadline; it states the time contract because a press is
+a client write. It reads the channels that refuse its commands as model
+inputs. Declaring one is in :ref:`va-state-ladder`.
+
 A ``pyat`` ring whose settings state a ``turn_by_turn`` block is time-driven
 too. It reads a chain's shot counter, charge and stored current as model
 inputs; a rise of the counter outside a baseline is a shot, which the next
@@ -367,8 +375,11 @@ The model-only roster is the wiring's own. Each fault is named
 a channel address. A monitor reading carries ``offset``, ``gain``, ``noise``
 and ``polarity`` on its own axis, and a monitor one ``roll``, on its x-axis
 reading or its only one. A setpoint on ``PolynomB`` or ``KickAngle`` carries
-``cal_factor`` and ``cal_offset``; a calibration is the supply's, so where one
-element is driven by two setpoints, each is miscalibrated alone. A cavity
+``cal_factor``, ``cal_offset`` and ``polarity``; all three are the supply's, so
+where one element is driven by two setpoints, each is miscalibrated alone. The
+supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``: a
+``polarity`` of -1 is a supply wired the wrong way, and ``cal_factor`` states
+no sign. A cavity
 setpoint carries the one field that names a real error of it: ``cal_offset``
 on ``Frequency`` and on ``TimeLag``, ``cal_factor`` on ``Voltage``
 (:ref:`va-rf-setpoints`). A monitor's

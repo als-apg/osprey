@@ -539,6 +539,27 @@ parent recognises them by this marker; a test pins the message to it.</p>
 </dd></dl>
 
 <dl class="py exception">
+<dt class="sig sig-object py" id="osprey_connectors.errors.CaContextInUseError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.errors.</span></span><span class="sig-name descname"><span class="pre">CaContextInUseError</span></span><a class="reference internal" href="../../_modules/osprey_connectors/errors.html#CaContextInUseError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.errors.CaContextInUseError" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">RuntimeError</span></code></p>
+<p>A connect asked Channel Access to serve a second machine in one process.</p>
+<p>The process has one Channel Access context, and a connector that is still
+connected runs on it. Pointing the context at another machine would move
+that connector there without a word: its next read would come from, and
+its next write go to, a machine it was never built for. So the second
+connect is refused and nothing changes.</p>
+<p>Only another machine is refused. A connect for the same machine on other
+settings (its write gateway after its read gateway, another route to it)
+repoints the context, and the connected connector follows with its
+monitors, as <code class="xref py py-meth docutils literal notranslate"><span class="pre">point_at()</span></code> describes.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> and never a <code class="docutils literal notranslate"><span class="pre">ConnectionError</span></code>: nothing is unreachable,
+and no supervisor should answer it by rebuilding a connector. One process
+reaches a second machine through a connector-host child of its own
+(<a class="reference internal" href="supervision.html#osprey_connectors.ipc.ConnectorHostPool" title="osprey_connectors.ipc.ConnectorHostPool"><code class="xref py py-class docutils literal notranslate"><span class="pre">ConnectorHostPool</span></code></a>), or after disconnecting
+the connector that holds the context.</p>
+</dd></dl>
+
+<dl class="py exception">
 <dt class="sig sig-object py" id="osprey_connectors.errors.ChannelError">
 <span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.errors.</span></span><span class="sig-name descname"><span class="pre">ChannelError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">channel_address</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">message</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/errors.html#ChannelError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.errors.ChannelError" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
@@ -1333,6 +1354,7 @@ or list of strings for multiple loggers.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.NOT_A_CHANNEL"><code class="docutils literal notranslate"><span class="pre">NOT_A_CHANNEL</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.RAW_CLIENT_WRITE_MARKER"><code class="docutils literal notranslate"><span class="pre">RAW_CLIENT_WRITE_MARKER</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.BuildProfileError"><code class="docutils literal notranslate"><span class="pre">BuildProfileError</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.CaContextInUseError"><code class="docutils literal notranslate"><span class="pre">CaContextInUseError</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.ChannelError"><code class="docutils literal notranslate"><span class="pre">ChannelError</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.ChannelError.commands_fired"><code class="docutils literal notranslate"><span class="pre">ChannelError.commands_fired</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.errors.ChannelError.__init__"><code class="docutils literal notranslate"><span class="pre">ChannelError.__init__()</span></code></a></li>

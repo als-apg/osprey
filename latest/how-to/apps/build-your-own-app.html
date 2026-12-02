@@ -771,13 +771,21 @@ into that login’s control target, the machine its chip points at. The backend
 never chooses a machine itself, and the same route answers two operators from
 two machines when their chips differ. Two Channel Access machines are the
 exception: a process has one Channel Access context, so <code class="docutils literal notranslate"><span class="pre">build_connector</span></code>
-refuses a second until the backend restarts.</p>
+refuses a second until the backend restarts. A backend that must serve both at
+once takes its connectors from a <code class="docutils literal notranslate"><span class="pre">ConnectorHostPool</span></code>, which runs each
+machine’s connector in a process of its own.</p>
 <p><strong>It writes through the connector, under that login.</strong> <code class="docutils literal notranslate"><span class="pre">build_connector</span></code>
 asks OSPREY for a connector to the target; <code class="docutils literal notranslate"><span class="pre">bind_owner</span></code> names whose write it
 is; <code class="docutils literal notranslate"><span class="pre">write_channel_checked</span></code> is the write. The connector asks the write
 verdict (tier, switch, session), applies the limits and records the write —
 your code does none of that. A refusal arrives as <code class="docutils literal notranslate"><span class="pre">ChannelWriteBlockedError</span></code>
 and the backend passes its sentence on.</p>
+<p>A backend connects once and then answers for every login, so it has no one
+login’s switch to ask when it connects. Where a target states a read gateway
+and a write gateway, its connector takes the write gateway when the
+deployment’s tier allows writes to that target, and the read gateway
+otherwise. The choice allows no write: each one is still decided for the login
+it is made under, and a write under no login is refused.</p>
 <p>A route that must tell the agent from the operator calls
 <code class="docutils literal notranslate"><span class="pre">caller_kind(request.headers)</span></code>, which answers <code class="docutils literal notranslate"><span class="pre">agent</span></code> or <code class="docutils literal notranslate"><span class="pre">panel</span></code>. The
 terminal sets that header itself and drops any <code class="docutils literal notranslate"><span class="pre">X-Osprey-Caller</span></code> a request
@@ -796,7 +804,9 @@ exist, their channels, a model’s response to its correctors — comes from the
 carries no facility knowledge of its own and moves to another facility with the
 deployment. The Bluesky bridges the
 deployment runs for a target come from <code class="docutils literal notranslate"><span class="pre">bridges_for_target(target)</span></code>: lane
-name to bridge URL, empty when none.</p>
+name to bridge URL, empty when none. A backend container that drives a target
+is handed each lane’s address inside the deployment’s network, so the URLs
+answer from the container as they do from the host.</p>
 <p>A backend that writes its own audit records files them under
 <code class="docutils literal notranslate"><span class="pre">audit_surface()</span></code>: the app’s name, which its tool server’s records already
 carry.</p>

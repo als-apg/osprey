@@ -530,7 +530,8 @@
 <span class="sd">composite calls none of the four names.</span>
 
 <span class="sd">**Inputs.** A model may declare inputs, each an ``{address, engine}`` record</span>
-<span class="sd">naming a channel another model produces. The children are ordered so every</span>
+<span class="sd">naming a channel another model produces or one no model wires, which the</span>
+<span class="sd">texture produces. The children are ordered so every</span>
 <span class="sd">producer precedes its consumers, ties in name order, so a view without inputs</span>
 <span class="sd">keeps name order and makes no delivery call. A consumer whose engine exports</span>
 <span class="sd">``take_inputs(model, inputs, t_s, *, baseline)`` gets one ``(record, value)``</span>

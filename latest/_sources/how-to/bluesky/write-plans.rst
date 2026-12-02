@@ -498,6 +498,39 @@ Consequences you will notice:
 - **A command is triggered, never moved.** The queue worker refuses a run
   that marks a triggerable as movable or readable, before anything is written.
 
+**A channel nobody chooses.** Some plans always touch the same channels: one
+command to fire, a fixed set of monitors to record. Such a channel is still
+marked, and the plan states it with ``fixed``:
+
+.. code-block:: python
+
+   from pydantic import BaseModel, Field
+
+   from osprey.services.bluesky_bridge.plan_fields import (
+       ReadableChannels,
+       TriggeredChannel,
+       fixed,
+   )
+
+
+   class PARAMS(BaseModel):
+       shots: int = Field(1, ge=1)
+       command: TriggeredChannel = fixed("FIRE:CMD")
+       monitors: ReadableChannels = fixed(["MON:1", "MON:2"])
+
+The plan form shows ``shots`` and nothing else. The two fixed parameters are
+still part of every run:
+
+- their channels are checked against your machine and its limits, and the
+  approval prompt lists them, exactly as for a channel someone typed;
+- the run's recorded arguments state them, so a run says which channels it
+  touched without the plan file at hand;
+- a request to queue the plan with another value for one of them is refused,
+  whether it comes from the form, an agent or the queue itself.
+
+Only a marked channel parameter of ``PARAMS`` itself can be fixed. A constant
+that is not a channel needs no parameter: write it in the plan file.
+
 **What the approval prompt shows.** The prompt steps through the plan, writing
 nothing, with the parameters about to be queued, and states how many values it
 writes to how many channels, or that it writes nothing. It lists every write

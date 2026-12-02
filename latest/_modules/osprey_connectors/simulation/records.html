@@ -464,6 +464,7 @@
     <span class="s2">&quot;GateRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;LinearTerm&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ModelEntry&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;MomentaryRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;NoiseRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;PulseRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ResolvedCoupling&quot;</span><span class="p">,</span>
@@ -584,6 +585,15 @@
 
 
 
+<div class="viewcode-block" id="MomentaryRecord">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.MomentaryRecord">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">MomentaryRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A ``momentary`` seed: the seconds a command reads a written value before its nominal.&quot;&quot;&quot;</span>
+
+    <span class="n">for_s</span><span class="p">:</span> <span class="nb">float</span></div>
+
+
+
 <div class="viewcode-block" id="SeedRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SeedRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
@@ -598,7 +608,8 @@
     <span class="n">pulse</span><span class="p">:</span> <span class="n">PulseRecord</span>
     <span class="n">topoff</span><span class="p">:</span> <span class="n">TopoffRecord</span>
     <span class="n">topoff_lifetime</span><span class="p">:</span> <span class="n">_LifetimeRecord</span>
-    <span class="n">responds</span><span class="p">:</span> <span class="n">RespondsRecord</span></div>
+    <span class="n">responds</span><span class="p">:</span> <span class="n">RespondsRecord</span>
+    <span class="n">momentary</span><span class="p">:</span> <span class="n">MomentaryRecord</span></div>
 
 
 

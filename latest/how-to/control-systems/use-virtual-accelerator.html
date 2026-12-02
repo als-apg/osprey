@@ -623,8 +623,9 @@ The shipped lattice engine is pyAT, built on the facility-agnostic <code class="
 package, over the deck your facility tree stages. A render that serves
 <code class="docutils literal notranslate"><span class="pre">texture</span></code> alone serves the same channels with no physics behind them: a
 setpoint holds the value written to it and a readback follows its seed. The
-second shipped engine models an injection chain, and any other engine is a
-plug-in; both are covered in <a class="reference internal" href="#va-serving-your-own-model"><span class="std std-ref">Serving your facility’s own model</span></a>.</p>
+two other shipped engines model an injection chain and a device’s state
+ladder, and any other engine is a plug-in; all are covered in
+<a class="reference internal" href="#va-serving-your-own-model"><span class="std std-ref">Serving your facility’s own model</span></a>.</p>
 </section>
 <section id="what-channels-it-serves">
 <h2>What channels it serves<a class="headerlink" href="#what-channels-it-serves" title="Link to this heading">#</a></h2>
@@ -1296,6 +1297,72 @@ written and starts no shot, so a shot is never taken twice.</p></li>
 <p>A deployment whose sessions span processes serves the simulator from its
 container.</p>
 </section>
+<section id="a-device-state-its-commands-set">
+<span id="va-state-ladder"></span><h3>A device state its commands set<a class="headerlink" href="#a-device-state-its-commands-set" title="Link to this heading">#</a></h3>
+<p>A power supply or an RF station is switched by commands: a press of <em>Standby</em>
+or <em>On</em> takes it to that state, and status bits show how far up it is. A
+screen that draws those commands needs something behind them that answers a
+press. The shipped <code class="docutils literal notranslate"><span class="pre">ladder</span></code> engine is that: a device whose state is one
+rung of an ordered ladder. Like the injection chain it needs no deck. With
+invented addresses:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SUPPLY</span>
+<span class="w">  </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ladder</span>
+<span class="w">  </span><span class="nt">settings</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">ladder</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">rungs</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">&quot;off&quot;</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">standby</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">ready</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">run</span><span class="p p-Indicator">]</span><span class="w">   </span><span class="c1"># lowest first</span>
+<span class="w">      </span><span class="nt">bits</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cumulative</span>
+<span class="w">      </span><span class="nt">start</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">standby</span>
+<span class="w">  </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">PS</span><span class="p p-Indicator">:</span><span class="nv">MODE</span><span class="p p-Indicator">,</span><span class="nt"> engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">refused_while</span><span class="p">:</span><span class="w"> </span><span class="nv">Local</span><span class="p p-Indicator">}}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">PS</span><span class="p p-Indicator">:</span><span class="nv">PERMIT</span><span class="p p-Indicator">,</span><span class="nt"> engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">refused_while</span><span class="p">:</span><span class="w"> </span><span class="nv">0</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:OFF:CMD</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;off&quot;</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">command</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:STANDBY:CMD</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="nv">standby</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">command</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:STANDBY:ON</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="nv">standby</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">state</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:READY:ON</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="nv">ready</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">state</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:RUN:CMD</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="nv">run</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">command</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PS:RUN:ON</span>
+<span class="w">      </span><span class="nt">engine</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">rung</span><span class="p">:</span><span class="w"> </span><span class="nv">run</span><span class="p p-Indicator">,</span><span class="nt"> signal</span><span class="p">:</span><span class="w"> </span><span class="nv">state</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>The settings state the ladder:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">rungs</span></code>: the rungs’ names, lowest first. Quote a name YAML reads as true
+or false, such as <code class="docutils literal notranslate"><span class="pre">&quot;off&quot;</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">bits</span></code>: how the state bits follow the rung. Under <code class="docutils literal notranslate"><span class="pre">cumulative</span></code> the bit
+of the rung the device is on and of every rung below reads 1, as on a device
+that reports <em>standby reached</em>, <em>ready reached</em>, <em>running</em>. Under
+<code class="docutils literal notranslate"><span class="pre">one_of</span></code> only the bit of the rung it is on reads 1.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start</span></code>: the rung the device is on when the simulator boots or is reset.
+Without it the device starts below the lowest rung, with no bit set.</p></li>
+</ul>
+<p>Each wiring record names its <code class="docutils literal notranslate"><span class="pre">rung</span></code> and its <code class="docutils literal notranslate"><span class="pre">signal</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">command</span></code>: a client write of a non-zero value takes the device to the
+rung. The channel then reads what was written.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">state</span></code>: the rung’s bit, 1 or 0.</p></li>
+</ul>
+<p>A rung has one of each at most. One with a command and no state has no bit:
+above, a press of <code class="docutils literal notranslate"><span class="pre">PS:OFF:CMD</span></code> clears every bit. One with a state and no
+command is reached only on the way to a higher rung: a press of
+<code class="docutils literal notranslate"><span class="pre">PS:RUN:CMD</span></code> sets <code class="docutils literal notranslate"><span class="pre">PS:READY:ON</span></code> too.</p>
+<p><strong>What refuses a press.</strong> A device ignores its commands while it is under
+local control or a permit is down. Each of the model’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code> names a
+channel the ladder does not wire (another model’s record, or one no model
+wires, which a scenario or a client sets) and, as <code class="docutils literal notranslate"><span class="pre">refused_while</span></code>, a label
+or a number. While any of them reads that value a press does nothing; the
+command still reads what was written. A value the channel never reads refuses
+nothing.</p>
+<p>Only a client’s write is a press. A scenario’s override of a command, a
+restore and a replayed write put the value back and move nothing, and a
+simulator in process answers a press only when it evolves
+(<a class="reference internal" href="#va-in-process-evolve"><span class="std std-ref">Shots in process</span></a>).</p>
+</section>
 <section id="turn-by-turn-data-from-an-injection-chain">
 <span id="va-turn-by-turn"></span><h3>Turn-by-turn data from an injection chain<a class="headerlink" href="#turn-by-turn-data-from-an-injection-chain" title="Link to this heading">#</a></h3>
 <p>A first-turn steering or injection-tuning tool arms a ring’s monitors, waits
@@ -1472,7 +1539,7 @@ when it states none; see <em>Pulsed magnets</em> below.</p></li>
 </ul>
 <p>Declare <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>, <code class="docutils literal notranslate"><span class="pre">pilot_tone</span></code>, <code class="docutils literal notranslate"><span class="pre">stored</span></code>, <code class="docutils literal notranslate"><span class="pre">offset_*</span></code>,
 <code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code> and <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code> channels <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
-<code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;trigger_sample</span> <span class="pre">+</span> <span class="pre">turns&gt;]</span></code>, here
+<code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;samples&gt;]</span></code>, here
 <code class="docutils literal notranslate"><span class="pre">[260]</span></code>; every other record is a
 plain float.</p>
 <p><strong>The settings.</strong> Only <code class="docutils literal notranslate"><span class="pre">injection_element</span></code> is required:</p>
@@ -1501,9 +1568,22 @@ plain float.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
 <td><p>Samples before injected turn 1, a whole number of at least 0.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">particles</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">samples</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code></p></td>
+<td><p>Samples of every turn array, a whole number of at least
+<code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code>. State it where the machine’s buffer is
+longer than the turns worth tracking.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">particles</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">16</span></code></p></td>
 <td><p>Particles tracked per shot.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">processes</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p>Processes a shot’s particles are tracked on, a whole number of at
+least 1. A shot of many particles over many turns keeps one core busy
+for seconds; on more processes its time falls almost in step. No more
+are used than there are particles.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">launch</span></code></p></td>
 <td><p>all <code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
@@ -1726,11 +1806,12 @@ It is the magnet’s calibration, and its sign the kick’s direction.</p></li>
 first; <code class="docutils literal notranslate"><span class="pre">[1.0]</span></code> by default, a pulse shorter than one revolution. A
 kicker still at 30 % when the bunch returns is <code class="docutils literal notranslate"><span class="pre">[1.0,</span> <span class="pre">0.3]</span></code>. The turns
 after the last get no kick.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">start</span></code>: the value the record holds from the start, in the record’s own
-unit; <code class="docutils literal notranslate"><span class="pre">0</span></code> by default. It is the magnet’s designed setting and part of the
-model: the record reads it at boot and after a reset, a write or an active
-scenario’s value replaces it, and <code class="docutils literal notranslate"><span class="pre">scale</span></code> makes it the kick as it does a
-written value.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start</span></code>: the kicker’s setting when the ring boots or is reset, in the
+record’s own unit; <code class="docutils literal notranslate"><span class="pre">0</span></code> by default. A ring whose injected bunch only
+passes its first turn with the kicker on needs it: without one every shot
+is lost from boot. It is the magnet’s designed setting and part of the
+model: a write or an active scenario’s value replaces it, and <code class="docutils literal notranslate"><span class="pre">scale</span></code>
+makes it the kick as it does a written value.</p></li>
 </ul>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">RING</span>
 <span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
@@ -1746,12 +1827,15 @@ holds. A bunch launched off axis with the kicker at the value that puts it on
 axis is the off-axis injection scheme: state the launch in the block and the
 kicker’s value as its <code class="docutils literal notranslate"><span class="pre">start</span></code>, and the ring injects that way from boot. The
 trajectory response matrix is computed with every pulsed magnet at its
-<code class="docutils literal notranslate"><span class="pre">start</span></code>, never at a written value or a scenario’s, as it is computed from the
-block’s <code class="docutils literal notranslate"><span class="pre">launch</span></code> without the offset records. A ring that states no <code class="docutils literal notranslate"><span class="pre">start</span></code>
-is answered without pulsed kicks.</p>
-<p><strong>The arrays.</strong> Each array holds <code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code> samples. The
+<code class="docutils literal notranslate"><span class="pre">start</span></code>, never at a written value or a scenario’s, just as it uses the
+block’s <code class="docutils literal notranslate"><span class="pre">launch</span></code> and ignores the <code class="docutils literal notranslate"><span class="pre">offset_*</span></code> records. When no pulsed magnet
+states a <code class="docutils literal notranslate"><span class="pre">start</span></code>, the response matrix is computed without pulsed kicks.</p>
+<p><strong>The arrays.</strong> Each array holds <code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code> samples, or the
+block’s <code class="docutils literal notranslate"><span class="pre">samples</span></code> where it states more. The
 samples before <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code> see the stored beam only, and injected
-turn 1 sits at index <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code>. The tracking starts at the injection
+turn 1 sits at index <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code>. The samples after the last tracked
+turn are not tracked: they read the beam as that turn left it, the same share
+alive at the same place, each with its own noise. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot’s charge times the share of the bunch still alive times
 <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>, plus, with the RF on, the stored current held before the
@@ -2128,8 +2212,8 @@ refused. A client timeout shorter than the tracking is the client’s.</p>
 malformed: a missing or repeated <code class="docutils literal notranslate"><span class="pre">injection_element</span></code>, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor <code class="docutils literal notranslate"><span class="pre">element</span></code>, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of <code class="docutils literal notranslate"><span class="pre">trigger_sample</span> <span class="pre">+</span> <span class="pre">turns</span></code>
-samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block’s samples, any other
+turn record that is not a float, and an input whose
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> is not one <code class="docutils literal notranslate"><span class="pre">{signal:</span> <span class="pre">...}</span></code> the ring reads. The model fails to
 build, with the text in its status channel, when an <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code> is wired
 over a deck with no RF cavity. The container refuses to start when an array
@@ -2550,6 +2634,7 @@ reporting the key as merely unset.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#rf-setpoints">RF setpoints</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-radiating-ring">A radiating ring</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-injection-chain">An injection chain</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-device-state-its-commands-set">A device state its commands set</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#turn-by-turn-data-from-an-injection-chain">Turn-by-turn data from an injection chain</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#another-backend">Another backend</a></li>
 </ul>

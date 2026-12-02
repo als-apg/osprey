@@ -543,7 +543,11 @@ it wrong is the one mistake that leaves a bridge looking healthy while losing
 answers. A bridge that can list who is in a conversation also implements the
 optional <code class="docutils literal notranslate"><span class="pre">osprey.bridges.core.ports.RoomRoster</span></code>. The engine then tells the
 agent who is in the room. The bridge renders the agent’s <code class="docutils literal notranslate"><span class="pre">&lt;&#64;ID&gt;</span></code> mentions
-in its own chat system’s syntax. Copy <code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/google_chat/</span></code>,
+in its own chat system’s syntax. A bridge that can show what a run is doing
+while the person waits implements the optional
+<code class="docutils literal notranslate"><span class="pre">osprey.bridges.core.ports.ProgressReporter</span></code>, as the Google Chat bridge does;
+the engine hands it the run’s step count, current tool, last line of text and
+checklist on every status poll. Copy <code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/google_chat/</span></code>,
 <code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/nextcloud_talk/</span></code>, <code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/teams/</span></code> or
 <code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/slack/</span></code>, and
 expect to touch the build-profile
@@ -786,8 +790,9 @@ writes reach it too; what a client write triggers lives behind
 <code class="docutils literal notranslate"><span class="pre">client_write</span></code> alone. <code class="docutils literal notranslate"><span class="pre">build</span></code> receives no clock, so the composite calls
 <code class="docutils literal notranslate"><span class="pre">advance</span></code> right after a build, a rebuild or a reset. Only the served
 venue drives the contract; in process the model serves its start values.</p></li>
-<li><p><strong>Model inputs.</strong> An engine whose models read other models’ records states
-two optional functions. <code class="docutils literal notranslate"><span class="pre">describe_input(input_record)</span></code> is called at
+<li><p><strong>Model inputs.</strong> An engine whose models read channels they do not wire,
+other models’ records or channels no model wires, states two optional
+functions. <code class="docutils literal notranslate"><span class="pre">describe_input(input_record)</span></code> is called at
 facility build with one input’s <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">engine}</span></code> record; raising
 <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> refuses it, and the build stops <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> with its
 text, naming the input. <code class="docutils literal notranslate"><span class="pre">take_inputs(model,</span> <span class="pre">inputs,</span> <span class="pre">t_s,</span> <span class="pre">*,</span> <span class="pre">baseline)</span></code>
@@ -799,7 +804,9 @@ against what was held. The <code class="docutils literal notranslate"><span clas
 how a model tells its inputs apart; <code class="docutils literal notranslate"><span class="pre">build</span></code> is unchanged. A model that
 declares inputs over an engine without <code class="docutils literal notranslate"><span class="pre">take_inputs</span></code> is refused at build.
 <code class="docutils literal notranslate"><span class="pre">osprey.simulation.engines.pyat</span></code> states both, and the time contract, for
-a turn-by-turn ring (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>).</p></li>
+a turn-by-turn ring (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>);
+<code class="docutils literal notranslate"><span class="pre">osprey.simulation.engines.ladder</span></code> states both for the channels that
+refuse a device’s commands (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-state-ladder"><span class="std std-ref">A device state its commands set</span></a>).</p></li>
 <li><p><strong>The response kind.</strong> An optional <code class="docutils literal notranslate"><span class="pre">response_matrix</span></code> is called with the
 keyword <code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;orbit&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;trajectory&quot;</span></code>, and names each corrector
 without a column in <code class="docutils literal notranslate"><span class="pre">unsolved</span></code> with its text. One whose signature takes

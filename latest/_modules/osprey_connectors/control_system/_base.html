@@ -1583,6 +1583,31 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_last_verdict</span> <span class="o">=</span> <span class="n">verdict</span>
         <span class="k">return</span> <span class="n">verdict</span><span class="o">.</span><span class="n">allowed</span>
 
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_gateway_writes_enabled</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether this connector selects a gateway that carries writes when it connects.</span>
+
+<span class="sd">        :attr:`_writes_enabled` for a process that has one owner to ask: the</span>
+<span class="sd">        gateway follows that owner&#39;s switch. A process that serves whichever</span>
+<span class="sd">        owner a call binds (:func:`~osprey_connectors.posture_store.serves_any_owner`)</span>
+<span class="sd">        has none to ask at connect, and the verdict refuses it ``owner_unknown``</span>
+<span class="sd">        whatever any switch says; it selects by</span>
+<span class="sd">        :func:`~osprey_connectors.posture_store.unowned_verdict` instead, so a</span>
+<span class="sd">        write a later owner is allowed has a gateway to go out on. The choice</span>
+<span class="sd">        decides no write: each one is judged by the whole verdict under the</span>
+<span class="sd">        owner bound for it.</span>
+
+<span class="sd">        A subclass that overrides :attr:`_writes_enabled` is answered by its</span>
+<span class="sd">        own check alone. May raise what :attr:`_writes_enabled` raises.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_writes_enabled</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="n">_overrides_writes_enabled</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="ow">or</span> <span class="n">write_authorization</span><span class="o">.</span><span class="n">named_authorization</span><span class="p">():</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">posture_store</span><span class="o">.</span><span class="n">serves_any_owner</span><span class="p">():</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">return</span> <span class="n">posture_store</span><span class="o">.</span><span class="n">unowned_verdict</span><span class="p">(</span><span class="n">_monitor_section</span><span class="p">(),</span> <span class="bp">self</span><span class="o">.</span><span class="n">_control_target</span><span class="p">)</span><span class="o">.</span><span class="n">allowed</span>
+
 <div class="viewcode-block" id="ControlSystemConnector.current_value_reader">
 <a class="viewcode-back" href="../../../reference/connectors-api/contracts.html#osprey_connectors.control_system.ControlSystemConnector.current_value_reader">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">current_value_reader</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">&quot;CurrentValueReader | None&quot;</span><span class="p">:</span>

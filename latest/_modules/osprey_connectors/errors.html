@@ -469,6 +469,7 @@
     <span class="s2">&quot;NOT_A_CHANNEL&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RAW_CLIENT_WRITE_MARKER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;BuildProfileError&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;CaContextInUseError&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ChannelError&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ChannelLimitsViolationError&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ChannelNotFoundError&quot;</span><span class="p">,</span>
@@ -944,6 +945,31 @@
 
     <span class="n">action</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">text</span><span class="p">:</span> <span class="nb">str</span></div>
+
+
+
+<div class="viewcode-block" id="CaContextInUseError">
+<a class="viewcode-back" href="../../reference/connectors-api/errors-logging.html#osprey_connectors.errors.CaContextInUseError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">CaContextInUseError</span><span class="p">(</span><span class="ne">RuntimeError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A connect asked Channel Access to serve a second machine in one process.</span>
+
+<span class="sd">    The process has one Channel Access context, and a connector that is still</span>
+<span class="sd">    connected runs on it. Pointing the context at another machine would move</span>
+<span class="sd">    that connector there without a word: its next read would come from, and</span>
+<span class="sd">    its next write go to, a machine it was never built for. So the second</span>
+<span class="sd">    connect is refused and nothing changes.</span>
+
+<span class="sd">    Only another machine is refused. A connect for the same machine on other</span>
+<span class="sd">    settings (its write gateway after its read gateway, another route to it)</span>
+<span class="sd">    repoints the context, and the connected connector follows with its</span>
+<span class="sd">    monitors, as :meth:`~osprey_connectors.control_system._ca_loop.CaLoop.point_at` describes.</span>
+
+<span class="sd">    A ``RuntimeError`` and never a ``ConnectionError``: nothing is unreachable,</span>
+<span class="sd">    and no supervisor should answer it by rebuilding a connector. One process</span>
+<span class="sd">    reaches a second machine through a connector-host child of its own</span>
+<span class="sd">    (:class:`~osprey_connectors.ipc.ConnectorHostPool`), or after disconnecting</span>
+<span class="sd">    the connector that holds the context.</span>
+<span class="sd">    &quot;&quot;&quot;</span></div>
 
 
 

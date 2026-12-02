@@ -1307,7 +1307,14 @@ its path under <code class="docutils literal notranslate"><span class="pre">scre
 <td><p>Ceiling in bytes on the live-value buffers one user’s CANOPY keeps in
 memory (256 MiB). A value that is not an integer keeps the default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.theme_file</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.max_array_elements</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">100000</span></code></p></td>
+<td><p>The longest waveform, in elements, that CANOPY passes on to a screen.
+A longer one is shown cut to this length, with a note on the value.
+Raise it where the facility serves longer waveforms. A value that is
+not a positive integer keeps the default.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.theme_file</span></code></p></td>
 <td><p>unset</p></td>
 <td><p>A colour theme for the panel. A relative path is read from the project
 root; an absolute path is used as written. Unset keeps CANOPY’s own

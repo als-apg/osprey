@@ -1421,6 +1421,21 @@ value a weighted sum of other channels. A wired channel starts from its deck
 and needs no seed. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a nominal, or a
 wired channel’s operating point, lies outside the <code class="docutils literal notranslate"><span class="pre">min_value</span></code> and
 <code class="docutils literal notranslate"><span class="pre">max_value</span></code> of the channel’s limits record.</p>
+<p>A waveform’s start value may be long: a table of some hundred thousand
+samples is a megabyte of YAML. <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> names a text file that holds
+it, by its path relative to the facility tree, in place of <code class="docutils literal notranslate"><span class="pre">nominal</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nominal_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simulation/values/mca_spectrum.csv</span>
+</pre></div>
+</div>
+<p>The file holds the channel’s numbers in the order an inline list has,
+separated by commas or white space; a line that starts with <code class="docutils literal notranslate"><span class="pre">#</span></code> is skipped.
+The facility file keeps the path, and the simulator starts the channel at the
+file’s numbers. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when the path leaves the
+facility tree, names no file there, or sits beside <code class="docutils literal notranslate"><span class="pre">nominal</span></code> or on a wired
+channel, and with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the channel is no waveform, the file
+holds a word that is no finite number, or it holds another count of numbers
+than the channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code> takes.</p>
 <p><code class="docutils literal notranslate"><span class="pre">pulse</span></code> gives a waveform channel its trace. It names two other channels:
 <code class="docutils literal notranslate"><span class="pre">driver</span></code>, whose reading scales the trace, and <code class="docutils literal notranslate"><span class="pre">enable</span></code>, which switches it
 on. The trace’s shape is fixed in code, not in the seed; with <code class="docutils literal notranslate"><span class="pre">enable</span></code> off
@@ -1534,6 +1549,24 @@ or equals <code class="docutils literal notranslate"><span class="pre">idle</spa
 or waveform channel, <code class="docutils literal notranslate"><span class="pre">for_s</span></code> is not a finite number above zero, or <code class="docutils literal notranslate"><span class="pre">value</span></code>
 does not fit the channel’s type. A <code class="docutils literal notranslate"><span class="pre">to</span></code> that names no channel stops the
 build with <code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">momentary</span></code> makes a command fall back, as a push button does. A command
+normally holds what was written to it; one that states <code class="docutils literal notranslate"><span class="pre">momentary</span></code> reads a
+written value for <code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds, then its <code class="docutils literal notranslate"><span class="pre">nominal</span></code> again (the zero of
+its type, or its first label, when the seed states none). A second write while
+the time runs starts it again, and the fall-back arrives on the simulator’s
+next tick after <code class="docutils literal notranslate"><span class="pre">for_s</span></code>, up to one tick late. Only a client’s write starts
+the time: a value an active scenario sets is held. The command’s readback
+keeps the written value.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:MOT:STAGE:01:STOP:SP</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nominal</span><span class="p">:</span><span class="w"> </span><span class="s">&#39;FALSE&#39;</span>
+<span class="w">  </span><span class="nt">momentary</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">for_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.5</span>
+</pre></div>
+</div>
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a model wires the channel, the
+channel is no command, or the seed states <code class="docutils literal notranslate"><span class="pre">responds</span></code> or a value of its own
+beside <code class="docutils literal notranslate"><span class="pre">momentary</span></code>. It stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the command is a
+string or waveform channel or <code class="docutils literal notranslate"><span class="pre">for_s</span></code> is not a finite number above zero.</p>
 <p>At run time the <code class="docutils literal notranslate"><span class="pre">gate</span></code> acts on the channel’s held value, after a <code class="docutils literal notranslate"><span class="pre">linear</span></code>
 sum; <code class="docutils literal notranslate"><span class="pre">drift</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code> are added on top and <code class="docutils literal notranslate"><span class="pre">clamp</span></code> applied. A gated
 float reads its value
@@ -1578,8 +1611,34 @@ record binds that a scenario may still misalign or give a multipole error; see
 <p>A wiring record’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code> converts between the channel’s hardware
 value and the engine’s physics value, as a <code class="docutils literal notranslate"><span class="pre">linear</span></code> gain and offset or a
 <code class="docutils literal notranslate"><span class="pre">table</span></code>.</p>
+<p>A record that drives several elements names them as <code class="docutils literal notranslate"><span class="pre">slices</span></code> in place of
+<code class="docutils literal notranslate"><span class="pre">element</span></code>. Each slice states its <code class="docutils literal notranslate"><span class="pre">element</span></code> and may state two numbers,
+which say different things:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">weight</span></code>: the share of the record’s value the element takes, by design.
+<code class="docutils literal notranslate"><span class="pre">1</span></code> (the default) for an element that carries the whole value, <code class="docutils literal notranslate"><span class="pre">0.5</span></code>
+for each half of a magnet the deck splits in two, a negative number for a
+magnet wound the other way.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">factor</span></code>: what this one magnet gives of its design at the same setpoint,
+a number above 0 and <code class="docutils literal notranslate"><span class="pre">1</span></code> by default. A magnet measured 0.3 % strong
+states <code class="docutils literal notranslate"><span class="pre">1.003</span></code>.</p></li>
+</ul>
+<p>A write puts the value times <code class="docutils literal notranslate"><span class="pre">weight</span></code> times <code class="docutils literal notranslate"><span class="pre">factor</span></code> on each element.
+The setpoint starts at the design value, the first element’s deck value over
+its <code class="docutils literal notranslate"><span class="pre">weight</span></code>, whatever the factors, and each simulated magnet starts at
+that value through its own <code class="docutils literal notranslate"><span class="pre">factor</span></code>; the response matrix is computed on
+that machine. Two slices of a family, each stating its magnet’s <code class="docutils literal notranslate"><span class="pre">factor</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">BR:MAG:DIPOLE-RAMP:01:CURRENT:SP</span>
+<span class="w">  </span><span class="nt">slices</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="nv">BU1</span><span class="p p-Indicator">,</span><span class="nt"> device</span><span class="p">:</span><span class="w"> </span><span class="nv">BR/DIPOLE01</span><span class="p p-Indicator">,</span><span class="nt"> factor</span><span class="p">:</span><span class="w"> </span><span class="nv">1.003</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="nv">BU2</span><span class="p p-Indicator">,</span><span class="nt"> device</span><span class="p">:</span><span class="w"> </span><span class="nv">BR/DIPOLE02</span><span class="p p-Indicator">,</span><span class="nt"> factor</span><span class="p">:</span><span class="w"> </span><span class="nv">0.998</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
 <p>A readback record reads the setpoint record that names the same element (or
-slices), engine <code class="docutils literal notranslate"><span class="pre">attribute</span></code> and <code class="docutils literal notranslate"><span class="pre">index</span></code>. A readback that states the
+the same elements in its slices), engine <code class="docutils literal notranslate"><span class="pre">attribute</span></code> and <code class="docutils literal notranslate"><span class="pre">index</span></code>. How a
+value is split between the elements is the setpoint’s to state: a readback’s
+slices need no <code class="docutils literal notranslate"><span class="pre">weight</span></code>, and one that states weights other than its
+setpoint’s stops the build. A readback that states the
 setpoint’s calibration, or none, reads the setpoint’s value on the setpoint’s
 way back. A readback that states another calibration reads the same physics
 value through its own: the setpoint’s <code class="docutils literal notranslate"><span class="pre">curve</span></code> gives the physics value, and

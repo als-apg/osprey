@@ -950,6 +950,99 @@ repository documents the dialog in full, in
 <code class="docutils literal notranslate"><span class="pre">docs/confirmed-and-staged-writes.md</span></code> at the commit <code class="docutils literal notranslate"><span class="pre">--pins</span></code> names for
 <code class="docutils literal notranslate"><span class="pre">canopy-screen-runtime</span></code>.</p>
 </section>
+<section id="save-and-restore-a-set-of-values">
+<span id="canopy-saved-values"></span><h3>Save and restore a set of values<a class="headerlink" href="#save-and-restore-a-set-of-values" title="Link to this heading">#</a></h3>
+<p>A screen can keep the present values of a list of channels under a name and
+write them back later, with the actions <code class="docutils literal notranslate"><span class="pre">save_values</span></code> and
+<code class="docutils literal notranslate"><span class="pre">restore_values</span></code> on two buttons. The saved set lives with the deployment,
+not in the browser: it is still there after the screen is closed, and a set
+saved on one console is the set a restore on another console writes.</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;save-user&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;type&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;regular-button&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;geometry&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">&quot;x&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;y&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">120</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">32</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;props&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;label&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Save&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;actions&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">&quot;type&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;save_values&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;set&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;${DEV}-user&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;pvs&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;${DEV}:Gap:Setpoint&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;${DEV}:Mode:Setpoint&quot;</span><span class="p">]</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>Save</strong> reads the channels and writes nothing to the machine, so it works
+whatever the write switch says. A second save under the same name replaces
+the whole set.</p></li>
+<li><p><strong>Restore</strong> writes the saved values to the channels its own <code class="docutils literal notranslate"><span class="pre">pvs</span></code> list
+names, and to no other. It always opens the dialog, which shows each
+channel’s present value beside the saved one, and every one of its writes
+is checked like any write from a screen.</p></li>
+<li><p><strong>One store per control target.</strong> A set saved while the terminal is on the
+simulator is not found on the live machine, and the other way round.</p></li>
+</ul>
+<p>The sets are files under <code class="docutils literal notranslate"><span class="pre">var/canopy_value_sets/&lt;target&gt;/</span></code> in the
+deployment repository, one per set; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> creates the directory
+and every web terminal mounts it. Anyone who can open the panel can save a
+set, and the agent of a terminal can write these files as well, so read the
+values in the restore dialog before you confirm it.</p>
+</section>
+<section id="queue-a-plan-from-a-button">
+<span id="canopy-queue-plan"></span><h3>Queue a plan from a button<a class="headerlink" href="#queue-a-plan-from-a-button" title="Link to this heading">#</a></h3>
+<p>Some operations are too long for a list of writes on a button: many ordered
+writes, waits, readings that decide the next write. Those are written as a
+plan (<a class="reference internal" href="../bluesky/write-plans.html"><span class="doc">Write Your Own Plans</span></a>), and a button can put that plan into the
+plan queue with the action <code class="docutils literal notranslate"><span class="pre">queue_plan</span></code>, so nobody has to open the plan
+panel and fill in the arguments by hand.</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;id&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;user-mode&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;type&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;regular-button&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;geometry&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">&quot;x&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;y&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">70</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">160</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">32</span><span class="w"> </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;props&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;label&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Load user mode&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;confirmText&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;The plan sets every supply of ${DEV} to its user value.&quot;</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;actions&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span>
+<span class="w">        </span><span class="nt">&quot;type&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;queue_plan&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;plan&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;load_mode&quot;</span><span class="p">,</span>
+<span class="w">        </span><span class="nt">&quot;args&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">&quot;device&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;${DEV}&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;mode&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;user&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;steps&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="p">}</span>
+<span class="w">      </span><span class="p">}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><strong>The press only queues.</strong> It puts one item into the queue and starts
+nothing. The plan runs when the queue is started, as a plan added from the
+plan panel does (<a class="reference internal" href="../bluesky/queue.html"><span class="doc">Plans and the Queue</span></a>). The press does not touch the
+draft that the plan panels share.</p></li>
+<li><p><strong>It is checked like a write from the same screen.</strong> The button is disabled
+while the write switch stands at <em>off</em>. Where the switch asks before every
+write, the press opens the dialog, and a press nobody confirmed is refused.
+So is a press from a screen opened before the control target changed.</p></li>
+<li><p><strong>A queue that is already running needs a confirmation.</strong> If the queue is
+running, starting, or set to start by itself, the plan would run straight
+away. Such a press is accepted only after the dialog was confirmed, whatever
+the write switch says. Give the button <code class="docutils literal notranslate"><span class="pre">&quot;confirmWrites&quot;:</span> <span class="pre">true</span></code> if it is
+meant to be used while the queue runs; without it the press is refused with
+a sentence that says so.</p></li>
+<li><p><strong>The plan and its arguments are checked by the queue.</strong> An unknown plan
+name or an argument the plan does not accept is refused with the queue’s
+own sentence, and nothing is queued.</p></li>
+<li><p><strong>The plan goes to the queue of the control target the terminal is on.</strong> A
+deployment with one queue for the simulator and one for the live machine
+queues on the one that matches. Where no queue serves the target, or more
+than one does, nothing is queued.</p></li>
+</ul>
+<p>Each write the plan makes later is checked when the plan makes it, for the
+person who pressed, like any write of a queued plan. Every press is in the
+audit trail with the surface <code class="docutils literal notranslate"><span class="pre">canopy</span></code>, whether it was queued or refused.</p>
+</section>
 </section>
 <section id="make-a-drawn-shape-clickable">
 <h2>Make a drawn shape clickable<a class="headerlink" href="#make-a-drawn-shape-clickable" title="Link to this heading">#</a></h2>
@@ -1078,8 +1171,11 @@ Read such a check as incomplete, not as a pass.</p>
 the panel, whether or not the tab is open. The agent’s screenshot tool starts
 a headless browser that adds up to 450 MiB while it is in use.
 <code class="docutils literal notranslate"><span class="pre">web.panels.canopy.vole_bytes_max</span></code> caps the live-value buffers of one
-CANOPY. For a wall display that many people watch, use one shared card: ten
-users on one screen are ten sets of subscriptions on the control system.</p>
+CANOPY, and <code class="docutils literal notranslate"><span class="pre">web.panels.canopy.max_array_elements</span></code> the longest waveform it
+passes on to a screen: 100,000 elements unless set, and a longer waveform is
+shown cut to that length. For a wall display that many people watch, use one
+shared card: ten users on one screen are ten sets of subscriptions on the
+control system.</p>
 </section>
 <section id="upgrade-canopy">
 <span id="canopy-upgrading"></span><h2>Upgrade CANOPY<a class="headerlink" href="#upgrade-canopy" title="Link to this heading">#</a></h2>
@@ -1168,6 +1264,8 @@ commit of step 3, and rebuild.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-the-panel">Use the panel</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#write-to-the-machine-from-a-screen">Write to the machine from a screen</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#word-the-dialog-from-a-screen">Word the dialog from a screen</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#save-and-restore-a-set-of-values">Save and restore a set of values</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#queue-a-plan-from-a-button">Queue a plan from a button</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#make-a-drawn-shape-clickable">Make a drawn shape clickable</a></li>

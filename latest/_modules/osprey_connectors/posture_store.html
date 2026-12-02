@@ -491,7 +491,10 @@
 <span class="sd">nothing else, so it reports no position.</span>
 
 <span class="sd">Both are blind to a session&#39;s hold, because they also choose the gateway a</span>
-<span class="sd">connector child connects on. The hold is decided where a write executes:</span>
+<span class="sd">connector child connects on. A process that serves whichever owner a call binds</span>
+<span class="sd">(:func:`serves_any_owner`) has no owner to ask when it connects; it chooses its</span>
+<span class="sd">gateway by :func:`unowned_verdict`, the terms of :func:`write_verdict` that</span>
+<span class="sd">name no owner, and each of its writes is decided by the whole verdict. The hold is decided where a write executes:</span>
 <span class="sd">:func:`session_hold_refusal` asks it alone, and :func:`execution_verdict` is</span>
 <span class="sd">:func:`write_verdict` with the hold placed after its first two terms.</span>
 
@@ -610,12 +613,15 @@
     <span class="s2">&quot;bound_state_dir&quot;</span><span class="p">,</span>
     <span class="s2">&quot;current_owner&quot;</span><span class="p">,</span>
     <span class="s2">&quot;execution_verdict&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;keep_to_stamped_owner&quot;</span><span class="p">,</span>
     <span class="s2">&quot;launch_posture_stamp&quot;</span><span class="p">,</span>
     <span class="s2">&quot;owner_tier_term&quot;</span><span class="p">,</span>
     <span class="s2">&quot;parse_posture_value&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;serves_any_owner&quot;</span><span class="p">,</span>
     <span class="s2">&quot;session_hold_refusal&quot;</span><span class="p">,</span>
     <span class="s2">&quot;stamped_agent_data_root&quot;</span><span class="p">,</span>
     <span class="s2">&quot;state_dir&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;unowned_verdict&quot;</span><span class="p">,</span>
     <span class="s2">&quot;write_ceiling&quot;</span><span class="p">,</span>
     <span class="s2">&quot;write_verdict&quot;</span><span class="p">,</span>
 <span class="p">]</span>
@@ -1769,6 +1775,84 @@
 
 
 
+<span class="c1">#: Whether this process answers for the owner its environment stamps, or for</span>
+<span class="c1">#: nobody, for as long as it lives; set by :func:`keep_to_stamped_owner`.</span>
+<span class="n">_keeps_to_stamped_owner</span> <span class="o">=</span> <span class="kc">False</span>
+
+
+<div class="viewcode-block" id="keep_to_stamped_owner">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.posture_store.keep_to_stamped_owner">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">keep_to_stamped_owner</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Declare that no call will ever bind this process an owner.</span>
+
+<span class="sd">    Its owner is the one its environment stamps, or nobody, for as long as it</span>
+<span class="sd">    lives. A connector-host child is such a process: the pool that spawned it</span>
+<span class="sd">    keys it by owner and stamps that owner, and nothing it serves binds</span>
+<span class="sd">    another. Such a process never serves any owner</span>
+<span class="sd">    (:func:`serves_any_owner`), so with nobody stamped it selects its gateway</span>
+<span class="sd">    as the verdict refuses it.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">global</span> <span class="n">_keeps_to_stamped_owner</span>
+    <span class="n">_keeps_to_stamped_owner</span> <span class="o">=</span> <span class="kc">True</span></div>
+
+
+
+<div class="viewcode-block" id="serves_any_owner">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.posture_store.serves_any_owner">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">serves_any_owner</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether this process answers for whichever owner a later call binds.</span>
+
+<span class="sd">    True on the last rung of :func:`current_owner` under a bound tree: the</span>
+<span class="sd">    process holds every owner&#39;s record, none is bound or stamped now, and it is</span>
+<span class="sd">    not a dispatch run (a job that runs for no login never gains an owner). A</span>
+<span class="sd">    lane&#39;s queueserver between plans and an application backend between</span>
+<span class="sd">    requests are such processes. A process that declared</span>
+<span class="sd">    :func:`keep_to_stamped_owner` is not: no later call binds it one. Never</span>
+<span class="sd">    raises.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">_keeps_to_stamped_owner</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="n">current_owner</span><span class="p">()</span> <span class="ow">is</span> <span class="n">NO_OWNER</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">_is_dispatch_run</span><span class="p">()</span></div>
+
+
+
+<div class="viewcode-block" id="unowned_verdict">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.posture_store.unowned_verdict">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">unowned_verdict</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">WriteVerdict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether a write to *target* could be allowed for some owner: the terms that name none.</span>
+
+<span class="sd">    The first three terms of :func:`write_verdict`, in its order:</span>
+<span class="sd">    ``readonly_run``, ``tier_never``, ``target_unknown``. It asks no owner and</span>
+<span class="sd">    opens no record, so it reports no position.</span>
+
+<span class="sd">    It decides no write. It is what a process that serves any owner</span>
+<span class="sd">    (:func:`serves_any_owner`) selects its gateway by when it connects, because</span>
+<span class="sd">    no switch can be asked before an owner is bound; every write of that</span>
+<span class="sd">    process is then decided by :func:`write_verdict` under the owner bound for</span>
+<span class="sd">    it.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        section: The ``control_system`` section of the resolved config.</span>
+<span class="sd">        target: The control target the process connects to.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A :class:`WriteVerdict` whose ``position`` is always ``None``. Never</span>
+<span class="sd">        raises: an exception anywhere in the terms refuses as ``tier_never``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">named</span> <span class="o">=</span> <span class="n">target</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">reason</span> <span class="o">=</span> <span class="n">_unowned_refusal</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># a verdict that cannot be reached refuses; it never raises</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">&quot;Unowned verdict for </span><span class="si">%r</span><span class="s2"> could not be reached; refusing&quot;</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
+        <span class="n">reason</span> <span class="o">=</span> <span class="s2">&quot;tier_never&quot;</span>
+    <span class="k">return</span> <span class="n">WriteVerdict</span><span class="p">(</span>
+        <span class="n">allowed</span><span class="o">=</span><span class="n">reason</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="n">reason</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">named</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="n">_verdict_kind</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="p">)</span></div>
+
+
+
 <div class="viewcode-block" id="session_hold_refusal">
 <a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.posture_store.session_hold_refusal">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">session_hold_refusal</span><span class="p">(</span>
@@ -1878,6 +1962,24 @@
     <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">verdict</span><span class="o">.</span><span class="n">target</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="n">verdict</span><span class="o">.</span><span class="n">kind</span><span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_unowned_refusal</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The first of the terms of :func:`write_verdict` that name no owner to refuse, else ``None``.</span>
+
+<span class="sd">    ``readonly_run``, ``tier_never``, ``target_unknown``, in that order. May raise.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">is_readonly_run</span><span class="p">():</span>
+        <span class="k">return</span> <span class="s2">&quot;readonly_run&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">tier_allows</span><span class="p">(</span><span class="n">section</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">&quot;tier_never&quot;</span>
+    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># resolve_target refuses it too; said here for the type</span>
+        <span class="k">return</span> <span class="s2">&quot;target_unknown&quot;</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">resolve_target</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># ValueError by contract; anything else is no resolution either</span>
+        <span class="k">return</span> <span class="s2">&quot;target_unknown&quot;</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_write_refusal</span><span class="p">(</span>
     <span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
     <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
@@ -1893,15 +1995,10 @@
     <span class="c1"># Imported here, not at module scope: ``control_context`` imports this module.</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors</span><span class="w"> </span><span class="kn">import</span> <span class="n">control_context</span>
 
-    <span class="k">if</span> <span class="n">is_readonly_run</span><span class="p">():</span>
-        <span class="k">return</span> <span class="s2">&quot;readonly_run&quot;</span><span class="p">,</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">tier_allows</span><span class="p">(</span><span class="n">section</span><span class="p">):</span>
-        <span class="k">return</span> <span class="s2">&quot;tier_never&quot;</span><span class="p">,</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># resolve_target refuses it too; said here for the type</span>
-        <span class="k">return</span> <span class="s2">&quot;target_unknown&quot;</span><span class="p">,</span> <span class="kc">None</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">resolve_target</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
-    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># ValueError by contract; anything else is no resolution either</span>
+    <span class="n">unowned</span> <span class="o">=</span> <span class="n">_unowned_refusal</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">unowned</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">unowned</span><span class="p">,</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># refused above already; said here for the type</span>
         <span class="k">return</span> <span class="s2">&quot;target_unknown&quot;</span><span class="p">,</span> <span class="kc">None</span>
 
     <span class="n">resolved</span> <span class="o">=</span> <span class="n">current_owner</span><span class="p">(</span><span class="n">owner</span><span class="p">)</span>

@@ -492,6 +492,13 @@
 <span class="sd">the active scenarios&#39; writes and a reset fire none, and a reset ends a running</span>
 <span class="sd">one. The response is part of the held value, as the gate is.</span>
 
+<span class="sd">A command whose seed states ``momentary: {for_s}`` holds a written value for</span>
+<span class="sd">``for_s`` seconds after each live write, and its nominal otherwise; a second</span>
+<span class="sd">write while the time runs starts it again. Only a write starts the time: the</span>
+<span class="sd">start state, the active scenarios&#39; writes and a value put back are held as any</span>
+<span class="sd">setpoint&#39;s, and a reset ends a running time. The fall-back is part of the held</span>
+<span class="sd">value, as a response is, and the readback the write echoed into keeps the echo.</span>
+
 <span class="sd">A setpoint whose channel states ``started_by: &lt;command&gt;`` holds a written value</span>
 <span class="sd">without echoing it: its readback takes the setpoint&#39;s held value when the</span>
 <span class="sd">command is written. A batch writing both holds the setpoint first.</span>
@@ -527,6 +534,7 @@
         <span class="n">GateRecord</span><span class="p">,</span>
         <span class="n">LinearTerm</span><span class="p">,</span>
         <span class="n">ModelEntry</span><span class="p">,</span>
+        <span class="n">MomentaryRecord</span><span class="p">,</span>
         <span class="n">NoiseRecord</span><span class="p">,</span>
         <span class="n">PulseRecord</span><span class="p">,</span>
         <span class="n">ResolvedCoupling</span><span class="p">,</span>
@@ -762,6 +770,13 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_responders</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="s2">&quot;to&quot;</span><span class="p">]),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
         <span class="c1">#: Each command&#39;s last firing, in epoch seconds.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="c1">#: Each momentary command&#39;s stated seconds, and the instant of its last live write.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_momentary</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">owned</span><span class="p">:</span>
+            <span class="n">momentary</span><span class="p">:</span> <span class="n">MomentaryRecord</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;momentary&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">momentary</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_momentary</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">momentary</span><span class="p">[</span><span class="s2">&quot;for_s&quot;</span><span class="p">])</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_nominals</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
             <span class="n">address</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nominal</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">unserved_defaults</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">))</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">owned</span>
@@ -847,9 +862,10 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return every texture-owned channel to its nominal, then apply the active writes.</span>
 
-<span class="sd">        Every running response ends.</span>
+<span class="sd">        Every running response ends, and every momentary command&#39;s time.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_held</span> <span class="o">=</span> <span class="p">{</span><span class="n">address</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nominals</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_variables</span><span class="p">}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">,</span> <span class="n">at</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></div>
 
@@ -885,7 +901,8 @@
 
 <span class="sd">        A ``linear`` channel holds the weighted sum of its inputs&#39; held values;</span>
 <span class="sd">        an input the model does not hold counts as zero. A ``responds``</span>
-<span class="sd">        channel holds its response&#39;s value while the response runs, and a</span>
+<span class="sd">        channel holds its response&#39;s value while the response runs, a</span>
+<span class="sd">        ``momentary`` command its nominal once its time has run out, and a</span>
 <span class="sd">        ``gate`` channel its gated value while any input holds its blocking</span>
 <span class="sd">        label.</span>
 
@@ -960,9 +977,15 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_weighted_sum</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">held</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">]</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``held[address]``, or for a ``linear`` channel the weighted sum of its inputs.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``held[address]``, or for a ``linear`` channel the weighted sum of its inputs.</span>
+
+<span class="sd">        A ``momentary`` command whose time has run out reads its nominal.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">linear</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;linear&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">linear</span><span class="p">:</span>
+            <span class="n">pressed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">pressed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">())</span> <span class="o">-</span> <span class="n">pressed</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_momentary</span><span class="p">[</span><span class="n">address</span><span class="p">]:</span>
+                <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nominals</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
             <span class="k">return</span> <span class="n">held</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
         <span class="k">return</span> <span class="nb">sum</span><span class="p">(</span>
             <span class="n">coefficient</span> <span class="o">*</span> <span class="n">values</span><span class="o">.</span><span class="n">_real</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_derived</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">held</span><span class="p">))</span> <span class="k">if</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">held</span> <span class="k">else</span> <span class="mf">0.0</span>
@@ -1224,7 +1247,9 @@
 <span class="sd">        setpoint is held without its echo. Each command written, whichever</span>
 <span class="sd">        model serves it, moves the readback of every setpoint it starts to the</span>
 <span class="sd">        setpoint&#39;s held value, this write&#39;s targets included, and fires its</span>
-<span class="sd">        responses at ``at``; with ``at`` ``None`` it fires none. Nothing is</span>
+<span class="sd">        responses at ``at``; with ``at`` ``None`` it fires none. A momentary</span>
+<span class="sd">        command written at ``at`` reads the value until its stated seconds</span>
+<span class="sd">        after it; written with ``at`` ``None`` it holds the value. Nothing is</span>
 <span class="sd">        held when one value is refused.</span>
 
 <span class="sd">        Args:</span>
@@ -1253,6 +1278,12 @@
                 <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">coerced</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">echoes</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">coerced</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_momentary</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">at</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">at</span>
         <span class="k">if</span> <span class="n">at</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
                 <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">((</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">values_by_name</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_responders</span><span class="p">),</span> <span class="n">at</span><span class="p">)</span>
@@ -1275,12 +1306,12 @@
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: A value is refused for its channel.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">held</span><span class="p">,</span> <span class="n">fired</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">),</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_fired</span><span class="p">)</span>
+        <span class="n">held</span><span class="p">,</span> <span class="n">fired</span><span class="p">,</span> <span class="n">pressed</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">),</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_fired</span><span class="p">),</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">t_s</span> <span class="ow">in</span> <span class="n">entries</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">write</span><span class="p">({</span><span class="n">address</span><span class="p">:</span> <span class="n">value</span><span class="p">},</span> <span class="n">at</span><span class="o">=</span><span class="n">t_s</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span> <span class="o">=</span> <span class="n">held</span><span class="p">,</span> <span class="n">fired</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span> <span class="o">=</span> <span class="n">held</span><span class="p">,</span> <span class="n">fired</span><span class="p">,</span> <span class="n">pressed</span>
             <span class="k">raise</span></div>
 </div>
 

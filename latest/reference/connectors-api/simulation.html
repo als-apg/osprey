@@ -959,7 +959,10 @@ readback when the setpoint named there, its command, is written; a seed’s
 refuses either key when the command is not a setpoint of the view or is a
 further address, <code class="docutils literal notranslate"><span class="pre">started_by</span></code> on a setpoint a physics model serves, a
 <code class="docutils literal notranslate"><span class="pre">responds</span></code> that lacks <code class="docutils literal notranslate"><span class="pre">to</span></code>, <code class="docutils literal notranslate"><span class="pre">for_s</span></code> or <code class="docutils literal notranslate"><span class="pre">value</span></code> or times nothing, and a
-<code class="docutils literal notranslate"><span class="pre">responds</span></code> on a readback a setpoint’s write moves.</p>
+<code class="docutils literal notranslate"><span class="pre">responds</span></code> on a readback a setpoint’s write moves. A seed’s <code class="docutils literal notranslate"><span class="pre">momentary</span></code>
+states the seconds a command reads a written value before its nominal; the
+reader refuses one that is not <code class="docutils literal notranslate"><span class="pre">{for_s}</span></code>, times nothing, or sits on a
+channel that is no setpoint of the view.</p>
 <p>The module imports only the standard library and <code class="docutils literal notranslate"><span class="pre">osprey_connectors</span></code>, so a
 reader that must not load a model can open a view.</p>
 <dl class="py data">
@@ -2747,6 +2750,18 @@ texture serves states it.</p>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.MomentaryRecord">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">MomentaryRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#MomentaryRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.MomentaryRecord" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
+<p>A <code class="docutils literal notranslate"><span class="pre">momentary</span></code> seed: the seconds a command reads a written value before its nominal.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.MomentaryRecord.for_s">
+<span class="sig-name descname"><span class="pre">for_s</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></span><a class="headerlink" href="#osprey_connectors.simulation.records.MomentaryRecord.for_s" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.NoiseRecord">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">NoiseRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#NoiseRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.NoiseRecord" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
@@ -2971,6 +2986,11 @@ texture serves states it.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.responds">
 <span class="sig-name descname"><span class="pre">responds</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.records.RespondsRecord" title="osprey_connectors.simulation.records.RespondsRecord"><span class="pre">RespondsRecord</span></a></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.responds" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.momentary">
+<span class="sig-name descname"><span class="pre">momentary</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.records.MomentaryRecord" title="osprey_connectors.simulation.records.MomentaryRecord"><span class="pre">MomentaryRecord</span></a></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.momentary" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 </dd></dl>
@@ -4770,6 +4790,12 @@ starts its time again. A gate still wins: a gated channel holds its gated
 value while a response runs. Only a write fires a response: the start state,
 the active scenarios’ writes and a reset fire none, and a reset ends a running
 one. The response is part of the held value, as the gate is.</p>
+<p>A command whose seed states <code class="docutils literal notranslate"><span class="pre">momentary:</span> <span class="pre">{for_s}</span></code> holds a written value for
+<code class="docutils literal notranslate"><span class="pre">for_s</span></code> seconds after each live write, and its nominal otherwise; a second
+write while the time runs starts it again. Only a write starts the time: the
+start state, the active scenarios’ writes and a value put back are held as any
+setpoint’s, and a reset ends a running time. The fall-back is part of the held
+value, as a response is, and the readback the write echoed into keeps the echo.</p>
 <p>A setpoint whose channel states <code class="docutils literal notranslate"><span class="pre">started_by:</span> <span class="pre">&lt;command&gt;</span></code> holds a written value
 without echoing it: its readback takes the setpoint’s held value when the
 command is written. A batch writing both holds the setpoint first.</p>
@@ -4811,7 +4837,7 @@ command is written. A batch writing both holds the setpoint first.</p>
 <dt class="sig sig-object py" id="osprey_connectors.simulation.texture.TextureModel.reset">
 <span class="sig-name descname"><span class="pre">reset</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/texture.html#TextureModel.reset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.texture.TextureModel.reset" title="Link to this definition">#</a></dt>
 <dd><p>Return every texture-owned channel to its nominal, then apply the active writes.</p>
-<p>Every running response ends.</p>
+<p>Every running response ends, and every momentary command’s time.</p>
 <dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -4839,7 +4865,8 @@ setpoint’s write echoes into its readback as a set does.</p>
 <dd><p>Each channel’s held value, without motion or clamp.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">linear</span></code> channel holds the weighted sum of its inputs’ held values;
 an input the model does not hold counts as zero. A <code class="docutils literal notranslate"><span class="pre">responds</span></code>
-channel holds its response’s value while the response runs, and a
+channel holds its response’s value while the response runs, a
+<code class="docutils literal notranslate"><span class="pre">momentary</span></code> command its nominal once its time has run out, and a
 <code class="docutils literal notranslate"><span class="pre">gate</span></code> channel its gated value while any input holds its blocking
 label.</p>
 <dl class="field-list simple">
@@ -4955,7 +4982,9 @@ serves is the write’s act alone, its value not held here. A started
 setpoint is held without its echo. Each command written, whichever
 model serves it, moves the readback of every setpoint it starts to the
 setpoint’s held value, this write’s targets included, and fires its
-responses at <code class="docutils literal notranslate"><span class="pre">at</span></code>; with <code class="docutils literal notranslate"><span class="pre">at</span></code> <code class="docutils literal notranslate"><span class="pre">None</span></code> it fires none. Nothing is
+responses at <code class="docutils literal notranslate"><span class="pre">at</span></code>; with <code class="docutils literal notranslate"><span class="pre">at</span></code> <code class="docutils literal notranslate"><span class="pre">None</span></code> it fires none. A momentary
+command written at <code class="docutils literal notranslate"><span class="pre">at</span></code> reads the value until its stated seconds
+after it; written with <code class="docutils literal notranslate"><span class="pre">at</span></code> <code class="docutils literal notranslate"><span class="pre">None</span></code> it holds the value. Nothing is
 held when one value is refused.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -5127,7 +5156,8 @@ not, and neither is a write a <code class="docutils literal notranslate"><span c
 rebuild discards what a child had pending. Built without it, the default, the
 composite calls none of the four names.</p>
 <p><strong>Inputs.</strong> A model may declare inputs, each an <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">engine}</span></code> record
-naming a channel another model produces. The children are ordered so every
+naming a channel another model produces or one no model wires, which the
+texture produces. The children are ordered so every
 producer precedes its consumers, ties in name order, so a view without inputs
 keeps name order and makes no delivery call. A consumer whose engine exports
 <code class="docutils literal notranslate"><span class="pre">take_inputs(model,</span> <span class="pre">inputs,</span> <span class="pre">t_s,</span> <span class="pre">*,</span> <span class="pre">baseline)</span></code> gets one <code class="docutils literal notranslate"><span class="pre">(record,</span> <span class="pre">value)</span></code>
@@ -6132,6 +6162,10 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ModelEntry.inputs"><code class="docutils literal notranslate"><span class="pre">ModelEntry.inputs</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.MomentaryRecord"><code class="docutils literal notranslate"><span class="pre">MomentaryRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.MomentaryRecord.for_s"><code class="docutils literal notranslate"><span class="pre">MomentaryRecord.for_s</span></code></a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord"><code class="docutils literal notranslate"><span class="pre">NoiseRecord</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord.absolute"><code class="docutils literal notranslate"><span class="pre">NoiseRecord.absolute</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.NoiseRecord.relative"><code class="docutils literal notranslate"><span class="pre">NoiseRecord.relative</span></code></a></li>
@@ -6187,6 +6221,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.topoff"><code class="docutils literal notranslate"><span class="pre">SeedRecord.topoff</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.topoff_lifetime"><code class="docutils literal notranslate"><span class="pre">SeedRecord.topoff_lifetime</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.responds"><code class="docutils literal notranslate"><span class="pre">SeedRecord.responds</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.momentary"><code class="docutils literal notranslate"><span class="pre">SeedRecord.momentary</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedsDocument"><code class="docutils literal notranslate"><span class="pre">SeedsDocument</span></code></a><ul class="visible nav section-nav flex-column">
