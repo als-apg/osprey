@@ -64,11 +64,20 @@ class SlowInProcessConnector(VAInProcessConnector):
             await asyncio.sleep(3600)
         return await super().read_channel(channel_address, timeout)
 
-    async def write_channel(self, channel_address, value, timeout=None, confirm=None):
+    @staticmethod
+    def _log_write(channel_address, value):
         log = os.environ.get(WRITE_LOG_ENV)
         if log:
             with open(log, "a", encoding="utf-8") as handle:
                 handle.write(f"{channel_address} {value}\n")
+
+    async def _send_batch(self, batch, timeout, confirm):
+        for channel_address, value in batch:
+            self._log_write(channel_address, value)
+        return await super()._send_batch(batch, timeout, confirm)
+
+    async def write_channel(self, channel_address, value, timeout=None, confirm=None):
+        self._log_write(channel_address, value)
         if channel_address.startswith(SLOW_PREFIX):
             await asyncio.sleep(3600)
         if channel_address.startswith(BRIEF_PREFIX):

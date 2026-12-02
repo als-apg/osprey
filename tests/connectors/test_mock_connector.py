@@ -1082,8 +1082,8 @@ class TestInProcessWriteConfirmationContract:
         """
         connector = await self._connected_in_process(monkeypatch, tmp_path)
 
-        def _clamping_put(channel_address, _value):
-            connector._composite.set({channel_address: 10.0})
+        def _clamping_put(values_by_address):
+            connector._composite.set(dict.fromkeys(values_by_address, 10.0))
 
         monkeypatch.setattr(connector, "_put", _clamping_put)
 
