@@ -98,6 +98,9 @@ Per-tool policies from `approval.tools` in config.yml:
 - **enabled** other than true/false (or an `approval` that is not a mapping):
   every call is denied with the fix
 - **default_policy**: fail-closed default for unmapped tools
+- a tool in hook_config.json's `session_ask_groups` with no entry of its own
+  gets no decision from this hook in a prompted session: the permission flow
+  asks, and the operator's session allow answers the calls after it
 
 Creates an approval-preview notebook of the code whenever
 `execute` requires approval (write mode, write patterns, or always policy).
@@ -1196,6 +1199,24 @@ APPROVED_CALL_NOTE = "The operator approved this call at the approval prompt bef
 #: other mode the hook cannot tell that a person answered, so the note is
 #: withheld: it must never claim an approval that did not happen.
 _PROMPTED_PERMISSION_MODES = frozenset({"default"})
+
+#: hook_config.json's key for the tool groups whose approval may stand for a session.
+SESSION_ASK_GROUPS_KEY = "session_ask_groups"
+
+
+def _is_session_ask_tool(tool_name):
+    """Whether *tool_name* is in one of the render's session-approvable groups.
+
+    A malformed list names nothing, so the call keeps its ordinary ask.
+    """
+    groups = load_hook_config().get(SESSION_ASK_GROUPS_KEY)
+    if not isinstance(groups, list):
+        return False
+    for group in groups:
+        tools = group.get("tools") if isinstance(group, dict) else None
+        if isinstance(tools, list) and tool_name in tools:
+            return True
+    return False
 
 
 #: The audit ``detail`` of a call the switch approved.
@@ -4833,6 +4854,20 @@ def main():
     default_policy = approval_config.get("default_policy", "always")
     tool_policies = approval_config.get("tools", {})
     policy = tool_policies.get(short_name, default_policy)
+
+    # A session-approvable tool with no stated policy: in a prompted session the
+    # permission flow asks, and a session allow rule the operator added answers
+    # the calls after it. An ask from here would outrank that rule, so this hook
+    # raises none. Anywhere else nobody can be offered that choice, and the
+    # ordinary policy below decides.
+    if (
+        short_name not in tool_policies
+        and policy == "always"
+        and hook_input.get("permission_mode") in _PROMPTED_PERMISSION_MODES
+        and _is_session_ask_tool(tool_name)
+    ):
+        log_hook("approval", hook_input, status="defer", detail=f"session_ask tool={short_name}")
+        sys.exit(0)
 
     # Skip policy — no approval needed
     if policy == "skip":

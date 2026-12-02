@@ -120,6 +120,15 @@ test('the allow-for-session control is unchanged by a target', () => {
     'Allow',
   ]);
   expect(labels(createApprovalCard(ask({ target }), hooks()).el)).toEqual(['Deny', 'Allow']);
+  // A declared group of tools is named on the control that allows all of it.
+  expect(
+    labels(
+      createApprovalCard(
+        ask({ can_allow_session: true, session_allow_label: 'draft edits' }),
+        hooks()
+      ).el
+    )
+  ).toEqual(['Deny', 'Allow draft edits for this session', 'Allow']);
 });
 
 test('allowing a rehearsal write posts the plain answer', async () => {

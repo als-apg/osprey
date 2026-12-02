@@ -276,6 +276,9 @@ dev = [
     # environment-file tests; its engine suite needs the package's `service` extra.
     # Versions from the same v-tags as pyaml-cs-osprey, so the floor follows its rule.
     "osprey-optimizer>=2026.6.2",
+    # Reads osprey-connectors' public API from source for the V1 freeze guard
+    # (scripts/check_connectors_v1_freeze.py).
+    "griffelib>=2.1",
     "pytest",
     "setuptools-scm",  # The build backend under hatch-vcs, called directly by the version-parity test
     "pytest-asyncio",

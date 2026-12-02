@@ -15,7 +15,7 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack, suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
@@ -43,6 +43,7 @@ from osprey.agent_runner.primitives import resolve_chat_models
 from osprey.agent_runner.sdk_context import (
     PermissionResultAllow,
     PermissionResultDeny,
+    PermissionRuleValue,
     PermissionUpdate,
     build_system_prompt,
 )
@@ -625,12 +626,69 @@ def _is_side_effect_tool(tool_name: str, side_effect_tools: Sequence[str]) -> bo
     return False
 
 
-def _standing_rules(
-    tool_name: str, suggestions: list[Any], side_effect_tools: Sequence[str]
-) -> list[Any]:
-    """The CLI's suggested allow rules for *tool_name*, scoped to this session only.
+if PermissionUpdate is not None:
 
-    Never for a tool on the side-effect surface, so one that acts on the machine is
+    class _SessionAllow(PermissionUpdate):
+        """Allow rules for this session, as the CLI accepts them.
+
+        The SDK writes a rule with no content as ``"ruleContent": null``, and the
+        CLI then applies none of the update: a rule naming a whole tool, which is
+        every MCP tool's rule, must leave the key out.
+        """
+
+        def to_dict(self) -> dict[str, Any]:
+            result = super().to_dict()
+            result["rules"] = [
+                {key: value for key, value in rule.items() if value is not None}
+                for rule in result.get("rules") or []
+            ]
+            return result
+
+else:
+    _SessionAllow = None  # type: ignore[misc]
+
+
+def _session_allow_update(rules: list[Any]) -> Any:
+    """One update adding *rules* as allow rules for this session only."""
+    return _SessionAllow(type="addRules", rules=rules, behavior="allow", destination="session")
+
+
+def _session_groups(hook_config: dict[str, Any]) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """The render's session-approvable tools, each mapped to its group's label and tools.
+
+    Read from ``session_ask_groups`` in the render's hook_config, the list the
+    approval hook steps aside for. A malformed entry names nothing, so its tools
+    keep their per-call ask.
+    """
+    groups = hook_config.get("session_ask_groups")
+    out: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict):
+            continue
+        tools = group.get("tools")
+        label = group.get("label")
+        if not isinstance(tools, list) or not all(isinstance(t, str) and t for t in tools):
+            continue
+        members = tuple(tools)
+        for tool in members:
+            out[tool] = (label if isinstance(label, str) else "", members)
+    return out
+
+
+def _standing_rules(
+    tool_name: str,
+    suggestions: list[Any],
+    side_effect_tools: Sequence[str],
+    session_tools: Sequence[str] = (),
+) -> list[Any]:
+    """The allow rules "Allow for this session" adds for *tool_name*, scoped to this session.
+
+    For a tool in a session-approvable group (*session_tools*, the group's
+    members, see :func:`_session_groups`) that is one rule per member, so one
+    answer covers the group: the deployment declared those tools one decision.
+
+    For any other tool it is the CLI's suggested rules. Never for a tool on the
+    side-effect surface, so one that acts on the machine is
     approved per call every time. Never saved either: a suggestion aimed at the
     project's or the user's settings is narrowed to the session, so nothing an
     operator clicks in the chat outlives it. Never wider than the tool asked about
@@ -638,6 +696,12 @@ def _standing_rules(
     naming *tool_name* itself, so a suggestion that would also cover a server's
     other tools, or another tool, adds nothing.
     """
+    if tool_name in session_tools:
+        if _SessionAllow is None or PermissionRuleValue is None:
+            return []
+        return [
+            _session_allow_update([PermissionRuleValue(tool_name=tool) for tool in session_tools])
+        ]
     if _is_side_effect_tool(tool_name, side_effect_tools):
         return []
     kept = []
@@ -653,7 +717,7 @@ def _standing_rules(
             if getattr(rule, "tool_name", None) == tool_name
         ]
         if rules:
-            kept.append(replace(suggestion, rules=rules, destination="session"))
+            kept.append(_session_allow_update(rules))
     return kept
 
 
@@ -1223,8 +1287,14 @@ class OperatorSession:
         plan = tool_input.get("plan")
         if kind == "plan" and not (isinstance(plan, str) and plan.strip()):
             return PermissionResultDeny(message=_NO_PLAN_MESSAGE)
+        session_label, session_tools = _session_groups(self._render.hook_config).get(
+            tool_name, ("", ())
+        )
         standing = _standing_rules(
-            tool_name, getattr(context, "suggestions", None) or [], self._side_effect_tools
+            tool_name,
+            getattr(context, "suggestions", None) or [],
+            self._side_effect_tools,
+            session_tools,
         )
         request_id = uuid.uuid4().hex
         frame = {
@@ -1243,6 +1313,9 @@ class OperatorSession:
             "target": target,
             # Whether "Allow for this session" is offered (see _standing_rules).
             "can_allow_session": bool(standing),
+            # What that allow covers when it covers a declared group of tools
+            # ("draft edits"); None when it covers this tool alone.
+            "session_allow_label": (session_label or None) if standing else None,
         }
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._permissions[request_id] = _PendingAsk(future, tool_input, frame, standing)
