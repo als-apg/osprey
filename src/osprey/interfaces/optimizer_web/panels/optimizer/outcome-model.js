@@ -28,7 +28,7 @@
 
 import { authorizationNote } from './approval-model.js';
 import { isActive } from './poller.js';
-import { STOP_WORDS, endedWord, endingOf } from './words.js';
+import { STOP_WORDS, authorizationEnd, endedWord, endingOf } from './words.js';
 
 /**
  * @typedef {import('./run-model.js').RunFigures} RunFigures
@@ -86,13 +86,15 @@ function outcomeWord(status, done) {
 
 /**
  * Whether the run's write request ended before anyone approved it: the
- * service then records `ended` with reason `released`, and nothing was written.
+ * service records `ended` with reason `released`, or a person declined it
+ * (words.js `authorizationEnd`). Nothing was written.
  *
  * @param {any} auth  the job's `write_authorization`
  * @returns {boolean}
  */
 function neverApproved(auth) {
-  return auth?.state === 'ended' && auth.reason === 'released';
+  if (auth?.state === 'ended' && auth.reason === 'released') return true;
+  return authorizationEnd(auth)?.kind === 'declined';
 }
 
 /**
@@ -235,12 +237,16 @@ export function leftOnMachine({ kind, config, figures, auth = null, variables, a
 
 /**
  * The reasons the service gave for the end: the job's error, and a write
- * authorization that ended with a reason.
+ * authorization that ended with a reason. An approval a person declined or
+ * withdrew, or one that expired, is the one reason, in plain words
+ * (words.js `authorizationEnd`).
  *
  * @param {any} job
  * @returns {string[]}
  */
 export function endReasons(job) {
+  const end = authorizationEnd(job?.write_authorization);
+  if (end) return [end.reason];
   /** @type {string[]} */
   const reasons = [];
   const error = typeof job?.error_message === 'string' ? job.error_message.trim() : '';
@@ -253,6 +259,41 @@ export function endReasons(job) {
     if (text && !reasons.includes(text)) reasons.push(text);
   }
   return reasons;
+}
+
+/**
+ * The lead of a failed run. One whose approval a person declined was never
+ * approved; one whose approval was withdrawn or expired was stopped. Any
+ * other failure keeps its words.
+ *
+ * @param {any} auth  the job's `write_authorization`
+ * @param {number} done  the evaluations recorded
+ * @returns {string}
+ */
+function failedLead(auth, done) {
+  const end = authorizationEnd(auth);
+  if (end?.kind === 'declined') return 'Not approved.';
+  if (done) return `Stopped at evaluation ${done}.`;
+  return end ? 'Stopped before any evaluation was recorded.' : 'Failed.';
+}
+
+/**
+ * The status chip's sentence for a failed or cancelled run: why it stopped,
+ * and what it left. A run that wrote nothing (readonly, or ended before its
+ * writes were approved) says so; only a run that may have written is told
+ * that the machine keeps the last point written.
+ *
+ * @param {{ kind: 'failed'|'cancelled', config: OptimizationConfig|null,
+ *   figures: RunFigures|null, auth: any }} source  `auth`: the job's `write_authorization`
+ * @returns {string}
+ */
+export function stopText({ kind, config, figures, auth }) {
+  const end = authorizationEnd(auth);
+  let lead = 'The run was cancelled.';
+  if (kind === 'failed')
+    lead = end ? `The run ended. ${end.reason}` : 'The run stopped with an error.';
+  const machine = leftOnMachine({ kind, config, figures, auth, variables: [] });
+  return `${lead} ${machine.written === false ? 'Nothing was written.' : STOP_WORDS.after}`;
 }
 
 /**
@@ -283,7 +324,7 @@ export function outcomeOf({ status, job, config, figures, applied = null }) {
   /** @type {Record<OutcomeKind, string>} */
   const leads = {
     completed: 'Completed.',
-    failed: done ? `Stopped at evaluation ${done}.` : 'Failed.',
+    failed: failedLead(job?.write_authorization, done),
     cancelled: done ? `Cancelled at evaluation ${done}.` : 'Cancelled.',
     open: isActive(status) ? `This run is under way (${status}).` : `This job is ${status}.`,
     unknown: 'Status unknown.',

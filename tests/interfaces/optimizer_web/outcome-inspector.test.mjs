@@ -207,14 +207,26 @@ describe('the end and the machine', () => {
   test('a failed run shows the service reasons, one by one', () => {
     const job = {
       error_message: 'A write was outside the approved range',
-      write_authorization: { state: 'ended', reason: 'auth_expired', detail: null },
+      write_authorization: { state: 'ended', reason: 'auth_lease_lapsed', detail: null },
     };
     const { body } = inspect(presentRun('error', { job }));
     const reasons = Array.from(body.querySelectorAll('[data-part="reason"]')).map(
       (n) => n.textContent
     );
     expect(reasons[0]).toBe('A write was outside the approved range');
-    expect(reasons[1]).toMatch(/auth_expired/);
+    expect(reasons[1]).toMatch(/auth_lease_lapsed/);
+  });
+
+  test('a run whose approval was withdrawn shows who stopped it as the one reason', () => {
+    const job = {
+      error_message: "The run's write authorization ended [auth_revoked]: Stopped by dave.",
+      write_authorization: { state: 'ended', reason: 'auth_revoked', detail: 'Stopped by dave.' },
+    };
+    const { body } = inspect(presentRun('error', { job }));
+    const reasons = Array.from(body.querySelectorAll('[data-part="reason"]')).map(
+      (n) => n.textContent
+    );
+    expect(reasons).toEqual(['Its write approval was withdrawn. Stopped by dave.']);
   });
 
   test('a completed run shows no reason', () => {

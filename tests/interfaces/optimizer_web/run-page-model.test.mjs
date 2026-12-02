@@ -29,6 +29,7 @@ import {
   approvalRows,
   cancelWords,
   firstTries,
+  heldLine,
   machineNow,
   methodLine,
   nowSentence,
@@ -130,6 +131,74 @@ describe('the header sentences', () => {
   test('a cancelling run says what a cancel leaves; a running run with no config has no line', () => {
     expect(methodLine(cancelling().screen)).toBe(STOP_WORDS.now);
     expect(methodLine({ ...running().screen, config: null })).toBeNull();
+  });
+
+  test('an approval a person declined or withdrew says so, and what the run leaves', () => {
+    /** @param {Record<string, unknown>} base @param {string} detail @param {Record<string, unknown>} [job] */
+    const endedBy = (base, detail, job = {}) =>
+      runAt({
+        write_authorization: { ...base, state: 'ended', reason: 'auth_revoked', detail },
+        ...job,
+      }).screen;
+    const declined = endedBy(awaiting(), 'Declined by dave.', { data: [] });
+    expect(nowSentence(declined)).toBe('Declined by dave. Nothing has been written; the run ends.');
+    expect(methodLine(declined)).toBe('The machine is as it was before the run.');
+    const stopped = endedBy(granted(), 'Stopped by dave.');
+    expect(nowSentence(stopped)).toBe(
+      'Its write approval was withdrawn. Stopped by dave. The run makes no further write.'
+    );
+    expect(methodLine(stopped)).toBe(STOP_WORDS.now);
+  });
+
+  test('an approval that ended for any other reason keeps the sentence of the evaluation', () => {
+    const ended = { ...granted(), state: 'ended', reason: 'auth_exhausted', detail: null };
+    const screen = runAt({ write_authorization: ended }).screen;
+    expect(nowSentence(screen)).toBe(nowSentence(running().screen));
+    expect(methodLine(screen)).toBe(methodLine(running().screen));
+  });
+});
+
+describe('the line of a run on hold', () => {
+  afterEach(() => stampFacilityZone(null));
+
+  // Both instants fall on one calendar day in every candidate facility zone.
+  const NOW = Date.parse('2026-09-19T13:20:00Z');
+  const ASKED = '2026-09-19T13:02:00Z';
+  /** @param {string} iso */
+  const clock = (iso) =>
+    new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: FACILITY_ZONE,
+    }).format(new Date(iso));
+
+  test('the time the request was written, on the facility clock, when its record says it', () => {
+    stampFacilityZone(FACILITY_ZONE);
+    const auth = { ...awaiting(), requested_at_ns: Date.parse(ASKED) * 1e6 };
+    const { screen } = runAt({ data: [], write_authorization: auth });
+    // The time the record gives stands over the time the page saw it.
+    expect(heldLine(screen, { seenAt: NOW - 60_000, now: NOW })).toBe(
+      `On hold for approval of its writes since ${clock(ASKED)}.`
+    );
+  });
+
+  test('without it, the time the page first saw the wait, which the request may predate', () => {
+    stampFacilityZone(FACILITY_ZONE);
+    expect(heldLine(waiting().screen, { seenAt: Date.parse(ASKED), now: NOW })).toBe(
+      `On hold for approval of its writes since at least ${clock(ASKED)}.`
+    );
+    expect(heldLine(waiting().screen, { now: NOW })).toBe('On hold for approval of its writes.');
+  });
+
+  test('only while a person must approve the writes', () => {
+    const requesting = runAt({
+      data: [],
+      write_authorization: { ...awaiting(), state: 'requesting' },
+    });
+    for (const at of [running(), paused(), starting(), requesting]) {
+      expect(heldLine(at.screen, { seenAt: NOW, now: NOW })).toBeNull();
+    }
   });
 });
 

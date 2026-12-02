@@ -28,9 +28,10 @@ import { icon } from '/design-system/js/icons.js';
 import { openInfoPopover } from '/design-system/js/info-popover.js';
 import { initPanelSidebar } from '/design-system/js/panel-sidebar.js';
 import { h, replaceChildren } from './hyperscript.js';
+import { stopText } from './outcome-model.js';
 import { pauseWords } from './run-page-model.js';
 import { RUN_SCREENS } from './store.js';
-import { ENDINGS, SCREEN_STATUS, STOP_WORDS, endedChip, endingOf } from './words.js';
+import { ENDINGS, SCREEN_STATUS, endedChip, endingOf } from './words.js';
 
 /** The widest tile with the narrow layout: runs list overlay, inspector drawer. */
 const NARROW_PX = 1040;
@@ -191,10 +192,21 @@ const CHIP_TEXT = {
   running: 'The run writes the knobs inside their search windows.',
   paused: (screen) => `The run is paused. ${pauseWords(screen).held}`,
   completed: 'The run has ended.',
-  failed: `The run stopped with an error. ${STOP_WORDS.after}`,
-  cancelled: `The run was cancelled. ${STOP_WORDS.after}`,
+  failed: (screen) => stoppedText('failed', screen),
+  cancelled: (screen) => stoppedText('cancelled', screen),
   result: 'A stored run.',
 };
+
+/**
+ * The chip's sentence for a stopped run (outcome-model.js `stopText`).
+ *
+ * @param {'failed'|'cancelled'} kind
+ * @param {Screen} screen
+ */
+function stoppedText(kind, screen) {
+  const auth = screen.job?.write_authorization;
+  return stopText({ kind, config: screen.config, figures: screen.figures, auth });
+}
 
 /**
  * What the status chip's popover says: a title, a sentence and the

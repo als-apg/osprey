@@ -25,6 +25,8 @@
  * @module approval-model
  */
 
+import { authorizationEnd } from './words.js';
+
 /**
  * Algorithms whose xopt generator is a `BayesianGenerator` (the service's
  * `_resolve_n_initial` branches on that class; BAxUS subclasses it).
@@ -456,7 +458,11 @@ export function authorizationNote(auth) {
     case 'ended':
       return {
         tone: 'err',
-        text: `Write authorization ended${auth.reason ? `: ${auth.reason}` : ''}.`,
+        // A decline, a withdrawn approval and an expiry in plain words; any
+        // other end keeps the service's reason.
+        text:
+          authorizationEnd(auth)?.reason ??
+          `Write authorization ended${auth.reason ? `: ${auth.reason}` : ''}.`,
       };
     case 'released':
       return { tone: 'info', text: 'Write authorization released.' };

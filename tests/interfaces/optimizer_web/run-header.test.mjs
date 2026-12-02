@@ -3,13 +3,15 @@
  * job each control names, the two steps of a cancel and what closes its
  * confirmation, the controls held while a run cancels or when the screen
  * does not allow them, the reason of a refused control, the progress line
- * and the facts, and the controls kept in place across polls.
+ * and the facts, the controls kept in place across polls, and the line of a
+ * run on hold for its write approval.
  */
 
 import { afterEach, describe, test, expect, vi } from 'vitest';
 
+import { FACILITY_ZONE, stampFacilityZone } from '../_support/facility-zone.mjs';
 import { runningJob } from './_fixtures.mjs';
-import { granted, paused, runAt, running, waiting } from './_run.mjs';
+import { awaiting, granted, paused, runAt, running, waiting } from './_run.mjs';
 import {
   REVIEW_MESSAGE,
   askReview,
@@ -268,5 +270,85 @@ describe('the review of a write request', () => {
     header.update(now.state, now.screen, { units: '' });
     expect(review.hidden).toBe(true);
     asked.mockRestore();
+  });
+});
+
+describe('the line of a run on hold', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    stampFacilityZone(null);
+  });
+
+  // Both instants fall on one calendar day in every candidate facility zone.
+  const SEEN = '2026-09-19T13:02:00Z';
+  /** @param {string} iso */
+  const clock = (iso) =>
+    new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: FACILITY_ZONE,
+    }).format(new Date(iso));
+  /** A run whose request `id` waits for a person; the page keeps a time per request. */
+  const held = (/** @type {string} */ id, extra = {}) =>
+    runAt({ data: [], write_authorization: { ...awaiting(), id, ...extra } });
+  /** @param {HTMLElement} head */
+  const line = (head) => /** @type {HTMLElement} */ (head.querySelector('.opt-rp-held'));
+  /** @param {HTMLElement} head */
+  const words = (head) => line(head).querySelector('.osprey-banner-text')?.textContent;
+
+  test('says the run is on hold since the page first saw it, as a warning, with Review beside it', () => {
+    stampFacilityZone(FACILITY_ZONE);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse(SEEN));
+    const { head, show } = mount();
+    show(held('req-held-first-seen'));
+    expect(line(head).hidden).toBe(false);
+    const first = `On hold for approval of its writes since at least ${clock(SEEN)}.`;
+    expect(words(head)).toBe(first);
+    expect(line(head).classList.contains('osprey-banner--warn')).toBe(true);
+    expect(line(head).classList.contains('osprey-banner--err')).toBe(false);
+    expect(line(head).contains(button(head, 'review'))).toBe(true);
+
+    // Later polls, and a return to the run page, keep the time first seen.
+    vi.setSystemTime(Date.parse(SEEN) + 10 * 60_000);
+    show(held('req-held-first-seen'));
+    const again = mount();
+    again.show(held('req-held-first-seen'));
+    expect(words(head)).toBe(first);
+    expect(words(again.head)).toBe(first);
+  });
+
+  test('the time the request was written stands when its record carries it', () => {
+    stampFacilityZone(FACILITY_ZONE);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse(SEEN) + 20 * 60_000);
+    const { head, show } = mount();
+    show(held('req-held-asked', { requested_at_ns: Date.parse(SEEN) * 1e6 }));
+    expect(words(head)).toBe(`On hold for approval of its writes since ${clock(SEEN)}.`);
+  });
+
+  test('goes once the writes are approved', () => {
+    const { head, show } = mount();
+    show(waiting());
+    expect(line(head).hidden).toBe(false);
+    show(running());
+    expect(line(head).hidden).toBe(true);
+  });
+
+  test('a declined request ends the run: the header says who, and its mark stops', () => {
+    const { head, show } = mount();
+    const declined = {
+      ...awaiting(),
+      state: 'ended',
+      reason: 'auth_revoked',
+      detail: 'Declined by dave.',
+    };
+    show(runAt({ data: [], write_authorization: declined }));
+    expect(head.querySelector('.opt-rp-sentence')?.textContent).toMatch(/^Declined by dave\./);
+    expect(head.hasAttribute('data-ended')).toBe(true);
+    expect(line(head).hidden).toBe(true);
+    show(running());
+    expect(head.hasAttribute('data-ended')).toBe(false);
   });
 });

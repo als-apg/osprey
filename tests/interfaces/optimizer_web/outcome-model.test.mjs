@@ -137,15 +137,27 @@ describe('a stored run without its status', () => {
 });
 
 describe('the reasons for the end', () => {
-  test('the job error and an authorization that ended with a reason', () => {
+  test('any other failure keeps its words: the job error and the reason the authorization ended', () => {
     const job = ended('error', {
       error_message: 'A write was outside the approved range',
-      write_authorization: { state: 'ended', reason: 'auth_expired', detail: 'The lease lapsed.' },
+      write_authorization: {
+        state: 'ended',
+        reason: 'auth_lease_lapsed',
+        detail: 'The lease lapsed.',
+      },
     });
     const reasons = endReasons(job);
     expect(reasons[0]).toBe('A write was outside the approved range');
-    expect(reasons[1]).toMatch(/auth_expired/);
+    expect(reasons[1]).toMatch(/auth_lease_lapsed/);
     expect(reasons[1]).toMatch(/The lease lapsed/);
+    const c = storedConfig();
+    expect(outcomeOf({ status: 'error', job, config: c, figures: jobFigures(job, c) }).lead).toBe(
+      'Stopped at evaluation 3.'
+    );
+    const none = { ...job, data: [] };
+    expect(outcomeOf({ status: 'error', job: none, config: c, figures: null }).lead).toBe(
+      'Failed.'
+    );
   });
 
   test('the chart marks where a stopped run ended', () => {
@@ -153,6 +165,86 @@ describe('the reasons for the end', () => {
     const c = storedConfig();
     const out = outcomeOf({ status: 'cancelled', job: j, config: c, figures: jobFigures(j, c) });
     expect(out.end).toEqual({ index: 2, label: 'cancelled', tone: 'warning' });
+  });
+});
+
+describe('an approval a person or the clock ended', () => {
+  /**
+   * The service's error for an approval that ended for `reason`, with its detail.
+   * @param {string} reason @param {string|null} detail
+   */
+  const serviceError = (reason, detail) =>
+    `The run's write authorization ended [${reason}]: Writes are refused because the ` +
+    "program's write authorization has ended; ask the operator to approve a new " +
+    `authorization.${detail ? ` ${detail}` : ''}`;
+
+  /**
+   * The outcome of a failed run whose approval ended for `reason` with `detail`.
+   * @param {string} reason @param {string|null} detail @param {Record<string, unknown>} [job]
+   */
+  function endedBy(reason, detail, job = {}) {
+    const j = ended('error', {
+      error_message: serviceError(reason, detail),
+      write_authorization: {
+        state: 'ended',
+        owner: 'carol',
+        id: 'req-0123456789',
+        steps: 11,
+        approver: null,
+        reason,
+        detail,
+      },
+      ...job,
+    });
+    const c = storedConfig({ objective_direction: 'MAXIMIZE' });
+    return outcomeOf({ status: 'error', job: j, config: c, figures: jobFigures(j, c) });
+  }
+
+  test('a declined request: who declined it is the reason, and nothing was written', () => {
+    const out = endedBy('auth_revoked', 'Declined by dave.', { data: [] });
+    expect(out.reasons).toEqual(['Declined by dave.']);
+    expect(out.lead).toBe('Not approved.');
+    expect(out.machine.text).toMatch(/Nothing was written/);
+    expect(out.machine.written).toBe(false);
+  });
+
+  test('a declined request of a run whose end action restores still wrote nothing', () => {
+    const j = ended('error', {
+      data: [],
+      write_authorization: { state: 'ended', reason: 'auth_revoked', detail: 'Declined by dave.' },
+    });
+    const c = storedConfig({ on_complete: 'restore' });
+    const out = outcomeOf({ status: 'error', job: j, config: c, figures: jobFigures(j, c) });
+    expect(out.machine.written).toBe(false);
+  });
+
+  test('a withdrawn approval names who stopped it, and where the run stopped', () => {
+    const out = endedBy('auth_revoked', 'Stopped by dave.');
+    expect(out.reasons).toEqual(['Its write approval was withdrawn. Stopped by dave.']);
+    expect(out.lead).toBe('Stopped at evaluation 3.');
+    expect(out.machine.text).toContain(STOP_WORDS.after);
+  });
+
+  test('a refused write that names who stopped it names them too', () => {
+    const detail =
+      "Writes are refused because the program's write authorization has ended. " +
+      'Stopped by d.smith.\n[osprey-refusal: auth_revoked]';
+    expect(endedBy('auth_revoked', detail).reasons).toEqual([
+      'Its write approval was withdrawn. Stopped by d.smith.',
+    ]);
+  });
+
+  test('a withdrawn approval that names nobody says it was withdrawn, and nothing else', () => {
+    const lease = 'The lease could not be renewed; the run makes no further write.';
+    expect(endedBy('auth_revoked', lease).reasons).toEqual(['Its write approval was withdrawn.']);
+    expect(endedBy('auth_revoked', null).reasons).toEqual(['Its write approval was withdrawn.']);
+  });
+
+  test('an expired approval has words of its own', () => {
+    const out = endedBy('auth_expired', null, { data: [] });
+    expect(out.reasons).toEqual(['Its write approval expired.']);
+    expect(out.lead).toBe('Stopped before any evaluation was recorded.');
+    expect(out.machine.written).not.toBe(false);
   });
 });
 

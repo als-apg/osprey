@@ -212,6 +212,43 @@ describe('chipDetails', () => {
       text: 'optimizer service unreachable',
     });
   });
+
+  /** @param {Record<string, unknown>} job */
+  const stopped = (job) => {
+    const state = run(RUN(job));
+    const details = chipDetails(state, deriveScreen(state));
+    const rows = Object.fromEntries(details.rows.map((r) => [r.label, r.value]));
+    return { text: details.text, approval: rows['Write approval'] };
+  };
+
+  test('a declined run says who declined it and that nothing was written', () => {
+    const declined = { state: 'ended', reason: 'auth_revoked', detail: 'Declined by dave.' };
+    const { text, approval } = stopped({
+      status: 'error',
+      data: [],
+      write_authorization: declined,
+    });
+    expect(approval).toBe('Declined by dave.');
+    expect(text).toBe('The run ended. Declined by dave. Nothing was written.');
+    expect(text).not.toContain('last point written');
+  });
+
+  test('a run stopped after its writes keeps the last point written', () => {
+    const withdrawn = { state: 'ended', reason: 'auth_revoked', detail: 'Stopped by dave.' };
+    const ended = stopped({ status: 'error', write_authorization: withdrawn });
+    expect(ended.approval).toBe('Its write approval was withdrawn. Stopped by dave.');
+    expect(ended.text).toContain('Stopped by dave.');
+    expect(ended.text).toContain('the last point written');
+    const failed = stopped({ status: 'error', error_message: 'boom' });
+    expect(failed.text).toMatch(/^The run stopped with an error\. .*last point written/);
+    expect(stopped({ status: 'cancelled' }).text).toMatch(/^The run was cancelled\. .*last point/);
+  });
+
+  test('a run cancelled before its writes were approved wrote nothing', () => {
+    const released = { state: 'ended', reason: 'released', detail: 'The request is withdrawn.' };
+    const { text } = stopped({ status: 'cancelled', data: [], write_authorization: released });
+    expect(text).toBe('The run was cancelled. Nothing was written.');
+  });
 });
 
 test('inspectorFrame: a head with its title and a close button, a body and a foot', () => {

@@ -181,13 +181,28 @@ describe('a failed run', () => {
     const c = context();
     const job = {
       error_message: 'A write was outside the approved range',
-      write_authorization: { state: 'ended', reason: 'auth_expired', detail: null },
+      write_authorization: { state: 'ended', reason: 'auth_lease_lapsed', detail: null },
     };
     show(c, endedRun('error', { job }));
     const b = banner(c.stage);
     expect(b.getAttribute('role')).toBe('alert');
     expect(b.textContent).toContain('A write was outside the approved range');
-    expect(b.textContent).toContain('auth_expired');
+    expect(b.textContent).toContain('auth_lease_lapsed');
+  });
+
+  test('a declined request says who declined it, not a generic failure, and that nothing was written', () => {
+    const c = context();
+    const job = {
+      data: [],
+      error_message:
+        "The run's write authorization ended [auth_revoked]: Writes are refused. Declined by dave.",
+      write_authorization: { state: 'ended', reason: 'auth_revoked', detail: 'Declined by dave.' },
+    };
+    show(c, endedRun('error', { job }));
+    const text = banner(c.stage).textContent || '';
+    expect(text).toMatch(/^Not approved\. Declined by dave\. Nothing was written/);
+    expect(text).not.toContain('auth_revoked');
+    expect(text).not.toContain('Failed');
   });
 });
 

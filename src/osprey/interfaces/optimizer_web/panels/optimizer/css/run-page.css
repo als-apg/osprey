@@ -88,7 +88,9 @@
   animation: none;
 }
 
-.opt-rp-head[data-kind='cancelling'] .opt-rp-dot {
+/* Cancelling, or an approval that ended: nothing more is written. */
+.opt-rp-head[data-kind='cancelling'] .opt-rp-dot,
+.opt-rp-head[data-ended] .opt-rp-dot {
   background: var(--text-muted);
   animation: none;
 }
@@ -113,6 +115,20 @@
 .osprey-btn.opt-rp-btn {
   min-width: var(--opt-btn-min-w);
   justify-content: center;
+}
+
+/* On hold for a person's approval: why nothing moves and since when, with
+   Review at its end. The warning colour of a held state, and no motion. */
+.opt-rp-held {
+  grid-column: 1 / -1;
+}
+
+.opt-rp-held[hidden] {
+  display: none;
+}
+
+.opt-rp-held > .osprey-btn {
+  flex: none;
 }
 
 .opt-rp-bar,

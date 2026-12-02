@@ -2,10 +2,11 @@
 /**
  * The panel's words for what the service names, in one place: the methods,
  * the end actions, what a stop leaves on the machine, when a run may write,
- * the status of a job, the direction of an objective, a change, and an
- * instant. Every view takes these words from here, so one thing reads the
- * same on every screen. No state; an instant reads the facility zone stamped
- * on the page (facility-time.js), the rest touches no DOM.
+ * the status of a job, who or what ended a run's write approval, the
+ * direction of an objective, a change, and an instant. Every view takes
+ * these words from here, so one thing reads the same on every screen. No
+ * state; an instant reads the facility zone stamped on the page
+ * (facility-time.js), the rest touches no DOM.
  *
  * @module words
  */
@@ -126,6 +127,43 @@ export function endingOf(status) {
  */
 export function endedWord(ending, done = 0) {
   return ending.kind !== 'completed' && done ? `${ending.word} at ${done}` : ending.word;
+}
+
+/**
+ * @typedef {{ kind: 'declined'|'revoked'|'expired', reason: string }} AuthorizationEnd
+ */
+
+/**
+ * Why a person or the clock ended a run's write authorization, from the
+ * job's `write_authorization` record once it is `ended`; null for any other
+ * end, whose words stay the service's.
+ *
+ * A decline and a revoke both end it with `auth_revoked`. The phrase that
+ * comes with it tells them apart: "Declined by <login>." for a request
+ * declined before anything was written, "Stopped by <login>." for an
+ * approval withdrawn after it was given. The service can give its own words
+ * instead (a lease that could not be renewed), and then a revoke names
+ * nobody. `auth_expired`: the approval ran out. `reason` is why the run
+ * ended, in the operator's words, with the person's phrase as it came.
+ *
+ * @param {any} auth  the job's `write_authorization`
+ * @returns {AuthorizationEnd|null}
+ */
+export function authorizationEnd(auth) {
+  if (auth?.state !== 'ended') return null;
+  const detail = typeof auth.detail === 'string' ? auth.detail : '';
+  const who = /\b(Declined|Stopped) by \S+?\.(?=\s|$)/.exec(detail);
+  if (auth.reason === 'auth_revoked' && who?.[1] === 'Declined') {
+    return { kind: 'declined', reason: who[0] };
+  }
+  if (auth.reason === 'auth_revoked') {
+    const by = who ? ` ${who[0]}` : '';
+    return { kind: 'revoked', reason: `Its write approval was withdrawn.${by}` };
+  }
+  if (auth.reason === 'auth_expired') {
+    return { kind: 'expired', reason: 'Its write approval expired.' };
+  }
+  return null;
 }
 
 /** An ended tone as the tone of each primitive that shows it. */

@@ -16,10 +16,13 @@
  * sends the cancel (`confirmCancel`); "keep", Escape, a click elsewhere or a
  * second click on Cancel disarm it (`dismissCancel`).
  *
- * While the run waits for a person to approve its write request, and the
- * panel sits in a web terminal, "Review write request" asks the terminal to
- * open its review of that request ({@link askReview}). The panel approves
- * nothing: the decision is a click in the terminal's own dialog.
+ * While the run waits for a person to approve its write request, a line in
+ * the warning colour says that the run is on hold and since when
+ * ({@link heldLine}): a held state, neither an error nor progress. When the
+ * panel sits in a web terminal, "Review write request" beside it asks the
+ * terminal to open its review of that request ({@link askReview}). The
+ * panel approves nothing: the decision is a click in the terminal's own
+ * dialog.
  *
  * @module run-header
  */
@@ -31,6 +34,7 @@ import { h } from './hyperscript.js';
 import { authorizationScope } from './approval-model.js';
 import {
   cancelWords,
+  heldLine,
   methodLine,
   nowSentence,
   pauseWords,
@@ -38,7 +42,7 @@ import {
   runKind,
   waitFacts,
 } from './run-page-model.js';
-import { STOP_WORDS } from './words.js';
+import { STOP_WORDS, authorizationEnd } from './words.js';
 
 /**
  * @typedef {import('./store.js').State} State
@@ -61,6 +65,15 @@ function markFor(kind) {
   if (kind === 'waiting') return icon('clock');
   return h('span', { class: 'opt-rp-dot' });
 }
+
+/**
+ * When this page first saw a run's request wait for a person, by job and
+ * request. Kept with the module, not the header: a return to the run page
+ * keeps the time first seen.
+ *
+ * @type {{ key: string, at: number }|null}
+ */
+let heldSeen = null;
 
 /** The message a panel posts to the web terminal to open its write-request review. */
 export const REVIEW_MESSAGE = 'osprey:review-write-request';
@@ -113,6 +126,13 @@ export function createRunHeader({ actions, doc }) {
         askReview(doc.defaultView, authorizationScope(shown?.job?.write_authorization)?.id ?? null),
     })
   );
+  const heldText = h('span', { class: 'osprey-banner-text' });
+  const held = h(
+    'div',
+    { class: 'osprey-banner osprey-banner--warn opt-rp-held', hidden: true },
+    heldText,
+    review
+  );
   const pause = /** @type {HTMLButtonElement} */ (
     h('button', {
       type: 'button',
@@ -149,7 +169,8 @@ export function createRunHeader({ actions, doc }) {
     'header',
     { class: 'opt-rp-head', 'aria-label': 'Run' },
     h('div', { class: 'opt-rp-text' }, now, sub),
-    h('div', { class: 'opt-rp-actions' }, review, pause, cancel),
+    h('div', { class: 'opt-rp-actions' }, pause, cancel),
+    held,
     progress,
     facts,
     refusal
@@ -200,6 +221,8 @@ export function createRunHeader({ actions, doc }) {
     shown = screen;
     const kind = runKind(screen);
     head.dataset.kind = kind;
+    // An approval a person or the clock ended: the run writes nothing more.
+    head.toggleAttribute('data-ended', !!authorizationEnd(screen.job?.write_authorization));
     if (markKind !== kind) {
       markKind = kind;
       mark.replaceChildren(markFor(kind));
@@ -224,7 +247,14 @@ export function createRunHeader({ actions, doc }) {
 
     const scope = authorizationScope(screen.job?.write_authorization);
     const embedded = !!doc.defaultView && doc.defaultView.parent !== doc.defaultView;
-    review.hidden = !(kind === 'waiting' && scope?.state === 'awaiting' && embedded);
+    const awaiting = kind === 'waiting' && scope?.state === 'awaiting';
+    review.hidden = !(awaiting && embedded);
+    const at = Date.now();
+    const key = awaiting ? `${screen.job?.job_id}/${scope.id}` : null;
+    if (key && heldSeen?.key !== key) heldSeen = { key, at };
+    const hold = heldLine(screen, { seenAt: key && heldSeen ? heldSeen.at : null, now: at });
+    setText(heldText, hold || '');
+    held.hidden = !hold;
     const list = kind === 'waiting' ? waitFacts(scope, state.owner) : runFacts(screen, units);
     updateFacts(facts, list);
     facts.hidden = shownFacts(list).length === 0;

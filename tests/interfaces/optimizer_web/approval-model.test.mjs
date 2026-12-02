@@ -328,4 +328,15 @@ describe('authorizationNote', () => {
     expect(authorizationNote(null)).toBeNull();
     expect(authorizationNote({ state: 'mystery' })).toBeNull();
   });
+
+  test('a declined, withdrawn or expired approval in plain words, never the code', () => {
+    /** @param {string} reason @param {string|null} detail */
+    const text = (reason, detail) => authorizationNote({ state: 'ended', reason, detail })?.text;
+    expect(text('auth_revoked', 'Declined by dave.')).toBe('Declined by dave.');
+    expect(text('auth_revoked', 'Stopped by dave.')).toBe(
+      'Its write approval was withdrawn. Stopped by dave.'
+    );
+    expect(text('auth_expired', null)).toBe('Its write approval expired.');
+    expect(text('auth_lease_lapsed', null)).toBe('Write authorization ended: auth_lease_lapsed.');
+  });
 });

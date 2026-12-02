@@ -9,7 +9,9 @@
  * The service says nothing about the step inside an evaluation (writing,
  * settling, reading), so the page names the evaluation only: "Evaluation N
  * of M". It says nothing of when a request for approval gives up, nor how
- * many writes a run has used: neither is shown.
+ * many writes a run has used: neither is shown. Since when a request has
+ * waited is the time the page first saw it wait, unless the record says
+ * ({@link heldLine}).
  *
  * @module run-page-model
  */
@@ -19,6 +21,7 @@ import { fmt } from './hyperscript.js';
 import { finite } from './run-model.js';
 import {
   STOP_WORDS,
+  authorizationEnd,
   changeText,
   directionWords,
   endWords,
@@ -162,6 +165,10 @@ export function nowSentence(screen) {
       ? `Paused after evaluation ${ofTotal(done, total)}.`
       : 'Paused before the first evaluation.';
   }
+  // A person or the clock ended the approval: no write follows, and the run ends.
+  const end = authorizationEnd(screen.job?.write_authorization);
+  if (end?.kind === 'declined') return `${end.reason} Nothing has been written; the run ends.`;
+  if (end) return `${end.reason} The run makes no further write.`;
   if (total !== null && done >= total) return `All ${total} evaluations done. Finishing the run.`;
   return `Evaluation ${ofTotal(total === null ? done + 1 : Math.min(done + 1, total), total)}`;
 }
@@ -185,6 +192,9 @@ export function methodLine(screen) {
   }
   if (kind === 'cancelling') return STOP_WORDS.now;
   if (kind === 'paused') return pauseWords(screen).held;
+  const end = authorizationEnd(screen.job?.write_authorization);
+  if (end?.kind === 'declined') return 'The machine is as it was before the run.';
+  if (end) return STOP_WORDS.now;
   if (!config) return null;
   if (total !== null && done >= total) return endWords(config.on_complete).sentence || null;
   const at = done + 1;
@@ -196,6 +206,28 @@ export function methodLine(screen) {
   const iterations = finite(config.n_iterations);
   const count = first !== null && iterations !== null ? ` (${at - first} of ${iterations})` : '';
   return `${methodLabel(config.algorithm)} picks each setting from the readings so far${count}.`;
+}
+
+/**
+ * Why nothing moves while a person must approve the run's writes, and since
+ * when; null unless the run waits for that. The time is the one the request
+ * was written at when its record carries it (`requested_at_ns`, the
+ * connectors' name), else the time this page first saw the wait, which the
+ * request may predate ("since at least"), else none.
+ *
+ * @param {Screen} screen
+ * @param {{ seenAt?: number|null, now?: number }} [options]  epoch ms
+ * @returns {string|null}
+ */
+export function heldLine(screen, { seenAt = null, now = Date.now() } = {}) {
+  const auth = screen.job?.write_authorization;
+  if (runKind(screen) !== 'waiting' || authorizationScope(auth)?.state !== 'awaiting') return null;
+  const ns = auth.requested_at_ns;
+  const asked = typeof ns === 'number' && Number.isFinite(ns) && ns > 0 ? ns / 1e6 : null;
+  const held = 'On hold for approval of its writes';
+  if (asked !== null) return `${held} since ${instantText(asked, now)}.`;
+  if (seenAt !== null) return `${held} since at least ${instantText(seenAt, now)}.`;
+  return `${held}.`;
 }
 
 /**
