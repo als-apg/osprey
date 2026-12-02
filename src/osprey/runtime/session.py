@@ -150,12 +150,15 @@ __all__ = [
     "STATE_FALLBACK",
     "STATE_UNSERVABLE",
     "WARM_BOUND_S",
+    "ActionJudgement",
     "Binding",
     "ControlSession",
     "SessionEnvironmentError",
     "SessionUnservableError",
     "SessionWriteResult",
     "Subscription",
+    "judge_action",
+    "served_target",
 ]
 
 #: The process exits with this when its binding moved. A supervisor respawns at
@@ -394,6 +397,117 @@ def _verdict(target: str, session_keys: SessionKeys = None) -> WriteVerdict:
         )
         return WriteVerdict(allowed=False, reason="record_unavailable", target=target, kind=None)
     return execution_verdict(section, target, session_keys=keys)
+
+
+def _judge(
+    target: str, record: Any, *, confirmed: bool, session_keys: SessionKeys = None
+) -> tuple[WriteVerdict, SessionWriteResult | None]:
+    """The execution verdict on an action against *target* now, and what refuses it.
+
+    The rules every action of a session is held to, in the order every write
+    path shares: the switch's terms and the sessions' hold; at ``asked`` a
+    person is asked before every action, so one that carries no confirmation
+    is refused, whatever position the caller last saw; and nothing acts on
+    *record* while a controls server is still switching to it.
+
+    Returns:
+        The verdict, read once, and the refusal that ends the action or
+        ``None`` when it may go on.
+    """
+    from osprey_connectors import control_context
+    from osprey_connectors.refusals import refusal_phrase
+
+    def refused(outcome: str, reason: str, message: str) -> SessionWriteResult:
+        return SessionWriteResult(outcome=outcome, reason=reason, message=message)
+
+    execution = _verdict(target, session_keys)
+    if not execution.allowed:
+        return execution, refused(
+            OUTCOME_REFUSED, str(execution.reason), refusal_message(execution)
+        )
+    if execution.position == "asked" and not confirmed:
+        return execution, refused(
+            OUTCOME_REFUSED, REASON_APPROVAL_MISSING, MESSAGE_CONFIRMATION_MISSING
+        )
+    try:
+        blocking = control_context.blocking_pids(record, control_context.live_reports(), None)
+    except Exception:
+        logger.warning("The switch gate could not be read for %s", target, exc_info=True)
+        return execution, refused(
+            OUTCOME_REFUSED,
+            REASON_RECORD_UNAVAILABLE,
+            refusal_phrase(REASON_RECORD_UNAVAILABLE, execution.kind),
+        )
+    if blocking:
+        return execution, refused(
+            OUTCOME_SWITCH_IN_PROGRESS,
+            REASON_SWITCHING,
+            refusal_phrase(REASON_SWITCHING, execution.kind),
+        )
+    return execution, None
+
+
+@dataclass(frozen=True)
+class ActionJudgement:
+    """How :func:`judge_action` answered one action that is not a channel write.
+
+    Attributes:
+        target: The control target the deployment is on, or ``None`` when no
+            record names one.
+        verdict: The execution verdict the action was judged under, or
+            ``None`` when it was refused before one was read.
+        refusal: What refused the action, or ``None`` when it may go on.
+    """
+
+    target: str | None
+    verdict: WriteVerdict | None
+    refusal: SessionWriteResult | None
+
+
+def judge_action(
+    binding_id: str, *, confirmed: bool, session_keys: SessionKeys = None
+) -> ActionJudgement:
+    """Judge an action a client composed against *binding_id*, as a write is judged.
+
+    For a process that holds no session of its own and is asked to act for a
+    client of one: the client quotes the binding it composed the action
+    against, as it does with a write. The action is refused when there is no
+    control context record, when the record is no longer that binding (the
+    target was switched, or switched and back), and then by the rules of a
+    write (:func:`_judge`). Nothing here acts and nothing is recorded: the
+    caller does both. Never raises.
+
+    Args:
+        binding_id: ``<target>@<generation>``, as :attr:`Binding.id` spells it.
+        confirmed: Whether a person confirmed this very action.
+        session_keys: Names the sessions the caller acts for, as for a session.
+    """
+    from osprey_connectors.refusals import refusal_phrase
+
+    record = _read_record()
+    if record is None:
+        return ActionJudgement(
+            None,
+            None,
+            SessionWriteResult(
+                outcome=OUTCOME_REFUSED,
+                reason=REASON_CONTEXT_UNAVAILABLE,
+                message=MESSAGE_NO_RECORD,
+            ),
+        )
+    target = str(record.target)
+    if binding_id != f"{target}@{record.generation}":
+        return ActionJudgement(
+            target,
+            None,
+            SessionWriteResult(
+                outcome=OUTCOME_TARGET_CHANGED,
+                reason=REASON_SWITCHING,
+                message=refusal_phrase(REASON_SWITCHING),
+            ),
+        )
+    execution, refusal = _judge(target, record, confirmed=confirmed, session_keys=session_keys)
+    return ActionJudgement(target, execution, refusal)
 
 
 def _record_signature() -> Any:
@@ -952,7 +1066,6 @@ class ControlSession:
         Returns the refusal that ended the write (already recorded), or ``None``
         when the ``attempt`` record stands and the connector is to be called.
         """
-        from osprey_connectors import control_context
 
         def refused(outcome: str, reason: str, message: str) -> SessionWriteResult:
             result = SessionWriteResult(outcome=outcome, reason=reason, message=message)
@@ -976,27 +1089,15 @@ class ControlSession:
         if self._binding.state == STATE_UNSERVABLE or self._connector is None:
             return refused(OUTCOME_REFUSED, REASON_CONTEXT_UNAVAILABLE, MESSAGE_UNSERVABLE)
 
-        # The execution verdict, read once for this write: the switch's terms
-        # and the sessions' hold, in the order every write path shares. A
-        # refusal is answered in the verdict's own words. At ``asked`` a person
-        # is asked before every write, so one that carries no confirmation is
-        # refused, whatever position the caller last saw.
-        execution = _verdict(self._binding.target, self._session_keys)
+        # The execution verdict, read once for this write, then the rules every
+        # action of a session is held to (`_judge`). A refusal is answered in
+        # the verdict's own words.
+        execution, refusal = _judge(
+            self._binding.target, record, confirmed=entry.confirmed, session_keys=self._session_keys
+        )
         self._verdict = entry.verdict = execution
-        if not execution.allowed:
-            return refused(OUTCOME_REFUSED, str(execution.reason), refusal_message(execution))
-        if execution.position == "asked" and not entry.confirmed:
-            return refused(OUTCOME_REFUSED, REASON_APPROVAL_MISSING, MESSAGE_CONFIRMATION_MISSING)
-
-        try:
-            blocking = control_context.blocking_pids(record, control_context.live_reports(), None)
-        except Exception:
-            logger.warning("The switch gate could not be read for %s", address, exc_info=True)
-            return refused(
-                OUTCOME_REFUSED, REASON_RECORD_UNAVAILABLE, self._phrase(REASON_RECORD_UNAVAILABLE)
-            )
-        if blocking:
-            return refused(OUTCOME_SWITCH_IN_PROGRESS, REASON_SWITCHING, self._phrase())
+        if refusal is not None:
+            return refused(refusal.outcome, str(refusal.reason), refusal.message)
 
         if not self._audit(
             DECISION_ALLOWED,

@@ -406,6 +406,63 @@ and the web terminals' compose file binds it into each of them. Anyone who can o
 a set, and the agent of a terminal can write these files as well, so read
 the values in the restore dialog before you confirm it.
 
+.. _canopy-queue-plan:
+
+Queue a plan from a button
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some operations are too long for a list of writes on a button: many ordered
+writes, waits, readings that decide the next write. Those are written as a
+plan (:doc:`../bluesky/write-plans`), and a button can put that plan into the
+plan queue with the action ``queue_plan``, so nobody has to open the plan
+panel and fill in the arguments by hand.
+
+.. code-block:: json
+
+   {
+     "id": "user-mode",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 70, "width": 160, "height": 32 },
+     "props": {
+       "label": "Load user mode",
+       "confirmText": "The plan sets every supply of ${DEV} to its user value.",
+       "actions": [
+         {
+           "type": "queue_plan",
+           "plan": "load_mode",
+           "args": { "device": "${DEV}", "mode": "user", "steps": 12 }
+         }
+       ]
+     }
+   }
+
+- **The press only queues.** It puts one item into the queue and starts
+  nothing. The plan runs when the queue is started, as a plan added from the
+  plan panel does (:doc:`../bluesky/queue`). The press does not touch the
+  draft that the plan panels share.
+- **It is checked like a write from the same screen.** The button is disabled
+  while the write switch stands at *off*. Where the switch asks before every write, the
+  press opens the dialog, and a press nobody confirmed is refused. A press
+  from a screen that was opened before the control target changed is refused
+  too.
+- **A queue that is already running needs a confirmation.** If the queue is
+  running, starting, or set to start by itself, the plan would run straight
+  away. Such a press is accepted only after the dialog was confirmed, whatever
+  the write switch says. Give the button ``"confirmWrites": true`` if it is
+  meant to be used while the queue runs; without it the press is refused with
+  a sentence that says so.
+- **The plan and its arguments are checked by the queue.** An unknown plan
+  name or an argument the plan does not accept is refused with the queue's
+  own sentence, and nothing is queued.
+- **The plan goes to the queue of the control target the terminal is on.** A
+  deployment with one queue for the simulator and one for the live machine
+  queues on the one that matches. Where no queue serves the target, the
+  viewer says that plans cannot be queued from here.
+
+Each write the plan makes later is checked when the plan makes it, for the
+person who pressed, like any write of a queued plan. Every press is in the
+audit trail with the surface ``canopy``, whether it was queued or refused.
+
 Make a drawn shape clickable
 ----------------------------
 

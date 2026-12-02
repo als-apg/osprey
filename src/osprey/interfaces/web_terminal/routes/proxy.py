@@ -69,7 +69,7 @@ from websockets.asyncio.client import connect as _WebSocketConnect
 
 from osprey.apps.manifest import is_write_method
 from osprey.dispatch import DISPATCHER_MCP_PATH
-from osprey.integrations.canopy import value_sets
+from osprey.integrations.canopy import plan_queue, value_sets
 from osprey.interfaces._assets import CACHE_REVALIDATE, AssetSet
 from osprey.interfaces._media_types import STATIC_TEXT_TYPES as _STATIC_TEXT_TYPES
 from osprey.interfaces._media_types import asset_media_type as _asset_media_type
@@ -2271,6 +2271,17 @@ VIEWER_VALUE_SETS_PATH = "value-sets"
 #: The largest body of a save, in bytes; a longer one is refused unread.
 VALUE_SET_MAX_BODY_BYTES = 1024 * 1024
 
+#: Where the viewer sends a press that queues a plan, relative to the viewer:
+#: the ``plans.path`` of the ``config.json`` the terminal relays to it.
+VIEWER_PLAN_QUEUE_PATH = "plans/queue"
+
+#: The largest body of a plan press, in bytes; a longer one is refused unread.
+PLAN_PRESS_MAX_BODY_BYTES = 256 * 1024
+
+#: How long the lane's bridge has to answer a plan press, in seconds. The
+#: bridge asks the queue server several times on the way.
+PLAN_PRESS_TIMEOUT_S = 30.0
+
 #: The headers that would let the viewer's server answer its configuration
 #: with something other than the whole document.
 _PARTIAL_ANSWER_HEADERS = frozenset({b"if-none-match", b"if-modified-since", b"accept-encoding"})
@@ -2297,15 +2308,23 @@ def _viewer_host_routes() -> dict[str, dict[str, str]]:
 
     A key the viewer does not find is a feature it reports as not available,
     so each is named only when the host can serve it: saved value sets when
-    the store of the control target the terminal is on can be used.
+    the store of the control target the terminal is on can be used, the plan
+    queue when one plan lane serves that target.
     """
     routes: dict[str, dict[str, str]] = {}
     try:
-        value_sets.value_sets_dir(served_target())
+        target = served_target()
+    except Exception:
+        logger.warning("The viewer is told no host route: no control target", exc_info=True)
+        return routes
+    try:
+        value_sets.value_sets_dir(target)
     except Exception:
         logger.warning("Saved value sets are not served: the store cannot be used", exc_info=True)
     else:
         routes["valueSets"] = {"path": VIEWER_VALUE_SETS_PATH}
+    if plan_queue.serving_lane(target) is not None:
+        routes["plans"] = {"path": VIEWER_PLAN_QUEUE_PATH}
     return routes
 
 
@@ -2414,6 +2433,161 @@ async def viewer_value_set(set_id: str, request: Request) -> Response:
     return JSONResponse(
         stored, status_code=201 if created else 200, headers={"cache-control": "no-store"}
     )
+
+
+def _press_refusal(refusal: plan_queue.PressRefused) -> JSONResponse:
+    """A press that queued nothing, as the viewer reads it: a code and a sentence."""
+    return JSONResponse(
+        {"detail": {"code": refusal.reason, "detail": refusal.detail}},
+        status_code=refusal.status,
+        headers={"cache-control": "no-store"},
+    )
+
+
+def _bridge_answer(answer: httpx.Response) -> tuple[object, plan_queue.PressRefused | None]:
+    """The body a lane's bridge answered a press with, and the refusal it states.
+
+    A refusal of the bridge's is its own ``{detail: {code, detail, ...}}`` and
+    is relayed as it came. An answer of any other shape is put into that shape,
+    so the viewer always has a sentence to show.
+    """
+    try:
+        body: object = answer.json()
+    except ValueError:
+        body = None
+    if answer.is_success:
+        return (body if isinstance(body, dict) else {}), None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if isinstance(detail, dict) and isinstance(detail.get("detail"), str):
+        code = detail.get("code")
+        return body, plan_queue.PressRefused(
+            answer.status_code,
+            code if isinstance(code, str) and code else plan_queue.REASON_BAD_REQUEST,
+            detail["detail"],
+        )
+    refusal = plan_queue.PressRefused(
+        answer.status_code,
+        plan_queue.REASON_BAD_REQUEST,
+        "The plan queue did not accept the request, so nothing was queued.",
+    )
+    return None, refusal
+
+
+@router.post(f"/panel/{CANOPY_PANEL_ID}/{VIEWER_PLAN_QUEUE_PATH}")
+async def viewer_plan_queue(request: Request) -> Response:
+    """Queue the plan a screen's press names, on the lane of the terminal's control target.
+
+    MUST stay declared above :func:`proxy_panel`: the viewer's own server has
+    no such route.
+
+    The body is ``{plan, args, origin, binding, confirmed?}``. Any ``2xx``
+    means the plan is queued; every other status means the press queued
+    nothing and carries ``{"detail": {"code", "detail"}}``, the sentence for
+    the person who pressed.
+
+    The press is judged before anything leaves the terminal
+    (:func:`~osprey.integrations.canopy.plan_queue.admit`): by the binding the
+    screen was opened on, by the write state of the control target under the
+    sessions this terminal runs, and by the confirmation the write state asks
+    for. It then goes to the bridge of the one lane serving that target, with
+    that lane's launch token and the name this terminal answers for, as
+    ``{plan, args, confirmed}``. The bridge validates the plan and its
+    arguments and refuses an unconfirmed press into a queue that runs by
+    itself. Nothing here reads or changes the draft the plan panels share, and
+    nothing starts a queue.
+
+    A press writes to no control system. Each write the queued plan makes is
+    judged by the connector, for the item's owner, when the plan makes it.
+
+    Every press that reached the judgement is audited: its refusal, or its
+    attempt before it is sent and its outcome after. A press whose attempt
+    cannot be recorded is not sent.
+    """
+    unavailable = _viewer_unavailable(request)
+    if unavailable is not None:
+        return unavailable
+    raw = await _capped_body(request, PLAN_PRESS_MAX_BODY_BYTES)
+    if raw is None:
+        return _press_refusal(
+            plan_queue.PressRefused(
+                413, plan_queue.REASON_BAD_REQUEST, "The plan press is too large to queue."
+            )
+        )
+    try:
+        press = plan_queue.parse_press(json.loads(raw, parse_constant=_not_a_number))
+    except (ValueError, RecursionError):
+        return _press_refusal(
+            plan_queue.PressRefused(
+                422, plan_queue.REASON_BAD_REQUEST, "A plan press is sent as JSON."
+            )
+        )
+    except plan_queue.PressRefused as refusal:
+        return _press_refusal(refusal)
+
+    owner = owner_from_header(acting_identity())
+    app = request.app
+    try:
+        sessions = live_session_keys(app)
+    except RuntimeError:
+        sessions = []
+    facts: dict = {"owner": owner, "sessions": sessions}
+    try:
+        admitted = await run_in_threadpool(plan_queue.admit, press, lambda: live_session_keys(app))
+    except plan_queue.PressRefused as refusal:
+        await run_in_threadpool(plan_queue.refused_record, refusal, press, **facts)
+        return _press_refusal(refusal)
+    facts.update(lane=admitted.lane, position=admitted.position)
+    try:
+        await run_in_threadpool(plan_queue.attempt_record, press, **facts)
+    except plan_queue.PressRefused as refusal:
+        return _press_refusal(refusal)
+
+    headers = {"content-type": "application/json"}
+    if owner:
+        headers[OWNER_HEADER] = owner
+    if admitted.launch_token:
+        headers[LAUNCH_TOKEN_HEADER] = admitted.launch_token
+    client: httpx.AsyncClient = app.state.proxy_client
+    try:
+        answer = await client.request(
+            method="POST",
+            url=f"{admitted.bridge_url}/queue/plans",
+            headers=headers,
+            content=json.dumps(
+                {"plan": press.plan, "args": press.args, "confirmed": press.confirmed}
+            ).encode(),
+            follow_redirects=False,
+            timeout=PLAN_PRESS_TIMEOUT_S,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("Plan press on lane %s: the bridge did not answer: %s", admitted.lane, exc)
+        unanswered = plan_queue.PressRefused(
+            502,
+            plan_queue.REASON_BRIDGE_UNREACHABLE,
+            "The plan queue did not answer, so the plan may or may not be queued. "
+            "Look at the queue before pressing again.",
+        )
+        await run_in_threadpool(plan_queue.refused_record, unanswered, press, **facts)
+        return _press_refusal(unanswered)
+
+    body, declined = _bridge_answer(answer)
+    if declined is not None:
+        await run_in_threadpool(plan_queue.refused_record, declined, press, **facts)
+        if body is None:
+            return _press_refusal(declined)
+        return JSONResponse(
+            body, status_code=answer.status_code, headers={"cache-control": "no-store"}
+        )
+    run_id = body.get("run_id") if isinstance(body, dict) else None
+    await run_in_threadpool(
+        plan_queue.file_record,
+        plan_queue.DECISION_ALLOWED,
+        plan_queue.REASON_PLAN_QUEUED,
+        press,
+        run_id=run_id if isinstance(run_id, str) else None,
+        **facts,
+    )
+    return JSONResponse(body, status_code=answer.status_code, headers={"cache-control": "no-store"})
 
 
 _PROXY_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]

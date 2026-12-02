@@ -2253,4 +2253,14 @@ def test_no_route_of_this_surface_puts_the_reserved_owner_kwarg_on_the_wire(
     drive("DELETE", "/runs/{run_id}", url=f"/runs/{run_id}")
     drive("DELETE", "/history")
 
+    # A plan added by name answers with the same item echo as the draft's add.
+    named = drive(
+        "POST",
+        "/queue/plans",
+        json={"plan": "grid_scan", "args": _grid_scan_args(6)},
+        headers={OWNER_HEADER: "bob"},
+    )
+    assert named.status_code == 200, named.text
+    assert named.json()["item"]["owner"] == "bob"
+
     assert walked == _queue_surface_routes()
