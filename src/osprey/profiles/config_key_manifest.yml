@@ -750,6 +750,13 @@ keys:
       Injected by the build from the profile's `gchat_bridge.mentions`, which is
       the one knob; rendered as GCHAT_MENTIONS.
     default: true
+  services.gchat_bridge.progress_card:
+    rendered: false
+    evidence: 'services\.gchat_bridge\.progress_card is sameas false'
+    note: >-
+      Injected by the build from the profile's `gchat_bridge.progress_card`,
+      which is the one knob; rendered as GCHAT_PROGRESS_CARD.
+    default: true
   services.teams_bridge.image:
     rendered: false
     evidence: 'OSPREY_TEAMS_BRIDGE_IMAGE:-\{\{ services\.teams_bridge\.image'

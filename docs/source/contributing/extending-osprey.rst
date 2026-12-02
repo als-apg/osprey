@@ -114,7 +114,11 @@ it wrong is the one mistake that leaves a bridge looking healthy while losing
 answers. A bridge that can list who is in a conversation also implements the
 optional ``osprey.bridges.core.ports.RoomRoster``. The engine then tells the
 agent who is in the room. The bridge renders the agent's ``<@ID>`` mentions
-in its own chat system's syntax. Copy ``src/osprey/bridges/google_chat/``,
+in its own chat system's syntax. A bridge that can show what a run is doing
+while the person waits implements the optional
+``osprey.bridges.core.ports.ProgressReporter``, as the Google Chat bridge does;
+the engine hands it the run's step count, current tool, last sentence and
+checklist on every status poll. Copy ``src/osprey/bridges/google_chat/``,
 ``src/osprey/bridges/nextcloud_talk/``, ``src/osprey/bridges/teams/`` or
 ``src/osprey/bridges/slack/``, and
 expect to touch the build-profile

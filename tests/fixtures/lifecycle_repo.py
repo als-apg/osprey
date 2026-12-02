@@ -1585,6 +1585,7 @@ claude_md_template: CLAUDE.md.j2
 # gchat_bridge:
 #   trigger: gchat-question
 #   mentions: true               # false posts the agent's @mentions as plain text
+#   progress_card: true          # false leaves the "on it" reply a single line
 
 # --- Microsoft Teams bridge --------------------------------------------------
 # Answers questions asked from a Microsoft Teams channel or chat. The trigger

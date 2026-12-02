@@ -79,6 +79,7 @@ from osprey.mcp_server.dispatch_worker import (
     counters,
     failure_class,
     retention,
+    run_progress,
     run_stats,
     sdk_runner,
 )
@@ -147,7 +148,8 @@ event_tap: Callable[[str, dict[str, Any]], None] | None = None
 
 
 class _RunEventQueue(asyncio.Queue):
-    """A run's event queue that also hands each event to :data:`event_tap`.
+    """A run's event queue that also folds each event into the run's progress
+    digest and hands it to :data:`event_tap`.
 
     ``asyncio.Queue.put`` ends in ``put_nowait``, so overriding that one method
     sees every event, whether ``sdk_runner`` produced it or the run task did.
@@ -159,6 +161,7 @@ class _RunEventQueue(asyncio.Queue):
 
     def put_nowait(self, item: Any) -> None:
         super().put_nowait(item)
+        run_progress.note(self._run_id, item)
         tap = event_tap
         if tap is not None:
             try:
@@ -1124,6 +1127,7 @@ async def _run_dispatch_task(run_id: str, request: DispatchRequest) -> None:
     finally:
         _tasks.pop(run_id, None)
         run_stats.pop_run_stats(run_id)
+        run_progress.pop(run_id)
         _run_input_seam.pop(run_id, None)
 
 
@@ -1236,14 +1240,19 @@ async def _cancel_unheld(run_id: str) -> dict[str, Any]:
 async def get_dispatch_result(run_id: str) -> dict[str, Any]:
     """Poll a run by its run_id.
 
-    A run in flight in this process answers from memory. Every other run
+    A run in flight in this process answers from memory, with what it is doing
+    as ``progress`` once it has done anything. Every other run
     answers from the record: terminal only from a complete read, ``pending``
     with ``record: "unavailable" | "incomplete"`` while the record cannot settle
     it, and 404 only when the record says it holds no entry of the run.
     """
     run = _runs.get(run_id)
     if run is not None and not _is_terminal(run):
-        return run
+        progress = run_progress.snapshot(run_id)
+        if progress is None:
+            return run
+        steps = run_stats.get_run_stats(run_id)["num_tool_calls"]
+        return {**run, "progress": {"steps": steps, **progress}}
     if not record_contract.is_token(run_id):
         raise HTTPException(status_code=404, detail=f"run_id {run_id!r} not found")
     body = await asyncio.to_thread(_read_run_status, run_id, run or {})

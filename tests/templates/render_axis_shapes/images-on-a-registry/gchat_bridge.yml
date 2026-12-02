@@ -108,6 +108,10 @@ services:
       # config without the key (hand-edited or older) renders the default, on.
       # `sameas false` so that only an explicit false turns mentions off.
       GCHAT_MENTIONS: "true"
+      # Whether the "on it" reply becomes a card showing what the run is doing
+      # until the answer arrives. From the profile's gchat_bridge.progress_card,
+      # with the same rule: only an explicit false turns the card off.
+      GCHAT_PROGRESS_CARD: "true"
 
       # Co-deployed dispatcher: reach it by its compose service key on
       # osprey-network. The bridge runs IN the network, so the code default

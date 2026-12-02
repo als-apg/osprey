@@ -45,6 +45,8 @@ member               on failure
 ``post_giveup``      **raise** — the engine marks the entry terminal only after
                      the notice lands; lost silence is worse than a duplicate
 ``post_superseded``  swallow — the coalesce CAS already committed
+``post_progress``    swallow — the card is a courtesy; the answer follows
+                     regardless
 ``deliver_files``    cannot fail — it posts nothing, and only reports where
                      ``post_answer`` already published
 ===================  ==========================================================
@@ -83,6 +85,17 @@ that call, which is what the run-keyed stash is for: written at the end of the p
 popped by ``deliver_files``, and bounded so a run whose ``deliver_files`` never arrives
 cannot accumulate.
 
+Progress
+--------
+While a run is in flight the ack is redrawn as a card saying what the run is doing
+(:mod:`~osprey.bridges.google_chat.progress_card`), through the optional
+:class:`~osprey.bridges.core.ProgressReporter` port. The card belongs to the ack this
+process posted, so the ack's message name is kept in memory, keyed by the question's own
+message name, from :meth:`~GoogleChatOps.post_ack` until the run ends. A run with no such
+ack — a retry from the queue, a run found again after a restart — gets no card and is
+answered as it always was. The space is written at most once per
+:data:`PROGRESS_INTERVAL`, sooner only when the checklist changed or the run ended.
+
 Prior artifacts
 ---------------
 Those stamped URLs are what :func:`build_prior_artifact_fetcher` exists to use. A follow-up
@@ -98,7 +111,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -110,6 +125,7 @@ from osprey.bridges.core import (
     FetchedArtifact,
     InboundEvent,
     InputDownload,
+    ProgressReporter,
     ReplyContext,
     RoomMember,
     RoomPeople,
@@ -145,6 +161,7 @@ from .inbound import (
     build_media_session,
     download_attachments,
 )
+from .progress_card import build_progress_card
 from .roster import SpaceRoster
 
 logger = logging.getLogger(__name__)
@@ -209,8 +226,39 @@ DocumentPublisher = Callable[
 :func:`~osprey.bridges.google_chat.gcs.publish_documents`'s
 ``{url, filename, mime}`` results."""
 
+PROGRESS_INTERVAL = 10.0
+"""Least time, in seconds, between two redraws of one progress card, unless its checklist
+changed or its run ended. Chat allows about one write per second per space, shared with
+every answer posted there, so the card takes a small share of it."""
+
+# Indirection the tests replace, so card timing is observable without waiting.
+_clock = time.monotonic
+
+
+@dataclass
+class _Card:
+    """One ack this process posted, while its run may still redraw it as a card."""
+
+    name: str
+    """The ack's own message resource name: what a redraw patches."""
+
+    since: float
+    """When the ack was posted, on :data:`_clock`: the card's time counts from here."""
+
+    tried_at: float | None = None
+    """When the card was last redrawn or a redraw was last refused; ``None`` until the
+    first attempt."""
+
+    shown: bool = False
+    """Whether any redraw landed, so the ack is a card by now."""
+
+    todos: Any = None
+    """The checklist of the last redraw that landed."""
+
+
 STASH_LIMIT = 32
-"""How many runs' published-URL maps :meth:`GoogleChatOps._stash_urls` keeps.
+"""How many runs' published-URL maps :meth:`GoogleChatOps._stash_urls` keeps, and how
+many acks :meth:`GoogleChatOps.post_ack` keeps for their progress cards.
 
 The stash exists to carry one map from :meth:`~GoogleChatOps.post_answer` to the
 ``deliver_files`` that follows it microseconds later on the same thread, so the live
@@ -612,6 +660,7 @@ class GoogleChatOps:
         self._media_lock = threading.Lock()
         self._stash_lock = threading.Lock()
         self._stashed_urls: dict[str, dict[str, str]] = {}
+        self._cards: dict[str, _Card] = {}
         self._roster = SpaceRoster(self._list_members, cfg.app_id)
 
     # --- inbound members ---------------------------------------------------
@@ -851,12 +900,79 @@ class GoogleChatOps:
         courtesy message and nothing more.
         """
         try:
-            self._client.create_message(
+            posted = self._client.create_message(
                 self._require_space(entry), _thread(entry), _ack_text(self._cfg.version_tag)
             )
         except Exception:
             logger.warning(
                 "ack post failed for %s; dispatch continues",
+                entry.get(GC_MESSAGE_NAME),
+                exc_info=True,
+            )
+            return
+        self._keep_card(entry, posted.get("name"))
+
+    def _keep_card(self, entry: Mapping[str, Any], ack_name: Any) -> None:
+        """Remember the ack just posted for ``entry``, so its run can redraw it.
+
+        Nothing is kept with the card switched off, for an entry that names no message
+        of its own (there is nothing to find the ack by later), or for an ack Chat
+        reported no name for. Bounded like the URL stash: an ack whose run never
+        reports an end — the process was interrupted, the dispatch never started — is
+        dropped once :data:`STASH_LIMIT` newer ones stand, which costs that run its
+        card and nothing else.
+        """
+        key = entry.get(GC_MESSAGE_NAME)
+        if not self._cfg.progress_card or not isinstance(key, str) or not key:
+            return
+        if not isinstance(ack_name, str) or not ack_name:
+            return
+        with self._stash_lock:
+            self._cards.pop(key, None)
+            self._cards[key] = _Card(name=ack_name, since=_clock())
+            while len(self._cards) > STASH_LIMIT:
+                self._cards.pop(next(iter(self._cards)))
+
+    def post_progress(self, entry: Mapping[str, Any], progress: Mapping[str, Any]) -> None:
+        """Redraw the entry's ack as a card showing ``progress``. Never raises.
+
+        The first report of a run in flight turns the ack into a card. After that the
+        card is redrawn when :data:`PROGRESS_INTERVAL` has passed since the last
+        attempt, at once when the checklist changed, and at once when the run ended —
+        which is also the last redraw: the ack is forgotten with it. A run that ends
+        before any card was shown leaves its ack the one line it was posted as.
+
+        A refused redraw is logged and waited out like a landed one, so a card Chat
+        keeps refusing costs one call per interval and never a call per poll.
+
+        Args:
+            entry: The persisted entry; its own message name finds the ack.
+            progress: The engine's progress mapping; see
+                :func:`~osprey.bridges.google_chat.progress_card.build_progress_card`.
+        """
+        try:
+            key = entry.get(GC_MESSAGE_NAME)
+            if not isinstance(key, str):
+                return
+            ended = progress.get("status") != "running"
+            with self._stash_lock:
+                card = self._cards.pop(key, None) if ended else self._cards.get(key)
+            if card is None or (ended and not card.shown):
+                return
+            now = _clock()
+            todos = progress.get("todos")
+            waited = card.tried_at is None or now - card.tried_at >= PROGRESS_INTERVAL
+            if not (ended or waited or (card.shown and todos != card.todos)):
+                return
+            card.tried_at = now
+            self._client.update_cards(
+                card.name, [build_progress_card(progress, elapsed=now - card.since)]
+            )
+            card.shown = True
+            card.todos = todos
+        except Exception:
+            logger.warning(
+                "progress card update failed for %s; the answer is unaffected",
                 entry.get(GC_MESSAGE_NAME),
                 exc_info=True,
             )
@@ -1263,4 +1379,9 @@ def _static_conformance(ops: GoogleChatOps) -> ChannelOps:
 
 # The same check for the optional room-roster seam.
 def _static_room_conformance(ops: GoogleChatOps) -> RoomRoster:
+    return ops
+
+
+# And for the optional progress seam.
+def _static_progress_conformance(ops: GoogleChatOps) -> ProgressReporter:
     return ops

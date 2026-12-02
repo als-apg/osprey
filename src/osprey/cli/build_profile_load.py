@@ -2285,9 +2285,13 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         mentions = gchat_bridge_raw.get("mentions", True)
         if not isinstance(mentions, bool):
             raise BuildProfileError("Profile 'gchat_bridge.mentions' must be true or false")
+        progress_card = gchat_bridge_raw.get("progress_card", True)
+        if not isinstance(progress_card, bool):
+            raise BuildProfileError("Profile 'gchat_bridge.progress_card' must be true or false")
         gchat_bridge = GChatBridgeProfileConfig(
             trigger=gchat_bridge_raw.get("trigger", "gchat-question"),
             mentions=mentions,
+            progress_card=progress_card,
         )
 
     teams_bridge_raw = raw.get("teams_bridge")

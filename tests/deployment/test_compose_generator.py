@@ -5801,6 +5801,17 @@ def test_chat_bridge_mentions_render_on_by_default(bridge: _ChatBridge) -> None:
     assert _bridge_service(bridge)["environment"][f"{bridge.env_prefix}_MENTIONS"] == "true"
 
 
+@pytest.mark.parametrize(
+    ("block", "rendered"),
+    [({}, "true"), ({"progress_card": False}, "false"), ({"progress_card": None}, "true")],
+)
+def test_gchat_bridge_progress_card_renders_off_only_for_false(block: dict, rendered: str) -> None:
+    """A block without the key renders the card on; only an explicit false turns it off."""
+    services = _bridge_services(_GCHAT_BRIDGE, **block)
+    environment = _bridge_service(_GCHAT_BRIDGE, services=services)["environment"]
+    assert environment["GCHAT_PROGRESS_CARD"] == rendered
+
+
 @pytest.mark.parametrize(("value", "rendered"), [(False, "false"), (True, "true"), (None, "true")])
 @pytest.mark.parametrize("bridge", _CHAT_BRIDGES)
 def test_chat_bridge_mentions_render_off_only_for_false(

@@ -280,8 +280,10 @@ class StubDispatcher:
     def __init__(self) -> None:
         self.extras: list[Any] = []
 
-    def run(self, question: str, extra: Any = None, *, on_run_id: Any = None) -> dict[str, Any]:
-        del question, on_run_id
+    def run(
+        self, question: str, extra: Any = None, *, on_run_id: Any = None, on_progress: Any = None
+    ) -> dict[str, Any]:
+        del question, on_run_id, on_progress
         self.extras.append(extra)
         return {"status": "completed", "text_output": "done", "run_id": "run-1"}
 
