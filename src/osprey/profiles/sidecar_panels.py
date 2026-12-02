@@ -261,6 +261,11 @@ class ApplicationPanel:
         app: The application serving the panel.
         agent_routes: The exact ``(method, path)`` pairs the application
             declares for the agent, ``path`` relative to the panel's mount.
+        confirm_routes: The exact ``(method, path)`` write routes the
+            application's confirm tools call. A person confirms each such call
+            at the terminal, so the agent reaches these on every login that
+            shows the application, whatever its write tier; nobody else does
+            on a login that does not arm the application.
         session_writes: Whether the panel's writes belong to the terminal's
             sessions, as :attr:`SidecarPanel.session_writes` says for a
             sidecar: a hold on any of them holds the panel's writes, the
@@ -271,6 +276,11 @@ class ApplicationPanel:
     app: str
     agent_routes: tuple[tuple[str, str], ...] = ()
     session_writes: bool = True
+    confirm_routes: tuple[tuple[str, str], ...] = ()
+
+    def confirms(self, method: str, path: str) -> bool:
+        """Whether ``method path`` is exactly one of the panel's confirm routes."""
+        return (method.upper(), path) in {(m.upper(), p) for m, p in self.confirm_routes}
 
 
 @dataclass(frozen=True)
@@ -294,8 +304,8 @@ class PanelRegistry:
 
         A sidecar that sets ``agent_hop`` opens exactly ``GET|POST|DELETE`` on
         its ``mcp_path``; declaring the path alone opens nothing. An
-        application panel opens each route it declares, the method
-        upper-cased. A path that does not start with ``/`` adds nothing:
+        application panel opens each route it declares, its confirm routes
+        among them, the method upper-cased. A path that does not start with ``/`` adds nothing:
         spliced onto the panel id it would name a route below some *other*
         panel id.
         """
@@ -308,7 +318,7 @@ class PanelRegistry:
         routes = {
             (method.upper(), f"/panel/{panel_id}{path}")
             for panel_id, panel in self.applications.items()
-            for method, path in panel.agent_routes
+            for method, path in (*panel.agent_routes, *panel.confirm_routes)
             if path.startswith("/")
         }
         return frozenset(hops | routes)

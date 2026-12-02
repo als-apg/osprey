@@ -42,6 +42,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
     MovableChannel,
     MovableChannels,
     ReadableChannels,
+    TriggeredChannels,
     channel_roles,
 )
 from osprey.services.bluesky_bridge.plan_types import PlanSpec
@@ -472,6 +473,155 @@ def test_recheck_failure_reports_a_stranded_item_when_withdrawal_also_fails(
     assert detail["item_left_behind"] is True
     assert detail["item_uid"] == "u1"
     assert draft._launching == set()
+
+
+class _LateAnswerManager(FakeManager):
+    """A manager whose answer to the first add arrives too late.
+
+    The client stops waiting and raises `RequestTimeoutError`. A manager that
+    *applied_late_add* keeps the item queued anyway; `queue_get` reports every
+    item the manager holds.
+    """
+
+    def __init__(self, *, applied_late_add: bool = True) -> None:
+        super().__init__(status=status_doc())
+        self.queue: list[dict[str, Any]] = []
+        self.applied_late_add = applied_late_add
+
+    async def item_add(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("item_add", kwargs))
+        first = len(self.kwargs_for("item_add")) == 1
+        stored = {**kwargs["item"], "item_uid": f"u{len(self.queue) + 1}"}
+        if not first or self.applied_late_add:
+            self.queue.append(stored)
+        if first:
+            raise RequestTimeoutError("no answer within timeout_recv", {})
+        return {"success": True, "item": dict(stored)}
+
+    async def queue_get(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("queue_get", kwargs))
+        return {"success": True, "items": [dict(item) for item in self.queue], "running_item": {}}
+
+
+def test_an_unanswered_add_whose_item_is_queued_counts_as_the_launch(
+    client: TestClient, connector
+) -> None:
+    """No answer to `item_add` is not proof of no item: the queue is read for
+    the run id, the add counts, and the revision cannot queue a second item."""
+    connector("virtual_accelerator")
+    manager = _LateAnswerManager()
+    install_backend(manager)
+    revision = _make_draft(client)
+
+    first = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["revision"] == revision
+    assert body["item"]["item_uid"] == "u1"
+    (queued,) = manager.queue
+    assert queued["meta"][qb.RUN_ID_META_KEY] == body["run_id"]
+    # The look-up bypasses the client's caches.
+    assert manager.kwargs_for("queue_get") == [{"reload": True}]
+    assert manager.kwargs_for("history_get") == [{"reload": True}]
+    assert draft._launching == set()
+    assert draft._last_launched_revision == revision
+
+    second = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == qb.REASON_DRAFT_REVISION_ALREADY_LAUNCHED
+    assert len(manager.kwargs_for("item_add")) == 1
+    assert len(manager.queue) == 1
+
+
+def test_an_unanswered_add_whose_item_already_ran_counts_as_the_launch(
+    client: TestClient, connector
+) -> None:
+    """An item can leave the queue before it is looked for; history holds it."""
+    connector("virtual_accelerator")
+    run_id_seen: list[str] = []
+
+    class _RanAlready(FakeManager):
+        async def item_add(self, **kwargs: Any) -> dict[str, Any]:
+            self.calls.append(("item_add", kwargs))
+            run_id_seen.append(kwargs["item"]["meta"][qb.RUN_ID_META_KEY])
+            raise RequestTimeoutError("no answer within timeout_recv", {})
+
+        async def history_get(self, **kwargs: Any) -> dict[str, Any]:
+            self.calls.append(("history_get", kwargs))
+            return {
+                "success": True,
+                "items": [{"item_uid": "u1", "meta": {qb.RUN_ID_META_KEY: run_id_seen[0]}}],
+            }
+
+    manager = _RanAlready(
+        status=status_doc(), queue_get={"success": True, "items": [], "running_item": {}}
+    )
+    install_backend(manager)
+    revision = _make_draft(client)
+
+    resp = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["run_id"] == run_id_seen[0]
+    assert draft._last_launched_revision == revision
+
+
+def test_an_unanswered_add_on_an_unreadable_queue_keeps_the_revision_reserved(
+    client: TestClient, connector
+) -> None:
+    """With neither the add nor the queue answering, the item may be queued:
+    the refusal says the outcome is unknown, is not retryable, and a second
+    add of the same revision is refused without reaching the manager."""
+    connector("virtual_accelerator")
+    manager = FakeManager(
+        status=status_doc(),
+        item_add=RequestTimeoutError("no answer within timeout_recv", {}),
+        queue_get=RequestTimeoutError("no answer either", {}),
+    )
+    install_backend(manager)
+    revision = _make_draft(client)
+
+    first = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert first.status_code == 504
+    detail = first.json()["detail"]
+    assert detail["code"] == qb.REASON_ENQUEUE_OUTCOME_UNKNOWN
+    assert detail["retryable"] is False
+    (add_kwargs,) = manager.kwargs_for("item_add")
+    assert detail["run_id"] == add_kwargs["item"]["meta"][qb.RUN_ID_META_KEY]
+    assert "check the queue" in detail["detail"].lower()
+    assert draft._launching == {revision}
+
+    second = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == qb.REASON_DRAFT_REVISION_ALREADY_LAUNCHED
+    assert len(manager.kwargs_for("item_add")) == 1
+
+
+def test_an_unanswered_add_absent_from_a_readable_queue_releases_the_revision(
+    client: TestClient, connector
+) -> None:
+    """The queue was read and holds no item with the run id: nothing was
+    added, so the refusal stays retryable and the revision stays usable."""
+    connector("virtual_accelerator")
+    manager = _LateAnswerManager(applied_late_add=False)
+    install_backend(manager)
+    revision = _make_draft(client)
+
+    first = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert first.status_code == 503
+    assert first.json()["detail"]["code"] == qb.REASON_MANAGER_UNREACHABLE
+    assert first.json()["detail"]["retryable"] is True
+    assert draft._launching == set()
+
+    second = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert second.status_code == 200, second.text
+    assert len(manager.queue) == 1
 
 
 def test_enqueue_is_refused_on_a_browse_only_deployment(client: TestClient, connector) -> None:
@@ -1334,6 +1484,43 @@ def test_the_refusal_sentence_leads_with_a_movable_channel(client: TestClient, c
     assert detail["devices"] == ["BPM1", "COR1"]
 
 
+class _TriggeringParams(BaseModel):
+    """A plan that triggers one list of channels and records another."""
+
+    detectors: TriggeredChannels
+    monitors: ReadableChannels
+
+
+def test_an_unknown_triggered_device_is_refused_at_enqueue_and_leads_the_sentence(
+    client: TestClient, connector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A triggered channel is written, so a worker lacking it is refused like a
+    movable one, and the sentence quotes it ahead of an unknown readable name
+    that sorts first."""
+    connector("virtual_accelerator")
+    manager = FakeManager(status=status_doc(), devices_allowed=_devices("SOMETHING_ELSE"))
+    install_backend(manager)
+    _register(monkeypatch, _probe_spec(_TriggeringParams, name="shots"))
+    resp = client.patch(
+        "/draft",
+        json={
+            "plan_name": "shots",
+            "plan_args_patch": {"detectors": ["MCA9"], "monitors": ["AAA1"]},
+            "client_id": "test",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+    resp = client.post("/queue/items", json={"draft_revision": resp.json()["revision"]})
+
+    assert resp.status_code == 400, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == "unknown_device"
+    assert "plan 'shots' referenced device 'MCA9'" in detail["detail"]
+    assert detail["devices"] == ["AAA1", "MCA9"]
+    assert "item_add" not in manager.method_names()
+
+
 def test_an_unreadable_device_list_does_not_block_the_enqueue(
     client: TestClient, connector
 ) -> None:
@@ -1472,6 +1659,61 @@ def test_validation_passes_sample_args_drawn_from_the_workers_devices(client: Te
     assert resp.status_code == 200, resp.text
     assert resp.json()["passed"] is True, resp.json()["reasons"]
     assert validation_records.has_passing_record(content_hash) is True
+
+
+def test_validation_rehearses_with_what_the_worker_describes(client: TestClient) -> None:
+    """The route asks the worker to describe every name the sample arguments
+    hold, and a pass whose channels it described names no stand-in."""
+    pytest.importorskip("bluesky")
+    pytest.importorskip("ophyd_async")
+    from osprey.services.bluesky_bridge import qserver_startup
+
+    number = {"source": "connector:X", "dtype": "number", "shape": []}
+    described = {
+        "COR1": {"kind": "settable", "data_keys": {"COR1": number}},
+        "BPM1": {"kind": "readable", "data_keys": {"BPM1": number}},
+    }
+    manager = FakeManager(
+        status=status_doc(),
+        devices_allowed=_devices(*_WORKER_DEVICES),
+        function_execute={"success": True, "task_uid": "t-1"},
+        task_result={
+            "success": True,
+            "status": "completed",
+            "result": {"success": True, "return_value": described},
+        },
+    )
+    install_backend(manager)
+    _write_sweep(client)
+
+    resp = client.post(
+        "/plans/validate",
+        json={"name": _SWEEP_PLAN, "sample_args": {"correctors": ["COR1"], "monitors": ["BPM1"]}},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["passed"] is True, resp.json()["reasons"]
+    assert resp.json()["stand_ins"] == []
+    (call,) = manager.kwargs_for("function_execute")
+    assert call["item"]["name"] == qserver_startup.describe_devices.__name__
+    assert call["item"]["args"] == [["COR1", "BPM1"]]
+
+
+def test_a_validation_no_worker_describes_names_its_stand_ins(client: TestClient) -> None:
+    pytest.importorskip("bluesky")
+    pytest.importorskip("ophyd_async")
+    manager = FakeManager(status=status_doc(), devices_allowed=_devices(*_WORKER_DEVICES))
+    install_backend(manager)
+    _write_sweep(client)
+
+    resp = client.post(
+        "/plans/validate",
+        json={"name": _SWEEP_PLAN, "sample_args": {"correctors": ["COR1"], "monitors": ["BPM1"]}},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["passed"] is True, resp.json()["reasons"]
+    assert resp.json()["stand_ins"] == ["BPM1", "COR1"]
 
 
 def test_validation_stands_when_the_worker_cannot_list_its_devices(client: TestClient) -> None:

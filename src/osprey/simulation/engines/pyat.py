@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -918,7 +918,9 @@ def start_values(
             that is not float, or a monitor signal whose element is not a
             monitor (an ``ElementStop`` when the deck does not hold it once);
             naming the model, for a ``turn_by_turn`` block
-            :func:`pyat_turn_settings.normalise` refuses.
+            :func:`pyat_turn_settings.normalise` refuses, or one whose
+            ``levels`` state a level for an element no turn array is wired
+            to.
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
@@ -1102,7 +1104,23 @@ def _turn_start_values(
                     f"{block.trigger_sample} + turns {block.turns} samples",
                     f"declare the channel's shape as [{block.samples}]",
                 )
-        values[address] = turn_settings.start_value(signal, block)
+        values[address] = turn_settings.start_value(signal, block, record)
+    read = {
+        str(field(record, "element"))
+        for record in records
+        if turn_settings.signal_of(record) in turn_settings.ARRAY_SIGNALS
+    }
+    for element, _ in block.levels:
+        if element not in read:
+            key = f"pyat.{turn_settings.BLOCK_KEY}.{turn_settings.LEVELS_KEY}"
+            raise _stop(
+                deck,
+                model_id,
+                "model",
+                f"settings key {key} states a level for {element}, but no turn array "
+                "is wired to that element",
+                "name the deck element of a monitor whose turn arrays are wired, or drop the level",
+            )
     return values
 
 
@@ -1848,7 +1866,9 @@ def response_matrix(
     The ``trajectory`` kind answers on a turn-by-turn ring only. Each arm
     tracks one particle, without jitter, from the declared launch offsets for
     one turn from the injection element, through the declared apertures; a
-    monitor upstream of the injection reads the end of that turn. Its rows
+    monitor upstream of the injection reads the end of that turn. A pulsed
+    magnet kicks that particle by its record's start value, so a ring whose
+    launch needs the kick is answered at the state it starts in. Its rows
     are the monitors' turn-buffer records, the wiring signals ``turn_x`` and
     ``turn_y``, in the order the bunch meets them and in the arrays' metres;
     a monitor wiring neither has no row, and one wiring one of them has that
@@ -1993,8 +2013,10 @@ def response_matrix(
         turn_places = [(place + origin) % len(lattice) for place, _, _ in turn_rows]
         turn_axes = [axis for _, axis, _ in turn_rows]
 
+        pulsed = _start_kicks(loaded, deck, records)
+
         def measure() -> np.ndarray:
-            return _first_turn(lattice, turns, turn_places, turn_axes)
+            return _first_turn(lattice, turns, turn_places, turn_axes, pulsed)
 
         try:
             measure()
@@ -2062,13 +2084,37 @@ def response_matrix(
 _TURN_BUFFER_AXES = {"turn_x": "x", "turn_y": "y"}
 
 
+def _start_kicks(loaded: Any, deck: Deck, records: Iterable[Any]) -> list[Any]:
+    """Each pulsed magnet's kick at its record's start value, by lattice index.
+
+    A record that starts at 0 kicks nothing and is left out.
+    """
+    from osprey.simulation.engines.pyat_turns import PulsedKick
+
+    kicks = []
+    for record in records:
+        if turn_settings.signal_of(record) != turn_settings.PULSED_KICK:
+            continue
+        start = turn_settings.kick_start(record)
+        if start == 0.0:
+            continue
+        plane, scale, pulse = turn_settings.kick_words(record)
+        record_id = str(field(record, "id") or field(record, "address"))
+        index = _element_index(loaded, deck, str(field(record, "element")), record_id, "wiring")
+        kicks.append(PulsedKick(index, plane, scale * start, pulse))
+    return kicks
+
+
 def _first_turn(
     lattice: Any,
     turns: turn_settings.TurnSettings,
     places: list[int],
     axes: list[str],
+    pulsed: Sequence[Any] = (),
 ) -> np.ndarray:
     """One particle's first-turn position at each lattice index and plane, in metres.
+
+    ``pulsed`` are the kicks the particle meets on that turn, by lattice index.
 
     Raises:
         OrbitSolveError: the particle is lost before a monitor; its text says
@@ -2082,14 +2128,16 @@ def _first_turn(
     elements = sorted(set(places))
     row = {place: position for position, place in enumerate(elements)}
     try:
-        reading = single_particle(lattice, turns.injection_index, elements, turns.launch)
+        reading = single_particle(
+            lattice, turns.injection_index, elements, turns.launch, pulsed=pulsed
+        )
     except at.AtError as exc:
         raise OrbitSolveError(
             f"first-turn tracking from {turns.injection_element} failed: {error_text(exc)}"
         ) from exc
     alive = reading.alive[:, 0]
     if np.any(alive < 1.0):
-        raise OrbitSolveError(_loss_text(lattice, turns, elements, alive))
+        raise OrbitSolveError(_loss_text(lattice, turns, elements, alive, pulsed))
     return np.array(
         [
             float((reading.x if axis == "x" else reading.y)[row[place], 0])
@@ -2099,11 +2147,17 @@ def _first_turn(
 
 
 def _loss_text(
-    lattice: Any, turns: turn_settings.TurnSettings, elements: list[int], alive: Any
+    lattice: Any,
+    turns: turn_settings.TurnSettings,
+    elements: list[int],
+    alive: Any,
+    pulsed: Sequence[Any] = (),
 ) -> str:
     """Where the first-turn particle was lost, and the first monitor it did not reach."""
     import at
     import numpy as np
+
+    from osprey.simulation.engines.pyat_turns import pulsed_lattices
 
     start = turns.injection_index
     length = len(lattice)
@@ -2116,7 +2170,9 @@ def _loss_text(
     where = ""
     try:
         launch = np.asarray(turns.launch, dtype=np.float64).reshape(6, 1)
-        _, _, data = at.lattice_track(lattice.rotate(start), launch, nturns=1, losses=True)
+        kicked = pulsed_lattices(lattice, pulsed, 1)
+        ring = kicked[0] if kicked else lattice
+        _, _, data = at.lattice_track(ring.rotate(start), launch, nturns=1, losses=True)
         loss = data["loss_map"]
         if bool(loss.islost[0]):
             index = (int(loss.elem[0]) + start) % length

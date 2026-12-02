@@ -518,6 +518,8 @@ def _persist_mcp_servers(project_path: Path, mcp_servers: dict[str, Any]) -> Non
             spec["condition"] = server.condition
         if server.app is not None:
             spec["app"] = server.app
+        if server.confirms is not None:
+            spec["confirms"] = list(server.confirms)
 
         specs[name] = spec
 

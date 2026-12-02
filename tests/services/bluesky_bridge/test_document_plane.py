@@ -241,16 +241,16 @@ def test_rows_land_under_the_osprey_run_id(plane, certificates, publishers):
     publisher("stop", _stop_doc(run_uid, 3))
 
     _wait_for(
-        lambda: (live_rows.get("osprey-run-1") or {}).get("partial") is False,
+        lambda: getattr(live_rows.get("osprey-run-1"), "partial", None) is False,
         "the run's stop document",
     )
 
     buffer = live_rows.get("osprey-run-1")
     assert buffer is not None
-    assert buffer["columns"] == ["corrector", "bpm"]
-    assert buffer["rows"] == [[1.0, -1.0], [2.0, -2.0], [3.0, -3.0]]
-    assert buffer["total_seen"] == 3
-    assert buffer["partial"] is False
+    assert buffer.columns == ["corrector", "bpm"]
+    assert buffer.rows == [[1.0, -1.0], [2.0, -2.0], [3.0, -3.0]]
+    assert buffer.total_seen == 3
+    assert buffer.partial is False
     # The RunEngine's own uid is not an identity the bridge records under.
     assert live_rows.get(run_uid) is None
 
@@ -279,7 +279,7 @@ def test_a_waveform_reading_crosses_the_plane_and_is_served(plane, certificates,
     publisher("stop", _stop_doc(run_uid, 1))
 
     _wait_for(
-        lambda: (live_rows.get("osprey-run-wave") or {}).get("partial") is False,
+        lambda: getattr(live_rows.get("osprey-run-wave"), "partial", None) is False,
         "the run's stop document",
     )
 
@@ -369,10 +369,12 @@ def test_a_run_without_an_osprey_run_id_falls_back_to_its_run_uid(plane, certifi
     publisher("descriptor", _descriptor_doc("unmanaged-descriptor", run_uid))
     publisher("event", _event_doc("unmanaged-descriptor", 1, {"bpm": 0.5}))
 
-    _wait_for(lambda: (live_rows.get(run_uid) or {}).get("total_seen") == 1, "the run's one event")
+    _wait_for(
+        lambda: getattr(live_rows.get(run_uid), "total_seen", None) == 1, "the run's one event"
+    )
     buffer = live_rows.get(run_uid)
     assert buffer is not None
-    assert buffer["rows"] == [[0.5]]
+    assert buffer.rows == [[0.5]]
 
 
 def test_a_run_that_declares_its_point_count_gets_a_denominator(plane, certificates, publishers):
@@ -431,11 +433,12 @@ def test_the_worker_publisher_and_this_proxy_speak_the_same_configuration(
     # live_rows as soon as "start" is processed, while the row from "event"
     # can still be in flight behind it on the same socket.
     _wait_for(
-        lambda: (live_rows.get("worker-built-run") or {}).get("rows"), "the worker-built run's rows"
+        lambda: getattr(live_rows.get("worker-built-run"), "rows", None),
+        "the worker-built run's rows",
     )
     buffer = live_rows.get("worker-built-run")
     assert buffer is not None
-    assert buffer["rows"] == [[4.2]]
+    assert buffer.rows == [[4.2]]
 
 
 # ------------------------------------------------------------------- shutdown
@@ -668,10 +671,10 @@ def test_router_keeps_interleaved_runs_apart():
     first = live_rows.get("run-1")
     second = live_rows.get("run-2")
     assert first is not None and second is not None
-    assert first["rows"] == [[1.0]]
-    assert first["partial"] is False
-    assert second["rows"] == [[2.0], [2.5]]
-    assert second["partial"] is True
+    assert first.rows == [[1.0]]
+    assert first.partial is False
+    assert second.rows == [[2.0], [2.5]]
+    assert second.partial is True
 
 
 def test_router_drops_documents_it_cannot_place():
@@ -684,7 +687,7 @@ def test_router_drops_documents_it_cannot_place():
 
     buffer = live_rows.get("run-1")
     assert buffer is not None
-    assert buffer["rows"] == [[1.0]]
+    assert buffer.rows == [[1.0]]
 
 
 def test_a_descriptor_reaches_its_run_with_the_units_it_declares():
@@ -698,8 +701,8 @@ def test_a_descriptor_reaches_its_run_with_the_units_it_declares():
 
     buffer = live_rows.get("run-1")
     assert buffer is not None
-    assert buffer["units"] == {"bpm": declared["bpm"]["units"]}
-    assert buffer["rows"] == [[1.0]]
+    assert buffer.units == {"bpm": declared["bpm"]["units"]}
+    assert buffer.rows == [[1.0]]
 
 
 def test_a_descriptor_declaring_no_units_leaves_the_map_empty():
@@ -713,7 +716,7 @@ def test_a_descriptor_declaring_no_units_leaves_the_map_empty():
 
     buffer = live_rows.get("run-1")
     assert buffer is not None
-    assert buffer["units"] == {}
+    assert buffer.units == {}
 
 
 def test_a_descriptor_for_another_run_does_not_reach_this_one():
@@ -725,8 +728,8 @@ def test_a_descriptor_for_another_run_does_not_reach_this_one():
         {**_descriptor_doc("desc-2", "uid-2"), "data_keys": {"bpm": {"units": "u-bpm"}}},
     )
 
-    assert live_rows.get("run-1")["units"] == {}
-    assert live_rows.get("run-2")["units"] == {"bpm": "u-bpm"}
+    assert live_rows.get("run-1").units == {}
+    assert live_rows.get("run-2").units == {"bpm": "u-bpm"}
 
 
 def test_router_never_raises_on_a_malformed_document():

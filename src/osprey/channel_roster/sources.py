@@ -18,7 +18,7 @@ never listed. Direction is the record's ``role``: a ``setpoint`` is settable,
 a ``readback`` is readable, and ``none`` states no direction. A setpoint's
 readback is its ``pair``, unless the pair is the setpoint itself. A further
 address of a wiring record (under ``also``) takes its record's ``pair``,
-``timeout_s`` and ``idle``.
+``timeout_s``, ``idle``, ``started_by`` and ``stopped_by``.
 
 Failure is data, never an exception: a file no build has written is a
 :attr:`~osprey.channel_roster.records.RosterAbsenceReason.FACILITY_NOT_BUILT`
@@ -244,7 +244,9 @@ def channel_record(
     """Turn one facility-file channel record into the roster's.
 
     A further address of a wiring record (under ``also``) is that record under
-    another name: its readback, ``timeout_s`` and ``idle`` are the record's.
+    another name, read through :meth:`FacilityRecords.channel`: its readback,
+    kind, ``timeout_s``, ``start_window_s``, ``idle``, ``started_by``,
+    ``stopped_by``, ``unit`` and ``tolerance`` are the record's.
 
     Args:
         channel: The channel record.
@@ -257,28 +259,35 @@ def channel_record(
         ValueError: The record's ``role`` is not one the facility file allows,
             or the record is not one :class:`ChannelRecord` accepts.
         TypeError: The record, or its ``on``, is not a mapping, or its
-            ``options`` is not a list.
+            ``options`` or ``shape`` is not a list.
     """
     address = channel["id"]
-    role = channel["role"]
+    own = records.record_address(address)
+    read = channel if own == address else records.channel(address) or channel
+    role = read["role"]
     if role not in _ROLE_DIRECTIONS:
         raise ValueError(f"channel {address} has the role {role!r}")
-    own = records.record_address(address)
-    held = channel if own == address else records.record("channel", own) or channel
-    pair = held.get("pair")
+    pair = read.get("pair")
+    unit, tolerance = read.get("unit"), read.get("tolerance")
     return ChannelRecord(
         address=address,
         source=source,
         direction=_ROLE_DIRECTIONS[role],
         readback=pair if role == "setpoint" and pair != own else None,
         role=role,
-        value_type=channel.get("value_type"),
-        description=channel.get("description"),
-        on=_on(channel.get("on")),
-        options=_options(channel.get("options")),
-        command=channel.get("command") is True,
-        timeout_s=held.get("timeout_s"),
-        idle=held.get("idle"),
+        value_type=read.get("value_type"),
+        description=read.get("description"),
+        on=_on(read.get("on")),
+        options=_options(read.get("options")),
+        shape=_shape(read.get("shape")),
+        command=read.get("command") is True,
+        timeout_s=read.get("timeout_s"),
+        start_s=read.get("start_window_s"),
+        idle=read.get("idle"),
+        started_by=read.get("started_by"),
+        stopped_by=read.get("stopped_by"),
+        unit=unit if isinstance(unit, str) and unit else None,
+        tolerance=dict(tolerance) if tolerance else None,
     )
 
 
@@ -293,6 +302,19 @@ def _options(options: Any) -> tuple[str, ...] | None:
     if not isinstance(options, list | tuple):
         raise TypeError(f"options must be a list of labels, got {type(options).__name__}")
     return tuple(str(label) for label in options)
+
+
+def _shape(shape: Any) -> tuple[int, ...] | None:
+    """A waveform channel's dimensions, in order.
+
+    Raises:
+        TypeError: The record's ``shape`` is not a list of dimensions.
+    """
+    if shape is None:
+        return None
+    if not isinstance(shape, list | tuple):
+        raise TypeError(f"shape must be a list of dimensions, got {type(shape).__name__}")
+    return tuple(int(n) for n in shape)
 
 
 def _on(target: Mapping[str, Any] | None) -> tuple[str, str] | None:

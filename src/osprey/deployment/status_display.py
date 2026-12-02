@@ -53,6 +53,7 @@ from osprey.deployment.errors import DeploymentError, DeploymentRecordError, NoC
 from osprey.deployment.runtime_helper import get_ps_command
 from osprey.deployment.staleness import BUILD_DIRNAME
 from osprey.deployment.web_terminals.naming import web_container_name
+from osprey.repo_layout import display_path
 from osprey_connectors.config import load_project_config
 from osprey_connectors.logger import get_logger
 from osprey_connectors.types import TIER_WORDS
@@ -1117,7 +1118,7 @@ def _print_agent_section(repo_root, build_dir, config, *, show_agents):
                     elif agent_model_id == spec.default_model_id:
                         origin = "main model"
                     else:
-                        origin = f"agents/{agent_name}.md"
+                        origin = display_path("agents", f"{agent_name}.md")
                     rows.append(
                         (
                             agent_name,

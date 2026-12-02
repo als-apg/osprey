@@ -426,3 +426,45 @@ def test_a_captured_build_failure_is_not_reported_as_unexpected(monkeypatch, cap
     assert str(spool) in caplog.text
     assert "Unexpected error" not in caplog.text
     assert "✗" not in caplog.text
+
+
+BUILD_PROFILE = """\
+extends: hello-world
+name: Build Refusal
+project_name: repo
+provider: anthropic
+"""
+
+
+@pytest.mark.usefixtures("wide")
+def test_a_build_refusal_prints_its_fix_line(monkeypatch, caplog, tmp_path):
+    """A precondition the build cannot proceed past reads as a refusal, with its fix.
+
+    The same three fields `osprey up` prints for one, through the same renderer,
+    continuing the phase's ✗ rather than adding a second under "Unexpected error".
+    """
+    from osprey.cli import build_cmd
+    from osprey.deployment.errors import DeploymentPreconditionError
+    from tests.cli._lifecycle_build import invoke_build
+
+    def refuse(*args, **kwargs):
+        raise DeploymentPreconditionError("writes armed without limits", "add limits.yaml")
+
+    monkeypatch.setattr(build_cmd, "_render_compose_files", refuse)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "profile.yml").write_text(BUILD_PROFILE)
+    monkeypatch.chdir(repo)
+
+    with caplog.at_level(logging.INFO):
+        result = invoke_build()
+
+    assert result.exit_code != 0
+    reported = result.output + caplog.text
+    assert reported.count("This deployment cannot proceed") == 1, reported
+    assert reported.count("writes armed without limits") == 1, reported
+    assert reported.count("→ add limits.yaml") == 1, reported
+    assert "Unexpected error" not in reported
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR], caplog.text
+    assert result.output.count("✗") == 1, result.output  # the phase's, and only it
+    assert "✗ Rendering the configuration" in result.output

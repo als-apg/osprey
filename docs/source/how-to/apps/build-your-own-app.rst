@@ -447,8 +447,115 @@ bound values against its state. Three checks, one declaration.
 
 **Dispatch jobs.** An agent run the event dispatcher starts has nobody to show
 a card to. A write tool that binds the backend's state never runs in such a
-job, and ``deny_in_jobs: true`` under ``tools`` keeps a job from running any of
-the app's tools. Set it where every use of the app is an operator's decision.
+job, a ``confirm`` tool never does, and ``deny_in_jobs: true`` under ``tools``
+keeps a job from running any of the app's tools. Set it where every use of the app is an operator's decision.
+
+.. _how-to-apps-confirm:
+
+Actions outside the control system
+==================================
+
+Some tools change something that is not the machine: they open a merge request
+for a screen a colleague drafted, file a ticket, send a report. Such a tool
+writes no channel, so the write tier and the write switch say nothing about it.
+A ``read`` tool would run it with no question asked. Declare it under
+``tools.confirm``:
+
+.. code-block:: yaml
+
+   # app.yml
+   panel:
+     container: backend
+     agent_routes:
+       - [GET, /api/status]
+   tools:
+     module: share_screen.tools
+     read: [share_status]
+     confirm:
+       - tool: propose_screen
+         prompt: "Propose the draft {{ input.draft_id }} as a merge request: {{ input.title }}"
+         route: [POST, /api/proposals]
+         bind:
+           input_digests:
+             - field: approved_request
+               over: [draft_id, title]
+
+Every call of a confirm tool is put to the person at the terminal:
+
+- **On every login.** A read-only login and a shared login ask the same
+  question as an armed one. The login's ``control_system.writes`` tier, the
+  write switch and the ``approval`` policy are not read, and none of them can
+  turn the question off.
+- **Only a person answers.** A dispatch job never runs the tool, and neither
+  does a session whose permission mode shows no prompt; each is refused with a
+  sentence saying so. The write switch's *allowed* position does not answer
+  for it either.
+- **Recorded.** The question and its answer go to the agent record as an
+  approval does, with ``approver: human``.
+
+``prompt``
+   The card's text, over the call's arguments (``{{ input.<arg> }}``). There
+   is no ``state``: the card is built from what the agent sent. It always
+   carries the app, the tool and the line *This call acts outside the control
+   system*.
+``route``
+   The one write route of the panel's backend the tool calls. The agent
+   reaches it on every login that shows the app, with no launch token, and the
+   operator's browser does not on a login that does not arm the app. Leave
+   the route out of ``agent_routes``: a route is either a confirm tool's or
+   opened by the write tier.
+``bind.input_digests``
+   Digests over named call arguments, as for a write tool. Every digest
+   listed is required, so the arguments the tool runs with are the ones the
+   person was shown. Bind every argument that decides what the action does.
+
+The tool starts with ``check_approved_call``, as a write tool does. For a
+confirm tool it checks that the login offers the tool and that a person
+confirmed this call with these arguments, and refuses otherwise; the returned
+state has no ``approved_target``.
+
+.. code-block:: python
+
+   @server.tool()
+   async def propose_screen(
+       draft_id: str, title: str, approved_request: str = ""
+   ) -> dict[str, Any]:
+       """Propose one of your CANOPY drafts as a merge request."""
+       check_approved_call("propose_screen", {"draft_id": draft_id, "title": title})
+       try:
+           draft = read_canopy_draft(draft_id)
+       except CanopyDraftUnavailable as unavailable:
+           raise ApprovalRefused(unavailable.reason, unavailable.message) from unavailable
+       return await _panel_call("POST", "/api/proposals", json=_proposal(draft, title))
+
+``approved_request`` is in the signature for the approval hook to fill in, as
+a write tool's ``approved_*`` arguments are.
+
+The card is the tool's guard, not the route's. The backend receives the call
+from the agent with the login's name on it (`The backend`_) and decides what
+that login may ask for. Keep whatever the action needs to act elsewhere (a
+token for the other service) in the container: name it under the container's
+``env``, and have the deployment list it under ``env.required`` in
+``profile.yml`` so that ``osprey up`` refuses to start without it. A name under
+``env`` reaches that container and nothing else, not the terminal, the tool
+server or the agent.
+
+Read a CANOPY draft
+-------------------
+
+A person building a screen by chat has it in their login's draft store until
+it is proposed. ``read_canopy_draft(draft_id)`` reads one draft for a tool
+server: the screen document and each image it names, byte for byte, as a
+``CanopyDraft`` (``screen``, ``images`` and ``missing`` by path in the store).
+The tool hands those to its backend; no container is given a login's store.
+
+The function takes an id, never a path, and reads nothing outside the store:
+an image path that leaves it, a symbolic link and an SVG are refused, the
+screen and each image are held to 5 MiB, and a draft to 256 files and 32 MiB.
+On a login that does not show CANOPY it raises ``CanopyDraftUnavailable`` with
+the reason ``canopy_not_shown``; the other reasons are ``bad_draft_id``,
+``draft_not_found``, ``draft_unreadable``, ``draft_too_large`` and
+``image_refused``. A shared login has one store, shared by everyone on it.
 
 Logins
 ======
@@ -491,6 +598,43 @@ than a tab at login.
    # tiers/readonly.yml
    apps:
      corrector-trim: {shown: true, panel_hidden: true}
+
+Per-deployment container settings
+=================================
+
+Three things about a container are the deployment's and not the app's, so
+they are set in ``profile.yml`` under ``apps.<name>.services.<key>``:
+
+.. code-block:: yaml
+
+   # profile.yml
+   apps:
+     lattice:
+       services:
+         lattice:
+           network: host
+           env: [EPICS_CA_ADDR_LIST]
+           mounts:
+             - {source: /nfs/physics/lattices, target: /lattices}
+             - {source: /usr/local/oag/bin, target: /opt/oag/bin}
+
+``network``
+   ``bridge`` (the default) or ``host``
+   (:ref:`deployment-network-attachment`).
+
+``env``
+   Host environment variable names passed into the container, added to the
+   manifest's.
+
+``mounts``
+   Host directories or files bound into a ``runtime: osprey`` container,
+   always read-only: a lattice repository on a network share, a physics
+   code's binaries the project image does not carry. ``source`` is an absolute
+   host path, written out (no variable); ``target`` is an absolute container
+   path outside ``/app`` and ``/osprey``. A source that does not exist fails
+   the start. The build refuses a source that holds, or lies inside, the
+   deployment's guarded-run, limits, control-context or identity paths. An
+   ``image:`` container states its binds in its own compose fragment.
 
 .. _how-to-apps-skills:
 
@@ -540,6 +684,10 @@ Design the skill from a parity table, one row per panel element:
      - the write tool
      - ``POST``
      - ``approval``
+   * - a control that acts outside the control system
+     - the confirm tool
+     - ``POST``
+     - ``confirm``
 
 Then:
 
@@ -565,7 +713,9 @@ Then:
    tool even when its method is ``POST``; the terminal still hands ``POST``
    routes to the agent only on a login that arms the app. A route that
    writes a channel backs an ``approval`` tool, bound to what the operator
-   saw (`Writes and approvals`_).
+   saw (`Writes and approvals`_). A route that changes something outside the
+   control system, on another service, backs a ``confirm`` tool
+   (`Actions outside the control system`_).
 5. **Write the skill from the table**: which tool for which request, the
    arguments in the facility's terms, how to read each status, what each
    refusal means, and the order — look, plan, show, then ask to write. Name
@@ -873,6 +1023,10 @@ Every level refuses unknown keys. Defaults in brackets.
      - Tools that only read.
    * - ``tools.approval``
      - Write tools, each with its approval entry (`Writes and approvals`_).
+   * - ``tools.confirm``
+     - Tools that act outside the control system, each ``{tool, prompt,
+       route, bind}``; a person confirms every call
+       (`Actions outside the control system`_).
    * - ``tools.deny_in_jobs`` [false]
      - No dispatch job runs any of the app's tools.
    * - ``tools.shown_when`` [``always``]

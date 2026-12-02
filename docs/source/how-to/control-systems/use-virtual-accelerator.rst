@@ -225,6 +225,9 @@ correct with on one side, the machine that disagrees with it on the other.
 - A scenario file states where it starts: ``start: true`` on every instance,
   ``start_on: [standin]`` on the stand-in alone
   (:ref:`reference-scenario-files`).
+- A profile states the start sets with ``simulation.default_scenarios``: a
+  list is every instance's start set, and ``{va: [...], standin: [...]}``
+  gives each instance its own (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -398,7 +401,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships seven scenarios in
+The demo preset ships eight scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -437,6 +440,10 @@ The demo preset ships seven scenarios in
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
+   * - ``bts-server-stopped``
+     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
+       and BPM positions give no answer; every other channel keeps
+       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
@@ -898,8 +905,8 @@ that does stops the build. Each wiring record's ``signal``:
   of that plane. Each starts at the block's ``mismatch`` and names no
   element.
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
-  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
-  magnets* below.
+  its ``element`` on the first turns only. It starts at its ``start``, ``0``
+  when it states none; see *Pulsed magnets* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
@@ -968,6 +975,11 @@ plain float.
      - none
      - The pickups of single monitors, a list of items read in order; see
        *Button pickups* below.
+   * - ``levels``
+     - none
+     - The known signal levels of single monitors, a list of items: the base
+       value of a monitor's sum gain and of its button gains; see *Known
+       levels* below. Unstated, every base is ``1``.
    * - ``sum_per_charge``
      - ``1.0``
      - Sum per unit of the shot's charge.
@@ -996,7 +1008,7 @@ plain float.
 Every number but ``launch``, ``alpha`` and ``dispersion`` in ``twiss``, and a
 rectangle's limits is finite and not negative; an unknown key, also inside
 ``launch``, ``jitter``, ``twiss``, ``mismatch``, ``aperture``, an
-``apertures`` item, ``pickup`` or a ``pickups`` item, stops the build. The apertures decide when an RF-off bunch
+``apertures`` item, ``pickup``, a ``pickups`` item or a ``levels`` item, stops the build. The apertures decide when an RF-off bunch
 is lost; they are the facility's to calibrate.
 
 **Apertures per element.** A vacuum chamber is not one pipe: it narrows in the
@@ -1124,6 +1136,11 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
+- ``start``: the value the record holds from the start, in the record's own
+  unit; ``0`` by default. It is the magnet's designed setting and part of the
+  model: the record reads it at boot and after a reset, a write or an active
+  scenario's value replaces it, and ``scale`` makes it the kick as it does a
+  written value.
 
 .. code-block:: yaml
 
@@ -1131,14 +1148,18 @@ engine block states, beside the signal:
      wiring:
        - address: SIM:RING:INJ:KICKER:VOLTAGE
          element: INJ_KICKER
-         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 
 The element is one the deck's tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
-holds. A bunch launched off axis with the kicker's set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.
+holds. A bunch launched off axis with the kicker at the value that puts it on
+axis is the off-axis injection scheme: state the launch in the block and the
+kicker's value as its ``start``, and the ring injects that way from boot. The
+trajectory response matrix is computed with every pulsed magnet at its
+``start``, never at a written value or a scenario's, as it is computed from the
+block's ``launch`` without the offset records. A ring that states no ``start``
+is answered without pulsed kicks.
 
 **The arrays.** Each array holds ``trigger_sample + turns`` samples. The
 samples before ``trigger_sample`` see the stored beam only, and injected
@@ -1146,8 +1167,8 @@ turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
-shot times ``sum_per_stored``, the whole times the monitor's own sum gain,
-plus noise, floored at ``sum_floor``. Positions
+shot times ``sum_per_stored``, the whole times the monitor's own sum gain
+(its known level times its fault), plus noise, floored at ``sum_floor``. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch's
 centroid, plus ``position_noise``; where the sum is at the floor they are
 ``floor_noise``.
@@ -1185,6 +1206,49 @@ As a fault of the running model its name is
 ``SIM:RING:BPM01:TBT:SUM/gain``. Where two records read one monitor's sum,
 the first carries the gain. A ``turn_sum`` record takes no other fault field,
 and a ``turn_x`` or ``turn_y`` record none at all.
+
+**Known levels.** Part of what a monitor's sum reads is no error. The
+attenuation of its cables and the coupling of its pickup are properties of
+the machine as built, known before there is beam, and the same whatever
+errors a scenario adds. A model states them with its settings, under
+``levels`` of the turn-by-turn block:
+
+.. code-block:: yaml
+
+   settings:
+     pyat:
+       turn_by_turn:
+         pickup: {shape: round, radius: 0.016, buttons: [45, 135, 225, 315], ...}
+         levels:
+           - {elements: [BPM01], sum: 0.861, buttons: 0.945}
+           - {elements: [BPM02], sum: 0.912, buttons: [0.95, 0.94, 0.95, 0.94]}
+           - {elements: [BPM03, BPM04], sum: 0.951}
+
+Each item names its monitors' deck elements under ``elements`` and states
+``sum``, ``buttons`` or both. ``sum`` is the base value of the monitor's sum
+gain. ``buttons`` is the base value of its button gains: one number for
+every button, or one number per button in the pickup's button order. A base
+left out is ``1``.
+
+A monitor reads the beam with the base times the fault: its sum gain is
+``sum`` times the fault ``gain``, and the gain of button ``n`` is its base
+times the fault ``button_<n>``. The faults keep their names, their identity
+of ``1`` and their bounds, so a scenario states a deviation from the known
+level and not the level itself: on a monitor with ``sum: 0.861`` a fault
+``gain`` of ``1.04`` reads the beam sum times 0.895. A dead button is the
+fault ``0``, whatever its base.
+
+A level is part of the model and no fault. It is there with no scenario
+active and under every scenario set, ``osprey sim apply`` does not change
+it, and it is not in the fault roster. It changes with the model's settings,
+when the deployment is built again.
+
+The build stops ``engine-invalid``, naming the model, on a ``levels`` item
+that names no element of the deck or an element no turn array is wired to,
+names a monitor that an earlier item names, states neither ``sum`` nor
+``buttons``, states a level that is not a finite number above 0, states
+``buttons`` for a monitor with no pickup, or states a list of another length
+than the monitor's pickup has buttons.
 
 **Button pickups.** A real monitor does not measure a position. It has
 buttons on the chamber wall, each reads more of a beam that is closer to it,
@@ -1313,7 +1377,8 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 1. The injected weight of a sample is the shot's charge times the share of
    the bunch alive times ``sum_per_charge``; the stored weight is, with the
    RF on, the stored current times ``sum_per_stored``.
-2. Each button's signal is its gain times the sum of the injected weight
+2. Each button's signal is its gain (its known level times its fault) times
+   the sum of the injected weight
    times its response at the bunch's centroid and the stored weight times its
    response at zero. The injected bunch and the stored beam so add at the
    buttons, not as two positions.
@@ -1325,7 +1390,8 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 5. The positions take ``position_noise``, then the monitor's read-out
    faults, ``floor_noise`` where there is no beam, and the pilot tone, as
    without a pickup.
-6. The sum array is the beam sum times the monitor's sum gain, plus
+6. The sum array is the beam sum times the monitor's sum gain (its known
+   level times its fault), plus
    ``sum_noise``, floored at ``sum_floor``, plus the pilot tone, as without
    a pickup.
 
@@ -1335,8 +1401,9 @@ point rounding, not bit for bit.
 
 Each button has a gain of its own, a fault on the monitor's ``turn_sum``
 record beside the sum gain: ``button_1`` to ``button_<N>``, ``1`` when
-unstated and between 0 and 10. A facility states measured button gains there
-and a scenario weakens or kills a button:
+unstated and between 0 and 10. A facility states the button gains it knows
+of its pickups as ``levels`` of the model, above, and a scenario weakens or
+kills a button:
 
 .. code-block:: yaml
 

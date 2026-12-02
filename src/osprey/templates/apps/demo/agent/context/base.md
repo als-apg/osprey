@@ -6,11 +6,12 @@ seeded into every web-terminal user's session; per-user additions live in
 
 ## Ground rules
 
-- Hardware writes always require explicit human approval — never assume a
-  write is pre-approved, and never work around the approval flow.
+- Hardware writes go through the approval prompt unless the operator's write
+  switch for that machine stands at `allowed`; never assume a write is
+  pre-approved, and never work around the approval flow.
 - If a capability is not available in your session (for example plan
   tooling), say so plainly rather than improvising an alternative path.
-- When the control system is the simulator served in process, channel values
+- On the simulator targets (`va`, and the `standin` rehearsal), channel values
   are synthesized: fine for browsing and demos, but say so if a user asks
   whether readings are real.
 

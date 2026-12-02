@@ -35,6 +35,12 @@ stdin ──► Parse JSON
              NO
               │
               ▼
+         application confirm tool
+         (app_confirms)?  ──YES──► DENY in a dispatch job or an
+              │                    unprompted permission mode, else
+             NO                    ASK a person, bound to its inputs
+              │
+              ▼
          Load config.yml
               │
               ▼
@@ -122,6 +128,12 @@ the same way. It is refused, never asked, when its `require` is unmet, when the
 state cannot be read within the pre-flight budget, or when the render does not
 hand the tool to the switch. A dispatch job runs no tool that binds fetched
 state or that `dispatch.denied_app_tools` names.
+
+A tool keyed in `app_confirms` acts outside the control system. It is decided
+ahead of the write posture and the approval section, and by neither: every call
+is put to a person, bound to the declared digests of its inputs, and the stamp
+names `approver: human`. It is refused, never asked, in a dispatch job and under
+a permission mode in which the harness shows no prompt.
 
 ## The write switch's position
 
@@ -1538,12 +1550,19 @@ def _revision_match_line(pinned, current_revision) -> str:
 # Pre-flight: what a launch would actually move, before the human decides
 # ---------------------------------------------------------------------------
 # `POST /plans/{name}/preview` walks the plan without a RunEngine consuming it
-# and answers with the channels the plan declares plus the setpoints it would
-# drive them to. It is TOTAL — always HTTP 200, always the same keys — so this
-# hook branches on `ok` alone and renders either the trajectory or the reason
-# there is none. Nothing here may block, delay unboundedly, or fail an approval
+# and answers with the channels the plan declares, the setpoints it would drive
+# them to, and every channel write the launch makes, per channel. It is TOTAL —
+# always HTTP 200, always the same keys — so this hook branches on `ok` alone and
+# renders either the walk or the reason there is none. The block it renders is
+# the hazard line (the walk's write total for this launch, never the plan's
+# static `writes` flag), the declared channels, the writes list and the
+# trajectory. Nothing here may block, delay unboundedly, or fail an approval
 # prompt: an approver who cannot see the trajectory still has to be able to
 # decide.
+
+# How many channels the writes list names individually. The rest are counted on
+# one line with their writes, so the hazard line's total stays checkable.
+_WRITES_LISTED_CHANNELS = 10
 
 # How many moves from each end of the trajectory the prompt names individually.
 # The middle is elided with its own count, so the prompt states the exact total
@@ -1624,6 +1643,7 @@ _MAX_PREVIEWED_QUEUE_ITEMS = 3
 # bridge's reading of the plan's declaration is what this prompt reports.
 _ROLE_HEADLINES = {
     "movable": "Channels this launch would move",
+    "triggered": "Channels this launch would trigger",
     "readable": "Channels this launch would read",
 }
 
@@ -1652,8 +1672,8 @@ def _declared_channel_lines(preview) -> list[str]:
     The grouping is the bridge's own reading of the plan's role declaration
     against these parameters — this hook does no schema walking and guesses
     nothing from a name. Groups render in whichever order the bridge sent
-    them (the route contract puts movable first; this function preserves
-    that order rather than establishing it).
+    them (the route contract puts movable first, then triggered, then
+    readable; this function preserves that order rather than establishing it).
     """
     if not isinstance(preview, dict):
         return []
@@ -1739,7 +1759,7 @@ def _trajectory_lines(preview) -> list[str]:
     moves = moves if isinstance(moves, list) else []
     total = preview.get("total_moves")
     if not total:
-        return ["Setpoint trajectory: no moves — this launch would read only."]
+        return ["Setpoint trajectory: no moves."]
 
     if preview.get("truncated"):
         headline = (
@@ -1752,13 +1772,136 @@ def _trajectory_lines(preview) -> list[str]:
     return [headline] + _bounded_move_lines(moves)
 
 
+_UNKNOWN_HAZARD_LINE = "Hazard: unknown — the pre-flight did not walk this launch."
+
+
+def _walked_writes(preview):
+    """``(writes, total)`` from a walk that completed, else ``None``.
+
+    A count is an ``int`` that is not a ``bool``; anything else is no walk.
+    """
+    if not isinstance(preview, dict) or not preview.get("ok"):
+        return None
+    writes = preview.get("writes")
+    total = preview.get("total_writes")
+    if not isinstance(writes, list) or not isinstance(total, int) or isinstance(total, bool):
+        return None
+    return writes, total
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def _hazard_line(preview) -> str:
+    """What this launch writes, as its own walk found it.
+
+    Read from the pre-flight's write total for these parameters, never from
+    the plan's declared ``writes`` flag: the walk is the launch's fact. A
+    preview that did not walk states that it does not know.
+    """
+    walked = _walked_writes(preview)
+    if walked is None:
+        return _UNKNOWN_HAZARD_LINE
+    writes, total = walked
+    if total == 0:
+        return "Hazard: read-only — this launch writes nothing."
+    return (
+        f"Hazard: this launch writes {_plural(total, 'value')} "
+        f"to {_plural(len(writes), 'channel')}."
+    )
+
+
+def _write_entry_line(entry) -> str:
+    """One ``ADDRESS — C writes of VALUE`` line, every part escaped to stay on it."""
+    if not isinstance(entry, dict):
+        return f"  {_sanitize_label(entry)}"
+    channel = _sanitize_label(entry.get("channel"))
+    device = entry.get("device")
+    named = (
+        f" (device {_sanitize_label(device)})"
+        if device is not None and device != entry.get("channel")
+        else ""
+    )
+    count = entry.get("count")
+    counted = (
+        _plural(count, "write")
+        if isinstance(count, int) and not isinstance(count, bool)
+        else f"{_sanitize_label(count)} writes"
+    )
+    value = entry.get("value")
+    stated = ", values vary" if value is None else f" of {_sanitize_label(value)}"
+    return f"  {channel}{named} — {counted}{stated}"
+
+
+def _writes_lines(preview) -> list[str]:
+    """Every channel the launch writes, with its count and value; nothing if none.
+
+    Bounded at ``_WRITES_LISTED_CHANNELS`` lines; the channels past it are
+    counted with their writes on one line.
+    """
+    walked = _walked_writes(preview)
+    if walked is None or walked[1] == 0:
+        return []
+    writes = walked[0]
+    lines = ["Writes, per channel:"]
+    lines.extend(_write_entry_line(entry) for entry in writes[:_WRITES_LISTED_CHANNELS])
+    hidden = writes[_WRITES_LISTED_CHANNELS:]
+    if hidden:
+        hidden_writes = 0
+        for entry in hidden:
+            count = entry.get("count") if isinstance(entry, dict) else None
+            if isinstance(count, int) and not isinstance(count, bool):
+                hidden_writes += count
+        lines.append(
+            f"  … {len(hidden)} more {'channel' if len(hidden) == 1 else 'channels'}, "
+            f"{_plural(hidden_writes, 'write')}, not shown …"
+        )
+    return lines
+
+
+def _stop_writes_lines(preview) -> list[str]:
+    """What the run may write if it stops a positioner mid-move; nothing if none.
+
+    Read from the same walk as the writes list and kept apart from it: these
+    writes are made only if the run stops while a move is unfinished.
+    """
+    walked = _walked_writes(preview)
+    stops = preview.get("stop_writes") if walked is not None else None
+    if not isinstance(stops, list) or not stops:
+        return []
+    lines = ["May be written if the run stops mid-move:"]
+    for entry in stops[:_WRITES_LISTED_CHANNELS]:
+        if not isinstance(entry, dict):
+            lines.append(f"  {_sanitize_label(entry)}")
+            continue
+        channel = _sanitize_label(entry.get("channel"))
+        device = entry.get("device")
+        named = (
+            f" (device {_sanitize_label(device)})"
+            if device is not None and device != entry.get("channel")
+            else ""
+        )
+        lines.append(f"  {channel}{named} — {_sanitize_label(entry.get('value'))}")
+    hidden = len(stops) - _WRITES_LISTED_CHANNELS
+    if hidden > 0:
+        lines.append(f"  … {hidden} more {'channel' if hidden == 1 else 'channels'}, not shown …")
+    return lines
+
+
 def _preview_lines(preview) -> list[str]:
-    """The whole pre-flight block: declared channels, then the trajectory."""
-    return _declared_channel_lines(preview) + _trajectory_lines(preview)
+    """The whole pre-flight block: hazard, declared channels, writes, stops, trajectory."""
+    return (
+        [_hazard_line(preview)]
+        + _declared_channel_lines(preview)
+        + _writes_lines(preview)
+        + _stop_writes_lines(preview)
+        + _trajectory_lines(preview)
+    )
 
 
 def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
-    """Render a plan's authoring metadata, provenance/trust tier, validation, and source.
+    """Render a plan's provenance/trust tier, validation, and source.
 
     This is the human backstop for the plan-validator's documented, accepted
     residual (a `getattr`/string-concat obfuscated body that passes the
@@ -1774,20 +1917,6 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
     plan_entry = next(
         (p for p in plans if isinstance(p, dict) and p.get("name") == plan_name), None
     )
-    metadata = (plan_entry or {}).get("metadata")
-    if metadata:
-        # `writes` is the whole of the authoring declaration this prompt reads.
-        # Which channels a launch touches is NOT authored metadata — it is read
-        # off the plan's role-typed parameter fields, and reaches this prompt
-        # through the pre-flight (see `_declared_channel_lines`), for the exact
-        # parameters staged rather than as a plan-wide claim.
-        lines.append(
-            "Hazard: writes to hardware"
-            if metadata.get("writes")
-            else "Hazard: read-only (no hardware writes declared)"
-        )
-    else:
-        lines.append("Hazard: unavailable (no authoring metadata — built-in plan)")
 
     source_info = _bridge_get_json(base_url, f"/plans/{plan_name}/source")
     provenance = (source_info or {}).get("provenance") or (plan_entry or {}).get("provenance")
@@ -1959,10 +2088,10 @@ def _budgeted_preview(
     """
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        return None, [_BUDGET_SPENT_TRAJECTORY_LINE]
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
     preview = _fetch_preview(base_url, plan_name, plan_args, remaining)
     if preview is None and time.monotonic() >= deadline:
-        return None, [_BUDGET_SPENT_TRAJECTORY_LINE]
+        return None, [_UNKNOWN_HAZARD_LINE, _BUDGET_SPENT_TRAJECTORY_LINE]
     return preview, _preview_lines(preview)
 
 
@@ -2357,8 +2486,10 @@ def _describe_queue_add(
     be queued: the plan name, the complete argument set the pre-flight
     resolved from the staged args (the line is labelled 'Plan args' for the
     resolved set and 'Plan args (as typed)' for the staged set), whether the draft still
-    matches the pinned revision, the channels and setpoint trajectory the
-    launch would actually drive (see :func:`_preview_lines`), the plan's
+    matches the pinned revision, the hazard line (what this launch's own walk
+    writes), the declared channels, the writes list per channel and the
+    setpoint trajectory the launch would actually drive (see
+    :func:`_preview_lines`), the plan's
     provenance/validation/source (see :func:`_describe_plan_provenance`), and
     whether the queue is already draining — which is what decides whether
     approving this enqueue is approving an execution.
@@ -2802,8 +2933,8 @@ def _describe_stop_run(
 
     This is the emergency halt for a plan already moving hardware, so the
     prompt has to be honest in BOTH directions. It is not a routine stop — the
-    remaining points are discarded and the hardware stays wherever the plan
-    left it — and it is also not something to hesitate over when a machine
+    remaining points are discarded and a device without a stop command keeps
+    moving — and it is also not something to hesitate over when a machine
     needs stopping. Naming what is running is what lets the approver tell which
     situation they are in.
     """
@@ -2812,8 +2943,9 @@ def _describe_stop_run(
     lines = [
         "⚠️  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
         "queue halt. The running plan's remaining points are discarded, the data "
-        "already collected is kept, and the hardware is left wherever the plan moved "
-        "it (an abort returns nothing to a starting position)."
+        "already collected is kept, and an abort returns nothing to a starting "
+        "position. A device with a stop command is sent it; one without keeps moving "
+        "to its target."
     ]
     lines.extend(_queue_activity_lines(snapshot))
     return lines
@@ -3950,6 +4082,17 @@ def _app_binding(entry, tool_input, state, target) -> dict:
         if not isinstance(value, (str, int, float, bool)):
             raise _AppRefused("refused", f"the state's {key!r} is not a single value")
         binding[field] = value
+    _bind_input_digests(bind, tool_input, binding)
+    return binding
+
+
+def _bind_input_digests(bind, tool_input, binding) -> None:
+    """Add every ``input_digests`` entry of *bind* to *binding*, over *tool_input*.
+
+    Raises:
+        _AppRefused: ``refused`` for a malformed entry or a digest the input
+            cannot produce.
+    """
     for item in bind.get("input_digests") or ():
         field = _approved_field(item)
         over = item.get("over")
@@ -3965,7 +4108,6 @@ def _app_binding(entry, tool_input, state, target) -> dict:
             binding[field] = _prompt_render.input_digest(tool_input, over)
         except Exception as exc:
             raise _AppRefused("refused", f"{field} cannot be computed from the input") from exc
-    return binding
 
 
 def _app_requirement_unmet(entry, binding) -> str | None:
@@ -4092,6 +4234,111 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         hook_input,
         binding,
         position=_POSITION_ASKED,
+    )
+    sys.exit(0)
+
+
+# -- Application confirm tools --------------------------------------------------
+#
+# A confirm tool acts outside the control system: it opens a request on another
+# service, say, and writes no channel. The write switch does not decide it and
+# the login's write tier does not refuse it. What holds it is a person: every
+# call is put to the person at this terminal, bound to the inputs the prompt
+# showed, and a call nobody can be asked about is refused. So a dispatch job
+# runs none, and neither does a session whose permission mode shows no prompt.
+
+#: The `hook_config.json` key holding every application confirm tool's declaration.
+APP_CONFIRMS_KEY = "app_confirms"
+
+#: What the header says of every confirm call; the declaration cannot suppress it.
+_APP_OUTSIDE_LINE = (
+    "This call acts outside the control system. The write switch does not decide it."
+)
+
+#: Audit reason of a confirm call refused because no person can be asked.
+_APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
+
+
+def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
+    """The prompt detail of a confirm call: the fixed header, then the declared text."""
+    template = entry.get("prompt")
+    if not isinstance(template, str):
+        raise _AppRefused("refused", "the declaration has no prompt")
+    try:
+        rendered = _prompt_render.render_prompt(template, input=tool_input, state={})
+    except Exception as exc:
+        raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
+    header = [
+        f"Application: {_sanitize_label(entry.get('app') or '')}",
+        f"Tool: {_sanitize_label(tool_name)}",
+        _APP_OUTSIDE_LINE,
+    ]
+    return "\n".join([*header, "", rendered])
+
+
+def _app_confirm(hook_input, tool_name, tool_input, entry):
+    """Put an application confirm tool's call to a person, or refuse it. Does not return.
+
+    No position, policy or ``approval.enabled`` is read: the answer is always a
+    person's. Refused, with the application's guidance, are a declaration this
+    hook cannot read, a call in a dispatch job, a call under a permission mode
+    in which the harness shows no prompt, and a call whose bound inputs are
+    missing. The stamp records the bound fields and ``approver: human``; the
+    application's tool server reads it back before it acts.
+    """
+    if not isinstance(entry, dict):
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm declaration is malformed. {_APP_FALLBACK_GUIDANCE}",
+            "app_declaration_invalid",
+        )
+    if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} is not run in a dispatch job: a person confirms every call of "
+            "it, and a job has nobody to ask.",
+            "app_denied_in_jobs",
+        )
+    if hook_input.get("permission_mode") not in _PROMPTED_PERMISSION_MODES:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: a person confirms every call of it, and this session's "
+            "permission mode puts no prompt in front of one.",
+            _APP_CONFIRM_UNPROMPTED,
+        )
+    try:
+        if _prompt_render is None:
+            raise _AppRefused("unreachable", "the approval prompt's helpers are missing")
+        bind = entry.get("bind") or {}
+        if not isinstance(bind, dict) or bind.get("state_fields"):
+            raise _AppRefused("refused", "the declaration's bind is not a set of input digests")
+        kept = _bound_input(tool_input, {})
+        binding: dict = {}
+        _bind_input_digests(bind, kept, binding)
+        reason = _app_confirm_prompt(entry, tool_name, kept)
+    except _AppRefused as refused:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: {refused.detail}. {_app_guidance(entry, refused.kind)}",
+            f"app_{refused.kind}",
+        )
+    except Exception:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm prompt failed. {_app_guidance(entry, 'refused')}",
+            "app_refused",
+        )
+
+    log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
+    _emit_ask(
+        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        hook_input,
+        binding,
     )
     sys.exit(0)
 
@@ -4469,6 +4716,13 @@ def main():
     if _plan_mode is not None and _plan_mode.plan_mode_denies(hook_input):
         log_hook("approval", hook_input, status="defer", detail=f"plan_mode tool={short_name}")
         sys.exit(0)
+
+    # An application confirm tool acts outside the control system, so nothing
+    # below decides it: not the write posture, not the approval section, not
+    # the switch. Its declaration puts every call to a person.
+    app_confirms = load_hook_config().get(APP_CONFIRMS_KEY)
+    if isinstance(app_confirms, dict) and tool_name in app_confirms:
+        _app_confirm(hook_input, tool_name, tool_input, app_confirms[tool_name])
 
     config = load_osprey_config(hook_input)
     approval_config = config.get("approval", {})

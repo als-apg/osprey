@@ -1091,3 +1091,12 @@ def test_main_cli_lists_scaffold_not_prompts():
     for line in result.stdout.splitlines():
         stripped = line.strip()
         assert not stripped.startswith("prompts "), f"legacy 'prompts' command leaked: {line!r}"
+
+
+@pytest.mark.parametrize("name", ["rules/safety", "skills/orbit-check", "services/postgresql"])
+def test_claim_help_names_where_each_example_lands(name: str) -> None:
+    """The help's destinations are the ones the claim resolves to."""
+    target = resolve_claim_target(name)
+    destination = target.profile_rel + ("/" if target.is_directory else "")
+    help_text = " ".join(CliRunner().invoke(scaffold, ["claim", "--help"]).output.split())
+    assert destination in help_text

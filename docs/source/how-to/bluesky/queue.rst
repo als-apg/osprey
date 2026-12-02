@@ -29,8 +29,8 @@ One queue, three ways to drive it
 
       The **PLAN** tab composes; the **BLUESKY** tab runs and watches. A
       status chip in BLUESKY's toolbar names the queue's state on every view —
-      *ready*, *running*, *stopped*, *stopping after current*. Click the chip
-      to read what each button does.
+      *ready*, *running*, *awaiting approval*, *stopped*, *stopping after
+      current*. Click the chip to read what each button does.
 
       - **Run** (PLAN) — on an armed queue, queues exactly the draft on your
         screen after a confirming click, and it runs now. On a stopped queue
@@ -44,9 +44,10 @@ One queue, three ways to drive it
         that follows the refusal immediately can meet it a second time.
       - **Stop** and **Abort** (BLUESKY) — never disabled. Stop lets the
         current plan finish; Abort stops it right now, after a second,
-        confirming click. Both leave the queue stopped. They sit on the Queue
-        view always, quiet while nothing moves, and appear on the other views
-        whenever a plan is moving or the state is in doubt.
+        confirming click. A device with a stop command is sent it; one
+        without keeps moving to its target. Both leave the queue stopped. They sit on the Queue view always,
+        quiet while nothing moves, and appear on the other views whenever a
+        plan is moving or the state is in doubt.
       - **Clear waiting plans** (BLUESKY, tile **⋯** menu) — drops every
         waiting plan. You confirm it at the top of the Queued card. The running
         plan is Abort's.
@@ -223,6 +224,18 @@ quirks worth knowing:
    The lane reads the person's tier from the login→tier map the build renders
    into its config; a name the map does not hold is refused.
 
+   At *asked*, a queued plan that writes moves nothing until its owner
+   approves its writes. It files one request for the setpoints and commands
+   it will send, and the chip reads *awaiting approval*; its note names who
+   must approve.
+   Approve it from the web terminal's write switch (**Programs → Review**) or
+   with ``osprey write-authorization approve``. A plan that needs more steps,
+   a wider range or more time asks again, at most three times per run. At
+   *allowed* the plan approves its own writes. Turning the switch to *off*
+   while it waits ends the plan and withdraws the request. A denial, or a
+   request nobody answers within 15 minutes, ends the plan; nothing is
+   restored on its behalf. Abort drops the plan and its request.
+
    Not every route in is a named one. The same panel served at an address of
    its own is a service door rather than a terminal, and a login there names
    nobody. The queue server, in turn, is the facility's rather than OSPREY's,
@@ -299,6 +312,12 @@ quirks worth knowing:
    ``manager_unreachable``
       The queue server is not answering — often it is simply still starting.
       Wait a moment and retry.
+
+   ``enqueue_outcome_unknown``
+      The queue server did not answer an add, and the queue could not be read
+      after it, so the plan may already be queued. Do not retry. Look in the
+      queue and the history for the plan; if it is in neither, edit the draft
+      and add the new revision.
 
 .. dropdown:: After an emergency stop
    :color: info

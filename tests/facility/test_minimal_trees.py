@@ -288,7 +288,7 @@ def _bluesky_view(project: BuiltProject) -> dict[str, Any]:
     from osprey.services.bluesky_bridge.devices._specs_from_file import validate_device_document
 
     text = (project.build_dir / "data" / "bluesky_devices.yml").read_text(encoding="utf-8")
-    assert text.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/1"
+    assert text.split("\n", 1)[0] == "schema: osprey.facility.bluesky_devices/2"
     document = yaml.safe_load(text)
     assert validate_device_document(document) == []
     return document
@@ -305,8 +305,8 @@ def test_two_authored_addresses_are_two_read_only_bluesky_signals(build_project:
     document = _bluesky_view(project)
     assert document["settables"] == []
     assert document["readables"] == [
-        {"name": "LAB:TEMP:01", "pv": "LAB:TEMP:01"},
-        {"name": "LAB:TEMP:02", "pv": "LAB:TEMP:02"},
+        {"name": "LAB:TEMP:01", "pv": "LAB:TEMP:01", "value_type": "float"},
+        {"name": "LAB:TEMP:02", "pv": "LAB:TEMP:02", "value_type": "float"},
     ]
     assert not _staged(project), "a mock control system stages no device file"
 

@@ -1,18 +1,18 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-475-ge5fabf7753",
+  "reviewed_against": "2026.11.1-828-g23fdd124bf",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
-    "apps/manifest.py": "16295fa02ecb335fa2b5ea083c19720271dba0680700c16ae9ffc1c89b530757",
-    "apps/rules.py": "52b7da64976d3278a913ea7585f04b9cc5f42ef8c3a115c84c8bdb78d7802d34",
+    "apps/manifest.py": "fe6a5f5f0dbe35893cb49c5badcff7c4b8233504d4d8d2dd6e205edc7c323c4f",
+    "apps/rules.py": "e1133bc46d3071bb4f3ab4b72961c0214fc73aa4b24c684a5a0b015c1421308b",
     "apps/loader.py": "5aef2bd0c6e33c7d174ff994a01a4f67807372966ea52f0d5859c2a890148e96",
     "apps/agents.py": "05c9bfb9da6786598beec26c1081c4ed9f347490a2847d74c4f4b3add6c944f3",
     "apps/boundary.py": "aff99a596979b409175779e4f341c57d190b4e2b42abc317d5ad6eb004e6d788",
-    "apps/sdk/__init__.py": "337f0007cb7c9ee64be5ac5b99a456e93467e11ce4993e8c9ce283be56660cfd",
+    "apps/sdk/__init__.py": "e2e0337f72ee2892e6285fe01866de813ddaedffa261882868a5534d541d637a",
     "cli/app_cmd.py": "95d8a8f15fe5a85cbca62b47803ccf7409bc87b7b3e04bd5637caa56febed2ce",
     "apps/scaffold-app/app.yml": "f2403e9426beaaccf1d704267de390328326240558e0630835286be0c1e0aaa1",
     "apps/scaffold-app/panel/index.html": "533f9bd40597a5be85ecb92e4fd1a4a3957d6eeac615be4012699faef9e01db3",
-    "apps/scaffold-app/panel/panel.css": "a5e3bd9dcb46a407ab706665db945172a7afbd804e4d94f658395e8fd2ab693c",
+    "apps/scaffold-app/panel/panel.css": "dc035b2150f5c731d299a3656826afb394beadd06f207d9c0dc7bdf02b2d6229",
     "apps/scaffold-app/panel/panel.js": "7117730dcba27d531cd3318a87e359eb34b00fb0e4649366a913ddce7b0dc857",
     "apps/scaffold-app/pyproject.toml": "f1834724374bc101fbb5f614798acde0666b8010941ee5915938c868dd1eaade",
     "apps/scaffold-app/scaffold_app/__init__.py": "4e029b619ee610aaee8d84a38f95d436bab95680d937aa435e9611b296fe694f",
@@ -27,7 +27,7 @@
     "apps/sdk/testing/__init__.py": "9ff665f654bdae7af959631c7aaa991b74116e84357184a4d9c1763423911c92",
     "interfaces/design_system/static/js/page-ready.js": "0e0d8dc51d0b2573cd3cff98cc78e93fa809aa463263ff7be4a7a32c66f19a94",
     "interfaces/web_terminal/static/js/panel-iframe-sync.js": "3bdbe2bbb5eb24413d0cc7935479beb0b559b9e94afb2d5689fad968dedea0d0",
-    "apps/projection.py": "7720f530422d18690e34b41562f5dee1d0be00aa1c8b09b407e82275ec797c42",
+    "apps/projection.py": "01267473b2a9c60ab95a4ec39a8c52d06b3799df340f57cfac6c1893c644eed9",
     "utils/owner_header.py": "6e4fd138c9252cf91becd0afc30b42307f8c539aa6db2fef48c108bdd67c3497",
     "utils/launch_token.py": "96bf265e19bfabed444d9a63b555039ed57eb65b332ea4bc7db6d8df81c6fabb"
   }

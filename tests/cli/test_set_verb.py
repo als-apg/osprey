@@ -266,7 +266,7 @@ def test_a_pin_the_deployment_agent_file_overrides_is_refused(runner, lifecycle_
     )
 
     assert result.exit_code != 0
-    assert "claude-haiku-4-5 is not what agents/site-helper.md runs (claude-sonnet-5)" in (
+    assert "claude-haiku-4-5 is not what agent/agents/site-helper.md runs (claude-sonnet-5)" in (
         result.output
     )
     assert _profile_text(lifecycle_repo) == before

@@ -625,6 +625,8 @@ def single_particle(
     monitors: Sequence[int] | np.ndarray,
     launch: Sequence[float],
     turns: int = 1,
+    *,
+    pulsed: Sequence[PulsedKick] = (),
 ) -> TurnReading:
     """One particle at ``launch``, without jitter, tracked from the injection.
 
@@ -637,5 +639,7 @@ def single_particle(
         monitors: The monitors' element indexes in ``lattice``.
         launch: ``(x, px, y, py, delta, ct)``.
         turns: The turns tracked, 1 by default.
+        pulsed: The kicks pulsed on the first turns, by element index in
+            ``lattice``; none by default.
     """
-    return track_shot(lattice, injection, monitors, launch, turns)
+    return track_shot(lattice, injection, monitors, launch, turns, pulsed=pulsed)

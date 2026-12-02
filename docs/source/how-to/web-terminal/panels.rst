@@ -115,8 +115,9 @@ sidebar reads the names the framework supplies: a built-in panel's own label
 the terminal draws:
 
 ``activity``, ``agent``, ``bash``, ``bluesky``, ``book-open``, ``camera``,
-``chart-column``, ``chart-line``, ``chart-scatter``, ``cpu``, ``file-text``,
-``hexagon``, ``layers``, ``library``, ``monitor``, ``notebook``, ``radiation``,
+``chart-column``, ``chart-line``, ``chart-scatter``, ``clipboard-list``,
+``cpu``, ``file-text``, ``hexagon``, ``layers``, ``library``, ``monitor``,
+``notebook``, ``radiation``,
 ``radio``, ``settings``, ``sliders``, ``stethoscope``, ``terminal``,
 ``users``, ``workspace``, and the rest of the set in
 ``interfaces/design_system/static/js/icons.js``.

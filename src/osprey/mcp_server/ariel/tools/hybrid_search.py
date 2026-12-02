@@ -300,11 +300,12 @@ def _settings_hints(message: str) -> list[str]:
     """
     key = _offending_key(message)
     return [
-        f"Fix ariel.{key} in config.yml and restart the ARIEL service."
+        f"Fix ariel.{key} under `config:` in profile.yml, run `osprey build` "
+        "and restart the ARIEL service."
         if key
         else (
-            f"Fix the hybrid search module's settings in config.yml "
-            f"(ariel.{_SETTINGS_PREFIX}) and restart the ARIEL service."
+            f"Fix the hybrid search module's settings under `config:` in profile.yml "
+            f"(ariel.{_SETTINGS_PREFIX}), run `osprey build` and restart the ARIEL service."
         ),
         "The qmd sidecar is not the problem here — the module rejected its own "
         "configuration before querying it.",

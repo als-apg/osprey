@@ -226,6 +226,30 @@ release it is synced with every extra the test tree reaches for, not just
 `dev`. A module whose extra is absent skips itself, and a skipped module is a
 green that proved nothing.
 
+### Bring CANOPY up to date first
+
+A release ships the CANOPY that `src/osprey/integrations/canopy/proven.py`
+names. Before testing, check that those pins are current:
+
+```bash
+python3 src/osprey/integrations/canopy/proven.py --pins    # the pinned commits and their mirrors
+git ls-remote <mirror> refs/heads/osprey                   # each mirror's integration tip
+```
+
+Two things must hold for every repository of the payload:
+
+1. The mirror's `osprey` branch contains the upstream `main` it is built on
+   (`git merge-base --is-ancestor upstream/main mirror/osprey`). Where it does
+   not, merge upstream `main` into `osprey`, run that repository's own tests,
+   and push.
+2. The pin equals the mirror's `osprey` tip. Where it does not, rebuild the
+   payload from the tips and land the pin move as its own PR, with the
+   `canopy-contract` lane green, before the release-notes PR.
+
+A pin move is a normal PR with a changelog fragment, so its line folds into
+this release's notes. If a mirror cannot be brought level in time, say so in
+the release notes PR instead of releasing an unstated lag.
+
 ### Provision the host first
 
 Do this before the first test runs, not after reading the first skip list. A
@@ -300,16 +324,22 @@ installed, and it takes any check named in the same command down with it; it
 has its own CI lane, so leave it out of the local run.
 
 The e2e half is the bulk lane, run exactly as CI runs it — same parallelism,
-same exclusions. Copy the invocation out of the `e2e-tests` job rather than
-retyping the `--ignore` list:
+same exclusions. The `--ignore` list is not in `ci.yml`: the `e2e-tests` step
+computes it with `scripts/ci/e2e_shared_lane.py ignores`. Run the step's
+commands as they stand:
 
 ```bash
-sed -n '/^  e2e-tests:/,/^  benchmarks:/p' .github/workflows/ci.yml \
-  | grep -e 'pytest tests/e2e/' -e '--ignore='
+e2e_ignores=$(mktemp)
+python3 scripts/ci/e2e_shared_lane.py ignores > "$e2e_ignores"
+mapfile -t ignores < "$e2e_ignores"
+PYTHONPATH=scripts/ci/pytest_plugins \
+uv run pytest tests/e2e/ -v --tb=short --durations=30 -n 4 --dist loadfile \
+  -p no_skips --no-skips-message "✅ the E2E suite ran" --no-skips-allow-partial \
+  "${ignores[@]}"
 ```
 
-It runs `pytest tests/e2e/ -v --tb=short --durations=30 -n 4 --dist loadfile`
-with that ignore list.
+`mapfile` needs bash 4 or later; macOS's `/bin/bash` is 3.2. `PYTHONPATH` is
+what the step's `env:` sets for `-p no_skips`.
 
 **The ignored modules are not untested.** Each has a dedicated CI lane of its
 own, because each binds a fixed host port, leaves a fixed-name container

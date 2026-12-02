@@ -108,44 +108,24 @@ def _read_panel_image(asset):
 
 
 def _ranked_backend_kwargs():
-    """Resolve the ranked-search backend for :class:`OKFBundle`, or nothing.
+    """Ranked-search kwargs for :class:`OKFBundle` from the project config.
 
-    The panel's factory is handed only ``bundle_path``, so it reads the project
-    config itself for the two inputs ranked search needs: the sidecar endpoint
-    (``services.qmd``) and the query knobs (``facility_knowledge.search``).
-    Both are optional — a deployment with no sidecar is a supported
-    configuration, and ``QMDClient(None)`` never opens a socket — so the
-    unconfigured case costs nothing and says nothing.
-
-    Returns:
-        Keyword arguments for the :class:`OKFBundle` constructor. Empty when
-        the config cannot be read or names a malformed value: search then
-        degrades to the substring backend rather than taking the reading pane
-        down with it, which a hard failure here would do.
+    The panel's factory is handed only ``bundle_path``, so it loads the config
+    itself. A config that cannot be loaded degrades to substring search rather
+    than taking the reading pane down.
     """
-    from osprey.deployment.qmd_service import OKF_CORPUS, resolve_qmd_corpus_config
-    from osprey.services.facility_knowledge.okf.bundle import OKFSearchSettings
-    from osprey.services.qmd import QMDClient
+    from osprey.services.facility_knowledge.okf.bundle import ranked_search_kwargs
     from osprey_connectors.workspace import load_osprey_config
 
-    # Everything the ranked backend needs sits inside the guard, config load
-    # included: this helper's caller wraps it in the factory's own catch-all, so
-    # anything escaping here does not cost the operator ranked search — it costs
-    # them the whole panel. `Exception` is the right width for the same reason
-    # `_load_bundle` uses it: nothing this helper can fail at is worth more than
-    # substring search.
     try:
         config = load_osprey_config()
-        return {
-            "qmd_client": QMDClient(resolve_qmd_corpus_config(config, OKF_CORPUS)),
-            "search_settings": OKFSearchSettings.from_config(config),
-        }
-    except Exception:  # see above; degrade, never kill the panel.
+    except Exception:  # degrade, never kill the panel.
         logger.warning(
-            "okf panel: qmd search is misconfigured; serving substring search only.",
+            "okf panel: config unreadable; serving substring search only.",
             exc_info=True,
         )
         return {}
+    return ranked_search_kwargs(config)
 
 
 def _load_bundle(bundle_path):

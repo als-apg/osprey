@@ -392,6 +392,12 @@ on the code and relay the bridge's sentence to the operator as written.
 - **`manager_unreachable` / `environment_unavailable`** — the manager or its
   worker environment is not available. Retry only when `details.retryable` is
   true; a persistent failure needs an operator.
+- **`enqueue_outcome_unknown`** — the manager did not answer a `queue_add`,
+  and the queue could not be read after it, so the plan may already be
+  queued. Never retry. Read the queue with `queue_list` and look for an item
+  whose `meta.osprey_run_id` is `details.run_id`, and ask `get_run` for that
+  run id in case it already ran. If neither finds it, edit the draft with
+  `set_draft` to mint a new revision and add that one.
 - **`queue_request_rejected`** — the manager answered and refused; the detail
   says what it objected to.
 
@@ -540,8 +546,8 @@ bridge — and it is approval-gated, so a human sees it.
 
 Say what an abort costs, both when you propose one and when you report one:
 the running plan's remaining points are discarded, the data already collected
-is kept, and **the hardware is left wherever the plan had moved it** — an abort
-returns nothing to a starting position.
+is kept, and an abort returns nothing to a starting position. **A device with a
+stop command is sent it; one without keeps moving to its target.**
 
 Its refusals each say precisely what did and did not happen:
 

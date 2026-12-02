@@ -46,7 +46,7 @@
 {%- set instance_keys = ['virtual_accelerator'] -%}
 {%- if 'live_standin' in deployed_services %}{% set _ = instance_keys.append('live_standin') %}{% endif -%}
 # The virtual-accelerator service owns the PyAT-backed EPICS soft-IOC (see
-# src/osprey/services/virtual_accelerator/). Its image is built from the
+# the osprey.services.virtual_accelerator package). Its image is built from the
 # Dockerfile beside this file unless services.virtual_accelerator.image names a
 # different image, which this file then runs as named with no build.
 # OSPREY_VA_IMAGE names one for a single shell (e.g.

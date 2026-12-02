@@ -28,11 +28,16 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup, escape
 
-from osprey.apps.manifest import help_page_refusal, launch_token_env
+from osprey.apps.manifest import help_page_refusal, is_write_method, launch_token_env
 from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
+from osprey.interfaces._gc_freeze import (
+    freeze_after_slow_collections,
+    freeze_long_lived,
+    release_frozen,
+)
 from osprey.interfaces._loop_delay import watch_loop_delay
 from osprey.interfaces.common_middleware import (
     UNSAFE_FORWARDED_VALUE,
@@ -587,6 +592,10 @@ async def _launch_sidecar(app: FastAPI, panel_id: str) -> None:
     setattr(app.state, attr, sidecar.url)
     logger.info("%s sidecar available at %s", panel_id, sidecar.url)
     _record_sidecar_status(app, panel_id, SidecarStatus.running())
+    # What a sidecar's first visitor would wait for is fetched now, beside the start.
+    warm = getattr(sidecar, "warm", None)
+    if warm is not None:
+        threading.Thread(target=warm, name=f"{panel_id}-warm", daemon=True).start()
 
     loop = asyncio.get_running_loop()
 
@@ -974,6 +983,12 @@ def _load_panel_config() -> tuple[set[str], list[dict], str | None]:
                 "agentRoutes": _panel_agent_routes(
                     str(panel_id), spec.get("agent_routes"), spec.get("app")
                 ),
+                # The write routes the application's confirm tools call: the
+                # agent reaches them on every login, because a person confirms
+                # each call at this terminal (routes/proxy.py).
+                "confirmRoutes": _panel_agent_routes(
+                    str(panel_id), spec.get("confirm_routes"), spec.get("app"), confirm=True
+                ),
             }
             # The NAME of the variable holding this panel's launch token, never
             # its value: this dict reaches the browser. Absent on a render that
@@ -1047,7 +1062,9 @@ def _hold_panel_launch_tokens(app: FastAPI, custom_panels: list[dict]) -> None:
             logger.warning("Panel %s names %s, which holds no value", panel["id"], name)
 
 
-def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict[str, str]]:
+def _panel_agent_routes(
+    panel_id: str, routes: object, app: object, *, confirm: bool = False
+) -> list[dict[str, str]]:
     """Validate ``web.panels.<id>.agent_routes`` into ``{method, path}`` entries.
 
     Each entry is exactly ``{method, path}``: the method is upper-cased, the
@@ -1055,13 +1072,18 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
     under ``/panel/<id>`` by the proxy, never here. Agent routes are an
     application's door, so a panel that declares them names its ``app``.
 
+    With *confirm*, the key read is ``confirm_routes``, the routes of the
+    application's confirm tools, and every entry is a write route: a read
+    route needs no person's answer and belongs in ``agent_routes``.
+
     Raises:
-        ValueError: Any entry of another shape, or routes on a panel that names
-            no application, naming the config key.
+        ValueError: Any entry of another shape, routes on a panel that names
+            no application, or a confirm route with a safe method, naming the
+            config key.
     """
     if routes is None:
         return []
-    key = f"web.panels.{panel_id}.agent_routes"
+    key = f"web.panels.{panel_id}.{'confirm_routes' if confirm else 'agent_routes'}"
     if not isinstance(routes, list):
         raise ValueError(f"{key} must be a list of {{method, path}} entries")
     if routes and not app:
@@ -1082,7 +1104,10 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
                 f"{key}: {route!r} is not a {{method, path}} entry with a "
                 "backend-root-relative path"
             )
-        entries.append({"method": route["method"].strip().upper(), "path": route["path"]})
+        method = route["method"].strip().upper()
+        if confirm and not is_write_method(method):
+            raise ValueError(f"{key}: {route!r} is not a write route")
+        entries.append({"method": method, "path": route["path"]})
     return entries
 
 
@@ -2337,6 +2362,14 @@ def _create_lifespan(
         # Before the panel servers: they are threads of this process, and the
         # first health refresh or directory search would otherwise read the
         # view while a browser's first page load competes for the interpreter.
+        #
+        # ── Garbage collection ──
+        # The data read from here on is kept for the life of the process, and
+        # a full collection that walks it holds the interpreter for seconds.
+        # What start-up has read is frozen before the terminal is ready; a
+        # panel that reads more later costs one slow collection, after which
+        # its data is frozen too.
+        stop_freezing = freeze_after_slow_collections("web terminal")
         await _warm_simulator_view_within()
         _launch_enabled_panel_servers(app, enabled_panels)
         await _launch_enabled_sidecars(app, enabled_panels)
@@ -2391,9 +2424,13 @@ def _create_lifespan(
         # routes answer 503 — and the task retries on its next tick.
         app.state.control_context_task = await start_control_context_owner(app)
 
+        freeze_long_lived("web terminal", "start-up data")
         _host_start.done()
 
         yield
+
+        stop_freezing()
+        release_frozen()
 
         # First, so the runs it ends can still reach the sessions that are live.
         if app.state.watchdog_runner is not None:

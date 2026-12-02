@@ -253,6 +253,7 @@ DEMO_PULLABLE = [
     "facility/simulation/scenarios/vacuum-burst.yaml",
     "facility/simulation/seeds.yaml",
     "facility/vocabulary/classes.yaml",
+    "facility/vocabulary/signals.yaml",
     "web/canopy/collections/demo.json",
     "web/canopy/library/LIBRARY-REPORT.json",
     "web/canopy/library/LIBRARY-REPORT.md",

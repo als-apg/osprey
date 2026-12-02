@@ -101,7 +101,7 @@ jobs:
 
     - &install-uv-matrix-python
       name: Install uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: ${{ matrix.python-version }}
@@ -254,7 +254,7 @@ jobs:
     # `python-version` sets UV_PYTHON for every later step of the job.
     - &install-uv
       name: Install uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: '3.11'
@@ -532,7 +532,7 @@ jobs:
 
     - name: Install uv
       if: matrix.framework != ''
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: '3.11'
@@ -579,7 +579,7 @@ jobs:
 
     - name: Install uv
       if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: '3.11'
@@ -660,7 +660,7 @@ jobs:
 
     - name: Install uv
       if: matrix.framework != ''
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: '3.11'
@@ -708,7 +708,7 @@ jobs:
 
     - name: Install uv
       if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: true
         python-version: '3.11'
@@ -877,7 +877,7 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
-        node-version: '22'
+        node-version-file: .nvmrc
 
     - name: Check the recorded CLI tool inventory against the pinned build
       timeout-minutes: 5
@@ -1142,7 +1142,7 @@ jobs:
     - name: Set up Node
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
       with:
-        node-version: '22'
+        node-version-file: .nvmrc
         cache: 'npm'
 
     - name: Install JS dependencies
@@ -2603,7 +2603,7 @@ jobs:
         persist-credentials: false
 
     - name: Install uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
       with:
         enable-cache: false
 

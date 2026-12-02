@@ -3345,6 +3345,8 @@ def _inject_project_metadata(config):
         if config_with_labels.get("service_key") in services and "service" in config_with_labels:
             config_with_labels["service"] = services[config_with_labels["service_key"]]
 
+    _refuse_protected_app_mounts(config_with_labels)
+
     # The simulated machine's tick period, resolved through the one function the
     # in-process simulator and the build's profile check call, so every surface
     # serving the composite ticks at the period the config states. Rendered as
@@ -3466,7 +3468,7 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     "service": (
         "the `services.<k>` block: `app`, `command`, `image`, `config_file`, "
         "`audit_identity`, `drives_target`, `port`, `health`, `launch_token_env`, "
-        "`network`, `env`"
+        "`network`, `env`, `mounts`"
     ),
     **_PANEL_GRANT_NAMES,
     "osprey_images.worker": "the project image",
@@ -3891,6 +3893,40 @@ def _protected_mount(source, config):
     ):
         return "the control-identity directory"
     return None
+
+
+def _refuse_protected_app_mounts(config):
+    """Refuse a deployment's ``mounts`` on an application container that expose a protected path.
+
+    ``apps.<name>.services.<key>.mounts`` binds host paths read-only into a
+    ``runtime: osprey`` container. Read-only still shows what is there, so a
+    source that is, is inside or holds a path :func:`_protected_mount` names is
+    refused, as it is for an ``image:`` fragment's binds.
+
+    :param config: The render context, with the protected paths already injected
+    :type config: dict
+    :raises DeploymentPreconditionError: A mount exposes a protected path
+    """
+    services = config.get("services")
+    if not isinstance(services, Mapping):
+        return
+    for key, block in services.items():
+        if not isinstance(block, Mapping) or not block.get("mounts"):
+            continue
+        axis = f"apps.{block.get('app', key)}.services.{key}.mounts"
+        for mount in block["mounts"]:
+            source = str(mount["source"])
+            words = "a path unknown at render time" if _interpolates(source) else None
+            words = words or _protected_mount(source, config)
+            if words:
+                raise DeploymentPreconditionError(
+                    reason=f"{axis} binds {source} into {key}, which exposes {words}.",
+                    remedy=(
+                        f"Name a narrower directory in {axis}: one that neither holds nor "
+                        "is inside the deployment's guarded-run, limits, control-context or "
+                        "identity paths."
+                    ),
+                )
 
 
 def _publishes_off_loopback(entry):
@@ -6402,28 +6438,24 @@ def _discard_staged_devices(staged_path):
 
 
 def _document_counts(document):
-    """Entry counts ``(settables, readables)`` for a parsed device document.
+    """Entry counts per device section of a parsed device document.
 
-    Tolerates every shape :func:`validate_device_document` calls valid,
-    including the empty document and one carrying only a single section.
+    One ``(section, count)`` pair per device section, in the order of
+    ``TOP_LEVEL_KEYS``; a missing or non-list section counts 0. Tolerates every
+    shape :func:`validate_device_document` calls valid, including the empty
+    document and one carrying only a single section.
 
     :param document: Parsed device document
-    :return: Settable and readable entry counts
-    :rtype: tuple[int, int]
+    :return: Each section's name and entry count
+    :rtype: list[tuple[str, int]]
     """
-    from osprey.services.bluesky_bridge.devices._specs_from_file import (
-        READABLES_KEY,
-        SETTABLES_KEY,
-    )
-
-    if not isinstance(document, dict):
-        return 0, 0
+    from osprey.services.bluesky_bridge.devices._specs_from_file import TOP_LEVEL_KEYS
 
     def count(key):
-        section = document.get(key)
+        section = document.get(key) if isinstance(document, dict) else None
         return len(section) if isinstance(section, list) else 0
 
-    return count(SETTABLES_KEY), count(READABLES_KEY)
+    return [(key, count(key)) for key in TOP_LEVEL_KEYS]
 
 
 def _write_staged_devices(source, staged_path):
@@ -6503,10 +6535,9 @@ def _stage_bluesky_devices(config, source_dir, out_dir):
         return False
 
     _write_staged_devices(view, staged_path)
-    settables, readables = _document_counts(yaml_loader.safe_load(view.read_text(encoding="utf-8")))
-    _report_fact(
-        f"bluesky plan devices: {settables} settable / {readables} readable from {view_path}"
-    )
+    counts = _document_counts(yaml_loader.safe_load(view.read_text(encoding="utf-8")))
+    stated = " / ".join(f"{count} {section.removesuffix('s')}" for section, count in counts)
+    _report_fact(f"bluesky plan devices: {stated} from {view_path}")
     logger.debug(f"Staged the bluesky devices view {view} to {staged_path}")
     return True
 

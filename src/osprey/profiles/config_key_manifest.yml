@@ -1019,7 +1019,7 @@ keys:
   services.bluesky.settle_timeout_s: {rendered: false, evidence: 'BLUESKY_SETTLE_TIMEOUT_S: "\{\{ svc\.settle_timeout_s', default: 5.0}
   services.bluesky.settle_tolerance: {rendered: false, evidence: 'svc\.settle_tolerance is defined', default: 1.0e-09}
   services.bluesky.live_max_runs: {rendered: false, evidence: 'BLUESKY_LIVE_MAX_RUNS: "\{\{ svc\.live_max_runs', default: 50}
-  services.bluesky.live_max_rows_per_run: {rendered: false, evidence: 'BLUESKY_LIVE_MAX_ROWS_PER_RUN: "\{\{ svc\.live_max_rows_per_run', default: 10000}
+  services.bluesky.live_max_bytes_per_run: {rendered: false, evidence: 'BLUESKY_LIVE_MAX_BYTES_PER_RUN: "\{\{ svc\.live_max_bytes_per_run', default: 20000000}
   services.bluesky.external:
     rendered: false
     evidence: 'set external = svc\.external \| default\(false\)'
@@ -1179,6 +1179,7 @@ keys:
   services.<app-container>.health: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.image: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.launch_token_env: {covered-by: services.<app-container>, default: n/a}
+  services.<app-container>.mounts: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'already-confined (bound read-only into the app container; a source exposing a protected path is refused at deploy)'}}
   services.<app-container>.network: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.path: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'derived-not-statable (its source, apps/, is protected)'}}
   services.<app-container>.port: {covered-by: services.<app-container>, default: n/a}
@@ -1205,6 +1206,7 @@ keys:
     default_note: absent, every user of the login sees the panel
   web.panels.<app-panel>.agent_routes: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.app: {covered-by: web.panels.<app-panel>, default: n/a}
+  web.panels.<app-panel>.confirm_routes: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   web.panels.<app-panel>.description: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.description; the guard's fixture application declares none"}
   web.panels.<app-panel>.enabled: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.health_endpoint: {covered-by: web.panels.<app-panel>, default: n/a}
@@ -1244,6 +1246,14 @@ keys:
   apps.<app>.tools.errors: {covered-by: apps.<app>.tools, default: n/a}
   apps.<app>.tools.errors.unreachable: {covered-by: apps.<app>.tools.errors, default: n/a}
   apps.<app>.tools.errors.refused: {covered-by: apps.<app>.tools.errors, default: n/a}
+  apps.<app>.confirm: {rendered: false, covered-by: apps.<app>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>: {rendered: false, covered-by: apps.<app>.confirm, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.prompt: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.bind: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.bind.input_digests: {rendered: false, covered-by: apps.<app>.confirm.<tool>.bind, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors: {rendered: false, covered-by: apps.<app>.confirm.<tool>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors.unreachable: {rendered: false, covered-by: apps.<app>.confirm.<tool>.errors, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
+  apps.<app>.confirm.<tool>.errors.refused: {rendered: false, covered-by: apps.<app>.confirm.<tool>.errors, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   apps.<app>.approval: {covered-by: apps.<app>, default: n/a}
   apps.<app>.approval.<tool>: {covered-by: apps.<app>.approval, default: n/a}
   apps.<app>.approval.<tool>.prompt: {covered-by: apps.<app>.approval.<tool>, default: n/a}
@@ -2414,6 +2424,7 @@ keys:
   claude_code.servers.<server>.permissions.allow: {covered-by: claude_code.servers.<server>.permissions, default: n/a}
   claude_code.servers.<server>.condition: {covered-by: claude_code.servers.<server>, default: n/a}
   claude_code.servers.<server>.app: {covered-by: claude_code.servers.<server>, default: n/a}
+  claude_code.servers.<server>.confirms: {rendered: false, covered-by: claude_code.servers.<server>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
   mcp_servers.<server>.hooks:
     evidence: 'sdef\.get\("hooks"\)'
     rendered: false
@@ -4606,6 +4617,9 @@ deleted:
   # The worker's device file is the build's Bluesky view; the lane key and its
   # reader both postdate the baseline, so there is no orphan site.
 - services.bluesky.devices_file
+  # The byte cap bounds a run's live buffer; the row-cap key and its reader
+  # both postdate the baseline, so there is no orphan site.
+- services.bluesky.live_max_rows_per_run
   # The graph search index sits at data/channel_databases/graph.duckdb under the
   # render, a fixed path every reader resolves; nothing moves it.
 - services.graphdb.index_path
@@ -5147,7 +5161,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 444
+  expected_union_size: 445
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

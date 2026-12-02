@@ -198,9 +198,10 @@ stages and a stage runs only when every earlier one is clean:
    * - wiring
      - Fills each wiring record's direction, unit, value range and start
        value from its model's engine, and marks each command channel; then
-       checks each command's ``timeout_s`` and its status's ``idle`` as
-       :doc:`/how-to/describe-your-facility` states them, and stops with
-       ``command-invalid`` when one is wrong.
+       checks each command's ``timeout_s`` and its status's ``idle``, each
+       setpoint's ``started_by`` and ``stopped_by``, each detector's ``acquire`` and
+       ``results`` as :doc:`/how-to/describe-your-facility` states them, and
+       stops with ``command-invalid`` or ``detector-invalid`` when one is wrong.
    * - compute
      - Positions, places, ordinals and groups, read off the decks, and the
        checks only a deck can answer.
@@ -358,9 +359,13 @@ use and the models. It is how an agent knows the facility's own words without
 a prompt written by hand.
 
 **Bluesky.** One settable per setpoint and one readable per readback. A
-settable reads back its pair when the pair is another channel, and settles
-within the setpoint's ``tolerance``, else within the motion its readback's
-seed declares, else within the profile's floor.
+command whose status states ``idle`` and which states ``timeout_s`` is one
+triggerable and no settable. A device that states ``acquire`` and ``results``
+is one detector, named by its id. A command that a setpoint names under
+``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
+device of its own. A settable reads back its pair when the pair is another
+channel, and settles within the setpoint's ``tolerance``, else within the
+motion its readback's seed declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth
@@ -493,11 +498,12 @@ records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
 ``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
 ``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
 per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale`` and ``pulse``. Each array channel is declared
+``scale``, ``pulse`` and ``start``. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
-stops ``engine-invalid`` on a malformed block, a malformed pickup statement
-or a pickup table that is missing or malformed (named with its resolved
+stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
+a malformed ``levels`` item, a level stated for an element no turn array is
+wired to, or a pickup table that is missing or malformed (named with its resolved
 path), a turn record on a ring
 without one, a record of the wrong value type or shape, a monitor record
 whose element is not a monitor, and a turn record that states a

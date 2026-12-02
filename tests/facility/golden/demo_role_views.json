@@ -1,8 +1,8 @@
 {
-  "_reproduce": "Frozen: no command rewrites this golden; it was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's.",
+  "_reproduce": "No command rewrites this golden. It was captured from the demo build at 8f22637c06, the last /3 build, whose views unioned the vocabulary's signal roles with the document's, and is edited by hand in the commit that changes the example facility's records (the transfer line taken out, end station ES1 added); see tests/facility/test_facility_document_tables.py.",
   "_description": "What the facts view and the channel-finder role descriptions give for the demo build. A build that writes the effective signal-role table into the document must give the same.",
   "facts": {
-    "channel_count": 4765,
+    "channel_count": 4775,
     "device_classes": {
       "AcceleratingCavity": {
         "aliases": [
@@ -111,6 +111,17 @@
         "aliases": [],
         "count": 1,
         "groups": []
+      },
+      "Detector": {
+        "aliases": [
+          "MCA",
+          "detector",
+          "multichannel analyzer"
+        ],
+        "count": 1,
+        "groups": [
+          "ES1/MCA"
+        ]
       },
       "Dipole": {
         "aliases": [
@@ -351,6 +362,17 @@
         "groups": [
           "GTL/SOL",
           "LN/SOL"
+        ]
+      },
+      "Stage": {
+        "aliases": [
+          "motor stage",
+          "sample stage",
+          "stage"
+        ],
+        "count": 1,
+        "groups": [
+          "ES1/STAGE"
         ]
       },
       "SubHarmonicBuncher": {
@@ -2046,6 +2068,17 @@
       },
       {
         "devices": {
+          "Detector": 1,
+          "Stage": 1
+        },
+        "id": "ES1",
+        "level": "machine",
+        "names": [
+          "end station 1"
+        ]
+      },
+      {
+        "devices": {
           "BeamCurrentMonitor": 1,
           "BeamPositionMonitor": 2,
           "BuckingCoil": 2,
@@ -2430,12 +2463,26 @@
       "UtilityLoop": 1
     },
     "vocabulary": {
-      "paired_setpoints": 648,
+      "paired_setpoints": 651,
       "roles": {
-        "readback": 4088,
-        "setpoint": 677
+        "readback": 4094,
+        "setpoint": 681
       },
       "signals": {
+        "acquire_command": {
+          "count": 1,
+          "description": "Command that starts one acquisition of a detector.",
+          "roles": {
+            "setpoint": 1
+          }
+        },
+        "acquire_status": {
+          "count": 1,
+          "description": "Whether an acquisition runs.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "beam_intensity_readback": {
           "count": 6,
           "description": "Scalar beam intensity or charge readback (e.g. BPM .VAL).",
@@ -2476,6 +2523,13 @@
           "description": "Measured cooling-water flow through a device.",
           "roles": {
             "readback": 3
+          }
+        },
+        "counts_readback": {
+          "count": 1,
+          "description": "Total counts a detector recorded in its last acquisition.",
+          "roles": {
+            "readback": 1
           }
         },
         "current_golden_readback": {
@@ -2576,6 +2630,20 @@
             "readback": 14
           }
         },
+        "move_command": {
+          "count": 1,
+          "description": "Command that starts a move to the position setpoint.",
+          "roles": {
+            "setpoint": 1
+          }
+        },
+        "move_status": {
+          "count": 1,
+          "description": "Whether a move runs, has ended or failed.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "offset_readback": {
           "count": 7,
           "description": "Measured longitudinal offset (phase) of an insertion device's magnet rows.",
@@ -2623,6 +2691,20 @@
           "description": "Stored offset subtracted from a measured position.",
           "roles": {
             "readback": 144
+          }
+        },
+        "position_readback": {
+          "count": 1,
+          "description": "Measured position of a stage.",
+          "roles": {
+            "readback": 1
+          }
+        },
+        "position_setpoint": {
+          "count": 1,
+          "description": "Commanded position of a stage.",
+          "roles": {
+            "setpoint": 1
           }
         },
         "position_x_golden_readback": {
@@ -2772,11 +2854,25 @@
             "readback": 21
           }
         },
+        "spectrum_readback": {
+          "count": 1,
+          "description": "Counts per energy channel a detector recorded in its last acquisition.",
+          "roles": {
+            "readback": 1
+          }
+        },
         "status": {
           "count": 310,
           "description": "Generic device status (on/off/fault/enabled/disabled).",
           "roles": {
             "readback": 310
+          }
+        },
+        "stop_command": {
+          "count": 1,
+          "description": "Command that ends a running move.",
+          "roles": {
+            "setpoint": 1
           }
         },
         "temperature_limit_readback": {
@@ -2787,10 +2883,10 @@
           }
         },
         "temperature_readback": {
-          "count": 199,
+          "count": 200,
           "description": "Measured temperature.",
           "roles": {
-            "readback": 199
+            "readback": 200
           }
         },
         "temperature_setpoint": {
@@ -2893,6 +2989,7 @@
     "computer_status": "Control-computer heartbeat / health readback.",
     "controlled_power_mode_status": "Controlled-power-mode readback for a main dipole supply.",
     "coolant_flow_readback": "Measured cooling-water flow through a device.",
+    "counts_readback": "Total counts a detector recorded in its last acquisition.",
     "current_golden_readback": "Stored \"golden\" current setpoint reference for a powered device.",
     "current_readback": "Measured current value read back from a powered device.",
     "current_setpoint": "Commanded current value sent to a powered device.",
@@ -2993,6 +3090,7 @@
     "serial_number_readback": "Serial number a device reports of itself.",
     "sf6_pressure_readback": "SF6 insulating-gas pressure readback in an electron gun pressure vessel (PSI).",
     "shunt_status": "Dipole shunt-circuit state readback.",
+    "spectrum_readback": "Counts per energy channel a detector recorded in its last acquisition.",
     "status": "Generic device status (on/off/fault/enabled/disabled).",
     "stop_command": "Command that ends a running move.",
     "temperature_hi_limit_readback": "Temperature of the high (minor) alarm limit, as read back.",

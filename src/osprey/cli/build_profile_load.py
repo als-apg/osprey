@@ -68,6 +68,7 @@ from .build_profile_document import (
     RENDER_KEYS,
     _normalize_empty_collections,
     _read_profile_document,
+    drop_retired_default_panel,
 )
 from .build_profile_merge import (
     ResolvedProfileDocument,
@@ -603,7 +604,9 @@ def _parse_apps(raw: Mapping[str, Any]) -> dict[str, AppEntry]:
             config=dict(entry.get("config") or {}),
             services={
                 str(key): AppServiceAxes(
-                    network=(axes or {}).get("network"), env=(axes or {}).get("env")
+                    network=(axes or {}).get("network"),
+                    env=(axes or {}).get("env"),
+                    mounts=(axes or {}).get("mounts"),
                 )
                 for key, axes in (entry.get("services") or {}).items()
             },
@@ -1897,6 +1900,46 @@ def _parse_server_writes(name: str, writes: Any) -> list[str] | None:
     return list(writes)
 
 
+def _parse_server_confirms(
+    name: str, confirms: Any, app: str | None, writes: list[str] | None
+) -> list[str] | None:
+    """``mcp_servers.<name>.confirms``: an application server's confirm tools, bare names.
+
+    The build projects the key from an application's ``tools.confirm``; a
+    server that names no application may not carry it, because only an
+    application's declaration says how such a call is put to a person.
+    """
+    if confirms is None:
+        return None
+    if app is None:
+        raise BuildProfileError(
+            f"MCP server '{name}' confirms is an application server's key: the build "
+            "projects it from an application's tools.confirm; remove it"
+        )
+    if not isinstance(confirms, list):
+        raise BuildProfileError(
+            f"MCP server '{name}' confirms must be a list of bare tool names "
+            f"(got {type(confirms).__name__})"
+        )
+    seen: set[str] = set()
+    for tool in confirms:
+        if (
+            not isinstance(tool, str)
+            or tool.startswith("mcp__")
+            or not _BARE_TOOL_NAME.fullmatch(tool)
+        ):
+            raise BuildProfileError(
+                f"MCP server '{name}' confirms entry {tool!r} is not a bare tool name"
+            )
+        if tool in seen or tool in (writes or ()):
+            raise BuildProfileError(
+                f"MCP server '{name}' confirms lists {tool!r} twice or beside writes; a "
+                "tool is a write or a confirm tool, never both"
+            )
+        seen.add(tool)
+    return list(confirms)
+
+
 def _parse_server_projection(name: str, sdef: Mapping[str, Any]) -> tuple[str | None, str | None]:
     """``mcp_servers.<name>.{condition, app}``: a non-empty string and an application name."""
     from osprey.apps.manifest import APP_NAME_PATTERN
@@ -1931,6 +1974,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     _normalize_empty_collections(raw)
     _reject_unknown_keys(raw)
     _raise_app_block_problems(raw, "the profile", login=False)
+    drop_retired_default_panel(raw)
     _check_simulation_periods(raw)
     _check_default_scenarios(raw)
     _check_limits_database_path(raw)
@@ -1946,6 +1990,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         hooks = _parse_server_hooks(name, sdef.get("hooks"))
         writes = _parse_server_writes(name, sdef.get("writes"))
         condition, app = _parse_server_projection(name, sdef)
+        confirms = _parse_server_confirms(name, sdef.get("confirms"), app, writes)
         perms = sdef.get("permissions", {})
         url = sdef.get("url")
         command = sdef.get("command", "")
@@ -1986,6 +2031,14 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             url = f"http://localhost:{port}/mcp"
         if not url and not command:
             raise BuildProfileError(f"MCP server '{name}' must have either 'command' or 'url'")
+        if writes is not None:
+            from osprey.registry.mcp import reserved_write_tool_refusal
+
+            # A null list reads as absent, as the watchdog check reads it.
+            lists = {key: perms.get(key) or [] for key in ("ask", "allow")}
+            refusal = reserved_write_tool_refusal(name, tuple(writes), lists)
+            if refusal is not None:
+                raise BuildProfileError(refusal)
         mcp_servers[name] = McpServerDef(
             command=command,
             args=sdef.get("args", []),
@@ -2001,6 +2054,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             writes=writes,
             condition=condition,
             app=app,
+            confirms=confirms,
         )
 
     services: dict[str, ServiceDef] = {}
@@ -2119,13 +2173,13 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             raise BuildProfileError(
                 f"bluesky.live_max_runs must be an integer >= 1 (got {live_max_runs!r})"
             )
-        live_max_rows_per_run = bluesky_raw.get(
-            "live_max_rows_per_run", BlueskyConfig.live_max_rows_per_run
+        live_max_bytes_per_run = bluesky_raw.get(
+            "live_max_bytes_per_run", BlueskyConfig.live_max_bytes_per_run
         )
-        if not is_positive_int(live_max_rows_per_run):
+        if not is_positive_int(live_max_bytes_per_run):
             raise BuildProfileError(
-                "bluesky.live_max_rows_per_run must be an integer >= 1 "
-                f"(got {live_max_rows_per_run!r})"
+                "bluesky.live_max_bytes_per_run must be an integer >= 1 "
+                f"(got {live_max_bytes_per_run!r})"
             )
         settle_tolerance = bluesky_raw.get("settle_tolerance", BlueskyConfig.settle_tolerance)
         if (
@@ -2172,7 +2226,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             settle_timeout_s=float(settle_timeout_s),
             settle_tolerance=float(settle_tolerance),
             live_max_runs=live_max_runs,
-            live_max_rows_per_run=live_max_rows_per_run,
+            live_max_bytes_per_run=live_max_bytes_per_run,
             external=external,
         )
 

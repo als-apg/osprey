@@ -274,8 +274,15 @@ with none of the checks in the way. Both then meet the gates the queue holds:
 - **Every channel the plan declares must answer first.** Before a run starts, each channel the
   plan declares it will read or write is asked to respond; if any does not, the run is refused
   before anything is written.
-- **Each write is checked as it happens.** The verdict for the plan's owner on the machine
-  the lane drives, then the limits.
+- **A launch writes only what its plan declares.** Every plan device states the channels its
+  moves and triggers write. A plan whose metadata does not say ``writes: true`` is refused at
+  its first write, before that write is sent, and so is a device that does not state its writes.
+- **With the switch at *asked*, a person approves the run's writes.** Before it writes, the
+  run asks for every write its devices state, and for the stop a positioner may write if the
+  run stops mid-move; it asks again when it needs more.
+- **Each write is checked as it happens**, a positioner's stop included: the verdict for the
+  plan's owner on the machine the lane drives, then the limits. A refused stop is named in
+  the run's error.
 
 Stopping a plan never needs a token, anywhere. See :doc:`/how-to/bluesky/queue` for the token
 and :doc:`/how-to/bluesky/write-plans` for the pre-run check.

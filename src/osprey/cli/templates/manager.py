@@ -3,6 +3,7 @@
 import logging
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ from osprey_connectors import yaml_loader
 from osprey_connectors.config import resolve_env_vars
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import repo_root_for_config
+from osprey_facility import source_tree
 
 if TYPE_CHECKING:
     from osprey_facility.roots import FacilityRoots
@@ -57,6 +59,96 @@ def _fail(message: str) -> None:
     otherwise has no way for a template to stop a render.
     """
     raise TemplateRuntimeError(message)
+
+
+#: What the build README says of each facility source it finds, by
+#: ``osprey_facility.source_tree`` slot name, in the order it lists them. A
+#: slot the tree does not hold is not listed.
+_FACILITY_TREE_NOTES: Mapping[str, str] = {
+    "identity": "The facility's code and display name",
+    "records": "places, devices, channels, groups, relations",
+    "limits": "Write limits, one record per channel",
+    "classes": "Device classes, their parents and aliases",
+    "signals": "The signals and roles channels use",
+    "documents": "The facility's documents and the system holding each",
+    "policy": "Which document kind wins for each relation",
+    "models": "Each simulated model, its engine and wiring",
+    "decks": "The deck each model runs",
+    "measurement": "The measurement kinds each model offers",
+    "seeds": "Simulated channels' nominal values and noise",
+    "scenarios": "Simulation scenarios, one YAML file each",
+    "knowledge": "Markdown knowledge bundle",
+    "benchmark_queries": "Benchmark query sources, one per channel-finder pipeline",
+    "ariel_vocabulary": "Logbook shorthand -> the words entries use",
+}
+
+
+def _facility_tree_entries() -> list[tuple[str, str]]:
+    """The tree's entries as ``(path, note)``, a directory with a trailing slash.
+
+    Each noted slot is preceded by the directories it sits in, unnoted when
+    no slot names them.
+    """
+    entries: list[tuple[str, str]] = []
+    for name, note in _FACILITY_TREE_NOTES.items():
+        where = source_tree.path(name)
+        parts = where.split("/")
+        for depth in range(1, len(parts)):
+            group = "/".join(parts[:depth]) + "/"
+            if all(path != group for path, _ in entries):
+                entries.append((group, ""))
+        is_file = source_tree.slot(name).kind == source_tree.FILE
+        entries.append((where if is_file else f"{where}/", note))
+    return entries
+
+
+#: The column the tree's ``#`` notes start at.
+_TREE_NOTE_COLUMN = 38
+
+
+def _tree_line(text: str, note: str) -> str:
+    return f"{text.ljust(_TREE_NOTE_COLUMN)}# {note}" if note else text
+
+
+def facility_tree(facility_dir: Path) -> str:
+    """The build README's drawing of the facility sources *facility_dir* holds.
+
+    Only the slots of :data:`_FACILITY_TREE_NOTES` present on disk are
+    drawn, so a deployment whose facility ships four files is shown four.
+
+    Args:
+        facility_dir: The deployment's ``facility/`` directory.
+
+    Returns:
+        The tree, one line per entry, headed by ``facility/``; empty when the
+        directory does not exist.
+    """
+    if not facility_dir.is_dir():
+        return ""
+    present = [
+        (path, note)
+        for path, note in _facility_tree_entries()
+        if (facility_dir / path.rstrip("/")).exists()
+    ]
+    lines = [_tree_line("facility/", "The facility's authored sources")]
+
+    def draw(parent: str, prefix: str) -> None:
+        children = [
+            (path, note)
+            for path, note in present
+            if path != parent
+            and path.startswith(parent)
+            and "/" not in path[len(parent) :].rstrip("/")
+        ]
+        for index, (path, note) in enumerate(children):
+            last = index == len(children) - 1
+            name = path[len(parent) :]
+            lines.append(_tree_line(f"{prefix}{'└── ' if last else '├── '}{name}", note))
+            if path.endswith("/"):
+                draw(path, prefix + ("    " if last else "│   "))
+
+    draw("", "")
+    return "\n".join(lines)
 
 
 class TemplateManager:
@@ -246,6 +338,9 @@ class TemplateManager:
         library_dir = repo_layout.child_path(web_dir, "web", "canopy-library")
         ctx.setdefault("ships_web", web_dir.is_dir())
         ctx.setdefault("ships_canopy_library", library_dir.is_dir())
+        ctx.setdefault(
+            "facility_tree", facility_tree(repo_root / repo_layout.entry("facility").path)
+        )
 
         # 4. Create project structure
         scaffolding.create_project_structure(

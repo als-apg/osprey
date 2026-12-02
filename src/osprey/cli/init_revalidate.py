@@ -1291,10 +1291,27 @@ def _restamp_floor(document: Any) -> None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+#: How long one git call of the rewrite may take. A git that does not answer
+#: (a stale ``.git/index.lock``, a hung credential or filesystem) stops the
+#: rewrite with a refusal instead of holding ``osprey init --revalidate`` open.
+_GIT_TIMEOUT_S = 30.0
+
+
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise BuildProfileError(
+            f"git did not answer within {_GIT_TIMEOUT_S:g} s (git {args[0]} in {root}). "
+            "Check the repository, a stale .git/index.lock stops git, "
+            "and run `osprey init --revalidate` again."
+        ) from e
 
 
 def _tracked(root: Path, rel: str) -> bool:

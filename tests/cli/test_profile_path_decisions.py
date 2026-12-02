@@ -105,6 +105,7 @@ NOT_A_PATH: dict[str, str] = {
     "mcp_servers.<name>.transport": "a word",
     "mcp_servers.<name>.hooks": "hook names",
     "mcp_servers.<name>.writes": "tool names",
+    "mcp_servers.<name>.confirms": "tool names",
     "mcp_servers.<name>.condition": "a condition expression",
     "mcp_servers.<name>.app": "an application name",
     "lifecycle.pre_build[].name": "a step name",
@@ -161,6 +162,10 @@ NOT_WALKED: dict[str, str] = {
     "apps.<name>.config": "the schema belongs to the app; OSPREY cannot know its paths (r-0005)",
     "apps.<name>.services.<name>.network": "a network mode",
     "apps.<name>.services.<name>.env": "environment values",
+    "apps.<name>.services.<name>.mounts": (
+        "host directories bound read-only into an app container; a source exposing a "
+        "protected path is refused at deploy"
+    ),
     "watchdogs": "each watchdog's directory is the input-enumeration entry watchdogs.<name>",
 }
 

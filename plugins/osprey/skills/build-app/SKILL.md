@@ -170,7 +170,7 @@ container has nothing to read it, so its `config:` is refused.
 
 Edit `app.yml` last-to-first as you add things, but understand it first: a
 route the tools call must be in `panel.agent_routes`; a tool must be under
-`tools.read` or `tools.approval`; the backend container that writes needs
+`tools.read`, `tools.approval` or `tools.confirm`; the backend container that writes needs
 `drives_target: true`. Take keys and defaults from the summary.
 
 `contract` is checked before anything else in the file: it must be the number
@@ -199,6 +199,10 @@ Application Contract*; this skill does not restate it.
   `CorpusUnavailable` and answer without ranking: the sidecar may be down or
   still indexing while the files read fine. Tests use `corpus_stand_in` from
   `osprey.apps.sdk.testing`.
+- Host files the facility keeps elsewhere (lattice decks, a physics code's
+  install) reach a `runtime: osprey` container through the deployment's
+  `apps.<name>.services.<container>.mounts`, always read-only. Read their
+  paths from the app's config; the app does not name host paths.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 
@@ -235,6 +239,9 @@ Application Contract*; this skill does not restate it.
   only after the load has answered. No spinner of the app's own.
 - Primitives first; `panel.css` holds only the app's own layout, on design
   tokens (`var(--space-2)`), with a rule for every class you introduce.
+- The panel's root scrolls: the design system pins `html` and `body` to the
+  tile and hides their overflow, so keep the root's `height: 100%` and
+  `overflow-y: auto` from the scaffold, or content below the tile is cut off.
 - Export the functions that render state and test them in
   `tests/*.test.js` (Vitest, DOM). The test builds its own DOM, so a new
   field goes into the test's markup too.
@@ -298,6 +305,25 @@ Hold to these, and take their exact rule names from the summary:
 - A login arms the app when it shows it and its tier is `asked` or `allowed`;
   write routes and the launch token exist only there.
 
+## Actions outside the control system
+
+A tool that changes something that is not the machine (opens a merge request,
+files a ticket, sends a report) goes under `tools.confirm`, not `tools.read`:
+`{tool, prompt, route, bind.input_digests}`. Every call is put to the person at
+the terminal on every login, read-only and shared ones included; the write tier,
+the write switch and the approval policy do not decide it, and no dispatch job
+runs it.
+
+- `route` is the one write route the tool calls, and is not in `agent_routes`.
+- The prompt reads `{{ input.<arg> }}` only; there is no state.
+- Bind every argument that decides what the action does; every digest listed
+  is required. The tool starts with `check_approved_call`, as a write tool does.
+- A token for the other service stays in the container: name it under the
+  container's `env`, and tell the deployer to list it under `env.required` in
+  `profile.yml`.
+- A tool that proposes a CANOPY draft reads it with `read_canopy_draft(id)`
+  and sends the bytes to its backend; no container is handed a login's drafts.
+
 ## Common mistakes
 
 - A panel value computed in JavaScript from several routes, with no single
@@ -309,7 +335,8 @@ Hold to these, and take their exact rule names from the summary:
 - A write tool that forwards the agent's arguments instead of the bound
   values, or a backend that skips the re-read.
 - A new route used by a tool but missing from `agent_routes` (the door
-  refuses the call), or a new tool missing from `tools.read` / `tools.approval`.
+  refuses the call), or a new tool missing from `tools.read` / `tools.approval` /
+  `tools.confirm`.
 - An absolute panel address (`/api/state`): works on the bare port, breaks
   behind the terminal.
 - A class added in HTML or JS with no CSS rule, or panel markup changed

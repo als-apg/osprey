@@ -40,7 +40,13 @@ from docs.screenshots.contact_sheet import (
     hermetic_hub,
 )
 
-from tests.interfaces._browser import wait_for_last_active, wait_for_page_ready
+from tests.interfaces._browser import (
+    COMPOSER,
+    send_prompt,
+    wait_for_last_active,
+    wait_for_page_ready,
+    wait_for_pointer,
+)
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
@@ -115,10 +121,30 @@ _KIND_MODE_JS = """(() => {
 })()"""
 
 
+#: Installed before any page script: ``__e2eFrames`` keeps every server-sent
+#: message a frame of the page receives, as ``{url, data}``, for a failure to report.
+_SSE_RECORDER_JS = """(() => {
+  const Native = window.EventSource;
+  if (!Native || Native.__e2eRecorded) return;
+  window.__e2eFrames = [];
+  class Recorded extends Native {
+    constructor(url, init) {
+      super(url, init);
+      this.addEventListener('message', (e) => {
+        window.__e2eFrames.push({ url: String(url), data: String(e.data) });
+      });
+    }
+  }
+  Recorded.__e2eRecorded = true;
+  window.EventSource = Recorded;
+})()"""
+
+
 @pytest.fixture
 def context(chromium_browser):
     ctx = chromium_browser.new_context(viewport={"width": 1400, "height": 900})
     ctx.add_init_script(_KIND_MODE_JS)
+    ctx.add_init_script(_SSE_RECORDER_JS)
     yield ctx
     ctx.close()
 
@@ -186,21 +212,33 @@ def _group_count(page: Page, sid: str, form: str):
     return page.locator(f'{_TREE} [data-group-head="{sid}:{form}"] .osprey-tree-n')
 
 
+def _run_rows(page: Page) -> list[dict]:
+    """Every run row the tree shows: its run, id, status and label."""
+    return page.evaluate(
+        """(tree) => [...document.querySelectorAll(`${tree} .osprey-tree-run`)].map((r) => ({
+          run: r.dataset.run ?? null,
+          id: r.dataset.id ?? null,
+          status: r.dataset.runStatus ?? null,
+          label: r.querySelector('.osprey-list-title')?.textContent ?? null,
+        }))""",
+        _TREE,
+    )
+
+
+def _run_row_lines(rows: list[dict]) -> list[str]:
+    return [
+        f"run={row['run']} id={row['id']} status={row['status']} label={row['label']}"
+        for row in rows
+    ]
+
+
 def _expect_runs_count(page: Page, sid: str, n: int) -> None:
     """The session's Runs head reads *n*; a failure lists every run row the tree shows."""
     head = _group_count(page, sid, "runs")
     try:
         expect(head).to_have_text(str(n))
     except AssertionError as exc:
-        rows = page.evaluate(
-            """(tree) => [...document.querySelectorAll(`${tree} .osprey-tree-run`)].map((r) => ({
-              run: r.dataset.run ?? null,
-              id: r.dataset.id ?? null,
-              status: r.dataset.runStatus ?? null,
-              label: r.querySelector('.osprey-list-title')?.textContent ?? null,
-            }))""",
-            _TREE,
-        )
+        rows = _run_rows(page)
         shown = head.text_content()
         runs = [row["run"] for row in rows]
         twice = sorted({run for run in runs if runs.count(run) > 1})
@@ -208,10 +246,50 @@ def _expect_runs_count(page: Page, sid: str, n: int) -> None:
             f"Runs head reads {shown!r}, expected {n}; {len(rows)} run rows",
             f"head equals row count: {shown == str(len(rows))}",
             f"runs shown twice: {twice or 'none'}",
-            *(
-                f"run={row['run']} id={row['id']} status={row['status']} label={row['label']}"
-                for row in rows
-            ),
+            *_run_row_lines(rows),
+        ]
+        raise AssertionError("\n".join(lines)) from exc
+
+
+def _expect_run_status(page: Page, call_id: str, status: str) -> None:
+    """Run *call_id*'s row reads *status*; a failure lists every run row the tree
+    shows and the server-sent frames the page received that name the run."""
+    try:
+        expect(_run_row(page, call_id)).to_have_attribute(
+            "data-run-status", status, timeout=_TIMEOUT_MS
+        )
+    except AssertionError as exc:
+        frames: list[dict] = []
+        for frame in page.frames:
+            with suppress(Exception):
+                frames.extend(frame.evaluate("() => window.__e2eFrames ?? []"))
+        naming = [f for f in frames if call_id in f["data"]]
+        lines = [
+            f"run {call_id} never read {status!r}; run rows:",
+            *_run_row_lines(_run_rows(page)),
+            f"{len(frames)} server-sent frames received, {len(naming)} naming the run:",
+            *(f"{f['url']}: {f['data']}" for f in naming),
+        ]
+        raise AssertionError("\n".join(lines)) from exc
+
+
+def _expect_listed_once(page: Page, sid: str, row) -> None:
+    """*row* is listed once in session *sid*; a failure lists every row the session shows."""
+    try:
+        expect(row).to_have_count(1, timeout=_TIMEOUT_MS)
+    except AssertionError as exc:
+        rows = page.evaluate(
+            """(box) => [...document.querySelectorAll(`${box} .osprey-list-row`)].map((r) => ({
+              id: r.dataset.id ?? null,
+              title: r.querySelector('.osprey-list-title')?.textContent ?? null,
+            }))""",
+            f'{_TREE} [data-session-box="{sid}"]',
+        )
+        head = _group_count(page, sid, "images")
+        shown = head.text_content() if head.count() else None
+        lines = [
+            f"Images head reads {shown!r}; {row.count()} rows match, expected 1",
+            *(f"id={r['id']} title={r['title']}" for r in rows),
         ]
         raise AssertionError("\n".join(lines)) from exc
 
@@ -219,23 +297,6 @@ def _expect_runs_count(page: Page, sid: str, n: int) -> None:
 def _menu(page: Page, row, item: str) -> None:
     row.click(button="right")
     page.get_by_role("menuitem", name=item).click()
-
-
-def _pointer(page: Page) -> str:
-    return page.evaluate("() => localStorage.getItem('osprey-pty-session')")
-
-
-def _send(page: Page, prompt: str) -> None:
-    """Send *prompt* from the composer; a composer still binding keeps the text, so
-    Enter is pressed until the composer takes it."""
-    box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
-    box.fill(prompt)
-    for _ in range(20):
-        box.press("Enter")
-        with suppress(AssertionError):
-            expect(box).to_have_value("", timeout=500)
-            return
-    raise AssertionError(f"the composer never sent {prompt!r}")
 
 
 # --- writers ------------------------------------------------------------------------
@@ -252,8 +313,14 @@ def _writers(hub, key: str) -> Iterator[object]:
     """The real writers aimed at the hub's store, tagging *key*'s session.
 
     Yields the approval hook loaded as a module, the way the harness runs it.
+    The writers run in the hub's process, and the store's save and delete
+    listeners are held by the class, so a write here would also fire the
+    hub's own listeners; in a deployment the writers are other processes and
+    the hub hears of their writes through its index watcher alone. So the
+    listeners are emptied while the writers run.
     """
     from osprey.stores import artifact_store
+    from osprey.stores.artifact_store import ArtifactStore
 
     spec = importlib.util.spec_from_file_location("osprey_approval_e2e", _HOOK)
     hook = importlib.util.module_from_spec(spec)
@@ -264,6 +331,8 @@ def _writers(hub, key: str) -> Iterator[object]:
             "osprey_connectors.workspace.resolve_shared_data_root", return_value=hub.project_dir
         ),
         mock.patch.dict("os.environ", {"OSPREY_SESSION_ID": key}),
+        mock.patch.object(ArtifactStore, "_listeners", []),
+        mock.patch.object(ArtifactStore, "_delete_listeners", []),
     ):
         try:
             yield hook
@@ -385,9 +454,7 @@ def test_every_run_is_one_runs_row_and_an_awaited_one_settles_live(hub, page):
     # The operator approves the waiting call: its status arrives without a reload.
     with _writers(hub, key):
         _execute(calls["waiting"])
-    expect(_run_row(page, calls["waiting"])).to_have_attribute(
-        "data-run-status", "succeeded", timeout=_TIMEOUT_MS
-    )
+    _expect_run_status(page, calls["waiting"], "succeeded")
     _expect_runs_count(page, sid, 7)
 
 
@@ -403,14 +470,15 @@ def test_entering_an_older_transcript_keeps_its_save_and_a_terminal_clear_shows_
     expect(_session(page, _RF_AFTER_CLEAR.transcript_id)).to_have_count(1)
     expect(_session(page, _PROFILE.transcript_id)).to_have_count(1)
 
+    before = wait_for_pointer(page)
     _session(page, _RF_FIRST.transcript_id).locator(".osprey-tree-title").click()
     expect(_session(page, _RF_FIRST.transcript_id)).to_have_class(
         _re(r"\bactive\b"), timeout=_TIMEOUT_MS
     )
-    entered = _pointer(page)
+    entered = wait_for_pointer(page, other_than=before)
     assert entered and entered != _RF_FIRST.session_key, "entering must mint a new key"
 
-    _send(page, "Plot the cavity temperatures.")
+    send_prompt(page, "Plot the cavity temperatures.", timeout_ms=_TIMEOUT_MS)
     expect(_session(page, _RF_FIRST.transcript_id).locator(".osprey-tree-n")).to_have_text(
         "1", timeout=_TIMEOUT_MS
     )
@@ -440,7 +508,7 @@ def test_entering_an_older_transcript_keeps_its_save_and_a_terminal_clear_shows_
     expect(_session(page, new_tid)).to_have_count(1, timeout=_TIMEOUT_MS)
     expect(_active(page)).to_have_attribute("data-session-id", new_tid, timeout=_TIMEOUT_MS)
 
-    wait_for_last_active(page, _pointer(page))
+    wait_for_last_active(page, wait_for_pointer(page))
     page.reload(wait_until="domcontentloaded")
     wait_for_page_ready(page)
     expect(_active(page)).to_have_attribute("data-session-id", new_tid, timeout=_TIMEOUT_MS)
@@ -483,14 +551,14 @@ def test_unowned_dispatch_and_watchdog_artifacts_are_absent(hub, page):
 def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tmp_path):
     _boot(page, hub)
     # A prompt first, so the pre-/clear transcript is a session row of its own.
-    _send(page, "Check the beam current.")
+    send_prompt(page, "Check the beam current.", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.prompt == "Check the beam current." for t in hub.chat.turns))
     (first,) = [t for t in hub.chat.turns if t.prompt == "Check the beam current."]
     before = first.transcript_id
     # The new session's first summary is read before the upload and answered only
     # after the upload's frames reached the tree: an answer older than the frames.
     held = _hold_first_summary(page, known={before, *(s.transcript_id for s in SEEDED_SESSIONS)})
-    _send(page, "/clear")
+    send_prompt(page, "/clear", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.prompt.startswith("/clear") for t in hub.chat.turns))
     (cleared,) = [t for t in hub.chat.turns if t.prompt.startswith("/clear")]
     _until_held(page, held)
@@ -499,14 +567,15 @@ def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tm
     png.write_bytes(_PNG)
     # A file picked while the /clear turn still runs is refused (the composer is
     # disabled), so attach only once the composer takes input again, and see the chip.
-    box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
+    box = page.locator(COMPOSER)
     expect(box).to_be_enabled(timeout=_TIMEOUT_MS)
     page.locator("#operator-container input[type=file]").set_input_files(str(png))
     expect(page.locator("#operator-container .op-attach-chip")).to_have_count(
         1, timeout=_TIMEOUT_MS
     )
-    _send(page, "What does this screen show?")
+    send_prompt(page, "What does this screen show?", timeout_ms=_TIMEOUT_MS)
     _wait_for(lambda: any(t.uploads for t in hub.chat.turns))
+    (upload,) = [e for e in _store(hub).list_entries() if e.tool_source == "upload"]
 
     sid = cleared.transcript_id
     expect(_session(page, sid)).to_have_count(1, timeout=_TIMEOUT_MS)
@@ -523,8 +592,11 @@ def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tm
     expect(_session(page, sid).locator(".osprey-tree-n")).to_have_text("2", timeout=_TIMEOUT_MS)
     _open_session(page, sid)
     _open_group(page, sid, "images")
-    image = page.locator(f'{_TREE} [data-session-box="{sid}"] .osprey-list-row', has_text="screen")
-    expect(image).to_have_count(1, timeout=_TIMEOUT_MS)
+    expect(_group_count(page, sid, "images")).to_have_text("1", timeout=_TIMEOUT_MS)
+    image = page.locator(
+        f'{_TREE} [data-session-box="{sid}"] .osprey-list-row[data-id="{upload.id}"]'
+    )
+    _expect_listed_once(page, sid, image)
     image.click()
     frame = page.frame_locator(_ARTIFACTS_FRAME)
     expect(frame.locator("#preview-content img").first).to_be_visible(timeout=_TIMEOUT_MS)
@@ -534,8 +606,11 @@ def test_an_image_uploaded_after_clear_lands_under_the_new_session(hub, page, tm
     expect(_session(page, before)).to_have_count(1, timeout=_TIMEOUT_MS)
     _open_session(page, before)
     _open_all(page)
-    old = page.locator(f'{_TREE} [data-session-box="{before}"] .osprey-list-row', has_text="screen")
+    old = page.locator(
+        f'{_TREE} [data-session-box="{before}"] .osprey-list-row[data-id="{upload.id}"]'
+    )
     expect(old).to_have_count(0)
+    expect(_group_count(page, before, "images")).to_have_count(0)
 
 
 def _hold_first_summary(page: Page, known: set[str]) -> list:
@@ -601,12 +676,13 @@ def test_a_session_name_click_reveals_its_last_artifact_and_every_return_resumes
     expect(_active(page)).to_have_attribute(
         "data-session-id", _RF_AFTER_CLEAR.transcript_id, timeout=_TIMEOUT_MS
     )
+    before = wait_for_pointer(page)
     _session(page, sid).locator(".osprey-tree-title").click()
     expect(_active(page)).to_have_attribute("data-session-id", sid, timeout=_TIMEOUT_MS)
     expect(_row(page, profile.id)).to_have_attribute("aria-selected", "true", timeout=_TIMEOUT_MS)
 
     # Reload: the same session, the artifact shown in the docked panel.
-    wait_for_last_active(page, _pointer(page))
+    wait_for_last_active(page, wait_for_pointer(page, other_than=before))
     page.reload(wait_until="domcontentloaded")
     wait_for_page_ready(page)
     expect(_active(page)).to_have_attribute("data-session-id", sid, timeout=_TIMEOUT_MS)
@@ -639,11 +715,10 @@ def test_a_session_name_click_reveals_its_last_artifact_and_every_return_resumes
     expect(_active(page)).to_have_attribute("data-session-id", sid, timeout=_TIMEOUT_MS)
 
     # The pen button opens a new session, and a reload stays on it.
+    before = wait_for_pointer(page)
     page.locator("button.op-session-new").click()
-    expect(_active(page)).to_have_attribute(
-        "data-session-id", f"key:{_pointer(page)}", timeout=_TIMEOUT_MS
-    )
-    minted = _pointer(page)
+    minted = wait_for_pointer(page, other_than=before)
+    expect(_active(page)).to_have_attribute("data-session-id", f"key:{minted}", timeout=_TIMEOUT_MS)
     wait_for_last_active(page, minted)
     page.reload(wait_until="domcontentloaded")
     wait_for_page_ready(page)
@@ -750,7 +825,7 @@ def test_a_session_click_while_streaming_asks_and_another_session_never_opens_in
     expect(_active(page)).to_have_attribute("data-session-id", before)
 
     hub.chat.delay_s = 30.0
-    _send(page, "Scan the corrector currents.")
+    send_prompt(page, "Scan the corrector currents.", timeout_ms=_TIMEOUT_MS)
     expect(page.locator("#operator-container")).to_have_class(
         _re(r"\bstreaming\b"), timeout=_TIMEOUT_MS
     )
@@ -814,7 +889,7 @@ def test_a_panel_closed_in_one_session_is_back_on_returning_to_another(hub, page
 def test_a_name_arrives_live_and_rename_reverts_and_the_switcher_switches(hub, page):
     _boot(page, hub)
     hub.naming.delay_s = 3.0
-    _send(page, "Measure the beam lifetime now.")
+    send_prompt(page, "Measure the beam lifetime now.", timeout_ms=_TIMEOUT_MS)
     row = _active(page)
     expect(row).to_contain_text("naming…", timeout=_TIMEOUT_MS)
     title = row.locator(".osprey-tree-title")
@@ -878,6 +953,9 @@ def _many_sessions(project_dir: Path, session_dir: Path) -> None:  # noqa: ARG00
 @pytest.fixture
 def crowded_hub():
     with hermetic_hub(e2e=True, seed=_many_sessions) as running:
+        # The record ingests the seeded transcripts on its first read. Done
+        # here, that cost is not part of the page's wait for its first listing.
+        running.record.ingest()
         yield running
 
 
@@ -1050,7 +1128,7 @@ def test_deleting_a_past_session_drops_its_row_and_its_artifacts(hub, page):
     expect(_active(page)).to_have_attribute(
         "data-session-id", _RF_AFTER_CLEAR.transcript_id, timeout=_TIMEOUT_MS
     )
-    wait_for_last_active(page, _pointer(page))
+    wait_for_last_active(page, wait_for_pointer(page))
 
     # The session the Agent is on offers Delete… disabled.
     current.click(button="right")

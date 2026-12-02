@@ -396,6 +396,100 @@ class TestPrepareBlock:
         assert caught.value.record_kind == "model"
         assert detail in caught.value.detail
 
+    def test_no_level_is_stated_by_default(self, deck: Path) -> None:
+        block = engine.prepare(deck, _settings(pickup=PICKUP)).turn_by_turn
+        assert block.levels == ()
+        assert block.level_of("BPM1") is None
+
+    def test_a_levels_item_states_the_sum_and_the_buttons_of_its_monitors(self, deck: Path) -> None:
+        items = [
+            {"elements": ["BPM1"], "sum": 0.86, "buttons": [0.9, 0.95, 1.0, 1.05]},
+            {"elements": ["BPM2"], "buttons": 0.94},
+        ]
+        block = engine.prepare(deck, _settings(pickup=PICKUP, levels=items)).turn_by_turn
+        assert block.level_of("BPM1") == turn.MonitorLevel(0.86, (0.9, 0.95, 1.0, 1.05))
+        assert block.level_of("BPM2") == turn.MonitorLevel(1.0, (0.94,) * 4)
+        assert block.level_of("Q") is None
+
+    def test_a_sum_level_needs_no_pickup(self, deck: Path) -> None:
+        items = [{"elements": ["BPM1", "BPM2"], "sum": 2}]
+        block = engine.prepare(deck, _settings(levels=items)).turn_by_turn
+        assert block.level_of("BPM1") == block.level_of("BPM2") == turn.MonitorLevel(2.0, None)
+
+    def test_one_number_is_every_button_of_the_monitors_own_pickup(self, deck: Path) -> None:
+        two = {
+            "shape": "round",
+            "radius": 0.02,
+            "buttons": [0.0, 180.0],
+            "diameter": 0.006,
+            "x": {"plus": [1], "minus": [2]},
+            "y": {"plus": [1], "minus": [2], "scale": 0.01},
+        }
+        block = engine.prepare(
+            deck,
+            _settings(
+                pickup=PICKUP,
+                pickups=[{"elements": ["BPM2"], **two}],
+                levels=[{"elements": ["BPM1", "BPM2"], "buttons": 0.5}],
+            ),
+        ).turn_by_turn
+        assert block.level_of("BPM1").buttons == (0.5,) * 4
+        assert block.level_of("BPM2").buttons == (0.5,) * 2
+
+    @pytest.mark.parametrize(
+        ("block", "detail"),
+        [
+            ({"levels": {"elements": ["BPM1"], "sum": 1.0}}, ".levels is not a list"),
+            ({"levels": ["BPM1"]}, ".levels[0] is not a map"),
+            ({"levels": [{"sum": 0.9}]}, ".levels[0].elements is None"),
+            ({"levels": [{"elements": "BPM1", "sum": 0.9}]}, ".levels[0].elements is 'BPM1'"),
+            ({"levels": [{"elements": [], "sum": 0.9}]}, ".levels[0].elements is []"),
+            ({"levels": [{"elements": ["BPM1"]}]}, ".levels[0] states no level"),
+            (
+                {"levels": [{"elements": ["BPM1"], "sum": 0.9, "gain": 1.0}]},
+                ".levels[0] carries unknown keys gain",
+            ),
+            (
+                {"levels": [{"elements": ["BPM1", "NOPE"], "sum": 0.9}]},
+                ".levels[0]: element NOPE selects no element",
+            ),
+            (
+                {"levels": [{"elements": ["BPM1"], "sum": 0.9}, {"elements": ["BPM1"], "sum": 1}]},
+                ".levels[1] names element BPM1 a second time",
+            ),
+            ({"levels": [{"elements": ["BPM1"], "sum": 0}]}, ".levels[0].sum is 0"),
+            ({"levels": [{"elements": ["BPM1"], "sum": -0.5}]}, ".levels[0].sum is -0.5"),
+            ({"levels": [{"elements": ["BPM1"], "sum": float("inf")}]}, ".levels[0].sum is inf"),
+            ({"levels": [{"elements": ["BPM1"], "sum": float("nan")}]}, ".levels[0].sum is nan"),
+            ({"levels": [{"elements": ["BPM1"], "sum": True}]}, ".levels[0].sum is True"),
+            ({"levels": [{"elements": ["BPM1"], "sum": "0.9"}]}, ".levels[0].sum is '0.9'"),
+            (
+                {"levels": [{"elements": ["BPM1"], "buttons": 0.9}]},
+                ".levels[0].buttons states button levels for BPM1, which states no pickup",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": [0.9, 0.9]}]},
+                ".levels[0].buttons states 2 levels for BPM1, whose pickup has 4 buttons",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": [1, 1, 0.0, 1]}]},
+                ".levels[0].buttons[2] is 0.0",
+            ),
+            (
+                {"pickup": PICKUP, "levels": [{"elements": ["BPM1"], "buttons": None}]},
+                ".levels[0].buttons is None",
+            ),
+        ],
+        ids=lambda value: str(value)[:60],
+    )
+    def test_level_refusals(self, deck: Path, block: Any, detail: str) -> None:
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.prepare(deck, _settings(**block), model="SR")
+        assert caught.value.kind == "engine-invalid"
+        assert caught.value.record_id == "SR"
+        assert caught.value.record_kind == "model"
+        assert detail in caught.value.detail
+
     def test_a_missing_table_is_named_with_its_resolved_path(self, deck: Path) -> None:
         with pytest.raises(FacilityBuildError) as caught:
             engine.prepare(deck, _settings(pickup=TABLE), model="SR")
@@ -570,6 +664,9 @@ class TestDescribe:
             (_kick("K:EMPTY", plane="x", pulse=[]), "pulse [] is not a list of numbers"),
             (_kick("K:WORD", plane="x", pulse=[1.0, "half"]), "is not a list of numbers"),
             (_kick("K:ONE", plane="x", pulse=1.0), "is not a list of numbers"),
+            (_kick("K:START", plane="x", start="on"), "start 'on' is not a number"),
+            (_kick("K:INF", plane="x", start=float("inf")), "is not a number"),
+            (_kick("K:TRUE", plane="x", start=True), "start True is not a number"),
             (_kick("K:MORE", plane="x", attribute="KickAngle"), "beside attribute"),
         ],
         ids=lambda value: value["address"] if isinstance(value, dict) else str(value)[:30],
@@ -812,6 +909,11 @@ class TestStartValues:
     def test_a_pulsed_kick_starts_at_zero(self, deck: Path) -> None:
         values = engine.start_values(deck, [_kick("K:KICK", plane="x")], _settings())
         assert values == {"K:KICK": 0.0}
+
+    def test_a_pulsed_kick_starts_at_its_stated_start(self, deck: Path) -> None:
+        # In the record's own unit: the scale makes it the kick, not the start value.
+        record = _kick("K:KICK", plane="x", scale=2.5e-4, start=4.9)
+        assert engine.start_values(deck, [record], _settings()) == {"K:KICK": 4.9}
 
     @pytest.mark.parametrize(("element", "count"), [("NOPE", 0), ("D", 2)])
     def test_a_pulsed_kicks_element_is_held_once(
