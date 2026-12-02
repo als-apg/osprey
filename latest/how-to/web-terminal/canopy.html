@@ -1150,7 +1150,13 @@ closes comes back with the closed-tabs toast’s <strong>Undo</strong> or <stron
 closed</strong>.</p></li>
 <li><p><strong>Author</strong> — create, edit or delete a screen in your personal store,
 convert a legacy panel (<code class="docutils literal notranslate"><span class="pre">.bob</span></code>, <code class="docutils literal notranslate"><span class="pre">.opi</span></code>, <code class="docutils literal notranslate"><span class="pre">.edl</span></code>, <code class="docutils literal notranslate"><span class="pre">.ui</span></code>), or ask for a
-screen to join the library (<code class="docutils literal notranslate"><span class="pre">request_push</span></code>). Each call asks you first.</p></li>
+screen to join the library (<code class="docutils literal notranslate"><span class="pre">request_push</span></code>). The first edit to your
+drafts asks you, and the card offers <strong>Allow draft edits for this session</strong>:
+one answer for the creating, editing and converting that building a screen
+takes, until the chat session ends. Deleting a draft and asking for a
+library review ask on every call. A deployment sets
+<code class="docutils literal notranslate"><span class="pre">approval.tools.&lt;tool&gt;:</span> <span class="pre">always</span></code> to have a draft tool ask every time, or
+<code class="docutils literal notranslate"><span class="pre">skip</span></code> to have it never ask.</p></li>
 </ul>
 <p>The agent never writes a channel through CANOPY: its writes stay on OSPREY’s
 own write tools and their approval. Your own actions win: if you change the
