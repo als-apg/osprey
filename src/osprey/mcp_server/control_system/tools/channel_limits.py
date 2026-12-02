@@ -100,7 +100,7 @@ def _build_summary(validator) -> dict:
             "has_step_limit": has_step,
             "has_range": has_range,
             "confirm_breakdown": {"true": confirmed, "false": total - confirmed},
-            "version": validator._raw_db.get("_version"),
+            "version": validator.database_version,
         },
         "access_details": {
             # The posture's own fields are restated so that the two the caller

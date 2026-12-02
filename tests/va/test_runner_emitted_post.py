@@ -37,9 +37,6 @@ ARRAYS = {f"ZZ:TBT{index}": np.arange(5, dtype=float) + index for index in range
 class _StandInRunner:
     """The members of ``lume_pva_apg.runner.Runner`` these tests reach."""
 
-    # The base class's default: a pass is a periodic one only when it says so.
-    _pass_is_tick: bool = False
-
     def _post_outputs(self, out_values: dict[str, Any], ts: float) -> None:  # noqa: ARG002  # pragma: no cover
         raise AssertionError("the post is recorded by the test")
 
@@ -99,7 +96,7 @@ class _Model:
         self.emit_after_first_post: tuple[str, ...] = ()
         self.advanced = 0
         self.reads: list[list[str]] = []
-        self._faulted: dict[str, Any] = {}
+        self.faulted: dict[str, Any] = {}
 
     def after_post(self, count: int) -> None:
         if count == 1:
@@ -147,8 +144,6 @@ def _runner(module: Any, model: _Model, *, fast_due: bool) -> Any:
     runner._served = {}
     runner._written = frozenset()
     runner._write_pass = False
-    # The base class's own mark for a periodic pass; the stand-in base has none.
-    runner._pass_is_tick = False
     runner._health_file = None
     runner._surface = _Surface()
     runner._evaluate_severity = lambda names: frozenset()
@@ -243,12 +238,13 @@ def test_a_shot_at_the_values_last_posted_is_posted_and_forced_by_any_pass(
     model = _Model(held, emitted=tuple(shot))
     runner = _runner(module, model, fast_due=False)
     runner._served = {**held, **{name: array.copy() for name, array in ARRAYS.items()}}
-    runner._pass_is_tick = kind == "tick"
     runner._write_pass = kind == "write"
     runner._written = frozenset({"ZZ:OTHER0"}) if kind == "write" else frozenset()
 
     if kind == "timed":
         runner._run_timed(False)
+    elif kind == "tick":
+        runner._publish(dict(held), 0.0, written=None, periodic=True)
     else:
         module.ModelRunner._post_outputs(runner, dict(held), 0.0)
 
@@ -288,3 +284,30 @@ def test_a_sliced_post_without_emitted_names_slices_as_before(
         ["ZZ:OTHER0", "ZZ:OTHER1"],
         ["ZZ:OTHER2", "ZZ:OTHER3"],
     ]
+
+
+def test_the_runner_reads_the_read_faults_off_the_models_public_faulted(
+    serving: tuple[Any, Any],
+) -> None:
+    """The composite's public ``faulted`` map is read; only a fault with a ``read`` holds its name."""
+    _, module = serving
+    model = _Model({FAST: 1.0, FLAG: 1})
+    model.faulted = {
+        FAST: types.SimpleNamespace(read=lambda value_type, snapshot: snapshot),
+        FLAG: types.SimpleNamespace(read=None),
+    }
+    runner = _runner(module, model, fast_due=False)
+
+    assert runner._read_faulted() == frozenset({FAST})
+
+
+def test_a_model_without_a_faulted_map_reads_as_holding_no_read_faults(
+    serving: tuple[Any, Any],
+) -> None:
+    """A model that is not a composite has no ``faulted`` attribute: it holds no names."""
+    _, module = serving
+    model = _Model({FAST: 1.0, FLAG: 1})
+    del model.faulted
+    runner = _runner(module, model, fast_due=False)
+
+    assert runner._read_faulted() == frozenset()

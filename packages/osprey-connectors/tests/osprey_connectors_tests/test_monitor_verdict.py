@@ -168,7 +168,7 @@ class TestTheSwitchDecides:
         assert (await connector.write_channel("A:SP", 1.0)).outcome is WriteOutcome.CONFIRMED
 
         control_context.set_switch(
-            [TARGET_LIVE], "off", path=control_context._record_path_under(root)
+            [TARGET_LIVE], "off", path=control_context.record_path_under(root)
         )
         control_context.invalidate_cache()
         result = await connector.write_channel("A:SP", 2.0)
@@ -300,7 +300,7 @@ class TestTheEarlierTermsRefuseFirst:
     @pytest.mark.asyncio
     async def test_an_unreadable_record_is_refused_as_unavailable(self, tier, root):
         tier(ALLOWED)
-        write_payload(control_context._record_path_under(root), "not a record")
+        write_payload(control_context.record_path_under(root), "not a record")
         connector = _built(TARGET_LIVE)
 
         result = await connector.write_channel("A:SP", 1.0)

@@ -1,11 +1,13 @@
 """The public spellings of what callers used to read through private names.
 
 Each name here is reached by its public import path and read for the value it
-answers in each case a caller meets; the properties are read-only.
+answers in each case a caller meets; the properties are read-only. The last
+test holds the conftest and its guards to public names only.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 from pathlib import Path
@@ -28,6 +30,7 @@ from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.view import SCHEMAS
 from osprey_connectors_tests._fake_connector import FakeConnector
 from osprey_connectors_tests._harness import isolated_connector_registries
+from osprey_connectors_tests._paths import REPO_ROOT
 
 TYPE_MODE_KEY = "control_system.connector.epics.limits_checking.mode"
 DEPLOYMENT_MODE_KEY = "control_system.limits_checking.mode"
@@ -321,3 +324,60 @@ def test_record_path_under_names_the_record_this_process_reads(
 
     assert path == control_context.record_path()
     assert path.parent.parent == control_context_root / STATE_DIR_NAME
+
+
+# -- the conftest reaches the package through public names only --------------
+
+_CONFTEST_FILES = (
+    REPO_ROOT / "packages/osprey-connectors/tests/conftest.py",
+    REPO_ROOT / "packages/osprey-connectors/tests/osprey_connectors_tests/_harness/_guards.py",
+)
+
+
+def _private_connector_names(source: str) -> list[str]:
+    """Every dotted ``osprey_connectors`` name *source* reaches that has a private part."""
+    tree = ast.parse(source)
+    reached: set[str] = set()
+    bound: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            if node.module.split(".")[0] != "osprey_connectors":
+                continue
+            for alias in node.names:
+                dotted = f"{node.module}.{alias.name}"
+                reached.add(dotted)
+                bound[alias.asname or alias.name] = dotted
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] == "osprey_connectors":
+                    reached.add(alias.name)
+                    bound[alias.asname or "osprey_connectors"] = (
+                        alias.name if alias.asname else "osprey_connectors"
+                    )
+    for node in ast.walk(tree):
+        chain: list[str] = []
+        value: ast.expr = node if isinstance(node, ast.Attribute) else ast.Constant(None)
+        while isinstance(value, ast.Attribute):
+            chain.append(value.attr)
+            value = value.value
+        if isinstance(value, ast.Name) and value.id in bound:
+            reached.add(".".join([bound[value.id], *reversed(chain)]))
+    return sorted(name for name in reached if any(part.startswith("_") for part in name.split(".")))
+
+
+@pytest.mark.parametrize("path", _CONFTEST_FILES, ids=lambda path: path.name)
+def test_the_conftest_reaches_no_private_connector_name(path: Path) -> None:
+    assert _private_connector_names(path.read_text(encoding="utf-8")) == []
+
+
+def test_the_scan_finds_a_private_name() -> None:
+    source = (
+        "from osprey_connectors.logger import _QUIET\n"
+        "from osprey_connectors import types as t\n"
+        "t._MEMO.clear()\n"
+    )
+    assert _private_connector_names(source) == [
+        "osprey_connectors.logger._QUIET",
+        "osprey_connectors.types._MEMO",
+        "osprey_connectors.types._MEMO.clear",
+    ]
