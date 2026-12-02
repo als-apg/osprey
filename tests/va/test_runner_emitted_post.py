@@ -99,7 +99,7 @@ class _Model:
         self.emit_after_first_post: tuple[str, ...] = ()
         self.advanced = 0
         self.reads: list[list[str]] = []
-        self._faulted: dict[str, Any] = {}
+        self.faulted: dict[str, Any] = {}
 
     def after_post(self, count: int) -> None:
         if count == 1:
@@ -288,3 +288,30 @@ def test_a_sliced_post_without_emitted_names_slices_as_before(
         ["ZZ:OTHER0", "ZZ:OTHER1"],
         ["ZZ:OTHER2", "ZZ:OTHER3"],
     ]
+
+
+def test_the_runner_reads_the_read_faults_off_the_models_public_faulted(
+    serving: tuple[Any, Any],
+) -> None:
+    """The composite's public ``faulted`` map is read; only a fault with a ``read`` holds its name."""
+    _, module = serving
+    model = _Model({FAST: 1.0, FLAG: 1})
+    model.faulted = {
+        FAST: types.SimpleNamespace(read=lambda value_type, snapshot: snapshot),
+        FLAG: types.SimpleNamespace(read=None),
+    }
+    runner = _runner(module, model, fast_due=False)
+
+    assert runner._read_faulted() == frozenset({FAST})
+
+
+def test_a_model_without_a_faulted_map_reads_as_holding_no_read_faults(
+    serving: tuple[Any, Any],
+) -> None:
+    """A model that is not a composite has no ``faulted`` attribute: it holds no names."""
+    _, module = serving
+    model = _Model({FAST: 1.0, FLAG: 1})
+    del model.faulted
+    runner = _runner(module, model, fast_due=False)
+
+    assert runner._read_faulted() == frozenset()

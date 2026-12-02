@@ -438,8 +438,8 @@ To customize something OSPREY generates — a rule, an agent, a service template
 
 The artifact is **moved** out of ``build/`` and into the matching convention
 slot of the repository's profile — ``rules/safety`` lands at
-``<profile>/rules/safety.md``, ``services/postgresql`` at
-``<profile>/services/postgresql/``. A claimed skill, agent, rule, output style
+``<profile>/agent/rules/safety.md``, ``services/postgresql`` at
+``<profile>/ops/services/postgresql/``. A claimed skill, agent, rule, output style
 or hook is named by its path (``rules/safety``) wherever ``profile.yml`` or a
 login listed its bare name. Edit it there, then rebuild:
 

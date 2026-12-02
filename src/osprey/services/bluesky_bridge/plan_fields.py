@@ -27,6 +27,19 @@ field's own metadata when it is the outermost annotation: spelled
 all, which is a plan whose channel no consumer collects (pinned by this
 module's tests).
 
+A channel the plan itself states, and no operator chooses, is a role field
+whose default is `fixed`::
+
+    class PARAMS(BaseModel):
+        span: float = Field(1.0, gt=0)
+        monitors: ReadableChannels = fixed(["MON:1", "MON:2"])
+
+It stays a parameter of the run: the resolved arguments state it, so every
+consumer that reads channels out of the arguments reads it like a typed one.
+What changes is who may choose it: the form draws no control for it, and the
+model itself refuses any value but the one the plan states, so every judge of
+a run's arguments refuses it, the worker's own validation included.
+
 Two properties consumers rely on:
 
 - **The role is additive.** It constrains nothing and validates nothing; it only
@@ -66,9 +79,9 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Annotated, Any, Final, Literal, get_args, get_origin
 
-from pydantic import BaseModel, Field, RootModel, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, Field, RootModel, TypeAdapter, ValidationError
 from pydantic.fields import FieldInfo
-from pydantic_core import to_jsonable_python
+from pydantic_core import PydanticCustomError, to_jsonable_python
 
 CHANNEL_ROLE_KEY: Final = "x-channel-role"
 """JSON-schema key under which a field's declared channel role is serialized."""
@@ -154,6 +167,51 @@ OptionalTriggeredChannel = Annotated[
 OptionalReadableChannel = Annotated[str | None, Field(json_schema_extra=_role_extra(READABLE_ROLE))]
 """`ReadableChannel` for a parameter that may be left unset -- see
 `OptionalMovableChannel` for why the union lives inside the annotation."""
+
+
+FIXED_KEY: Final = "x-fixed"
+"""JSON-schema key marking a channel field whose value the plan states."""
+
+
+class _Only:
+    """A field validator that passes one value and refuses every other."""
+
+    def __init__(self, value: str | tuple[str, ...]) -> None:
+        self._value = value
+
+    def __call__(self, value: Any) -> Any:
+        given = value if isinstance(value, str) else tuple(value)
+        if given != self._value:
+            raise PydanticCustomError(
+                "fixed_field", "the plan fixes this field; it takes no value but the plan's own"
+            )
+        return value
+
+
+def fixed(channels: str | Sequence[str]) -> Any:
+    """The default of a channel field the plan states and no operator chooses.
+
+    *channels* is the field's whole value: one name for a single-channel type,
+    the list of names for a list type. The field keeps its role, so the
+    channels are declared exactly as typed ones are. Two things are added:
+
+    - the field's own validation refuses any value but *channels* (an error of
+      type ``fixed_field``), wherever the model judges a value: a typed draft
+      value, a queued set, the worker's validation of an item;
+    - the field's JSON schema carries `FIXED_KEY`, which the form reads to
+      draw no control.
+
+    The mark decides who chooses the value, never what is checked: every check
+    of a run reads the channels its arguments state.
+    """
+    stated = channels if isinstance(channels, str) else tuple(channels)
+    default = stated if isinstance(stated, str) else list(stated)
+    info = FieldInfo(default=default, json_schema_extra={FIXED_KEY: True})
+    # Field metadata is what pydantic applies to the field's type, so the
+    # refusal travels with the field into the model and into any adapter built
+    # from it (pinned by this module's tests).
+    info.metadata.append(AfterValidator(_Only(stated)))
+    return info
 
 
 # ---------------------------------------------------------------------------
@@ -326,6 +384,75 @@ def declared_channels(model_cls: type[BaseModel], params: Any) -> list[str]:
         for name in collect_channels(model_cls, params, role):
             ordered.setdefault(name, None)
     return list(ordered)
+
+
+def _is_fixed(field: FieldInfo) -> bool:
+    """Whether *field*'s schema carries the `fixed` mark."""
+    extra = field.json_schema_extra
+    return isinstance(extra, dict) and extra.get(FIXED_KEY) is True
+
+
+def _holds_its_value(field: FieldInfo) -> bool:
+    """Whether *field* refuses every value but one, as `fixed` makes it."""
+    return any(
+        isinstance(item, AfterValidator) and isinstance(item.func, _Only) for item in field.metadata
+    )
+
+
+def fixed_fields(model_cls: type[BaseModel]) -> list[str]:
+    """The names of *model_cls*'s own fields the plan fixes, in declaration order."""
+    return [name for name, field in model_cls.model_fields.items() if _is_fixed(field)]
+
+
+def _nested_fixed(
+    model_cls: type[BaseModel], prefix: str, seen: frozenset[type[BaseModel]]
+) -> Iterator[str]:
+    """The path of every fixed field on a model nested in *model_cls*."""
+    for name, field in model_cls.model_fields.items():
+        for nested, through_container in _nested_models(field.annotation, through_container=False):
+            if nested in seen:
+                continue
+            sub_prefix = f"{prefix}{name}[]." if through_container else f"{prefix}{name}."
+            for sub_name, sub_field in nested.model_fields.items():
+                if _is_fixed(sub_field):
+                    yield f"{sub_prefix}{sub_name}"
+            yield from _nested_fixed(nested, sub_prefix, seen | {nested})
+
+
+def check_fixed_fields(model_cls: type[BaseModel]) -> None:
+    """Refuse *model_cls* if a field it fixes is one the mark cannot hold for.
+
+    A fixed field is a channel field of the model itself, made by `fixed`:
+
+    - it declares a role, because only a channel has to be a parameter to be
+      reached; any other constant is a constant of the plan file;
+    - its value is stated through `fixed`, because that is what makes the
+      field refuse every other value; the schema mark alone hides a field the
+      model does not hold;
+    - it is the model's own field, because the form hides the model's own
+      fields; a nested model's field is drawn inside its parent's control.
+
+    Raises:
+        ValueError: naming the first such field and what it lacks.
+    """
+    for name, field in model_cls.model_fields.items():
+        if not _is_fixed(field):
+            continue
+        if _field_role(field) is None:
+            raise ValueError(
+                f"PARAMS field {name!r} is fixed but declares no channel role: only a channel "
+                f"field can be fixed, any other constant belongs in the plan file"
+            )
+        if not _holds_its_value(field):
+            raise ValueError(
+                f"PARAMS field {name!r} is fixed but states no value: give it its channels "
+                f"as fixed(...)"
+            )
+    for path in _nested_fixed(model_cls, "", frozenset({model_cls})):
+        raise ValueError(
+            f"PARAMS field {path!r} is fixed on a nested model: a fixed channel field must be "
+            f"an own field of PARAMS"
+        )
 
 
 # ---------------------------------------------------------------------------

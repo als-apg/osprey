@@ -6,4 +6,4 @@ it. Every input is named on the command line: `--facility` and `--tables` are
 required, `--repo` is gone, and `--theme` names the theme file the drawing
 colours are held against. The package is not published on PyPI: install it
 from a checkout with `pip install ./packages/osprey-panels`, then
-`osprey-panels write --facility build/facility.json --tables data/facility/panels --out <dir>`.
+`osprey-panels write --facility build/facility.json --tables <rule tables dir> --out <dir>`.

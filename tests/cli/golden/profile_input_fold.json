@@ -30,12 +30,12 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "ead9b871550e0040e3bdbf95d9423599e7fd5855e22528577151bf856e9259e5"
+        "digest": "d38fee734bd2a7ab9caa952e7ae0f73da0aea0a94806584cae90437db5d8d736"
       },
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "92d2d438028f6105493324056b252a982955d541a4ec77dc13f2b3793495fc97"
+        "digest": "dc0ee795fb6a2ab780f066f3c377692d04e72689c076a9530bec7d0cd5d63601"
       },
       {
         "key": "web/canopy/collections/",
@@ -60,12 +60,12 @@
       {
         "key": "agent/context/",
         "label": "convention:web-terminal-context",
-        "digest": "96d3dc668492f5d17e248c1cac65b61880d8dae2a349f491ef647dc2883d9f44"
+        "digest": "c61ffb64e1359cb33da25dc6f72df91e969a68bba360eef3b48612dd6bb0c27d"
       },
       {
         "key": "triggers.yml",
         "label": "triggers",
-        "digest": "0270610de58a1b1a7b26e4da12b9686ecd8fbe0f81a71ed07a755a082174c8d4"
+        "digest": "8956e9d9a00bab590acb4e1e058c61d06d6c107dbcf509e52ecbbeda40d06bab"
       },
       {
         "key": "tiers/admin.yml",
@@ -75,7 +75,7 @@
       {
         "key": "tiers/channel-finder.yml",
         "label": "tier",
-        "digest": "02c8ee58ad56dc1452df8d6669bbbab12632fd7f5d3e4c8e04c7cfa0c6c511fd"
+        "digest": "c1d7a638c6ba8c67a409d545bca0cfd31023e8438a951f00636af22a0369bcf7"
       },
       {
         "key": "tiers/knowledge.yml",
@@ -85,7 +85,7 @@
       {
         "key": "tiers/logbook.yml",
         "label": "tier",
-        "digest": "e49e7d706d3cf90fb8b2d44fa0bc3072294d4b8e887f2201c38094a1815e445e"
+        "digest": "448b3baa8cde505c621fe3937adb9e4b78a61f4e1ca38b3488552ec532af966d"
       },
       {
         "key": "tiers/readonly.yml",
@@ -98,7 +98,7 @@
         "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
       }
     ],
-    "profile_hash": "sha256:79a38715a53c9361a6f34f0f9ff7c94fc3892f94e2cc4c47f7d0b38b3234df4f",
+    "profile_hash": "sha256:679092444e14c311e5dc02ae879b2495d2e5cee7665307b2949f03470dff22d4",
     "preset_hash": "sha256:df1db339234e046d52d74cd7f9b2b37eaa9fd2ac65724142c8db8acff53c878c"
   }
 }

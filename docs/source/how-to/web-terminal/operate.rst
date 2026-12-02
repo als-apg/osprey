@@ -216,8 +216,9 @@ Beneath the composer, a context meter shows how full the context window is.
 From 80 percent it suggests ``/compact`` or a new conversation.
 On the same line, a tag shows the name of the model that answers in the chat.
 Hover over the tag to see the full model ID. Click it to switch to another
-model the provider serves, between turns; a new conversation starts on the
-default model again.
+model the provider serves, between turns; it answers from the next prompt.
+A new conversation, or a switch to the terminal and back, returns to the
+deployment's model.
 
 Attaching a file
 ~~~~~~~~~~~~~~~~
@@ -803,8 +804,8 @@ and the terminal shows *No room to reattach <panel>.*
 
 Closing the window closes the pane. Reloading the window (Cmd+R) keeps the
 pane in it. After you reload the terminal, the windows are closed and their
-panes are back in place. The terminal's keyboard shortcuts do not work in the
-window.
+panes are back in place. In the window, ⌘⇧L (Ctrl+Shift+L) switches between
+light and dark. The terminal's other keyboard shortcuts do not work there.
 
 .. note::
 
@@ -822,6 +823,9 @@ The More menu
 role at the top. It holds the theme
 (see :doc:`theming`), **Settings**, the tour and the **Activity log**
 (see :ref:`agent-record-read-a-session`).
+
+⌘⇧L (Ctrl+Shift+L on other systems) switches between light and dark. So does
+a right-click where the terminal has no other menu.
 
 .. _web-terminal-sign-out:
 

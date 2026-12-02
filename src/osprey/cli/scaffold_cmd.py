@@ -1441,7 +1441,7 @@ def claim(name, repo):
 
     The profile is the source of truth, so claiming an artifact means putting it
     where the profile keeps that kind of artifact — agent/rules/safety.md,
-    agent/skills/orbit-check/, services/postgresql/. A file moves as a file;
+    agent/skills/orbit-check/, ops/services/postgresql/. A file moves as a file;
     skills and services move as whole directories. The next build copies it back
     into the build zone and registers it as user-owned, so a rebuild never
     overwrites it and prune never unlinks it.

@@ -223,7 +223,9 @@ def test_a_pin_the_agent_file_overrides_is_refused(tmp_path):
     errors = agent_model_pin_errors(agents, {"logbook-search": "gpt-6-luna"}, [])
 
     assert len(errors) == 1
-    assert "gpt-6-luna is not what agents/logbook-search.md runs (claude-sonnet-5)" in errors[0]
+    assert (
+        "gpt-6-luna is not what agent/agents/logbook-search.md runs (claude-sonnet-5)" in errors[0]
+    )
 
 
 def test_a_pin_on_an_agent_file_with_no_model_line_is_refused(tmp_path):

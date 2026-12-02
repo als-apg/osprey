@@ -1,6 +1,6 @@
 # The gchat-bridge service pulls Google Chat events from a Pub/Sub subscription
 # and dispatches mentions of the Chat app through the osprey.dispatch pair (see
-# src/osprey/bridges/google_chat/). It is a subscriber, not a server: it opens
+# the osprey.bridges.google_chat package). It is a subscriber, not a server: it opens
 # no listening socket, so it publishes no ports and declares no healthcheck.
 # Its image is built from the Dockerfile beside this file unless
 # services.gchat_bridge.image names a different image, which this file then runs as
@@ -103,6 +103,10 @@ services:
       # config without the key (hand-edited or older) renders the default, on.
       # `sameas false` so that only an explicit false turns mentions off.
       GCHAT_MENTIONS: "true"
+      # Whether the "on it" reply becomes a card showing what the run is doing
+      # until the answer arrives. From the profile's gchat_bridge.progress_card,
+      # with the same rule: only an explicit false turns the card off.
+      GCHAT_PROGRESS_CARD: "true"
 
       # External dispatcher: supplied by the deploy environment/.env, and
       # REQUIRED (`:?`) rather than a bare reference. Compose resolves an unset

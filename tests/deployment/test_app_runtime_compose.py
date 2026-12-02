@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.bluesky_bridge_connection import SECOND_LANE_KEYS
 from osprey.deployment.compose_generator import _inject_project_metadata, service_render_context
 from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.host_binding import BUNDLED_HOST_BINDINGS
@@ -80,10 +81,11 @@ def _render(
     qmd: dict[str, Any] | None = None,
     qmd_deployed: bool = True,
     deployment: dict[str, Any] | None = None,
+    lanes: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     block = row if row is not None else _row()
-    services = {KEY: copy.deepcopy(block)}
-    deployed = [KEY]
+    services = {KEY: copy.deepcopy(block), **copy.deepcopy(lanes or {})}
+    deployed = [KEY, *(lanes or {})]
     if qmd is not None:
         services["qmd"] = copy.deepcopy(qmd)
         deployed += ["qmd"] if qmd_deployed else []
@@ -98,6 +100,7 @@ def _render(
     )
     context = {
         **config,
+        "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
         "service_key": KEY,
         "service": config["services"][KEY],
         "panel_grant": panel_grant or {"credentials": []},
@@ -237,6 +240,51 @@ def test_the_corpus_fact_does_not_mutate_the_shared_config() -> None:
     assert "corpus_mounts" not in config["services"][KEY], "the input was mutated"
 
 
+#: A first plan lane and a second one, as a two-lane deployment renders them.
+SECOND_LANE = next(iter(SECOND_LANE_KEYS.values()))
+LANES = {"bluesky": {"port": 10480}, SECOND_LANE: {"port": 10481}}
+
+
+def _bridge_urls(svc: dict[str, Any]) -> dict[str, str]:
+    return {k: v for k, v in svc["environment"].items() if k.endswith("_BRIDGE_URL")}
+
+
+def test_an_application_that_drives_a_target_is_handed_each_lanes_bridge() -> None:
+    _, svc = _render(_row(drives_target=True), lanes=LANES)
+
+    assert _bridge_urls(svc) == {
+        "BLUESKY_BRIDGE_URL": "http://bluesky-bridge:10480",
+        f"{SECOND_LANE.upper()}_BRIDGE_URL": (
+            f"http://{SECOND_LANE.replace('_', '-')}-bridge:10481"
+        ),
+    }
+    assert not [name for name in svc["environment"] if name.endswith("_LAUNCH_TOKEN")]
+
+
+def test_a_single_lane_deployment_hands_the_one_bridge() -> None:
+    _, svc = _render(_row(drives_target=True), lanes={"bluesky": LANES["bluesky"]})
+
+    assert _bridge_urls(svc) == {"BLUESKY_BRIDGE_URL": "http://bluesky-bridge:10480"}
+
+
+def test_no_bridge_is_named_where_the_deployment_runs_none() -> None:
+    _, svc = _render(_row(drives_target=True))
+
+    assert _bridge_urls(svc) == {}
+
+
+def test_an_application_that_drives_no_target_is_handed_no_bridge() -> None:
+    _, svc = _render(_row(), lanes=LANES)
+
+    assert _bridge_urls(svc) == {}
+
+
+def test_under_host_networking_no_in_network_bridge_name_is_rendered() -> None:
+    _, svc = _render(_row(drives_target=True, network="host"), lanes=LANES)
+
+    assert _bridge_urls(svc) == {}
+
+
 def test_its_own_spool_directory_is_bound() -> None:
     _, svc = _render()
 
@@ -312,6 +360,7 @@ def test_it_renders_with_every_key_it_reads_set() -> None:
         state="var/knob",
         corpora=["procedures"],
         launch_token_env="CORRECTOR_TRIM_LAUNCH_TOKEN",
+        mounts=[{"source": "/nfs/oag/lattices", "target": "/lattices"}],
         roster_grant={"panel_id": "corrector-trim"},
     )
     assert set(row) - {"template", "url"} == {
@@ -325,6 +374,7 @@ def test_it_renders_with_every_key_it_reads_set() -> None:
         "env",
         "health",
         "launch_token_env",
+        "mounts",
         "network",
         "port",
         "roster_grant",
@@ -335,6 +385,67 @@ def test_it_renders_with_every_key_it_reads_set() -> None:
 
     assert svc["environment"]["OSPREY_APP_STATE_DIRS"]
     assert svc["environment"]["OSPREY_APP_CORPORA"]
+
+
+def test_the_deployments_mounts_are_bound_read_only() -> None:
+    mounts = [
+        {"source": "/nfs/oag/lattices", "target": "/lattices"},
+        {"source": "/usr/local/oag apps/bin", "target": "/opt/oag/bin"},
+    ]
+
+    _, svc = _render(_row(mounts=mounts))
+
+    # The long form: compose refuses a source that is not there, where the short
+    # form would create it as an empty root-owned directory.
+    assert [volume for volume in svc["volumes"] if isinstance(volume, dict)] == [
+        {"type": "bind", "source": "/nfs/oag/lattices", "target": "/lattices", "read_only": True},
+        {
+            "type": "bind",
+            "source": "/usr/local/oag apps/bin",
+            "target": "/opt/oag/bin",
+            "read_only": True,
+        },
+    ]
+    assert svc["security_opt"] == ["no-new-privileges:true"]
+
+
+def test_mounts_alone_open_the_volumes_block() -> None:
+    row = {"app": "knob", "mounts": [{"source": "/nfs/oag/lattices", "target": "/lattices"}]}
+
+    _, svc = _render(row)
+
+    assert svc["volumes"] == [
+        {"type": "bind", "source": "/nfs/oag/lattices", "target": "/lattices", "read_only": True}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "words"),
+    [
+        ("{repo}/var/guarded_run", "the guarded-run lock directory"),
+        ("{repo}/var", "the guarded-run lock directory"),
+        ("{repo}", "the guarded-run lock directory"),
+        ("/", "the guarded-run lock directory"),
+    ],
+)
+def test_a_mount_exposing_a_protected_path_is_refused(
+    tmp_path: Path, source: str, words: str
+) -> None:
+    mount = {"source": source.format(repo=tmp_path), "target": "/lattices"}
+    config = {
+        "project_name": "fixture",
+        "project_root": str(tmp_path),
+        "services": {KEY: _row(mounts=[mount])},
+        "deployed_services": [KEY],
+        "deployment": {},
+        "system": {"timezone": "UTC"},
+    }
+
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        _inject_project_metadata(config)
+
+    assert f"binds {mount['source']} into {KEY}, which exposes {words}" in excinfo.value.reason
+    assert "apps.corrector-trim.services" in excinfo.value.remedy
 
 
 def test_the_declared_state_survives_the_render_a_build_takes(tmp_path: Path) -> None:

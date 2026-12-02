@@ -278,6 +278,9 @@ REASON_DRAFT_REVISION_ALREADY_LAUNCHED = "draft_revision_already_launched"
 # An add the manager did not answer, on a queue that could not be read after
 # it: the item may or may not be queued, so the revision stays reserved.
 REASON_ENQUEUE_OUTCOME_UNKNOWN = "enqueue_outcome_unknown"
+# An add into a queue that runs by itself, from a caller that holds the launch
+# token and did not state that a person confirmed the request.
+REASON_CONFIRMATION_REQUIRED = "confirmation_required"
 REASON_SESSION_PLAN_UNVALIDATED = "session_plan_unvalidated"
 REASON_SESSION_PLAN_NOT_IN_NAMESPACE = "session_plan_not_in_namespace"
 REASON_PLAN_NAME_MISMATCH = "plan_name_mismatch"
@@ -338,6 +341,7 @@ REFUSAL_REASONS: Mapping[str, ReasonRecord] = MappingProxyType(
         REASON_STALE_DRAFT_REVISION: ReasonRecord(409, False),
         REASON_DRAFT_REVISION_ALREADY_LAUNCHED: ReasonRecord(409, False),
         REASON_ENQUEUE_OUTCOME_UNKNOWN: ReasonRecord(504, False),
+        REASON_CONFIRMATION_REQUIRED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_UNVALIDATED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_NOT_IN_NAMESPACE: ReasonRecord(409, False),
         REASON_PLAN_NAME_MISMATCH: ReasonRecord(409, False),

@@ -190,6 +190,7 @@ __all__ = [
     "read_record_status",
     "read_report",
     "record_path",
+    "record_path_under",
     "report_path",
     "report_paths",
     "set_switch",
@@ -429,7 +430,7 @@ def claimed(record: ControlContext, baseline: str) -> ControlContext:
 # -- path resolution --------------------------------------------------------
 
 
-def _record_path_under(root: Path) -> Path:
+def record_path_under(root: Path) -> Path:
     """The record's path under an explicit agent-data *root*.
 
     The one place the three path hops are spelled, for a caller that holds a
@@ -446,6 +447,12 @@ def _record_path_under(root: Path) -> Path:
     said which tree it means, and that is a statement about the host layout.
     """
     return root / STATE_DIR_NAME / acting_identity() / RECORD_FILENAME
+
+
+#: Deprecated in place: the old private spelling of :func:`record_path_under`.
+#: Kept because the test trees of released frameworks, which the compatibility
+#: lanes run against this package, still call it.
+_record_path_under = record_path_under
 
 
 def record_path() -> Path | None:
@@ -1681,7 +1688,7 @@ def _parse_report(raw: object) -> ServerReport | None:
 def _report_path_under(root: Path, server_pid: object) -> Path:
     """The report path of *server_pid* under an explicit agent-data *root*.
 
-    Through the same three hops as :func:`_record_path_under`, identity
+    Through the same three hops as :func:`record_path_under`, identity
     included: every family of file in this directory moves together, so a
     caller that finds the record under a root finds the reports beside it.
     """

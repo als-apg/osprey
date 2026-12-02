@@ -61,7 +61,7 @@ imports.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx
@@ -201,7 +201,13 @@ class DispatchClient:
             self._sleep(self.cfg.poll_interval)
 
     # --- step 3: worker poll to terminal ----------------------------------
-    def poll_worker(self, run_id: str, deadline: float | None = None) -> dict[str, Any]:
+    def poll_worker(
+        self,
+        run_id: str,
+        deadline: float | None = None,
+        *,
+        on_progress: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
         """Poll the worker until the run reaches a terminal state.
 
         Returns ``{"status", "text_output", "run_id", "error", "artifacts",
@@ -209,6 +215,12 @@ class DispatchClient:
         budget exhaustion returns a
         synthesized ``status="error"`` result rather than raising, so the caller
         always has something to post.
+
+        ``on_progress`` (if given) is handed the ``progress`` mapping of every
+        status body that answers for a run still in flight and carries one: what
+        the run is doing, as the worker states it. A worker that states none is
+        never reported. The callback runs inside the poll, so it must return
+        promptly and must not raise.
         """
         if deadline is None:
             deadline = self._monotonic() + self.cfg.poll_budget
@@ -254,6 +266,9 @@ class DispatchClient:
                         "error_code": body.get("error_code"),
                     }
                 # pending / running -> keep polling
+                progress = body.get("progress")
+                if on_progress is not None and isinstance(progress, dict):
+                    on_progress(progress)
             elif resp.status_code != 404:
                 # 404 can be a brief race (run just registered); anything else is fatal.
                 raise DispatchPipelineError(
@@ -299,6 +314,7 @@ class DispatchClient:
         extra: dict[str, Any] | None = None,
         *,
         on_run_id: Callable[[str], None] | None = None,
+        on_progress: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         """Fire the webhook and poll all the way to a terminal worker result.
 
@@ -313,6 +329,9 @@ class DispatchClient:
         dispatcher handshake yields one, BEFORE the long worker poll. This lets
         the caller persist a non-terminal ``run_id`` so a crash mid-poll can be
         reconciled on restart instead of silently dropping the question.
+
+        ``on_progress`` (if given) is handed what the run is doing while the
+        worker poll waits; see :meth:`poll_worker`.
         """
         try:
             # The handshake gets its own budget; the worker poll below starts a
@@ -329,6 +348,7 @@ class DispatchClient:
         if on_run_id is not None:
             on_run_id(run_id)
         try:
-            return self.poll_worker(run_id)  # fresh budget (deadline=None)
+            # fresh budget (deadline=None)
+            return self.poll_worker(run_id, on_progress=on_progress)
         except (DispatchPipelineError, httpx.HTTPError) as exc:
             return _error_result(run_id, str(exc))

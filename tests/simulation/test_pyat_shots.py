@@ -556,6 +556,8 @@ KICKER = "HCM01"
 def _kick_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **words: Any) -> Any:
     record = _record("pulsed_kick", KICK, element=KICKER, write=True)
     record["engine"].update({"plane": "x", "scale": 1.0e-4, **words})
+    # The default a record carries is the start value the build computed for it.
+    record["default"] = engine.start_values(demo["deck"], [record], _settings(demo))[KICK]
     records = [*demo["wiring"], *_turn_records(), record]
     model = engine.build(MODEL, records, demo["deck"], _settings(demo), active or {})
     engine.advance(model, 0.0)
@@ -593,6 +595,28 @@ class TestAPulsedKick:
         model.set({KICK: 3.0e-5})
         (kick,) = _seen_kicks(model, monkeypatch)
         assert (kick.plane, kick.angle, kick.pulse) == (1, 3.0e-5, (1.0,))
+
+    def test_the_kick_starts_at_the_stated_start(self, demo, monkeypatch):
+        model = _kick_ring(demo, start=3.0)
+        assert _value(model, KICK) == 3.0
+        (kick,) = _seen_kicks(model, monkeypatch)
+        assert kick.angle == pytest.approx(3.0e-4)
+
+    def test_a_write_moves_a_kick_that_has_a_start(self, demo, monkeypatch):
+        model = _kick_ring(demo, start=3.0)
+        model.set({KICK: 1.0})
+        assert _value(model, KICK) == 1.0
+        (kick,) = _seen_kicks(model, monkeypatch)
+        assert kick.angle == pytest.approx(1.0e-4)
+
+    def test_a_reset_returns_the_kick_to_its_start(self, demo):
+        model = _kick_ring(demo, start=3.0)
+        model.set({KICK: 1.0})
+        model.reset()
+        assert _value(model, KICK) == 3.0
+
+    def test_the_active_scenario_wins_over_the_start(self, demo):
+        assert _value(_kick_ring(demo, active={KICK: 2.0}, start=3.0), KICK) == 2.0
 
     def test_a_kick_at_zero_changes_no_shot(self, demo, ring):
         np.testing.assert_array_equal(_first_shot(ring)[0], _first_shot(_kick_ring(demo))[0])
@@ -1175,5 +1199,155 @@ class TestAMonitorsPickup:
             self._ring(demo, {f"{SUM_1}/button_1": 1.0})
 
 
+class TestAMonitorsLevel:
+    """The model states a monitor's known level; the monitor reads with the level times its fault."""
+
+    QUIET = TestAMonitorsPickup.QUIET
+    _wiring = staticmethod(TestAMonitorsSumGain._wiring)
+    _shoot = staticmethod(TestAMonitorsSumGain._shoot)
+    _with = staticmethod(TestAMonitorsPickup._with)
+
+    @staticmethod
+    def _ring(demo: dict[str, Any], faults: dict[str, float], **block: Any) -> Any:
+        return TestAMonitorsSumGain._ring(demo, faults, **block)
+
+    def test_unit_levels_read_the_arrays_of_no_level_bit_for_bit(self, demo):
+        block = {"sum_noise": 0.01, "sum_floor": 0.02, "pickup": PICKUP}
+        levels = [{"elements": ["BPM01", "BPM02"], "sum": 1.0, "buttons": [1.0, 1.0, 1.0, 1.0]}]
+        plain = self._shoot(self._ring(demo, {}, **block), stored=STORED_UNITS)
+        unit = self._shoot(self._ring(demo, {}, **block, levels=levels), stored=STORED_UNITS)
+        for name, array in plain.items():
+            np.testing.assert_array_equal(unit[name], array)
+
+    def test_a_sum_level_reads_as_the_same_sum_gain_does(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.8}, {"elements": ["BPM02"], "sum": 1.2}]
+        based = self._shoot(self._ring(demo, {}, levels=levels), stored=STORED_UNITS)
+        faulted = self._shoot(
+            self._ring(demo, {f"{SUM_1}/gain": 0.8, f"{SUM_2}/gain": 1.2}), stored=STORED_UNITS
+        )
+        assert np.all(based[SUM_1][TRIGGER:] > 0.0)
+        for name, array in faulted.items():
+            np.testing.assert_array_equal(based[name], array)
+
+    def test_button_levels_read_as_the_same_button_gains_do(self, demo):
+        stated = [0.9, 0.95, 1.0, 1.05]
+        levels = [{"elements": ["BPM01"], "buttons": stated}]
+        based = self._shoot(self._ring(demo, {}, **self.QUIET, levels=levels))
+        faults = {f"{SUM_1}/button_{k}": value for k, value in enumerate(stated, 1)}
+        faulted = self._shoot(self._ring(demo, faults, **self.QUIET))
+        assert not np.array_equal(based[X_1], self._shoot(self._ring(demo, {}, **self.QUIET))[X_1])
+        for name, array in faulted.items():
+            np.testing.assert_array_equal(based[name], array)
+
+    def test_one_button_level_is_every_buttons_and_moves_no_position(self, demo):
+        levels = [{"elements": ["BPM01"], "buttons": 0.5}]
+        plain = self._shoot(self._ring(demo, {}, **self.QUIET))
+        based = self._shoot(self._ring(demo, {}, **self.QUIET, levels=levels))
+        np.testing.assert_allclose(based[SUM_1], 0.5 * plain[SUM_1], rtol=1e-13)
+        np.testing.assert_allclose(based[X_1], plain[X_1], rtol=1e-12, atol=1e-18)
+        np.testing.assert_array_equal(based[SUM_2], plain[SUM_2])
+
+    def test_a_fault_multiplies_the_level(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": [0.9, 0.9, 1.0, 1.0]}]
+        faults = {f"{SUM_1}/gain": 1.25, f"{SUM_1}/button_2": 0.5, f"{SUM_1}/button_4": 0.0}
+        both = self._shoot(self._ring(demo, faults, **self.QUIET, levels=levels))
+        product = {
+            f"{SUM_1}/gain": 0.8 * 1.25,
+            f"{SUM_1}/button_1": 0.9,
+            f"{SUM_1}/button_2": 0.9 * 0.5,
+            f"{SUM_1}/button_4": 0.0,
+        }
+        alone = self._shoot(self._ring(demo, product, **self.QUIET))
+        for name, array in alone.items():
+            np.testing.assert_allclose(both[name], array, rtol=1e-13, atol=1e-18)
+
+    def test_dead_buttons_read_as_no_beam_whatever_the_level(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 2.0, "buttons": 1.5}]
+        dead = {f"{SUM_1}/button_{k}": 0.0 for k in (1, 2, 3, 4)}
+        read = self._shoot(self._ring(demo, dead, **self.QUIET, floor_noise=0.0, levels=levels))
+        assert np.all(read[SUM_1] == 0.0)
+        assert np.all(read[X_1] == 0.0) and np.all(read[Y_1] == 0.0)
+
+    def test_a_level_is_no_fault_and_the_faults_keep_their_identity(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": 0.9}]
+        settings = self._with(demo, pickup=PICKUP, levels=levels)
+        plain = self._with(demo, pickup=PICKUP)
+        assert engine.fault_variables(self._wiring(demo), settings) == engine.fault_variables(
+            self._wiring(demo), plain
+        )
+        model = self._ring(demo, {}, pickup=PICKUP, levels=levels)
+        assert _value(model, f"{SUM_1}/gain") == 1.0
+        assert [_value(model, f"{SUM_1}/button_{k}") for k in (1, 2, 3, 4)] == [1.0] * 4
+
+    def test_the_level_stays_when_the_faults_are_written_and_taken_back(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.8}]
+        model = self._ring(demo, {f"{SUM_1}/gain": 2.0}, levels=levels)
+        clean = self._ring(demo, {})
+        faulted = self._shoot(model)
+        np.testing.assert_allclose(faulted[SUM_1], 1.6 * self._shoot(clean)[SUM_1], rtol=1e-14)
+        model.set({f"{SUM_1}/gain": 1.0})
+        based = self._shoot(model, shot=21.0)
+        np.testing.assert_allclose(
+            based[SUM_1], 0.8 * self._shoot(clean, shot=21.0)[SUM_1], rtol=1e-14
+        )
+        model.reset()
+        engine.advance(model, 30.0)
+        assert model.turn_state.settings.level_of("BPM01").sum == 0.8
+
+    def test_another_set_of_faults_reads_on_the_same_level(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.8, "buttons": 0.9}]
+        block = {**self.QUIET, "levels": levels}
+        clean = self._shoot(self._ring(demo, {}, **self.QUIET))
+        for faults, factor in (
+            ({}, 1.0),
+            ({f"{SUM_1}/gain": 1.5}, 1.5),
+            ({f"{SUM_2}/gain": 3}, 1.0),
+        ):
+            read = self._shoot(self._ring(demo, faults, **block))
+            np.testing.assert_allclose(read[SUM_1], 0.8 * 0.9 * factor * clean[SUM_1], rtol=1e-13)
+
+    def test_a_fault_bound_is_the_faults_not_the_products(self, demo):
+        levels = [{"elements": ["BPM01"], "sum": 0.05}]
+        model = self._ring(demo, {f"{SUM_1}/gain": 0.1}, levels=levels)
+        assert _value(model, f"{SUM_1}/gain") == 0.1
+        with pytest.raises(ValueError, match="gain"):
+            self._ring(demo, {f"{SUM_1}/gain": 0.05}, levels=levels)
+
+
 def settings_pickups(settings: dict[str, Any]) -> Any:
     return settings["pyat"]["turn_by_turn"]["pickups"]
+
+
+RECORD = 40  # samples of a record longer than TRIGGER + TURNS
+
+
+def _long_ring(demo: dict[str, Any]) -> Any:
+    settings = _settings(demo)
+    settings["pyat"]["turn_by_turn"]["samples"] = RECORD
+    model = engine.build(MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, {})
+    engine.advance(model, 0.0)
+    return model
+
+
+class TestARecordLongerThanTheTrackedTurns:
+    def test_every_array_holds_the_stated_samples(self, demo):
+        model = _long_ring(demo)
+        assert np.asarray(_value(model, X_1)).shape == (RECORD,)
+        _first_shot(model)
+        for name in (X_1, Y_1, SUM_1):
+            assert np.asarray(_value(model, name)).shape == (RECORD,)
+        assert _value(model, TURNS_TRACKED) == TURNS
+
+    def test_the_tracked_turns_read_as_on_a_record_of_their_own_length(self, demo, ring):
+        x, y = _first_shot(ring)
+        long_x, long_y = _first_shot(_long_ring(demo))
+        np.testing.assert_array_equal(long_x[:SAMPLES], x)
+        np.testing.assert_array_equal(long_y[:SAMPLES], y)
+
+    def test_the_samples_after_the_last_tracked_turn_read_the_beam_as_that_turn_left_it(self, demo):
+        model = _long_ring(demo)
+        _first_shot(model)
+        total = np.asarray(_value(model, SUM_1))
+        assert _value(model, TURNS_SURVIVED) == TURNS
+        np.testing.assert_allclose(total[SAMPLES:], total[SAMPLES - 1], rtol=0.05)
+        assert total[SAMPLES - 1] > 10 * abs(total[0]) + 0.1

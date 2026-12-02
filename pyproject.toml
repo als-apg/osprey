@@ -235,7 +235,7 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.11.16",
+    "osprey-connectors>=2026.12.0",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for
@@ -547,6 +547,7 @@ epics_ca = "osprey.dispatch.sources.epics_ca:EpicsCaSource"
 [project.entry-points."osprey_connectors.simulation.engines"]
 pyat = "osprey.simulation.engines.pyat"
 injection = "osprey.simulation.engines.injection"
+ladder = "osprey.simulation.engines.ladder"
 
 # Resolver exemptions for packages published more recently than the
 # ambient `exclude-newer` window some developer machines set (a rolling
@@ -630,9 +631,13 @@ python_version = "3.11"
 # import one another by bare name (`import osprey_safety_file`, `from validation
 # import ...`). Naming them ahead of `src` resolves those imports, so a call from
 # one script into a sibling is checked rather than taken as `Any`.
+#
+# The lattice application is a project of its own below `src`, imported as
+# `lattice_app` where it runs; its root is named so it is checked under that name.
 mypy_path = """\
 src/osprey/templates/claude_code/claude/hooks:\
 src/osprey/templates/services/teams_bridge/relay:\
+src/osprey/profiles/presets/apps/lattice:\
 src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/pyaml-cs-osprey/src"""
 explicit_package_bases = true
 files = [
@@ -832,7 +837,10 @@ testpaths = [
 ]
 # The connectors suite's helpers (osprey_connectors_tests) are imported by the
 # framework's own connector tests, which may be collected before that suite is.
+# The bundled application is imported by its own tests, as a deployment's
+# image imports it.
 pythonpath = [
+    "src/osprey/profiles/presets/apps/lattice",
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
@@ -1323,6 +1331,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
+#   `osprey_facility.seed_files` | framework job: `osprey.facility.views`
 #   `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.simulated` | framework job: `osprey.facility.views`

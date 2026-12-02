@@ -81,7 +81,7 @@ rule.
 Matching a form and adding its canonical is **always on**: type `bpm` and the
 search also finds "beam position monitor". The reverse direction — spelling the
 canonical out and *also* searching the short form — is what `kind` gates, via
-two switches in `config.yml`:
+two keys under `config:` in `profile.yml`:
 
 | Setting | Applies to | Default |
 |---------|-----------|---------|
@@ -168,12 +168,11 @@ into a deployed image, fix it here in the source and rebuild.
 
 ## Turning it off
 
-Whole-deployment, in `config.yml`:
+Whole-deployment, one dotted line under `config:` in `profile.yml`:
 
 ```yaml
-ariel:
-  vocabulary:
-    enabled: false
+config:
+  ariel.vocabulary.enabled: false
 ```
 
 Nothing is read at all, so a stale `path` left behind is inert rather than a

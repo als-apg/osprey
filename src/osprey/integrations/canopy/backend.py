@@ -99,6 +99,7 @@ from canopy.epics.base import (
 from canopy.epics.pv_protocol import strip_protocol_prefix
 
 from osprey.integrations.canopy import (
+    AUDIT_SURFACE,
     NO_RECORD,
     REACH_SINCE_ENV,
     RENDERED_FOR_ENV,
@@ -165,7 +166,7 @@ __all__ = [
 
 #: The surface name this backend opens its session under; audit readers match
 #: CANOPY panel writes on it.
-SURFACE = "canopy"
+SURFACE = AUDIT_SURFACE
 
 #: How a refused target switch names this backend's in-flight write.
 CLIENT_LABEL = "a CANOPY panel write"

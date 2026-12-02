@@ -711,7 +711,7 @@ class ModelRunner(Runner):
         The composite keeps its active channel faults by address; a fault
         with a ``read`` changes the reading. A model without them has none.
         """
-        faulted = getattr(self.model, "_faulted", None) or {}
+        faulted = getattr(self.model, "faulted", None) or {}
         return frozenset(
             address for address, fault in faulted.items() if getattr(fault, "read", None)
         )

@@ -44,7 +44,10 @@
   `app_approvals` is each application write tool's approval declaration keyed
   by its full `mcp__<app>__<tool>` name, and `app_error_types` the class and
   guidance text of each `<app>.<type>` error, both derived from the rendered
-  `apps.<name>` leaves; `{}` when the render has no application.
+  `apps.<name>` leaves; `{}` when the render has no application. `app_confirms`
+  is each application confirm tool's declaration, keyed the same way: a tool
+  that acts outside the control system, which the approval hook puts to a
+  person on every call and never runs in a dispatch job.
 
   `plan_mode_denied_tools` is every tool this render refuses while the session
   is in plan mode, derived from the registry's side-effect classification.
@@ -89,6 +92,7 @@
   "lane_addressed_tools": {{ lane_addressed_tools | default([], true) | tojson }},
   "measurement": {{ measurement | default({}, true) | tojson }},
   "app_approvals": {{ app_approvals | default({}, true) | tojson }},
+  "app_confirms": {{ app_confirms | default({}, true) | tojson }},
   "app_error_types": {{ app_error_types | default({}, true) | tojson }},
   "plan_mode_denied_tools": {{ plan_mode_denied_tools | default([], true) | tojson }}
 {%- if watchdogs_enabled %},

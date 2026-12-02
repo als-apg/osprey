@@ -133,11 +133,15 @@ import osprey; from pathlib import Path
 Path(osprey.__file__).parent   # -> installed osprey package root
 ```
 
-Join the paths above onto that root, dropping `src/osprey/`. Two live schema examples
-that document themselves inline, worth opening verbatim:
+Join the paths above onto that root, dropping `src/osprey/`. A
+`packages/<dist>/src/<pkg>/` path joins onto that package's own root instead
+(`Path(osprey_connectors.__file__).parent`, `Path(osprey_facility.__file__).parent`).
+Two live schema examples that document themselves inline, worth opening verbatim:
 
-- `facility/schema/core.yaml` — the facility record schema, every slot of a place,
-  device, channel, group and model described in place.
+- `schema/core.yaml` under the `osprey_facility` package root
+  (`packages/osprey-facility/src/osprey_facility/` in a checkout) — the facility
+  record schema, every slot of a place, device, channel, group and model described
+  in place.
 - `templates/facilities/example/` — the reference example's facility sources, the
   worked instance of that schema.
 

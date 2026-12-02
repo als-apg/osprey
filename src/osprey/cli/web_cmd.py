@@ -830,7 +830,7 @@ def _companion_roster_failure(
         f"'{key}' family's index-0 slot at port base {base} — single-user "
         "`osprey web` and roster user 0 share index 0, so the two cannot run "
         "side by side at one base.\n"
-        f"  Move this panel:    set {section_key} in config.yml\n"
+        f"  Move this panel:    set {section_key} under `config:` in profile.yml\n"
         "  Move the terminal:  osprey web --port <port> "
         "(its own index-0 slot clashes the same way)"
     )

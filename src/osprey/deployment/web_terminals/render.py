@@ -43,9 +43,11 @@ from osprey.config_guards import is_positive_int
 from osprey.deployment.compose_generator import (
     DISPATCH_WORKER_SERVICE_PREFIX,
     FIXED_SERVICE_AUDIT_IDENTITIES,
+    VALUE_SETS_DIR_ENV_VAR,
     WEB_TERMINAL_CHANNEL_SNAPSHOT,
     WRITE_LEDGER_VIEW_CONTAINER_DIR,
     WRITE_REQUESTS_CONTAINER_DIR,
+    canopy_value_sets_relpath,
     configured_ariel_mirror_path,
     deployed_app_audit_identities,
     guarded_run_relpath,
@@ -1820,6 +1822,12 @@ def render_web_terminals(
         # mounted into every terminal: each runs the agent, and a run in any
         # of them has to contend for the same lock.
         "guarded_run_source": repo_relative_mount_source(guarded_run_relpath()),
+        # The ONE host directory the screen viewer's saved value sets live in,
+        # mounted into every terminal: a set saved on one console is the set
+        # a restore on another reads.
+        "value_sets_source": repo_relative_mount_source(canopy_value_sets_relpath()),
+        "value_sets_relpath": canopy_value_sets_relpath(),
+        "value_sets_env": VALUE_SETS_DIR_ENV_VAR,
         # The holders' requests for a program's write authorization, bound
         # READ-ONLY into every terminal.
         "write_requests_source": repo_relative_mount_source(write_requests_relpath()),

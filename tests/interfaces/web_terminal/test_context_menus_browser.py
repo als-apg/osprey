@@ -19,6 +19,9 @@ handing it back. Pins:
   sidebar header, service / Agent / pop-out tile bars, chat message, chat
   background, terminal and the empty dock slot. (The Channel Finder's
   background is pinned in channel_finder/test_graph_finder_browser.py.)
+- Where no place answers (a splitter, a panel's page) the base menu opens, in
+  the document under the pointer; its rows toggle the theme and open the
+  palette. Its theme chord, and the palette's, work with the focus in a panel.
 - Reveal in sidebar expands a collapsed sidebar.
 - A submenu opens, closes one level and runs from the keyboard.
 
@@ -631,6 +634,110 @@ def test_the_menu_key_opens_the_chat_and_pop_out_menus(hub, page):
     labels = _menu_key(popup, popup.locator(f"{_POP_BAR} .agent-bar-new"))
     assert "Reattach" in labels and labels[-1] == "Close window", labels
     expect(page.locator(_MENU)).to_have_count(0)
+
+
+# --- the base menu ----------------------------------------------------------------
+
+_BASE_ROWS = ["Search everything", "Keyboard shortcuts", "Settings"]
+_ARTIFACTS_FRAME = 'iframe.panel-iframe[data-panel-id="artifacts"]'
+_PALETTE_ROWS = ".command-palette-item-label"
+
+
+def _mode(page: Page) -> str:
+    theme = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+    return "light" if theme.endswith("light") else "dark"
+
+
+def test_a_right_click_where_no_place_answers_opens_the_base_menu(hub, page):
+    _boot_hermetic(page, hub)
+    before = _mode(page)
+    other = "dark" if before == "light" else "light"
+
+    menu = _right_click_menu(page, page.locator(".dv-sash:visible").first, force=True)
+    expect(menu).to_have_attribute("aria-label", "OSPREY")
+    assert _labels(menu) == [f"Switch to {other}", *_BASE_ROWS], _labels(menu)
+    menu.locator(".osprey-context-item", has_text=f"Switch to {other}").click()
+    expect(page.locator(_MENU)).to_have_count(0)
+    assert _mode(page) == other
+
+    _right_click_menu(page, page.locator(".dv-sash:visible").first, force=True).locator(
+        ".osprey-context-item", has_text="Search everything"
+    ).click()
+    expect(page.locator(_PALETTE_ROWS).first).to_be_visible(timeout=5_000)
+    page.keyboard.press("Escape")
+    expect(page.locator(_PALETTE_ROWS)).to_have_count(0)
+
+
+def test_the_base_menu_and_the_shortcuts_work_inside_a_panel(hub, page):
+    _boot_hermetic(page, hub)
+    expect(page.locator(_ARTIFACTS_FRAME)).to_be_visible(timeout=_TIMEOUT_MS)
+    panel = page.frame_locator(_ARTIFACTS_FRAME)
+    body = panel.locator("body")
+    box = body.bounding_box()
+    corner = {"x": box["width"] - 12, "y": box["height"] - 12}
+    before = _mode(page)
+    other = "dark" if before == "light" else "light"
+
+    # The menu is drawn in the panel's document, under the pointer.
+    body.click(button="right", position=corner)
+    menu = panel.locator(_MENU)
+    expect(menu).to_have_count(1, timeout=5_000)
+    assert _labels(menu) == [f"Switch to {other}", *_BASE_ROWS], _labels(menu)
+    expect(page.locator(_MENU)).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+
+    # With the focus in the panel, the chords still reach the terminal.
+    body.click(position=corner)
+    page.keyboard.press("ControlOrMeta+Shift+L")
+    expect(page.locator("html")).to_have_attribute(
+        "data-theme", re.compile(rf"(^|-){other}$"), timeout=5_000
+    )
+    expect(panel.locator("html")).to_have_attribute(
+        "data-theme", re.compile(rf"(^|-){other}$"), timeout=5_000
+    )
+    page.keyboard.press("ControlOrMeta+k")
+    expect(page.locator(_PALETTE_ROWS).first).to_be_visible(timeout=5_000)
+    page.keyboard.press("Escape")
+
+
+def test_a_panel_without_the_menu_styles_gets_the_menu_drawn_over_it(hub, page):
+    """A same-origin page that does not use the design system (CANOPY's viewer),
+    still loading an image: the menu answers before the frame's ``load``."""
+    _boot_hermetic(page, hub)
+    page.route("**/still-loading.png", lambda route: None)  # never answered
+    page.evaluate(
+        """() => {
+          const frame = document.createElement('iframe');
+          frame.id = 'plain-panel';
+          frame.srcdoc = '<body style="margin:0"><main style="height:300px">plain</main>'
+            + '<img src="/still-loading.png"></body>';
+          Object.assign(frame.style, {
+            position: 'fixed', left: '300px', top: '120px', width: '400px', height: '300px',
+            border: '0', zIndex: '50',
+          });
+          document.body.append(frame);
+        }"""
+    )
+    panel = page.frame_locator("#plain-panel")
+    expect(panel.locator("main")).to_be_visible(timeout=5_000)
+    assert panel.locator("html").evaluate("el => el.ownerDocument.readyState") == "interactive"
+    other = "dark" if _mode(page) == "light" else "light"
+
+    panel.locator("main").click(button="right", position={"x": 40, "y": 30})
+
+    # Drawn by the hub, at the pointer: the frame's offset plus the click's.
+    menu = page.locator(_MENU)
+    expect(menu).to_have_count(1, timeout=5_000)
+    expect(menu).to_have_attribute("aria-label", "OSPREY")
+    assert _labels(menu) == [f"Switch to {other}", *_BASE_ROWS], _labels(menu)
+    expect(panel.locator(_MENU)).to_have_count(0)
+    box = menu.bounding_box()
+    assert (round(box["x"]), round(box["y"])) == (340, 150), box
+
+    # A click back in the panel closes it.
+    panel.locator("main").click(position={"x": 200, "y": 200})
+    expect(menu).to_have_count(0, timeout=5_000)
 
 
 # --- reveal and submenus ----------------------------------------------------------

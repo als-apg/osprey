@@ -300,6 +300,33 @@ A positioner, a setpoint the facility starts with a command, moves with
 `bps.mv` like any settable; its start command and its stop command are not
 devices.
 
+**A channel the plan itself states is a fixed field.** When the operator does
+not choose a channel (the plan always fires this one command, always records
+these monitors), keep the role type and give the field its channels with
+`fixed`:
+
+```python
+from osprey.services.bluesky_bridge.plan_fields import (
+    ReadableChannels,
+    TriggeredChannel,
+    fixed,
+)
+
+
+class PARAMS(BaseModel):
+    shots: int = Field(1, ge=1)
+    command: TriggeredChannel = fixed("FIRE:CMD")
+    monitors: ReadableChannels = fixed(["MON:1", "MON:2"])
+```
+
+A fixed field is still a parameter of the run: its channels are checked, shown
+in the approval prompt, handed to `build_plan` in `devices` and recorded in
+the run's arguments like typed ones, and the plan reads them from `params`.
+The form draws no control for it and any other value is refused, so leave it
+out of the arguments you queue. Only a channel field of `PARAMS` itself can be
+fixed, and a `layout` cannot place one; any other constant is a constant of
+the plan file.
+
 **The role is additive.** It records intent and validates nothing, so
 `min_length`, `title`, `description` and any `x-widget` presentation hint stay
 on the field exactly as you write them — the shipped plans depend on that.

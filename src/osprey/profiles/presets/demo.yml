@@ -40,7 +40,9 @@ provider: anthropic
 # addresses have one source. `osprey set channel_finder_mode=...` also
 # accepts hierarchical, in_context or middle_layer, each reading the
 # channel-finder view the build writes under data/channel_finder/ instead;
-# every tier inherits the mode, and each app sets its own.
+# the readonly, readwrite and admin tiers inherit the mode; a shared login in
+# tiers/ may set its own (channel-finder runs hierarchical), and each app sets
+# its own.
 channel_finder_mode: graph
 
 # ── What the agent can do ────────────────────────────────────────────────────
@@ -251,7 +253,7 @@ config:
   # no application registry, and the framework-only one is used. `REGISTRY_PATH`
   # in the environment outranks this key, for a container pointed at a registry
   # mounted somewhere the config could not have named.
-  # registry_path: project/registry.py
+  # registry_path: ops/project/registry.py
 
   # ── Control system ─────────────────────────────────────────────────────────
   # Which machine a session starts on. "virtual_accelerator" is the sandbox
@@ -485,8 +487,8 @@ config:
   # Extra plan directories, as IN-CONTAINER paths (the bridge mounts this
   # config at /app/project/config.yml). Plans found here load at the `preset`
   # trust tier and are exec'd on discovery with no review: a directory listed
-  # here is code you choose to run. To publish a host directory instead, use
-  # the `bluesky.plan_dir` field above.
+  # here is code you choose to run. To publish a host directory instead, add
+  # `plan_dir:` to the `bluesky:` section above.
   # bluesky.plan_dirs: [/app/project/extra_plans]
 
   # ── Channel finder ─────────────────────────────────────────────────────────
@@ -575,7 +577,7 @@ config:
   # URL with an `{entry_id}` placeholder. Unset, the agent shows plain IDs.
   # ariel.entry_url_template: "https://logbook.example.org/entry/{entry_id}"
   # osprey:panel-port ariel
-  # The ARIEL tab's own web server. It launches when `ariel` is in
+  # The LOGBOOK tab's own web server. It launches when `ariel` is in
   # `web_panels:` above, on this deployment's ARIEL slot; OSPREY_ARIEL_PORT or
   # the port key below override it. `host` has no env override.
   # ariel.web.host: 127.0.0.1
@@ -773,8 +775,9 @@ config:
   # meant to have it, so a new tier inherits the restricted posture by
   # default and a privilege is something a profile has to ask for by name.
   #
-  # The agent's own deployment-editing tool. It rewrites this repo's profile
-  # and config, which is administration, not control-room work — so the base
+  # The agent's own deployment-editing tool. It patches the render's config.yml
+  # and .mcp.json (the next `osprey build` replaces them), which is
+  # administration, not control-room work — so the base
   # takes it away and the admin tier lifts it back with
   # `claude_code.permissions.remove_deny`.
   #
@@ -885,8 +888,8 @@ config:
 
   # ── Web terminal ───────────────────────────────────────────────────────────
   # Every panel tab is served by its own small web server, configured under its
-  # own section: WORKSPACE `artifact_server`, ARIEL `ariel.web`, CHANNELS
-  # `channel_finder.web`, KNOWLEDGE `facility_knowledge`, SYSTEM `health.web`. Each defaults to its slot above
+  # own section: WORKSPACE `artifact_server`, LOGBOOK `ariel.web`, CHANNELS
+  # `channel_finder.web`, KNOWLEDGE `facility_knowledge`, Health `health.web`. Each defaults to its slot above
   # `deployment.port_base`; the panel's env var wins, then its `port` key.
   # Multi-user deployments export the env var per user. The reference guide's
   # ports page prints the table.
@@ -1229,7 +1232,8 @@ services:
 # ── Build checks ─────────────────────────────────────────────────────────────
 # `canopy-payload` copies the prebuilt CANOPY payload (the wheels, the viewer,
 # Trace and the staged spec, made by the canopy repo's scripts/build-payload.sh)
-# into this repo, where the image build picks it up. The directory is
+# into this deployment's build/ (build/canopy_payload/ and the wheels beside
+# it), where the image build picks it up. The directory is
 # OSPREY_CANOPY_PAYLOAD (shell, then .env.shared/.env in this repo). With none
 # named, the build leaves the CANOPY panel out and says so; a named payload that
 # is missing or half-built stops the build. Set OSPREY_CANOPY_PAYLOAD_CHECK=0 to

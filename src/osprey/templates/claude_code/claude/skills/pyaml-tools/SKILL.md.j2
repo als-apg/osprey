@@ -25,7 +25,7 @@ This deployment carries a pyAML view for each model below. Each view is one
 configuration the build wrote; nothing else in the deployment edits it.
 
 {% for model in measured -%}
-- `{{ model }}`: `data/pyaml/{{ model }}/configuration.yaml`{% if solves.get(model) == "single_pass" %} (single pass: no design simulator){% endif %}
+- `{{ model }}`: `{{ pyaml_dir }}/{{ model }}/configuration.yaml`{% if solves.get(model) == "single_pass" %} (single pass: no design simulator){% endif %}
 {% endfor %}
 ---
 
@@ -90,7 +90,7 @@ configuration the build wrote; nothing else in the deployment edits it.
 
 ## Read through pyAML in `execute`
 
-- Load a view in `mcp__python__execute`: `Accelerator.load("data/pyaml/<model>/configuration.yaml")` from `pyaml.accelerator`.
+- Load a view in `mcp__python__execute`: `Accelerator.load("{{ pyaml_dir }}/<model>/configuration.yaml")` from `pyaml.accelerator`.
 - `sr.live` reads the machine; `sr.design` computes on the design lattice and touches no hardware.
 {% for model in measured if solves.get(model) == "single_pass" -%}
 - `{{ model }}` is solved single pass: its view carries `simulators: []`, so it has no `sr.design`. Its reads are `sr.live` only.

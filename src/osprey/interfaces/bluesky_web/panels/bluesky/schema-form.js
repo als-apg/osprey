@@ -96,6 +96,7 @@ export const OMIT = Symbol('omit');
  * @property {number} [minItems]
  * @property {string} [x-widget]
  * @property {string} [x-channel-role]
+ * @property {boolean} [x-fixed]
  */
 
 /**
@@ -1197,7 +1198,8 @@ function withFieldRegistry(collect, fieldRegistry, formEl) {
  * Render a plan's top-level parameter schema into ``formEl`` as a 2-D grid of
  * labeled fields and return a ``collect()`` that reads the whole form into a
  * nested ``plan_args`` object. Fields left blank are omitted so plan-side
- * defaults apply.
+ * defaults apply. A property the plan fixes (``x-fixed: true``) is not drawn
+ * and not collected.
  *
  * ``opts.layout`` — rows of field names — pins fields into side-by-side
  * columns (``[['correctors','readbacks'], ['span','num']]``). Names not in
@@ -1219,7 +1221,13 @@ export function renderSchemaForm(formEl, schema, opts) {
 
   const root = schema || {};
   const properties = root.properties || {};
-  const names = Object.keys(properties);
+  // A field the plan fixes (`x-fixed`) is a parameter of the run that nobody
+  // chooses: it gets no control, is never collected, and the plan's own
+  // default fills it when the arguments are resolved.
+  const names = Object.keys(properties).filter(
+    (name) => resolveNode(root, properties[name])['x-fixed'] !== true
+  );
+  const shown = new Set(names);
 
   if (names.length === 0) {
     formEl.appendChild(h('p', { class: 'param-empty', text: 'This plan takes no parameters.' }));
@@ -1235,7 +1243,7 @@ export function renderSchemaForm(formEl, schema, opts) {
   const layout = opts && Array.isArray(opts.layout) ? opts.layout : null;
   if (layout) {
     for (const layoutRow of layout) {
-      const rowNames = layoutRow.filter((n) => n in properties && !placed.has(n));
+      const rowNames = layoutRow.filter((n) => shown.has(n) && !placed.has(n));
       if (rowNames.length > 0) {
         rowPlan.push(rowNames);
         for (const n of rowNames) placed.add(n);

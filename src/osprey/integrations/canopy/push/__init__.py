@@ -21,12 +21,18 @@ grammar and the forbidden-character predicate, pinned to CANOPY's by the
 shared ``grammar-vectors.json``. It runs no git command; the admin commits.
 
 **Container argv.** :func:`container_argv` builds every argv. The runtime is
-``docker``; a resolved ``podman`` is refused in this release. The container
-has no network, a read-only root, ``/tmp`` as tmpfs, every capability
-dropped, a memory and a pid limit, and runs ``python3 -I -c <fixed script>``
-from this module. A container that mounts a user volume runs as the runtime
-uid (``1000:1000``); one that mounts only the host stage runs as the invoking
-user, who wrote the stage.
+the deployment's, ``docker`` or ``podman``. The container has no network, a
+read-only root, ``/tmp`` as tmpfs, every capability dropped, a memory and a
+pid limit, and runs ``python3 -I -c <fixed script>`` from this module. A
+container that mounts a user volume runs as the runtime uid (``1000:1000``);
+one that mounts only the host stage runs as the invoking user, who wrote the
+stage, and under podman with ``--userns keep-id``, which is what makes that
+user the stage's owner inside a rootless container. That is the only
+difference between the two runtimes' argv. Podman starts a container whose
+limits it cannot apply (rootless on cgroup v1 it drops both), so under podman
+the module runs only when ``podman info`` lists the ``memory`` and ``pids``
+cgroup controllers, and refuses anything else, an unreadable answer included
+(``EXIT_RUNTIME_LIMITS``), before any container runs.
 
 **Common rules.** The module refuses to run as uid 0 and unless the
 effective uid owns ``web/canopy/library``. ``<user>`` must match the roster

@@ -230,6 +230,12 @@ tile.
 The tab appears only when ``system-health`` is in the build's ``web_panels``
 list; its LED reflects sidecar liveness only.
 
+Inside a web terminal the panels band also carries an **event loop** row: how
+often the terminal's event loop was held for more than half a second in the
+last hour, and the longest hold. Any stall makes it a warning. The terminal's
+log has one warning line per stall, with its time and length. ``osprey health``
+does not show this row.
+
 Title, host, port, and auto-launch live under ``health.title`` and
 ``health.web`` (all optional):
 
@@ -241,6 +247,12 @@ Title, host, port, and auto-launch live under ``health.title`` and
      health.web.host: 127.0.0.1        # default 127.0.0.1
      # health.web.port: 10700          # default: deployment.port_base + 700
      health.web.auto_launch: true      # default true
+
+The first refresh runs as the dashboard's server starts (inside a web
+terminal, once the terminal is ready), not on the first request.
+Until it has a report, the panel shows its loading state, ``/checks`` answers
+``warming: true``, and the health dot on the control-target chip reads
+*warming*.
 
 The sidecar re-reads ``config.yml`` and the project ``.env`` on each refresh,
 so most edits are picked up on the next poll without a restart. The exception

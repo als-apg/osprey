@@ -1,6 +1,6 @@
 # The nextcloud-bridge service polls Nextcloud Talk rooms and dispatches
 # mentions of the bot account through the osprey.dispatch pair (see
-# src/osprey/bridges/nextcloud_talk/). It is a poller, not a server: it opens
+# the osprey.bridges.nextcloud_talk package). It is a poller, not a server: it opens
 # no listening socket, so it publishes no ports and declares no healthcheck.
 # Its image is built from the Dockerfile beside this file unless
 # services.nextcloud_bridge.image names a different image, which this file then runs as

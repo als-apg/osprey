@@ -316,8 +316,9 @@ def _show_card(card: dict[str, Any]) -> None:
 def write_authorization() -> None:
     """Approve, list and revoke programs' bounded write authorizations.
 
-    A program (an optimizer run) asks to write a few channels, inside ranges,
-    a number of times, until an expiry; approving issues that and nothing more.
+    A program (an optimizer run, or a queued Bluesky plan at the asked switch
+    position) asks to write a few channels, inside ranges, a number of times,
+    until an expiry; approving issues that and nothing more.
     Inside a deployment repo this acts on the deployment's control-context
     tree; outside one, on this account's own.
 

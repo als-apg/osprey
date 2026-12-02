@@ -63,6 +63,16 @@ def test_dataclass_defaults_match_from_env_defaults():
     assert (cfg.sa_key, cfg.subscription, cfg.app_id) == ("", "", "")
     assert (cfg.gcs_bucket, cfg.gcs_project, cfg.version_tag) == ("", "", "")
     assert cfg.mentions is True
+    assert cfg.progress_card is True
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, True), ("", True), ("true", True), ("false", False), ("0", False), ("maybe", False)],
+)
+def test_the_progress_card_is_on_unless_switched_off(raw, expected):
+    env = complete() if raw is None else complete(GCHAT_PROGRESS_CARD=raw)
+    assert GoogleChatBridgeConfig.from_env(env).progress_card is expected
 
 
 def test_from_env_reads_os_environ_when_no_mapping_given(monkeypatch):

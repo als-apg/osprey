@@ -831,7 +831,10 @@ def _admit(connector: Any, batch: list[str], value: Any, context: ActionContext 
         raise OspreyWriteRefused(
             f"a command write acts for {named}, not for the run's owner {runs_for}"
         )
-    stamped = getattr(connector, "_control_target", None)
+    # Read by its public name, so any object that states a `control_target` is
+    # trusted as a connector stating its stamp, as it was before under the
+    # private name; the connector's own write verdict still applies after.
+    stamped = getattr(connector, "control_target", None)
     if stamped is None:
         raise OspreyWriteRefused("the connector names no control target")
     try:
@@ -846,7 +849,7 @@ def _admit(connector: Any, batch: list[str], value: Any, context: ActionContext 
         raise OspreyWriteRefused(
             f"the run's limits_off is not what {target}'s limits posture says now"
         )
-    validator = getattr(connector, "_limits_validator", None)
+    validator = getattr(connector, "limits_validator", None)
     if validator is None and not context.limits_off:
         raise OspreyWriteRefused(
             "the connector carries no enforcing limits validator and limits checking "

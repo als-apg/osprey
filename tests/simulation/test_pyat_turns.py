@@ -496,6 +496,75 @@ def test_tracking_in_chunks_matches_one_call(
     np.testing.assert_array_equal(chunked.alive, whole.alive)
 
 
+# -- several processes -------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def workers() -> Any:
+    """The module's worker processes, stopped when the test is done."""
+    yield
+    turns.stop_workers()
+
+
+def test_a_shot_on_several_processes_reads_as_on_one(
+    ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
+) -> None:
+    one = turns.track_shot(ring, injection, monitors, LAUNCH, TURNS, shape=shape, jitter=JITTER)
+    three = turns.track_shot(
+        ring, injection, monitors, LAUNCH, TURNS, shape=shape, jitter=JITTER, processes=3
+    )
+    np.testing.assert_allclose(three.x, one.x, rtol=0, atol=1e-15)
+    np.testing.assert_allclose(three.y, one.y, rtol=0, atol=1e-15)
+    np.testing.assert_array_equal(three.alive, one.alive)
+    assert three.turns_survived == one.turns_survived
+    assert three.monitors_reached == one.monitors_reached
+
+
+def test_a_pulse_tracks_the_same_on_several_processes(
+    ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
+) -> None:
+    (kicker,) = ring.get_uint32_index("HCM01")
+    kicks = [turns.PulsedKick(int(kicker), 0, KICK, (1.0, 0.25))]
+    one = turns.track_shot(ring, injection, monitors, LAUNCH, 4, shape=shape, pulsed=kicks)
+    two = turns.track_shot(
+        ring, injection, monitors, LAUNCH, 4, shape=shape, pulsed=kicks, processes=2
+    )
+    np.testing.assert_allclose(two.x, one.x, rtol=0, atol=1e-15)
+    np.testing.assert_array_equal(two.alive, one.alive)
+
+
+def test_the_loss_of_particles_is_the_same_on_several_processes(
+    ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
+) -> None:
+    tight = copy.deepcopy(ring)
+    turns.write_apertures(tight, elliptical=(2.0e-4, 2.0e-4))
+    one = turns.track_shot(tight, injection, monitors, LAUNCH, TURNS, shape=shape)
+    four = turns.track_shot(tight, injection, monitors, LAUNCH, TURNS, shape=shape, processes=4)
+    np.testing.assert_array_equal(four.alive, one.alive)
+    np.testing.assert_allclose(four.x, one.x, rtol=0, atol=1e-15, equal_nan=True)
+
+
+def test_the_workers_stay_up_between_shots_and_follow_the_stated_number(
+    ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
+) -> None:
+    turns.track_shot(ring, injection, monitors, LAUNCH, 1, shape=shape, processes=2)
+    first = turns._WORKERS
+    turns.track_shot(ring, injection, monitors, LAUNCH, 1, shape=shape, processes=2)
+    assert turns._WORKERS is first
+    turns.track_shot(ring, injection, monitors, LAUNCH, 1, shape=shape, processes=3)
+    assert turns._WORKERS is not first
+    turns.stop_workers()
+    assert turns._WORKERS is None
+
+
+def test_one_particle_or_one_process_starts_no_worker(
+    ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
+) -> None:
+    turns.track_shot(ring, injection, monitors, LAUNCH, 1, processes=8)  # one particle
+    turns.track_shot(ring, injection, monitors, LAUNCH, 1, shape=shape, processes=1)
+    assert turns._WORKERS is None
+
+
 def test_tracking_leaves_the_lattice_untouched(
     ring: Any, injection: int, monitors: np.ndarray, shape: np.ndarray
 ) -> None:
@@ -638,7 +707,7 @@ def _reading_of(ring: Any, injection: int, monitors: np.ndarray, alive: list[lis
     """A shot's reading with the alive shares given per monitor, in ring order from the injection."""
     shares = np.array(alive, dtype=np.float64)
     centroid = np.where(shares > 0.0, 0.0, np.nan)
-    mp.setattr(turns, "track_particles", lambda *args: (shares, centroid, centroid))
+    mp.setattr(turns, "track_particles", lambda *args, **kwargs: (shares, centroid, centroid))
     return turns.track_shot(ring, injection, monitors[: len(alive)], LAUNCH, shares.shape[1])
 
 

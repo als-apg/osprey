@@ -1,7 +1,8 @@
 """The ``pyaml-tools`` skill and the prompt's measurement section follow the pyAML view.
 
 Both render from the build's agent facts: the skill lists each model's view at
-its fixed path ``data/pyaml/<model>/configuration.yaml``, sends every
+its path from the deployment root, ``build/data/pyaml/<model>/configuration.yaml``,
+sends every
 measurement through ``pyaml_measure``, keeps ``execute`` for reads on
 ``sr.design`` and ``sr.live``, and says a single-pass model has no design
 simulator. Its kinds, each kind's step keys and which kinds take
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.cli.templates.claude_code import _pyaml_dir
 from osprey.cli.templates.manager import TemplateManager
 from osprey.utils.workspace import TIERS_DIRNAME
 
@@ -64,7 +66,9 @@ def _facts(**models: str | None) -> dict[str, Any]:
 
 def _skill(view: bool, **models: str | None) -> str:
     template = TemplateManager().jinja_env.get_template(SKILL)
-    return template.render(pyaml_view_present=view, facility_facts=_facts(**models))
+    return template.render(
+        pyaml_view_present=view, facility_facts=_facts(**models), pyaml_dir=_pyaml_dir()
+    )
 
 
 def _prompt(view: bool, servers: set[str]) -> str:
@@ -87,11 +91,12 @@ def rendered() -> str:
 
 
 def test_the_skill_names_each_view_at_its_fixed_path(rendered: str):
-    assert "- `SR`: `data/pyaml/SR/configuration.yaml`\n" in rendered
+    assert "- `SR`: `build/data/pyaml/SR/configuration.yaml`\n" in rendered
     assert (
-        "- `LINE`: `data/pyaml/LINE/configuration.yaml` (single pass: no design simulator)\n"
+        "- `LINE`: `build/data/pyaml/LINE/configuration.yaml` (single pass: no design simulator)\n"
         in (rendered)
     )
+    assert 'Accelerator.load("build/data/pyaml/<model>/configuration.yaml")' in rendered
 
 
 def test_the_skill_has_its_frontmatter(rendered: str):

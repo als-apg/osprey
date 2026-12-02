@@ -89,7 +89,7 @@ def _payload(**overrides):
 
 
 def _write_raw(root: Path, payload, *, encoding: str = "utf-8") -> Path:
-    path = control_context._record_path_under(root)
+    path = control_context.record_path_under(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = payload if isinstance(payload, str) else json.dumps(payload)
     path.write_bytes(text.encode(encoding))
@@ -116,7 +116,7 @@ def test_record_lives_beside_the_posture_store(data_root, monkeypatch):
         control_context.record_path()
         == data_root / "control_target" / identity / "control_context.json"
     )
-    assert control_context.record_path() == control_context._record_path_under(data_root)
+    assert control_context.record_path() == control_context.record_path_under(data_root)
 
 
 @pytest.mark.usefixtures("rootless")
@@ -408,7 +408,7 @@ def test_non_object_record_reads_as_none(data_root):
 
 
 def test_non_utf8_record_reads_as_none(data_root):
-    path = control_context._record_path_under(data_root)
+    path = control_context.record_path_under(data_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"\xff\xfe{}")
     assert control_context.read_record() is None
@@ -417,7 +417,7 @@ def test_non_utf8_record_reads_as_none(data_root):
 def test_unreadable_record_reads_as_none(data_root):
     # A directory where the file belongs: the read fails with OSError, which
     # must arrive as "no record" like every other degraded outcome.
-    control_context._record_path_under(data_root).mkdir(parents=True)
+    control_context.record_path_under(data_root).mkdir(parents=True)
     assert control_context.read_record() is None
 
 
@@ -1743,7 +1743,7 @@ def test_the_fixture_writes_a_degraded_record_through_the_raw_payload_hatch(data
     """A record too broken to build from the dataclass still has to be writable."""
     from osprey_connectors_tests._harness import write_payload
 
-    write_payload(control_context._record_path_under(data_root), {"target": "va"})
+    write_payload(control_context.record_path_under(data_root), {"target": "va"})
 
     assert control_context.read_record() is None
 
@@ -2007,7 +2007,7 @@ def _names_the_record(nodes) -> bool:
             if isinstance(sub, ast.Call):
                 func = sub.func
                 name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-                if name in {"record_path", "_record_path_under"}:
+                if name in {"record_path", "record_path_under", "_record_path_under"}:
                     return True
     return False
 

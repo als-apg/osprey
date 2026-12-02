@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -771,6 +771,19 @@ def _check_error_elements(loaded: _Loaded, deck: Deck, settings: Any, model_id: 
 
 
 def _read_element(loaded: _Loaded, deck: Deck, record: Any, record_id: str) -> float | None:
+    """A record's physics start value: its first element's attribute over the first weight.
+
+    A slice's ``factor`` is no part of it: the deck states the design, and the
+    factor is what the magnet makes of it.
+    """
+    from osprey.simulation.engines.pyat_variables import slice_factors
+
+    try:
+        slice_factors(record)
+    except ValueError as refused:
+        detail = str(refused).partition(": ")[2]
+        stated, _, remedy = detail.partition("; ")
+        raise _stop(deck, record_id, "wiring", stated, remedy) from None
     slices = field(record, "slices")
     if slices:
         first = slices[0]
@@ -870,8 +883,8 @@ def start_values(
     ``trigger_sample + turns`` zeros, ``rf_switch`` at 1 (on), every other
     signal at 0. A readback takes its paired setpoint's value
     when that setpoint is in ``wiring``, else zero. The built model serves a
-    readback from the setpoint record on its element (or slices), attribute
-    and index, and two readbacks start there: one stating another calibration
+    readback from the setpoint record on its elements, attribute and index,
+    whatever weights that setpoint states, and two readbacks start there: one stating another calibration
     than that setpoint takes the setpoint's physics value through its own (a
     readback of a deck property such as ``energy`` takes the value of that
     setpoint's curve at the setpoint's start value), and
@@ -918,7 +931,10 @@ def start_values(
             that is not float, or a monitor signal whose element is not a
             monitor (an ``ElementStop`` when the deck does not hold it once);
             naming the model, for a ``turn_by_turn`` block
-            :func:`pyat_turn_settings.normalise` refuses.
+            :func:`pyat_turn_settings.normalise` refuses, or one whose
+            ``levels`` state a level for an element no turn array is wired
+            to; for a readback that names a setpoint's elements with weights
+            other than that setpoint's.
     """
     readbacks = readbacks or {}
     value_types = value_types or {}
@@ -950,10 +966,10 @@ def start_values(
             whole_outputs.add(address)
     values: dict[str, float | list[float]] = {}
     pending: list[str] = []
-    drivers: dict[tuple[Any, ...], Any] = {}
+    setpoints: dict[tuple[Any, ...], list[Any]] = {}
     for record in records:
         if field(record, "address") not in readbacks:
-            drivers.setdefault(_target(record), record)
+            setpoints.setdefault(_target(record), []).append(record)
     through: dict[str, tuple[Any, Any, Any]] = {}
     for record in records:
         address = field(record, "address")
@@ -963,7 +979,10 @@ def start_values(
         pair = readbacks.get(address)
         if address in readbacks and pair != address:
             pending.append(address)
-            driver = drivers.get(_target(record))
+            try:
+                driver = _driver(record, setpoints)
+            except _Unpaired as unpaired:
+                raise _stop(deck, record_id, "wiring", unpaired.detail, unpaired.remedy) from None
             if driver is None:
                 continue
             if not _states_its_own_calibration(record, driver):
@@ -1098,11 +1117,29 @@ def _turn_start_values(
                     deck,
                     record_id,
                     "wiring",
-                    f"{address} is a turn array of shape {shape}; it holds trigger_sample "
-                    f"{block.trigger_sample} + turns {block.turns} samples",
+                    f"{address} is a turn array of shape {shape}; it holds "
+                    f"{block.samples} samples, trigger_sample {block.trigger_sample} + turns "
+                    f"{block.turns}"
+                    + ("" if block.samples == block.trigger_sample + block.turns else " or more"),
                     f"declare the channel's shape as [{block.samples}]",
                 )
-        values[address] = turn_settings.start_value(signal, block)
+        values[address] = turn_settings.start_value(signal, block, record)
+    read = {
+        str(field(record, "element"))
+        for record in records
+        if turn_settings.signal_of(record) in turn_settings.ARRAY_SIGNALS
+    }
+    for element, _ in block.levels:
+        if element not in read:
+            key = f"pyat.{turn_settings.BLOCK_KEY}.{turn_settings.LEVELS_KEY}"
+            raise _stop(
+                deck,
+                model_id,
+                "model",
+                f"settings key {key} states a level for {element}, but no turn array "
+                "is wired to that element",
+                "name the deck element of a monitor whose turn arrays are wired, or drop the level",
+            )
     return values
 
 
@@ -1343,13 +1380,82 @@ def _index_plane(index: Any) -> str | None:
     return _INDEX_PLANES.get(index)
 
 
-def _target(record: Mapping[str, Any]) -> tuple[Any, ...]:
-    """What a record drives: its element or slices, and its engine attribute and index."""
-    slices = tuple(
-        (field(piece, "element"), field(piece, "weight")) for piece in field(record, "slices") or ()
+def _target(record: Any) -> tuple[Any, ...]:
+    """What a record drives: its elements, and its engine attribute and index.
+
+    The elements are its slices' in order, or its one ``element``. The weights
+    are no part of it: how a value is split between the elements is the
+    setpoint's to state (:func:`_driver`).
+    """
+    slices = field(record, "slices")
+    elements = (
+        tuple(field(piece, "element") for piece in slices)
+        if slices
+        else (field(record, "element"),)
     )
     block = field(record, "engine")
-    return (field(record, "element"), slices, field(block, "attribute"), field(block, "index"))
+    return (elements, field(block, "attribute"), field(block, "index"))
+
+
+def _weights(record: Any) -> tuple[float, ...]:
+    """A record's weight on each of its elements; an element stating none weighs 1."""
+    slices = field(record, "slices") or (None,)
+    return tuple(
+        1.0 if (weight := field(piece, "weight")) is None else float(weight) for piece in slices
+    )
+
+
+class _Unpaired(ValueError):
+    """A reading on a setpoint's elements that no setpoint there is the driver of."""
+
+    def __init__(self, detail: str, remedy: str) -> None:
+        super().__init__(f"{detail}; {remedy}")
+        self.detail = detail
+        self.remedy = remedy
+
+
+def _driver(reading: Any, setpoints: Mapping[tuple[Any, ...], list[Any]]) -> Any:
+    """The setpoint record a reading reads back, or ``None`` when none drives its target.
+
+    A reading is paired with the setpoint on the same elements, attribute and
+    index. The weights are the setpoint's: a reading states none (each of its
+    elements then weighs 1), or the ones of the setpoint it reads.
+
+    Raises:
+        _Unpaired: the reading states weights no setpoint on its elements
+            has, or states none where the setpoints there are split in more
+            than one way.
+    """
+    candidates = setpoints.get(_target(reading), [])
+    if not candidates:
+        return None
+    own = _weights(reading)
+    for candidate in candidates:
+        if _weights(candidate) == own:
+            return candidate
+
+    def stated(weights: tuple[float, ...]) -> str:
+        return ", ".join(f"{weight:g}" for weight in weights)
+
+    address = field(reading, "address")
+    splits = {_weights(candidate) for candidate in candidates}
+    names = ", ".join(str(field(candidate, "address")) for candidate in candidates)
+    if any(weight != 1.0 for weight in own):
+        detail = (
+            f"{address} names the elements of setpoint {names} with weights {stated(own)}, "
+            f"where the setpoint states {' and '.join(stated(split) for split in sorted(splits))}"
+        )
+        raise _Unpaired(
+            detail,
+            "drop the reading's weights, which are its setpoint's to state, "
+            "or state the setpoint's own",
+        )
+    if len(splits) > 1:
+        raise _Unpaired(
+            f"{address} names the elements of setpoints {names}, which split them differently",
+            "state the weights of the setpoint it reads",
+        )
+    return candidates[0]
 
 
 def _stated_calibration(record: Any) -> tuple[Any, Any, str]:
@@ -1478,8 +1584,9 @@ def build(
     * a monitor reading (an engine ``axis`` and no ``attribute``) is read off
       the solved orbit;
     * a readback naming an element and an engine ``attribute`` reads back the
-      setpoint that drives the same element or slices, attribute and index,
-      or its own ``default`` when no setpoint does. It reads through that
+      setpoint that drives the same elements, attribute and index, or its own
+      ``default`` when no setpoint does. The weights are the setpoint's: the
+      readback states none, or that setpoint's. It reads through that
       setpoint's calibration; where its record states another -- another
       curve, inverse or energy scaling -- the setpoint's physics value is read
       through the readback's own, so several readbacks may show one quantity
@@ -1549,7 +1656,9 @@ def build(
             refuses, an ``error_elements`` element the deck does not hold
             exactly once among them, or for a record naming no element that
             reads no plane of the tunes or the chromaticity.
-        ValueError: an entry cannot be built as a variable, a default or an
+        ValueError: an entry cannot be built as a variable, a readback names
+            a setpoint's elements with weights other than that setpoint's, a
+            default or an
             active value lies outside its ``value_range``, a key of
             ``active`` names no setpoint and no fault of the model, an
             element error or the ring-length error lies outside its bounds
@@ -1598,11 +1707,10 @@ def build(
     entries = list(wiring)
 
     writes = {str(entry["address"]) for entry in entries if entry.get("direction") == "write"}
-    setpoints: dict[tuple[Any, ...], str] = {}
-    drivers: dict[str, Mapping[str, Any]] = {}
+    setpoints: dict[tuple[Any, ...], list[Any]] = {}
     for entry in entries:
         if entry.get("direction") == "write":
-            drivers.setdefault(setpoints.setdefault(_target(entry), str(entry["address"])), entry)
+            setpoints.setdefault(_target(entry), []).append(entry)
 
     channels: list[Any] = []
     for entry in entries:
@@ -1650,10 +1758,14 @@ def build(
         if entry.get("direction") == "read" and (
             deck_property or (_names_element(entry) and attribute is not None)
         ):
-            source = setpoints.get(_target(entry))
+            try:
+                driver = _driver(entry, setpoints)
+            except _Unpaired as unpaired:
+                raise ValueError(f"model {model}: {unpaired}") from None
+            source = None if driver is None else str(driver["address"])
             own = None
-            if source is not None and _states_its_own_calibration(entry, drivers[source]):
-                if deck_property and (scaled := _scaled_on_a_deck_property(entry, drivers[source])):
+            if driver is not None and _states_its_own_calibration(entry, driver):
+                if deck_property and (scaled := _scaled_on_a_deck_property(entry, driver)):
                     raise ValueError(f"model {model}: {address} {scaled}; {_SCALED_REMEDY}")
                 own = ReadbackCalibration.from_wiring(entry)
             channels.append(
@@ -1848,7 +1960,9 @@ def response_matrix(
     The ``trajectory`` kind answers on a turn-by-turn ring only. Each arm
     tracks one particle, without jitter, from the declared launch offsets for
     one turn from the injection element, through the declared apertures; a
-    monitor upstream of the injection reads the end of that turn. Its rows
+    monitor upstream of the injection reads the end of that turn. A pulsed
+    magnet kicks that particle by its record's start value, so a ring whose
+    launch needs the kick is answered at the state it starts in. Its rows
     are the monitors' turn-buffer records, the wiring signals ``turn_x`` and
     ``turn_y``, in the order the bunch meets them and in the arrays' metres;
     a monitor wiring neither has no row, and one wiring one of them has that
@@ -1914,6 +2028,7 @@ def response_matrix(
         radiate(lattice)
     deck_energy_gev = float(lattice.energy) / EV_PER_GEV
     records = list(wiring)
+    _deliver_factors(loaded, lattice, deck, records)
 
     origin = turns.injection_index if trajectory and turns is not None else 0
 
@@ -1993,8 +2108,10 @@ def response_matrix(
         turn_places = [(place + origin) % len(lattice) for place, _, _ in turn_rows]
         turn_axes = [axis for _, axis, _ in turn_rows]
 
+        pulsed = _start_kicks(loaded, deck, records)
+
         def measure() -> np.ndarray:
-            return _first_turn(lattice, turns, turn_places, turn_axes)
+            return _first_turn(lattice, turns, turn_places, turn_axes, pulsed)
 
         try:
             measure()
@@ -2058,8 +2175,59 @@ def response_matrix(
     )
 
 
+def _deliver_factors(loaded: _Loaded, lattice: Any, deck: Deck, records: list[Any]) -> None:
+    """Put every setpoint slice's ``factor`` on the field its element holds in ``lattice``.
+
+    The deck states each magnet's design; a built model holds it through the
+    factors once its setpoints are written. This makes a freshly loaded copy
+    that same lattice.
+    """
+    from osprey.simulation.engines.pyat_variables import slice_factors
+
+    for record in records:
+        if field(record, "direction") != "write" or not _names_element(record):
+            continue
+        block = field(record, "engine")
+        attribute, index = field(block, "attribute"), field(block, "index")
+        if attribute is None or turn_settings.signal_of(record) is not None:
+            continue
+        factors = slice_factors(record)
+        if all(factor == 1.0 for factor in factors):
+            continue
+        record_id = str(field(record, "id") or field(record, "address"))
+        names = [field(piece, "element") for piece in field(record, "slices")]
+        for name, factor in zip(names, factors, strict=True):
+            element = lattice[_element_index(loaded, deck, str(name), record_id, "wiring")]
+            held = getattr(element, str(attribute))
+            if index is None:
+                setattr(element, str(attribute), held * factor)
+            else:
+                held[int(index)] *= factor
+
+
 #: The turn-buffer signals the trajectory response's rows are, and the plane each reads.
 _TURN_BUFFER_AXES = {"turn_x": "x", "turn_y": "y"}
+
+
+def _start_kicks(loaded: Any, deck: Deck, records: Iterable[Any]) -> list[Any]:
+    """Each pulsed magnet's kick at its record's start value, by lattice index.
+
+    A record that starts at 0 kicks nothing and is left out.
+    """
+    from osprey.simulation.engines.pyat_turns import PulsedKick
+
+    kicks = []
+    for record in records:
+        if turn_settings.signal_of(record) != turn_settings.PULSED_KICK:
+            continue
+        start = turn_settings.kick_start(record)
+        if start == 0.0:
+            continue
+        plane, scale, pulse = turn_settings.kick_words(record)
+        record_id = str(field(record, "id") or field(record, "address"))
+        index = _element_index(loaded, deck, str(field(record, "element")), record_id, "wiring")
+        kicks.append(PulsedKick(index, plane, scale * start, pulse))
+    return kicks
 
 
 def _first_turn(
@@ -2067,8 +2235,11 @@ def _first_turn(
     turns: turn_settings.TurnSettings,
     places: list[int],
     axes: list[str],
+    pulsed: Sequence[Any] = (),
 ) -> np.ndarray:
     """One particle's first-turn position at each lattice index and plane, in metres.
+
+    ``pulsed`` are the kicks the particle meets on that turn, by lattice index.
 
     Raises:
         OrbitSolveError: the particle is lost before a monitor; its text says
@@ -2082,14 +2253,16 @@ def _first_turn(
     elements = sorted(set(places))
     row = {place: position for position, place in enumerate(elements)}
     try:
-        reading = single_particle(lattice, turns.injection_index, elements, turns.launch)
+        reading = single_particle(
+            lattice, turns.injection_index, elements, turns.launch, pulsed=pulsed
+        )
     except at.AtError as exc:
         raise OrbitSolveError(
             f"first-turn tracking from {turns.injection_element} failed: {error_text(exc)}"
         ) from exc
     alive = reading.alive[:, 0]
     if np.any(alive < 1.0):
-        raise OrbitSolveError(_loss_text(lattice, turns, elements, alive))
+        raise OrbitSolveError(_loss_text(lattice, turns, elements, alive, pulsed))
     return np.array(
         [
             float((reading.x if axis == "x" else reading.y)[row[place], 0])
@@ -2099,11 +2272,17 @@ def _first_turn(
 
 
 def _loss_text(
-    lattice: Any, turns: turn_settings.TurnSettings, elements: list[int], alive: Any
+    lattice: Any,
+    turns: turn_settings.TurnSettings,
+    elements: list[int],
+    alive: Any,
+    pulsed: Sequence[Any] = (),
 ) -> str:
     """Where the first-turn particle was lost, and the first monitor it did not reach."""
     import at
     import numpy as np
+
+    from osprey.simulation.engines.pyat_turns import pulsed_lattices
 
     start = turns.injection_index
     length = len(lattice)
@@ -2116,7 +2295,9 @@ def _loss_text(
     where = ""
     try:
         launch = np.asarray(turns.launch, dtype=np.float64).reshape(6, 1)
-        _, _, data = at.lattice_track(lattice.rotate(start), launch, nturns=1, losses=True)
+        kicked = pulsed_lattices(lattice, pulsed, 1)
+        ring = kicked[0] if kicked else lattice
+        _, _, data = at.lattice_track(ring.rotate(start), launch, nturns=1, losses=True)
         loss = data["loss_map"]
         if bool(loss.islost[0]):
             index = (int(loss.elem[0]) + start) % length

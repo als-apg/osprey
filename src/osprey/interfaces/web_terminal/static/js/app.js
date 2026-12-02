@@ -31,13 +31,15 @@ import { initHookDebug } from './hook-debug.js';
 import { initSafetySwitches } from './safety-switches.js';
 import { initCodeReviewTab } from './code-review-tab.js';
 import { attachSessionSwitcher } from './session-switcher.js';
-import { initCommandPalette } from './palette-boot.js';
+import { initCommandPalette, showCommandPalette } from './palette-boot.js';
 import { initMoreMenu } from './more-menu.js';
 import { installPlaceMenus } from './place-menu.js';
+import { installBaseMenu } from './base-menu.js';
+import { installShellKeys } from './shell-keys.js';
+import { matcherFor } from './key-bindings.js';
 import { fillFrame, initPaneZoom, installZoomWheel } from './pane-zoom.js';
 import { initPaneWindow } from './pane-window.js';
 import { initTheme } from '/design-system/js/theme-manager.js';
-import { isMacPlatform } from '/design-system/js/platform.js';
 import { isTerminalSurface, onSurfaceChange } from './agent-surface.js';
 import { initChat, enterFromTerminal, renderChatBootFailure } from './chat.js';
 import { initDockWorkspace, resetDockLayout } from './dock-workspace.js';
@@ -159,7 +161,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // window, which pane-window wires as it dresses one.
   try {
     installPlaceMenus(document);
-    initPaneWindow({ installPlaceMenus, installZoomWheel, fillFrame });
+    // Where no place answers, the base menu does (base-menu.js).
+    installBaseMenu({ openPalette: showCommandPalette });
+    // The shortcuts a panel frame would otherwise keep to itself.
+    installShellKeys(document);
+    initPaneWindow({ installPlaceMenus, installShellKeys, installZoomWheel, fillFrame });
   } catch (err) {
     console.error('Failed to init the place menus:', err);
   }
@@ -741,9 +747,8 @@ const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
  * modules.
  */
 function initKeyboardShortcuts() {
-  const mac = isMacPlatform();
   document.addEventListener('keydown', (e) => {
-    if (e.key !== ',' || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+    if (!matcherFor('settings')(e)) return;
     const trigger = /** @type {HTMLElement | null} */ (document.querySelector(SETTINGS_TRIGGER));
     if (!trigger) return;
     e.preventDefault();

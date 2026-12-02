@@ -27,7 +27,7 @@
 {%- import "services/_own_image.j2" as own -%}
 # The slack-bridge service receives Slack events over a Socket Mode WebSocket
 # the bridge itself opens to Slack, and dispatches DMs and mentions of the bot
-# through the osprey.dispatch pair (see src/osprey/bridges/slack/). Socket Mode
+# through the osprey.dispatch pair (see the osprey.bridges.slack package). Socket Mode
 # is outbound-only: Slack pushes each event down the connection this container
 # dialed, so no public endpoint is needed. It is therefore a subscriber, not a
 # server: it opens no listening socket, so it publishes no ports and declares

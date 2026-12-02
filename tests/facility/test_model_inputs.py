@@ -183,6 +183,15 @@ def test_an_input_is_not_wiring_so_no_wiring_conflict(tmp_path: Path) -> None:
     assert not any(error.kind == "wiring-conflict" for error in result.errors)
 
 
+def test_an_input_may_be_a_channel_no_model_wires(tmp_path: Path) -> None:
+    inputs = [{"address": "T:X", "engine": {"role": "permit"}}]
+    result = _run(tmp_path, _files(down_inputs=inputs))
+    assert result.ok, _lines(result)
+    assert DESCRIBED == inputs
+    document = result.validated.document
+    assert check_served_inputs(document, ["down"]) == []
+
+
 def test_a_facility_without_inputs_calls_no_input_hook(tmp_path: Path) -> None:
     result = _run(tmp_path, _files())
     assert result.ok, _lines(result)
@@ -206,11 +215,11 @@ def test_a_cycle_is_refused_naming_its_inputs(tmp_path: Path) -> None:
     assert "`UP:X`" in error.detail and "`DOWN:X`" in error.detail
 
 
-def test_an_address_no_model_wires_is_refused(tmp_path: Path) -> None:
-    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "T:X"}])))
+def test_an_address_that_is_no_channel_is_refused(tmp_path: Path) -> None:
+    error = _only(_run(tmp_path, _files(down_inputs=[{"address": "NO:SUCH"}])))
     assert error.kind == "reference-missing"
     assert (error.record_kind, error.record_id) == ("model", "down")
-    assert "`T:X`" in error.detail
+    assert "`NO:SUCH`" in error.detail
     assert DESCRIBED == []
 
 

@@ -74,6 +74,7 @@ from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
 from osprey_facility.scenarios import FaultRoster, fault_roster, map_fault_errors
+from osprey_facility.seed_files import NOMINAL_FILE, read_numbers, tree_file
 from osprey_facility.sources import Sources, group_families, load_sources
 from osprey_facility.start import START_SPELLINGS, start_error
 
@@ -330,7 +331,7 @@ def run_stages(
     checks: list[tuple[str, Stage]] = [
         ("schema", lambda v: check_schema(need(v.document), need(v.sources))),
         ("references", lambda v: check_references(need(v.sources), need(v.combined))),
-        ("records", lambda v: check_records(need(v.document))),
+        ("records", lambda v: check_records(need(v.document), v.facility_dir)),
         *later,
     ]
     for name, check in checks:
@@ -1247,7 +1248,9 @@ def _relation_slot(detail: str) -> str | None:
     return None
 
 
-def check_records(document: Mapping[str, Any]) -> list[FacilityBuildError]:
+def check_records(
+    document: Mapping[str, Any], facility_dir: Path | None = None
+) -> list[FacilityBuildError]:
     """Check the pair, value, limits and seed rules (stage S5).
 
     The pair is the one a source states, or the one the build derived.
@@ -1260,13 +1263,21 @@ def check_records(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     fact (:data:`osprey_facility.RECORD_FACTS`): the record's holds under each
     of its addresses, and stating one stops with the code that list names.
 
+    A waveform's ``nominal_file`` names a file inside the facility tree that
+    holds as many finite numbers as the channel's ``shape`` takes; it sits on
+    a waveform channel only and never beside ``nominal``. These stop with
+    ``seed-invalid`` for the path or what the slot sits beside and
+    ``value-invalid`` for the type or the file's contents.
+
     Args:
         document: The document S3 validated.
+        facility_dir: The facility tree a ``nominal_file`` is read from;
+            ``None`` reads no file.
 
     Returns:
         Every error found.
     """
-    return list(_Records(document).run())
+    return list(_Records(document, facility_dir).run())
 
 
 def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
@@ -1292,6 +1303,12 @@ def check_commands(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     channel, differs from ``idle``, and is left out only on a status of two
     labels. These stop with ``seed-invalid`` for what the seed sits beside or
     names and ``value-invalid`` for a type or a number.
+
+    A channel whose seed states ``momentary`` is an unwired bool, enum, int or
+    float command whose seed states no ``responds`` and no value of its own
+    beside ``nominal``; ``for_s`` is a finite number > 0. These stop with
+    ``seed-invalid`` for what the seed sits on or beside and ``value-invalid``
+    for a type or a number.
 
     A setpoint that states ``started_by`` names, by its record's address, a
     bool, int or float command other than itself and its pair, which states
@@ -1433,8 +1450,9 @@ def check_detectors(document: Mapping[str, Any]) -> list[FacilityBuildError]:
 
 
 class _Records:
-    def __init__(self, document: Mapping[str, Any]) -> None:
+    def __init__(self, document: Mapping[str, Any], facility_dir: Path | None = None) -> None:
         self.index = _Index(document)
+        self.facility_dir = facility_dir
         self.scenarios = [s for s in document.get("scenarios") or [] if isinstance(s, dict)]
         # Channels whose value_type, options or shape is wrong: their values
         # cannot be coerced, so no value rule runs on them.
@@ -1489,6 +1507,8 @@ class _Records:
             seed = channel.get("simulation")
             if isinstance(seed, dict) and isinstance(seed.get("responds"), dict):
                 yield from self._responds(address, channel, status_of, idle_refused=idle_refused)
+            if isinstance(seed, dict) and isinstance(seed.get("momentary"), dict):
+                yield from self._momentary(address, channel, address in status_of)
         yield from self._started_by(status_of)
         yield from self._stopped_by(status_of)
         for record in self.index.limits:
@@ -1929,6 +1949,58 @@ class _Records:
                 "state `responds.value`",
             )
 
+    def _momentary(
+        self, address: str, channel: Mapping[str, Any], command: bool
+    ) -> Iterator[FacilityBuildError]:
+        """A command's ``momentary`` states the seconds it reads a written value.
+
+        The first rule that fails ends the checks: what serves the channel,
+        whether it is a command, its type, what the seed sits beside, then
+        ``for_s``.
+        """
+        seed = channel["simulation"]
+        for_s = seed["momentary"].get("for_s")
+        files = self._seed_files(channel)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        wired = self.index.wired.get(address)
+        value_type = self._type(address)
+        beside = [key for key in (*_OWN_VALUE_KEYS, "responds") if key in seed]
+        if wired:
+            models = ", ".join(sorted(wired))
+            yield stop(
+                "seed-invalid",
+                f"`momentary` on a channel model {models} wires",
+                f"remove `momentary`; model `{models}` serves {address}",
+            )
+        elif not command:
+            yield stop(
+                "seed-invalid",
+                "`momentary` on a channel that is no command",
+                "remove `momentary`; only a command falls back from a written value",
+            )
+        elif value_type == "string" or is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `momentary`",
+                "state `momentary` on a bool, enum, int or float command",
+            )
+        elif beside:
+            yield stop(
+                "seed-invalid",
+                f"`momentary` beside {quoted_slots(beside)}",
+                f"remove {quoted_slots(beside)}; a momentary command reads its `nominal` once "
+                "its time has run out",
+            )
+        elif not (_finite(for_s) and for_s > 0):
+            yield stop(
+                "value-invalid",
+                f"`momentary.for_s` {for_s!r} is not a finite number > 0",
+                "state `momentary.for_s` as the seconds the command reads a written value",
+            )
+
     def _responds_value(
         self,
         address: str,
@@ -2133,6 +2205,8 @@ class _Records:
                 )
         if "nominal" in seed and "linear" not in seed:
             yield from self._nominal(address, seed["nominal"], files)
+        if NOMINAL_FILE in seed:
+            yield from self._nominal_file(address, channel, seed, files)
         if isinstance(seed.get("pulse"), dict):
             yield from self._pulse(address, seed["pulse"], files)
         if isinstance(seed.get("gate"), dict):
@@ -2182,6 +2256,76 @@ class _Records:
             )
             return
         yield from self._value("channel", address, files, "nominal", address, nominal)
+
+    def _nominal_file(
+        self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
+    ) -> Iterator[FacilityBuildError]:
+        """A waveform's ``nominal_file`` names a file of the tree that holds the channel's array.
+
+        The first rule that fails ends the checks: what the slot sits beside,
+        the channel's type, what serves the channel, the path, then the file.
+        """
+        relative = seed[NOMINAL_FILE]
+        value_type = self._type(address)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        wired = self.index.wired.get(address)
+        if "nominal" in seed:
+            yield stop(
+                "seed-invalid",
+                "`nominal_file` beside `nominal`",
+                "state the start value once, inline or in the file",
+            )
+            return
+        if not is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `nominal_file`",
+                "state `nominal_file` on a waveform channel, and `nominal` on any other",
+            )
+            return
+        if wired:
+            yield stop(
+                "seed-invalid",
+                f"a `nominal_file` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `nominal_file`; the operating point comes from the deck",
+            )
+            return
+        if self.facility_dir is None or address in self.broken:
+            return
+        path = tree_file(self.facility_dir, relative)
+        if path is None:
+            yield stop(
+                "seed-invalid",
+                f"`nominal_file` names {relative}, which is not a path inside the facility tree",
+                "name a file by its path relative to the facility tree",
+            )
+            return
+        if not path.is_file():
+            yield stop(
+                "seed-invalid",
+                f"`nominal_file` names {relative}, which is no file of the facility tree",
+                f"add {relative} or correct `nominal_file`",
+            )
+            return
+        shape = [int(size) for size in channel.get("shape") or ()]
+        try:
+            held = len(read_numbers(path))
+            problem = (
+                None
+                if held == math.prod(shape)
+                else f"it holds {held} numbers, and shape {shape} takes {math.prod(shape)}"
+            )
+        except ValueError as refusal:
+            problem = str(refusal)
+        if problem is not None:
+            yield stop(
+                "value-invalid",
+                f"`nominal_file` {relative}: {problem}",
+                "write the file as the channel's numbers, separated by commas or white space",
+            )
 
     def _value(
         self,
@@ -2814,6 +2958,24 @@ class _Records:
                     stating_files(entry, "slices"),
                     f"slice weight {', '.join(str(w) for w in bad)} is zero or not finite",
                     "give every slice a finite, non-zero weight",
+                )
+                continue
+            bad = [
+                piece["factor"]
+                for piece in slices or []
+                if isinstance(piece, dict)
+                and "factor" in piece
+                and not (_finite(piece["factor"]) and piece["factor"] > 0)
+            ]
+            if bad:
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    stating_files(entry, "slices"),
+                    f"slice factor {', '.join(str(f) for f in bad)} is not a finite number above 0",
+                    "give the factor as what the magnet gives of its design, 1 as designed; "
+                    "a magnet wound the other way states a negative weight",
                 )
                 continue
             # The first slice is the one read back through `calibration.inverse`,

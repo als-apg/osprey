@@ -75,8 +75,8 @@ def reset(repo: Path | None, dry_run: bool, assume_yes: bool, purge_audit: bool)
     Reset refuses, touching nothing, while a host `osprey web`, `chat` or
     `query` is running the agent record locally, and names those sessions.
 
-    The source zone is never touched: profile.yml, data/, tiers/, triggers.yml
-    and .git are exactly what they were. After a reset, `osprey build && osprey
+    The source zone is never touched: profile.yml, facility/, web/, tiers/,
+    agent/, ops/, triggers.yml and .git are exactly what they were. After a reset, `osprey build && osprey
     up -d` gives you the same deployment with no state.
 
     The compose project name is profile.yml's project_name, not this

@@ -22,7 +22,7 @@ Everything on this page assumes a development checkout --- see
 Each seam's registration lives in your deployment's own registry module. The
 framework finds that file through the ``registry_path`` key in its
 ``config.yml``. Set it in your profile's ``config:`` block, as
-``registry_path: project/registry.py``. ``application.registry_path`` is
+``registry_path: ops/project/registry.py``. ``application.registry_path`` is
 accepted as an alias, and the ``REGISTRY_PATH`` environment variable outranks
 both, as :doc:`/reference/configuration/environment-variables` records. Without
 one of them the framework loads only its own components, and nothing you
@@ -114,7 +114,11 @@ it wrong is the one mistake that leaves a bridge looking healthy while losing
 answers. A bridge that can list who is in a conversation also implements the
 optional ``osprey.bridges.core.ports.RoomRoster``. The engine then tells the
 agent who is in the room. The bridge renders the agent's ``<@ID>`` mentions
-in its own chat system's syntax. Copy ``src/osprey/bridges/google_chat/``,
+in its own chat system's syntax. A bridge that can show what a run is doing
+while the person waits implements the optional
+``osprey.bridges.core.ports.ProgressReporter``, as the Google Chat bridge does;
+the engine hands it the run's step count, current tool, last line of text and
+checklist on every status poll. Copy ``src/osprey/bridges/google_chat/``,
 ``src/osprey/bridges/nextcloud_talk/``, ``src/osprey/bridges/teams/`` or
 ``src/osprey/bridges/slack/``, and
 expect to touch the build-profile
@@ -379,8 +383,9 @@ What a plug-in is given and asked for:
   ``client_write`` alone. ``build`` receives no clock, so the composite calls
   ``advance`` right after a build, a rebuild or a reset. Only the served
   venue drives the contract; in process the model serves its start values.
-- **Model inputs.** An engine whose models read other models' records states
-  two optional functions. ``describe_input(input_record)`` is called at
+- **Model inputs.** An engine whose models read channels they do not wire,
+  other models' records or channels no model wires, states two optional
+  functions. ``describe_input(input_record)`` is called at
   facility build with one input's ``{address, engine}`` record; raising
   ``ValueError`` refuses it, and the build stops ``engine-invalid`` with its
   text, naming the input. ``take_inputs(model, inputs, t_s, *, baseline)``
@@ -392,7 +397,9 @@ What a plug-in is given and asked for:
   how a model tells its inputs apart; ``build`` is unchanged. A model that
   declares inputs over an engine without ``take_inputs`` is refused at build.
   ``osprey.simulation.engines.pyat`` states both, and the time contract, for
-  a turn-by-turn ring (:ref:`va-turn-by-turn`).
+  a turn-by-turn ring (:ref:`va-turn-by-turn`);
+  ``osprey.simulation.engines.ladder`` states both for the channels that
+  refuse a device's commands (:ref:`va-state-ladder`).
 - **The response kind.** An optional ``response_matrix`` is called with the
   keyword ``kind``, ``"orbit"`` or ``"trajectory"``, and names each corrector
   without a column in ``unsolved`` with its text. One whose signature takes
