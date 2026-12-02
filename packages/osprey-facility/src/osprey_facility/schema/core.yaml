@@ -583,6 +583,11 @@ classes:
       nominal:
         range: Any
         description: The value at start, of the channel's value_type.
+      nominal_file:
+        description: >-
+          On a waveform channel, in place of `nominal`: a text file of the
+          value at start, relative to the facility tree. Its numbers are
+          separated by commas or white space, in the order of an inline list.
       noise:
         range: Noise
         inlined: true
@@ -633,6 +638,12 @@ classes:
         description: >-
           On a status: after each write to the command `to` the simulated
           channel reads `value` for `for_s` seconds, then its `idle`.
+      momentary:
+        range: Momentary
+        inlined: true
+        description: >-
+          On a command: after each write the simulated channel reads the
+          written value for `for_s` seconds, then its `nominal`.
 
   Topoff:
     description: >-
@@ -710,6 +721,16 @@ classes:
           left out on a status of two labels, the build writes the label that
           is not `idle` and records `simulation.responds.value` in
           `provenance.defaults`.
+
+  Momentary:
+    description: >-
+      A command that does not hold what is written to it: the written value
+      for `for_s` seconds, then the command's `nominal`.
+    attributes:
+      for_s:
+        range: float
+        required: true
+        description: The seconds the command reads a written value; above 0.
 
   GateInput:
     attributes:
@@ -836,12 +857,12 @@ classes:
 
   ModelInput:
     description: >-
-      One record another model of the facility wires, read by this model as
-      an input.
+      One channel this model reads as an input and does not wire: a record
+      another model of the facility wires, or a channel no model wires.
     attributes:
       address:
         required: true
-        description: The address another model wires.
+        description: The channel's address.
       engine:
         range: Any
         description: The consuming engine's own words for the input.
@@ -912,6 +933,11 @@ classes:
       weight:
         range: float
         description: Absent means 1.
+      factor:
+        range: float
+        description: >-
+          What this element gives of its design at the same setpoint, a
+          number above 0; absent means 1. It is no part of the start value.
       device:
         description: Absent means the channel's device.
       curve:

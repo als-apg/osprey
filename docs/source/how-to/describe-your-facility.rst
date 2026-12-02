@@ -661,6 +661,24 @@ and needs no seed. The build stops with ``seed-invalid`` when a nominal, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
+A waveform's start value may be long: a table of some hundred thousand
+samples is a megabyte of YAML. ``nominal_file`` names a text file that holds
+it, by its path relative to the facility tree, in place of ``nominal``:
+
+.. code-block:: yaml
+
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     nominal_file: simulation/values/mca_spectrum.csv
+
+The file holds the channel's numbers in the order an inline list has,
+separated by commas or white space; a line that starts with ``#`` is skipped.
+The facility file keeps the path, and the simulator starts the channel at the
+file's numbers. The build stops with ``seed-invalid`` when the path leaves the
+facility tree, names no file there, or sits beside ``nominal`` or on a wired
+channel, and with ``value-invalid`` when the channel is no waveform, the file
+holds a word that is no finite number, or it holds another count of numbers
+than the channel's ``shape`` takes.
+
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
 on. The trace's shape is fixed in code, not in the seed; with ``enable`` off
@@ -789,6 +807,27 @@ or waveform channel, ``for_s`` is not a finite number above zero, or ``value``
 does not fit the channel's type. A ``to`` that names no channel stops the
 build with ``reference-missing``.
 
+``momentary`` makes a command fall back, as a push button does. A command
+normally holds what was written to it; one that states ``momentary`` reads a
+written value for ``for_s`` seconds, then its ``nominal`` again (the zero of
+its type, or its first label, when the seed states none). A second write while
+the time runs starts it again, and the fall-back arrives on the simulator's
+next tick after ``for_s``, up to one tick late. Only a client's write starts
+the time: a value an active scenario sets is held. The command's readback
+keeps the written value.
+
+.. code-block:: yaml
+
+   ES1:MOT:STAGE:01:STOP:SP:
+     nominal: 'FALSE'
+     momentary:
+       for_s: 0.5
+
+The build stops with ``seed-invalid`` when a model wires the channel, the
+channel is no command, or the seed states ``responds`` or a value of its own
+beside ``momentary``. It stops with ``value-invalid`` when the command is a
+string or waveform channel or ``for_s`` is not a finite number above zero.
+
 At run time the ``gate`` acts on the channel's held value, after a ``linear``
 sum; ``drift`` and ``noise`` are added on top and ``clamp`` applied. A gated
 float reads its value
@@ -838,8 +877,36 @@ A wiring record's ``calibration`` converts between the channel's hardware
 value and the engine's physics value, as a ``linear`` gain and offset or a
 ``table``.
 
+A record that drives several elements names them as ``slices`` in place of
+``element``. Each slice states its ``element`` and may state two numbers,
+which say different things:
+
+- ``weight``: the share of the record's value the element takes, by design.
+  ``1`` (the default) for an element that carries the whole value, ``0.5``
+  for each half of a magnet the deck splits in two, a negative number for a
+  magnet wound the other way.
+- ``factor``: what this one magnet gives of its design at the same setpoint,
+  a number above 0 and ``1`` by default. A magnet measured 0.3 % strong
+  states ``1.003``.
+
+A write puts the value times ``weight`` times ``factor`` on each element.
+The setpoint starts at the design value, the first element's deck value over
+its ``weight``, whatever the factors, and each simulated magnet starts at
+that value through its own ``factor``; the response matrix is computed on
+that machine. Two slices of a family, each stating its magnet's ``factor``:
+
+.. code-block:: yaml
+
+   - address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP
+     slices:
+     - {element: BU1, device: BR/DIPOLE01, factor: 1.003}
+     - {element: BU2, device: BR/DIPOLE02, factor: 0.998}
+
 A readback record reads the setpoint record that names the same element (or
-slices), engine ``attribute`` and ``index``. A readback that states the
+the same elements in its slices), engine ``attribute`` and ``index``. How a
+value is split between the elements is the setpoint's to state: a readback's
+slices need no ``weight``, and one that states weights other than its
+setpoint's stops the build. A readback that states the
 setpoint's calibration, or none, reads the setpoint's value on the setpoint's
 way back. A readback that states another calibration reads the same physics
 value through its own: the setpoint's ``curve`` gives the physics value, and

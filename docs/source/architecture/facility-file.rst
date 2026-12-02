@@ -461,9 +461,10 @@ for its simulated server, ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and
 ``ENGINEER``, which the server pages of the channel directory and the server
 fleet read (:ref:`channel-finder-directory`).
 
-**A model may read another model's records.** A model record's ``inputs``
-lists records other models of the facility wire, each an ``address`` and an
-``engine`` block in the consuming engine's own words:
+**A model may read channels it does not wire.** A model record's ``inputs``
+lists channels the model reads: records other models of the facility wire,
+or channels no model wires. Each is an ``address`` and an ``engine`` block in
+the consuming engine's own words:
 
 .. code-block:: yaml
 
@@ -473,12 +474,12 @@ lists records other models of the facility wire, each an ``address`` and an
      - address: UP:CHARGE
        engine: <the consuming engine's words for this input>
 
-An input is never wiring: the producer alone wires the address, and the
-consumer reads its value. The view carries each model's ``inputs`` only when
-it declares some. The build stops on the consuming model, naming the input,
-when:
+An input is never wiring: the consumer reads its value, and wires nothing.
+A channel no model wires is served by the texture in every render. The view
+carries each model's ``inputs`` only when it declares some. The build stops
+on the consuming model, naming the input, when:
 
-- the address is wired by no model (``reference-missing``);
+- the address is no channel of the facility (``reference-missing``);
 - the address is one the model wires itself (``value-invalid``);
 - the model lists the address twice (``value-invalid``);
 - the inputs form a cycle, a model reading, through other models, a record of
@@ -498,11 +499,13 @@ records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
 ``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
 ``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
 per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale`` and ``pulse``. Each array channel is declared
-``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``. Each
+``scale``, ``pulse`` and ``start``. Each array channel is declared
+``value_type: waveform`` with ``shape: [<samples>]``,
+``trigger_sample + turns`` unless the block states more. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
-stops ``engine-invalid`` on a malformed block, a malformed pickup statement
-or a pickup table that is missing or malformed (named with its resolved
+stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
+a malformed ``levels`` item, a level stated for an element no turn array is
+wired to, or a pickup table that is missing or malformed (named with its resolved
 path), a turn record on a ring
 without one, a record of the wrong value type or shape, a monitor record
 whose element is not a monitor, and a turn record that states a

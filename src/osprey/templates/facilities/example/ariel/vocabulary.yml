@@ -34,7 +34,7 @@
 #   Matching a form and adding its canonical is ALWAYS on: type `bpm`, and the
 #   search also finds "beam position monitor". The reverse direction — spelling
 #   the canonical out and also searching the shorthand — is gated per kind by
-#   two switches in `config.yml`:
+#   two keys under `config:` in profile.yml:
 #
 #     kind: acronym    <- ariel.vocabulary.canonical_to_acronym   (default true)
 #     kind: shorthand  <- ariel.vocabulary.canonical_to_shorthand (default false)
@@ -87,7 +87,8 @@
 #   INVALID mode — so check before you deploy, not after.
 #
 # See facility/ariel/README.md for the longer walkthrough, and the
-# `ariel.vocabulary` block in config.yml for the switches named above.
+# `ariel.vocabulary.*` keys under `config:` in profile.yml for the switches
+# named above.
 
 concepts:
   # ── Diagnostics ─────────────────────────────────────────────

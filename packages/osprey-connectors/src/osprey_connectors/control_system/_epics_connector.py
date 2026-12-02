@@ -1042,9 +1042,10 @@ class EPICSConnector(ControlSystemConnector):
         )
 
         gateways: _Gateways = config.get("gateways") or _Gateways()
-        # The whole write verdict, the same one the reference monitor takes.
+        # The whole write verdict, the same one the reference monitor takes;
+        # for a process with no owner to ask yet, the terms that name none.
         try:
-            writes_enabled = self._writes_enabled
+            writes_enabled = self._gateway_writes_enabled
         except (FileNotFoundError, KeyError, RuntimeError):
             writes_enabled = False  # Can't tell -> assume the safe (read-only) path
 
@@ -1126,9 +1127,11 @@ class EPICSConnector(ControlSystemConnector):
         # settings is dropped for a fresh one rather than left on the old
         # gateway: a read-only run must never ride an earlier connector's write
         # gateway, and a notebook kernel that follows a target switch must
-        # reach the new machine.
+        # reach the new machine. While a connector for another control target
+        # is still connected in this process the connect is refused instead:
+        # the drop would move that connector to this machine.
         self._ca = ca = get_ca_loop()
-        await ca.point_at(ca_env)
+        await ca.point_at(ca_env, self, self._control_target)
         self._ca_bulk()
         self._selected_role = gateway_role if gateway_config else None
         self._write_gateway_configured = bool(write_gateway)
@@ -1288,6 +1291,9 @@ class EPICSConnector(ControlSystemConnector):
         # Channel Access channels belong to the process's CA loop and outlive
         # any one connector; only this connector's cached control fields go.
         self._ca_ctrl.clear()
+        # A disconnected connector no longer pins the process's CA settings.
+        if self._ca is not None:
+            self._ca.release(self)
 
         # Shut the write executor down without waiting: a validation still
         # running finishes within its own bound, and a later connect() builds

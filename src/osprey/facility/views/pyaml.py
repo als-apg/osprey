@@ -221,13 +221,18 @@ def _reference(address: str, unit: str | None, *, readback: str | None = None) -
 
 
 def _slice_elements(entry: Mapping[str, Any]) -> list[tuple[str, float]]:
-    """``(element, weight)`` of every slice of a wiring entry, a bare element weighing 1."""
+    """``(element, weight)`` of every slice of a wiring entry, a bare element weighing 1.
+
+    The weight is what the element takes of the record's value: the slice's
+    ``weight`` times its ``factor``.
+    """
     if entry.get("element") is not None:
         return [(str(entry["element"]), 1.0)]
     pieces = []
     for piece in entry.get("slices") or []:
-        weight = piece.get("weight")
-        pieces.append((str(piece["element"]), 1.0 if weight is None else float(weight)))
+        weight = 1.0 if piece.get("weight") is None else float(piece["weight"])
+        factor = 1.0 if piece.get("factor") is None else float(piece["factor"])
+        pieces.append((str(piece["element"]), weight * factor))
     return pieces
 
 

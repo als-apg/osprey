@@ -28,6 +28,7 @@ import copy
 import json
 import logging
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -529,6 +530,119 @@ def test_the_roster_is_asked_after_the_claim_and_the_ack(tmp_path):
 
     ops.assert_order("claim", "post_ack", "room_people", "dispatch")
     ops.assert_never_before("room_people", "post_ack")
+
+
+# --- progress while the run is in flight --------------------------------------------
+
+
+class ProgressChannelOps(RecordingChannelOps):
+    """A :class:`RecordingChannelOps` that also implements the optional
+    :class:`~osprey.bridges.core.ports.ProgressReporter` port; ``fail`` is raised by
+    every call, after it is recorded."""
+
+    def __init__(self, *, fail: BaseException | None = None, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.fail = fail
+
+    def post_progress(self, entry: Mapping[str, Any], progress: Mapping[str, Any]) -> None:
+        self._record("post_progress", {"entry": entry, "progress": dict(progress)})
+        if self.fail is not None:
+            raise self.fail
+
+    @property
+    def shown(self) -> list[dict[str, Any]]:
+        return [call.details["progress"] for call in self.calls if call.op == "post_progress"]
+
+
+class ProgressDispatcher(StubDispatcher):
+    """A :class:`StubDispatcher` whose run states ``progress`` while it is polled, and
+    keeps whether it was asked to report at all."""
+
+    def __init__(self, ops: RecordingChannelOps, *progress: dict[str, Any], **kwargs: Any) -> None:
+        super().__init__(ops, **kwargs)
+        self.progress = progress
+        self.asked_to_report: list[bool] = []
+
+    def run(self, question, extra=None, *, on_run_id=None, on_progress=None):
+        self.asked_to_report.append(on_progress is not None)
+        for progress in self.progress:
+            on_progress(progress)
+        return super().run(question, extra, on_run_id=on_run_id)
+
+
+def test_a_reporter_is_shown_each_step_and_then_how_the_run_ended(tmp_path):
+    ops = ProgressChannelOps(parse_result=make_event())
+    deps = make_deps(tmp_path, ops, history=False)
+    deps.dispatcher = ProgressDispatcher(
+        ops, {"steps": 1, "tool": "Read"}, {"steps": 2, "tool": "Grep", "text": "Plotting."}
+    )
+
+    assert handle_event({}, deps) == "handled"
+
+    assert ops.shown == [
+        {"steps": 1, "tool": "Read", "status": "running"},
+        {"steps": 2, "tool": "Grep", "text": "Plotting.", "status": "running"},
+        {"steps": 2, "tool": "Grep", "text": "Plotting.", "status": "completed"},
+    ]
+    ops.assert_order("post_ack", "dispatch", "post_progress", "post_answer")
+    ops.assert_never_before("post_progress", "post_ack")
+
+
+def test_progress_is_shown_for_the_persisted_entry(tmp_path):
+    ops = ProgressChannelOps(parse_result=make_event())
+    deps = make_deps(tmp_path, ops, history=False)
+    deps.dispatcher = ProgressDispatcher(ops, {"steps": 1})
+
+    handle_event({}, deps)
+
+    entries = [call.details["entry"] for call in ops.calls if call.op == "post_progress"]
+    assert all(entry["text"] == make_event().text for entry in entries)
+    assert len(entries) == 2
+
+
+def test_a_run_that_stated_no_progress_is_still_reported_ended(tmp_path):
+    ops = ProgressChannelOps(parse_result=make_event())
+    deps = make_deps(tmp_path, ops, history=False)
+    deps.dispatcher = ProgressDispatcher(ops)
+
+    handle_event({}, deps)
+
+    assert ops.shown == [{"status": "completed"}]
+
+
+def test_a_run_that_failed_is_reported_with_its_own_status(tmp_path):
+    ops = ProgressChannelOps(parse_result=make_event())
+    deps = make_deps(tmp_path, ops, history=False, park=lambda *a, **k: None)
+    deps.dispatcher = ProgressDispatcher(
+        ops, {"steps": 4}, result={**COMPLETED, "status": "error", "error": "boom"}
+    )
+
+    handle_event({}, deps)
+
+    assert ops.shown[-1] == {"steps": 4, "status": "error"}
+
+
+def test_a_reporter_that_raises_never_costs_the_answer(tmp_path, caplog):
+    ops = ProgressChannelOps(parse_result=make_event(), fail=RuntimeError("card refused"))
+    deps = make_deps(tmp_path, ops, history=False)
+    deps.dispatcher = ProgressDispatcher(ops, {"steps": 1}, {"steps": 2})
+
+    with caplog.at_level(logging.WARNING, logger="osprey.bridges.core.pipeline"):
+        assert handle_event({}, deps) == "handled"
+
+    assert ops.count("post_progress") == 3  # every step and the end were still offered
+    assert ops.count("post_answer") == 1
+    assert any("progress report failed" in rec.message for rec in caplog.records)
+
+
+def test_an_adapter_without_the_port_dispatches_as_before(tmp_path):
+    ops = RecordingChannelOps(parse_result=make_event())
+    deps = make_deps(tmp_path, ops, history=False)
+    deps.dispatcher = ProgressDispatcher(ops)
+
+    assert handle_event({}, deps) == "handled"
+
+    assert deps.dispatcher.asked_to_report == [False]
 
 
 # --- terminal settle ----------------------------------------------------------------

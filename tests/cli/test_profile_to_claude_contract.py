@@ -765,6 +765,7 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         "measurement": {},
         # Nor an application.
         "app_approvals": {},
+        "app_confirms": {},
         "app_error_types": {},
         # With every server off no tool acts, so plan mode refuses nothing.
         "plan_mode_denied_tools": [],

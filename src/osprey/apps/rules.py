@@ -18,7 +18,7 @@ import keyword
 import posixpath
 import sys
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -46,14 +46,15 @@ __all__ = [
     "fixed_names",
     "framework_pins",
     "refuse_shadowed_packages",
+    "reserved_tool_name",
     "shadows_installed",
     "taken_package",
     "validate",
 ]
 
 #: Built-in tools the approval hook dispatches on their short name alone, whatever
-#: server they come from. An application tool spelled the same would be read as
-#: the built-in. Restated from ``osprey_approval.py`` (a hook script this package
+#: server they come from. An application or facility tool spelled the same would
+#: be read as the built-in. Restated from ``osprey_approval.py`` (a hook script this package
 #: cannot import); ``tests/apps/test_manifest_rules.py`` pins them to the hook.
 HOOK_DISPATCHED_TOOLS: tuple[str, ...] = (
     "execute",
@@ -426,6 +427,24 @@ def taken_package(package: str) -> bool:
     return keyword.iskeyword(package) or package in TAKEN_PACKAGES
 
 
+def reserved_tool_name(name: str) -> tuple[str, str] | None:
+    """Why no application or facility tool may be named *name*, as ``(rule, reason)``.
+
+    The write hooks recognise these names on the bare tool name, whatever
+    server serves the tool, so a tool spelled the same would be handled as the
+    framework's own. ``None`` when the name is free.
+    """
+    if name in HOOK_DISPATCHED_TOOLS:
+        return "builtin_tool_name", f"{name!r} is a built-in tool the approval hook handles by name"
+    if name in QUEUE_CONTROL_TOOLS or name in QUEUE_TOOLS or name.startswith(QUEUE_TOOL_PREFIX):
+        return (
+            "queue_tool_name",
+            f"{name!r} is a queue tool name ({QUEUE_TOOL_PREFIX}*), which the write "
+            "gates address by lane",
+        )
+    return None
+
+
 def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
     tools = m.tools
     assert tools is not None
@@ -463,22 +482,11 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
 
     named = [(f"tools.read.{i}", name) for i, name in enumerate(tools.read)]
     named += [(f"tools.approval.{i}.tool", e.tool) for i, e in enumerate(tools.approval)]
+    named += [(f"tools.confirm.{i}.tool", e.tool) for i, e in enumerate(tools.confirm)]
     for field, name in named:
-        if name in HOOK_DISPATCHED_TOOLS:
-            refuse(
-                field,
-                "builtin_tool_name",
-                f"{name!r} is a built-in tool the approval hook handles by name",
-            )
-        elif (
-            name in QUEUE_CONTROL_TOOLS or name in QUEUE_TOOLS or name.startswith(QUEUE_TOOL_PREFIX)
-        ):
-            refuse(
-                field,
-                "queue_tool_name",
-                f"{name!r} is a queue tool name ({QUEUE_TOOL_PREFIX}*), which the write "
-                "gates address by lane",
-            )
+        if (taken := reserved_tool_name(name)) is not None:
+            refuse(field, *taken)
+    _check_confirm(m, refuse)
 
     get_routes = {r.path for r in m.panel.agent_routes if r.method == "GET"} if m.panel else set()
     for index, entry in enumerate(tools.approval):
@@ -568,6 +576,63 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
                     "nor a field its bind produces",
                 )
     return out
+
+
+def _check_confirm(m: AppManifest, refuse: Callable[[str, str, str], None]) -> None:
+    """The rules of ``tools.confirm``: one class per tool, a write route of its own, bound digests."""
+    tools = m.tools
+    assert tools is not None
+    elsewhere = {*tools.read, *(entry.tool for entry in tools.approval)}
+    agent_routes = {(r.method, r.path) for r in m.panel.agent_routes} if m.panel else set()
+    seen: set[str] = set()
+    for index, entry in enumerate(tools.confirm):
+        at = f"tools.confirm.{index}"
+        if entry.tool in elsewhere or entry.tool in seen:
+            refuse(
+                f"{at}.tool",
+                "confirm_tool_once",
+                f"{entry.tool} is listed more than once; a confirm tool is named in "
+                "tools.confirm alone, and once",
+            )
+        seen.add(entry.tool)
+        route = entry.route
+        if route is not None:
+            if m.panel is None:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_panel",
+                    f"{entry.tool} calls a route of the panel's backend, and the application "
+                    "has no panel",
+                )
+            if not route.is_write:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_method",
+                    f"{entry.tool} names the {route.method} route {route.path}; a confirm "
+                    "route is a write route, and a read route belongs in panel.agent_routes",
+                )
+            if (route.method, route.path) in agent_routes:
+                refuse(
+                    f"{at}.route",
+                    "confirm_route_once",
+                    f"{route.method} {route.path} is also in panel.agent_routes; a route is "
+                    "either a confirm tool's or opened by the login's write tier, never both",
+                )
+        bound: set[str] = set()
+        for i, digest in enumerate(entry.bind.input_digests):
+            field = f"{at}.bind.input_digests.{i}.field"
+            name = digest.field
+            if not name.startswith(APPROVED_PREFIX) or name == APPROVED_TARGET:
+                refuse(
+                    field,
+                    "bound_field_name",
+                    f"{entry.tool} binds {name!r}; a confirm tool's bound field is named "
+                    f"{APPROVED_PREFIX}* and is not {APPROVED_TARGET}, which names a control "
+                    "target the call does not act on",
+                )
+            elif name in bound:
+                refuse(field, "bound_twice", f"{entry.tool} binds {name!r} more than once")
+            bound.add(name)
 
 
 def _inside(into: str) -> bool:

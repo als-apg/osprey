@@ -52,7 +52,7 @@ class _Model:
         self.set_values: list[dict[str, Any]] = []
         self.reads: list[list[str]] = []
         self.failure: str | None = None
-        self._faulted: dict[str, Any] = {}
+        self.faulted: dict[str, Any] = {}
 
     def advance(self) -> None:
         self.advanced += 1
@@ -322,7 +322,7 @@ def test_a_timed_pass_leaves_a_read_faulted_name_unforced_and_unposted_while_unc
 ) -> None:
     _, module = _serving()
     model = _Model()
-    model._faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
+    model.faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
     runner = _runner(module, model)
 
     runner._timed_pass()

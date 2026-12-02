@@ -52,14 +52,17 @@ __all__ = [
     "POSITION_ALLOWED",
     "POSITION_ASKED",
     "PROMPTED_APPROVERS",
+    "PROMPTED_PERMISSION_MODE",
     "STAMP_APPROVERS",
     "STAMP_POSITIONS",
     "TOOL_REQUIRED_FIELDS",
     "Refusal",
     "Requirements",
     "app_approval_entry",
+    "app_confirm_entry",
     "approval_ask_stamp",
     "require_approval_record",
+    "require_confirm_record",
     "required_fields",
     "requirements",
 ]
@@ -103,6 +106,10 @@ STAMP_APPROVERS: tuple[str, ...] = (
 #: The approvers that answered a prompt rather than a position: the only ones
 #: that let code naming the posture store run.
 PROMPTED_APPROVERS: frozenset[str] = frozenset({APPROVER_HUMAN, APPROVER_DISPATCH_POLICY})
+
+#: The ``permission_mode`` under which the harness puts the hook's ask in front
+#: of a person, restated from ``osprey_approval.py``'s prompted modes.
+PROMPTED_PERMISSION_MODE: Final = "default"
 
 #: The ``position`` a governed call's stamp records when a person was asked.
 POSITION_ASKED: Final = "asked"
@@ -160,12 +167,26 @@ def app_approval_entry(config: Mapping[str, Any], tool: str) -> Mapping[str, Any
     application). Any other spelling, an absent leaf, or a leaf that is not a
     mapping answers ``None``.
     """
+    return _app_entry(config, tool, "approval")
+
+
+def app_confirm_entry(config: Mapping[str, Any], tool: str) -> Mapping[str, Any] | None:
+    """The rendered confirm entry of the application tool *tool*, or ``None``.
+
+    The one reader of ``apps.<app>.confirm.<short>``, spelled and answered as
+    :func:`app_approval_entry`. A tool with an entry acts outside the control
+    system and runs only on a person's answer (:func:`require_confirm_record`).
+    """
+    return _app_entry(config, tool, "confirm")
+
+
+def _app_entry(config: Mapping[str, Any], tool: str, kind: str) -> Mapping[str, Any] | None:
     split = _app_tool(tool)
     if split is None:
         return None
     app, short = split
     node: Any = config
-    for key in ("apps", app, "approval", short):
+    for key in ("apps", app, kind, short):
         if not isinstance(node, Mapping):
             return None
         node = node.get(key)
@@ -337,6 +358,45 @@ def require_approval_record(
             )
         if stamp.get(carried[0]) != fields[carried[0]]:
             return _differs(carried[0])
+    return None
+
+
+def require_confirm_record(tool: str, approved: Mapping[str, str]) -> Refusal | None:
+    """Refuse a call of the confirm tool *tool* that no person answered.
+
+    The ask stamp for the call in scope must exist, name exactly *tool*, name a
+    person as its approver, have been asked under the permission mode in which
+    the harness shows a prompt, carry no switch position, and record every
+    field of *approved* with the same value. Unlike
+    :func:`require_approval_record` this reads who approved: the dispatch
+    policy and the write switch never answer for a confirm tool. No part of
+    ``approval.*`` is read either, so no policy turns the record off.
+
+    Args:
+        tool: The tool's full ``mcp__<app>__<tool>`` name.
+        approved: The bound fields recomputed over the call's arguments.
+
+    Returns:
+        ``None`` when the call may run, else the :class:`Refusal`.
+    """
+    from osprey.audit.call import current_tool_use_id
+
+    stamp = approval_ask_stamp(current_tool_use_id())
+    if (
+        stamp is None
+        or stamp.get("tool") != tool
+        or stamp.get("approver") != APPROVER_HUMAN
+        or stamp.get("permission_mode") != PROMPTED_PERMISSION_MODE
+        or "position" in stamp
+    ):
+        return Refusal(
+            APPROVAL_MISSING,
+            "not run: no person confirmed this call (approval_missing). Call the tool "
+            "again so the prompt can ask.",
+        )
+    for name, value in approved.items():
+        if stamp.get(name) != value:
+            return _differs(name)
     return None
 
 

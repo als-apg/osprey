@@ -451,20 +451,29 @@ def mark_long_lived_session() -> None:
     readonly refusal in this process uses the deployment-wide wording: the
     process was started by the deployment, not submitted as one readonly
     script, so "resubmit it with execution_mode='readwrite'" would send the
-    operator to a script that does not exist. Irreversible for the process.
+    operator to a script that does not exist. Nothing in a deployed process
+    clears it; :func:`clear_long_lived_session_mark` exists for test processes.
     """
     global _long_lived_session
     _long_lived_session = True
 
 
-def _reset_long_lived_session_for_tests() -> None:
-    """Clear the :func:`mark_long_lived_session` mark. Tests only.
+def clear_long_lived_session_mark() -> None:
+    """Clear the :func:`mark_long_lived_session` mark.
 
-    A test process opens many sessions; each test starts from an unmarked
-    process so the readonly wording does not depend on test order.
+    For a process that hosts many sessions one after another and needs each to
+    start unmarked — a test process above all, so the readonly wording does not
+    depend on test order. A deployed process has no reason to call it.
     """
     global _long_lived_session
     _long_lived_session = False
+
+
+#: Deprecated in place: the old private spelling of
+#: :func:`clear_long_lived_session_mark`. Kept because the test trees of
+#: released frameworks, which the compatibility lanes run against this
+#: package, still call it.
+_reset_long_lived_session_for_tests = clear_long_lived_session_mark
 
 
 def _readonly_is_deployment_wide() -> bool:
@@ -1051,6 +1060,25 @@ class ControlSystemConnector(ABC):
         """The factory-stamped wire this instance speaks (``None`` off the factory)."""
         return self._transport
 
+    @property
+    def control_target(self) -> str | None:
+        """The factory-stamped control target this instance was built for.
+
+        ``None`` off the factory, and on an instance whose caller named no
+        target (see :meth:`ConnectorFactory.build_control_system_connector`).
+        """
+        return self._control_target
+
+    @property
+    def limits_validator(self) -> "LimitsValidator | None":
+        """The limits validator ``connect()`` installed, or ``None`` when none is.
+
+        ``None`` before ``connect()`` and when limits checking is off for this
+        connector's posture. A fail-safe validator that blocks every write says
+        why in its :attr:`~LimitsValidator.failsafe_reason`.
+        """
+        return self._limits_validator
+
     # The verdict the last :attr:`_writes_enabled` evaluation reached, so the
     # refusal it leads to is worded from the same answer without reading the
     # record a second time — a switch flipped between two reads would otherwise
@@ -1089,6 +1117,31 @@ class ControlSystemConnector(ABC):
         verdict = _monitor_verdict(self._control_target)
         self._last_verdict = verdict
         return verdict.allowed
+
+    @property
+    def _gateway_writes_enabled(self) -> bool:
+        """Whether this connector selects a gateway that carries writes when it connects.
+
+        :attr:`_writes_enabled` for a process that has one owner to ask: the
+        gateway follows that owner's switch. A process that serves whichever
+        owner a call binds (:func:`~osprey_connectors.posture_store.serves_any_owner`)
+        has none to ask at connect, and the verdict refuses it ``owner_unknown``
+        whatever any switch says; it selects by
+        :func:`~osprey_connectors.posture_store.unowned_verdict` instead, so a
+        write a later owner is allowed has a gateway to go out on. The choice
+        decides no write: each one is judged by the whole verdict under the
+        owner bound for it.
+
+        A subclass that overrides :attr:`_writes_enabled` is answered by its
+        own check alone. May raise what :attr:`_writes_enabled` raises.
+        """
+        if self._writes_enabled:
+            return True
+        if _overrides_writes_enabled(self) or write_authorization.named_authorization():
+            return False
+        if not posture_store.serves_any_owner():
+            return False
+        return posture_store.unowned_verdict(_monitor_section(), self._control_target).allowed
 
     def current_value_reader(self) -> "CurrentValueReader | None":
         """This connector's own way to read a channel's present value.

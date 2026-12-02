@@ -133,6 +133,14 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "path: data/facility/ariel/vocabulary.yml     # stated by the build",
     ): "names the render's copy, which the render still places under data/",
     (
+        "docs/source/how-to/ariel/search-modes.rst",
+        "``data/facility/ariel/vocabulary.yml`` (the value the build states),",
+    ): "names the render's copy, which the render still places under data/",
+    (
+        "plugins/osprey/skills/setup/references/discover.md",
+        "`hooks/`, `web-terminal-context/`, `watchdogs/`",
+    ): "the fingerprint of a retired layout names each retired root entry",
+    (
         "src/osprey/profiles/config_key_manifest.yml",
         "The build states data/facility/ariel/vocabulary.yml",
     ): "names the render's copy, which the render still places under data/",

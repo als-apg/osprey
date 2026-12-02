@@ -45,6 +45,7 @@ from rich.logging import RichHandler
 from osprey_connectors.config import config_flag, get_config_value
 
 __all__ = [
+    "QUIET_THIRD_PARTY_LOGGERS",
     "ComponentLogger",
     "configure_logging",
     "get_logger",
@@ -447,7 +448,7 @@ class ComponentLogger:
 
 #: Third-party loggers that ``configure_logging()`` raises to WARNING. They are
 #: chatty at INFO and their output is noise in an operator's terminal.
-_QUIET_THIRD_PARTY_LOGGERS: tuple[str, ...] = (
+QUIET_THIRD_PARTY_LOGGERS: tuple[str, ...] = (
     "httpx",
     "httpcore",
     "requests",
@@ -455,6 +456,11 @@ _QUIET_THIRD_PARTY_LOGGERS: tuple[str, ...] = (
     "LiteLLM",
     "claude_agent_sdk",
 )
+#: Deprecated in place: the old private spelling of
+#: :data:`QUIET_THIRD_PARTY_LOGGERS`. Kept because the test trees of released
+#: frameworks, which the compatibility lanes run against this package, still
+#: import it.
+_QUIET_THIRD_PARTY_LOGGERS = QUIET_THIRD_PARTY_LOGGERS
 
 
 class _HandlerSettings(NamedTuple):
@@ -651,7 +657,7 @@ def configure_logging(level: int = logging.INFO) -> None:
     if problem is not None:
         _warn_settings_unavailable(problem)
 
-    for lib in _QUIET_THIRD_PARTY_LOGGERS:
+    for lib in QUIET_THIRD_PARTY_LOGGERS:
         logging.getLogger(lib).setLevel(logging.WARNING)
 
 

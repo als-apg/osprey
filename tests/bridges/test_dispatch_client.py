@@ -223,6 +223,83 @@ def test_poll_worker_polls_past_pending_until_terminal():
     assert r["text_output"] == "ok"
 
 
+def _pending_then_done(*pending):
+    """A handler answering each of ``pending`` in turn, then a completed run."""
+    responses = iter(
+        [
+            *(httpx.Response(200, json=body) for body in pending),
+            httpx.Response(200, json={"status": "completed", "text_output": "ok"}),
+        ]
+    )
+    return lambda _request: next(responses)
+
+
+def test_poll_worker_hands_on_the_progress_of_each_pending_body():
+    seen = []
+    handler = _pending_then_done(
+        {"status": "pending", "progress": {"steps": 1, "tool": "Read"}},
+        {"status": "pending", "progress": {"steps": 2, "tool": "Grep"}},
+    )
+
+    r = _client(handler).poll_worker("R7", on_progress=seen.append)
+
+    assert seen == [{"steps": 1, "tool": "Read"}, {"steps": 2, "tool": "Grep"}]
+    assert r["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"status": "pending"},  # a worker that states none
+        {"status": "pending", "progress": None},
+        {"status": "pending", "progress": "busy"},
+        {"status": "pending", "progress": ["steps", 1]},
+    ],
+)
+def test_poll_worker_reports_no_progress_a_worker_did_not_state(body):
+    seen = []
+
+    r = _client(_pending_then_done(body)).poll_worker("R7", on_progress=seen.append)
+
+    assert seen == []
+    assert r["status"] == "completed"
+
+
+def test_poll_worker_never_reports_the_terminal_body_as_progress():
+    seen = []
+
+    def handler(_request):
+        return httpx.Response(200, json={"status": "completed", "progress": {"steps": 9}})
+
+    _client(handler).poll_worker("R7", on_progress=seen.append)
+
+    assert seen == []
+
+
+def test_run_hands_progress_on_through_the_worker_poll():
+    seen = []
+    worker = iter(
+        [
+            {"status": "pending", "progress": {"steps": 3}},
+            {"status": "completed", "text_output": "done"},
+        ]
+    )
+
+    def handler(request):
+        path = request.url.path
+        if path.startswith("/webhook/"):
+            return httpx.Response(202, json={"dispatch_id": "D1"})
+        if request.url.host == "disp":
+            return httpx.Response(200, json={"status": "completed", "result": {"run_id": "R1"}})
+        return httpx.Response(200, json=next(worker))
+
+    r = _client(handler).run("why", on_progress=seen.append)
+
+    assert seen == [{"steps": 3}]
+    assert r["status"] == "completed"
+    assert r["run_id"] == "R1"
+
+
 def test_poll_worker_budget_exhaustion_returns_infrastructure_error():
     # Worker never terminal; monotonic crosses the deadline (0 + 300).
     body = {"status": "running"}

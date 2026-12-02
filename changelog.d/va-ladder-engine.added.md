@@ -1,0 +1,1 @@
+A third shipped simulation engine, `ladder`, serves a device whose state its command channels set: `settings.ladder` states the rungs lowest first, `bits` (`cumulative` or `one_of`) and the `start` rung, each wiring record is a rung's `command` or `state`, and each of the model's inputs names a channel and the value under which a press does nothing.

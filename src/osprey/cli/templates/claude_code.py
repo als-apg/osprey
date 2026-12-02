@@ -556,6 +556,7 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
+        "pyaml_dir": _pyaml_dir(),
         "pyaml_view_present": bool(facility_facts["measurement_models"]),
         "measurement": hook_measurement(facility_facts, project_dir),
         # `ariel.attachments.view.enabled`: whether the ARIEL agents may look at
@@ -636,6 +637,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # hook_config.json. Read from the rendered `apps.<name>` leaves, so
         # every render path writes the same file.
         "app_approvals": _app_approvals(config),
+        # Each application confirm tool's declaration, keyed the same way: the
+        # tools the approval hook puts to a person on every call.
+        "app_confirms": _app_declarations(config, "confirm"),
         "app_error_types": _app_error_types(config),
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
@@ -676,12 +680,21 @@ def _app_approvals(config: Mapping[str, Any]) -> dict[str, Any]:
 
     Each entry gains ``app``, the application name its path names.
     """
+    return _app_declarations(config, "approval")
+
+
+def _app_declarations(config: Mapping[str, Any], kind: str) -> dict[str, Any]:
+    """Every ``apps.<name>.<kind>.<tool>`` entry, keyed ``mcp__<name>__<tool>``.
+
+    *kind* is ``approval`` (the write tools) or ``confirm`` (the tools a person
+    confirms on every call). Each entry gains ``app``.
+    """
     declared: dict[str, Any] = {}
     for name, block in _app_blocks(config):
-        approval = block.get("approval")
-        if not isinstance(approval, Mapping):
+        entries = block.get(kind)
+        if not isinstance(entries, Mapping):
             continue
-        for tool, entry in approval.items():
+        for tool, entry in entries.items():
             if isinstance(entry, Mapping):
                 declared[f"mcp__{name}__{tool}"] = {"app": name, **entry}
     return declared
@@ -785,6 +798,19 @@ def _simulator_dir() -> str:
     from osprey_connectors.workspace import BUILD_DIR_NAME
 
     return f"{BUILD_DIR_NAME}/{VIEW_RELPATH}"
+
+
+def _pyaml_dir() -> str:
+    """The pyAML view's directory, relative to the deployment root.
+
+    Read from the view registry the render writes it by, for the same reason
+    as :func:`_simulator_dir`.
+    """
+    from osprey.facility.views import VIEWS, VIEWS_DIR
+    from osprey_connectors.workspace import BUILD_DIR_NAME
+
+    (path,) = (view.path for view in VIEWS if view.name == "pyaml")
+    return f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{path}"
 
 
 def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, str]]:

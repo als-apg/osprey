@@ -378,7 +378,7 @@ steps yourself. ``osprey build`` does steps 1–9, and ``osprey up`` does step
 5. If ``copy_src: true``, copy ``src/`` into the build as ``repo_src/``, plus ``requirements.txt`` and ``pyproject.toml`` (renamed ``pyproject_user.toml``).
 6. With ``--dev``, build a wheel from the local Osprey checkout and drop it into the build dir.
 7. Copy any ``additional_dirs`` into the build.
-8. Auto-create the ``_agent_data/`` subdirectories the deploy step sweeps (``registry_exports_dir``, the one subdirectory declared under ``file_paths``).
+8. Create the agent-data root (``var/agent_data/`` by default) and its ``registry_exports_dir`` subdirectory, the scenario state directories on a Virtual Accelerator deployment, and the control-context tree, so every bind mount has a source.
 9. Write a flattened ``config.yml`` per service. ``${VAR}`` placeholders are preserved (secrets stay out of the rendered output and are resolved at container start).
 10. Shell out to ``docker compose`` / ``podman compose``.
 
@@ -477,6 +477,11 @@ Three guards keep ``osprey up`` from starting something you did not mean to:
   and the convention directories (see :doc:`/how-to/build-profiles`). So regenerating
   a channel database or adding a rule trips it too. ``osprey status`` reports
   the same comparison without acting on it.
+
+  A build without the python executor's protected-path list, such as one made
+  before the list existed, is refused the same way: rebuild after an upgrade.
+  Started with ``--as-built``, the executor runs no agent code until the next
+  build (:ref:`python-executor-protected-paths`).
 * **Endpoint summary** — every ``osprey up`` ends with a summary of the
   published service endpoints. When the config declares no web tier, it
   includes an explicit ``web terminal (not configured in this project)`` line.

@@ -130,10 +130,11 @@ service_completed_successfully``.
 Service Template Ownership
 ==========================
 
-The service templates under ``<project>/services/`` are framework-managed, so
-an edit made to one in place is overwritten on the next build; to keep an edit,
-claim the template into the build profile with ``osprey scaffold claim
-services/<name>`` (:ref:`profile-claim`).
+The service templates under ``build/services/`` are framework-managed, so
+an edit made to one in place is overwritten on the next build. To keep an edit,
+claim the template with ``osprey scaffold claim services/<name>``
+(:ref:`profile-claim`). The claim moves it to ``ops/services/<name>/``, and the
+next build copies it from there.
 
 Overriding Service Images
 =========================

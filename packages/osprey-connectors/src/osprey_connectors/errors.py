@@ -39,6 +39,7 @@ __all__ = [
     "NOT_A_CHANNEL",
     "RAW_CLIENT_WRITE_MARKER",
     "BuildProfileError",
+    "CaContextInUseError",
     "ChannelError",
     "ChannelLimitsViolationError",
     "ChannelNotFoundError",
@@ -452,6 +453,28 @@ class RecoveryRecord(TypedDict):
 
     action: str
     text: str
+
+
+class CaContextInUseError(RuntimeError):
+    """A connect asked Channel Access to serve a second machine in one process.
+
+    The process has one Channel Access context, and a connector that is still
+    connected runs on it. Pointing the context at another machine would move
+    that connector there without a word: its next read would come from, and
+    its next write go to, a machine it was never built for. So the second
+    connect is refused and nothing changes.
+
+    Only another machine is refused. A connect for the same machine on other
+    settings (its write gateway after its read gateway, another route to it)
+    repoints the context, and the connected connector follows with its
+    monitors, as :meth:`~osprey_connectors.control_system._ca_loop.CaLoop.point_at` describes.
+
+    A ``RuntimeError`` and never a ``ConnectionError``: nothing is unreachable,
+    and no supervisor should answer it by rebuilding a connector. One process
+    reaches a second machine through a connector-host child of its own
+    (:class:`~osprey_connectors.ipc.ConnectorHostPool`), or after disconnecting
+    the connector that holds the context.
+    """
 
 
 class ConnectorUnavailableError(ConnectionError):

@@ -1,4 +1,4 @@
-"""A monitor's pickup and its button gains through the facility build.
+"""A monitor's pickup, its button gains and its known levels through the facility build.
 
 The turn-by-turn fixture is built as ``osprey facility validate`` builds it,
 with a pickup stated in the ring's settings and one scenario on top: the
@@ -168,3 +168,42 @@ def test_a_malformed_pickup_stops_the_build(tmp_path: Path, change: Any, says: s
         _build(_tree(tmp_path, pickup={**ROUND, **change}))
 
     assert says in str(caught.value)
+
+
+def test_the_model_states_the_known_levels_of_its_monitors(tmp_path: Path) -> None:
+    levels = [
+        {"elements": ["BPM01"], "sum": 0.86, "buttons": 0.95},
+        {"elements": ["BPM02"], "sum": 0.91, "buttons": [0.97, 0.97, 0.97, 0.97]},
+    ]
+    faults = {RING: {SUM_1: {"button_1": 0.98, "gain": 1.04}}}
+
+    document = _build(_tree(tmp_path, faults, pickup=ROUND, levels=levels))
+
+    (ring,) = [model for model in document["models"] if model["name"] == RING]
+    assert ring["settings"]["pyat"]["turn_by_turn"]["levels"] == levels
+    (scenario,) = [s for s in document["scenarios"] if s["name"] == "uneven-buttons"]
+    assert scenario["faults"] == faults
+
+
+@pytest.mark.parametrize(
+    ("levels", "detail"),
+    [
+        ([{"elements": ["NOPE"], "sum": 0.9}], "levels[0]: element NOPE selects no element"),
+        (
+            [{"elements": ["DIPOLE01"], "sum": 0.9}],
+            "states a level for DIPOLE01, but no turn array is wired to that element",
+        ),
+        ([{"elements": ["BPM01"], "sum": 0.0}], "levels[0].sum is 0.0"),
+        (
+            [{"elements": ["BPM01"], "buttons": [0.9, 0.9, 0.9]}],
+            "levels[0].buttons states 3 levels for BPM01, whose pickup has 4 buttons",
+        ),
+    ],
+)
+def test_a_malformed_level_stops_the_build(
+    tmp_path: Path, levels: list[dict[str, Any]], detail: str
+) -> None:
+    with pytest.raises(FacilityBuildError) as caught:
+        _build(_tree(tmp_path, pickup=ROUND, levels=levels))
+
+    assert detail in str(caught.value)

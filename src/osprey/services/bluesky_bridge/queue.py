@@ -61,7 +61,10 @@ that revision once per process lifetime (concurrent duplicates 409); the
 validation gate (`validation._validate_launchable_request` — session plans
 need a current passing record) runs before anything reaches the manager; any
 failure releases the reservation so the revision stays enqueueable; success
-consumes it via `draft.record_and_broadcast_launch`. The enqueue reads the
+consumes it via `draft.record_and_broadcast_launch`. An add the manager does
+not answer is not yet a failure: the queue is read for the item's run id, and
+the add counts when the item is there. When the queue cannot be read either,
+the reservation is kept, because the item may be queued. The enqueue reads the
 plan registry once, and every step that judges the plan judges that one
 reading. The draft's arguments are resolved against the plan's own model
 (`plan_fields.resolve_plan_args`) into the complete set, defaults included:
@@ -97,6 +100,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import os
@@ -107,7 +111,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from osprey.utils.call_attribution import (
     CONVERSATION_HEADER,
@@ -128,6 +132,8 @@ from .plan_fields import (
 from .plan_types import PlanSpec
 from .queue_backend import (
     PLAN_META_KEY,
+    REASON_CONFIRMATION_REQUIRED,
+    REASON_ENQUEUE_OUTCOME_UNKNOWN,
     REASON_INTERRUPTED_ITEM_IN_QUEUE,
     REASON_INVALID_ITEM,
     REASON_MANAGER_NOT_IDLE,
@@ -139,6 +145,7 @@ from .queue_backend import (
     QueueBackend,
     QueueBackendError,
     QueueRequestRejectedError,
+    QueueUnavailableError,
     is_queue_active,
     run_id_of,
     split_owner,
@@ -1039,6 +1046,23 @@ class QueueAddRequest(BaseModel):
     draft_revision: int
 
 
+class QueuePlanRequest(BaseModel):
+    """Body for `POST /queue/plans`: one named plan and the arguments it runs with.
+
+    ``confirmed`` is the caller's statement that a person confirmed this very
+    request. Only the boolean ``true`` says so: a string or a number that
+    merely reads as true is refused with the rest of the body, as is a field
+    this route does not know, so a misspelt ``confirmed`` is never an
+    unconfirmed request that happens to pass.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: str = Field(min_length=1)
+    args: dict[str, Any] = Field(default_factory=dict)
+    confirmed: StrictBool = False
+
+
 class QueueMoveRequest(BaseModel):
     """Body for `POST /queue/items/{uid}/move`: exactly one destination.
 
@@ -1123,7 +1147,9 @@ async def add_queue_item(
     2. `draft.check_launchable` reserves the pinned revision (409 on a stale
        or already-consumed revision — same dict-detail shape as the draft
        routes). Every later failure releases the reservation, so a refused
-       enqueue never burns the revision.
+       enqueue never burns the revision. An add the manager does not answer
+       is not a failure until the queue shows the item is absent: see
+       `_find_unanswered_add`.
     3. ONE reading of the plan registry, off the loop. An unreadable
        registry refuses the enqueue (503 ``plan_registry_unreadable``,
        retryable) before any other check answers: the bridge never queues a
@@ -1190,69 +1216,261 @@ async def add_queue_item(
     a caller learns which of the two happened without a second manager read
     that could already disagree with the first.
     """
-    backend = _get_backend()
+    backend = await _executing_backend()
 
+    checked = await draft.check_launchable(body.draft_revision)
+    if isinstance(checked, draft.LaunchRejected):
+        raise refusal(checked.code, checked.detail, revision=checked.revision)
+
+    enqueued = False
+    keep_reservation = False
+    try:
+        try:
+            added = await _enqueue(
+                backend,
+                checked.plan_name,
+                checked.plan_args,
+                launch_token=x_launch_token,
+                owner=owner_from_header(x_osprey_owner),
+                attribution=attribution_from_headers(x_osprey_conversation, x_osprey_tool_use_id),
+                if_unknown=(
+                    "this draft revision stays reserved, so edit the draft to add it again "
+                    "if the item is not there."
+                ),
+            )
+        except HTTPException as exc:
+            keep_reservation = _outcome_is_unknown(exc)
+            raise
+        enqueued = True
+    finally:
+        if not enqueued and not keep_reservation:
+            await draft.release_launch(checked.revision)
+
+    # Post-enqueue bookkeeping. The item is already in the queue here, so a
+    # failure in this block must not strand the revision in the in-flight
+    # reservation set forever — release it, log loudly, and surface the error.
+    try:
+        await draft.record_and_broadcast_launch(run_id=added.run_id, revision=checked.revision)
+    except Exception:
+        logger.exception("post-enqueue bookkeeping failed for run %s", added.run_id)
+        await draft.release_launch(checked.revision)
+        raise
+    _notify_change()
+
+    return {
+        "run_id": added.run_id,
+        "revision": checked.revision,
+        "item": added.item,
+        "armed": added.armed,
+    }
+
+
+@router.post("/queue/plans")
+async def add_queue_plan(
+    body: QueuePlanRequest,
+    x_launch_token: str = Header(default=""),
+    x_osprey_owner: str | None = Header(default=None, alias=OWNER_HEADER),
+    x_osprey_conversation: str | None = Header(default=None, alias=CONVERSATION_HEADER),
+    x_osprey_tool_use_id: str | None = Header(default=None, alias=TOOL_USE_HEADER),
+) -> dict[str, Any]:
+    """Enqueue one named plan with the arguments the request states.
+
+    For a caller that holds a plan and its arguments already and has no
+    business with the draft every plan panel shares: a button of an operator
+    screen. The draft is neither read nor changed, and nothing here starts the
+    queue.
+
+    The enqueue is the one `add_queue_item` makes (`_enqueue`): the same
+    reading of the plan registry, the same resolution of the arguments by the
+    plan's own model, the same device and session-plan checks, the same lock
+    and the same launch-token rule. Two things differ, both because no draft
+    stands between the request and the queue:
+
+    - The name must be a plan this lane holds. The draft refuses an unknown
+      name when it is staged; here the route does (400 ``invalid_item``),
+      except on an external-worker lane, whose manager is the judge of its
+      own names.
+    - An add into a queue that runs by itself (running, starting, or set to
+      autostart) sends the plan toward hardware with no further step, so it
+      needs ``confirmed: true`` besides the launch token: 409
+      ``confirmation_required`` without it. An unconfirmed add that the queue
+      starts under is withdrawn again, as an unarmed one is.
+
+    The owner and the call that sent the request are read from the headers
+    exactly as `add_queue_item` reads them.
+    """
+    backend = await _executing_backend()
+    added = await _enqueue(
+        backend,
+        body.plan,
+        body.args,
+        launch_token=x_launch_token,
+        owner=owner_from_header(x_osprey_owner),
+        attribution=attribution_from_headers(x_osprey_conversation, x_osprey_tool_use_id),
+        if_unknown="add the plan again only if the item is not there.",
+        registered_only=True,
+        confirmed=body.confirmed,
+    )
+    _notify_change()
+    return {"run_id": added.run_id, "item": added.item, "armed": added.armed}
+
+
+async def _executing_backend() -> QueueBackend:
+    """The backend, once the deployment is known to execute plans.
+
+    A deployment that cannot execute plans never holds queue items, so this
+    answers before anything else of an enqueue does.
+    """
+    backend = _get_backend()
     try:
         capability = await backend.capability()
     except QueueBackendError as exc:
         raise _http_error(exc) from exc
     if not capability.can_execute:
         raise _http_error(ExecutionUnavailableError(capability))
+    return backend
 
-    armed = _token_is_valid(x_launch_token)
-    owner = owner_from_header(x_osprey_owner)
-    session_id, tool_use_id = attribution_from_headers(x_osprey_conversation, x_osprey_tool_use_id)
 
-    checked = await draft.check_launchable(body.draft_revision)
-    if isinstance(checked, draft.LaunchRejected):
-        raise refusal(checked.code, checked.detail, revision=checked.revision)
+@dataclasses.dataclass(frozen=True)
+class _Enqueued:
+    """What one enqueue did.
 
+    Attributes:
+        run_id: The run id minted for the item.
+        item: The item as the queue surface shows it, when the manager returned one.
+        armed: Whether the add sent the plan toward hardware: the status the
+            add was decided on had the queue running or set to autostart.
+    """
+
+    run_id: str
+    item: Any
+    armed: bool
+
+
+def _outcome_is_unknown(exc: HTTPException) -> bool:
+    """Whether *exc* says the add may have happened (`_find_unanswered_add`)."""
+    detail = exc.detail
+    return isinstance(detail, Mapping) and detail.get("code") == REASON_ENQUEUE_OUTCOME_UNKNOWN
+
+
+def _refuse_arming_add(
+    launch_token: str,
+    status: dict[str, Any],
+    *,
+    armed: bool,
+    stranded_uid: str | None = None,
+) -> NoReturn:
+    """Refuse an add into a queue that runs by itself.
+
+    The launch-token refusal when the caller holds no token
+    (`_refuse_unarmed`); otherwise the caller holds it and did not state a
+    confirmation: 409 ``confirmation_required``, carrying ``manager_state``
+    and, like the token refusal, the item a failed withdrawal left behind.
+    """
+    if not armed:
+        _refuse_unarmed(launch_token, status, stranded_uid=stranded_uid)
+    extra: dict[str, Any] = {"manager_state": status.get("manager_state")}
+    if stranded_uid is not None:
+        extra["item_left_behind"] = True
+        extra["item_uid"] = stranded_uid
+    raise refusal(
+        REASON_CONFIRMATION_REQUIRED,
+        "The queue is running, starting, or set to autostart, so this plan would run "
+        "with no further step. Confirm the request to add it.",
+        **extra,
+    )
+
+
+async def _enqueue(
+    backend: QueueBackend,
+    plan_name: str,
+    plan_args: Mapping[str, Any],
+    *,
+    launch_token: str,
+    owner: str | None,
+    attribution: tuple[str | None, str | None],
+    if_unknown: str,
+    registered_only: bool = False,
+    confirmed: bool = True,
+) -> _Enqueued:
+    """Put one plan with its arguments into the queue: the body every add route shares.
+
+    Steps 3 to 7 of `add_queue_item`'s docstring, which states why each sits
+    where it does. Nothing here knows the draft.
+
+    Args:
+        backend: The backend of a deployment that executes plans.
+        plan_name: The plan's name.
+        plan_args: Its arguments as the caller holds them.
+        launch_token: The caller's launch-token header.
+        owner: Whose item this is, or ``None``.
+        attribution: The conversation and tool call that sent the add.
+        if_unknown: What the caller does when neither the add nor the queue
+            answered; closes the ``enqueue_outcome_unknown`` sentence.
+        registered_only: Refuse a name the registry does not hold, on a lane
+            whose worker is the bridge's own.
+        confirmed: Whether the caller states a confirmation. An add into a
+            queue that runs by itself needs the launch token and this.
+
+    Raises:
+        HTTPException: Every refusal, in the queue surface's shape. Only the
+            one `_outcome_is_unknown` recognises can leave an item behind
+            without saying which.
+    """
+    armed = _token_is_valid(launch_token)
+    may_arm = armed and confirmed
+    session_id, tool_use_id = attribution
     run_id = uuid.uuid4().hex
 
-    enqueued = False
-    arming_add = False
-    result: dict[str, Any] = {}
-    try:
-        # One reading of the plan registry, taken first: the session-plan gate,
-        # the resolution and the device check below all judge this one.
-        facility_plans = await _read_plan_registry()
+    # One reading of the plan registry, taken first: the session-plan gate,
+    # the resolution and the device check below all judge this one.
+    facility_plans = await _read_plan_registry()
 
-        # Session-plan passing record; the snapshot is request-shaped
-        # (`plan_name` attribute), which is all the gate reads of it.
-        await asyncio.to_thread(_validate_launchable_request, checked, facility_plans.plans)
+    # Session-plan passing record; the gate reads the name alone.
+    await asyncio.to_thread(
+        _validate_launchable_request, {"plan_name": plan_name}, facility_plans.plans
+    )
 
-        # Before the lock: resolution reads no manager state and holds none.
-        spec = facility_plans.plans.get(checked.plan_name)
-        plan_args = _resolve_item_args(
-            spec, checked.plan_name, checked.plan_args, external_worker=backend.external_worker
+    # Before the lock: resolution reads no manager state and holds none.
+    spec = facility_plans.plans.get(plan_name)
+    if spec is None and registered_only and not backend.external_worker:
+        raise refusal(
+            REASON_INVALID_ITEM,
+            f"no plan named {plan_name!r} is registered on this lane, so nothing was queued.",
+            plan=plan_name,
+            field=None,
         )
-        item = {"item_type": "plan", "name": checked.plan_name, "kwargs": plan_args}
+    resolved = _resolve_item_args(
+        spec, plan_name, plan_args, external_worker=backend.external_worker
+    )
+    item = {"item_type": "plan", "name": plan_name, "kwargs": resolved}
 
-        try:
-            async with _arming_lock:
-                status = await backend.status(reload=True)
-                arming_add = _requires_arming(status)
-                if not armed and arming_add:
-                    _refuse_unarmed(x_launch_token, status)
+    try:
+        async with _arming_lock:
+            status = await backend.status(reload=True)
+            arming_add = _requires_arming(status)
+            if arming_add and not may_arm:
+                _refuse_arming_add(launch_token, status, armed=armed)
 
-                # Channel names resolve to devices in the worker, on the run's
-                # first iteration, so an unresolvable one is checked here or
-                # not at all until a failed run. After the arming refusal and
-                # on the status it was decided on: the device tree is versioned
-                # by that document's `devices_allowed_uid`, and reading status
-                # a second time for it would double the add path's round trips.
-                await _check_devices_exist(backend, spec, plan_args, status)
+            # Channel names resolve to devices in the worker, on the run's
+            # first iteration, so an unresolvable one is checked here or
+            # not at all until a failed run. After the arming refusal and
+            # on the status it was decided on: the device tree is versioned
+            # by that document's `devices_allowed_uid`, and reading status
+            # a second time for it would double the add path's round trips.
+            await _check_devices_exist(backend, spec, resolved, status)
 
-                # Session-plan re-check, inside the lock so
-                # the admissibility answer and the add are atomic relative to
-                # starts. A no-op for catalog plans; for a session plan it
-                # requires a current passing record AND the validated bytes in
-                # the live worker namespace — refusing, never repairing.
-                try:
-                    await check_session_plan_ready(checked.plan_name)
-                except SessionPlanNotReadyError as exc:
-                    raise _session_refusal(exc) from exc
+            # Session-plan re-check, inside the lock so
+            # the admissibility answer and the add are atomic relative to
+            # starts. A no-op for catalog plans; for a session plan it
+            # requires a current passing record AND the validated bytes in
+            # the live worker namespace — refusing, never repairing.
+            try:
+                await check_session_plan_ready(plan_name)
+            except SessionPlanNotReadyError as exc:
+                raise _session_refusal(exc) from exc
 
+            try:
                 result = await backend.add_item(
                     item,
                     run_id=run_id,
@@ -1260,54 +1478,41 @@ async def add_queue_item(
                     session_id=session_id,
                     tool_use_id=tool_use_id,
                 )
+            except QueueUnavailableError as exc:
+                result = await _find_unanswered_add(backend, run_id, exc, if_unknown)
 
-                if not armed:
-                    added_uid = _added_item_uid(result)
-                    try:
-                        recheck = await backend.status(reload=True)
-                    except QueueBackendError as exc:
-                        # Fail closed: with the manager state unknowable, an
-                        # unarmed item must not stay behind — and if the
-                        # withdrawal itself fails, the wire says so.
-                        removed = await _remove_item_best_effort(backend, added_uid)
-                        raise _http_error(
-                            exc,
-                            extra=None
-                            if removed
-                            else {"item_left_behind": True, "item_uid": added_uid},
-                        ) from exc
-                    if _requires_arming(recheck):
-                        removed = await _remove_item_best_effort(backend, added_uid)
-                        _refuse_unarmed(
-                            x_launch_token,
-                            recheck,
-                            stranded_uid=None if removed else added_uid,
-                        )
-        except QueueBackendError as exc:
-            raise _http_error(exc) from exc
-        enqueued = True
-    finally:
-        if not enqueued:
-            await draft.release_launch(checked.revision)
-
-    # Post-enqueue bookkeeping. The item is already in the queue here, so a
-    # failure in this block must not strand the revision in the in-flight
-    # reservation set forever — release it, log loudly, and surface the error.
-    try:
-        await draft.record_and_broadcast_launch(run_id=run_id, revision=checked.revision)
-    except Exception:
-        logger.exception("post-enqueue bookkeeping failed for run %s", run_id)
-        await draft.release_launch(checked.revision)
-        raise
-    _notify_change()
+            if not may_arm:
+                added_uid = _added_item_uid(result)
+                try:
+                    recheck = await backend.status(reload=True)
+                except QueueBackendError as exc:
+                    # Fail closed: with the manager state unknowable, an
+                    # item that may not arm must not stay behind — and if the
+                    # withdrawal itself fails, the wire says so.
+                    removed = await _remove_item_best_effort(backend, added_uid)
+                    raise _http_error(
+                        exc,
+                        extra=None
+                        if removed
+                        else {"item_left_behind": True, "item_uid": added_uid},
+                    ) from exc
+                if _requires_arming(recheck):
+                    removed = await _remove_item_best_effort(backend, added_uid)
+                    _refuse_arming_add(
+                        launch_token,
+                        recheck,
+                        armed=armed,
+                        stranded_uid=None if removed else added_uid,
+                    )
+    except QueueBackendError as exc:
+        raise _http_error(exc) from exc
 
     returned_item = result.get("item")
-    return {
-        "run_id": run_id,
-        "revision": checked.revision,
-        "item": _public_item(returned_item) if isinstance(returned_item, dict) else None,
-        "armed": arming_add,
-    }
+    return _Enqueued(
+        run_id=run_id,
+        item=_public_item(returned_item) if isinstance(returned_item, dict) else None,
+        armed=arming_add,
+    )
 
 
 async def _read_plan_registry() -> FacilityPlans:
@@ -1376,6 +1581,42 @@ def _added_item_uid(add_result: dict[str, Any]) -> str | None:
     item = add_result.get("item")
     uid = item.get("item_uid") if isinstance(item, dict) else None
     return uid if isinstance(uid, str) and uid else None
+
+
+async def _find_unanswered_add(
+    backend: QueueBackend, run_id: str, unanswered: QueueUnavailableError, if_unknown: str
+) -> dict[str, Any]:
+    """Settle an add the manager did not answer by looking for its item.
+
+    No answer does not mean no item: the manager can apply the add and answer
+    after the client has stopped waiting. The item carries the run id this
+    request minted, so the queue says which of the two happened.
+
+    Returns:
+        An add result whose ``item`` is the queued item: the add happened.
+
+    Raises:
+        QueueUnavailableError: *unanswered* itself, when the manager was read
+            and holds no item with this run id. Nothing was added, so the
+            caller releases the revision and may retry.
+        HTTPException: ``enqueue_outcome_unknown`` when the manager could not
+            be read either. The item may be queued, so the caller keeps the
+            revision reserved, and a retry of it is refused.
+    """
+    try:
+        landed = await backend.find_run_item(run_id)
+    except QueueBackendError as exc:
+        raise refusal(
+            REASON_ENQUEUE_OUTCOME_UNKNOWN,
+            f"The queue server did not answer the add of run {run_id}, and the queue "
+            "could not be read to see whether the item arrived. Check the queue before "
+            f"adding this plan again: {if_unknown}",
+            run_id=run_id,
+        ) from exc
+    if landed is None:
+        raise unanswered
+    logger.warning("item_add for run %s got no answer, but the manager holds the item", run_id)
+    return {"item": landed}
 
 
 async def _remove_item_best_effort(backend: QueueBackend, uid: str | None) -> bool:

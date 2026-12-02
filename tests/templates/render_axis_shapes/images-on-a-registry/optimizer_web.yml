@@ -1,5 +1,5 @@
 # The optimizer-web service owns the browser-facing FastAPI sidecar (see
-# src/osprey/interfaces/optimizer_web/) that serves the OPTIMIZER panel and
+# the osprey.interfaces.optimizer_web package) that serves the OPTIMIZER panel and
 # same-origin relays to the optimizer service: the panel where a person starts
 # the run an agent drafted.
 # Its image is built from the Dockerfile beside this file unless

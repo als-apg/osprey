@@ -67,8 +67,9 @@ The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
 ``texture`` alone serves the same channels with no physics behind them: a
 setpoint holds the value written to it and a readback follows its seed. The
-second shipped engine models an injection chain, and any other engine is a
-plug-in; both are covered in :ref:`va-serving-your-own-model`.
+two other shipped engines model an injection chain and a device's state
+ladder, and any other engine is a plug-in; all are covered in
+:ref:`va-serving-your-own-model`.
 
 What channels it serves
 =======================
@@ -225,6 +226,9 @@ correct with on one side, the machine that disagrees with it on the other.
 - A scenario file states where it starts: ``start: true`` on every instance,
   ``start_on: [standin]`` on the stand-in alone
   (:ref:`reference-scenario-files`).
+- A profile states the start sets with ``simulation.default_scenarios``: a
+  list is every instance's start set, and ``{va: [...], standin: [...]}``
+  gives each instance its own (:doc:`/reference/configuration/config`).
 - The logbook, the stored archive and the example sessions follow the ``va``
   set. A set applied to the stand-in changes its telemetry and nothing stored.
   On a deployment whose own target is the stand-in, that is what a plain
@@ -398,7 +402,7 @@ on them; :ref:`cli-osprey-sim` has their options.
 The scenarios the demo ships
 ----------------------------
 
-The demo preset ships seven scenarios in
+The demo preset ships eight scenarios in
 ``facility/simulation/scenarios/``:
 
 .. list-table::
@@ -437,6 +441,10 @@ The demo preset ships seven scenarios in
      - Three past agent sessions (a sector-7 beam loss, an approved corrector
        nudge, an orbit review), with the archive events and logbook entries
        behind them.
+   * - ``bts-server-stopped``
+     - The BTS transfer-line IOC ``sim-BTS`` stops. The BTS magnet currents
+       and BPM positions give no answer; every other channel keeps
+       answering.
 
 The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
@@ -784,6 +792,79 @@ outcome:
 A deployment whose sessions span processes serves the simulator from its
 container.
 
+.. _va-state-ladder:
+
+A device state its commands set
+-------------------------------
+
+A power supply or an RF station is switched by commands: a press of *Standby*
+or *On* takes it to that state, and status bits show how far up it is. A
+screen that draws those commands needs something behind them that answers a
+press. The shipped ``ladder`` engine is that: a device whose state is one
+rung of an ordered ladder. Like the injection chain it needs no deck. With
+invented addresses:
+
+.. code-block:: yaml
+
+   - name: SUPPLY
+     engine: ladder
+     settings:
+       ladder:
+         rungs: ["off", standby, ready, run]   # lowest first
+         bits: cumulative
+         start: standby
+     inputs:
+       - {address: PS:MODE, engine: {refused_while: Local}}
+       - {address: PS:PERMIT, engine: {refused_while: 0}}
+     wiring:
+       - address: PS:OFF:CMD
+         engine: {rung: "off", signal: command}
+       - address: PS:STANDBY:CMD
+         engine: {rung: standby, signal: command}
+       - address: PS:STANDBY:ON
+         engine: {rung: standby, signal: state}
+       - address: PS:READY:ON
+         engine: {rung: ready, signal: state}
+       - address: PS:RUN:CMD
+         engine: {rung: run, signal: command}
+       - address: PS:RUN:ON
+         engine: {rung: run, signal: state}
+
+The settings state the ladder:
+
+- ``rungs``: the rungs' names, lowest first. Quote a name YAML reads as true
+  or false, such as ``"off"``.
+- ``bits``: how the state bits follow the rung. Under ``cumulative`` the bit
+  of the rung the device is on and of every rung below reads 1, as on a device
+  that reports *standby reached*, *ready reached*, *running*. Under
+  ``one_of`` only the bit of the rung it is on reads 1.
+- ``start``: the rung the device is on when the simulator boots or is reset.
+  Without it the device starts below the lowest rung, with no bit set.
+
+Each wiring record names its ``rung`` and its ``signal``:
+
+- ``command``: a client write of a non-zero value takes the device to the
+  rung. The channel then reads what was written.
+- ``state``: the rung's bit, 1 or 0.
+
+A rung has one of each at most. One with a command and no state has no bit:
+above, a press of ``PS:OFF:CMD`` clears every bit. One with a state and no
+command is reached only on the way to a higher rung: a press of
+``PS:RUN:CMD`` sets ``PS:READY:ON`` too.
+
+**What refuses a press.** A device ignores its commands while it is under
+local control or a permit is down. Each of the model's ``inputs`` names a
+channel the ladder does not wire (another model's record, or one no model
+wires, which a scenario or a client sets) and, as ``refused_while``, a label
+or a number. While any of them reads that value a press does nothing; the
+command still reads what was written. A value the channel never reads refuses
+nothing.
+
+Only a client's write is a press. A scenario's override of a command, a
+restore and a replayed write put the value back and move nothing, and a
+simulator in process answers a press only when it evolves
+(:ref:`Shots in process <va-in-process-evolve>`).
+
 .. _va-turn-by-turn:
 
 Turn-by-turn data from an injection chain
@@ -898,12 +979,12 @@ that does stops the build. Each wiring record's ``signal``:
   of that plane. Each starts at the block's ``mismatch`` and names no
   element.
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
-  its ``element`` on the first turns only. It starts at ``0``; see *Pulsed
-  magnets* below.
+  its ``element`` on the first turns only. It starts at its ``start``, ``0``
+  when it states none; see *Pulsed magnets* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
-``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``, here
+``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``; every other record is a
 plain float.
 
@@ -925,9 +1006,20 @@ plain float.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
+   * - ``samples``
+     - ``trigger_sample + turns``
+     - Samples of every turn array, a whole number of at least
+       ``trigger_sample + turns``. State it where the machine's buffer is
+       longer than the turns worth tracking.
    * - ``particles``
      - ``16``
      - Particles tracked per shot.
+   * - ``processes``
+     - ``1``
+     - Processes a shot's particles are tracked on, a whole number of at
+       least 1. A shot of many particles over many turns keeps one core busy
+       for seconds; on more processes its time falls almost in step. No more
+       are used than there are particles.
    * - ``launch``
      - all ``0``
      - The bunch centroid at injection: ``x``, ``px``, ``y``, ``py``,
@@ -968,6 +1060,11 @@ plain float.
      - none
      - The pickups of single monitors, a list of items read in order; see
        *Button pickups* below.
+   * - ``levels``
+     - none
+     - The known signal levels of single monitors, a list of items: the base
+       value of a monitor's sum gain and of its button gains; see *Known
+       levels* below. Unstated, every base is ``1``.
    * - ``sum_per_charge``
      - ``1.0``
      - Sum per unit of the shot's charge.
@@ -996,7 +1093,7 @@ plain float.
 Every number but ``launch``, ``alpha`` and ``dispersion`` in ``twiss``, and a
 rectangle's limits is finite and not negative; an unknown key, also inside
 ``launch``, ``jitter``, ``twiss``, ``mismatch``, ``aperture``, an
-``apertures`` item, ``pickup`` or a ``pickups`` item, stops the build. The apertures decide when an RF-off bunch
+``apertures`` item, ``pickup``, a ``pickups`` item or a ``levels`` item, stops the build. The apertures decide when an RF-off bunch
 is lost; they are the facility's to calibrate.
 
 **Apertures per element.** A vacuum chamber is not one pipe: it narrows in the
@@ -1124,6 +1221,12 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
+- ``start``: the kicker's setting when the ring boots or is reset, in the
+  record's own unit; ``0`` by default. A ring whose injected bunch only
+  passes its first turn with the kicker on needs it: without one every shot
+  is lost from boot. It is the magnet's designed setting and part of the
+  model: a write or an active scenario's value replaces it, and ``scale``
+  makes it the kick as it does a written value.
 
 .. code-block:: yaml
 
@@ -1131,23 +1234,30 @@ engine block states, beside the signal:
      wiring:
        - address: SIM:RING:INJ:KICKER:VOLTAGE
          element: INJ_KICKER
-         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0]}
+         engine: {signal: pulsed_kick, plane: x, scale: -2.0e-7, pulse: [1.0], start: 4500.0}
 
 The element is one the deck's tracking gives a kick angle to: a corrector, or
 a magnet with a length such as a quadrupole of zero strength. A drift or a
 marker stops the build. The kick adds to whatever kick angle the element
-holds. A bunch launched off axis with the kicker's set point at the value
-that puts it on axis is the off-axis injection scheme; state both in a
-scenario. The trajectory response matrix is computed without pulsed kicks.
+holds. A bunch launched off axis with the kicker at the value that puts it on
+axis is the off-axis injection scheme: state the launch in the block and the
+kicker's value as its ``start``, and the ring injects that way from boot. The
+trajectory response matrix is computed with every pulsed magnet at its
+``start``, never at a written value or a scenario's, just as it uses the
+block's ``launch`` and ignores the ``offset_*`` records. When no pulsed magnet
+states a ``start``, the response matrix is computed without pulsed kicks.
 
-**The arrays.** Each array holds ``trigger_sample + turns`` samples. The
+**The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
+block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
-turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
+turn 1 sits at index ``trigger_sample``. The samples after the last tracked
+turn are not tracked: they read the beam as that turn left it, the same share
+alive at the same place, each with its own noise. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
-shot times ``sum_per_stored``, the whole times the monitor's own sum gain,
-plus noise, floored at ``sum_floor``. Positions
+shot times ``sum_per_stored``, the whole times the monitor's own sum gain
+(its known level times its fault), plus noise, floored at ``sum_floor``. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch's
 centroid, plus ``position_noise``; where the sum is at the floor they are
 ``floor_noise``.
@@ -1185,6 +1295,49 @@ As a fault of the running model its name is
 ``SIM:RING:BPM01:TBT:SUM/gain``. Where two records read one monitor's sum,
 the first carries the gain. A ``turn_sum`` record takes no other fault field,
 and a ``turn_x`` or ``turn_y`` record none at all.
+
+**Known levels.** Part of what a monitor's sum reads is no error. The
+attenuation of its cables and the coupling of its pickup are properties of
+the machine as built, known before there is beam, and the same whatever
+errors a scenario adds. A model states them with its settings, under
+``levels`` of the turn-by-turn block:
+
+.. code-block:: yaml
+
+   settings:
+     pyat:
+       turn_by_turn:
+         pickup: {shape: round, radius: 0.016, buttons: [45, 135, 225, 315], ...}
+         levels:
+           - {elements: [BPM01], sum: 0.861, buttons: 0.945}
+           - {elements: [BPM02], sum: 0.912, buttons: [0.95, 0.94, 0.95, 0.94]}
+           - {elements: [BPM03, BPM04], sum: 0.951}
+
+Each item names its monitors' deck elements under ``elements`` and states
+``sum``, ``buttons`` or both. ``sum`` is the base value of the monitor's sum
+gain. ``buttons`` is the base value of its button gains: one number for
+every button, or one number per button in the pickup's button order. A base
+left out is ``1``.
+
+A monitor reads the beam with the base times the fault: its sum gain is
+``sum`` times the fault ``gain``, and the gain of button ``n`` is its base
+times the fault ``button_<n>``. The faults keep their names, their identity
+of ``1`` and their bounds, so a scenario states a deviation from the known
+level and not the level itself: on a monitor with ``sum: 0.861`` a fault
+``gain`` of ``1.04`` reads the beam sum times 0.895. A dead button is the
+fault ``0``, whatever its base.
+
+A level is part of the model and no fault. It is there with no scenario
+active and under every scenario set, ``osprey sim apply`` does not change
+it, and it is not in the fault roster. It changes with the model's settings,
+when the deployment is built again.
+
+The build stops ``engine-invalid``, naming the model, on a ``levels`` item
+that names no element of the deck or an element no turn array is wired to,
+names a monitor that an earlier item names, states neither ``sum`` nor
+``buttons``, states a level that is not a finite number above 0, states
+``buttons`` for a monitor with no pickup, or states a list of another length
+than the monitor's pickup has buttons.
 
 **Button pickups.** A real monitor does not measure a position. It has
 buttons on the chamber wall, each reads more of a beam that is closer to it,
@@ -1313,7 +1466,8 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 1. The injected weight of a sample is the shot's charge times the share of
    the bunch alive times ``sum_per_charge``; the stored weight is, with the
    RF on, the stored current times ``sum_per_stored``.
-2. Each button's signal is its gain times the sum of the injected weight
+2. Each button's signal is its gain (its known level times its fault) times
+   the sum of the injected weight
    times its response at the bunch's centroid and the stored weight times its
    response at zero. The injected bunch and the stored beam so add at the
    buttons, not as two positions.
@@ -1325,7 +1479,8 @@ With a pickup stated, a monitor's three arrays are formed in this order:
 5. The positions take ``position_noise``, then the monitor's read-out
    faults, ``floor_noise`` where there is no beam, and the pilot tone, as
    without a pickup.
-6. The sum array is the beam sum times the monitor's sum gain, plus
+6. The sum array is the beam sum times the monitor's sum gain (its known
+   level times its fault), plus
    ``sum_noise``, floored at ``sum_floor``, plus the pilot tone, as without
    a pickup.
 
@@ -1335,8 +1490,9 @@ point rounding, not bit for bit.
 
 Each button has a gain of its own, a fault on the monitor's ``turn_sum``
 record beside the sum gain: ``button_1`` to ``button_<N>``, ``1`` when
-unstated and between 0 and 10. A facility states measured button gains there
-and a scenario weakens or kills a button:
+unstated and between 0 and 10. A facility states the button gains it knows
+of its pickups as ``levels`` of the model, above, and a scenario weakens or
+kills a button:
 
 .. code-block:: yaml
 
@@ -1464,8 +1620,8 @@ refused. A client timeout shorter than the tracking is the client's.
 malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of ``trigger_sample + turns``
-samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block's samples, any other
+turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

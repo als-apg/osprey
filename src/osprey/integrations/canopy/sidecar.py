@@ -185,6 +185,10 @@ IR_MAP_FILENAME = "ir-map.json"
 #: ``web.panels.canopy.vole_bytes_max`` when the config does not carry it.
 DEFAULT_VOLE_BYTES_MAX = 268435456
 
+#: ``web.panels.canopy.max_array_elements`` when the config does not carry it:
+#: the longest waveform CANOPY's own settings pass on.
+DEFAULT_MAX_ARRAY_ELEMENTS = 100_000
+
 #: Seconds FRONT's relays keep retrying a refused upstream connect.
 RELAY_CONNECT_RETRY_S = "3"
 
@@ -210,6 +214,10 @@ PANEL_STOP_GRACE_S = int(FRONT_GRACE_S + MAX_WRITE_BOUND_S + GRACE_MARGIN_S + RE
 #: One readiness request's own bound: a connect to a held socket succeeds
 #: before any child accepts, so an unanswered request has to give up by itself.
 _PROBE_TIMEOUT_S = 2.0
+# FRONT's screen manifest, and how long reading it ahead may take: a library of
+# several thousand screens on a network file system is read in ten seconds or so.
+_MANIFEST_PATH = "/drafts/manifest.json"
+_WARM_TIMEOUT_S = 300.0
 
 #: Changes into the directory named first, sends standard output where
 #: standard error goes, then becomes the command that follows. The process the
@@ -232,6 +240,13 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def _panel_settings(config: Mapping[str, Any]) -> Mapping[str, Any]:
     """The ``web.panels.canopy`` block, or an empty one."""
     return _mapping(_mapping(_mapping(config.get("web")).get("panels")).get(PANEL_ID))
+
+
+def _max_array_elements(stated: object) -> int:
+    """The longest waveform to pass on: *stated* when a positive integer, else the default."""
+    if isinstance(stated, int) and not isinstance(stated, bool) and stated > 0:
+        return stated
+    return DEFAULT_MAX_ARRAY_ELEMENTS
 
 
 def scrubbed_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -537,6 +552,15 @@ class CanopySidecar:
         return self._shared_root.joinpath(*PERSONAL_SUBPATH)
 
     @property
+    def listing_cache_dir(self) -> Path:
+        """Where FRONT keeps its screen listings between runs, beside the personal store.
+
+        The personal store exists only once a screen was saved to it, and FRONT
+        makes no directory above its cache, so this one is made at :meth:`spawn`.
+        """
+        return self.drafts_dir.parent / ".cache"
+
+    @property
     def push_dir(self) -> Path:
         """Where this user's push requests wait for the host-side review."""
         return self._shared_root.joinpath(*PUSH_SUBPATH)
@@ -811,6 +835,7 @@ class CanopySidecar:
             vole_bytes_max = int(settings.get("vole_bytes_max", DEFAULT_VOLE_BYTES_MAX))
         except (TypeError, ValueError):
             vole_bytes_max = DEFAULT_VOLE_BYTES_MAX
+        max_array_elements = _max_array_elements(settings.get("max_array_elements"))
         env.update(
             {
                 "CANOPY_EPICS__BACKEND": BACKEND_PATH,
@@ -818,6 +843,7 @@ class CanopySidecar:
                 "CANOPY_API_KEYS_FILE": str(key_dir / DATA_KEYS_FILENAME),
                 "CANOPY_CLOSED_META": "1",
                 "CANOPY_VOLE__GLOBAL_BYTES_MAX": str(vole_bytes_max),
+                "CANOPY_EPICS__MAX_ARRAY_ELEMENTS": str(max_array_elements),
                 RENDERED_FOR_ENV: rendered_for(record),
                 WRITE_BUDGET_ENV: write_budget_text(budget),
             }
@@ -855,6 +881,8 @@ class CanopySidecar:
                 # The personal store: read-write, and this user's alone.
                 "CANOPY_DRAFTS_DIR": str(self.drafts_dir),
                 "CANOPY_PUSH_DIR": str(self.push_dir),
+                # A start with this file reads no screen it has listed before.
+                "CANOPY_CACHE_DIR": str(self.listing_cache_dir),
                 # The personal collection store: read-write, and this user's alone.
                 "CANOPY_COLLECTIONS_DIR": str(self.collections_dir),
                 "CANOPY_VIEWS_DIR": str(self.views_dir),
@@ -960,6 +988,10 @@ class CanopySidecar:
         _write_secret(self._key_dir / DATA_KEYS_FILENAME, data_keys_text(read_key, write_key))
         self._sessions_written = None
         self._write_sessions()
+        try:
+            self.listing_cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # FRONT then lists from the disk at every start
+            logger.warning("%s keeps no screen listing between runs: %s", _NAME, exc)
         self._sessions_thread = threading.Thread(
             target=self._watch_sessions, name="canopy-sessions", daemon=True
         )
@@ -1112,6 +1144,28 @@ class CanopySidecar:
                     f"{_NAME} did not answer within {timeout:.0f} s\n{self.stderr_tail}"
                 )
             time.sleep(0.1)
+
+    def warm(self, timeout: float = _WARM_TIMEOUT_S) -> float | None:
+        """Ask FRONT for the screen manifest once, so the first viewer does not wait for it.
+
+        FRONT lists its stores on the first request, and without a listing from
+        an earlier run it reads every screen of the library to do so. Returns
+        the seconds that took, ``None`` when FRONT did not answer; never raises.
+        """
+        try:
+            request = urllib.request.Request(
+                f"{self.url}{_MANIFEST_PATH}", headers=self.auth_headers
+            )
+            started = time.monotonic()
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                while response.read(1 << 20):
+                    pass
+        except (RuntimeError, urllib.error.URLError, OSError) as exc:
+            logger.warning("%s: the screen manifest was not read ahead: %s", _NAME, exc)
+            return None
+        elapsed = time.monotonic() - started
+        logger.info("%s: the screen manifest was read ahead in %.1f s", _NAME, elapsed)
+        return elapsed
 
     def stop(self) -> None:
         """Stop both children, release the ports and remove the key directory.

@@ -277,7 +277,12 @@ NOMINAL = 5.0
 
 
 def _one_setpoint_view(root: Path) -> Path:
-    """A simulator view serving one texture setpoint at ``NOMINAL``."""
+    """A simulator view serving one texture setpoint at ``NOMINAL``.
+
+    It sits at ``data/simulator`` under ``root``, as in a render, so the
+    connector keeps its state under ``root`` and no other test's writes
+    reach it.
+    """
     documents = {
         "served_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [SETPOINT], "status": []},
@@ -311,7 +316,7 @@ def _one_setpoint_view(root: Path) -> Path:
         "seeds.json": {"seeds": {SETPOINT: {"nominal": NOMINAL}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
-    view = root / "simulator"
+    view = root / "data" / "simulator"
     view.mkdir(parents=True)
     for name, document in documents.items():
         (view / name).write_text(json.dumps({"schema": SCHEMAS[name], **document}))

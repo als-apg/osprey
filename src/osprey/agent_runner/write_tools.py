@@ -229,6 +229,9 @@ def _custom_server_side_effect_tools(project_dir: Path) -> list[str]:
         if "writes" in spec:
             out.extend(_declared_write_tools(name, spec, perms))
         out.extend(f"mcp__{name}__{tool}" for tool in perms.get("ask") or [])
+        # An application server's confirm tools act outside the control system
+        # and need a person; a read-only run has none to ask.
+        out.extend(f"mcp__{name}__{tool}" for tool in _string_list(spec.get("confirms")))
         # Destructive-named tools a custom server auto-allows (mirrors the
         # framework destructive-allow handling) — block them even though the
         # facility put them in ``allow``.

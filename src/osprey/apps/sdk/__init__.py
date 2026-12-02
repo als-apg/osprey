@@ -23,6 +23,7 @@ from osprey.apps.sdk._approval import (
     input_digest,
 )
 from osprey.apps.sdk._bridges import bridges_for_target
+from osprey.apps.sdk._canopy import CanopyDraft, CanopyDraftUnavailable, read_canopy_draft
 from osprey.apps.sdk._corpus import Corpus, CorpusHit, CorpusUnavailable, corpus
 from osprey.apps.sdk._facts import facility_file, read_facts, tool_keys
 from osprey.apps.sdk._model import ResponseMatrix, model_response_matrix
@@ -72,6 +73,8 @@ __all__ = [
     "ActionContext",
     "ApprovalRefused",
     "BoundState",
+    "CanopyDraft",
+    "CanopyDraftUnavailable",
     "Corpus",
     "CorpusHit",
     "CorpusUnavailable",
@@ -108,6 +111,7 @@ __all__ = [
     "positive_seconds",
     "queue_is_active",
     "raw_put_block",
+    "read_canopy_draft",
     "read_facts",
     "record_and_mark",
     "refusal_phrase",

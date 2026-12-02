@@ -9,7 +9,12 @@ but ``injection_element`` defaulted:
 * ``turns`` and ``trigger_sample`` -- a shot tracks ``turns`` turns, and every
   turn array holds ``trigger_sample + turns`` samples, injected turn 1 at index
   ``trigger_sample``;
+* ``samples`` -- the samples of every turn array where the record is longer
+  than that, a whole number of ``trigger_sample + turns`` or more. The samples
+  after the last tracked turn read the beam as that turn left it;
 * ``particles`` -- the particles of one tracked bunch;
+* ``processes`` -- the processes a shot's particles are tracked on, 1 unless
+  stated;
 * ``launch`` -- the launch offsets, a map of ``x px y py delta ct``;
 * ``emittance_x``, ``emittance_y``, ``sigma_delta``, ``sigma_z`` -- the
   bunch's size;
@@ -40,6 +45,13 @@ but ``injection_element`` defaulted:
   and the ring's pickup where none does. A table's path is relative to the
   directory of the model's deck, and a served view carries the table beside
   its copy of the deck (:func:`served_settings`);
+* ``levels`` -- the known signal levels of single monitors, a list. Each item
+  names its monitors' deck elements under ``elements`` and states ``sum``, the
+  base value of the monitor's sum gain, ``buttons``, the base value of its
+  button gains (one number for every button, or one per button of the
+  monitor's pickup), or both. A level is part of the model: it is there under
+  every scenario, and a fault on the same monitor multiplies it. 1 when
+  unstated;
 * ``sum_per_charge``, ``sum_per_stored``, ``sum_floor``, ``position_noise``,
   ``sum_noise``, ``floor_noise``, ``tone_period``, ``tone_amplitude`` -- the
   monitor readout, in :class:`~osprey.simulation.engines.pyat_turn_readout.TurnReadout`'s
@@ -55,9 +67,10 @@ moves: ``offset_<coordinate>`` is added to the launch, and ``mismatch_x`` and
 the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
 the record is worth (1 by default), and a ``pulse``, the share of the kick the
-bunch meets on each turn from the first (``[1.0]`` by default, one turn). A
-shot is kicked at the record's element by what the record holds; the closed
-orbit is not. This module reads
+bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
+``start``, the record's setting at boot and after a reset, in the record's own
+unit (0 by default). A shot is kicked at the record's element by what the record
+holds; the closed orbit is not. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
 its deck.
@@ -89,8 +102,10 @@ __all__ = [
     "ElementAperture",
     "INPUT_SIGNALS",
     "LAUNCH_KEYS",
+    "LEVELS_KEY",
     "MISMATCH_SIGNALS",
     "MONITOR_SIGNALS",
+    "MonitorLevel",
     "OFFSET_SIGNALS",
     "PICKUPS_KEY",
     "PICKUP_KEY",
@@ -105,6 +120,7 @@ __all__ = [
     "describe_signal",
     "input_signals",
     "is_turn_by_turn",
+    "kick_start",
     "kick_words",
     "normalise",
     "served_settings",
@@ -123,6 +139,10 @@ PICKUP_KEY = "pickup"
 PICKUPS_KEY = "pickups"
 #: The key of a list item that names the item's monitor elements.
 ELEMENTS_KEY = "elements"
+#: Its key for the known signal levels of single monitors, a list.
+LEVELS_KEY = "levels"
+#: The keys a ``levels`` item states a level by; it states at least one.
+LEVEL_KEYS: tuple[str, ...] = ("sum", "buttons")
 
 #: The launch offsets' keys, in the order pyAT tracks them.
 LAUNCH_KEYS: tuple[str, ...] = ("x", "px", "y", "py", "delta", "ct")
@@ -167,7 +187,9 @@ KEYS: frozenset[str] = frozenset(
         "injection_element",
         "turns",
         "trigger_sample",
+        "samples",
         "particles",
+        "processes",
         "launch",
         "twiss",
         "mismatch",
@@ -176,6 +198,7 @@ KEYS: frozenset[str] = frozenset(
         "apertures",
         PICKUP_KEY,
         PICKUPS_KEY,
+        LEVELS_KEY,
         "tone_period",
         *_SIZE_KEYS,
         *_READOUT_DEFAULTS,
@@ -184,7 +207,7 @@ KEYS: frozenset[str] = frozenset(
 
 #: The signals a monitor element's records carry.
 MONITOR_SIGNALS: frozenset[str] = frozenset({"arm", "armed", "turn_x", "turn_y", "turn_sum"})
-#: The array signals: ``trigger_sample + turns`` samples per monitor.
+#: The array signals: the block's ``samples`` per monitor.
 ARRAY_SIGNALS: frozenset[str] = frozenset({"turn_x", "turn_y", "turn_sum"})
 #: The static launch offset's signals, in :data:`LAUNCH_KEYS`' order: each
 #: is added to its launch coordinate.
@@ -196,7 +219,7 @@ BEAM_SIGNALS: frozenset[str] = frozenset({*OFFSET_SIGNALS, *MISMATCH_SIGNALS})
 #: The signal of a pulsed magnet's setting: a kick on a shot's first turns.
 PULSED_KICK = "pulsed_kick"
 #: The words a :data:`PULSED_KICK` record's engine block may state beside the signal.
-KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse")
+KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse", "start")
 #: The ring's read-outs of its last shot: the turns it was tracked for, the
 #: turns the beam survived, the monitors the beam reached on the first turn,
 #: and how the shot ended.
@@ -277,6 +300,20 @@ class ElementAperture:
 
 
 @dataclass(frozen=True)
+class MonitorLevel:
+    """The known signal level of one monitor: the base its faults multiply.
+
+    Attributes:
+        sum: The base value of the monitor's sum gain; 1 when unstated.
+        buttons: The base value of each button's gain, in the pickup's
+            order; ``None`` when unstated, every button at 1.
+    """
+
+    sum: float = 1.0
+    buttons: tuple[float, ...] | None = None
+
+
+@dataclass(frozen=True)
 class TurnSettings:
     """A turn-by-turn ring's settings block, checked and defaulted.
 
@@ -285,7 +322,10 @@ class TurnSettings:
         injection_index: That element's index in the deck.
         turns: The turns one shot tracks.
         trigger_sample: The samples a turn array holds before turn 1.
+        samples: The samples of one turn array, ``trigger_sample + turns``
+            or more.
         particles: The particles of a tracked bunch.
+        processes: The processes a shot's particles are tracked on.
         launch: Six launch offsets in pyAT's order ``x px y py delta ct``.
         emittance_x: Horizontal emittance, metre-radians.
         emittance_y: Vertical emittance, metre-radians.
@@ -302,6 +342,8 @@ class TurnSettings:
         pickup: The button pickup of every monitor, or ``None`` for none.
         pickups: The pickups of single monitors, each with its deck
             element's name, in the order stated.
+        levels: The known signal level of each monitor that states one,
+            by its deck element's name.
     """
 
     injection_element: str
@@ -322,6 +364,27 @@ class TurnSettings:
     mismatch: tuple[float, float] = (1.0, 1.0)
     pickup: Pickup | None = None
     pickups: tuple[tuple[str, Pickup], ...] = ()
+    levels: tuple[tuple[str, MonitorLevel], ...] = ()
+    samples: int = 0
+    processes: int = 1
+
+    def __post_init__(self) -> None:
+        """Give an array its shortest length where the block states none."""
+        if not self.samples:
+            object.__setattr__(self, "samples", self.trigger_sample + self.turns)
+
+    def level_of(self, monitor: str) -> MonitorLevel | None:
+        """The known signal level of the monitor at deck element ``monitor``.
+
+        Returns:
+            The level the ``levels`` item that names it states, else
+            ``None``: a monitor whose sum gain and button gains are its
+            faults alone.
+        """
+        for element, level in self.levels:
+            if element == monitor:
+                return level
+        return None
 
     def pickup_of(self, monitor: str) -> Pickup | None:
         """The pickup of the monitor at deck element ``monitor``.
@@ -334,11 +397,6 @@ class TurnSettings:
             if element == monitor:
                 return pickup
         return self.pickup
-
-    @property
-    def samples(self) -> int:
-        """The samples of one turn array: ``trigger_sample + turns``."""
-        return self.trigger_sample + self.turns
 
 
 def _block(settings: Any) -> Any:
@@ -473,8 +531,11 @@ def normalise(
             states an ``apertures`` item that selects no element, or states a
             pickup that
             :func:`~osprey.simulation.engines.pyat_pickup.parse` refuses or
-            that names an element the deck does not hold; whatever
-            ``index_of`` raises.
+            that names an element the deck does not hold, or states a
+            ``levels`` item that names no element of the deck, names a
+            monitor a second time, states a level that is not a finite
+            number above 0, or states button levels that do not fit the
+            monitor's pickup; whatever ``index_of`` raises.
     """
     from osprey.simulation.engines import pyat_pickup
     from osprey.simulation.engines.pyat_turn_readout import TurnReadout
@@ -527,7 +588,9 @@ def normalise(
 
     turns = whole("turns", DEFAULT_TURNS, 1)
     trigger_sample = whole("trigger_sample", DEFAULT_TRIGGER_SAMPLE, 0)
+    samples = whole("samples", trigger_sample + turns, trigger_sample + turns)
     particles = whole("particles", DEFAULT_PARTICLES, 1)
+    processes = whole("processes", 1, 1)
     tone_period = whole("tone_period", DEFAULT_TONE_PERIOD, 1)
     launch_map = sub_map("launch", LAUNCH_KEYS)
     launch = tuple(
@@ -691,6 +754,89 @@ def normalise(
                 ) from error
         stated = pyat_pickup.parse(item, name, directory, stop, extra_keys=(ELEMENTS_KEY,))
         pickups.extend((monitor, stated) for monitor in monitors)
+    stated_levels = block.get(LEVELS_KEY, [])
+    if not isinstance(stated_levels, list | tuple):
+        raise stop(f"{where}.{LEVELS_KEY} is not a list", "state levels as a list of items")
+
+    def pickup_of(monitor: str) -> Pickup | None:
+        for named, own in reversed(pickups):
+            if named == monitor:
+                return own
+        return pickup
+
+    def level(value: Any, name: str) -> float:
+        if not _is_number(value) or value <= 0:
+            raise stop(
+                f"{where}.{name} is {value!r}",
+                f"give {name} as a finite number above 0; 1 is a monitor with no known "
+                "level, and a dead button is a fault, not a level",
+            )
+        return float(value)
+
+    levels: dict[str, MonitorLevel] = {}
+    for position, item in enumerate(stated_levels):
+        name = f"{LEVELS_KEY}[{position}]"
+        if not isinstance(item, Mapping):
+            raise stop(
+                f"{where}.{name} is not a map",
+                f"state each item as a map of {ELEMENTS_KEY} with {' or '.join(LEVEL_KEYS)}",
+            )
+        _known(item, frozenset((ELEMENTS_KEY, *LEVEL_KEYS)), f"{where}.{name}", stop)
+        monitors = item.get(ELEMENTS_KEY)
+        if (
+            not isinstance(monitors, list | tuple)
+            or not monitors
+            or not all(isinstance(monitor, str) and monitor for monitor in monitors)
+        ):
+            raise stop(
+                f"{where}.{name}.{ELEMENTS_KEY} is {monitors!r}",
+                "state each item as a level with elements, the list of its monitors' "
+                "deck element names",
+            )
+        if not any(key in item for key in LEVEL_KEYS):
+            raise stop(
+                f"{where}.{name} states no level",
+                f"state {' or '.join(LEVEL_KEYS)}, or drop the item",
+            )
+        base_sum = level(item["sum"], f"{name}.sum") if "sum" in item else 1.0
+        given = item.get("buttons")
+        every: float | None = None
+        each: tuple[float, ...] | None = None
+        if isinstance(given, list | tuple):
+            each = tuple(
+                level(value, f"{name}.buttons[{index}]") for index, value in enumerate(given)
+            )
+        elif "buttons" in item:
+            every = level(given, f"{name}.buttons")
+        for monitor in monitors:
+            try:
+                select("element", monitor)
+            except ValueError as error:
+                raise stop(
+                    f"{where}.{name}: {error}", "name monitors the deck holds, or drop the item"
+                ) from error
+            if monitor in levels:
+                raise stop(
+                    f"{where}.{name} names element {monitor} a second time",
+                    "state the level of a monitor in one item",
+                )
+            own = pickup_of(monitor)
+            if own is None and (every is not None or each is not None):
+                raise stop(
+                    f"{where}.{name}.buttons states button levels for {monitor}, "
+                    "which states no pickup",
+                    f"state the monitor's pickup under {PICKUP_KEY} or {PICKUPS_KEY}, "
+                    "or drop buttons",
+                )
+            if each is not None and own is not None and len(each) != own.buttons:
+                raise stop(
+                    f"{where}.{name}.buttons states {len(each)} levels for {monitor}, "
+                    f"whose pickup has {own.buttons} buttons",
+                    f"give buttons as one number, or as {own.buttons} numbers in the "
+                    "pickup's button order",
+                )
+            buttons = (every,) * own.buttons if every is not None and own is not None else each
+            levels[monitor] = MonitorLevel(sum=base_sum, buttons=buttons)
     sizes = {key: number(block, key, 0.0, key) for key in _SIZE_KEYS}
     readout = {key: number(block, key, default, key) for key, default in _READOUT_DEFAULTS.items()}
     return TurnSettings(
@@ -698,7 +844,9 @@ def normalise(
         injection_index=index_of(element),
         turns=turns,
         trigger_sample=trigger_sample,
+        samples=samples,
         particles=particles,
+        processes=processes,
         launch=launch,
         jitter=jitter,
         twiss=InjectedTwiss(**twiss),
@@ -708,6 +856,7 @@ def normalise(
         readout=TurnReadout(tone_period=tone_period, **readout),
         pickup=pickup,
         pickups=tuple(pickups),
+        levels=tuple(levels.items()),
         **sizes,
     )
 
@@ -762,6 +911,24 @@ def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
     return PLANES.index(plane), float(scale), tuple(float(share) for share in pulse)
 
 
+def kick_start(record: Any) -> float:
+    """A :data:`PULSED_KICK` record's setting at boot and after a reset, in its own unit.
+
+    The engine block's ``start``, or the signal's 0 when it states none. The
+    record's ``scale`` makes it the kick, as it does a written value.
+
+    Raises:
+        ValueError: naming the address for a ``start`` that is not a finite
+            number.
+    """
+    start = field(field(record, "engine"), "start")
+    if start is None:
+        return SIGNALS[PULSED_KICK]
+    if not _is_number(start):
+        raise ValueError(f"{field(record, 'address')}: start {start!r} is not a finite number")
+    return float(start)
+
+
 def _is_number(value: Any) -> bool:
     """Whether ``value`` is a finite number and no boolean."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -786,7 +953,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
             through; a setting not wired ``direction: write``, or another signal that
             is; a monitor signal or a pulsed kick naming no single
             ``element``; a ring signal naming an element; whatever
-            :func:`kick_words` refuses.
+            :func:`kick_words` or :func:`kick_start` refuses.
     """
     address = field(record, "address")
     signal = signal_of(record)
@@ -804,7 +971,12 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     if extra:
         raise ValueError(f"{address} names signal {signal} beside {', '.join(extra)}")
     if field(record, "calibration") is not None:
-        hint = "; a monitor's own sum scale is its fault `gain`" if signal == "turn_sum" else ""
+        hint = (
+            f"; a monitor's own sum scale is its `sum` under {BLOCK_KEY}.{LEVELS_KEY} "
+            "in the model's settings, and its error the fault `gain`"
+            if signal == "turn_sum"
+            else ""
+        )
         raise ValueError(
             f"{address}: signal {signal} states a calibration, but a turn-by-turn record is "
             f"served as the engine holds it, through no curve; remove the calibration{hint}"
@@ -821,6 +993,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
         if element is None or field(record, "slices"):
             raise ValueError(f"{address}: signal {signal} names no element")
         kick_words(record)
+        kick_start(record)
     if signal in RING_SIGNALS and (element is not None or field(record, "slices")):
         raise ValueError(f"{address}: signal {signal} is the ring's and names an element")
     if signal in SETTING_SIGNALS:
@@ -829,16 +1002,19 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     return {"engine_role": "output", "plane": None, "refresh": "event", "kind": signal}
 
 
-def start_value(signal: str, block: TurnSettings) -> float | list[float]:
+def start_value(signal: str, block: TurnSettings, record: Any | None = None) -> float | list[float]:
     """A signal's start value.
 
     Zeros of ``block.samples`` for an array, the block's own factor for a
-    mismatch, else the signal's scalar.
+    mismatch, a pulsed kick's ``start`` when its ``record`` is given
+    (:func:`kick_start`), else the signal's scalar.
     """
     if signal in ARRAY_SIGNALS:
         return [0.0] * block.samples
     if signal in MISMATCH_SIGNALS:
         return block.mismatch[MISMATCH_SIGNALS.index(signal)]
+    if signal == PULSED_KICK and record is not None:
+        return kick_start(record)
     return SIGNALS[signal]
 
 

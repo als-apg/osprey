@@ -84,6 +84,12 @@ Step 4: Follow it
 On the **BLUESKY** tab, the status chip in the toolbar reads *running*. The
 plan sits at the top of the **Queue** view with its progress.
 
+If your write switch for the machine is at *asked*, the chip first reads
+*awaiting approval*, and nothing has moved yet. Approve the plan's writes from
+the web terminal's write switch (**Programs → Review**) or with
+``osprey write-authorization approve``, and the plan goes on. At *allowed* it
+goes straight through (:doc:`queue`).
+
 When the plan finishes, it moves to **History** below, and the chip reads
 *ready* again. The queue is still armed, so the next plan you run goes
 straight through.

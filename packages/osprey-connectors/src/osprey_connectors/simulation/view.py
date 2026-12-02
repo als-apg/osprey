@@ -26,7 +26,10 @@ readback when the setpoint named there, its command, is written; a seed's
 refuses either key when the command is not a setpoint of the view or is a
 further address, ``started_by`` on a setpoint a physics model serves, a
 ``responds`` that lacks ``to``, ``for_s`` or ``value`` or times nothing, and a
-``responds`` on a readback a setpoint's write moves.
+``responds`` on a readback a setpoint's write moves. A seed's ``momentary``
+states the seconds a command reads a written value before its nominal; the
+reader refuses one that is not ``{for_s}``, times nothing, or sits on a
+channel that is no setpoint of the view.
 
 The module imports only the standard library and ``osprey_connectors``, so a
 reader that must not load a model can open a view.
@@ -570,6 +573,7 @@ class SimulatorView:
                         self._check_started_by()
                     elif name == SEEDS_FILE:
                         self._check_responds(document)
+                        self._check_momentary(document)
                     self._documents[name] = _freeze(document)
         return self._documents[name]
 
@@ -651,6 +655,32 @@ class SimulatorView:
             if refusal is not None:
                 raise ViewSchemaError(
                     f"{self.path / SEEDS_FILE}: the seed of {address!r} states `responds`, "
+                    f"but {refusal}: rebuild with osprey build"
+                )
+
+    def _check_momentary(self, document: Mapping[str, object]) -> None:
+        """Refuse a seed whose ``momentary`` is not ``{for_s}``, times nothing, or is on no setpoint."""
+        seeds = document.get("seeds")
+        if not isinstance(seeds, Mapping):
+            return
+        for address, seed in seeds.items():
+            if not isinstance(seed, Mapping) or "momentary" not in seed:
+                continue
+            momentary = seed["momentary"]
+            refusal: str | None
+            if not isinstance(momentary, Mapping) or "for_s" not in momentary:
+                refusal = "it is not {for_s}"
+            elif (
+                not isinstance(momentary["for_s"], int | float)
+                or isinstance(momentary["for_s"], bool)
+                or not momentary["for_s"] > 0
+            ):
+                refusal = f"for_s {momentary['for_s']!r} is not a number above zero"
+            else:
+                refusal = self._command_refusal(address)
+            if refusal is not None:
+                raise ViewSchemaError(
+                    f"{self.path / SEEDS_FILE}: the seed of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 

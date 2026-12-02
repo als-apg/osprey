@@ -335,6 +335,65 @@ describe('orm schema (channel lists + segmented sweep + bounded scalars + layout
     num.value = '7.4';
     expect(collect().num).toBeUndefined();
   });
+
+  test('a value the form cannot read marks its input invalid with a message, until it reads', () => {
+    const collect = renderSchemaForm(form, ORM_SCHEMA);
+    const num = $$(form, 'input[type="number"]').find((i) => i.step === '1');
+    expect(num.getAttribute('aria-invalid')).toBeNull();
+
+    num.value = '7.4';
+    num.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(num.getAttribute('aria-invalid')).toBe('true');
+    expect(num.validationMessage).toBe('Enter a whole number.');
+    expect(collect().num).toBeUndefined();
+
+    // A value applied from the draft replaces the text, and the mark with it.
+    collect.applyValues({ num: 7 });
+    expect(num.getAttribute('aria-invalid')).toBe('false');
+    expect(num.validationMessage).toBe('');
+    expect(collect().num).toBe(7);
+  });
+});
+
+describe('a field the plan fixes', () => {
+  const FIXED_SCHEMA = {
+    properties: {
+      span: { default: 1.0, title: 'Span', type: 'number' },
+      monitors: {
+        default: ['MON:1', 'MON:2'],
+        items: { type: 'string' },
+        title: 'Monitors',
+        type: 'array',
+        'x-channel-role': 'readable',
+        'x-fixed': true,
+      },
+    },
+  };
+
+  test('draws no control and is not collected', () => {
+    const collect = renderSchemaForm(form, FIXED_SCHEMA);
+
+    expect($$(form, '.field-name').map((n) => n.textContent)).toEqual(['Span']);
+    expect(Object.keys(collect.fields)).toEqual(['span']);
+    expect(collect()).toEqual({ span: 1 });
+  });
+
+  test('a draft value for it is not applied to any control', () => {
+    const collect = renderSchemaForm(form, FIXED_SCHEMA);
+
+    collect.applyValues({ span: 2, monitors: ['MON:1', 'MON:2'] });
+
+    expect(collect()).toEqual({ span: 2 });
+  });
+
+  test('a plan with only fixed fields has nothing to set', () => {
+    const collect = renderSchemaForm(form, {
+      properties: { monitors: FIXED_SCHEMA.properties.monitors },
+    });
+
+    expect(form.querySelector('.param-empty')).not.toBeNull();
+    expect(collect()).toEqual({});
+  });
 });
 
 describe('grid_scan schema (axes table + toggle)', () => {

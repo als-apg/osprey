@@ -153,6 +153,7 @@ def test_inject_gchat_bridge_writes_service_config(tmp_path: Path) -> None:
     assert svc["path"] == "./services/gchat_bridge"
     assert svc["trigger"] == "gchat-question"
     assert svc["mentions"] is True
+    assert svc["progress_card"] is True
     # No pinned image: the template's own `| default` supplies the local build
     # tag, matching the sibling injectors (_inject_nextcloud_bridge, _inject_bluesky).
     assert "image" not in svc
@@ -171,6 +172,17 @@ def test_inject_gchat_bridge_writes_mentions_off(tmp_path: Path) -> None:
     _inject_gchat_bridge(GChatBridgeProfileConfig(mentions=False), project_path=project_path)
 
     assert _read_config(project_path)["services"]["gchat_bridge"]["mentions"] is False
+
+
+def test_inject_gchat_bridge_writes_progress_card_off(tmp_path: Path) -> None:
+    """``progress_card: false`` in the profile reaches the service config."""
+    project_path = tmp_path / "project"
+    project_path.mkdir()
+    _write_config(project_path)
+
+    _inject_gchat_bridge(GChatBridgeProfileConfig(progress_card=False), project_path=project_path)
+
+    assert _read_config(project_path)["services"]["gchat_bridge"]["progress_card"] is False
 
 
 def test_inject_gchat_bridge_writes_custom_trigger(tmp_path: Path) -> None:
@@ -329,6 +341,7 @@ def test_full_build_with_bridge_renders_service_dir(tmp_path: Path) -> None:
         "path": "./services/gchat_bridge",
         "trigger": "gchat-question",
         "mentions": True,
+        "progress_card": True,
     }
     deployed = config["deployed_services"]
     assert "gchat_bridge" in deployed

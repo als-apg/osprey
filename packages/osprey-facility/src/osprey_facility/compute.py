@@ -361,11 +361,12 @@ def _input_stop(
 
 
 def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
-    """Check every model's ``inputs``: records of other models it reads.
+    """Check every model's ``inputs``: channels it reads and does not wire.
 
-    An input is never wiring, so it takes no part in the wiring-conflict
-    check. Each stop is on the consuming model and names the input's address:
-    an address no model wires (``reference-missing``); an address the model
+    An input is a record another model wires, or a channel no model wires. It
+    is never wiring, so it takes no part in the wiring-conflict check. Each
+    stop is on the consuming model and names the input's address: an address
+    that is neither (``reference-missing``); an address the model
     wires itself, or one it lists twice (``value-invalid``); inputs whose
     producers lead back to the consumer (``value-invalid``, once per cycle);
     an engine without ``take_inputs``, or one whose ``describe_input`` raises
@@ -382,6 +383,11 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     from osprey_connectors.simulation.engines import ENGINE_GROUP
 
     models, owners = _models_and_owners(document)
+    channels = {
+        str(channel.get("id"))
+        for channel in document.get("channels") or []
+        if isinstance(channel, Mapping)
+    }
     engines = metadata.entry_points(group=ENGINE_GROUP)
     errors: list[FacilityBuildError] = []
     graph: dict[str, list[str]] = {}
@@ -407,13 +413,13 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
                 )
                 continue
             seen.add(address)
-            if not producers:
+            if not producers and address not in channels:
                 errors.append(
                     _input_stop(
                         "reference-missing",
                         model,
-                        f"input `{address}` is wired by no model",
-                        "name an address another model of the facility wires",
+                        f"input `{address}` is no channel of the facility",
+                        "name a channel of the facility that this model does not wire",
                     )
                 )
                 continue

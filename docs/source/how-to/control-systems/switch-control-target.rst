@@ -371,9 +371,9 @@ channel the switch reads to prove that target is reachable.
    * - Target
      - ``probe_channel``
    * - ``va``
-     - Shipped set to a channel the demo facility serves. The build stops
-       while it names a channel the facility file does not hold, so an
-       imported facility replaces it with one of its own readbacks.
+     - Derived by the build from the first readback the served models
+       hold. A stated value is an override, and the build stops while it
+       names a channel the facility file does not hold.
    * - ``live``
      - Shipped **commented out**. A facility's channel names cannot be guessed,
        and a placeholder here would make the live target look ready while naming
@@ -796,7 +796,8 @@ should.
 hold an active scenario set, so the stand-in can run a set of errors while the
 simulator runs the clean model. ``osprey sim apply --target standin <names>``
 replaces the stand-in's set and ``--target va`` the simulator's; without
-``--target`` the command acts on the deployment's own target. The logbook and
+``--target`` it acts on the deployment's own target when that is ``va`` or
+``standin``, else on ``va``. The logbook and
 the stored archive follow the simulator's set, so a set applied to the
 stand-in changes its telemetry and nothing stored.
 

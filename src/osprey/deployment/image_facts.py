@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import platform
 
-#: The ``python:<major>.<minor>-slim`` every OSPREY image is built from.
+#: The ``python:<major>.<minor>-slim`` the project image
+#: (``templates/project/Dockerfile.j2``) and the CI render job are built from. The
+#: service images name their own base in their Dockerfiles.
 IMAGE_PYTHON = (3, 12)
 
 #: The values ``images.platform`` accepts.

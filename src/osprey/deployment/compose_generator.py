@@ -3345,6 +3345,8 @@ def _inject_project_metadata(config):
         if config_with_labels.get("service_key") in services and "service" in config_with_labels:
             config_with_labels["service"] = services[config_with_labels["service_key"]]
 
+    _refuse_protected_app_mounts(config_with_labels)
+
     # The simulated machine's tick period, resolved through the one function the
     # in-process simulator and the build's profile check call, so every surface
     # serving the composite ticks at the period the config states. Rendered as
@@ -3466,7 +3468,7 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     "service": (
         "the `services.<k>` block: `app`, `command`, `image`, `config_file`, "
         "`audit_identity`, `drives_target`, `port`, `health`, `launch_token_env`, "
-        "`network`, `env`"
+        "`network`, `env`, `mounts`"
     ),
     **_PANEL_GRANT_NAMES,
     "osprey_images.worker": "the project image",
@@ -3891,6 +3893,40 @@ def _protected_mount(source, config):
     ):
         return "the control-identity directory"
     return None
+
+
+def _refuse_protected_app_mounts(config):
+    """Refuse a deployment's ``mounts`` on an application container that expose a protected path.
+
+    ``apps.<name>.services.<key>.mounts`` binds host paths read-only into a
+    ``runtime: osprey`` container. Read-only still shows what is there, so a
+    source that is, is inside or holds a path :func:`_protected_mount` names is
+    refused, as it is for an ``image:`` fragment's binds.
+
+    :param config: The render context, with the protected paths already injected
+    :type config: dict
+    :raises DeploymentPreconditionError: A mount exposes a protected path
+    """
+    services = config.get("services")
+    if not isinstance(services, Mapping):
+        return
+    for key, block in services.items():
+        if not isinstance(block, Mapping) or not block.get("mounts"):
+            continue
+        axis = f"apps.{block.get('app', key)}.services.{key}.mounts"
+        for mount in block["mounts"]:
+            source = str(mount["source"])
+            words = "a path unknown at render time" if _interpolates(source) else None
+            words = words or _protected_mount(source, config)
+            if words:
+                raise DeploymentPreconditionError(
+                    reason=f"{axis} binds {source} into {key}, which exposes {words}.",
+                    remedy=(
+                        f"Name a narrower directory in {axis}: one that neither holds nor "
+                        "is inside the deployment's guarded-run, limits, control-context or "
+                        "identity paths."
+                    ),
+                )
 
 
 def _publishes_off_loopback(entry):
@@ -5909,6 +5945,65 @@ def ensure_guarded_run_dirs(repo_root, config, relative_to=None):
     return gid
 
 
+#: The variable naming, to a web terminal's entrypoint, where the saved value
+#: sets of the screen viewer are mounted.
+VALUE_SETS_DIR_ENV_VAR = "OSPREY_CANOPY_VALUE_SETS_DIR"
+
+
+def canopy_value_sets_relpath():
+    """``var/canopy_value_sets``, the saved value sets' root relative to the repo root.
+
+    Spelled from the state-zone name and the store's own directory name, so
+    the directory the deploy provisions and binds is the one
+    :func:`osprey.integrations.canopy.value_sets.value_sets_dir` resolves
+    inside every web terminal.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.integrations.canopy.value_sets import VALUE_SETS_DIR
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{VALUE_SETS_DIR}"
+
+
+def ensure_canopy_value_set_dirs(repo_root, config, relative_to=None):
+    """Provision the saved-value-set directory of every target the deployment has.
+
+    ``var/canopy_value_sets/`` and one ``<target>/`` below it per configured
+    control target, each setgid and group-writable (see
+    :func:`ensure_shared_corpus_dir`): a set a screen saves on one web
+    terminal is the set a restore on another reads, each terminal under its
+    own uid, and the setgid group is what they share. Created here, before
+    compose runs, for the root-owned-mount-source reason every provisioned
+    bind has.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param config: The rendered project config
+    :type config: dict
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/canopy_value_sets/``, or ``None`` when it
+        could not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey_connectors.types import configured_targets
+
+    section = config.get("control_system") if isinstance(config, Mapping) else None
+    root = Path(repo_root) / canopy_value_sets_relpath()
+    provision = {
+        "relative_to": relative_to,
+        "label": "Saved-value-set dir",
+        "noun": "saved-value-set directory",
+        "consequence": "A screen may be unable to save or restore a set of values.",
+    }
+    gid = _ensure_group_shared_dir(root, **provision)
+    for target in configured_targets(section):
+        _ensure_group_shared_dir(root / target, **provision)
+    return gid
+
+
 #: The holders' write-ledger directory under the state zone: where a program's
 #: connector child spends its authorization's steps, and where the holder
 #: writes the requests a person approves. One directory per deployment; a
@@ -6066,6 +6161,10 @@ def _ensure_agent_data_structure(config):
     # The guarded-run directories, bound read-write into every container that
     # runs the agent, whatever the deployment's targets are.
     ensure_guarded_run_dirs(project_root, config, relative_to=project_root)
+
+    # The screen viewer's saved value sets, bound read-write into every web
+    # terminal: a set saved on one console is restored on another.
+    ensure_canopy_value_set_dirs(project_root, config, relative_to=project_root)
 
     # The holders' write ledger and its requests, bound read-only into every
     # web terminal (the requests) and read-write into a program that asks.

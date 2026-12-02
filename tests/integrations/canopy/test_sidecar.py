@@ -961,6 +961,16 @@ class TestEnvironments:
         assert "CANOPY_HOME_SCREEN" in CONDITIONAL_FRONT_CANOPY_VARS
         assert "CANOPY_HOME_SCREEN" not in EXPECTED_DATA_CANOPY_VARS
 
+    @pytest.mark.parametrize("stated", [None, 0, -5, "200000", 1.5, True])
+    def test_a_waveform_limit_that_is_no_positive_integer_keeps_the_default(
+        self, deployment, stated
+    ):
+        settings = {} if stated is None else {"max_array_elements": stated}
+        deployment.write_config({"web": {"panels": {"canopy": settings}}})
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        assert sidecar.data_env()["CANOPY_EPICS__MAX_ARRAY_ELEMENTS"] == "100000"
+
     def test_the_values_are_the_contracts(self, deployment):
         deployment.write_config(
             {
@@ -968,6 +978,7 @@ class TestEnvironments:
                     "panels": {
                         "canopy": {
                             "vole_bytes_max": 1024,
+                            "max_array_elements": 200000,
                             "trace_default_query": "pv=SR:DIAG:BPM:03:POSITION:X",
                             "correlation_default_query": "x=SR:MAG:HCM:01:CURRENT:SP&dt=1",
                             "waveform_default_query": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM",
@@ -989,6 +1000,7 @@ class TestEnvironments:
             "CANOPY_API_KEYS_FILE": str(key_dir / "data.keys"),
             "CANOPY_CLOSED_META": "1",
             "CANOPY_VOLE__GLOBAL_BYTES_MAX": "1024",
+            "CANOPY_EPICS__MAX_ARRAY_ELEMENTS": "200000",
             "OSPREY_CANOPY_RENDERED_FOR": "none",
             "OSPREY_CANOPY_WRITE_BUDGET": "5.0,2.0,12.0",
         }
@@ -1001,6 +1013,7 @@ class TestEnvironments:
                 deployment.root / "agent-data" / "alice" / "canopy" / "drafts"
             ),
             "CANOPY_PUSH_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / "push"),
+            "CANOPY_CACHE_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / ".cache"),
             "CANOPY_COLLECTIONS_DIR": str(
                 deployment.root / "agent-data" / "alice" / "canopy" / "collections"
             ),

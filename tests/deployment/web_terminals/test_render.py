@@ -1825,6 +1825,7 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/agent_data/control_target/bob:/app/dls-gui/var/agent_data/control_target/bob",
         "./var/simulator:/app/dls-gui/var/simulator",
         "./var/guarded_run:/app/dls-gui/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
         "/opt/site-data:/app/site-data:ro",
@@ -1844,6 +1845,7 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         ),
         "./var/simulator:/app/dls_controls-assistant/var/simulator",
         "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
     ]
@@ -1877,6 +1879,7 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             ),
             "./var/simulator:/app/dls_controls-assistant/var/simulator",
             "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+            "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
         ]

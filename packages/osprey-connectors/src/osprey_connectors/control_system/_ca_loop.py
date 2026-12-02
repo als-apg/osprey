@@ -38,8 +38,11 @@ import logging
 import os
 import sys
 import threading
+import weakref
 from collections.abc import Callable, Coroutine
 from typing import Never, Protocol, TypeVar, TypeVarTuple
+
+from osprey_connectors.errors import CaContextInUseError
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -111,6 +114,18 @@ def current_ca_env() -> dict[str, str | None]:
     return {key: os.environ.get(key) for key in CA_ENV_KEYS}
 
 
+def _describe(env: dict[str, str | None]) -> str:
+    """The gateway *env* names, for a sentence: the name server, else the address list."""
+    name_server = env.get("EPICS_CA_NAME_SERVERS")
+    if name_server:
+        return f"name server {name_server}"
+    address = env.get("EPICS_CA_ADDR_LIST")
+    if address:
+        port = env.get("EPICS_CA_SERVER_PORT")
+        return f"{address}:{port}" if port else address
+    return "the default search"
+
+
 def _drop_ca_context() -> None:
     """Close every aioca channel and let the next CA call create a fresh context.
 
@@ -145,8 +160,16 @@ class CaLoop:
         # insertion order, so monitors come back in the order they were opened.
         # Read and written on the loop thread only, like everything aioca does.
         self._reopeners: dict[Callable[[], None], None] = {}
+        # The connected connectors and the machine each serves. Weak, so a
+        # connector dropped without a disconnect holds nothing once collected.
+        self._holders: weakref.WeakKeyDictionary[object, str] = weakref.WeakKeyDictionary()
 
-    async def point_at(self, env: dict[str, str | None]) -> None:
+    async def point_at(
+        self,
+        env: dict[str, str | None],
+        holder: object | None = None,
+        machine: str | None = None,
+    ) -> None:
         """Make Channel Access run with these ``EPICS_CA_*`` settings from now on.
 
         CA reads its environment once, when the context is created on the
@@ -168,20 +191,61 @@ class CaLoop:
         :meth:`add_reopener`; each one is run on the new context right after
         the old one is dropped, before any other call can reach the loop.
 
+        *holder* is the connector that connects with these settings and
+        *machine* names the control target it was built for. While it
+        stays connected (until :meth:`release`), a connect by another holder
+        for another machine on other settings is refused: it would move this
+        one to a machine it was not built for. Holders of one machine repoint
+        each other freely, and a connect that names no machine is refused by
+        nobody.
+
         Runs on the loop thread, so it cannot interleave with a CA call.
+
+        Raises:
+            CaContextInUseError: A connected holder serves another machine.
+                The environment and the context are as they were.
         """
         if self.on_loop_thread():
-            self._point_at(env)
+            self._point_at(env, holder, machine)
             return
 
         async def on_loop() -> None:
-            self._point_at(env)
+            self._point_at(env, holder, machine)
 
         self._refuse_in_a_forked_child()
         await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(on_loop(), self._loop))
 
-    def _point_at(self, env: dict[str, str | None]) -> None:
+    def release(self, holder: object) -> None:
+        """Stop counting *holder* as connected; a no-op for one that never pointed."""
         with self._env_lock:
+            self._holders.pop(holder, None)
+
+    def _point_at(
+        self,
+        env: dict[str, str | None],
+        holder: object | None = None,
+        machine: str | None = None,
+    ) -> None:
+        with self._env_lock:
+            if machine is not None and self._env is not None and env != self._env:
+                held = sorted(
+                    {
+                        other_machine
+                        for other, other_machine in self._holders.items()
+                        if other is not holder and other_machine != machine
+                    }
+                )
+                if held:
+                    raise CaContextInUseError(
+                        f"This process already runs Channel Access for a connected "
+                        f"{held[0]!r} connector ({_describe(self._env)}); connecting "
+                        f"{machine!r} on {_describe(env)} would move that connector to "
+                        "this machine. Disconnect it first, or reach the second machine "
+                        "through a connector-host child "
+                        "(osprey_connectors.ipc.ConnectorHostPool)."
+                    )
+            if holder is not None and machine is not None:
+                self._holders[holder] = machine
             for key, setting in env.items():
                 if setting is None:
                     os.environ.pop(key, None)

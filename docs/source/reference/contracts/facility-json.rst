@@ -11,8 +11,8 @@ fork of it, the framework's own readers, or a reader in another language. What
 the records mean is in :ref:`architecture-facility-file`; this page covers the
 version rules only.
 
-Parts of the contract are not enforced yet. Each rule below says whether it
-holds today or is a target, and which phase of the package split makes it hold.
+Some rules hold without a test. Each rule below says whether a test enforces
+it.
 Every reader checks the version today: the panel engine and each framework
 reader in `The readers`_.
 
@@ -171,7 +171,7 @@ What holds today
 
    * - Rule
      - Status
-     - Where it holds, or the phase that makes it hold
+     - Where it holds
    * - The build writes the header ``osprey.facility.facility/N``
      - Enforced
      - ``tests/facility/test_facility_headers.py``: every facility output

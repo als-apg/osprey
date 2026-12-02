@@ -137,10 +137,10 @@ def _write_view(
     """
     from importlib import metadata
 
-    from osprey.facility.views import config_read
+    from osprey.facility.views import VIEWS_DIR, config_read
 
     inputs = replace(inputs, rendered_config=config_read(inputs.rendered_config, view.reads))
-    root = render_dir / "data" / view.path
+    root = render_dir / VIEWS_DIR / view.path
     if views_written is None:
         return view.write(root, inputs)
     key = (

@@ -1,0 +1,1 @@
+A waveform's seed states `nominal_file`, a text file of its start value by its path relative to the facility tree, in place of an inline `nominal`; the build stops `seed-invalid` or `value-invalid` on a path or a file that does not fit.

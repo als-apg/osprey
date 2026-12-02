@@ -35,6 +35,12 @@ stdin ──► Parse JSON
              NO
               │
               ▼
+         application confirm tool
+         (app_confirms)?  ──YES──► DENY in a dispatch job or an
+              │                    unprompted permission mode, else
+             NO                    ASK a person, bound to its inputs
+              │
+              ▼
          Load config.yml
               │
               ▼
@@ -122,6 +128,12 @@ the same way. It is refused, never asked, when its `require` is unmet, when the
 state cannot be read within the pre-flight budget, or when the render does not
 hand the tool to the switch. A dispatch job runs no tool that binds fetched
 state or that `dispatch.denied_app_tools` names.
+
+A tool keyed in `app_confirms` acts outside the control system. It is decided
+ahead of the write posture and the approval section, and by neither: every call
+is put to a person, bound to the declared digests of its inputs, and the stamp
+names `approver: human`. It is refused, never asked, in a dispatch job and under
+a permission mode in which the harness shows no prompt.
 
 ## The write switch's position
 
@@ -4070,6 +4082,17 @@ def _app_binding(entry, tool_input, state, target) -> dict:
         if not isinstance(value, (str, int, float, bool)):
             raise _AppRefused("refused", f"the state's {key!r} is not a single value")
         binding[field] = value
+    _bind_input_digests(bind, tool_input, binding)
+    return binding
+
+
+def _bind_input_digests(bind, tool_input, binding) -> None:
+    """Add every ``input_digests`` entry of *bind* to *binding*, over *tool_input*.
+
+    Raises:
+        _AppRefused: ``refused`` for a malformed entry or a digest the input
+            cannot produce.
+    """
     for item in bind.get("input_digests") or ():
         field = _approved_field(item)
         over = item.get("over")
@@ -4085,7 +4108,6 @@ def _app_binding(entry, tool_input, state, target) -> dict:
             binding[field] = _prompt_render.input_digest(tool_input, over)
         except Exception as exc:
             raise _AppRefused("refused", f"{field} cannot be computed from the input") from exc
-    return binding
 
 
 def _app_requirement_unmet(entry, binding) -> str | None:
@@ -4212,6 +4234,111 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         hook_input,
         binding,
         position=_POSITION_ASKED,
+    )
+    sys.exit(0)
+
+
+# -- Application confirm tools --------------------------------------------------
+#
+# A confirm tool acts outside the control system: it opens a request on another
+# service, say, and writes no channel. The write switch does not decide it and
+# the login's write tier does not refuse it. What holds it is a person: every
+# call is put to the person at this terminal, bound to the inputs the prompt
+# showed, and a call nobody can be asked about is refused. So a dispatch job
+# runs none, and neither does a session whose permission mode shows no prompt.
+
+#: The `hook_config.json` key holding every application confirm tool's declaration.
+APP_CONFIRMS_KEY = "app_confirms"
+
+#: What the header says of every confirm call; the declaration cannot suppress it.
+_APP_OUTSIDE_LINE = (
+    "This call acts outside the control system. The write switch does not decide it."
+)
+
+#: Audit reason of a confirm call refused because no person can be asked.
+_APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
+
+
+def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
+    """The prompt detail of a confirm call: the fixed header, then the declared text."""
+    template = entry.get("prompt")
+    if not isinstance(template, str):
+        raise _AppRefused("refused", "the declaration has no prompt")
+    try:
+        rendered = _prompt_render.render_prompt(template, input=tool_input, state={})
+    except Exception as exc:
+        raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
+    header = [
+        f"Application: {_sanitize_label(entry.get('app') or '')}",
+        f"Tool: {_sanitize_label(tool_name)}",
+        _APP_OUTSIDE_LINE,
+    ]
+    return "\n".join([*header, "", rendered])
+
+
+def _app_confirm(hook_input, tool_name, tool_input, entry):
+    """Put an application confirm tool's call to a person, or refuse it. Does not return.
+
+    No position, policy or ``approval.enabled`` is read: the answer is always a
+    person's. Refused, with the application's guidance, are a declaration this
+    hook cannot read, a call in a dispatch job, a call under a permission mode
+    in which the harness shows no prompt, and a call whose bound inputs are
+    missing. The stamp records the bound fields and ``approver: human``; the
+    application's tool server reads it back before it acts.
+    """
+    if not isinstance(entry, dict):
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm declaration is malformed. {_APP_FALLBACK_GUIDANCE}",
+            "app_declaration_invalid",
+        )
+    if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} is not run in a dispatch job: a person confirms every call of "
+            "it, and a job has nobody to ask.",
+            "app_denied_in_jobs",
+        )
+    if hook_input.get("permission_mode") not in _PROMPTED_PERMISSION_MODES:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: a person confirms every call of it, and this session's "
+            "permission mode puts no prompt in front of one.",
+            _APP_CONFIRM_UNPROMPTED,
+        )
+    try:
+        if _prompt_render is None:
+            raise _AppRefused("unreachable", "the approval prompt's helpers are missing")
+        bind = entry.get("bind") or {}
+        if not isinstance(bind, dict) or bind.get("state_fields"):
+            raise _AppRefused("refused", "the declaration's bind is not a set of input digests")
+        kept = _bound_input(tool_input, {})
+        binding: dict = {}
+        _bind_input_digests(bind, kept, binding)
+        reason = _app_confirm_prompt(entry, tool_name, kept)
+    except _AppRefused as refused:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: {refused.detail}. {_app_guidance(entry, refused.kind)}",
+            f"app_{refused.kind}",
+        )
+    except Exception:
+        _deny_app_call(
+            hook_input,
+            tool_name,
+            f"{tool_name} not run: its confirm prompt failed. {_app_guidance(entry, 'refused')}",
+            "app_refused",
+        )
+
+    log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
+    _emit_ask(
+        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        hook_input,
+        binding,
     )
     sys.exit(0)
 
@@ -4589,6 +4716,13 @@ def main():
     if _plan_mode is not None and _plan_mode.plan_mode_denies(hook_input):
         log_hook("approval", hook_input, status="defer", detail=f"plan_mode tool={short_name}")
         sys.exit(0)
+
+    # An application confirm tool acts outside the control system, so nothing
+    # below decides it: not the write posture, not the approval section, not
+    # the switch. Its declaration puts every call to a person.
+    app_confirms = load_hook_config().get(APP_CONFIRMS_KEY)
+    if isinstance(app_confirms, dict) and tool_name in app_confirms:
+        _app_confirm(hook_input, tool_name, tool_input, app_confirms[tool_name])
 
     config = load_osprey_config(hook_input)
     approval_config = config.get("approval", {})

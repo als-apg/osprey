@@ -86,7 +86,7 @@ def qmd(
                     CATEGORY,
                     Status.WARNING,
                     f"Cannot resolve the qmd sidecars: {exc}",
-                    details="Fix the key named above in config.yml.",
+                    details="Fix the key named above under `config:` in profile.yml and run `osprey build`.",
                 )
             ]
         rows = await asyncio.gather(

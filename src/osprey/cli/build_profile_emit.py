@@ -728,6 +728,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 # gchat_bridge:
 #   trigger: gchat-question
 #   mentions: true               # false posts the agent's @mentions as plain text
+#   progress_card: true          # false leaves the "on it" reply a single line
 """,
     ),
     "teams_bridge": (

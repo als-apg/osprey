@@ -22,6 +22,10 @@ from osprey.integrations.canopy.proven import PROVEN_COMMITS
 #: The panel id the per-user CANOPY is published under.
 PANEL_ID = "canopy"
 
+#: The audit surface of everything a screen does: its writes, filed by the data
+#: process, and its plan presses, filed by the terminal. Audit readers match on it.
+AUDIT_SURFACE = "canopy"
+
 #: The header carrying the per-launch access credential to the front process.
 ACCESS_HEADER = "X-Canopy-Access"
 
@@ -107,6 +111,7 @@ EXPECTED_DATA_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_API_KEYS_FILE",
         "CANOPY_CLOSED_META",
         "CANOPY_VOLE__GLOBAL_BYTES_MAX",
+        "CANOPY_EPICS__MAX_ARRAY_ELEMENTS",
         "OSPREY_CANOPY_RENDERED_FOR",
         "OSPREY_CANOPY_WRITE_BUDGET",
         "CANOPY_THEME_FILE",
@@ -197,6 +202,7 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
         "CANOPY_PUSH_DIR",
+        "CANOPY_CACHE_DIR",
         "CANOPY_VIEWS_DIR",
         "CANOPY_VIEWER_DIST",
         "CANOPY_TRACE_DIST",
@@ -234,6 +240,7 @@ CONDITIONAL_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
 
 __all__ = [
     "ACCESS_HEADER",
+    "AUDIT_SURFACE",
     "BACKEND_PATH",
     "CHANNELS_FILE",
     "COLLECTIONS_SUBPATH",

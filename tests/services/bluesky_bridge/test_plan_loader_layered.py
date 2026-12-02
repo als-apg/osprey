@@ -52,7 +52,7 @@ def _valid_plan_source(name: str, *, with_params: bool = False) -> str:
     )
 
 
-def _writing_plan_source(name: str, *, params_block: str) -> str:
+def _writing_plan_source(name: str, *, params_block: str, metadata_lines: str = "") -> str:
     """A plan file declaring ``writes: True`` over the given ``PARAMS`` source.
 
     ``params_block`` is the whole ``class PARAMS`` block (or ``""`` for a plan
@@ -66,12 +66,14 @@ def _writing_plan_source(name: str, *, params_block: str) -> str:
         "    MovableChannels,\n"
         "    ReadableChannels,\n"
         "    TriggeredChannels,\n"
+        "    fixed,\n"
         ")\n\n\n"
         "PLAN_METADATA = {\n"
         f'    "name": {name!r},\n'
         '    "description": "A layered test plan that moves something."'
         ",\n"
         '    "writes": True,\n'
+        f"{metadata_lines}"
         "}\n\n\n"
         f"{params_block}"
         "def build_plan(devices, params):\n"
@@ -810,6 +812,83 @@ def test_a_plan_declaring_no_roles_carries_empty_roles(
     monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
 
     assert plan_loader.get_facility_plans().plans["plain"].roles == ()
+
+
+# ---------------------------------------------------------------------------
+# The load gate: a fixed channel field
+# ---------------------------------------------------------------------------
+
+_FIXED_PARAMS = (
+    "class PARAMS(BaseModel):\n"
+    "    span: float = 1.0\n"
+    '    commands: TriggeredChannels = fixed(["CMD:FIRE"])\n'
+    '    monitors: ReadableChannels = fixed(["MON:1", "MON:2"])\n\n\n'
+)
+
+_NESTED_FIXED_PARAMS = (
+    "class Axis(BaseModel):\n"
+    '    setpoint: MovableChannel = fixed("COR1")\n'
+    "    start: float = 0.0\n\n\n"
+    "class PARAMS(BaseModel):\n"
+    "    axes: list[Axis] = Field(..., min_length=1)\n\n\n"
+)
+
+
+def test_a_write_declared_only_by_fixed_fields_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan whose channels no operator chooses still says what it writes."""
+    layer_dir = tmp_path / "layer"
+    _write(layer_dir, "fire.py", _writing_plan_source("fire", params_block=_FIXED_PARAMS))
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    spec = plan_loader.get_facility_plans().plans["fire"]
+    assert spec.roles == (("commands", "triggered"), ("monitors", "readable"))
+
+
+def test_a_fixed_field_of_a_nested_model_is_quarantined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    layer_dir = tmp_path / "layer"
+    _write(
+        layer_dir, "nested.py", _writing_plan_source("nested", params_block=_NESTED_FIXED_PARAMS)
+    )
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "nested" not in facility.plans
+    assert any("own field of PARAMS" in message for message in _quarantine_warnings(caplog))
+
+
+def test_a_layout_that_places_a_fixed_field_is_quarantined(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A fixed field draws no control, so a layout row has nothing to place."""
+    layer_dir = tmp_path / "layer"
+    _write(
+        layer_dir,
+        "placed.py",
+        _writing_plan_source(
+            "placed",
+            params_block=_FIXED_PARAMS,
+            metadata_lines='    "layout": [["span", "monitors"]],\n',
+        ),
+    )
+
+    monkeypatch.setattr(plan_loader, "_SHIPPED_PLANS_DIR", layer_dir)
+
+    with caplog.at_level(logging.WARNING, logger="osprey.services.bluesky_bridge.plan_loader"):
+        facility = plan_loader.get_facility_plans()
+
+    assert "placed" not in facility.plans
+    assert any(
+        "layout names fixed parameter(s): monitors" in message
+        for message in _quarantine_warnings(caplog)
+    )
 
 
 # ---------------------------------------------------------------------------

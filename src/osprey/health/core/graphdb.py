@@ -136,7 +136,7 @@ def graphdb(
                     CATEGORY,
                     Status.WARNING,
                     f"Cannot resolve the graph store's address: {exc}",
-                    details="Fix the key named above in config.yml.",
+                    details="Fix the key named above under `config:` in profile.yml and run `osprey build`.",
                 )
             ]
 

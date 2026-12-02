@@ -725,9 +725,11 @@ Each entry under ``mcp_servers:`` takes these keys:
        when it is in ``permissions.ask``, or in ``permissions.allow`` with a
        destructive marker in its name. ``[]`` declares that no tool writes;
        absent leaves gating to the server's ``hooks`` and ``permissions``.
-       A list beside the ``writes_check`` preset is refused. The build never
-       asks the server for its tool list, so a name it does not serve is not
-       caught.
+       A list beside the ``writes_check`` preset is refused, as is a write tool
+       named like a framework tool the write hooks recognise by name
+       (``execute``, ``execute_file``, ``pyaml_measure``, ``channel_write``,
+       ``queue_*``). The build never asks the server for its tool list, so a
+       name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -737,6 +739,12 @@ Each entry under ``mcp_servers:`` takes these keys:
      - absent
      - The application the server is projected for, by name (``[a-z0-9-]+``);
        absent for any other server.
+   * - ``confirms``
+     - absent
+     - The server's tools that act outside the control system, as bare tool
+       names: each call is put to the person at the terminal whatever the
+       write tier. Written by the projection of an application's
+       ``tools.confirm``, and refused on a server that names no ``app``.
 
 A key the entry does not define is ignored with a warning that names the release
 from which it is refused.

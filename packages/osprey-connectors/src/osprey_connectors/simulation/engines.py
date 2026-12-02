@@ -192,9 +192,10 @@ class EnginePlugin(Protocol):
                                             view serves it under, relative to its copy
                                             of the deck; called at facility build,
                                             without a deck load
-    ``take_inputs(model, inputs, t_s,``     stores ``inputs``: one ``(input_record,       the build refuses a model that declares
-    ``*, baseline)``                        value)`` pair per declared input, the         inputs
-                                            record its ``{address, engine}`` and the
+    ``take_inputs(model, inputs, t_s,``     stores ``inputs``: one pair                   the build refuses a model that declares
+    ``*, baseline)``                        ``(input_record, value)`` per declared        inputs
+                                            input, the record its ``{address, engine}``
+                                            and the
                                             value the producer's current plain value;
                                             ``baseline=True`` marks a starting point
     ``REFUSAL_ERRORS``                      the exceptions meaning "the request is not    no exception is a request refusal

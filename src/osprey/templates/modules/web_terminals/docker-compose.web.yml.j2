@@ -173,6 +173,20 @@
       keeps its per-target lock. Always set: every terminal runs
       the agent.
 
+    value_sets_source: str, required
+      The deployment's saved-value-set directory on the HOST
+      (`var/canopy_value_sets`), spelled as a compose bind source, and paired
+      with each service's `<container_project_dir>/<value_sets_relpath>`
+      target, where the terminal keeps the sets a screen saves, one directory
+      per control target. Always set: a terminal serves them to its viewer.
+
+    value_sets_relpath: str, required
+      `var/canopy_value_sets`, the target's spelling under each service's
+      `container_project_dir`.
+
+    value_sets_env: str, required
+      The variable that names the mount's target to the entrypoint.
+
     ariel_mirror_gid: str, required (may be "")
       Group id of that host directory, for the same `group_add:` reason as
       `facility_bundle_gid` below. Like the bundle, the mirror is ALSO named
@@ -1161,6 +1175,9 @@ services:
       {#- The guarded-run mount's target, for the same contract: the lock
          under it is written by the DROPPED user. #}
       - OSPREY_GUARDED_RUN_DIR={{ svc.container_project_dir }}/var/guarded_run
+      {#- The saved-value-set mount's target, for the same contract: a set is
+         stored by the DROPPED user. #}
+      - {{ value_sets_env }}={{ svc.container_project_dir }}/{{ value_sets_relpath }}
       - OSPREY_TERMINAL_LANDING_URL={{ landing_url }}
       - OSPREY_TERMINAL_BIND_HOST={{ bind_host }}
       - OSPREY_TERMINAL_WEB_PORT={{ svc.web }}
@@ -1624,6 +1641,12 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - {{ guarded_run_source }}:{{ svc.container_project_dir }}/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group ({{ value_sets_env }} above).
+      - {{ value_sets_source }}:{{ svc.container_project_dir }}/{{ value_sets_relpath }}
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The
