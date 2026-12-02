@@ -54,9 +54,10 @@ the dotted form; the reason is under "Configuration overrides" in
        ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks. Absent means ``1.0``; every
-       shipped preset sets ``1.0``. A value of ``0`` or less stops the build
-       with a ``profile-invalid`` line naming the key.
+     - Seconds between the simulator's ticks; the served simulator counts a
+       tick from the end of one periodic pass to the start of the next. Absent
+       means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
+       less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
      - The served simulator's fast period: seconds between publications of
        the readings a model serves faster than the tick, such as an
