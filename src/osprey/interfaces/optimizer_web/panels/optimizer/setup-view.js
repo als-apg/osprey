@@ -6,9 +6,11 @@
  *
  * The stage shows what the draft does: the plain sentence, the objective with
  * its value now, and each knob on the knob bar (its safe range, its search
- * window, its value now). The inspector edits it: the goal, the knobs (the
- * knob picker), the search and the end action; its foot and the toolbar hold
- * Save.
+ * window, its value now, where it has been over the last 30 days). The
+ * inspector edits it: the goal, the knobs (the knob picker, with the same bar
+ * under the fields of the open knob), the search and the end action; its foot
+ * and the toolbar hold Save. The history of the knobs is read once per target
+ * and knob (draft-history.js); an edit draws the bars again from it.
  *
  * The form (draft-model.js) is the operator's editor. It is seeded once per
  * set-up and environment: a set-up that edits a draft only from a config read
@@ -28,6 +30,7 @@
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { initialSamples } from './approval-model.js';
+import { draftHistory, historySettled } from './draft-history.js';
 import { buildConfig, formFromConfig, formFromEnv } from './draft-model.js';
 import { draftStage } from './draft-stage.js';
 import { h, replaceChildren } from './hyperscript.js';
@@ -452,16 +455,22 @@ export function mountSetupView(ctx) {
           () => void actions.read('variables', environment, target, Object.keys(env.variables))
         )
       : null;
+    // Where the knobs have been: read once per target and knob, drawn again
+    // from what is held on each edit.
+    const config = previewConfig(m.form, { environment, target });
+    const past = draftHistory(state, config, env, actions);
+    picker.history(past.histories);
     replaceChildren(
       scroll,
       ...draftStage({
-        config: previewConfig(m.form, { environment, target }),
+        config,
         env,
         models: state.models.list,
         values: reading?.values || {},
         objectiveNow: observed?.values?.[m.form.objective],
         flags,
         tools: reread,
+        ...past,
       }),
       reading?.error
         ? h('p', { class: 'opt-note', text: `The values now could not be read: ${reading.error}` })
@@ -536,6 +545,7 @@ export function mountSetupView(ctx) {
       const nextStage = JSON.stringify([
         state.readings[readingKey('variables', setup.environment, setup.target)]?.at,
         state.readings[readingKey('observables', setup.environment, setup.target)]?.at,
+        historySettled(state),
       ]);
       if (nextStage !== stageKey) {
         stageKey = nextStage;

@@ -11,7 +11,7 @@ The panel has a toolbar and these areas:
 - The stage (middle) shows the screen.
 - The inspector (right, 340 px) shows the details and the decision of the screen.
 
-Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edge tab opens the drawer. Escape closes it.
+Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edge tab opens the drawer. Escape closes it. The page of a live run opens the drawer one time for each run, below the run header. When the operator closes it, it stays closed for that run.
 
 ## Module map
 
@@ -25,16 +25,17 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | `actions.js` | What the operator can do, and the reads a view asks for. Every write goes to `relay/...`. |
 | `words.js` | The words for what the service names: methods, end actions, what a stop leaves, when a run may write, how a job ended, the status of each screen, directions, a change, and an instant on the facility clock. See [Shared words](#shared-words). |
 | `shell.js` | The toolbar, the status chip and its popover, the zones, the drawer. Pure helpers: `chipFor`, `chipDetails`, `inspectorFrame`, `TARGETS`. |
-| `runs-list.js` | The runs list. Pure helpers: `runsModel`, `pastRuns` (the stored runs, newest first, filtered; the history table uses it too), `runTime` (the start of a stored run, read as written), `dayLabel` (Today and Yesterday on the facility calendar), `objectiveLabel`, `environmentLabel`. |
+| `runs-list.js` | The runs list. Pure helpers: `runsModel`, `pastRuns` (the stored runs, newest first, filtered; the history table uses it too), `runTime` (the start of a stored run, read as written), `dayLabel` (Today and Yesterday on the facility calendar, else the date in the locale of the viewer, from `formatFacilityTime`), `objectiveLabel`, `environmentLabel`. |
 | `view-host.js` | The view contract (types) and the host that mounts one view at a time. |
 | `knob-bar.js` | The knob bar and the knob name. Use them in every view that shows a knob. |
 | `facts-strip.js` | The facts strip (a band of caption and value pairs). |
 | `empty-view.js` | The `empty` screen. |
 | `setup-view.js`, `setup-form.js`, `setup-notices.js`, `setup-model.js`, `knob-picker.js` | The set-up screens (`setup`, `setup-issues`): the view, the fields of its inspector, its notices (what holds Save and why), its pure helpers around `draft-model.js`, the knob picker. |
-| `review-view.js`, `draft-stage.js`, `config-sections.js` | The review screens; the stage of a draft (set-up and review); the settings of a stored config, read only, by section. |
+| `review-view.js`, `draft-stage.js`, `config-sections.js`, `draft-keep.js`, `draft-history.js` | The review screens; the stage of a draft (set-up and review); the settings of a stored config, read only, by section; how long the service keeps a draft and what the review says about it; where a draft's knobs have been (the bar of each knob's range over its history of the last 30 days, set-up and review). |
 | `run-page.js`, `run-header.js`, `run-knobs.js`, `run-page-model.js` | The run page (`waiting-approval`, `running`, `paused`): the mount, the header with the controls and the cancel confirmation, the inspector with one card per knob and the run details, the pure sentences and facts of the page. |
-| `objective-chart.js`, `evaluations-table.js` | The objective chart (each evaluation, best so far, the value before the run) and the evaluations as a table. |
+| `objective-chart.js`, `evaluations-table.js` | The objective chart (each evaluation, best so far, the value before the run, and a second run behind it for a comparison) and the evaluations as a table. |
 | `outcome-view.js`, `outcome-inspector.js`, `outcome-knobs.js`, `outcome-model.js` | An ended run and a stored run (`completed`, `failed`, `cancelled`, `result`): the view, its inspector, its knobs, and how it ended as pure data. |
+| `compare-runs.js` | "Compare with…" under the objective chart of an ended run: the other ended runs of the same environment and objective, the second run on the chart, and the sentence that compares the two bests. |
 | `history-view.js` | The table of stored runs (`history`). |
 | `api-client.js`, `poller.js` | The sidecar client and the poll cadence. |
 | `approval-model.js`, `approval-env.js`, `draft-model.js` | The rules of the draft, the review and Start; the review's own read of the draft's environment; the form of a draft as pure data. Do not restate their rules. |
@@ -49,7 +50,7 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | `empty` | No current job, no set-up. `screen.loading` is true until the first read answers. |
 | `setup` | A set-up is open. |
 | `setup-issues` | A set-up is open and its last save was refused (`state.setup.issues`). |
-| `review` | The current job is a draft (`created`). |
+| `review` | The current job is a draft (`created`). Also a draft that the panel showed and that the service no longer keeps (`draftKeep.gone`, no set-up open): Start is held. |
 | `review-changed` | The draft changed after it was shown (`approval.needsReview`). This comes first. |
 | `review-no-owner` | The session names no account (`ownerKnown === false`) and the draft is not readonly. Start stays enabled. |
 | `waiting-approval` | The active job has status `submitted`; or status `running` with `write_authorization.state` `requesting` or `awaiting`; or status `running` with no write authorization and no evaluation yet, unless the draft is readonly (the run has just started). Nothing has been written. |
@@ -89,8 +90,10 @@ Rules:
 | `readings` | Readings by `readingKey(kind, environment, target)`: `{ values, error, at }`. |
 | `past` | Stored runs by run id: `{ details, job, loading, error }`. |
 | `selection` | `{ kind: 'present' }`, `{ kind: 'history' }`, `{ kind: 'run', runId }` or `{ kind: 'job', jobId }`. |
+| `compare` | `{ for, runId, details, loading, error }`: the stored run on the chart behind the ended run with the key `for`. A different selection removes it. |
 | `setup` | `{ id, jobId, environment, target, issues, saving, from, revision }` while a set-up is open. `id` tells one set-up from the next, so a late answer to a save of an earlier set-up does not land on it. `jobId` is null for a new run. `from` is the config the form starts from: the stored draft, or the stored config of a run to run again (`runAgain`); null for a new run. `revision` is the revision of the draft when the set-up opened, so a change by someone else is noticed. |
 | `saveNote` | `{ jobId, tone, text, moved }`: the message of the last save, and the knobs whose search window the service moved on save (`movedKnobs` of `draft-model.js`). |
+| `draftKeep` | `{ jobId, savedAt, seenAt, gone }`: what the panel knows about how long the service keeps the current draft (`draft-keep.js`). `gone` is the last read of a draft that the service no longer keeps. |
 | `filter` | The runs list filter. |
 
 `Screen` (from `deriveScreen`) has: `id`, `loading`, `job`, `config` (the stored config of that job, when read), `subject` (`{ environment, target }` for the toolbar), `gate` and `shown` (review screens), `controls`, `cancelling`, `authorization` (run screens), `figures` (run, outcome and result screens) and `past` (result screen).
@@ -101,7 +104,8 @@ Rules:
 
 | Action | What it does |
 |---|---|
-| `select(selection)` | Shows the present, the history, a stored run or a job. A stored run is loaded when it is selected. |
+| `select(selection)` | Shows the present, the history, a stored run or a job. A stored run is loaded when it is selected. A different selection removes the comparison. |
+| `compareWith(forKey, runId)`, `stopComparing()` | Reads the stored run `runId` into `state.compare`, for the ended run with the key `forKey`, or removes the comparison. Only the answer to the newest read is kept (`createLatestRequest`). |
 | `setFilter(text)` | Filters the stored runs. |
 | `newRun()` | Opens an empty set-up. It names no target. |
 | `runAgain(config)` | Opens a new set-up from a stored config: its environment and target, with `setup.from` set to the `OptimizationConfig` fields of the config. Writes nothing. A null config does nothing. |
@@ -215,6 +219,7 @@ Rules:
 - The parent sets the size of the box (`.opt-chart`, a flex item). The SVG fills the box and does not change its size.
 - The SVG has `role="img"` and a text alternative: the count, the best and the value before the run.
 - `chartLegend({ before })` makes the key for a caption. `evaluations-table.js` makes the table of the same records (`evaluationsTable`, `updateEvaluationsTable`).
+- `overlay({ records, name, bests, best })` draws a second run behind the run, in the second series colour, for a comparison (`compare-runs.js`). `overlay(null)` removes it. The y-range covers the two runs, and the x-range goes to the longer run. The band of the evaluations not done stays the band of the first run. Each point names its run on hover, and the text alternative names the second run. `compareLegend(name)` makes the key of the two runs.
 
 ## CSS
 
@@ -223,7 +228,7 @@ Rules:
 - A size that has no design-system token is a custom property that starts with `--opt-`. Define it once, in the `:root` block at the top of `css/shell.css`, and use it by name. A media or container query cannot read a custom property, so its condition keeps a raw width.
 - Use the `osprey-*` primitives of the design system. Do not restyle them.
 - The class prefix of this panel is `opt-`.
-- Current files: `shell.css`, `runs-list.css`, `knob-bar.css`, `facts-strip.css`, `empty-view.css`, `config-sections.css`, `draft-stage.css`, `setup-view.css`, `review-view.css`, `objective-chart.css`, `run-page.css`, `outcome-view.css`, `history-view.css`.
+- Current files: `shell.css`, `runs-list.css`, `knob-bar.css`, `facts-strip.css`, `empty-view.css`, `config-sections.css`, `draft-stage.css`, `setup-view.css`, `review-view.css`, `objective-chart.css`, `run-page.css`, `outcome-view.css`, `compare-runs.css`, `history-view.css`.
 - Shared helpers in `shell.css`, for every view: `opt-stage-scroll` (a scrolling column in the stage), `opt-stage-fill` (a block that fills the stage), `opt-note` (a plain muted sentence), `opt-flush` (no side padding, for example on an `osprey-section-label`). Do not define them again in a view sheet.
 
 ## What the service supplies
@@ -247,6 +252,8 @@ A view shows only what the service supplies. This list tells what each element c
 | Writes used | Not supplied | Do not show. |
 | Writes asked and allowed, where approved, valid until, channels and ranges | `write_authorization` (`steps`, `approver`, `expires_at_ns`, `channels`, `completion`), read by `authorizationScope()` of `approval-model.js` (`APPROVAL_SURFACES` names the surfaces) | The approval surface and the expiry exist only once the state is `granted`. |
 | Time until the request gives up | Not supplied | The `awaiting` record has no deadline. |
+| Time the request started to wait | Not supplied | The `awaiting` record has no time. `heldLine()` of `run-page-model.js` uses `write_authorization.requested_at_ns` if the record has it. If not, it uses the time that the page first saw the wait, and the line says "since at least". After a reload, that time starts again. |
+| Who declined or stopped the writes, and an expiry | `write_authorization.reason` and `.detail`, read by `authorizationEnd()` of `words.js` | A decline and a stop both have the reason `auth_revoked`. The detail tells which: `Declined by <login>.` or `Stopped by <login>.`. A stop can come with other words, and then the panel does not name a person. `auth_expired` is an expiry. The outcome shows these words in place of the service error. |
 | Who started a run, agent or person | Not supplied | The session owner (`relay/session`) is known before Start only. |
 | Stored run list (`GET results`) | `run_id`, `environment`, `timestamp`, `objective_name`, `has_model`, `job_id` | No status, no target, no figures, no owner. The service lists a run from its start: the past runs leave out the run of now and a current job that has not ended (`pastRuns`). |
 | Stored run (`GET results/{env}/{ts}`) | `config`, `best_point`, `initial_point`, `data_records` | `best_point` and `data_records` can be empty. No status. |

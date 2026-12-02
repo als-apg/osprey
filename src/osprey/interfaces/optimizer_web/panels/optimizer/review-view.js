@@ -4,7 +4,8 @@
  * stored draft, and Start.
  *
  * The stage says what the run does to the machine, in plain words, then the
- * objective with its value now and each knob on the knob bar. The inspector
+ * objective with its value now and each knob on the knob bar, over where it
+ * has been in the last 30 days (draft-history.js). The inspector
  * holds the notices (a draft changed since it was shown, with the control
  * that acknowledges it; a session with no account; windows the service moved
  * on save; a refused Start), the exact stored values by section, and in its
@@ -36,6 +37,7 @@ import { renderState } from '/design-system/js/panel-state.js';
 import { icon } from '/design-system/js/icons.js';
 import { REVIEWED_NOTICE, approvalEnvKey } from './approval-model.js';
 import { MOVED_WINDOW, configSections, targetLabel } from './config-sections.js';
+import { draftHistory } from './draft-history.js';
 import { DRAFT_GONE, KEEP_RULE, keepNow } from './draft-keep.js';
 import { draftStage } from './draft-stage.js';
 import { h, replaceChildren } from './hyperscript.js';
@@ -150,6 +152,7 @@ export function mountReviewView(ctx) {
     const where = [config?.environment_name || '', config?.control_target || ''];
     const observed = state.readings[readingKey('observables', where[0], where[1])];
     const moved = state.saveNote?.jobId === state.approval.jobId ? state.saveNote?.moved || [] : [];
+    const past = draftHistory(state, config, env?.details);
     const key = JSON.stringify([
       gone,
       state.approval.jobId,
@@ -159,6 +162,8 @@ export function mountReviewView(ctx) {
       env?.readbacks,
       observed?.at,
       moved,
+      Object.values(past.histories).map(Boolean),
+      past.historyNote,
     ]);
     if (key === stageKey) return;
     stageKey = key;
@@ -188,6 +193,8 @@ export function mountReviewView(ctx) {
         values: env?.readbacks || {},
         objectiveNow: observed?.values?.[config.objective_name || ''],
         flags,
+        histories: past.histories,
+        historyNote: past.historyNote,
       })
     );
   }
@@ -372,6 +379,8 @@ export function mountReviewView(ctx) {
           config.objective_name,
         ]);
       }
+      // Where the knobs have been, once the environment names their channels.
+      draftHistory(state, config, env?.details, actions);
       last = [state, screen];
       paint();
     },

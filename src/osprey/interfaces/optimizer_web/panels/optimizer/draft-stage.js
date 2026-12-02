@@ -3,12 +3,13 @@
  * The stage of a draft, in set-up and in review: the sentence that says what
  * the run does to the machine, the objective with its value now, and the
  * knobs, each on the knob bar (its safe range, its search window, its value
- * now). The set-up draws it from the form as it stands, the review from the
- * stored draft; both hand over a config of the same shape.
+ * now, and where it has been over the last 30 days: draft-history.js). The
+ * set-up draws it from the form as it stands, the review from the stored
+ * draft; both hand over a config of the same shape.
  *
  * A value the service did not supply is left out: no "now" without a
  * reading, no direction without the environment, no bar without the knob's
- * safe range.
+ * safe range, no history without the archive.
  *
  * @module draft-stage
  */
@@ -16,8 +17,9 @@
 import { icon } from '/design-system/js/icons.js';
 import { fixedFeatureChannels, objectiveDirection, plannedEvaluations } from './approval-model.js';
 import { constraintText, observableLabel, targetLabel } from './config-sections.js';
+import { rangeBar } from './draft-history.js';
 import { fmt, h } from './hyperscript.js';
-import { knobBar, knobLegend, knobName } from './knob-bar.js';
+import { knobLabel, knobLegend, knobName } from './knob-bar.js';
 import { BEFORE_A_WRITE, directionWord, directionWords, endWords } from './words.js';
 
 /**
@@ -33,6 +35,7 @@ import { BEFORE_A_WRITE, directionWord, directionWords, endWords } from './words
  *   step: number|null,
  *   now: number|null,
  *   flag: Flag|null,
+ *   history: import('./knob-history.js').Histogram|null,
  * }} KnobRow
  */
 
@@ -223,9 +226,11 @@ function objectiveCard(config, env, now) {
  * @param {EnvironmentDetails|null} env
  * @param {Record<string, number|null>} values  what each knob reads now
  * @param {Record<string, Flag>} [flags]  a flag per knob name
+ * @param {Record<string, import('./knob-history.js').Histogram|null>} [histories]
+ *   where each knob has been, by name (draft-history.js)
  * @returns {KnobRow[]}
  */
-export function knobRows(config, env, values, flags = {}) {
+export function knobRows(config, env, values, flags = {}, histories = {}) {
   const overrides = config.variable_overrides || {};
   return (config.variables || []).map((name) => {
     const o = overrides[name] || {};
@@ -238,6 +243,7 @@ export function knobRows(config, env, values, flags = {}) {
       step: o.step_size ?? null,
       now: typeof now === 'number' && Number.isFinite(now) ? now : null,
       flag: flags[name] ?? null,
+      history: histories[name] ?? null,
     };
   });
 }
@@ -248,13 +254,15 @@ function knobRow(r) {
   const unit = units ? ` ${units}` : '';
   const windowText = r.min != null && r.max != null ? `${fmt(r.min)} to ${fmt(r.max)}${unit}` : '—';
   const tone = r.flag?.tone === 'err' ? 'problem' : r.flag ? 'clamped' : null;
-  const label = [
-    `${r.name}: safe range ${fmt(r.meta?.min_value)} to ${fmt(r.meta?.max_value)}`,
-    `window ${windowText}`,
-    r.now == null ? null : `now ${fmt(r.now)}`,
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const bar = rangeBar({
+    title: knobLabel(r.name, r.meta).title,
+    meta: r.meta,
+    min: r.min,
+    max: r.max,
+    now: r.now,
+    history: r.history,
+    tone,
+  });
   return h(
     'div',
     {
@@ -274,17 +282,7 @@ function knobRow(r) {
           )
         : null
     ),
-    r.meta
-      ? knobBar({
-          lo: r.meta.min_value,
-          hi: r.meta.max_value,
-          window: { min: r.min, max: r.max },
-          now: r.now,
-          tone,
-          units,
-          label,
-        })
-      : h('span'),
+    bar || h('span'),
     h(
       'div',
       { class: 'opt-knob-vals' },
@@ -296,14 +294,17 @@ function knobRow(r) {
 }
 
 /**
- * The knob table: a head, then one row per knob.
+ * The knob table: a head, then one row per knob. With no history drawn and
+ * a reason why, one quiet note says so under the head.
  *
  * @param {KnobRow[]} rows
- * @param {{ tools?: Node|null }} [options]  `tools`: controls beside the title
+ * @param {{ tools?: Node|null, historyNote?: string|null }} [options]
+ *   `tools`: controls beside the title
  * @returns {HTMLElement}
  */
-function knobTable(rows, { tools = null } = {}) {
+function knobTable(rows, { tools = null, historyNote = null } = {}) {
   const anyNow = rows.some((r) => r.now != null);
+  const anyHistory = rows.some((r) => r.history);
   return h(
     'div',
     { class: 'opt-knobs' },
@@ -315,9 +316,17 @@ function knobTable(rows, { tools = null } = {}) {
       h(
         'span',
         { class: 'osprey-aside' },
-        knobLegend(anyNow ? ['track', 'window', 'now'] : ['track', 'window'])
+        knobLegend([
+          'track',
+          'window',
+          ...(anyNow ? /** @type {const} */ (['now']) : []),
+          ...(anyHistory ? /** @type {const} */ (['history']) : []),
+        ])
       )
     ),
+    historyNote && !anyHistory
+      ? h('p', { class: 'opt-note', 'data-history-note': '', text: historyNote })
+      : null,
     rows.length
       ? h(
           'div',
@@ -342,7 +351,11 @@ function knobTable(rows, { tools = null } = {}) {
  *   objectiveNow: number|null|undefined,
  *   flags?: Record<string, Flag>,
  *   tools?: Node|null,
- * }} parts  `values`: what each knob reads now; `flags`: a flag per knob name
+ *   histories?: Record<string, import('./knob-history.js').Histogram|null>,
+ *   historyNote?: string|null,
+ * }} parts  `values`: what each knob reads now; `flags`: a flag per knob name;
+ *   `histories`, `historyNote`: where each knob has been, and why none is
+ *   shown (draft-history.js)
  * @returns {HTMLElement[]}
  */
 export function draftStage({
@@ -353,10 +366,12 @@ export function draftStage({
   objectiveNow,
   flags = {},
   tools = null,
+  histories = {},
+  historyNote = null,
 }) {
   return [
     leadBlock(config, env, models),
     objectiveCard(config, env, objectiveNow),
-    knobTable(knobRows(config, env, values, flags), { tools }),
+    knobTable(knobRows(config, env, values, flags, histories), { tools, historyNote }),
   ];
 }

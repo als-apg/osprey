@@ -5,14 +5,18 @@
  * window and step behind a disclosure) and the other knobs, to add.
  *
  * The picker edits the form of draft-model.js in place: a switch includes or
- * leaves out a knob, the window fields set its bounds and step. It keeps its
- * own filter text, its open window and its open "add" list across redraws, so
- * an environment of fifty knobs stays one filter and a short list away.
+ * leaves out a knob, the window fields set its bounds and step. Under the
+ * fields of the open knob, its knob bar: the window as typed on its safe
+ * range, its value now and where it has been (draft-history.js), drawn again
+ * on each keystroke from what is held, with no read. It keeps its own filter
+ * text, its open window and its open "add" list across redraws, so an
+ * environment of fifty knobs stays one filter and a short list away.
  *
  * @module knob-picker
  */
 
 import { icon } from '/design-system/js/icons.js';
+import { rangeBar } from './draft-history.js';
 import { parseNumber } from './draft-model.js';
 import { fmt, h, replaceChildren } from './hyperscript.js';
 import { knobLabel } from './knob-bar.js';
@@ -23,6 +27,7 @@ import { knobMatches, withUnlisted } from './setup-model.js';
  * @typedef {import('./draft-model.js').FormVar} FormVar
  * @typedef {import('./approval-model.js').EnvironmentDetails} EnvironmentDetails
  * @typedef {import('./approval-model.js').VariableMetadata} VariableMetadata
+ * @typedef {import('./knob-history.js').Histogram} Histogram
  * @typedef {{
  *   form: FormState,
  *   env: EnvironmentDetails,
@@ -56,6 +61,18 @@ export function createKnobPicker(hooks) {
   let adding = false;
   /** @type {PickerContext|null} */
   let ctx = null;
+  /** Where each knob in the run has been, by name. */
+  let histories = /** @type {Record<string, Histogram|null>} */ ({});
+  /** The open knob's bar, and how to draw it as its fields stand. */
+  let range = /** @type {{ el: HTMLElement, draw: () => HTMLElement|null }|null} */ (null);
+
+  /** Draw the open knob's bar again, in place. */
+  function redrawRange() {
+    const next = range?.draw();
+    if (!range || !next) return;
+    range.el.replaceWith(next);
+    range.el = next;
+  }
 
   const presetHint = h('span', { class: 'opt-raw' });
   const presetSelect = /** @type {HTMLSelectElement} */ (
@@ -134,6 +151,18 @@ export function createKnobPicker(hooks) {
         : channel || `safe ${fmt(meta?.min_value)} to ${fmt(meta?.max_value)}`,
     });
     const isOpen = inRun && open === v.name;
+    const now = ctx.values[v.name];
+    const drawRange = () =>
+      rangeBar({
+        title,
+        meta,
+        min: v.min,
+        max: v.max,
+        now: typeof now === 'number' ? now : null,
+        history: histories[v.name] ?? null,
+      });
+    const bar = isOpen ? drawRange() : null;
+    if (bar) range = { el: bar, draw: drawRange };
     /** @param {'min'|'max'|'step'} key @param {string} label */
     const number = (key, label) =>
       h(
@@ -157,11 +186,11 @@ export function createKnobPicker(hooks) {
           oninput: (/** @type {Event} */ e) => {
             v[key] = parseNumber(/** @type {HTMLInputElement} */ (e.target).value);
             sub.textContent = windowText(v, meta);
+            redrawRange();
             hooks.onChange(false);
           },
         })
       );
-    const now = ctx.values[v.name];
     const opts = inRun
       ? h(
           'div',
@@ -173,6 +202,7 @@ export function createKnobPicker(hooks) {
             number('max', 'To'),
             number('step', 'Step')
           ),
+          bar,
           h('span', {
             class: 'opt-raw',
             text: [
@@ -243,6 +273,7 @@ export function createKnobPicker(hooks) {
   /** Draw the lists for the filter as it stands. */
   function fill() {
     if (!ctx) return;
+    range = null;
     const { form, env } = ctx;
     const vars = form.vars.map((v, i) => ({ v, i }));
     const match = (/** @type {FormVar} */ v) => knobMatches(v.name, env.variables[v.name], query);
@@ -326,6 +357,19 @@ export function createKnobPicker(hooks) {
       const named = form.vars.find((v) => v.include && next.issues[v.name]?.length);
       if (named && open === null) open = named.name;
       fill();
+    },
+    /**
+     * Where the knobs have been (draft-history.js). The open knob's bar is
+     * drawn again when its history changed.
+     *
+     * @param {Record<string, Histogram|null>} next  by knob name
+     */
+    history(next) {
+      const same =
+        Object.keys(next).length === Object.keys(histories).length &&
+        Object.entries(next).every(([name, past]) => histories[name] === past);
+      histories = next;
+      if (!same) redrawRange();
     },
   };
 }
