@@ -76,6 +76,17 @@ def test_a_stamped_owner_is_the_one_served(monkeypatch):
 
 
 @pytest.mark.usefixtures("tree")
+def test_a_process_that_keeps_to_its_stamped_owner_serves_no_other(monkeypatch):
+    """A connector-host child: nobody stamped, a tree bound, and no call will bind one."""
+    monkeypatch.setattr(posture_store, "_keeps_to_stamped_owner", False)
+    assert serves_any_owner() is True
+
+    posture_store.keep_to_stamped_owner()
+
+    assert serves_any_owner() is False
+
+
+@pytest.mark.usefixtures("tree")
 def test_a_dispatch_run_for_no_login_serves_nobody(monkeypatch):
     monkeypatch.setenv(posture_store.DISPATCH_RUN_ENV_VAR, "1")
 

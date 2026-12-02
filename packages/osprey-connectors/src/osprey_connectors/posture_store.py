@@ -183,6 +183,7 @@ __all__ = [
     "bound_state_dir",
     "current_owner",
     "execution_verdict",
+    "keep_to_stamped_owner",
     "launch_posture_stamp",
     "owner_tier_term",
     "parse_posture_value",
@@ -1302,6 +1303,25 @@ def backstop_verdict(section: object) -> WriteVerdict:
     return WriteVerdict(allowed=reason is None, reason=reason, target=None, kind=None)
 
 
+#: Whether this process answers for the owner its environment stamps, or for
+#: nobody, for as long as it lives; set by :func:`keep_to_stamped_owner`.
+_keeps_to_stamped_owner = False
+
+
+def keep_to_stamped_owner() -> None:
+    """Declare that no call will ever bind this process an owner.
+
+    Its owner is the one its environment stamps, or nobody, for as long as it
+    lives. A connector-host child is such a process: the pool that spawned it
+    keys it by owner and stamps that owner, and nothing it serves binds
+    another. Such a process never serves any owner
+    (:func:`serves_any_owner`), so with nobody stamped it selects its gateway
+    as the verdict refuses it.
+    """
+    global _keeps_to_stamped_owner
+    _keeps_to_stamped_owner = True
+
+
 def serves_any_owner() -> bool:
     """Whether this process answers for whichever owner a later call binds.
 
@@ -1309,8 +1329,12 @@ def serves_any_owner() -> bool:
     process holds every owner's record, none is bound or stamped now, and it is
     not a dispatch run (a job that runs for no login never gains an owner). A
     lane's queueserver between plans and an application backend between
-    requests are such processes. Never raises.
+    requests are such processes. A process that declared
+    :func:`keep_to_stamped_owner` is not: no later call binds it one. Never
+    raises.
     """
+    if _keeps_to_stamped_owner:
+        return False
     return current_owner() is NO_OWNER and not _is_dispatch_run()
 
 
