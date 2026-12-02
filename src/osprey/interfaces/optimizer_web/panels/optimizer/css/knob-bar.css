@@ -5,7 +5,8 @@
  *
  * The track is a range; on it the search window (a band), the value before
  * the run (a line), the start (a tick), the best so far (a ring) and the last
- * point written (a dot). A problem window is dashed red, a clamped one amber.
+ * point written or the value a run left (a dot). A problem window is dashed
+ * red, a clamped one amber.
  */
 
 .opt-kbar {
@@ -74,13 +75,37 @@
   box-shadow: inset 0 0 0 var(--opt-rule) var(--color-success);
 }
 
-.opt-kbar-current {
+.opt-kbar-current,
+.opt-kbar-final {
   width: var(--opt-dot);
   height: var(--opt-dot);
   border-radius: var(--radius-full);
   background: var(--color-accent);
   box-shadow: 0 0 0 var(--opt-hairline) var(--bg-panel);
   transition: left var(--duration-base) var(--wt-ease-out);
+}
+
+/* Marks of one value drawn as one: each shape centred on the one point, the
+   tick under the ring under the dot. */
+.opt-kbar-merged > i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* A value named beside a bar, after the shape of its mark. */
+.opt-kbar-val {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* A line of words under a bar. */
+.opt-kbar-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 
 .opt-kbar-ends {
@@ -169,10 +194,12 @@
   box-shadow: inset 0 0 0 var(--opt-rule) var(--color-success);
 }
 
-/* `recorded` keys the same dot as `current`: the last evaluation recorded,
-   where the records do not prove what is on the machine. */
+/* `recorded` and `final` key the same dot as `current`: the last evaluation
+   recorded, where the records do not prove what is on the machine, and the
+   value an ended run left. */
 .opt-swatch-current,
-.opt-swatch-recorded {
+.opt-swatch-recorded,
+.opt-swatch-final {
   width: var(--opt-dot);
   height: var(--opt-dot);
   border-radius: var(--radius-full);
@@ -204,7 +231,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .opt-kbar-current {
+  .opt-kbar-current,
+  .opt-kbar-final {
     transition: none;
   }
 }

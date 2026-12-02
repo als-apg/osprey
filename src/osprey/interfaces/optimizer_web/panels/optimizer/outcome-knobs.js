@@ -5,18 +5,22 @@
  *
  * Each knob is drawn on its safe range (`VariableMetadata.min_value`/
  * `max_value`), or on its search window when the environment has not been
- * read, with the run's marks: where it started (`initial_point`/
- * `snapshots.initial`), its best point, and the value on the machine when the
- * outcome proves one (see outcome-model.js). Under the rows, each knob at
- * each evaluation as a line in its search window. A value the run does not
- * hold is not drawn.
+ * read, over where the knob has been (knob-history.js), with three marks:
+ * where it started (`initial_point`/`snapshots.initial`), its best
+ * evaluation, and its final value, the value it holds after the run when the
+ * outcome proves one (see outcome-model.js: the best point an `apply_best`
+ * run applied, the start a `restore` run wrote back, the last point a `hold`
+ * run tried). Marks of one value are one mark, named by each. A line under
+ * the bar says when the best lies outside the values of the knob's history.
+ * Under the rows, each knob at each evaluation as a line in its search
+ * window. A value the run does not hold is not drawn.
  *
  * @module outcome-knobs
  */
 
 import { fmt, h } from './hyperscript.js';
-import { knobBar, knobLabel, knobLegend, knobName } from './knob-bar.js';
-import { historyBars, historyKey, historyText } from './knob-history.js';
+import { knobBar, knobLabel, knobLegend, knobName, markGroups } from './knob-bar.js';
+import { HISTORY_DAYS, historyBars, historyKey, historyText } from './knob-history.js';
 import { signed } from './words.js';
 
 /**
@@ -108,6 +112,60 @@ export function knobHistories(state, target, variables, env) {
   return { channels, byName, count: Object.values(byName).filter(Boolean).length };
 }
 
+/** The words beside an ended run's bar for each of its marks. */
+const MARK_WORDS = Object.freeze({ start: 'start', best: 'best', current: 'now', final: 'final' });
+
+/** The line under a bar whose best lies outside the knob's history. */
+const OUTSIDE_HISTORY = `Best is outside the values of the last ${HISTORY_DAYS} days`;
+
+/**
+ * Words as a list: "a", "a and b", "a, b and c".
+ *
+ * @param {string[]} words
+ */
+const listed = (words) =>
+  words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0];
+
+/**
+ * Whether `value` lies outside the values of a knob's history; false without
+ * a history or a value. The slack keeps an archive's rounding of the same
+ * setpoint inside.
+ *
+ * @param {import('./knob-history.js').Histogram|null} histogram
+ * @param {number|null} value
+ */
+function outsideHistory(histogram, value) {
+  if (!histogram || value === null) return false;
+  const { min, max } = histogram;
+  const slack = 1e-6 * Math.max(Math.abs(min), Math.abs(max));
+  return value < min - slack || value > max + slack;
+}
+
+/**
+ * The words of an ended run's bar: the knob, its marks ("Started 0.12 A,
+ * best 0.48 A, final 0.48 A") and its history.
+ *
+ * @param {string} title
+ * @param {{ start: number|null, best: number|null, final: number|null }} marks
+ * @param {string} units
+ * @param {import('./knob-history.js').Histogram|null} history
+ */
+function barLabel(title, { start, best, final }, units, history) {
+  /** @type {[string, number|null][]} */
+  const named = [
+    ['started', start],
+    ['best', best],
+    ['final', final],
+  ];
+  const said = named
+    .filter(([, v]) => v !== null)
+    .map(([word, v]) => `${word} ${fmt(v)}${unit(units)}`)
+    .join(', ');
+  return [title, said && `${said[0].toUpperCase()}${said.slice(1)}`, historyText(history, units)]
+    .filter(Boolean)
+    .join('. ');
+}
+
 /**
  * The knob rows of the Knobs view.
  *
@@ -116,7 +174,7 @@ export function knobHistories(state, target, variables, env) {
  */
 function knobRows({ variables, config, bounds, env, figures, machine, histories }) {
   const onMachine = machine.values;
-  const endWord = onMachine ? 'now' : 'last';
+  const endWord = onMachine ? 'final' : 'last';
   return h(
     'div',
     { class: 'opt-out-knobs' },
@@ -137,45 +195,53 @@ function knobRows({ variables, config, bounds, env, figures, machine, histories 
       const hi = meta ? meta.max_value : win?.max;
       const start = valueOf(figures.initial, name);
       const best = valueOf(figures.bestRecord, name);
-      const now = onMachine ? valueOf(onMachine, name) : null;
-      const last = valueOf(figures.lastRecord, name);
+      const final = onMachine ? valueOf(onMachine, name) : null;
+      // Without a final value the last evaluation recorded is named, not drawn:
+      // it is not proof of what the knob holds.
+      const last = final === null ? valueOf(figures.lastRecord, name) : null;
       const units = meta?.units || '';
-      const { title } = knobLabel(name, meta);
-      const values = [
-        start === null ? null : ['start', start],
-        best === null ? null : ['best', best],
-        now !== null ? ['now', now] : last === null ? null : ['last', last],
-      ].filter(Boolean);
+      const history = histories?.[name] ?? null;
       return h(
         'div',
         { class: 'opt-out-knob', 'data-knob': name },
         knobName(name, meta),
         typeof lo === 'number' && typeof hi === 'number'
-          ? knobBar({
-              lo,
-              hi,
-              window: meta ? win : null,
-              marks: { start, best, current: now },
-              units,
-              history: historyBars(histories?.[name], lo, hi),
-              historyNote: historyText(histories?.[name], units),
-              label: [
-                `${title}: ${values.map((v) => `${v?.[0]} ${fmt(v?.[1])}`).join(', ')}`,
-                historyText(histories?.[name], units),
-              ]
-                .filter(Boolean)
-                .join(', '),
-            })
+          ? h(
+              'div',
+              null,
+              knobBar({
+                lo,
+                hi,
+                window: meta ? win : null,
+                marks: { start, best, final },
+                merge: true,
+                units,
+                history: historyBars(history, lo, hi),
+                historyNote: historyText(history, units),
+                label: barLabel(
+                  knobLabel(name, meta).title,
+                  { start, best, final },
+                  units,
+                  history
+                ),
+              }),
+              outsideHistory(history, best)
+                ? h('p', { class: 'opt-kbar-note', text: OUTSIDE_HISTORY })
+                : null
+            )
           : h('span'),
         h(
           'div',
           { class: 'opt-out-knob-vals' },
-          ...values.map((v) =>
-            h('span', {
-              class: v?.[0] === 'now' ? 'opt-out-strong' : null,
-              text: `${v?.[0]} ${fmt(v?.[1])}${unit(units)}`,
-            })
-          )
+          ...markGroups({ start, best, final }).map(({ kinds, value }) =>
+            h(
+              'span',
+              { class: `opt-kbar-val${kinds.includes('final') ? ' opt-out-strong' : ''}` },
+              ...kinds.map((kind) => h('i', { class: `opt-swatch opt-swatch-${kind}` })),
+              `${listed(kinds.map((kind) => MARK_WORDS[kind]))} ${fmt(value)}${unit(units)}`
+            )
+          ),
+          last === null ? null : h('span', { text: `last ${fmt(last)}${unit(units)}` })
         )
       );
     })
@@ -281,9 +347,10 @@ export function knobsView(source) {
 export function knobsKey(machine, withSafeRange, withHistory = false) {
   /** @type {import('./knob-bar.js').KnobKey[]} */
   const keys = withSafeRange ? ['track', 'window', 'start', 'best'] : ['start', 'best'];
-  if (machine.values) keys.push('current');
+  if (machine.values) keys.push('final');
   if (withHistory) keys.push('history');
-  return knobLegend(keys);
+  // An ended run's best is its best, not the best so far.
+  return knobLegend(keys, { best: 'best' });
 }
 
 /**

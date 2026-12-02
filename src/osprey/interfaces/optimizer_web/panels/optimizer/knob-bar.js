@@ -6,8 +6,10 @@
  * search window on the run page). On it, each optional: the search window (a
  * band), the value before the run (a line), and the marks of a run: where it
  * started (a tick), the best point so far (a ring), the last point it wrote
- * (a dot). A value the caller does not have is not drawn: the bar never
- * places a mark it was not given.
+ * (a dot), and the value an ended run left (a dot). A value the caller does
+ * not have is not drawn: the bar never places a mark it was not given. A view
+ * that asks for it (`merge`) draws marks of one value as one mark that shows
+ * each of their shapes.
  *
  * A knob is named by its `VariableMetadata.description`, with the channel
  * identifier on a second line; a knob with no description is named by its
@@ -27,13 +29,15 @@ export const KNOB_KEYS = Object.freeze({
   start: 'start',
   best: 'best so far',
   current: 'on the machine',
+  final: 'final',
   recorded: 'last evaluation recorded',
   history: `setpoint, last ${HISTORY_DAYS} days`,
 });
 
 /**
  * @typedef {keyof typeof KNOB_KEYS} KnobKey
- * @typedef {{ start?: number|null, best?: number|null, current?: number|null }} KnobMarks
+ * @typedef {{ start?: number|null, best?: number|null, current?: number|null, final?: number|null }} KnobMarks
+ * @typedef {typeof MARK_KINDS[number]} MarkKind
  * @typedef {{
  *   lo: number,
  *   hi: number,
@@ -46,8 +50,32 @@ export const KNOB_KEYS = Object.freeze({
  *   ends?: boolean,
  *   history?: number[]|null,
  *   historyNote?: string,
+ *   merge?: boolean,
  * }} KnobBarSpec
  */
+
+/** The marks of a run, in the order they are drawn: a later one lies on top. */
+const MARK_KINDS = /** @type {const} */ (['start', 'best', 'current', 'final']);
+
+/**
+ * The marks of a run by value: marks of one value make one group, in the
+ * order they are drawn; a mark with no value is in none.
+ *
+ * @param {KnobMarks} marks
+ * @returns {{ kinds: MarkKind[], value: number }[]}
+ */
+export function markGroups(marks) {
+  /** @type {{ kinds: MarkKind[], value: number }[]} */
+  const groups = [];
+  for (const kind of MARK_KINDS) {
+    const value = marks[kind];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const same = groups.find((g) => g.value === value);
+    if (same) same.kinds.push(kind);
+    else groups.push({ kinds: [kind], value });
+  }
+  return groups;
+}
 
 /**
  * Where `value` sits on the track `[lo, hi]`, in percent of its width,
@@ -106,6 +134,28 @@ function mark(cls, at, kind) {
 }
 
 /**
+ * One mark for the marks of one value: each of their shapes, centred on the
+ * one point, named by every kind in `data-mark`.
+ *
+ * @param {MarkKind[]} kinds
+ * @param {number|null} at
+ */
+function merged(kinds, at) {
+  if (kinds.length === 1) return mark(`opt-kbar-mark opt-kbar-${kinds[0]}`, at, kinds[0]);
+  return at === null
+    ? null
+    : h(
+        'div',
+        {
+          class: 'opt-kbar-mark opt-kbar-merged',
+          'data-mark': kinds.join(' '),
+          style: `left: ${at.toFixed(2)}%`,
+        },
+        ...kinds.map((kind) => h('i', { class: `opt-kbar-${kind}` }))
+      );
+}
+
+/**
  * A knob bar.
  *
  * @param {KnobBarSpec} spec
@@ -123,6 +173,7 @@ export function knobBar({
   ends = true,
   history = null,
   historyNote = '',
+  merge = false,
 }) {
   const at = (/** @type {number|null|undefined} */ v) => position(v, lo, hi);
   const track = h('div', { class: 'opt-kbar-track' });
@@ -137,12 +188,10 @@ export function knobBar({
       })
     );
   }
-  for (const node of [
-    mark('opt-kbar-now', at(now), 'now'),
-    mark('opt-kbar-mark opt-kbar-start', at(marks.start), 'start'),
-    mark('opt-kbar-mark opt-kbar-best', at(marks.best), 'best'),
-    mark('opt-kbar-mark opt-kbar-current', at(marks.current), 'current'),
-  ]) {
+  const drawn = merge
+    ? markGroups(marks).map(({ kinds, value }) => merged(kinds, at(value)))
+    : MARK_KINDS.map((kind) => mark(`opt-kbar-mark opt-kbar-${kind}`, at(marks[kind]), kind));
+  for (const node of [mark('opt-kbar-now', at(now), 'now'), ...drawn]) {
     if (node) track.append(node);
   }
   const unit = units ? `\u00a0${units}` : '';
@@ -201,9 +250,10 @@ export function updateKnobBar(bar, spec) {
  * The key to the drawings a view uses.
  *
  * @param {KnobKey[]} keys
+ * @param {Partial<Record<KnobKey, string>>} [words]  a view's own word for a drawing
  * @returns {HTMLElement}
  */
-export function knobLegend(keys) {
+export function knobLegend(keys, words = {}) {
   return h(
     'span',
     { class: 'opt-legend' },
@@ -212,7 +262,7 @@ export function knobLegend(keys) {
         'span',
         { class: 'opt-legend-item', 'data-key': key },
         h('i', { class: `opt-swatch opt-swatch-${key}` }),
-        KNOB_KEYS[key]
+        words[key] ?? KNOB_KEYS[key]
       )
     )
   );

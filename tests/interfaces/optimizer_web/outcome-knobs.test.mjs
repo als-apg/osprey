@@ -1,8 +1,10 @@
 /**
  * Unit tests for the knobs of an ended run (outcome-knobs.js): the range and
  * the search window each knob is drawn in, which marks and values appear for
- * the run and its outcome, the traces of the knobs at each evaluation, the
- * key to the drawings, and the rows of what changed per knob.
+ * the run and its outcome (start, best and final, one mark where they
+ * coincide), the line under a bar whose best lies outside the knob's
+ * history, the traces of the knobs at each evaluation, the key to the
+ * drawings, and the rows of what changed per knob.
  */
 
 import { describe, test, expect } from 'vitest';
@@ -94,6 +96,15 @@ const keysOf = (legend) =>
     (n) => /** @type {HTMLElement} */ (n).dataset.key
   );
 
+/**
+ * Where a knob has been over the last 30 days: its archived setpoint from
+ * `min` to `max`.
+ *
+ * @param {number} min
+ * @param {number} max
+ */
+const hist = (min, max) => ({ min, max, counts: [2, 1], samples: 3 });
+
 describe('knobsView', () => {
   test('the knobs of the current job are drawn in the windows the run used', () => {
     // The service clamps and snaps the stored windows; variable_bounds are the ones it used.
@@ -150,7 +161,8 @@ describe('knobsView', () => {
   test('a cancelled run marks no point as the one on the machine', () => {
     const view = knobsView(ended('cancelled'));
     expect(view.querySelectorAll('.opt-out-knob[data-knob]')).toHaveLength(2);
-    expect(view.querySelector('[data-mark="current"]')).toBeNull();
+    expect(view.querySelector('[data-mark~="final"]')).toBeNull();
+    expect(view.querySelector('.opt-out-knob.head')?.textContent).toContain('Start · best · last');
   });
 
   test('without a value proven on the machine, each knob gives its last evaluation recorded', () => {
@@ -163,23 +175,64 @@ describe('knobsView', () => {
     ]);
   });
 
-  test('the best point applied is marked on each knob as the value on the machine', () => {
-    const view = knobsView(ended('completed'));
-    expect(view.querySelectorAll('[data-mark="current"]')).toHaveLength(2);
-    // phase_a: the best (evaluation 2) is 9, on a -180 … 180 range.
-    const current = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'current'));
-    expect(current.style.left).toBe(`${position(9, -180, 180)?.toFixed(2)}%`);
+  test('start, best and final are three marks, each at its value', () => {
+    // A run that holds its last point: the final value is the last evaluation (phase_a -9).
+    const view = knobsView(ended('completed', { config: { on_complete: 'hold' } }));
+    const left = (/** @type {string} */ mark) => markOf(view, 'phase_a', mark)?.style.left;
+    expect(left('start')).toBe(`${position(0, -180, 180)?.toFixed(2)}%`);
+    expect(left('best')).toBe(`${position(9, -180, 180)?.toFixed(2)}%`);
+    expect(left('final')).toBe(`${position(-9, -180, 180)?.toFixed(2)}%`);
     expect(valuesOf(view, 'phase_a')).toEqual([
       'start 0\u00a0deg',
       'best 9\u00a0deg',
-      'now 9\u00a0deg',
+      'final -9\u00a0deg',
     ]);
+    expect(view.querySelector('.opt-out-knob.head')?.textContent).toContain('Start · best · final');
+  });
+
+  test('an applied best point is the final value: one mark at the best, named best and final', () => {
+    const view = knobsView(ended('completed'));
+    expect(view.querySelectorAll('[data-mark~="final"]')).toHaveLength(2);
+    expect(markOf(view, 'phase_a', 'best')).toBeNull();
+    expect(markOf(view, 'phase_a', 'final')).toBeNull();
+    // phase_a: the best (evaluation 2) is 9, on a -180 … 180 range.
+    const one = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'best final'));
+    expect(one.style.left).toBe(`${position(9, -180, 180)?.toFixed(2)}%`);
+    expect(valuesOf(view, 'phase_a')).toEqual(['start 0\u00a0deg', 'best and final 9\u00a0deg']);
+  });
+
+  test('a run that wrote its start back has one mark at the start, named start and final', () => {
+    const view = knobsView(ended('completed', { config: { on_complete: 'restore' } }));
+    const one = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'start final'));
+    expect(one.style.left).toBe(`${position(0, -180, 180)?.toFixed(2)}%`);
+    expect(valuesOf(view, 'phase_a')).toEqual(['start and final 0\u00a0deg', 'best 9\u00a0deg']);
   });
 
   test('a value the run does not hold is left out of the values and the marks', () => {
     const view = knobsView(ended('cancelled', { job: { snapshots: {} } }));
     expect(markOf(view, 'phase_a', 'start')).toBeNull();
     expect(valuesOf(view, 'phase_a')).toEqual(['best 9\u00a0deg', 'last -9\u00a0deg']);
+    const held = knobsView(
+      ended('completed', { job: { snapshots: {} }, config: { on_complete: 'hold' } })
+    );
+    expect(held.querySelector('[data-knob="phase_a"] [data-mark~="start"]')).toBeNull();
+    expect(markOf(held, 'phase_a', 'final')).not.toBeNull();
+    expect(valuesOf(held, 'phase_a')).toEqual(['best 9\u00a0deg', 'final -9\u00a0deg']);
+  });
+
+  test("each bar's text alternative names its start, best and final, and its history", () => {
+    const label = (/** @type {HTMLElement} */ view, /** @type {string} */ knob) =>
+      view
+        .querySelector(`.opt-out-knob[data-knob="${knob}"] [role="img"]`)
+        ?.getAttribute('aria-label');
+    const histories = { sol_b: hist(1, 5) };
+    const view = knobsView({ ...ended('completed'), histories });
+    // Coinciding marks are each named in words.
+    expect(label(view, 'sol_b')).toBe(
+      'sol_b. Started 3\u00a0A, best 2\u00a0A, final 2\u00a0A. Setpoint over the last 30 days: 1 to 5\u00a0A'
+    );
+    const cancelled = knobsView(ended('cancelled', { job: { snapshots: {} } }));
+    expect(label(cancelled, 'phase_a')).toBe('Buncher phase. Best 9\u00a0deg');
   });
 
   test('a run that names no knob draws no knob and no trace', () => {
@@ -206,16 +259,53 @@ describe('knobsView', () => {
   });
 });
 
+describe('a best outside the values of the last 30 days', () => {
+  const NOTE = 'Best is outside the values of the last 30 days';
+  /** @param {HTMLElement} view @param {string} knob */
+  const noteOf = (view, knob) =>
+    view.querySelector(`.opt-out-knob[data-knob="${knob}"] .opt-kbar-note`)?.textContent ?? null;
+
+  test('is said under the bar of a knob whose history the best lies outside', () => {
+    // phase_a's best is 9; sol_b's best is 2.
+    const view = knobsView({
+      ...ended('completed'),
+      histories: { phase_a: hist(-5, 5), sol_b: hist(1, 5) },
+    });
+    expect(noteOf(view, 'phase_a')).toBe(NOTE);
+    expect(noteOf(view, 'sol_b')).toBeNull();
+    const below = knobsView({ ...ended('completed'), histories: { phase_a: hist(10, 20) } });
+    expect(noteOf(below, 'phase_a')).toBe(NOTE);
+  });
+
+  test('is not said for a best inside the history, at its edge, or at its edge as archived', () => {
+    for (const h of [hist(-5, 10), hist(9, 12), hist(-5, 8.9999999)]) {
+      const view = knobsView({ ...ended('completed'), histories: { phase_a: h } });
+      expect(noteOf(view, 'phase_a')).toBeNull();
+    }
+  });
+
+  test('is not said for a knob with no history', () => {
+    const view = knobsView({ ...ended('completed'), histories: { phase_a: null } });
+    expect(view.querySelector('.opt-kbar-note')).toBeNull();
+    expect(knobsView(ended('completed')).querySelector('.opt-kbar-note')).toBeNull();
+  });
+});
+
 describe('knobsKey', () => {
   test('names the safe range and the window only when the knobs are drawn on their safe ranges', () => {
     expect(keysOf(knobsKey(machineState(), true))).toEqual(['track', 'window', 'start', 'best']);
     expect(keysOf(knobsKey(machineState(), false))).toEqual(['start', 'best']);
   });
 
-  test('names the value on the machine only when the outcome proves one', () => {
+  test('names the final value only when the outcome proves one', () => {
     const proven = machineState({ values: { phase_a: 9 } });
-    expect(keysOf(knobsKey(proven, true))).toEqual(['track', 'window', 'start', 'best', 'current']);
-    expect(keysOf(knobsKey(proven, false))).toEqual(['start', 'best', 'current']);
+    expect(keysOf(knobsKey(proven, true))).toEqual(['track', 'window', 'start', 'best', 'final']);
+    expect(keysOf(knobsKey(proven, false))).toEqual(['start', 'best', 'final']);
+  });
+
+  test("an ended run's best is called best, not the best so far", () => {
+    const best = knobsKey(machineState(), false).querySelector('[data-key="best"]');
+    expect(best?.textContent).toBe('best');
   });
 });
 

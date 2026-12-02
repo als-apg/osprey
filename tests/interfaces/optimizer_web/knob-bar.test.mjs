@@ -1,6 +1,8 @@
 /**
  * Unit tests for the knob bar (knob-bar.js): where it puts each drawing for a
- * given range, which drawings it leaves out, and how it names a knob.
+ * given range, which drawings it leaves out, how an ended run's marks of one
+ * value become one mark, that the live run's bar is drawn as it was, and how
+ * it names a knob.
  */
 
 import { describe, test, expect } from 'vitest';
@@ -11,6 +13,7 @@ import {
   knobLabel,
   knobLegend,
   knobName,
+  markGroups,
   position,
   updateKnobBar,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
@@ -125,6 +128,87 @@ test('the last evaluation recorded has its own key, apart from what is on the ma
   const legend = knobLegend(['recorded']);
   expect(legend.textContent).toBe(KNOB_KEYS.recorded);
   expect(KNOB_KEYS.recorded).not.toBe(KNOB_KEYS.current);
+});
+
+test("a view's own word for a drawing replaces the key's word; the others keep theirs", () => {
+  const legend = knobLegend(['start', 'best', 'final'], { best: 'best' });
+  expect(Array.from(legend.children).map((n) => n.textContent)).toEqual([
+    KNOB_KEYS.start,
+    'best',
+    KNOB_KEYS.final,
+  ]);
+  expect(knobLegend(['best']).textContent).toBe(KNOB_KEYS.best);
+});
+
+describe('the marks of an ended run (merge)', () => {
+  test('start, best and final at three values are three marks, each at its value', () => {
+    const bar = knobBar({ lo: 0, hi: 10, marks: { start: 1, best: 5, final: 9 }, merge: true });
+    expect(marks(bar)).toEqual({ start: 10, best: 50, final: 90 });
+    expect(bar.querySelector('[data-mark="final"]')?.className).toBe(
+      'opt-kbar-mark opt-kbar-final'
+    );
+  });
+
+  test('marks of one value are one mark that shows the shape of each and names each', () => {
+    const bar = knobBar({ lo: 0, hi: 10, marks: { start: 1, best: 5, final: 5 }, merge: true });
+    expect(marks(bar)).toEqual({ start: 10, 'best final': 50 });
+    const one = /** @type {HTMLElement} */ (bar.querySelector('[data-mark~="final"]'));
+    expect(Array.from(one.children).map((n) => n.className)).toEqual([
+      'opt-kbar-best',
+      'opt-kbar-final',
+    ]);
+    const all = knobBar({ lo: 0, hi: 10, marks: { start: 5, best: 5, final: 5 }, merge: true });
+    expect(marks(all)).toEqual({ 'start best final': 50 });
+  });
+
+  test('a start or a final it is not given is left out', () => {
+    const noStart = { start: null, best: 5, final: 9 };
+    expect(marks(knobBar({ lo: 0, hi: 10, marks: noStart, merge: true }))).toEqual({
+      best: 50,
+      final: 90,
+    });
+    const noFinal = { start: 1, best: 5, final: undefined };
+    expect(marks(knobBar({ lo: 0, hi: 10, marks: noFinal, merge: true }))).toEqual({
+      start: 10,
+      best: 50,
+    });
+  });
+
+  test('markGroups groups the marks by value, in the order they are drawn', () => {
+    expect(markGroups({ start: 0, best: 9, final: 0 })).toEqual([
+      { kinds: ['start', 'final'], value: 0 },
+      { kinds: ['best'], value: 9 },
+    ]);
+    expect(markGroups({ start: null, best: Number.NaN })).toEqual([]);
+  });
+});
+
+describe("the live run's bar", () => {
+  // A spec as the run page's knob cards build it: no `merge`, so each mark is its own drawing.
+  test('draws each mark apart, also where they coincide', () => {
+    const live = knobBar({
+      lo: -18,
+      hi: 18,
+      units: 'deg',
+      history: [0, 0.5, 1],
+      historyNote: 'Setpoint over the last 30 days: 1 to 2 deg',
+      marks: { start: 1, best: 9, current: -9 },
+      label: 'Buncher phase: last recorded -9, best so far 9, start 1',
+    });
+    expect(live.outerHTML).toBe(
+      '<div class="opt-kbar" role="img" aria-label="Buncher phase: last recorded -9, best so far 9, start 1">' +
+        '<div class="opt-kbar-hist" data-mark="history" data-tip="Where this knob has been" data-tip-detail="Setpoint over the last 30 days: 1 to 2 deg" data-tip-place="above">' +
+        '<i style="height: 0.0%;"></i><i style="height: 50.0%;"></i><i style="height: 100.0%;"></i></div>' +
+        '<div class="opt-kbar-track">' +
+        '<div class="opt-kbar-mark opt-kbar-start" data-mark="start" style="left: 52.78%;"></div>' +
+        '<div class="opt-kbar-mark opt-kbar-best" data-mark="best" style="left: 75.00%;"></div>' +
+        '<div class="opt-kbar-mark opt-kbar-current" data-mark="current" style="left: 25.00%;"></div>' +
+        '</div>' +
+        '<div class="opt-kbar-ends"><span>-18</span><span>18&nbsp;deg</span></div></div>'
+    );
+    const same = knobBar({ lo: 0, hi: 10, units: 'A', marks: { start: 5, best: 5, current: 5 } });
+    expect(marks(same)).toEqual({ start: 50, best: 50, current: 50 });
+  });
 });
 
 describe('the history of a knob', () => {
