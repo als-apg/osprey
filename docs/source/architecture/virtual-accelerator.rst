@@ -92,7 +92,9 @@ start-up, the periodic passes, and the timed passes of a view holding a
 - **What the periodic pass does.** The start-up pass posts every channel. A
   periodic pass reads every channel and posts those whose value or undefined
   condition changed since their last post, and the channels of a write
-  refused since, which clears the alarm that write raised.
+  refused since, which clears the alarm that write raised. It works through
+  the channels 2000 at a time, and the next periodic pass starts one tick
+  (``simulation.tick_s``) after the last one ended.
 - **What a timed pass does.** A timed pass runs at the earlier of the next
   fast period and the composite's next deadline, such as a shot's next step.
   It advances the composite and posts the ``event`` channels that fired and,
@@ -101,13 +103,36 @@ start-up, the periodic passes, and the timed passes of a view holding a
   ``disconnected`` fault holds it. A view with no ``fast`` or ``event``
   channel runs no timed pass.
 
-Timed passes take their turn with the others, so one waits while a write's or
-a periodic pass's solve runs: the fast period and a shot's step offsets hold
-between solves, not through one. A long post holds them back less: a pass
-posting more than 2000 channels posts them in slices and runs a due timed
-pass between two. The ``event`` channels one advance fired go together in the
-first slice, however many, so no timed pass posts a later step between two of
-them.
+The server does one thing at a time, in the order it was asked. A periodic
+pass is therefore not one piece of work but many: after each 2000 channels it
+lets whatever arrived meanwhile go first. A write, a timed pass or a model
+RPC call waits for at most one such slice, never for the whole pass, however
+many channels the view serves. Each channel is read once per pass and posted
+from that read, so a write served part-way through a pass shows in the
+channels the pass had not reached yet and, for the others, in the write's own
+pass.
+
+**When a put is acknowledged.** A put with callback completes when the
+write's own pass has: the model holds the value, and the written channel and
+everything the write changed have been posted. It does not wait for a
+periodic pass. On Channel Access the server tells the client within about
+10 ms of that. A write that asks for no callback returns at once and is
+served the same way; only the confirmation is the client's proof that the
+value landed.
+
+Timed passes take their turn with the others, so one waits while a write's
+solve runs: the fast period and a shot's step offsets hold between solves,
+not through one. The other passes that post a whole view (start-up, a reset)
+hold them back less than their length: a pass posting more than 2000 channels
+posts them in slices and runs a due timed pass between two. The ``event``
+channels one advance fired go together in the first slice, however many, so
+no timed pass posts a later step between two of them.
+
+The tick is a rest, not a rate: a view too large to read within a tick is
+published as often as it can be, with a tick's pause after every pass, so the
+server is never busy with its own publishing alone. The health record's
+``passes_ok`` counts whole periodic passes, so its rate shows how long one
+takes.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
 asking for ``osprey build``. The one exception is a view of the previous

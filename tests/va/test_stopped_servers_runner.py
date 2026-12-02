@@ -77,3 +77,30 @@ def test_a_failed_swap_leaves_the_stopped_set_for_the_next_pass(
     with pytest.raises(RuntimeError):
         runner.ModelRunner._follow_stopped(stub)
     assert stub._stopped == frozenset()
+
+
+def test_the_ca_thread_looks_for_a_completed_put_many_times_per_fast_period(
+    serving: tuple[Any, Any],  # noqa: F811 - the imported fixture
+) -> None:
+    # A put the run loop completed reaches its client with the CA thread's
+    # next processing call, so the length of one call is what the client waits.
+    _, runner = serving
+
+    class _Stop(Exception):
+        pass
+
+    class _Server:
+        def __init__(self) -> None:
+            self.processed: list[float] = []
+
+        def process(self, delay: float) -> None:
+            self.processed.append(delay)
+            if len(self.processed) == 3:
+                raise _Stop
+
+    stub = _runner_stub(ca_server=_Server())
+    with pytest.raises(_Stop):
+        runner.ModelRunner._run_pcaspy(stub)
+
+    assert len(stub.ca_server.processed) == 3
+    assert all(0 < delay <= 0.02 for delay in stub.ca_server.processed)

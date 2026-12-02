@@ -23,9 +23,24 @@ Every other pass posts the two classes changed-only, except the names it
 drained as emitted, so a step is published once, by whichever pass advanced
 over it.
 
-**Sliced posts.** A pass over a large view takes longer to post than the fast
-period lasts, and the run loop runs one item at a time. So in a view with a
-timed channel a pass posts :data:`POST_SLICE` values at a time, the timed and
+**Periodic passes.** The run loop runs one item at a time, and a pass over
+a large view takes longer than a client should wait for its put. So a
+periodic pass is a chain of slices, each a jobs-only queue item of its own:
+a slice reads :data:`POST_SLICE` channels, posts those a client does not hold
+yet and queues the next slice behind whatever arrived meanwhile. A write, a
+timed pass or a model RPC call queued during a periodic pass therefore waits
+for one slice, never for the pass, and a put is completed by its own write
+pass. Each channel is read once per pass and posted from that read; a write
+served between two slices is seen by the slices after it. The pass is
+recorded once, when its last slice has posted, and a slice that fails ends
+it as a failed pass. The ticker starts the next periodic pass one tick after
+the last one ended, so however long a pass takes the loop rests a tick
+between two.
+
+**Sliced posts.** Any other pass that posts a large view -- start-up, a
+reset, a write to a channel whose reach is unknown -- reads it whole and takes
+longer to post than the fast period lasts. So in a view with a
+timed channel such a pass posts :data:`POST_SLICE` values at a time, the timed and
 forced names first, and between slices runs a timed pass if one fell due. The
 names one drain of the composite's emission returned are one step, so they all
 go in the first slice, however many there are. A
@@ -119,9 +134,20 @@ LOG = logging.getLogger(__name__)
 #: The name of the thread that queues timed passes.
 SCHEDULER_THREAD = "osprey-va-timed-passes"
 
-#: How many values one slice of a pass's post carries in a view with a timed
-#: channel: few enough that a slice posts well inside the default fast period.
+#: How many channels one slice of a periodic pass reads and posts, and how
+#: many values one slice of any other pass's post carries in a view with a
+#: timed channel: few enough that a slice takes well under the default fast
+#: period, so that is the longest a queued write or timed pass waits for one.
 POST_SLICE = 2000
+
+#: How often a ticker waiting for a periodic pass to end looks for a stop.
+_STOP_POLL_S = 0.5
+
+#: How long the CA server's thread processes before it looks again for what the
+#: run loop handed it. A put the run loop completed is told to its client by
+#: that thread's next processing call, so this is the longest a served put
+#: waits to be acknowledged.
+_CA_PROCESS_S = 0.01
 
 #: How long a pass waits for the CA server's thread to swap a stopped IOC's records.
 _CA_JOB_TIMEOUT_S = 5.0
@@ -141,9 +167,10 @@ class ModelRunner(Runner):
     (:func:`~osprey.services.virtual_accelerator.serving.runner_config.pass_readback`).
     Of what it reads, a write pass publishes the written channels and those
     whose value or undefined condition changed since they were last
-    published. A tick reads them all and publishes the same way, together
-    with the channels of a write refused since they were last published, so
-    a refused put's alarm lasts until the next tick. Any other pass with no
+    published. A periodic pass reads them all, a slice at a time, and
+    publishes the same way, together with the channels of a write refused
+    since they were last published, so a refused put's alarm lasts until the
+    next periodic pass (:meth:`_periodic_slice`). Any other pass with no
     input values -- start-up, a reset -- reads and publishes them all.
     The writes queued when a write's cycle starts share its pass
     (:meth:`_run_cycle`).
@@ -171,6 +198,8 @@ class ModelRunner(Runner):
     _slicing: bool = False
     #: The addresses withheld because their simulated IOC is stopped.
     _stopped: frozenset[str] = frozenset()
+    #: Whether a periodic pass is queued or under way; held under ``_tick_lock``.
+    _periodic_under_way: bool = False
 
     # The stock driver comes with the CA extra; a stand-in runner without it serves no CA.
     if getattr(Runner, "CaDriver", None) is not None:
@@ -221,8 +250,8 @@ class ModelRunner(Runner):
             view: the simulator view.
             model_write_token: the secret a model RPC write must present, or
                 ``None`` to refuse every model write. Never logged.
-            tick_interval_s: the period of the runner's own passes, or
-                ``None`` for none.
+            tick_interval_s: the tick: how long after one periodic pass ends
+                the next starts, or ``None`` for no periodic pass.
             instance: the instance name the model RPC's ``status`` reports,
                 or ``None`` for the host this server answers as.
             health_file: where the health record is rewritten, atomically,
@@ -276,6 +305,10 @@ class ModelRunner(Runner):
         self._scheduler: threading.Thread | None = None
         self._scheduler_stop: threading.Event | None = None
         self._rearm = threading.Event()
+        self._periodic_under_way = False
+        #: Set while no periodic pass is queued or under way.
+        self._periodic_idle = threading.Event()
+        self._periodic_idle.set()
         self._stopped = frozenset()
         #: Jobs the Channel Access server's thread runs between processing calls.
         self._ca_jobs: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
@@ -457,11 +490,23 @@ class ModelRunner(Runner):
         ]
 
     def _post_outputs(self, out_values: dict[str, Any], ts: float) -> None:
+        """Post the values of a pass the base class ran: a write pass, start-up or a reset."""
+        self._publish(out_values, ts, written=self._written if self._write_pass else None)
+
+    def _publish(
+        self,
+        out_values: dict[str, Any],
+        ts: float,
+        *,
+        written: frozenset[str] | None,
+        periodic: bool = False,
+    ) -> None:
         """Post a pass's values; a write pass posts only what a client does not hold yet.
 
-        A write pass posts the written channels and those whose value or
-        undefined condition changed since they were last posted, and a tick
-        posts the changed ones alone; any other pass posts every value but
+        A write pass, one with ``written``, posts the written channels and
+        those whose value or undefined condition changed since they were last
+        posted, and a ``periodic`` slice posts the changed ones alone; any
+        other pass posts every value but
         the ``fast`` and ``event`` ones, which it posts only when changed.
         Either way the names the composite emitted
         are drained here, read when the pass did not, posted, and forced as a
@@ -478,8 +523,7 @@ class ModelRunner(Runner):
             self._cycle_requested_names = (*self._cycle_requested_names, *missing)
         faulted = self._read_faulted()
         posting = out_values
-        tick = self._pass_is_tick and not self._write_pass
-        if tick or self._write_pass or self._timed_names or emitted:
+        if periodic or written is not None or self._timed_names or emitted:
             udf_now = self._evaluate_severity(list(out_values))
             posting = untimed_outputs(
                 out_values,
@@ -488,8 +532,8 @@ class ModelRunner(Runner):
                 emitted - faulted,
                 udf_now,
                 self._udf,
-                written=self._written if self._write_pass else None,
-                tick=tick,
+                written=written,
+                tick=periodic,
             )
         self._post_forced(posting, ts, forced_names((), emitted, faulted), emitted)
         self._note_deadline()
@@ -683,9 +727,13 @@ class ModelRunner(Runner):
             raise outcome["error"]
 
     def _run_pcaspy(self) -> None:
-        """Run the CA server, and between its processing calls the jobs queued for its thread."""
+        """Run the CA server, and between its processing calls the jobs queued for its thread.
+
+        Each call processes for :data:`_CA_PROCESS_S`, which bounds how long a
+        completed put waits for its acknowledgement.
+        """
         while True:
-            self.ca_server.process(0.1)
+            self.ca_server.process(_CA_PROCESS_S)
             while True:
                 try:
                     job = self._ca_jobs.get_nowait()
@@ -725,6 +773,63 @@ class ModelRunner(Runner):
         if deadline != self._deadline:
             self._deadline = deadline
             self._rearm.set()
+
+    def _tick(self) -> None:
+        """Start a periodic pass and hold the ticker until it has ended.
+
+        The ticker waits one tick between two calls, so the tick is counted
+        from the end of a pass: a pass longer than the tick is followed by a
+        tick's rest, never by the next pass. A stopping ticker is let go.
+        """
+        if not self._start_periodic():
+            return
+        stop = self._ticker_stop
+        while not self._periodic_idle.wait(_STOP_POLL_S):
+            if stop is not None and stop.is_set():
+                return
+
+    def _start_periodic(self) -> bool:
+        """Queue the first slice of a periodic pass; false while one is queued or under way."""
+        with self._tick_lock:
+            if self._periodic_under_way:
+                return False
+            self._periodic_under_way = True
+            self._periodic_idle.clear()
+        self._enqueue({}, jobs=[self._periodic_slice])
+        return True
+
+    def _periodic_slice(self, roster: list[str] | None = None, start: int = 0) -> None:
+        """One slice of a periodic pass, run on the run loop as a job.
+
+        Reads :data:`POST_SLICE` names of ``roster`` from ``start`` and posts
+        those a client does not hold yet; the first slice takes the roster,
+        every served name. While names remain it queues the next slice, which
+        runs after whatever was queued meanwhile; the last slice records the
+        pass. Nothing is written, so nothing is cached or rolled back. Its own
+        errors are caught here, since the run loop only logs a job's: a slice
+        that fails ends the pass and records it as failed.
+        """
+        error: str | None = None
+        try:
+            if roster is None:
+                roster = Runner._cycle_output_names(self)
+            names = roster[start : start + POST_SLICE]
+            self._cycle_requested_names = tuple(names)
+            ts = time.time()
+            self._publish(self.model.get(names) if names else {}, ts, written=None, periodic=True)
+            if start + POST_SLICE < len(roster):
+                self._enqueue({}, jobs=[partial(self._periodic_slice, roster, start + POST_SLICE)])
+                return
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            LOG.exception("Periodic pass failed: (%s)", error)
+        try:
+            self._passes_run += 1
+            self._write_health(error)
+        finally:
+            with self._tick_lock:
+                self._periodic_under_way = False
+                self._periodic_idle.set()
 
     def _timed_pass(self, fast_due: bool = True) -> None:
         """One timed pass, run on the run loop as a job; frees the scheduler to queue the next.
@@ -797,6 +902,8 @@ class ModelRunner(Runner):
     def _start_ticker(self) -> None:
         """Start the base class's ticker, and the timed-pass scheduler when the view needs one.
 
+        The ticker calls :meth:`_tick` a tick after its last call returned.
+
         A view with neither a ``fast`` nor an ``event`` channel starts no
         scheduler. The stop event is held in the thread's closure, as the
         ticker's is, so a restart cannot leave an old thread waiting on an
@@ -847,7 +954,13 @@ class ModelRunner(Runner):
         scheduler.start()
 
     def _stop_ticker(self) -> None:
-        """Stop the timed-pass scheduler, if there is one, then the base class's ticker."""
+        """Stop the timed-pass scheduler, if there is one, then the base class's ticker.
+
+        The ticker is told to stop first, so one waiting for a periodic pass
+        to end is let go rather than joined until it times out.
+        """
+        if self._ticker_stop is not None:
+            self._ticker_stop.set()
         scheduler, stop = self._scheduler, self._scheduler_stop
         if scheduler is not None:
             if stop is not None:
