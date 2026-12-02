@@ -23,6 +23,7 @@
 
 import { renderState } from '/design-system/js/panel-state.js';
 import { TERMINAL_STATUSES, initialSamples } from './approval-model.js';
+import { mountCompare } from './compare-runs.js';
 import { observableLabel } from './config-sections.js';
 import { evaluationsTable } from './evaluations-table.js';
 import { factsStrip } from './facts-strip.js';
@@ -214,6 +215,7 @@ export function mountOutcomeView(ctx) {
 
   /** @type {ReturnType<typeof mountObjectiveChart>|null} */
   let chart = null;
+  const compare = mountCompare({ actions });
   /** @type {{ state: State, screen: Screen }|null} */
   let latest = null;
   let bandKey = '';
@@ -511,6 +513,7 @@ export function mountOutcomeView(ctx) {
       bodyKey = nextBody;
       drawBody(state, source, outcome, objective);
     }
+    compare.update(state, source, chart, objective);
     const nextInspector = JSON.stringify([shown, !!env, state.models.list?.length ?? null]);
     if (nextInspector !== inspectorKey) {
       inspectorKey = nextInspector;

@@ -11,14 +11,19 @@
  * list never guesses one.
  *
  * A stored run's start is the service host's wall clock as its directory
- * name writes it, and shows as written; the time an open job was made is an
- * instant, shown on the facility clock. Today and yesterday are the
- * facility's.
+ * name writes it, and shows as written: its time as it reads, its date on
+ * the same calendar day in the viewer's locale (facility-time.js). The time
+ * an open job was made is an instant, shown on the facility clock. Today and
+ * yesterday are the facility's.
  *
  * @module runs-list
  */
 
-import { facilityDayKey, facilityDayStart } from '/design-system/js/facility-time.js';
+import {
+  facilityDayKey,
+  facilityDayStart,
+  formatFacilityTime,
+} from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { h } from './hyperscript.js';
 import { TERMINAL_STATUSES } from './approval-model.js';
@@ -77,13 +82,41 @@ export function runTime(timestamp) {
   return m ? { day: m[1], clock: `${m[2]}:${m[3]}` } : null;
 }
 
-/** The month of a date as written, as a day heading names it. */
-const MONTHS = Object.freeze('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '));
+/**
+ * A day heading's date: the day and the short month, with the year when it
+ * is not the facility's year now, as the viewer's locale writes them.
+ *
+ * @type {import('/design-system/js/facility-time.js').FacilityTimeOptions}
+ */
+const DAY = Object.freeze({ day: 'numeric', month: 'short' });
+/** @type {import('/design-system/js/facility-time.js').FacilityTimeOptions} */
+const DAY_OF_YEAR = Object.freeze({ ...DAY, year: 'numeric' });
+
+/** Half a day, in ms. */
+const HALF_DAY = 12 * 60 * 60 * 1000;
+
+/**
+ * An instant inside the facility's calendar day `day`, for a formatter that
+ * shows only its date; null for a day that is not a real date. Noon UTC is
+ * on that day in every zone up to UTC+11; further east it is already the
+ * next day, and midnight UTC is on the day there.
+ *
+ * @param {string} day  `YYYY-MM-DD`
+ * @returns {number|null}
+ */
+function instantOn(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  const noon = Date.UTC(y, m - 1, d, 12);
+  if (Number.isNaN(noon)) return null;
+  if (facilityDayKey(noon) === day) return noon;
+  return facilityDayKey(noon - HALF_DAY) === day ? noon - HALF_DAY : null;
+}
 
 /**
  * The day heading of a stored run: Today or Yesterday on the facility's
- * calendar, else the date as written (with its year when that is not the
- * facility's year now).
+ * calendar, else its date (with its year when that is not the facility's
+ * year now) in the viewer's locale; the day as written when it is not a
+ * real date.
  *
  * @param {string} day  `YYYY-MM-DD`, as `runTime` reads it
  * @param {number} now  ms
@@ -93,10 +126,9 @@ export function dayLabel(day, now) {
   const today = facilityDayKey(now);
   if (day === today) return 'Today';
   if (day === facilityDayKey(facilityDayStart(now) - 1)) return 'Yesterday';
-  const [y, m, d] = day.split('-').map(Number);
-  const month = MONTHS[m - 1];
-  if (!month) return day;
-  return String(y) === today.slice(0, 4) ? `${d} ${month}` : `${d} ${month} ${y}`;
+  const at = instantOn(day);
+  if (at === null) return day;
+  return formatFacilityTime(at, day.slice(0, 4) === today.slice(0, 4) ? DAY : DAY_OF_YEAR);
 }
 
 /**

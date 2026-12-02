@@ -7,7 +7,7 @@
 
 import { afterEach, describe, test, expect, vi } from 'vitest';
 
-import { FACILITY_ZONE, stampFacilityZone } from '../_support/facility-zone.mjs';
+import { FACILITY_ZONE, VIEWER_ZONE, stampFacilityZone } from '../_support/facility-zone.mjs';
 import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
 import {
   createRunsList,
@@ -54,6 +54,21 @@ const LISTS = [
   { type: 'results', list: RESULTS, error: null },
 ];
 
+/**
+ * A day heading's date as the viewer's locale writes it in `zone`, computed
+ * with Intl directly: the instant is on `day` in `zone`.
+ *
+ * @param {string} day  `YYYY-MM-DD`
+ * @param {string} zone
+ * @param {{ year?: boolean, at?: string }} [options]  `at`: the UTC time of day of the instant
+ */
+const dated = (day, zone, { year = false, at = '12:00' } = {}) => {
+  /** @type {Intl.DateTimeFormatOptions} */
+  const options = { day: 'numeric', month: 'short', timeZone: zone };
+  if (year) options.year = 'numeric';
+  return new Intl.DateTimeFormat(undefined, options).format(Date.parse(`${day}T${at}:00Z`));
+};
+
 describe('runTime and dayLabel', () => {
   test("a stored run's directory name gives its day and clock time", () => {
     expect(runTime('2026-11-16_21-15-04')).toEqual({ day: '2026-11-16', clock: '21:15' });
@@ -64,8 +79,12 @@ describe('runTime and dayLabel', () => {
   test('today, yesterday, a date this year, a date of another year', () => {
     expect(dayLabel('2026-11-17', NOW)).toBe('Today');
     expect(dayLabel('2026-11-16', NOW)).toBe('Yesterday');
-    expect(dayLabel('2026-11-14', NOW)).toBe('14 Nov');
-    expect(dayLabel('2025-11-14', NOW)).toBe('14 Nov 2025');
+    expect(dayLabel('2026-11-14', NOW)).toBe(dated('2026-11-14', VIEWER_ZONE));
+    expect(dayLabel('2025-11-14', NOW)).toBe(dated('2025-11-14', VIEWER_ZONE, { year: true }));
+  });
+
+  test('a day that is not a real date shows as written', () => {
+    expect(dayLabel('2026-13-45', NOW)).toBe('2026-13-45');
   });
 });
 
@@ -80,11 +99,11 @@ describe('the times of the runs list on the facility clock', () => {
     expect(['2026-09-20', '2026-09-19', '2026-09-18'].map((d) => dayLabel(d, now))).toEqual([
       'Today',
       'Yesterday',
-      '18 Sep',
+      dated('2026-09-18', 'Asia/Tokyo'),
     ]);
     stampFacilityZone('America/New_York');
     expect(['2026-09-20', '2026-09-19', '2026-09-18'].map((d) => dayLabel(d, now))).toEqual([
-      '20 Sep',
+      dated('2026-09-20', 'America/New_York'),
       'Today',
       'Yesterday',
     ]);
@@ -95,10 +114,21 @@ describe('the times of the runs list on the facility clock', () => {
     const now = Date.parse('2026-12-31T15:30:00Z');
     stampFacilityZone('Asia/Tokyo');
     expect(dayLabel('2026-12-31', now)).toBe('Yesterday');
-    expect(dayLabel('2026-12-30', now)).toBe('30 Dec 2026');
+    expect(dayLabel('2026-12-30', now)).toBe(dated('2026-12-30', 'Asia/Tokyo', { year: true }));
     stampFacilityZone('America/New_York');
     expect(dayLabel('2026-12-30', now)).toBe('Yesterday');
-    expect(dayLabel('2026-12-28', now)).toBe('28 Dec');
+    expect(dayLabel('2026-12-28', now)).toBe(dated('2026-12-28', 'America/New_York'));
+  });
+
+  test('a stored date keeps its calendar day in a facility zone far from UTC', () => {
+    // Noon UTC on 10 Sep is already the 11th at UTC+14 and still the 10th at UTC-11.
+    const now = Date.parse('2026-09-20T00:00:00Z');
+    stampFacilityZone('Pacific/Kiritimati');
+    const tenth = dated('2026-09-10', 'Pacific/Kiritimati', { at: '00:00' });
+    expect(dayLabel('2026-09-10', now)).toBe(tenth);
+    expect(dated('2026-09-10', 'Pacific/Kiritimati')).not.toBe(tenth);
+    stampFacilityZone('Pacific/Pago_Pago');
+    expect(dayLabel('2026-09-10', now)).toBe(dated('2026-09-10', 'Pacific/Pago_Pago'));
   });
 
   test('a stored run shows its start as the service host wrote it, under the day heading of that date', () => {
@@ -149,7 +179,11 @@ describe('the times of the runs list on the facility clock', () => {
 describe('runsModel', () => {
   test('stored runs newest first, by day, named by the objective the service describes', () => {
     const model = runsModel(run(LISTS), NOW);
-    expect(model.past.map((g) => g.label)).toEqual(['Today', 'Yesterday', '14 Nov']);
+    expect(model.past.map((g) => g.label)).toEqual([
+      'Today',
+      'Yesterday',
+      dated('2026-11-14', VIEWER_ZONE),
+    ]);
     const rows = model.past.flatMap((g) => g.rows);
     expect(rows.map((r) => [r.title, r.meta, r.time])).toEqual([
       ['Charge', 'Injector', '09:15'],

@@ -13,6 +13,12 @@
  * input it does not get is not drawn. The SVG has a text alternative that
  * names the count, the best and the value before the run.
  *
+ * `overlay` draws a second run behind the first, for a comparison: its
+ * evaluations (rings) and its best so far (a dashed step line) in the second
+ * series colour, each point named by its run on hover. The y-range covers
+ * both runs and x runs to the longer one; the band of the evaluations not run
+ * yet stays the first run's. The text alternative names the second run too.
+ *
  * `update` is cheap to call on every poll: it redraws only when what it
  * shows changed, and it moves the drawn points in place instead of rebuilding
  * the drawing, so a live run does not flicker. The box takes its size from
@@ -55,14 +61,32 @@ const GLYPH = 7;
  *   current?: 'live'|'still'|null,
  * }} ChartInput
  *
+ * A second run, drawn behind the first for a comparison (`overlay`): its
+ * records, read with the first run's objective and direction, and the name
+ * its points and the text alternative give it. A best or a best so far that
+ * is not given is found from the records.
+ * @typedef {{
+ *   records: DataRecord[]|null|undefined,
+ *   name: string,
+ *   bests?: (number|null)[]|null,
+ *   best?: { index: number, value: number }|null,
+ * }} ChartOther
+ *
+ * One run's values, its best so far and its best point.
  * @typedef {{
  *   values: (number|null)[],
  *   bests: (number|null)[]|null,
  *   best: { index: number, value: number }|null,
+ * }} Series
+ *
+ * `own` is the first run's x-range; `xMax` also covers the second run.
+ * @typedef {Series & {
  *   before: number|null,
+ *   own: number,
  *   xMax: number,
  *   lo: number,
  *   hi: number,
+ *   other: Series|null,
  * }} ChartModel
  */
 
@@ -90,34 +114,58 @@ export function chartInput(figures, records) {
 }
 
 /**
- * What the chart draws, without the drawing: the value of each evaluation,
- * the best so far, the best point, the x-range and the y-range.
+ * One run's values of the objective, its best so far and its best point. A
+ * best or a best so far that is given is kept; one that is not is found from
+ * the values and the direction.
  *
- * @param {ChartInput} input
- * @returns {ChartModel}
+ * @param {DataRecord[]|null|undefined} records
+ * @param {string|null} objective
+ * @param {string|null} direction  upper case
+ * @param {(number|null)[]|null|undefined} givenBests
+ * @param {{ index: number, value: number }|null|undefined} givenBest
+ * @returns {Series}
  */
-export function chartModel(input) {
-  const objective = input.objective;
-  const values = objective ? (input.records || []).map((r) => finite(r?.[objective])) : [];
-  const direction = input.direction ? String(input.direction).toUpperCase() : null;
-  const bests = input.bests !== undefined ? input.bests : runningBest(values, direction);
+function series(records, objective, direction, givenBests, givenBest) {
+  const values = objective ? (records || []).map((r) => finite(r?.[objective])) : [];
+  const bests = givenBests !== undefined ? givenBests : runningBest(values, direction);
   /** @type {{ index: number, value: number }|null} */
-  let best = input.best === undefined ? null : input.best;
-  if (input.best === undefined && bests) {
+  let best = givenBest === undefined ? null : givenBest;
+  if (givenBest === undefined && bests) {
     for (let i = 0; i < bests.length; i += 1) {
       const v = bests[i];
       if (v !== null && (i === 0 || v !== bests[i - 1])) best = { index: i, value: v };
     }
   }
+  return { values, bests, best };
+}
+
+/**
+ * What the chart draws, without the drawing: the value of each evaluation,
+ * the best so far, the best point, the x-range and the y-range, and the same
+ * of a second run when one is compared.
+ *
+ * @param {ChartInput} input
+ * @param {ChartOther|null} [other]  a second run, drawn behind the first
+ * @returns {ChartModel}
+ */
+export function chartModel(input, other = null) {
+  const { objective } = input;
+  const direction = input.direction ? String(input.direction).toUpperCase() : null;
+  const first = series(input.records, objective, direction, input.bests, input.best);
+  const second = other
+    ? series(other.records, objective, direction, other.bests, other.best)
+    : null;
   const before = finite(input.before);
-  const ys = /** @type {number[]} */ ([...values, before].filter((v) => v !== null));
+  const all = [...first.values, before, ...(second?.values || [])];
+  const ys = /** @type {number[]} */ (all.filter((v) => v !== null));
   let lo = ys.length ? Math.min(...ys) : 0;
   let hi = ys.length ? Math.max(...ys) : 1;
   const span = hi - lo || Math.abs(hi) * 0.1 || 1;
   lo -= span * 0.08;
   hi += span * 0.1;
-  const xMax = Math.max(values.length, finite(input.xMax) ?? 0, 1);
-  return { values, bests, best, before, xMax, lo, hi };
+  const own = Math.max(first.values.length, finite(input.xMax) ?? 0, 1);
+  const xMax = Math.max(own, second?.values.length ?? 0);
+  return { ...first, before, own, xMax, lo, hi, other: second };
 }
 
 /**
@@ -161,17 +209,24 @@ export function tickText(value, step) {
  *
  * @param {ChartInput} input
  * @param {ChartModel} model
+ * @param {ChartOther|null} other
  */
-function chartSummary(input, model) {
+function chartSummary(input, model, other) {
   const name = input.label || input.objective || 'The objective';
   const unit = input.units ? ` ${input.units}` : '';
-  const n = model.values.length;
-  const parts = [`${name} at each of ${n} evaluation${n === 1 ? '' : 's'}`];
-  if (model.best) {
-    parts.push(`best so far ${fmt(model.best.value)}${unit} at evaluation ${model.best.index + 1}`);
-  }
+  /** @param {number} n */
+  const count = (n) => `${n} evaluation${n === 1 ? '' : 's'}`;
+  /** @param {{ index: number, value: number }} b */
+  const bestAt = (b) => `${fmt(b.value)}${unit} at evaluation ${b.index + 1}`;
+  const parts = [`${name} at each of ${count(model.values.length)}`];
+  if (model.best) parts.push(`best so far ${bestAt(model.best)}`);
   if (model.before !== null) parts.push(`before the run ${fmt(model.before)}${unit}`);
   if (input.end) parts.push(`${input.end.label} after evaluation ${input.end.index + 1}`);
+  const second = model.other;
+  if (other && second) {
+    const best = second.best ? `, best so far ${bestAt(second.best)}` : '';
+    parts.push(`compared with ${other.name}: ${count(second.values.length)}${best}`);
+  }
   return `${parts.join('; ')}.`;
 }
 
@@ -212,6 +267,57 @@ function attrs(node, values) {
 const px = (v) => v.toFixed(1);
 
 /**
+ * The best so far as a step path; empty when it has no value.
+ *
+ * @param {(number|null)[]|null} bests
+ * @param {(i: number) => number} X
+ * @param {(v: number) => number} Y
+ * @returns {string}
+ */
+function stepPath(bests, X, Y) {
+  if (!bests) return '';
+  let path = '';
+  bests.forEach((v, i) => {
+    if (v === null) return;
+    const y = px(Y(v));
+    path += path ? `H${px(X(i))}V${y}` : `M${px(X(i) - 4)},${y}`;
+  });
+  return path ? `${path}H${px(X(bests.length - 1) + 4)}` : '';
+}
+
+/**
+ * Show a step path, or hide it when it is empty.
+ *
+ * @param {Element} node
+ * @param {string} path
+ */
+function showPath(node, path) {
+  if (path) attrs(node, { display: null, d: path });
+  else attrs(node, { display: 'none', d: null });
+}
+
+/**
+ * Keep one circle per finite value in `layer`: the drawn ones move in place,
+ * new ones are added, the ones left over go.
+ *
+ * @param {Element} layer
+ * @param {(number|null)[]} values
+ * @param {Record<string, unknown>} fresh  the props of a new circle
+ * @param {(i: number, v: number) => Record<string, string|number|null>} place
+ */
+function keepCircles(layer, values, fresh, place) {
+  const drawn = /** @type {Element[]} */ (Array.from(layer.children));
+  let used = 0;
+  values.forEach((v, i) => {
+    if (v === null) return;
+    const node = drawn[used] || layer.appendChild(sv('circle', fresh));
+    used += 1;
+    attrs(node, place(i, v));
+  });
+  for (const extra of drawn.slice(used)) extra.remove();
+}
+
+/**
  * The key to the drawing, for a caption beside the chart.
  *
  * @param {{ before?: boolean }} [options]  `before`: the run has a value before it
@@ -236,17 +342,50 @@ export function chartLegend({ before = true } = {}) {
 }
 
 /**
- * Mount a chart in `host`. It appends its own box and redraws on `update`
- * and when the box changes size.
+ * The key to a comparison: this run and the run drawn behind it, each by its
+ * marks and its name.
+ *
+ * @param {string} name  the name of the run drawn behind
+ * @returns {HTMLElement}
+ */
+export function compareLegend(name) {
+  /** @param {string} key @param {string} text @param {string[]} marks */
+  const item = (key, text, marks) =>
+    h(
+      'span',
+      { class: 'opt-legend-item', 'data-key': key },
+      ...marks.map((mark) => h('i', { class: `opt-ch-swatch opt-ch-swatch-${mark}` })),
+      text
+    );
+  return h(
+    'span',
+    { class: 'opt-legend', 'data-part': 'compare-legend' },
+    item('this', 'this run', ['point', 'best']),
+    item('other', name, ['other-point', 'other-best'])
+  );
+}
+
+/**
+ * Mount a chart in `host`. It appends its own box and redraws on `update`,
+ * on `overlay` and when the box changes size.
  *
  * @param {HTMLElement} host
- * @returns {{ update: (input: ChartInput) => void, destroy: () => void, box: HTMLElement }}
+ * @returns {{
+ *   update: (input: ChartInput) => void,
+ *   overlay: (other: ChartOther|null) => void,
+ *   destroy: () => void,
+ *   box: HTMLElement,
+ * }}
  */
 export function mountObjectiveChart(host) {
   const layer = (/** @type {string} */ name) => sv('g', { 'data-layer': name });
   const bands = layer('bands');
   const grid = layer('grid');
   const beforeLine = sv('line', { class: 'opt-ch-before' });
+  // The run compared with, behind every mark of this run.
+  const otherLine = sv('path', { class: 'opt-ch-other-line' });
+  const otherPoints = layer('other-points');
+  const otherHits = layer('other-hits');
   const bestLine = sv('path', { class: 'opt-ch-bestline' });
   const points = layer('points');
   const bestRing = sv('circle', { class: 'opt-ch-bestpt', r: 5 });
@@ -261,6 +400,9 @@ export function mountObjectiveChart(host) {
     bands,
     grid,
     beforeLine,
+    otherLine,
+    otherPoints,
+    otherHits,
     bestLine,
     points,
     bestRing,
@@ -274,17 +416,18 @@ export function mountObjectiveChart(host) {
 
   /** @type {ChartInput|null} */
   let input = null;
+  /** @type {ChartOther|null} */
+  let other = null;
   let drawn = '';
 
   function draw() {
     if (!input) return;
     const width = Math.floor(box.clientWidth) || FALLBACK.width;
     const height = Math.floor(box.clientHeight) || FALLBACK.height;
-    const model = chartModel(input);
-    const key = JSON.stringify([width, height, input]);
+    const key = JSON.stringify([width, height, input, other]);
     if (key === drawn) return;
     drawn = key;
-    render(input, model, width, height);
+    render(input, chartModel(input, other), width, height);
   }
 
   /**
@@ -294,7 +437,7 @@ export function mountObjectiveChart(host) {
    * @param {number} H
    */
   function render(input, model, W, H) {
-    const { values, bests, best, before, xMax, lo, hi } = model;
+    const { values, bests, best, before, own, xMax, lo, hi } = model;
     const yTicks = niceTicks(lo, hi, Math.max(3, Math.round((H - 44) / 70)));
     const yTexts = yTicks.ticks.map((t) => tickText(t, yTicks.step));
     const sideTexts = [
@@ -313,7 +456,7 @@ export function mountObjectiveChart(host) {
     const X = (/** @type {number} */ i) => pad.l + ((i + 0.5) / xMax) * pw;
     const Y = (/** @type {number} */ v) => pad.t + ((hi - v) / (hi - lo)) * ph;
     attrs(svg, { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
-    svg.setAttribute('aria-label', chartSummary(input, model));
+    svg.setAttribute('aria-label', chartSummary(input, model, other));
 
     // Bands: the first tries, and the evaluations not run yet.
     const firstTries = Math.min(finite(input.firstTries) ?? 0, xMax);
@@ -332,14 +475,14 @@ export function mountObjectiveChart(host) {
           : null
       );
     }
-    if (values.length < xMax) {
+    if (values.length < own) {
       const x0 = X(values.length - 0.5);
       bandNodes.push(
         sv('rect', {
           class: 'opt-ch-future',
           x: px(x0),
           y: pad.t,
-          width: px(pad.l + pw - x0),
+          width: px(X(own - 0.5) - x0),
           height: ph,
         })
       );
@@ -402,51 +545,50 @@ export function mountObjectiveChart(host) {
     }
 
     // The best so far, as a step line.
-    let path = '';
-    if (bests) {
-      bests.forEach((v, i) => {
-        if (v === null) return;
-        const y = px(Y(v));
-        path += path ? `H${px(X(i))}V${y}` : `M${px(X(i) - 4)},${y}`;
-      });
-      if (path) path += `H${px(X(bests.length - 1) + 4)}`;
-    }
-    if (path) attrs(bestLine, { display: null, d: path });
-    else attrs(bestLine, { display: 'none', d: null });
+    showPath(bestLine, stepPath(bests, X, Y));
 
     // Each evaluation: the drawn dots move in place, new ones are added.
-    const drawnDots = /** @type {Element[]} */ (Array.from(points.children));
-    let used = 0;
-    values.forEach((v, i) => {
-      if (v === null) return;
-      const dot = drawnDots[used] || points.appendChild(sv('circle', { r: 2.8 }));
-      used += 1;
+    keepCircles(points, values, { r: 2.8 }, (i, v) => {
       const bad = input.feasible?.[i] === false;
       const cls = `opt-ch-pt${i < firstTries ? ' is-init' : ''}${bad ? ' is-bad' : ''}`;
-      attrs(dot, { class: cls, cx: px(X(i)), cy: px(Y(v)), 'data-index': i });
+      return { class: cls, cx: px(X(i)), cy: px(Y(v)), 'data-index': i };
     });
-    for (const extra of drawnDots.slice(used)) extra.remove();
 
     // The value of each evaluation on hover (tooltip.js reads `data-tip`): a
     // wider target than the dot, since the axis gives the value only roughly.
-    const drawnHits = /** @type {Element[]} */ (Array.from(hits.children));
+    // With a run compared, each point names its run.
     const unit = input.units ? ` ${input.units}` : '';
-    used = 0;
-    values.forEach((v, i) => {
-      if (v === null) return;
-      const hit = drawnHits[used] || hits.appendChild(sv('circle', { class: 'opt-ch-hit', r: 9 }));
-      used += 1;
+    const whose = other ? ' · this run' : '';
+    keepCircles(hits, values, { class: 'opt-ch-hit', r: 9 }, (i, v) => {
       const notes = [i < firstTries ? 'first tries' : '', i === best?.index ? 'best so far' : ''];
       if (input.feasible?.[i] === false) notes.push('fails a constraint');
-      attrs(hit, {
+      return {
         cx: px(X(i)),
         cy: px(Y(v)),
-        'data-tip': `Evaluation ${i + 1}`,
+        'data-tip': `Evaluation ${i + 1}${whose}`,
         'data-tip-detail': [`${fmt(v)}${unit}`, ...notes.filter(Boolean)].join(' · '),
         'data-tip-place': 'above',
-      });
+      };
     });
-    for (const extra of drawnHits.slice(used)) extra.remove();
+
+    // The run compared with: its best so far, its evaluations and their values.
+    const second = model.other;
+    const otherValues = second?.values || [];
+    showPath(otherLine, stepPath(second?.bests || null, X, Y));
+    keepCircles(otherPoints, otherValues, { class: 'opt-ch-other-pt', r: 2.8 }, (i, v) => ({
+      cx: px(X(i)),
+      cy: px(Y(v)),
+      'data-index': i,
+    }));
+    keepCircles(otherHits, otherValues, { class: 'opt-ch-hit', r: 9 }, (i, v) => ({
+      cx: px(X(i)),
+      cy: px(Y(v)),
+      'data-tip': `Evaluation ${i + 1} · ${other?.name}`,
+      'data-tip-detail': [`${fmt(v)}${unit}`, i === second?.best?.index ? 'best so far' : '']
+        .filter(Boolean)
+        .join(' · '),
+      'data-tip-place': 'above',
+    }));
 
     // The best point and the last point.
     if (best && finite(best.value) !== null) {
@@ -516,6 +658,10 @@ export function mountObjectiveChart(host) {
     box,
     update(next) {
       input = next;
+      draw();
+    },
+    overlay(next) {
+      other = next;
       draw();
     },
     destroy() {

@@ -95,6 +95,11 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  * A list the service sends: null until the first answer.
  * @typedef {{ list: any[]|null, error: string|null }} Listing
  * @typedef {{ details: any, job: any, loading: boolean, error: string|null }} PastRun
+ * The stored run compared with the ended run on screen (compare-runs.js):
+ * `for` is the outcome view's key of the run on screen, `runId` the run drawn
+ * behind it, `details` its `HistoricalRunDetails` once read.
+ * @typedef {{ for: string, runId: string, details: any, loading: boolean,
+ *   error: string|null }} Compare
  * @typedef {{ details: EnvironmentDetails|null, presets: Record<string, any>|null,
  *   loading: boolean, error: string|null }} EnvEntry
  * @typedef {{ values: Record<string, number|null>, error: string|null, at: number }} Reading
@@ -137,6 +142,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   results: Listing,
  *   past: Record<string, PastRun>,
  *   selection: Selection,
+ *   compare: Compare|null,
  *   setup: Setup|null,
  *   saveNote: SaveNote|null,
  *   draftKeep: import('./draft-keep.js').DraftKeep,
@@ -165,6 +171,9 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   | { type: 'past/loading', runId: string }
  *   | { type: 'past/loaded', runId: string, details: any, job: any, error: string|null }
  *   | { type: 'select', selection: Selection }
+ *   | { type: 'compare/pick', for: string, runId: string }
+ *   | { type: 'compare/loaded', runId: string, details: any, error: string|null }
+ *   | { type: 'compare/clear' }
  *   | { type: 'filter', text: string }
  *   | { type: 'setup/open', jobId: string|null, environment: string, target: string,
  *       from?: OptimizationConfig|null, id?: number, revision?: string|null }
@@ -209,6 +218,7 @@ export function initialState() {
     results: unread(),
     past: {},
     selection: { kind: 'present' },
+    compare: null,
     setup: null,
     saveNote: null,
     draftKeep: keepInit(),
@@ -429,12 +439,30 @@ export function reduce(state, event) {
       const entry = { details, job, error, loading: false };
       return { ...state, past: { ...state.past, [event.runId]: entry } };
     }
-    case 'select':
+    case 'select': {
+      // Opening another run drops the comparison made on the one before.
+      const same = JSON.stringify(event.selection) === JSON.stringify(state.selection);
       return {
         ...state,
         selection: event.selection,
         control: { ...state.control, cancelArmed: false },
+        compare: same ? state.compare : null,
       };
+    }
+    case 'compare/pick':
+      return {
+        ...state,
+        compare: { for: event.for, runId: event.runId, details: null, loading: true, error: null },
+      };
+    case 'compare/loaded':
+      // Nothing to fill once the comparison was taken off.
+      if (!state.compare) return state;
+      return {
+        ...state,
+        compare: { ...state.compare, details: event.details, loading: false, error: event.error },
+      };
+    case 'compare/clear':
+      return { ...state, compare: null };
     case 'filter':
       return { ...state, filter: event.text };
     case 'setup/open': {

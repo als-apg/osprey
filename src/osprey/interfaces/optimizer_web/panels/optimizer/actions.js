@@ -21,6 +21,7 @@
  * @module actions
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { readbackValues, saveDraft as save, seg } from './api-client.js';
 import { TERMINAL_STATUSES, isDraftChangedConflict, runControls } from './approval-model.js';
 import { approvalGateFor } from './approval-env.js';
@@ -82,6 +83,8 @@ export function createActions({ api, store, refresh, now = Date.now }) {
   /** The catalogue read in flight, so a second request waits for it. */
   /** @type {Promise<void>|null} */
   let catalog = null;
+  /** The read of the run compared with: only the newest pick's answer lands. */
+  const comparing = createLatestRequest();
 
   /** Read the environments and the model files again; one read at a time. */
   function loadCatalog() {
@@ -161,7 +164,34 @@ export function createActions({ api, store, refresh, now = Date.now }) {
      */
     select(selection) {
       dispatch({ type: 'select', selection });
+      // Another run opened dropped the comparison: its read no longer applies.
+      if (!store.state.compare) comparing.cancel();
       if (selection.kind === 'run') void loadResult(selection.runId);
+    },
+    /**
+     * Draw the stored run `runId` behind the ended run on screen (`forKey`,
+     * the outcome view's key of that run), and read it. A newer pick, a
+     * removal or another run opened drops the answer of an older read.
+     *
+     * @param {string} forKey
+     * @param {string} runId
+     */
+    async compareWith(forKey, runId) {
+      const read = comparing.begin();
+      dispatch({ type: 'compare/pick', for: forKey, runId });
+      const res = await api.result(runId);
+      if (!read.isCurrent()) return;
+      dispatch({
+        type: 'compare/loaded',
+        runId,
+        details: res.ok ? res.data : null,
+        error: res.ok ? null : res.error,
+      });
+    },
+    /** Take the comparison off the chart; a read in flight is dropped. */
+    stopComparing() {
+      comparing.cancel();
+      dispatch({ type: 'compare/clear' });
     },
     /** @param {string} text  the runs list's filter */
     setFilter(text) {

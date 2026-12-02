@@ -162,6 +162,35 @@
   border-top: var(--opt-rule) dashed var(--text-muted);
 }
 
+/* The run compared with (compare-runs.js), drawn behind this run in the
+   second series colour: hollow points and a thinner, dashed best so far, so
+   it reads as the second run in every theme. */
+.opt-ch-other-line {
+  fill: none;
+  stroke: var(--chart-series-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 3;
+  stroke-linejoin: round;
+}
+
+.opt-ch-other-pt {
+  fill: none;
+  stroke: var(--chart-series-2);
+  stroke-width: 1.2;
+}
+
+.opt-ch-swatch-other-point {
+  width: var(--opt-dot-sm);
+  height: var(--opt-dot-sm);
+  border: var(--opt-hairline) solid var(--chart-series-2);
+  border-radius: var(--radius-full);
+}
+
+.opt-ch-swatch-other-best {
+  width: var(--opt-mark);
+  border-top: var(--opt-rule) dashed var(--chart-series-2);
+}
+
 /* The evaluations, newest first. */
 .opt-evals {
   flex: 1 1 0;
