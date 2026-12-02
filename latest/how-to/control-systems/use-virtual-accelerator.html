@@ -889,11 +889,12 @@ standing in for, or of who may alter it, rather than of OSPREY:</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_POLL_INTERVAL_S</span></code></p></td>
-<td><p>Seconds between the served model’s passes — how often the IOC
+<td><p>Seconds the IOC pauses between two periodic passes, in which it
 republishes the values it reads out of the composite. Set by
 <code class="docutils literal notranslate"><span class="pre">simulation.tick_s</span></code> (default <code class="docutils literal notranslate"><span class="pre">1.0</span></code>), which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> renders
 into the compose file; a project <code class="docutils literal notranslate"><span class="pre">.env</span></code> value is not read. Lower it
-for a demo that should look live; raise it on a very large namespace.</p></td>
+for a demo that should look live. A write is answered without waiting
+for a periodic pass to finish.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_FAST_INTERVAL_S</span></code></p></td>
 <td><p>The fast period: seconds between publications of the readings a model

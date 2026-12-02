@@ -522,6 +522,10 @@
 <span class="sd">            number, worded as ``float`` words it.</span>
 <span class="sd">        ValueError: ``value`` is a string that spells no number.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
+    <span class="c1"># A pass converts every float channel it reads, and the protocol checks</span>
+    <span class="c1"># below cost far more than the conversion: a float is answered first.</span>
+    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">value</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">bytearray</span> <span class="o">|</span> <span class="n">SupportsFloat</span> <span class="o">|</span> <span class="n">SupportsIndex</span><span class="p">):</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
     <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
