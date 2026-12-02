@@ -303,6 +303,7 @@ def built(scaffold: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[dict[st
         seen.append({"config": config, "target": control_target})
         return SimpleNamespace()
 
+    monkeypatch.setattr(backend, "_ca_target", None)
     monkeypatch.setattr(backend, "_section", lambda: copy.deepcopy(SWITCHABLE_SECTION))
     monkeypatch.setattr(backend, "register_builtin_connectors", lambda: None)
     monkeypatch.setattr(
@@ -337,27 +338,32 @@ def test_in_a_container_only_the_baseline_target_drops_its_gateways(
     assert ("gateways" in call["config"]["connector"][kind]) is gateways
 
 
-def test_a_second_target_the_connector_refuses_is_the_requests_refusal(
-    scaffold: ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_a_second_channel_access_target_in_one_process_is_refused(
+    built: list[dict[str, Any]],
 ) -> None:
-    """The connector refuses a second Channel Access machine; the backend says so."""
+    """One context per process: building it for a second machine would move the first."""
+    import asyncio
+
     from scaffold_app import server as backend
 
-    from osprey_connectors.errors import CaContextInUseError
+    asyncio.run(backend.build_connector("live"))
+    asyncio.run(backend.build_connector("live"))
+    with pytest.raises(ValueError, match="serves live.*to serve standin"):
+        asyncio.run(backend.build_connector("standin"))
 
-    async def refuse(target: str) -> Any:
-        raise CaContextInUseError(f"this process already serves another machine than {target}")
+    assert [call["target"] for call in built] == ["live", "live"]
 
-    monkeypatch.setenv("OSPREY_APP_NAME", APP_NAME)
-    monkeypatch.setenv(launch_token_env(APP_NAME), TOKEN)
-    monkeypatch.setattr(backend, "_section", lambda: {"type": "virtual_accelerator"})
-    app = backend.create_app(refuse, {scaffold.CHANNEL_KEY: "DEV:X"})
-    app.user_middleware = [
-        entry for entry in app.user_middleware if entry.cls is not WebAuthMiddleware
-    ] + [Middleware(_GatedAs)]
 
-    with TestClient(app) as refused_client:
-        answer = refused_client.get(scaffold.STATE_ROUTE)
+def test_a_failed_connect_leaves_channel_access_unclaimed(
+    monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]]
+) -> None:
+    import asyncio
 
-    assert answer.status_code == 422
-    assert "another machine" in answer.json()["detail"]
+    from scaffold_app import server as backend
+
+    monkeypatch.setattr(backend, "resolve_target", lambda _section, _target: "epics")
+    with pytest.raises(OSError, match="no route"):
+        asyncio.run(backend.build_connector("unreachable"))
+    asyncio.run(backend.build_connector("standin"))
+
+    assert [call["target"] for call in built] == ["standin"]

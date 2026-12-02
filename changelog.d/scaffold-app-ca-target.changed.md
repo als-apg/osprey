@@ -1,1 +1,0 @@
-The scaffold application no longer tracks which control target its Channel Access serves: the connector refuses a second target itself, and the refusal ends when the first connector disconnects, not when the backend restarts.
