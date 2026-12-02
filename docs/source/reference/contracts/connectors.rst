@@ -242,9 +242,9 @@ is asked again right before the send: a switch turned off, a hold or a stop
 that arrived during the checks refuses every write not yet sent.
 
 A batch does not raise ``ChannelLimitsViolationError``; a limits refusal is a
-``refused`` row with reason ``LIMITS``. The EPICS connector and the in-process
-simulator send the writes of a batch together; the other connectors send them
-in the order given.
+``refused`` row with reason ``LIMITS``. The EPICS connector and the simulator
+served in process send the writes of a batch together; the other connectors
+send them in the order given.
 
 A caller that must not proceed on a batch passes its results to
 ``raise_for_write_results()``, which raises for a refused write before the
