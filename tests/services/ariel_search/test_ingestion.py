@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 
 from osprey.services.ariel_search.config import ARIELConfig
@@ -1893,3 +1894,130 @@ class TestEntryFieldHooks:
         adapter = cls(self._config(adapter_name, source))
         assert adapter.get_entry_field_descriptors() == []
         assert await adapter.get_entry_field_options("anything", {}) == []
+
+
+class TestALSLogbookAdapterUnreadableWindow:
+    """A source that answers no window holding one stored entry is read around it."""
+
+    START = datetime(2021, 1, 1, tzinfo=UTC)
+    END = datetime(2023, 1, 1, tzinfo=UTC)
+
+    def _adapter(self) -> ALSLogbookAdapter:
+        return ALSLogbookAdapter(
+            ARIELConfig.from_dict(
+                {
+                    "database": {"uri": "postgresql://test"},
+                    "ingestion": {
+                        "adapter": "als_logbook",
+                        "source_url": "https://logbook.example.com/olog/rpc.php",
+                        "max_retries": 2,
+                        "retry_delay_seconds": 0.001,
+                    },
+                }
+            )
+        )
+
+    def _source(self, adapter, stamps: list[datetime], unreadable: list[datetime], down=None):
+        """Serve ``stamps``; give no answer for a window holding an ``unreadable`` one.
+
+        ``down`` is called with the number of requests so far and says whether
+        the source answers nothing at all from then on.
+        """
+        calls = {"n": 0}
+
+        async def fetch_window(_session, window_start, window_end, _ssl_context):
+            calls["n"] += 1
+            if down is not None and down(calls["n"]):
+                raise aiohttp.ServerDisconnectedError()
+            start, end = int(window_start.timestamp()), int(window_end.timestamp())
+            if any(start <= int(bad.timestamp()) <= end for bad in unreadable):
+                raise aiohttp.ServerDisconnectedError()
+            return [
+                {
+                    "id": str(int(stamp.timestamp())),
+                    "timestamp": str(int(stamp.timestamp())),
+                    "subject": "Entry",
+                    "details": "text",
+                    "author": "tester",
+                    "category": "",
+                    "attachments": [],
+                }
+                for stamp in stamps
+                if start <= int(stamp.timestamp()) <= end
+            ]
+
+        adapter._fetch_window = fetch_window
+        return calls
+
+    async def _fetch(self, adapter) -> list[str]:
+        return [
+            entry["entry_id"]
+            async for entry in adapter.fetch_entries(since=self.START, until=self.END)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_everything_around_one_unreadable_entry_is_fetched(self):
+        adapter = self._adapter()
+        bad = datetime(2021, 6, 16, 19, 47, 10, tzinfo=UTC)
+        stamps = [
+            datetime(2021, 2, 1, tzinfo=UTC),
+            bad - timedelta(minutes=5),
+            bad,
+            bad + timedelta(minutes=5),
+            datetime(2022, 8, 1, tzinfo=UTC),
+        ]
+        self._source(adapter, stamps, [bad])
+
+        fetched = await self._fetch(adapter)
+
+        assert fetched == [str(int(s.timestamp())) for s in stamps if s != bad]
+        [(skipped_from, skipped_to)] = adapter.unreadable_ranges
+        assert skipped_from <= bad <= skipped_to
+        assert (skipped_to - skipped_from).total_seconds() <= 60
+        assert adapter.unreadable_entries == 1
+
+    @pytest.mark.asyncio
+    async def test_two_unreadable_entries_give_two_ranges(self):
+        adapter = self._adapter()
+        first = datetime(2021, 6, 16, 19, 47, 10, tzinfo=UTC)
+        second = datetime(2022, 5, 30, 13, 47, 0, tzinfo=UTC)
+        good = datetime(2021, 12, 1, tzinfo=UTC)
+        self._source(adapter, [first, good, second], [first, second])
+
+        assert await self._fetch(adapter) == [str(int(good.timestamp()))]
+        assert len(adapter.unreadable_ranges) == 2
+        assert adapter.unreadable_entries == 2
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_answers_nothing_fails_the_run_and_skips_nothing(self):
+        adapter = self._adapter()
+        calls = self._source(adapter, [], [], down=lambda n: True)
+
+        with pytest.raises(IngestionError):
+            await self._fetch(adapter)
+
+        assert adapter.unreadable_ranges == []
+        assert calls["n"] == 3  # the window with its one retry, then the window beside it
+
+    @pytest.mark.asyncio
+    async def test_a_source_that_stops_answering_during_the_split_fails_the_run(self):
+        adapter = self._adapter()
+        bad = datetime(2021, 6, 16, 19, 47, 10, tzinfo=UTC)
+        self._source(adapter, [bad], [bad], down=lambda n: n > 8)
+
+        with pytest.raises(IngestionError):
+            await self._fetch(adapter)
+
+        assert adapter.unreadable_ranges == []
+
+    @pytest.mark.asyncio
+    async def test_the_next_pass_starts_with_no_range(self):
+        adapter = self._adapter()
+        bad = datetime(2021, 6, 16, 19, 47, 10, tzinfo=UTC)
+        self._source(adapter, [bad], [bad])
+        await self._fetch(adapter)
+        self._source(adapter, [bad], [])
+
+        assert await self._fetch(adapter) == [str(int(bad.timestamp()))]
+        assert adapter.unreadable_ranges == []
+        assert adapter.unreadable_entries == 0
