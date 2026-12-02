@@ -144,12 +144,15 @@ describe('the section', () => {
 describe('the wired section', () => {
   /** @type {Array<{url: string, method: string, body: any}>} */
   let calls = [];
-  /** What the revoke route answers. */
-  let revoked = true;
+  /**
+   * What the revoke route answers, beside the id.
+   * @type {{revoked: boolean, reason?: string, phrase?: string}}
+   */
+  let revokeAnswer = { revoked: true };
 
   beforeEach(() => {
     calls = [];
-    revoked = true;
+    revokeAnswer = { revoked: true };
     resetPrograms();
     vi.stubGlobal(
       'fetch',
@@ -172,7 +175,7 @@ describe('the wired section', () => {
                   },
                 ],
               }
-            : { id: GRANT, revoked };
+            : { id: GRANT, ...revokeAnswer };
         return { ok: true, status: 200, json: async () => body };
       })
     );
@@ -193,21 +196,41 @@ describe('the wired section', () => {
     expect(calls).toHaveLength(before);
   });
 
-  test.each([
-    [true, 'Revoked: its next write is refused.'],
-    [false, 'Already stopped.'],
-  ])('Revoke posts with the session and reads the answer (revoked %s)', async (answer, said) => {
-    revoked = answer;
+  /** Click Revoke on the listed authorization; the section as it reads after. */
+  const revokeAndRead = async () => {
     await refreshPrograms();
     const rerender = vi.fn();
     const section = /** @type {HTMLElement} */ (programsSection('sess', rerender, vi.fn()));
     /** @type {HTMLButtonElement} */ (section.querySelector('.wa-revoke')).click();
     await vi.waitFor(() => expect(rerender).toHaveBeenCalled());
+    return /** @type {HTMLElement} */ (programsSection('sess', rerender, vi.fn()));
+  };
+
+  test.each([
+    [true, 'Revoked: its next write is refused.'],
+    [false, 'Already stopped.'],
+  ])('Revoke posts with the session and reads the answer (revoked %s)', async (answer, said) => {
+    revokeAnswer = { revoked: answer };
+    const after = await revokeAndRead();
     const post = calls.find((c) => c.method === 'POST');
     expect(post?.url).toContain(`${PROGRAMS_API}/${GRANT}/revoke`);
     expect(post?.body).toEqual({ session_id: 'sess' });
-    const after = /** @type {HTMLElement} */ (programsSection('sess', rerender, vi.fn()));
     expect(after.querySelector('.wa-status')?.textContent).toBe(said);
+  });
+
+  test('Revoke on a declined request says who declined it, not that it was stopped', async () => {
+    revokeAnswer = { revoked: false, reason: 'already_answered', phrase: 'Declined by alice.' };
+    const after = await revokeAndRead();
+    expect(after.querySelector('.wa-status')?.textContent).toBe('Declined by alice.');
+  });
+
+  test("the route's sentence is shown as text, never as markup", async () => {
+    const phrase = 'Declined by <img src=x onerror="alert(1)">.';
+    revokeAnswer = { revoked: false, reason: 'already_answered', phrase };
+    const after = await revokeAndRead();
+    const status = /** @type {HTMLElement} */ (after.querySelector('.wa-status'));
+    expect(status.textContent).toBe(phrase);
+    expect(status.querySelector('img')).toBeNull();
   });
 
   test('a read the popover closed under does not bring the listing back', async () => {

@@ -153,6 +153,19 @@ export function renderPrograms(current, status, handlers) {
 }
 
 /**
+ * The note a Revoke's answer leaves: the route's own sentence when it carries
+ * one (a declined request says who declined it), else whether this Revoke
+ * stopped the authorization or found it stopped already.
+ * @param {any} answer  the revoke route's `{id, revoked, reason?, phrase?}`
+ * @returns {string}
+ */
+function revokeNote(answer) {
+  const phrase = answer?.phrase;
+  if (typeof phrase === 'string' && phrase.trim()) return phrase;
+  return answer?.revoked === false ? 'Already stopped.' : 'Revoked: its next write is refused.';
+}
+
+/**
  * The section as it stands, wired to the routes: Review hands the request to
  * *review* (the popover opens the review dialog on it), Revoke posts, and its
  * answer re-renders through *rerender*.
@@ -167,14 +180,9 @@ export function programsSection(sessionId, rerender, review) {
     onReview: review,
     onRevoke: async (id) => {
       try {
-        const answer = await targetRequest(`${PROGRAMS_API}/${id}/revoke`, {
-          method: 'POST',
-          json: session,
-        });
-        note =
-          /** @type {any} */ (answer)?.revoked === false
-            ? 'Already stopped.'
-            : 'Revoked: its next write is refused.';
+        note = revokeNote(
+          await targetRequest(`${PROGRAMS_API}/${id}/revoke`, { method: 'POST', json: session })
+        );
       } catch (err) {
         note = err instanceof Error ? err.message : String(err);
       }

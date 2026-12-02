@@ -8,6 +8,6 @@ one. `GET /api/terminal/posture` reports the count as `write_requests_waiting`,
 and a panel can open the dialog by posting
 `{type: 'osprey:review-write-request', request_id}` to the terminal. The row no
 longer shows the service-health dot; the collapsed sidebar shows the write
-state as a dot on the machine icon. The card, the approve and revoke routes and
-`osprey write-authorization approve`, `list` and `revoke` name a declined
-request as declined.
+state as a dot on the machine icon. The card, the approve and revoke routes,
+Revoke in the control-target popover and `osprey write-authorization approve`,
+`list` and `revoke` name a declined request as declined, with who declined it.
