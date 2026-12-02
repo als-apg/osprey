@@ -19,6 +19,8 @@ import pytest
 
 from osprey_connectors.control_system._base import WriteOutcome
 from osprey_connectors.control_system._va_in_process_connector import (
+    JOURNAL_DIR,
+    JOURNAL_FILE,
     VAInProcessConnector,
     simulation_state_dir,
 )
@@ -121,7 +123,7 @@ async def simulator(view):
 
 
 def _journalled(view) -> list[list]:
-    path = simulation_state_dir(view) / "inprocess" / "writes.json"
+    path = simulation_state_dir(view) / JOURNAL_DIR / JOURNAL_FILE
     return json.loads(path.read_text())["writes"] if path.exists() else []
 
 
