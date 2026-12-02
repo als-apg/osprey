@@ -145,3 +145,22 @@ def test_a_file_on_a_channel_that_is_no_waveform_stops_the_build(tmp_path: Path)
         f"facility: value-invalid: channel {TABLE} — a float channel carries `nominal_file`; "
         "fix: state `nominal_file` on a waveform channel, and `nominal` on any other"
     )
+
+
+def test_a_facility_package_from_before_the_slot_refuses_it_and_reads_every_other_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The framework runs on an older osprey-facility, which has no ``seed_files``."""
+    import sys
+
+    from osprey.facility.views import simulator
+
+    monkeypatch.setitem(sys.modules, "osprey_facility.seed_files", None)  # import raises
+    plain = {"channels": [{"id": "A", "simulation": {"nominal": 1.5}}]}
+    stated = {"channels": [{"id": "W", "simulation": {"nominal_file": RELATIVE}}]}
+
+    assert simulator._seeds_document(plain, tmp_path)["seeds"] == {"A": {"nominal": 1.5}}
+    with pytest.raises(FacilityBuildError) as caught:
+        simulator._seeds_document(stated, tmp_path)
+    assert caught.value.record_id == "W"
+    assert "upgrade osprey-facility" in caught.value.remedy
