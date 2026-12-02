@@ -124,6 +124,7 @@ class TestPrepareBlock:
         assert block.trigger_sample == turn.DEFAULT_TRIGGER_SAMPLE
         assert block.samples == turn.DEFAULT_TRIGGER_SAMPLE + turn.DEFAULT_TURNS
         assert block.particles == turn.DEFAULT_PARTICLES
+        assert block.processes == 1
         assert block.launch == (0.0,) * 6
         assert block.jitter == turn.DEFAULT_JITTER == (5e-5, 0.0, 3e-5, 0.0, 0.0, 0.0)
         assert block.twiss == turn.InjectedTwiss(None, None, None)
@@ -138,6 +139,7 @@ class TestPrepareBlock:
         settings = _settings(
             injection_element="Q",
             particles=8,
+            processes=3,
             launch={"x": 1e-3, "py": -2e-4, "delta": 1e-3},
             emittance_x=2e-9,
             emittance_y=1e-11,
@@ -160,6 +162,7 @@ class TestPrepareBlock:
         assert block.injection_index == 2
         assert block.samples == SAMPLES
         assert block.particles == 8
+        assert block.processes == 3
         assert block.launch == (1e-3, 0.0, 0.0, -2e-4, 1e-3, 0.0)
         assert (block.emittance_x, block.emittance_y) == (2e-9, 1e-11)
         assert (block.sigma_delta, block.sigma_z) == (1e-3, 3e-3)
@@ -197,6 +200,8 @@ class TestPrepareBlock:
             ({"injection_element": "INJ", "turns": True}, ".turns is True"),
             ({"injection_element": "INJ", "trigger_sample": -1}, ".trigger_sample is -1"),
             ({"injection_element": "INJ", "particles": 0}, ".particles is 0"),
+            ({"injection_element": "INJ", "processes": 0}, ".processes is 0"),
+            ({"injection_element": "INJ", "processes": 2.5}, ".processes is 2.5"),
             ({"injection_element": "INJ", "launch": [0, 0]}, ".launch is not a map"),
             ({"injection_element": "INJ", "launch": {"z": 1}}, "launch carries unknown keys z"),
             ({"injection_element": "INJ", "launch": {"x": "a"}}, ".launch.x is 'a'"),

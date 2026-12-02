@@ -13,6 +13,8 @@ but ``injection_element`` defaulted:
   than that, a whole number of ``trigger_sample + turns`` or more. The samples
   after the last tracked turn read the beam as that turn left it;
 * ``particles`` -- the particles of one tracked bunch;
+* ``processes`` -- the processes a shot's particles are tracked on, 1 unless
+  stated;
 * ``launch`` -- the launch offsets, a map of ``x px y py delta ct``;
 * ``emittance_x``, ``emittance_y``, ``sigma_delta``, ``sigma_z`` -- the
   bunch's size;
@@ -187,6 +189,7 @@ KEYS: frozenset[str] = frozenset(
         "trigger_sample",
         "samples",
         "particles",
+        "processes",
         "launch",
         "twiss",
         "mismatch",
@@ -322,6 +325,7 @@ class TurnSettings:
         samples: The samples of one turn array, ``trigger_sample + turns``
             or more.
         particles: The particles of a tracked bunch.
+        processes: The processes a shot's particles are tracked on.
         launch: Six launch offsets in pyAT's order ``x px y py delta ct``.
         emittance_x: Horizontal emittance, metre-radians.
         emittance_y: Vertical emittance, metre-radians.
@@ -362,6 +366,7 @@ class TurnSettings:
     pickups: tuple[tuple[str, Pickup], ...] = ()
     levels: tuple[tuple[str, MonitorLevel], ...] = ()
     samples: int = 0
+    processes: int = 1
 
     def __post_init__(self) -> None:
         """Give an array its shortest length where the block states none."""
@@ -585,6 +590,7 @@ def normalise(
     trigger_sample = whole("trigger_sample", DEFAULT_TRIGGER_SAMPLE, 0)
     samples = whole("samples", trigger_sample + turns, trigger_sample + turns)
     particles = whole("particles", DEFAULT_PARTICLES, 1)
+    processes = whole("processes", 1, 1)
     tone_period = whole("tone_period", DEFAULT_TONE_PERIOD, 1)
     launch_map = sub_map("launch", LAUNCH_KEYS)
     launch = tuple(
@@ -840,6 +846,7 @@ def normalise(
         trigger_sample=trigger_sample,
         samples=samples,
         particles=particles,
+        processes=processes,
         launch=launch,
         jitter=jitter,
         twiss=InjectedTwiss(**twiss),

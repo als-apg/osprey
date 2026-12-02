@@ -1016,6 +1016,13 @@ plain float.
    * - ``particles``
      - ``16``
      - Particles tracked per shot.
+   * - ``processes``
+     - ``1``
+     - Processes the particles of a shot are tracked on, a whole number of
+       at least 1. A shot of many particles over many turns takes one core
+       for seconds; state the cores to give it, and its time falls almost in
+       step. Never more processes are used than there are particles. The
+       shot reads the same on any number.
    * - ``launch``
      - all ``0``
      - The bunch centroid at injection: ``x``, ``px``, ``y``, ``py``,

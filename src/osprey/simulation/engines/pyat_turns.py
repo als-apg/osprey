@@ -20,8 +20,13 @@ from __future__ import annotations
 
 import copy
 import math
+import multiprocessing
+import os
+import threading
 import time
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,6 +44,7 @@ __all__ = [
     "launched_bunch",
     "shot_key",
     "single_particle",
+    "stop_workers",
     "track_particles",
     "track_shot",
     "write_apertures",
@@ -64,6 +70,18 @@ TRACK_FLOATS = 1 << 24
 #: state, so a shot's slices must not interleave with other tracking: the
 #: model runner runs model work one job at a time.
 SLICE_S = 0.05
+
+#: Seconds between a worker's looks at whether the process that started it is
+#: still there. A worker whose parent is gone ends itself, so no tracking
+#: process outlives the model it tracks for, however that model ended.
+PARENT_WATCH_S = 1.0
+
+#: The worker processes that track shares of a shot, with their number, or
+#: ``None`` while none run. They are started by the first shot that asks for
+#: several processes and stay up between shots, because starting one costs
+#: more than a short shot.
+_WORKERS: tuple[int, ProcessPoolExecutor] | None = None
+_WORKERS_LOCK = threading.Lock()
 
 #: The subkey of a bunch's per-shot draw, between the model's key and the shot.
 BUNCH_SUBKEY = b":bunch"
@@ -481,12 +499,56 @@ def pulsed_lattices(
     return stages
 
 
+def _watch_parent(parent: int) -> None:
+    """End this worker process once the process ``parent`` is gone."""
+
+    def watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(PARENT_WATCH_S)
+        os._exit(0)
+
+    threading.Thread(target=watch, name="pyat-turns-parent-watch", daemon=True).start()
+
+
+def _workers(count: int) -> ProcessPoolExecutor:
+    """The ``count`` worker processes, started or resized as needed.
+
+    Workers are spawned, never forked: the process that tracks also serves
+    records from other threads, and a fork would copy their locks as held.
+    """
+    global _WORKERS
+    with _WORKERS_LOCK:
+        if _WORKERS is not None and _WORKERS[0] != count:
+            _WORKERS[1].shutdown(wait=True, cancel_futures=True)
+            _WORKERS = None
+        if _WORKERS is None:
+            pool = ProcessPoolExecutor(
+                max_workers=count,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=_watch_parent,
+                initargs=(os.getpid(),),
+            )
+            _WORKERS = (count, pool)
+        return _WORKERS[1]
+
+
+def stop_workers() -> None:
+    """Stop the worker processes, if any run. The next shot that asks starts new ones."""
+    global _WORKERS
+    with _WORKERS_LOCK:
+        if _WORKERS is not None:
+            _WORKERS[1].shutdown(wait=True, cancel_futures=True)
+            _WORKERS = None
+
+
 def track_particles(
     lattice: at.Lattice,
     particles: np.ndarray,
     refpts: np.ndarray,
     turns: int,
     first: Sequence[at.Lattice] = (),
+    *,
+    processes: int = 1,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Track ``particles`` and reduce them per reference point and turn, each ``(refpts, turns)``.
 
@@ -495,6 +557,12 @@ def track_particles(
     tracked in particle chunks, and every chunk in turn slices of about
     :data:`SLICE_S` each, so other threads run while a long shot tracks.
 
+    With ``processes`` above 1 the particles are split into that many shares
+    and each share is tracked for the whole shot in a worker process of its
+    own, which has its own turn counter. Particles do not interact, so the
+    shares read as one call does; the centroid is summed share by share, so it
+    may differ from one process's in the last bits.
+
     Args:
         lattice: The lattice, tracked from its first element.
         particles: ``(6, particles)`` launch coordinates.
@@ -502,13 +570,53 @@ def track_particles(
         turns: The turns tracked, 1 or more.
         first: The lattices the first turns track instead, one per turn, each
             with ``lattice``'s elements at the same indexes.
+        processes: The processes the particles are tracked on; never more
+            than there are particles.
 
     Returns:
         The share of ``particles`` alive, and the survivors' centroid in
         ``x`` and ``y``, NaN where none is alive.
+
+    Raises:
+        BrokenProcessPool: A worker process ended while it tracked. The
+            workers are stopped, and the next shot starts new ones.
     """
     particles = np.asarray(particles, dtype=np.float64)
     refpts = np.asarray(refpts, dtype=np.uint32)
+    count = particles.shape[1]
+    shares = min(int(processes), count)
+    if shares > 1:
+        parts = [np.array(part, order="F") for part in np.array_split(particles, shares, axis=1)]
+        stages = tuple(first)
+        try:
+            jobs = [
+                _workers(shares).submit(_track_sums, lattice, part, refpts, turns, stages)
+                for part in parts
+            ]
+            sums = [job.result() for job in jobs]
+        except BrokenProcessPool:
+            stop_workers()
+            raise
+        alive = np.sum([share[0] for share in sums], axis=0)
+        sum_x = np.sum([share[1] for share in sums], axis=0)
+        sum_y = np.sum([share[2] for share in sums], axis=0)
+    else:
+        alive, sum_x, sum_y = _track_sums(lattice, particles, refpts, turns, first)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        centroid_x = np.where(alive > 0, sum_x / alive, np.nan)
+        centroid_y = np.where(alive > 0, sum_y / alive, np.nan)
+    return alive / count, centroid_x, centroid_y
+
+
+def _track_sums(
+    lattice: at.Lattice,
+    particles: np.ndarray,
+    refpts: np.ndarray,
+    turns: int,
+    first: Sequence[at.Lattice],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Track ``particles`` in this process: the particles alive and the sums of
+    their ``x`` and ``y``, per reference point and turn."""
     count = particles.shape[1]
     alive = np.zeros((refpts.size, turns), dtype=np.int64)
     sum_x = np.zeros((refpts.size, turns), dtype=np.float64)
@@ -541,10 +649,7 @@ def track_particles(
             done += nturns
             if not staged:
                 step = max(1, int(SLICE_S * nturns / elapsed)) if elapsed > 0.0 else 2 * nturns
-    with np.errstate(invalid="ignore", divide="ignore"):
-        centroid_x = np.where(alive > 0, sum_x / alive, np.nan)
-        centroid_y = np.where(alive > 0, sum_y / alive, np.nan)
-    return alive / count, centroid_x, centroid_y
+    return alive, sum_x, sum_y
 
 
 def track_shot(
@@ -560,6 +665,7 @@ def track_shot(
     jitter: Sequence[float] = (0.0,) * 6,
     offset: Sequence[float] = (0.0,) * 6,
     pulsed: Sequence[PulsedKick] = (),
+    processes: int = 1,
 ) -> TurnReading:
     """Track one shot from the injection element for ``turns`` turns.
 
@@ -583,6 +689,8 @@ def track_shot(
         offset: A static offset per coordinate, added to the launch.
         pulsed: The kicks pulsed on the shot's first turns, by element index
             in ``lattice``.
+        processes: The processes the bunch is tracked on; see
+            :func:`track_particles`.
 
     Returns:
         The reading per monitor and turn.
@@ -607,7 +715,7 @@ def track_shot(
         for kick in pulsed
     ]
     first = pulsed_lattices(rotated, kicks, turns)
-    alive, x, y = track_particles(rotated, particles, refpts, turns, first)
+    alive, x, y = track_particles(rotated, particles, refpts, turns, first, processes=processes)
     seen = alive > 0.0  # per monitor in ring order from the injection, and turn
     rows = np.argsort(order)  # each caller's monitor's row in ring order
     return TurnReading(
