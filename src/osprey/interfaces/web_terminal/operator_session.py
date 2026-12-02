@@ -645,7 +645,7 @@ if PermissionUpdate is not None:
             return result
 
 else:
-    _SessionAllow = None  # type: ignore[assignment,misc]
+    _SessionAllow = None  # type: ignore[misc]
 
 
 def _session_allow_update(rules: list[Any]) -> Any:
