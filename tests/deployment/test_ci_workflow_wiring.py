@@ -16779,12 +16779,14 @@ CHECKS_WITHOUT_A_CI_STEP = {
     # these on the whole tree; SWEPT_CHECK_TESTS names it.
     "config-keys": "its guard and back-test run in a module of the parallel sweep",
     "connectors-public-names": "its tree scan runs in a module of the parallel sweep",
+    "connectors-v1-freeze": "its guard and the tree's own run in a module of the parallel sweep",
     "hand-typed-sweeps": "its tree scan runs in a module of the parallel sweep",
 }
 #: The sweep's module that runs each exempted check above on the whole tree.
 SWEPT_CHECK_TESTS = {
     "config-keys": ("tests/scripts/test_config_key_guard.py",),
     "connectors-public-names": ("tests/scripts/test_connectors_public_names.py",),
+    "connectors-v1-freeze": ("tests/scripts/test_connectors_v1_freeze.py",),
     "hand-typed-sweeps": ("tests/scripts/test_check.py",),
 }
 #: The `if:` clause that puts a step on the runners that meet the venue.
