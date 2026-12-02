@@ -622,6 +622,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # shape and same reason as the two above: the real list needs resolved
         # servers, this default only keeps the key from ever being absent.
         "governed_tools": [],
+        # The session-approvable tool groups, fully qualified. Needs resolved
+        # servers and the approval policies, like the three above.
+        "session_ask_groups": [],
         # The terminal theme `web.theme` pins, if any — settings.json.j2
         # renders it so one config key governs the look of both surfaces.
         "terminal_theme": _terminal_theme(config),
@@ -1382,6 +1385,7 @@ def build_claude_code_context(
         FRAMEWORK_SERVERS,
         _hook_rule_to_dict,
         is_mixed_matcher,
+        rule_carries_approval,
         rule_carries_both_write_hooks,
         rule_carries_writes_check,
     )
@@ -1502,6 +1506,43 @@ def build_claude_code_context(
             if any(_hook_matcher_covers(m, tool) for m in writes_check_matchers):
                 _unask(tool)
 
+    # Approval-only tools (no writes check: nothing the switch decides). The
+    # approval hook's policy is the whole answer for these, and a static `ask`
+    # rule would outrank both of the answers that are not "ask every call":
+    #
+    # * `approval.tools.<tool>: skip` — the hook allows the call, so the tool
+    #   leaves `ask` or the prompt would still appear;
+    # * a server's session-approvable tools — they leave `ask` whatever their
+    #   policy, and the ones with no stated policy are named in
+    #   hook_config.json, where the hook steps aside for them and the chat
+    #   offers one allow for the group. A stated policy is honoured as stated.
+    approval_policy = _approval_policy_reader(config)
+    session_groups: list[dict[str, Any]] = []
+    for srv in ctx["servers"]:
+        if not srv["enabled"]:
+            continue
+        prefix = f"mcp__{srv['name']}__"
+        approval_only = [
+            rule["matcher"][len(prefix) :]
+            for rule in srv.get("hooks_pre") or []
+            if rule["matcher"].startswith(prefix)
+            and rule_carries_approval(rule["hooks"])
+            and not rule_carries_writes_check(rule["hooks"])
+        ]
+        session = [t for t in srv.get("session_ask") or [] if t in approval_only]
+        for tool in approval_only:
+            if tool in session or approval_policy(tool)[1] == "skip":
+                _unask(prefix + tool)
+        standing = [t for t in session if approval_policy(t) == (None, "always")]
+        if standing:
+            session_groups.append(
+                {
+                    "label": srv.get("session_ask_label") or "",
+                    "tools": [prefix + t for t in standing],
+                }
+            )
+    ctx["session_ask_groups"] = session_groups
+
     for tool in sorted(required_ask):
         if tool not in mixed_policy_units:
             continue
@@ -1514,6 +1555,32 @@ def build_claude_code_context(
     ctx["killswitch_deny"] = killswitch_deny
 
     return ctx
+
+
+def _approval_policy_reader(config: Mapping[str, Any]) -> Callable[[str], tuple[Any, Any]]:
+    """A lookup of one tool's approval policy as the approval hook resolves it.
+
+    Returns ``(stated, resolved)`` for a bare tool name: the ``approval.tools``
+    entry, or ``None`` when there is none, and the policy the hook acts on
+    (the entry, else ``approval.default_policy``, else ``always``). An
+    ``approval`` section that is not a mapping resolves nothing to ``skip``:
+    the hook refuses every call there.
+    """
+    approval = config.get("approval")
+    if approval is None:
+        approval = {}
+    if not isinstance(approval, Mapping):
+        return lambda tool: (None, None)
+    tools = approval.get("tools")
+    if not isinstance(tools, Mapping):
+        tools = {}
+    default = approval.get("default_policy", "always")
+
+    def read(tool: str) -> tuple[Any, Any]:
+        stated = tools.get(tool)
+        return stated, default if stated is None else stated
+
+    return read
 
 
 #: A list-less facility server's whole-server hook matcher, ``mcp__<srv>__.*``.

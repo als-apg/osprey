@@ -50,6 +50,11 @@ ASK = [
     "delete_draft",
     "request_push",
 ]
+#: The ask tools whose approval may stand for a chat session: asked through the
+#: permission flow, so they are in neither static list.
+SESSION = ["new_screen", "patch_node", "add_node", "remove_node", "convert_legacy"]
+#: The ask tools with a static ``ask`` rule: one decision per call.
+PER_CALL = [tool for tool in ASK if tool not in SESSION]
 
 #: The agent's ``.mcp.json`` entry: the terminal's own panel proxy, with every
 #: value left as a placeholder for the terminal's environment to fill.
@@ -118,8 +123,15 @@ class TestRenderedConfig:
             if isinstance(entries, list)
         }
         assert canopy["allow"] == ALLOW
-        assert canopy["ask"] == ASK
+        assert canopy["ask"] == PER_CALL
         assert canopy["deny"] == []
+
+    def test_the_draft_edits_are_one_session_group(self, default_cell: Path) -> None:
+        """The hook config names the draft edits, for the hook and the chat alike."""
+        groups = _json(default_cell, None, ".claude/hooks/hook_config.json")["session_ask_groups"]
+        assert groups == [
+            {"label": "draft edits", "tools": [f"mcp__canopy__{tool}" for tool in SESSION]}
+        ]
 
     def test_every_ask_tool_is_behind_the_approval_hook(self, default_cell: Path) -> None:
         hooks = _json(default_cell, None, ".claude/settings.json")["hooks"]["PreToolUse"]
@@ -148,7 +160,8 @@ class TestRenderedConfig:
         for tool in ALLOW:
             assert f"mcp__canopy__{tool}" in perms["allow"]
         for tool in ASK:
-            assert f"mcp__canopy__{tool}" in perms["ask"]
+            assert (f"mcp__canopy__{tool}" in perms["ask"]) is (tool in PER_CALL)
+            assert f"mcp__canopy__{tool}" not in perms["allow"]
             assert f"mcp__canopy__{tool}" not in perms.get("deny", [])
 
 
@@ -185,7 +198,8 @@ class TestTierAndAppRenders:
         perms = _json(default_cell, "readonly", ".claude/settings.json")["permissions"]
         assert not [e for e in perms["deny"] if e.startswith("mcp__canopy__")]
         for tool in ASK:
-            assert f"mcp__canopy__{tool}" in perms["ask"]
+            assert (f"mcp__canopy__{tool}" in perms["ask"]) is (tool in PER_CALL)
+            assert f"mcp__canopy__{tool}" not in perms["allow"]
         # The read-only tools stay allowed.
         for tool in ALLOW:
             assert f"mcp__canopy__{tool}" in perms["allow"]
@@ -195,7 +209,8 @@ class TestTierAndAppRenders:
         perms = _json(default_cell, render, ".claude/settings.json")["permissions"]
         assert not [e for e in perms.get("deny", []) if e.startswith("mcp__canopy__")]
         for tool in ASK:
-            assert f"mcp__canopy__{tool}" in perms["ask"]
+            assert (f"mcp__canopy__{tool}" in perms["ask"]) is (tool in PER_CALL)
+            assert f"mcp__canopy__{tool}" not in perms["allow"]
 
 
 # ── The pre_build hook and the catalog ───────────────────────────────────────

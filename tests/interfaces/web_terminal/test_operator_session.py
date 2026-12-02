@@ -53,6 +53,7 @@ from osprey.interfaces.web_terminal.operator_session import (
     _event_to_wire,
     _is_side_effect_tool,
     _read_render,
+    _session_groups,
     _standing_rules,
     format_tool_name,
     validate_project_directory,
@@ -686,6 +687,49 @@ class TestStandingRules:
             "mcp__facilityx__probe", _session_allow("mcp__facilityx__probe"), surface
         )
         assert [rule.destination for rule in rules] == ["session"]
+
+    def test_a_session_group_is_allowed_whole_for_the_session(self):
+        """One answer covers the declared group, although each tool is on the surface."""
+        group = ("mcp__canopy__new_screen", "mcp__canopy__add_node")
+        surface = ["mcp__canopy__new_screen", "mcp__canopy__add_node", "mcp__canopy__*"]
+        rules = _standing_rules("mcp__canopy__add_node", [], surface, group)
+        assert [(rule.type, rule.behavior, rule.destination) for rule in rules] == [
+            ("addRules", "allow", "session")
+        ]
+        assert [r.tool_name for rule in rules for r in rule.rules] == list(group)
+        # A tool outside the group gets nothing from it.
+        other = "mcp__canopy__delete_draft"
+        assert _standing_rules(other, _session_allow(other), surface, ()) == []
+
+    def test_a_whole_tool_rule_is_sent_without_a_null_content(self):
+        """The CLI applies none of an update whose rule says ``"ruleContent": null``."""
+        tool = "mcp__osprey_workspace__channel_find"
+        surface: list[str] = []
+        group = ("mcp__canopy__new_screen", "mcp__canopy__add_node")
+        for rules in (
+            _standing_rules(tool, _session_allow(tool), surface),
+            _standing_rules(group[0], [], surface, group),
+        ):
+            (update,) = rules
+            sent = update.to_dict()
+            assert sent["destination"] == "session" and sent["behavior"] == "allow"
+            assert all(set(rule) == {"toolName"} for rule in sent["rules"]), sent
+        scoped = PermissionRuleValue(tool_name="Read", rule_content="//repo/**")
+        (update,) = _standing_rules(
+            "Read",
+            [PermissionUpdate(type="addRules", rules=[scoped], behavior="allow")],
+            surface,
+        )
+        assert update.to_dict()["rules"] == [{"toolName": "Read", "ruleContent": "//repo/**"}]
+
+    def test_the_session_groups_are_read_from_the_hook_config(self):
+        tools = ["mcp__canopy__new_screen", "mcp__canopy__add_node"]
+        groups = _session_groups(
+            {"session_ask_groups": [{"label": "draft edits", "tools": tools}, 7, {"tools": "x"}]}
+        )
+        assert groups == {tool: ("draft edits", tuple(tools)) for tool in tools}
+        assert _session_groups({}) == {}
+        assert _session_groups({"session_ask_groups": "new_screen"}) == {}
 
     def test_a_malformed_entry_covers_nothing_and_does_not_raise(self):
         tool = "mcp__osprey_workspace__channel_find"

@@ -60,6 +60,7 @@ _EXPECTED_KEYS = {
     "app_confirms",
     "app_error_types",
     "plan_mode_denied_tools",
+    "session_ask_groups",
 }
 
 
@@ -215,10 +216,16 @@ def test_the_build_path_never_covers_more_than_the_file_that_ships(tmp_path):
     built = json.loads((project_dir / ".claude" / "hooks" / "hook_config.json").read_text())
     rebuilt = _regenerate(manager, project_dir)
 
+    def listed(config: dict, key: str) -> set:
+        # The session groups are `{label, tools}` rows: what one covers is its tools.
+        if key == "session_ask_groups":
+            return {tool for group in config[key] for tool in group["tools"]}
+        return set(config[key])
+
     assert set(built) == set(rebuilt) == _EXPECTED_KEYS
     for key in _EXPECTED_KEYS:
-        assert set(built[key]) <= set(rebuilt[key]), (
-            f"the build path lists {sorted(set(built[key]) - set(rebuilt[key]))} under "
+        assert listed(built, key) <= listed(rebuilt, key), (
+            f"the build path lists {sorted(listed(built, key) - listed(rebuilt, key))} under "
             f"{key!r}, which the file that ships does not"
         )
     assert rebuilt["write_tools"], "no write tools rendered — the comparison is vacuous"
