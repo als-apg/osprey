@@ -54,6 +54,13 @@
   osprey_plan_mode.py reads it, and the approval hook through it; an empty list
   means plan mode changes nothing.
 
+  `session_ask_groups` is each group of tools whose approval may stand for the
+  rest of a chat session, as `{label, tools}` with fully qualified names: a
+  server's session-approvable tools that have no stated approval policy. The
+  approval hook raises no ask of its own for one in a prompted session, so the
+  permission flow asks and a session allow rule can answer the next call; the
+  web terminal's chat reads the same list to offer that allow for the group.
+
   `watchdogs_enabled` is the one conditional key: `true` when the render has an
   enabled watchdog and absent otherwise, so a build with none renders what it
   would render without the feature. It has nothing to do with writes.
@@ -94,7 +101,8 @@
   "app_approvals": {{ app_approvals | default({}, true) | tojson }},
   "app_confirms": {{ app_confirms | default({}, true) | tojson }},
   "app_error_types": {{ app_error_types | default({}, true) | tojson }},
-  "plan_mode_denied_tools": {{ plan_mode_denied_tools | default([], true) | tojson }}
+  "plan_mode_denied_tools": {{ plan_mode_denied_tools | default([], true) | tojson }},
+  "session_ask_groups": {{ session_ask_groups | default([], true) | tojson }}
 {%- if watchdogs_enabled %},
   "watchdogs_enabled": true
 {%- endif %}

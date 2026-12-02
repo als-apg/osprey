@@ -769,6 +769,8 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         "app_error_types": {},
         # With every server off no tool acts, so plan mode refuses nothing.
         "plan_mode_denied_tools": [],
+        # No server, so no group of session-approvable tools.
+        "session_ask_groups": [],
     }, f"all-disabled build should render empty lists; got {hook_cfg}"
 
 

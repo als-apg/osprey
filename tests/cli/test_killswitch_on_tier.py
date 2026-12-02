@@ -328,6 +328,45 @@ def test_an_arming_tier_keeps_tools_missing_either_hook_in_ask(project, word):
 
 
 # ---------------------------------------------------------------------------
+# Approval-only tools: the hook's policy is the whole answer
+# ---------------------------------------------------------------------------
+
+
+def _with_approval(project_dir: Path, approval: dict) -> None:
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
+    config["approval"] = approval
+    (project_dir / "config.yml").write_text(yaml.dump(config))
+
+
+def test_a_skipped_approval_only_tool_leaves_ask(project):
+    """The hook allows a `skip` tool; a static ask would prompt for it all the same."""
+    _with_approval(project, {"enabled": True, "tools": {"write_plan": "skip"}})
+    ctx = _ctx(project, writes="asked", servers={"bluesky": {"enabled": True}})
+    remove_ask = ctx["facility_permissions"]["remove_ask"]
+    assert "mcp__bluesky__write_plan" in remove_ask
+    assert "mcp__bluesky__validate_plan" not in remove_ask
+    assert "mcp__bluesky__write_plan" not in ctx["facility_permissions"]["allow"]
+
+
+def test_a_default_policy_of_skip_reaches_every_unstated_approval_only_tool(project):
+    _with_approval(
+        project, {"enabled": True, "default_policy": "skip", "tools": {"write_plan": "always"}}
+    )
+    ctx = _ctx(project, writes="asked", servers={"bluesky": {"enabled": True}})
+    remove_ask = ctx["facility_permissions"]["remove_ask"]
+    assert "mcp__bluesky__validate_plan" in remove_ask
+    assert "mcp__bluesky__write_plan" not in remove_ask
+
+
+def test_an_approval_section_that_is_not_a_mapping_skips_nothing(project):
+    """The hook refuses every call there, so no tool may lose its ask to it."""
+    _with_approval(project, "skip")
+    ctx = _ctx(project, writes="asked", servers={"bluesky": {"enabled": True}})
+    assert "mcp__bluesky__write_plan" not in ctx["facility_permissions"]["remove_ask"]
+    assert ctx["session_ask_groups"] == []
+
+
+# ---------------------------------------------------------------------------
 # Permission syntax
 # ---------------------------------------------------------------------------
 
