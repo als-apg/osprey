@@ -30,7 +30,8 @@ Environment:
     writes; the composite re-reads it when it changes. Unset serves
     ``nominal`` alone.
 ``VA_POLL_INTERVAL_S``
-    The period of the runner's own passes, in seconds, greater than zero;
+    The pause between the runner's periodic passes, in seconds, greater than
+    zero;
     :data:`~osprey_connectors.simulation.DEFAULT_TICK_S` when unset.
 ``VA_FAST_INTERVAL_S``
     The fast period of the runner's timed passes between ticks, in seconds,

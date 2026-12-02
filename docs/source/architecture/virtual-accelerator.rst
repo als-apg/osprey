@@ -92,7 +92,9 @@ start-up, the periodic passes, and the timed passes of a view holding a
 - **What the periodic pass does.** The start-up pass posts every channel. A
   periodic pass reads every channel and posts those whose value or undefined
   condition changed since their last post, and the channels of a write
-  refused since, which clears the alarm that write raised.
+  refused since, which clears the alarm that write raised. The next
+  periodic pass starts one tick (``simulation.tick_s``) after the last one
+  ended: the tick is a pause between passes, not a rate.
 - **What a timed pass does.** A timed pass runs at the earlier of the next
   fast period and the composite's next deadline, such as a shot's next step.
   It advances the composite and posts the ``event`` channels that fired and,
@@ -101,13 +103,23 @@ start-up, the periodic passes, and the timed passes of a view holding a
   ``disconnected`` fault holds it. A view with no ``fast`` or ``event``
   channel runs no timed pass.
 
-Timed passes take their turn with the others, so one waits while a write's or
-a periodic pass's solve runs: the fast period and a shot's step offsets hold
-between solves, not through one. A long post holds them back less: a pass
-posting more than 2000 channels posts them in slices and runs a due timed
-pass between two. The ``event`` channels one advance fired go together in the
-first slice, however many, so no timed pass posts a later step between two of
-them.
+**When a put is acknowledged.** A put with callback completes when the
+write's own pass has: the model holds the value and the pass has posted. It
+does not wait for a periodic pass to finish, however many channels the view
+serves. The server does one thing at a time, in the order it was asked, and a
+periodic pass stops after every 2000 channels to let whatever arrived
+meanwhile go first, so a write, a timed pass or a model RPC call waits for
+one such slice at most. On Channel Access the client is told within about
+10 ms of the write's pass. A put without callback returns at once and is
+served the same way.
+
+Timed passes take their turn with the others, so one waits while a write's
+solve runs: the fast period and a shot's step offsets hold between solves,
+not through one. A long post holds them back less: a start-up, reset or
+write pass posting more than 2000 channels posts them in slices and runs a
+due timed pass between two. The ``event`` channels one advance fired go
+together in the first slice, however many, so no timed pass posts a later
+step between two of them.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
 asking for ``osprey build``. The one exception is a view of the previous

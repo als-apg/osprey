@@ -194,8 +194,13 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         def counted(item: dict[str, Any]) -> None:
             with lock:
                 cycles["total"] += 1
-                cycles["jobs"] += bool(item.get("jobs"))
-                cycles["tick"] += bool(item.get("tick"))
+                # A periodic pass is a chain of jobs-only items, one a slice.
+                periodic = any(
+                    getattr(job, "func", job) == runner._periodic_slice
+                    for job in item.get("jobs", ())
+                )
+                cycles["jobs"] += bool(item.get("jobs")) and not periodic
+                cycles["tick"] += periodic
             run_cycle(item)
 
         runner._run_cycle = counted  # type: ignore[method-assign]

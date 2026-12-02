@@ -86,6 +86,10 @@ def _real(value: object) -> float:
             number, worded as ``float`` words it.
         ValueError: ``value`` is a string that spells no number.
     """
+    # A pass converts every float channel it reads, and the protocol checks
+    # below cost far more than the conversion: a float is answered first.
+    if type(value) is float:
+        return value
     if isinstance(value, str | bytes | bytearray | SupportsFloat | SupportsIndex):
         return float(value)
     raise TypeError(
