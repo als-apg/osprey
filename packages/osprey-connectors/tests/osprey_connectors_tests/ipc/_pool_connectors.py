@@ -64,6 +64,9 @@ class SlowInProcessConnector(VAInProcessConnector):
             await asyncio.sleep(3600)
         return await super().read_channel(channel_address, timeout)
 
+    #: Whether a batch is being sent, its writes already logged.
+    _in_batch = False
+
     @staticmethod
     def _log_write(channel_address, value):
         log = os.environ.get(WRITE_LOG_ENV)
@@ -72,12 +75,19 @@ class SlowInProcessConnector(VAInProcessConnector):
                 handle.write(f"{channel_address} {value}\n")
 
     async def _send_batch(self, batch, timeout, confirm):
+        # A batch is logged here: whether its send passes through write_channel
+        # is the connector's own business.
         for channel_address, value in batch:
             self._log_write(channel_address, value)
-        return await super()._send_batch(batch, timeout, confirm)
+        self._in_batch = True
+        try:
+            return await super()._send_batch(batch, timeout, confirm)
+        finally:
+            self._in_batch = False
 
     async def write_channel(self, channel_address, value, timeout=None, confirm=None):
-        self._log_write(channel_address, value)
+        if not self._in_batch:
+            self._log_write(channel_address, value)
         if channel_address.startswith(SLOW_PREFIX):
             await asyncio.sleep(3600)
         if channel_address.startswith(BRIEF_PREFIX):

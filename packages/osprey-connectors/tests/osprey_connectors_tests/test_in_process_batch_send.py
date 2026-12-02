@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,8 +23,8 @@ from osprey_connectors.control_system._va_in_process_connector import (
     simulation_state_dir,
 )
 from osprey_connectors.simulation.composite import WriteRefusedError
+from osprey_connectors.simulation.view import SCHEMAS
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
-from tests.facility.served_tree import in_process_config, served_tree
 
 A, B, C = "SIM:A:SP", "SIM:B:SP", "SIM:C:SP"
 MODE = "SIM:MODE:SP"
@@ -40,18 +42,73 @@ def _writes_enabled(monkeypatch):
     monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
 
 
+def _setpoint(address: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "address": address,
+        "role": "setpoint",
+        "pair": address,
+        "value_type": "float",
+        "unit": None,
+        "description": None,
+        "writable": True,
+        "value_range": None,
+        "owner": "texture",
+        "on": None,
+        **fields,
+    }
+
+
 @pytest.fixture
-def view(tmp_path):
-    return served_tree(
-        tmp_path,
-        [A, B, C, MODE],
-        channels={MODE: {"value_type": "enum", "options": ["off", "on"]}},
+def view(tmp_path: Path) -> Path:
+    """A texture-only simulator view of three float setpoints and a labelled one."""
+    channels = [
+        _setpoint(A),
+        _setpoint(B),
+        _setpoint(C),
+        _setpoint(MODE, value_type="enum", options=["off", "on"]),
+    ]
+    documents = {
+        "served_models.json": {"models": ["texture"]},
+        "addresses.json": {"channels": sorted(c["address"] for c in channels), "status": []},
+        "variables.json": {
+            "code": "SIM",
+            "models": [
+                {
+                    "name": "texture",
+                    "engine": "texture",
+                    "served": True,
+                    "settings": {},
+                    "deck": None,
+                    "wiring": [],
+                }
+            ],
+            "channels": channels,
+        },
+        "seeds.json": {
+            "seeds": {
+                A: {"nominal": 0.0},
+                B: {"nominal": 0.0},
+                C: {"nominal": 0.0},
+                MODE: {"nominal": "off"},
+            }
+        },
+        "scenarios.json": {"scenarios": [{"name": "nominal"}]},
+    }
+    directory = tmp_path / "data" / "simulator"
+    directory.mkdir(parents=True)
+    for name, document in documents.items():
+        (directory / name).write_text(
+            json.dumps({"schema": SCHEMAS[name], **document}), encoding="utf-8"
+        )
+    (tmp_path / "config.yml").write_text(
+        json.dumps({"project_root": str(tmp_path)}), encoding="utf-8"
     )
+    return directory
 
 
-async def _connected(view, **settings) -> VAInProcessConnector:
+async def _connected(view: Path) -> VAInProcessConnector:
     connector = VAInProcessConnector()
-    await connector.connect(in_process_config(view, response_delay_ms=0, **settings))
+    await connector.connect({"simulator_view": str(view), "response_delay_ms": 0})
     connector._limits_validator = None
     return connector
 
