@@ -4,8 +4,9 @@ shared HTTP client onto the optimizer service.
 Shaped like ``osprey.interfaces.bluesky_web.app``. What the app owns is serving
 and plumbing: its container healthcheck, a default no-cache header, one
 ``httpx.AsyncClient`` and the resolved service URL on ``app.state`` for every
-router to use, and the mount that serves the panel bundle verbatim (its
-``index.html`` included) plus the shared design-system assets.
+router to use, the start-up task that warms the knob-history cache, and the
+mount that serves the panel bundle verbatim (its ``index.html`` included) plus
+the shared design-system assets.
 
 What it does NOT own is policy. The read proxy and the write relay pass the
 service's answers through verbatim; the service decides what a request may do.
@@ -17,6 +18,7 @@ Panel mounts: ``panels/optimizer`` -> ``/optimizer``.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -77,9 +79,16 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS)
     _app.state.client = client
     _app.state.optimizer_url = resolve_service_url()
+    # The knob histories of the runs the panel opens first, read in a task of
+    # their own: a slow or unreadable archive or service never delays or fails
+    # the start-up. Shutdown cancels it with any read it left in flight.
+    warming = asyncio.create_task(
+        knob_history.warm(client, _app.state.optimizer_url), name="knob-history-warm"
+    )
     try:
         yield
     finally:
+        await knob_history.stop(warming)
         await client.aclose()
 
 
