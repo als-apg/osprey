@@ -13,7 +13,7 @@ environment: a test that has not stamped ``OSPREY_AGENT_DATA_ROOT`` yet still
 has to be able to lay down the deployment it is about to point at.
 
 The ``<identity>`` hop is nobody's literal here either. Both writers reach it
-through :func:`~osprey_connectors.control_context._record_path_under`, the one
+through :func:`~osprey_connectors.control_context.record_path_under`, the one
 place the hops are spelled, and a suite that needs the directory itself asks
 :func:`state_dir_under` for it rather than joining the name again — a fixture
 that created one directory while the reader under test resolved another is a
@@ -70,7 +70,7 @@ def state_dir_under(root: Path) -> Path:
 
     For suites that need the directory rather than a file in it — one to create
     before a reader is aimed at it, one to list, one to hand a path seam. Taken
-    from :func:`~osprey_connectors.control_context._record_path_under` rather than
+    from :func:`~osprey_connectors.control_context.record_path_under` rather than
     joined here, so the identity hop has exactly one spelling in the tests as
     well as in the code: a suite that built this path itself would keep passing
     after the layout moved, against a directory no reader resolves.
@@ -78,7 +78,7 @@ def state_dir_under(root: Path) -> Path:
     Args:
         root: The agent-data root. Nothing is created.
     """
-    return control_context._record_path_under(Path(root)).parent
+    return control_context.record_path_under(Path(root)).parent
 
 
 def pin_identity(monkeypatch: Any, identity: str = FIXTURE_IDENTITY) -> str:
@@ -220,7 +220,7 @@ def write_control_context(
         posture={} if verbatim else dict(posture or {}),
         last_switch=None if last_switch is None else dict(last_switch),
     )
-    path = control_context._record_path_under(root)
+    path = control_context.record_path_under(root)
     if verbatim:
         payload = record.to_payload()
         payload["posture"] = posture
@@ -315,7 +315,7 @@ def write_server_report(
         targets=dict(targets or {}),
         updated_at=updated_at,
     )
-    path = control_context._record_path_under(root).parent / (
+    path = control_context.record_path_under(root).parent / (
         f"{control_context.REPORT_FILE_PREFIX}{pid}{control_context.REPORT_FILE_SUFFIX}"
     )
     write_payload(path, report.to_payload())

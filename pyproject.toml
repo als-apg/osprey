@@ -235,7 +235,7 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.11.16",
+    "osprey-connectors>=2026.12.0",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for

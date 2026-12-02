@@ -570,8 +570,8 @@ def test_a_degraded_lane_is_built_unstamped_before_its_validator_is_loaded(
     connector = asyncio.run(qserver_startup.create_connector())
 
     assert connector._connector_type is None
-    assert connector._limits_validator.policy["mode_key"] == (_DEPLOYMENT_WIDE_MODE_KEY)
-    assert connector._limits_validator.policy["mode"] == "exclusive"
+    assert connector.limits_validator.policy["mode_key"] == (_DEPLOYMENT_WIDE_MODE_KEY)
+    assert connector.limits_validator.policy["mode"] == "exclusive"
     assert connector._writes_enabled is False
     assert qserver_startup.worker_writes_enabled() is False
 
@@ -639,8 +639,8 @@ def test_a_resolved_lane_keeps_its_own_types_posture(
     connector = asyncio.run(qserver_startup.create_connector())
 
     assert connector._connector_type == "virtual_accelerator"
-    assert connector._limits_validator.policy["mode_key"] == _PER_TYPE_MODE_KEY
-    assert connector._limits_validator.policy["mode"] == "optional"
+    assert connector.limits_validator.policy["mode_key"] == _PER_TYPE_MODE_KEY
+    assert connector.limits_validator.policy["mode"] == "optional"
     assert connector._writes_enabled is True
     assert qserver_startup.worker_writes_enabled() is True
 
