@@ -212,7 +212,13 @@ export function createSync({ api, store, now = Date.now }) {
       if (job.status === 'created' || store.state.approval.jobId !== id) {
         const cfg = await api.get(`jobs/${seg(id)}/config`);
         if (cfg.ok) {
-          dispatch({ type: 'poll/config', jobId: id, revision: cfg.revision, config: cfg.data });
+          dispatch({
+            type: 'poll/config',
+            jobId: id,
+            revision: cfg.revision,
+            config: cfg.data,
+            at: now(),
+          });
           void loadApprovalEnv();
         }
       }

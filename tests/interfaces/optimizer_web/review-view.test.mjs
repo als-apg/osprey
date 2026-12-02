@@ -4,10 +4,12 @@
  * the view drew; a draft that changed while on screen holds Start until it is
  * acknowledged; a session with no account warns and leaves Start enabled; a
  * refused Start shows its reason and is not sent again; a reading of the
- * machine never rebuilds Start.
+ * machine never rebuilds Start. The line on how long the service keeps the
+ * draft follows the clock and rewrites only itself; a draft that is no longer
+ * kept holds Start and offers to set it up again.
  */
 
-import { describe, test, expect } from 'vitest';
+import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest';
 
 import { envDetails, storedConfig } from './_fixtures.mjs';
 import { mountWith } from './_views.mjs';
@@ -15,17 +17,25 @@ import {
   OWNER_UNKNOWN_NOTICE,
   approvalEnvKey,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/approval-model.js';
+import {
+  DRAFT_GONE,
+  KEEP_RULE,
+} from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-keep.js';
 import { mountReviewView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/review-view.js';
 
 const KEY = approvalEnvKey(storedConfig());
 
-/** @param {any[]} more */
-function draft(more = /** @type {any[]} */ ([])) {
+/**
+ * @param {any[]} more
+ * @param {Record<string, any>} [job]  more fields of the draft the poll read
+ * @param {number} [at]  when the poll read it
+ */
+function draft(more = /** @type {any[]} */ ([]), job = {}, at = 0) {
   return [
     {
       type: 'poll/job',
-      job: { job_id: 'j1', status: 'created', environment_name: 'injector' },
-      at: 0,
+      job: { job_id: 'j1', status: 'created', environment_name: 'injector', ...job },
+      at,
     },
     { type: 'poll/config', jobId: 'j1', revision: 'rev-1', config: storedConfig() },
     { type: 'approvalEnv/reset', key: KEY },
@@ -165,5 +175,154 @@ describe('what the review shows', () => {
     /** @type {HTMLElement} */ (t.inspector.querySelector('#edit-draft-btn')).click();
     expect(t.actions.editDraft).toHaveBeenCalledTimes(1);
     expect(t.inspector.querySelector('.opt-foot-note')?.textContent).toContain('op1');
+  });
+});
+
+describe('how long the draft is kept', () => {
+  const T0 = Date.parse('2026-12-01T10:00:00Z');
+  const MIN = 60_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * A draft the service made `age` ms before now, read by the poll now.
+   *
+   * @param {number} age
+   * @param {any[]} [more]
+   */
+  const aged = (age, more = []) =>
+    draft(more, { created_at: new Date(T0 - age).toISOString() }, T0);
+
+  /** @param {HTMLElement} root */
+  const keepLine = (root) => /** @type {HTMLElement} */ (root.querySelector('[data-keep]'));
+
+  test('counts down in minutes, then seconds, rewriting only its own line', () => {
+    const t = mountWith(mountReviewView, aged(3.5 * MIN));
+    const line = keepLine(t.inspector);
+    expect(line.textContent).toBe('This draft is kept for 6 more minutes.');
+    expect(line.classList.contains('is-warn')).toBe(false);
+    const start = startBtn(t.inspector);
+    const stage = t.stage.firstElementChild?.firstElementChild;
+    const primaryKey = t.primary().key;
+
+    vi.advanceTimersByTime(31_000);
+    expect(line.textContent).toBe('This draft is kept for 5 more minutes.');
+    vi.advanceTimersByTime(4 * MIN);
+    expect(line.textContent).toBe('This draft is kept for 1 more minute.');
+    vi.advanceTimersByTime(MIN);
+    expect(line.textContent).toBe('This draft is kept for 59 more seconds.');
+    vi.advanceTimersByTime(1000);
+    expect(line.textContent).toBe('This draft is kept for 58 more seconds.');
+
+    // The same line, the same Start, the same stage: nothing else was drawn.
+    expect(keepLine(t.inspector)).toBe(line);
+    expect(startBtn(t.inspector)).toBe(start);
+    expect(startBtn(t.inspector).disabled).toBe(false);
+    expect(t.stage.firstElementChild?.firstElementChild).toBe(stage);
+    expect(t.primary().key).toBe(primaryKey);
+    expect(t.primary()).toMatchObject({ disabled: false });
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  test('is a warning under two minutes left', () => {
+    const t = mountWith(mountReviewView, aged(8 * MIN));
+    const line = keepLine(t.inspector);
+    expect(line.textContent).toBe('This draft is kept for 2 more minutes.');
+    expect(line.classList.contains('is-warn')).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(line.textContent).toBe('This draft is kept for 1 more minute.');
+    expect(line.classList.contains('is-warn')).toBe(true);
+    expect(startBtn(t.inspector).disabled).toBe(false);
+  });
+
+  test('when the time is over, Start is held and the screen says so', () => {
+    const runAgain = vi.fn();
+    const t = mountWith(mountReviewView, aged(10 * MIN - 2000), { runAgain });
+    expect(startBtn(t.inspector).disabled).toBe(false);
+    vi.advanceTimersByTime(2000);
+
+    const line = keepLine(t.inspector);
+    expect(line.textContent).toBe(DRAFT_GONE);
+    expect(line.classList.contains('is-warn')).toBe(true);
+    expect(startBtn(t.inspector).disabled).toBe(true);
+    expect(startBtn(t.inspector).title).toBe(DRAFT_GONE);
+    expect(t.primary()).toMatchObject({ disabled: true, why: DRAFT_GONE });
+    expect(t.inspector.querySelector('#edit-draft-btn')?.hasAttribute('disabled')).toBe(true);
+    expect(t.stage.textContent).toContain('This draft is no longer kept');
+    expect(vi.getTimerCount()).toBe(0);
+
+    startBtn(t.inspector).click();
+    expect(t.actions.start).not.toHaveBeenCalled();
+    const again = /** @type {HTMLButtonElement} */ (t.stage.querySelector('button'));
+    expect(again.textContent).toBe('Set it up again');
+    again.click();
+    expect(runAgain).toHaveBeenCalledWith(storedConfig());
+  });
+
+  test('when the poll finds the draft gone, the review says so in place of a raw refusal', () => {
+    const t = mountWith(mountReviewView, aged(MIN));
+    expect(keepLine(t.inspector).textContent).toBe('This draft is kept for 9 more minutes.');
+    t.apply(
+      { type: 'start/sent' },
+      { type: 'start/answered', error: 'Job j1 not found' },
+      { type: 'poll/job', job: null, at: T0 + 1000 }
+    );
+    expect(t.screen().id).toBe('review');
+    expect(keepLine(t.inspector).textContent).toBe(DRAFT_GONE);
+    expect(startBtn(t.inspector).disabled).toBe(true);
+    expect(t.primary()).toMatchObject({ disabled: true, why: DRAFT_GONE });
+    expect(t.stage.textContent).toContain('This draft is no longer kept');
+    expect(t.inspector.textContent).not.toContain('not found');
+    expect(t.inspector.querySelector('[data-notice="refused"]')).toBeNull();
+    // Its values go to the set-up, not to a half-read list here.
+    expect(t.inspector.querySelector('[data-field]')).toBeNull();
+    expect(t.inspector.querySelector('[data-gone]')?.textContent).toBe(
+      'Set it up again opens a new set-up with the values of this draft.'
+    );
+  });
+
+  test('a draft read again well after the count ended states the rule, and Start comes back', () => {
+    const t = mountWith(mountReviewView, aged(10 * MIN - 1000));
+    vi.advanceTimersByTime(1000);
+    expect(startBtn(t.inspector).disabled).toBe(true);
+    vi.advanceTimersByTime(6000);
+    t.apply({
+      type: 'poll/job',
+      job: {
+        job_id: 'j1',
+        status: 'created',
+        environment_name: 'injector',
+        created_at: new Date(T0 - 10 * MIN + 1000).toISOString(),
+      },
+      at: Date.now(),
+    });
+    expect(keepLine(t.inspector).textContent).toBe(KEEP_RULE);
+    expect(startBtn(t.inspector).disabled).toBe(false);
+  });
+
+  test('with no creation time it states the rule, with no timer', () => {
+    const t = mountWith(mountReviewView, draft());
+    const line = keepLine(t.inspector);
+    expect(line.textContent).toBe(KEEP_RULE);
+    expect(line.textContent).toBe('An unstarted draft is kept for 10 minutes after its last save.');
+    expect(line.classList.contains('is-warn')).toBe(false);
+    expect(startBtn(t.inspector).disabled).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('the timer stops when the screen leaves', () => {
+    const t = mountWith(mountReviewView, aged(MIN));
+    expect(vi.getTimerCount()).toBe(1);
+    const line = keepLine(t.inspector);
+    t.view.unmount?.();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(10 * MIN);
+    expect(line.textContent).toBe('This draft is kept for 9 more minutes.');
   });
 });

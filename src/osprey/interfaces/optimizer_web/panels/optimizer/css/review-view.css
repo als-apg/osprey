@@ -1,7 +1,8 @@
 /*
  * OPTIMIZER panel: the review's inspector foot (review-view.js): the notices
- * beside Start, the acknowledgement, what Start starts, and Start. The
- * stage is draft-stage.css; the stored values are config-sections.css.
+ * beside Start, the acknowledgement, how long the draft is kept, what Start
+ * starts, and Start. The stage is draft-stage.css; the stored values are
+ * config-sections.css.
  * Tokens only.
  */
 
@@ -35,5 +36,19 @@
 }
 
 .opt-start-why {
+  color: var(--color-warning);
+}
+
+/* How long the service keeps the draft (draft-keep.js): a quiet line, a
+   warning when little time is left or the draft is gone. Only its colour
+   changes, so nothing in the foot moves. */
+.opt-keep {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  color: var(--text-muted);
+}
+
+.opt-keep.is-warn {
   color: var(--color-warning);
 }

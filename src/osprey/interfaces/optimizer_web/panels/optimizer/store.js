@@ -37,6 +37,14 @@ import {
   runControls,
 } from './approval-model.js';
 import { approvalGateFor } from './approval-env.js';
+import {
+  DRAFT_GONE,
+  keepAfterConfig,
+  keepAfterRead,
+  keepAfterSave,
+  keepForgetGone,
+  keepInit,
+} from './draft-keep.js';
 import { jobFigures, noArrivals, recordArrivals, resultFigures } from './run-model.js';
 import { isActive } from './poller.js';
 import { endingOf } from './words.js';
@@ -131,12 +139,14 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   selection: Selection,
  *   setup: Setup|null,
  *   saveNote: SaveNote|null,
+ *   draftKeep: import('./draft-keep.js').DraftKeep,
  *   filter: string,
  * }} State
  *
  * @typedef {{ type: 'poll/failed', error: string|null }
  *   | { type: 'poll/job', job: any, at: number }
- *   | { type: 'poll/config', jobId: string, revision: string|null, config: OptimizationConfig }
+ *   | { type: 'poll/config', jobId: string, revision: string|null, config: OptimizationConfig,
+ *       at?: number }
  *   | { type: 'service', ok: boolean, error: string|null }
  *   | { type: 'connection', connection: Connection|null }
  *   | { type: 'session', owner: string|null, ownerKnown: boolean|null }
@@ -162,7 +172,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   | { type: 'setup/where', environment: string, target: string }
  *   | { type: 'setup/saving', setupId?: number }
  *   | { type: 'setup/refused', issues: string[], setupId?: number }
- *   | { type: 'setup/saved', note: SaveNote, setupId?: number }
+ *   | { type: 'setup/saved', note: SaveNote, setupId?: number, at?: number }
  *   | { type: 'setup/close' }
  *   | { type: 'start/sent' }
  *   | { type: 'start/answered', job?: any, conflict?: boolean, error?: string|null }
@@ -201,6 +211,7 @@ export function initialState() {
     selection: { kind: 'present' },
     setup: null,
     saveNote: null,
+    draftKeep: keepInit(),
     filter: '',
   };
 }
@@ -266,6 +277,7 @@ function withJob(state, job, at) {
     const count = job?.data?.length ?? 0;
     next.arrivals = recordArrivals(state.arrivals, id, count, at, job?.status === 'running');
   }
+  next.draftKeep = keepAfterRead(state.draftKeep, state, job, at);
   if (!job) next.approval = reduceApproval(state.approval, { type: 'clear' });
   if (id !== (state.job?.job_id ?? null)) next.startError = null;
   if (controlledId(next) !== controlledId(state)) {
@@ -347,6 +359,7 @@ export function reduce(state, event) {
           revision: event.revision,
           config: event.config,
         }),
+        draftKeep: keepAfterConfig(state.draftKeep, state.approval, event),
       };
     case 'service':
       return { ...state, service: { ok: event.ok, error: event.error } };
@@ -427,7 +440,8 @@ export function reduce(state, event) {
     case 'setup/open': {
       const { jobId, environment, target, from = null, id = 0, revision = null } = event;
       const setup = { id, jobId, environment, target, issues: [], saving: false, from, revision };
-      return { ...state, setup, selection: { kind: 'present' } };
+      const draftKeep = keepForgetGone(state.draftKeep);
+      return { ...state, setup, selection: { kind: 'present' }, draftKeep };
     }
     case 'setup/where':
       if (!state.setup) return state;
@@ -441,10 +455,18 @@ export function reduce(state, event) {
     case 'setup/refused':
       if (!state.setup || !ownSetup(state, event.setupId)) return state;
       return { ...state, setup: { ...state.setup, saving: false, issues: event.issues } };
-    case 'setup/saved':
+    case 'setup/saved': {
+      const draftKeep = keepAfterSave(state.draftKeep, event.note.jobId, event.at);
       // A late answer for an earlier set-up: the draft exists, nothing else moves.
-      if (!ownSetup(state, event.setupId)) return { ...state, saveNote: event.note };
-      return { ...state, setup: null, saveNote: event.note, selection: { kind: 'present' } };
+      if (!ownSetup(state, event.setupId)) return { ...state, saveNote: event.note, draftKeep };
+      return {
+        ...state,
+        setup: null,
+        saveNote: event.note,
+        selection: { kind: 'present' },
+        draftKeep,
+      };
+    }
     case 'setup/close':
       return { ...state, setup: null, selection: { kind: 'present' } };
     case 'start/sent':
@@ -684,7 +706,17 @@ export function deriveScreen(state) {
     };
   }
   if (run) return jobScreen(state, run);
-  return job ? jobScreen(state, job) : blankScreen(state, 'empty');
+  if (job) return jobScreen(state, job);
+  const gone = state.draftKeep.gone;
+  if (!gone) return blankScreen(state, 'empty');
+  // A draft the service no longer keeps stays on its review, which says so.
+  return {
+    ...blankScreen(state, 'review'),
+    job: gone.job,
+    config: gone.config,
+    subject: subjectOf(gone.config, gone.job.environment_name),
+    gate: { enabled: false, reason: DRAFT_GONE, warnings: [] },
+  };
 }
 
 /**

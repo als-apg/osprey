@@ -462,10 +462,12 @@ describe('adopting the current job', () => {
     });
   });
 
-  test('no current job clears the draft on screen', () => {
+  test('no current job clears the draft on screen; its review says it is no longer kept', () => {
     const state = run([...draftOnScreen(), { type: 'poll/job', job: null, at: 3 }]);
     expect(state.approval.jobId).toBeNull();
-    expect(screenOf(state)).toBe('empty');
+    // The service clears its current job only when that job is gone (draft-keep.js).
+    expect(screenOf(state)).toBe('review');
+    expect(deriveScreen(state).gate?.enabled).toBe(false);
   });
 });
 

@@ -8,8 +8,9 @@
  * holds the notices (a draft changed since it was shown, with the control
  * that acknowledges it; a session with no account; windows the service moved
  * on save; a refused Start), the exact stored values by section, and in its
- * foot what Start starts (the revision, the account, the target) and Start.
- * The toolbar's primary slot holds the same Start.
+ * foot how long the service keeps the draft, what Start starts (the revision,
+ * the account, the target) and Start. The toolbar's primary slot holds the
+ * same Start.
  *
  * Everything is drawn from the stored draft and the revision of the response
  * it came from, so what the operator reads is what Start runs. When Start is
@@ -23,6 +24,11 @@
  * above Start, never under the cursor. Readings of the machine are not part of
  * the draft: a new reading redraws the stage only, never Start.
  *
+ * The line on how long the draft is kept (draft-keep.js) follows the clock:
+ * a timer rewrites that line alone when its words change, and reads nothing.
+ * When the draft is no longer kept, the stage says so and offers to set it up
+ * again from its values, and Start is held.
+ *
  * @module review-view
  */
 
@@ -30,6 +36,7 @@ import { renderState } from '/design-system/js/panel-state.js';
 import { icon } from '/design-system/js/icons.js';
 import { REVIEWED_NOTICE, approvalEnvKey } from './approval-model.js';
 import { MOVED_WINDOW, configSections, targetLabel } from './config-sections.js';
+import { DRAFT_GONE, KEEP_RULE, keepNow } from './draft-keep.js';
 import { draftStage } from './draft-stage.js';
 import { h, replaceChildren } from './hyperscript.js';
 import { readingKey } from './store.js';
@@ -41,6 +48,8 @@ import { readingKey } from './store.js';
  */
 
 const NO_GATE = Object.freeze({ enabled: false, reason: null, warnings: [] });
+/** @type {StartGate} */
+const GONE_GATE = Object.freeze({ enabled: false, reason: DRAFT_GONE, warnings: [] });
 
 /**
  * The draft's own read of its environment, when it is the one the draft names.
@@ -91,6 +100,17 @@ function startsLine(state, revision, target) {
   ];
 }
 
+/**
+ * What Set it up again does, under a draft that is no longer kept.
+ *
+ * @param {import('./approval-model.js').OptimizationConfig|null} config
+ */
+function againNote(config) {
+  return config
+    ? 'Set it up again opens a new set-up with the values of this draft.'
+    : 'Set it up again opens a new set-up.';
+}
+
 /** @type {import('./view-host.js').MountView} */
 export function mountReviewView(ctx) {
   const { actions, shell } = ctx;
@@ -100,18 +120,38 @@ export function mountReviewView(ctx) {
   let inspectorKey = '';
   /** The readings the objective was last read with, so it is read again with them. */
   let objectiveFor = /** @type {unknown} */ (null);
+  /**
+   * How long the draft is kept: one node, moved into each new foot, so the
+   * timer rewrites its words without drawing the inspector again.
+   */
+  const keepLine = h('p', { class: 'opt-keep', 'data-keep': '' });
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let keepTimer;
+  /**
+   * The state and screen last drawn, which the timer draws again.
+   * @type {[State, Screen]|null}
+   */
+  let last = null;
+
+  /** @param {import('./approval-model.js').OptimizationConfig|null} config */
+  function setUpAgain(config) {
+    if (config) actions.runAgain(config);
+    else actions.newRun();
+  }
 
   /**
    * @param {State} state
    * @param {Screen} screen
+   * @param {boolean} gone  the draft is no longer kept
    */
-  function drawStage(state, screen) {
+  function drawStage(state, screen, gone) {
     const config = screen.config;
     const env = draftEnv(state);
     const where = [config?.environment_name || '', config?.control_target || ''];
     const observed = state.readings[readingKey('observables', where[0], where[1])];
     const moved = state.saveNote?.jobId === state.approval.jobId ? state.saveNote?.moved || [] : [];
     const key = JSON.stringify([
+      gone,
       state.approval.jobId,
       state.approval.revision,
       !!env?.details,
@@ -122,6 +162,15 @@ export function mountReviewView(ctx) {
     ]);
     if (key === stageKey) return;
     stageKey = key;
+    if (gone) {
+      renderState(scroll, {
+        icon: 'clock',
+        message: 'This draft is no longer kept',
+        detail: KEEP_RULE,
+        action: { label: 'Set it up again', onClick: () => setUpAgain(config) },
+      });
+      return;
+    }
     if (!config) {
       renderState(scroll, { loading: true, message: 'Reading the draft' });
       return;
@@ -148,8 +197,9 @@ export function mountReviewView(ctx) {
    * @param {Screen} screen
    * @param {StartGate} gate
    * @param {{ jobId: string|null, revision: string|null }} shown
+   * @param {boolean} gone  the draft is no longer kept
    */
-  function drawInspector(state, screen, gate, shown) {
+  function drawInspector(state, screen, gate, shown, gone) {
     const { approval, job } = state;
     const config = screen.config;
     const env = draftEnv(state);
@@ -158,6 +208,7 @@ export function mountReviewView(ctx) {
       (state.environments.list || []).find((e) => e.name === config?.environment_name)
         ?.display_name || null;
     const key = JSON.stringify([
+      gone,
       approval.jobId,
       approval.revision,
       approval.needsReview,
@@ -177,9 +228,34 @@ export function mountReviewView(ctx) {
     inspectorKey = key;
     const reviewed = approval.notice === REVIEWED_NOTICE;
     const start = () => void actions.start(shown);
+    // A draft that is gone has nothing to acknowledge and nothing to start:
+    // the line on how long it is kept says so, above the held Start. Its
+    // values go to the set-up (Set it up again), not here: the environment
+    // they were read with is no longer read.
+    const live = !gone;
+    const body = gone
+      ? [h('p', { class: 'opt-note', 'data-gone': '', text: againNote(config) })]
+      : [
+          approval.notice
+            ? notice(approval.needsReview ? 'warn' : 'ok', 'changed', approval.notice)
+            : null,
+          state.startError
+            ? notice('err', 'refused', h('b', { text: 'Not started. ' }), state.startError)
+            : null,
+          note ? notice(note.tone === 'ok' ? 'ok' : 'warn', 'saved', note.text) : null,
+          env?.error
+            ? notice('warn', 'environment', `The environment could not be read: ${env.error}`)
+            : null,
+          ...(config
+            ? configSections(config, env?.details || null, env?.models || null, {
+                environmentLabel: label,
+                moved: note?.moved || [],
+              })
+            : [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
+        ];
     shell.fillInspector({
       title: 'Review and start',
-      desc: approval.revision ? `revision ${approval.revision.slice(0, 8)}` : null,
+      desc: live && approval.revision ? `revision ${approval.revision.slice(0, 8)}` : null,
       tools: h(
         'button',
         {
@@ -189,36 +265,19 @@ export function mountReviewView(ctx) {
           'aria-label': 'Edit the draft',
           title: 'Edit the draft',
           'data-tip-detail': 'Opens the set-up. A saved change needs a new look before Start.',
-          disabled: job?.status !== 'created',
+          disabled: gone || job?.status !== 'created',
           onclick: () => actions.editDraft(),
         },
         icon('pen')
       ),
-      body: [
-        approval.notice
-          ? notice(approval.needsReview ? 'warn' : 'ok', 'changed', approval.notice)
-          : null,
-        state.startError
-          ? notice('err', 'refused', h('b', { text: 'Not started. ' }), state.startError)
-          : null,
-        note ? notice(note.tone === 'ok' ? 'ok' : 'warn', 'saved', note.text) : null,
-        env?.error
-          ? notice('warn', 'environment', `The environment could not be read: ${env.error}`)
-          : null,
-        ...(config
-          ? configSections(config, env?.details || null, env?.models || null, {
-              environmentLabel: label,
-              moved: note?.moved || [],
-            })
-          : [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
-      ],
+      body,
       foot: h(
         'div',
         { class: 'opt-review-foot' },
         // Notices that arrive late sit here, above Start: the foot is pinned
         // to the bottom, so Start does not move.
         ...gate.warnings.map((text) => notice('warn', 'start-warning', text)),
-        approval.needsReview || reviewed
+        live && (approval.needsReview || reviewed)
           ? h(
               'label',
               { class: 'osprey-switch-label opt-ack' },
@@ -234,12 +293,15 @@ export function mountReviewView(ctx) {
               'I have looked at the new version'
             )
           : null,
-        h(
-          'p',
-          { class: 'opt-foot-note' },
-          ...startsLine(state, approval.revision, config?.control_target || '')
-        ),
-        gate.enabled || !gate.reason
+        keepLine,
+        live
+          ? h(
+              'p',
+              { class: 'opt-foot-note' },
+              ...startsLine(state, approval.revision, config?.control_target || '')
+            )
+          : null,
+        gone || gate.enabled || !gate.reason
           ? null
           : h('p', { class: 'opt-foot-note opt-start-why', 'data-why': '', text: gate.reason }),
         h(
@@ -259,10 +321,43 @@ export function mountReviewView(ctx) {
     });
   }
 
+  /** The timer's turn: draw again, unless the view has left the inspector. */
+  function onKeepTimer() {
+    if (keepLine.isConnected) paint();
+  }
+
+  /**
+   * Draw the last state at the time now. Only what changed is drawn again:
+   * between two reads of the service, only the line on how long the draft is
+   * kept, until the draft is no longer kept.
+   */
+  function paint() {
+    if (!last) return;
+    const [state, screen] = last;
+    const keep = keepNow(state, Date.now());
+    const gone = keep.kind === 'gone';
+    const gate = gone ? GONE_GATE : screen.gate || NO_GATE;
+    const shown = screen.shown || { jobId: null, revision: null };
+    drawStage(state, screen, gone);
+    drawInspector(state, screen, gate, shown, gone);
+    keepLine.textContent = keep.text;
+    keepLine.dataset.keep = keep.kind;
+    keepLine.classList.toggle('is-warn', keep.warn);
+    shell.setPrimary({
+      label: 'Start run',
+      id: 'toolbar-start-btn',
+      disabled: !gate.enabled,
+      why: gate.reason,
+      detail: 'Starts exactly the stored draft shown in the inspector.',
+      key: JSON.stringify(['start', shown, gate.enabled, gate.reason]),
+      onClick: () => void actions.start(shown),
+    });
+    clearTimeout(keepTimer);
+    keepTimer = keep.next === null ? undefined : setTimeout(onKeepTimer, keep.next);
+  }
+
   return {
     update(state, screen) {
-      const gate = screen.gate || NO_GATE;
-      const shown = screen.shown || { jobId: null, revision: null };
       const config = screen.config;
       const env = draftEnv(state);
       // The objective's value now is read with each new reading of the knobs.
@@ -277,17 +372,12 @@ export function mountReviewView(ctx) {
           config.objective_name,
         ]);
       }
-      drawStage(state, screen);
-      drawInspector(state, screen, gate, shown);
-      shell.setPrimary({
-        label: 'Start run',
-        id: 'toolbar-start-btn',
-        disabled: !gate.enabled,
-        why: gate.reason,
-        detail: 'Starts exactly the stored draft shown in the inspector.',
-        key: JSON.stringify(['start', shown, gate.enabled, gate.reason]),
-        onClick: () => void actions.start(shown),
-      });
+      last = [state, screen];
+      paint();
+    },
+    unmount() {
+      clearTimeout(keepTimer);
+      last = null;
     },
   };
 }

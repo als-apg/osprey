@@ -250,14 +250,16 @@ export function createActions({ api, store, refresh, now = Date.now }) {
         dispatch({ type: 'setup/refused', issues: reasons, setupId });
         return false;
       }
+      // The service keeps the draft for a while from this save (draft-keep.js).
+      const at = now();
       // The revision of the read-back is the draft's from now on: a Start
       // before the next poll names it, not the one before the save.
       if (stored && revision) {
-        dispatch({ type: 'poll/config', jobId: id, revision, config: stored });
+        dispatch({ type: 'poll/config', jobId: id, revision, config: stored, at });
       }
       const note = savedMessage(kind, config, stored);
       const moved = stored ? movedKnobs(config, stored) : [];
-      dispatch({ type: 'setup/saved', note: { jobId: id, ...note, moved }, setupId });
+      dispatch({ type: 'setup/saved', note: { jobId: id, ...note, moved }, setupId, at });
       await refresh();
       return true;
     },
