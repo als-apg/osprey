@@ -491,7 +491,11 @@ class TestTheSelfTest:
         assert failed == []
         assert "failed: 0" in lines
         assert f"checks: {len(passed)}" in lines
-        assert len(passed) == 3 * sum((FIXTURE / case).is_dir() for case in selftest_module().CASES)
+        # One check of the syntax session, three of each recording session.
+        assert "pass every shipped file parses" in passed
+        assert len(passed) == 1 + 3 * sum(
+            (FIXTURE / case).is_dir() for case in selftest_module().CASES
+        )
 
     def test_the_fixture_names_no_host_path(self):
         text = "".join(p.read_text(encoding="utf-8") for p in outputs())

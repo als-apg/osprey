@@ -188,7 +188,9 @@ def is_marker(item: dict[str, Any]) -> bool:
 class TestSelfTest:
     def test_every_check_of_the_self_test_passed(self):
         rows = (FIXTURE / "selftest.txt").read_text(encoding="utf-8").splitlines()
-        assert rows[-2:] == ["checks: 6", "failed: 0"]
+        # One check of the syntax session, three of each recording session.
+        assert rows[-2:] == ["checks: 7", "failed: 0"]
+        assert "pass every shipped file parses" in rows
         assert all(r.startswith("pass ") for r in rows[1:-2])
 
     def test_the_sessions_ended_as_the_cases_say(self):
