@@ -37,6 +37,11 @@ checks and OUT/sources.sha256 the SHA-256 of each source the fixture depends
 on. ``test_mml_stub_fixture.py`` holds the records to the expected lists,
 without MATLAB. To refresh the fixture, run ``deploy_harness.sh`` and then this
 script on the host, and copy OUT/* into this folder.
+
+The first session parses every shipped .m file and runs none of them
+(``mml_syntax_check``): OUT/syntax/driver.json and OUT/syntax.log. If a file
+does not parse, the other sessions are not started and the self-test fails
+with that one check.
 """
 
 from __future__ import annotations
@@ -56,6 +61,10 @@ MATLAB = PACKAGE / "src/osprey_facility/layers/mml/matlab"
 OBSERVE = MATLAB / "observe"
 RECORD = MATLAB / "record"
 STUBS = MATLAB / "stubs"
+CHECK = MATLAB / "check"
+
+#: The time limit of the syntax session, in seconds.
+SYNTAX_LIMIT = 900
 
 #: Case -> (entry function, record point (file, line), time limit in seconds).
 CASES = {
@@ -136,10 +145,57 @@ def config(harness: Path, session: Path, case: str) -> dict:
     }
 
 
+def syntax_config(harness: Path) -> dict:
+    """The session that parses every shipped .m file and runs none of them."""
+    folders = [STUBS, OBSERVE, RECORD, CHECK, FIXTURE / "copy"]
+    listed = ", ".join(quote(str(f)) for f in folders)
+    return {
+        "copy": str(FIXTURE / "copy"),
+        "harness": str(harness),
+        "paths": [str(OBSERVE), str(RECORD), str(CHECK)],
+        "fallbacks": [],
+        "record_points": [],
+        "generic_entries": [],
+        "entry": f"mml_syntax_check({{{listed}}})",
+        "out": "${MML_SESSION}/out/observe",
+        "mask": "",
+        "time_limit": SYNTAX_LIMIT,
+    }
+
+
+def session(cfg_data: dict, target: Path, log: Path, wrapper: str, name: str) -> dict:
+    """Run one session through the driver and the wrapper; the driver's result."""
+    cfg = target / "config.json"
+    cfg.write_text(json.dumps(cfg_data, indent=1))
+    subprocess.run(
+        [
+            sys.executable,
+            str(OBSERVE / "mml_observe_driver.py"),
+            "--config",
+            str(cfg),
+            "--result",
+            str(target / "driver.json"),
+            "--log",
+            str(log),
+            "--",
+            wrapper,
+            "run",
+            "--session",
+            name,
+        ],
+        check=False,
+    )
+    cfg.unlink()
+    driver = json.loads((target / "driver.json").read_text())
+    driver.pop("seconds", None)
+    (target / "driver.json").write_text(json.dumps(driver, indent=1, sort_keys=True) + "\n")
+    return driver
+
+
 def sources() -> list[Path]:
     files = sorted(STUBS.rglob("*.m"))
     files += sorted(OBSERVE.rglob("*.m")) + [OBSERVE / "mml_observe_driver.py"]
-    files += sorted(RECORD.rglob("*.m"))
+    files += sorted(RECORD.rglob("*.m")) + sorted(CHECK.rglob("*.m"))
     files += sorted(
         p
         for p in FIXTURE.rglob("*")
@@ -159,38 +215,33 @@ def main() -> int:
     out.mkdir(parents=True)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     checks: list[tuple[str, bool]] = []
-    for case in CASES:
+    # First, before any session records anything: every shipped file parses.
+    syntax = out / "syntax"
+    syntax.mkdir()
+    parsed = session(
+        syntax_config(harness),
+        syntax,
+        out / "syntax.log",
+        args.wrapper,
+        f"stubs-selftest-{stamp}-syntax",
+    )
+    checks.append(("every shipped file parses", parsed["exit"] == 0 and not parsed["timed_out"]))
+    cases = CASES if checks[0][1] else {}
+    for case in cases:
         name = f"stubs-selftest-{stamp}-{case}"
         target = out / case
         target.mkdir()
-        cfg = target / "config.json"
-        cfg.write_text(json.dumps(config(harness, sessions / name, case), indent=1))
-        subprocess.run(
-            [
-                sys.executable,
-                str(OBSERVE / "mml_observe_driver.py"),
-                "--config",
-                str(cfg),
-                "--result",
-                str(target / "driver.json"),
-                "--log",
-                str(out / f"{case}.log"),
-                "--",
-                args.wrapper,
-                "run",
-                "--session",
-                name,
-            ],
-            check=False,
+        driver = session(
+            config(harness, sessions / name, case),
+            target,
+            out / f"{case}.log",
+            args.wrapper,
+            name,
         )
-        cfg.unlink()
         for part in ("observe", "stubs"):
             written = sessions / name / "out" / part
             if written.is_dir():
                 shutil.copytree(written, target / part)
-        driver = json.loads((target / "driver.json").read_text())
-        driver.pop("seconds", None)
-        (target / "driver.json").write_text(json.dumps(driver, indent=1, sort_keys=True) + "\n")
         checks.append((f"the {case} session ends by itself", not driver["timed_out"]))
         checks.append((f"the {case} session exits {EXITS[case]}", driver["exit"] == EXITS[case]))
         stopped = (target / "stubs/stop.json").is_file()
