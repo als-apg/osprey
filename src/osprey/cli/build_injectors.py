@@ -2712,7 +2712,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     2. Write ``services.server_fleet`` (``path`` and ``port``) and register it in
        ``deployed_services``. An authored port is kept; else the layout's
        ``server_fleet`` slot at this deployment's port base, the port
-       :func:`osprey.server_fleet_connection.fleet_url` resolves.
+       :func:`osprey.server_fleet_connection.fleet_url` resolves. Authored
+       ``mounts`` are kept too: what the deployment's roster sources read.
 
     Its role (it reads the target) is the bundled template's
     (``compose_generator.BUNDLED_SERVICE_ROLES``), which stages its
@@ -2754,6 +2755,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     if not port:
         port = default_port(SERVER_FLEET_SERVICE, base=resolve_port_base(config))
     block: dict[str, Any] = {"path": f"./services/{SERVER_FLEET_SERVICE}", "port": int(port)}
+    if isinstance(previous, Mapping) and previous.get("mounts"):
+        block["mounts"] = previous["mounts"]
     anchored_put(
         config["services"],
         SERVER_FLEET_SERVICE,

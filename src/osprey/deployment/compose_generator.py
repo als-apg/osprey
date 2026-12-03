@@ -3960,7 +3960,8 @@ def _refuse_protected_app_mounts(config):
     """Refuse a deployment's ``mounts`` on an application container that expose a protected path.
 
     ``apps.<name>.services.<key>.mounts`` binds host paths read-only into a
-    ``runtime: osprey`` container. Read-only still shows what is there, so a
+    ``runtime: osprey`` container, and ``services.server_fleet.mounts`` into the
+    server fleet service. Read-only still shows what is there, so a
     source that is, is inside or holds a path :func:`_protected_mount` names is
     refused, as it is for an ``image:`` fragment's binds.
 
@@ -3974,7 +3975,11 @@ def _refuse_protected_app_mounts(config):
     for key, block in services.items():
         if not isinstance(block, Mapping) or not block.get("mounts"):
             continue
-        axis = f"apps.{block.get('app', key)}.services.{key}.mounts"
+        axis = (
+            f"apps.{block['app']}.services.{key}.mounts"
+            if block.get("app")
+            else f"services.{key}.mounts"
+        )
         for mount in block["mounts"]:
             source = str(mount["source"])
             words = "a path unknown at render time" if _interpolates(source) else None
