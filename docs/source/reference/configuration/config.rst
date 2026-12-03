@@ -1242,8 +1242,12 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
        CSV export. Default ``5000``.
    * - ``channel_directory.display.server_health_suffixes``
      - The name suffix of the channel that holds each health role of a server
-       (``heartbeat``, ``uptime``, ``engineer``). Default
-       ``{heartbeat: HEARTBEAT, uptime: UPTIME}``.
+       (``heartbeat``, ``uptime``, ``engineer``). A channel holds a role when
+       its name ends with the suffix, so a separator such as ``:`` is part of
+       the suffix. Default ``{heartbeat: HEARTBEAT, uptime: UPTIME}``. The
+       roles listed lay over the default: ``{heartbeat: ":HB"}`` changes the
+       heartbeat and keeps ``uptime``. A role set to ``null`` has no suffix,
+       and no channel is looked up for it.
    * - ``channel_directory.display.engineer_property``
      - The directory property that names the engineer of a server. Default
        ``Engineer``.
@@ -1318,7 +1322,8 @@ requirement (:doc:`/how-to/deploy-project/project-image`).
 and which channels show its health. A server that no roster source assigns a
 class has the default class: its liveness channel is the ``heartbeat`` of
 ``channel_directory.display.server_health_suffixes``, judged as a counter, and
-it has no health channel, so it is never degraded. A named class gives
+it has no health channel, so it is never degraded. With ``heartbeat: null``
+there the default class has no liveness channel. A named class gives
 ``liveness`` with a ``kind`` (``counter``: alive when it moves; ``status``:
 alive when it answers) and a list of ``health`` channels, each with a
 ``good`` range ``[low, high]`` where one side may be ``null``. Each channel is
@@ -1372,7 +1377,8 @@ An EPICS facility with ChannelFinder, the Phoebus alarm services and caPutLog:
      display:
        # Shown first on the page of a channel.
        detail_properties: [recordDesc, iocName, hostName]
-       server_health_suffixes: {heartbeat: HEARTBEAT, uptime: UPTIME}
+       # The heartbeat of a server is <name>:HB here; uptime keeps its default.
+       server_health_suffixes: {heartbeat: ":HB"}
      alarm_log:
        type: phoebus_alarm_logger
        settings:
