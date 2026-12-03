@@ -3,7 +3,7 @@
  * completed, failed and cancelled screens and of a past run says for a given
  * state, which actions it offers and which action a click calls, the switch
  * between the chart area's views, the reads it asks for and what it redraws.
- * "Run again" opens a set-up and starts nothing; there is no Restore and no
+ * "Run again" asks for a new draft and starts nothing; there is no Restore and no
  * run control; the service's reason for a stop is shown. The inspector's
  * parts are tested in outcome-inspector.test.mjs, the Knobs view in
  * outcome-knobs.test.mjs.
@@ -211,7 +211,7 @@ describe('a failed run', () => {
 });
 
 describe('the actions of an outcome', () => {
-  test('Run again opens a set-up from the stored config; nothing starts, nothing restores', () => {
+  test('Run again asks for a draft from the stored config; nothing starts, nothing restores', () => {
     const c = context();
     const { state } = show(c, endedRun('cancelled'));
     const spec = c.setPrimary.mock.calls.at(-1)?.[0];

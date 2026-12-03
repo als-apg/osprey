@@ -538,7 +538,7 @@ export function mountOutcomeView(ctx) {
         id: 'run-again-primary',
         disabled: !config,
         why: NO_CONFIG_WHY,
-        detail: 'Opens a new set-up from these settings. Writes nothing.',
+        detail: 'Makes a new draft from these settings for review. Starts nothing.',
         key: `again:${primary}`,
         onClick: () => actions.runAgain(config),
       });

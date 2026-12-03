@@ -110,7 +110,8 @@ Rules:
 | `compareWith(forKey, runId)`, `stopComparing()` | Reads the stored run `runId` into `state.compare`, for the ended run with the key `forKey`, or removes the comparison. Only the answer to the newest read is kept (`createLatestRequest`). |
 | `setFilter(text)` | Filters the stored runs. |
 | `newRun()` | Opens an empty set-up. It names no target. |
-| `runAgain(config)` | Opens a new set-up from a stored config: its environment and target, with `setup.from` set to the `OptimizationConfig` fields of the config. Writes nothing. A null config does nothing. |
+| `runAgain(config)` | "Run again": makes a new draft from the `OptimizationConfig` fields of a stored config through the relay, and the review of that draft shows. Nothing starts. One at a time. When the service refuses the config, the set-up opens seeded with it and holds each reason. A null config does nothing. |
+| `setUpFrom(config)` | Opens a new set-up from a stored config: its environment and target, with `setup.from` set to the `OptimizationConfig` fields of the config. Writes nothing. |
 | `editDraft()` | Opens the set-up of the current draft. |
 | `closeSetup()` | Closes the set-up and shows the present. |
 | `setSetupWhere(environment, target)` | Names the environment and target of the set-up (the toolbar follows). |

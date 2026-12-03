@@ -739,16 +739,15 @@ describe('a run active beside a newer draft', () => {
   });
 });
 
-test('run again opens a new set-up from a stored config and writes nothing', async () => {
-  const { panel, calls } = await bootPanel();
-  const writes = () => calls.filter((c) => c.method !== 'GET').length;
-  const before = writes();
-  panel.actions.runAgain(storedConfig({ control_target: 'standin' }));
-  expect(screenId()).toBe('setup');
-  expect(panel.store.state.setup).toMatchObject({ jobId: null, target: 'standin' });
-  expect(panel.store.state.setup?.from?.control_target).toBe('standin');
-  panel.actions.runAgain(null);
-  expect(writes()).toBe(before);
+test('run again makes a draft through the relay and shows its review, not the set-up', async () => {
+  const { panel, calls, world, state } = await bootPanel();
+  world.current = 'j2';
+  await panel.actions.runAgain(storedConfig({ control_target: 'standin' }));
+  expect(posts(calls)).toEqual(['/relay/optimizations']);
+  expect(world.created.control_target).toBe('standin');
+  expect(state().setup).toBeNull();
+  await vi.waitFor(() => expect(state().job?.job_id).toBe('j2'));
+  expect(screenId()).toMatch(/^review/);
 });
 
 test('every write goes through relay/', async () => {

@@ -43,15 +43,61 @@ function setup({ revision = 'rev-after-save', hold = Promise.resolve() } = {}) {
   return { store, actions, calls, writes };
 }
 
-test('run again from a stored run sends only fields the service accepts', async () => {
+test('run again makes a draft from a stored run, with only fields the service accepts', async () => {
   const { store, actions, writes } = setup();
   // A stored run's config carries the initial point the service added to it.
   const stored = /** @type {any} */ ({ ...storedConfig(), snapshots: { initial: { phase_a: 0 } } });
-  actions.runAgain(stored);
-  const from = /** @type {Record<string, unknown>} */ (store.state.setup?.from);
-  expect('snapshots' in from).toBe(false);
-  await actions.saveDraft(/** @type {any} */ ({ ...from }), 'create');
+  await actions.runAgain(stored);
+  expect(writes().map((w) => [w.method, w.url])).toEqual([['POST', '/relay/optimizations']]);
   expect(Object.keys(writes()[0].body)).not.toContain('snapshots');
+  // No set-up opens: the draft is read back for its review.
+  expect(store.state.setup).toBeNull();
+  expect(store.state.approval).toMatchObject({ jobId: 'j1', revision: 'rev-after-save' });
+  expect(store.state.saveNote).toMatchObject({ jobId: 'j1' });
+  await actions.runAgain(null);
+  expect(writes()).toHaveLength(1);
+});
+
+test('a second run again while one is in flight sends nothing', async () => {
+  /** @type {() => void} */
+  let release = () => {};
+  const hold = new Promise((resolve) => (release = () => resolve(undefined)));
+  const { actions, writes } = setup({ hold });
+  const first = actions.runAgain(storedConfig());
+  await actions.runAgain(storedConfig());
+  release();
+  await first;
+  expect(writes()).toHaveLength(1);
+});
+
+test('a run again the service refuses opens the set-up seeded with the config, holding each reason', async () => {
+  const detail = [{ loc: ['body', 'n_iterations'], msg: 'Input should be greater than 0' }];
+  /** @type {typeof fetch} */
+  const fetchImpl = async () => new Response(JSON.stringify({ detail }), { status: 422 });
+  const store = createStore();
+  const actions = createActions({
+    api: createApi({ prefix: '', fetchImpl }),
+    store,
+    refresh: vi.fn(async () => {}),
+  });
+  await actions.runAgain(storedConfig({ control_target: 'standin' }));
+  expect(store.state.setup).toMatchObject({
+    jobId: null,
+    target: 'standin',
+    issues: ['n_iterations: Input should be greater than 0'],
+  });
+  expect(store.state.setup?.from?.control_target).toBe('standin');
+});
+
+test('setting a run up again from a stored config opens a seeded set-up and writes nothing', () => {
+  const { store, actions, writes } = setup();
+  const stored = /** @type {any} */ ({ ...storedConfig(), snapshots: { initial: { phase_a: 0 } } });
+  actions.setUpFrom(stored);
+  expect(store.state.setup).toMatchObject({ jobId: null, environment: 'injector' });
+  const from = /** @type {Record<string, unknown>} */ (store.state.setup?.from ?? {});
+  expect(from.environment_name).toBe('injector');
+  expect('snapshots' in from).toBe(false);
+  expect(writes()).toHaveLength(0);
 });
 
 test('a second save while one is in flight sends nothing', async () => {

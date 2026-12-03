@@ -265,8 +265,10 @@ export function outcomeInspector({
       id: 'run-again-btn',
       text: 'Run again',
       disabled: !config,
-      title: config ? 'Set up a new run from these settings' : NO_CONFIG_WHY,
-      'data-tip-detail': config ? 'Opens a new set-up from these settings. Writes nothing.' : null,
+      title: config ? 'Make a new draft from these settings' : NO_CONFIG_WHY,
+      'data-tip-detail': config
+        ? 'Makes a new draft from these settings and shows it for review. Starts nothing.'
+        : null,
       onclick: onRunAgain,
     }),
   };

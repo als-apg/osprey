@@ -353,8 +353,8 @@ describe('how long the draft is kept', () => {
   });
 
   test('when the time is over, Start is held and the screen says so', () => {
-    const runAgain = vi.fn();
-    const t = mountWith(mountReviewView, aged(10 * MIN - 2000), { runAgain });
+    const setUpFrom = vi.fn();
+    const t = mountWith(mountReviewView, aged(10 * MIN - 2000), { setUpFrom });
     expect(startBtn(t.inspector).disabled).toBe(false);
     vi.advanceTimersByTime(2000);
 
@@ -375,7 +375,7 @@ describe('how long the draft is kept', () => {
     const again = /** @type {HTMLButtonElement} */ (t.stage.querySelector('button'));
     expect(again.textContent).toBe('Set it up again');
     again.click();
-    expect(runAgain).toHaveBeenCalledWith(storedConfig());
+    expect(setUpFrom).toHaveBeenCalledWith(storedConfig());
   });
 
   test('when the poll finds the draft gone, the review says so in place of a raw refusal', () => {

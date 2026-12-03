@@ -85,6 +85,8 @@ export function createActions({ api, store, refresh, now = Date.now }) {
   let catalog = null;
   /** The read of the run compared with: only the newest pick's answer lands. */
   const comparing = createLatestRequest();
+  /** A "run again" whose draft is being made: a second press sends nothing. */
+  let again = false;
 
   /** Read the environments and the model files again; one read at a time. */
   function loadCatalog() {
@@ -102,6 +104,26 @@ export function createActions({ api, store, refresh, now = Date.now }) {
     dispatch(event);
     const { environments, models } = store.state;
     if (environments.error || models.error) void loadCatalog();
+  }
+
+  /**
+   * Open a new set-up from a stored config: its environment and target, with
+   * the config in `state.setup.from` to seed the form. Nothing is written.
+   *
+   * @param {OptimizationConfig} config
+   * @returns {number} the id of the set-up opened
+   */
+  function setUpFrom(config) {
+    const id = ++setups;
+    openSetup({
+      type: 'setup/open',
+      jobId: null,
+      environment: config.environment_name || '',
+      target: config.control_target || '',
+      from: configBody(config),
+      id,
+    });
+    return id;
   }
 
   /**
@@ -202,22 +224,48 @@ export function createActions({ api, store, refresh, now = Date.now }) {
       openSetup({ type: 'setup/open', jobId: null, environment: '', target: '', id: ++setups });
     },
     /**
-     * Open a new set-up from a stored config ("run again"): its environment
-     * and target, with the config in `state.setup.from` to seed the form.
-     * Nothing is written. A null config does nothing.
+     * Open a new set-up seeded with a stored config; nothing is written.
+     *
+     * @param {OptimizationConfig} config
+     */
+    setUpFrom(config) {
+      setUpFrom(config);
+    },
+    /**
+     * "Run again": make a new draft from a stored config, as stored, and show
+     * its review; the draft is changed from there (Edit draft). Nothing
+     * starts. A config the service refuses now opens the set-up seeded with
+     * it, holding each reason, so it can be put right. A null config does
+     * nothing.
      *
      * @param {OptimizationConfig|null} config
      */
-    runAgain(config) {
-      if (!config) return;
-      openSetup({
-        type: 'setup/open',
-        jobId: null,
-        environment: config.environment_name || '',
-        target: config.control_target || '',
-        from: configBody(config),
-        id: ++setups,
-      });
+    async runAgain(config) {
+      if (!config || again) return;
+      again = true;
+      try {
+        const body = configBody(config);
+        const { error, issues, id, stored, revision } = await save(api, null, body);
+        if (error || !id) {
+          const setupId = setUpFrom(config);
+          const reasons = issues?.length ? issues : [error || 'the draft was refused'];
+          dispatch({ type: 'setup/refused', issues: reasons, setupId });
+          return;
+        }
+        const at = now();
+        if (stored && revision) {
+          dispatch({ type: 'poll/config', jobId: id, revision, config: stored, at });
+        }
+        const note = savedMessage('create', body, stored);
+        const moved = stored ? movedKnobs(body, stored) : [];
+        // Set-up ids start at 1, so 0 names none: an open set-up is left
+        // alone, and the note and the time the draft is kept from are set.
+        // The poll then reads the draft as the current job.
+        dispatch({ type: 'setup/saved', note: { jobId: id, ...note, moved }, setupId: 0, at });
+        await refresh();
+      } finally {
+        again = false;
+      }
     },
     /** Open the set-up of the current draft. */
     editDraft() {

@@ -145,7 +145,7 @@ export function mountReviewView(ctx) {
 
   /** @param {import('./approval-model.js').OptimizationConfig|null} config */
   function setUpAgain(config) {
-    if (config) actions.runAgain(config);
+    if (config) actions.setUpFrom(config);
     else actions.newRun();
   }
 
