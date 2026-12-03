@@ -1328,6 +1328,113 @@ class TestLoginAndTrust:
             await connector.connect({"url": "https://archiver.example.org", "timeout": 60})
 
 
+class TestInstanceStatus:
+    """``instance_status`` reads ``getInstanceMetrics``, whose values are all strings."""
+
+    _MGMT = "https://archiver.example.com:17665/mgmt/bpl"
+    _INSTANCE = {
+        "instance": "appliance0",
+        "status": "Working",
+        "pvCount": "74,816",
+        "connectedPVCount": "28,628",
+        "disconnectedPVCount": "46,188",
+        "eventRate": "60.98",
+        "dataRate": "95,930.8",
+    }
+
+    @pytest.fixture
+    def appliance(self):
+        """Patch the opener: answer with ``answer["reply"]``, record the URLs and timeouts."""
+        urls: list[str] = []
+        answer: dict[str, object] = {}
+
+        def mock_open(req, timeout=None):  # noqa: ARG001 - stands in for the opener
+            urls.append(req.full_url)
+            reply = answer["reply"]
+            if isinstance(reply, Exception):
+                raise reply
+            return _make_open_response(reply)
+
+        with patch("urllib.request.OpenerDirector.open", side_effect=mock_open):
+            yield urls, answer
+
+    async def _connected(self, **settings):
+        connector = EPICSArchiverConnector()
+        await connector.connect(
+            {"url": "https://archiver.example.com", "management_url": self._MGMT, **settings}
+        )
+        return connector
+
+    @pytest.mark.asyncio
+    async def test_a_working_instance(self, appliance):
+        urls, answer = appliance
+        answer["reply"] = [self._INSTANCE]
+        connector = await self._connected()
+
+        assert await connector.instance_status() == [
+            {"instance": "appliance0", "status": "Working", "channels": 74816, "connected": 28628}
+        ]
+        assert urls == [f"{self._MGMT}/getInstanceMetrics"]
+
+    @pytest.mark.asyncio
+    async def test_a_cluster_answers_one_row_per_instance(self, appliance):
+        _, answer = appliance
+        answer["reply"] = [self._INSTANCE, {"instance": "appliance1", "status": "Starting"}]
+        connector = await self._connected()
+
+        second = (await connector.instance_status())[1]
+
+        assert second == {
+            "instance": "appliance1",
+            "status": "Starting",
+            "channels": None,
+            "connected": None,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reply", [[], {"status": "Working"}, ["appliance0"], "Working"])
+    async def test_another_reply_is_refused(self, appliance, reply):
+        _, answer = appliance
+        answer["reply"] = reply
+        connector = await self._connected()
+
+        with pytest.raises(ValueError, match="getInstanceMetrics"):
+            await connector.instance_status()
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_interface_raises(self, appliance):
+        _, answer = appliance
+        answer["reply"] = urllib.error.URLError("refused")
+        connector = await self._connected()
+
+        with pytest.raises(ConnectorUnavailableError, match="17665/mgmt/bpl"):
+            await connector.instance_status()
+
+    @pytest.mark.asyncio
+    async def test_without_the_key_there_is_nothing_to_ask(self, appliance):
+        urls, _ = appliance
+        connector = EPICSArchiverConnector()
+        await connector.connect({"url": "https://archiver.example.com"})
+
+        with pytest.raises(RuntimeError, match="archiver.settings.management_url"):
+            await connector.instance_status()
+        assert urls == []
+
+    @pytest.mark.asyncio
+    async def test_the_deadline_is_the_callers(self):
+        import time
+
+        connector = await self._connected()
+
+        def slow(req, timeout=None):  # noqa: ARG001 - stands in for the opener
+            time.sleep(0.5)
+            return _make_open_response([self._INSTANCE])
+
+        with patch("urllib.request.OpenerDirector.open", side_effect=slow):
+            with pytest.raises(TimeoutError, match="0.05"):
+                await connector.instance_status(timeout=0.05)
+
+
 class TestManagementLoginScope:
     """The login goes to the origin of ``url`` only, whichever interface is asked."""
 
