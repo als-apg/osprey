@@ -2474,7 +2474,11 @@ def _render_project(
         missing_posture_errors,
     )
     from .build_profile_archiver import va_archiver_config_overrides
-    from .build_profile_deploy import deploy_config_overrides, profile_dispatch_tier
+    from .build_profile_deploy import (
+        deploy_config_overrides,
+        profile_dispatch_tier,
+        web_image_axis_overrides,
+    )
     from .build_profile_health import health_config_overrides
     from .build_profile_panels import (
         apply_panel_selection,
@@ -2682,6 +2686,8 @@ def _render_project(
         derived_by_block = {
             "layout": layout_port_fill(build_profile.config, _profile_port_base(build_profile)),
             "deploy": deploy_config_overrides(build_profile.deploy, build_profile.config),
+            # The web tier's registry and tag, following the stack-wide axes.
+            "images": web_image_axis_overrides(build_profile.deploy, build_profile.config),
             "modules.web_terminals": health_config_overrides(build_profile.config),
             "graphdb": graphdb_corpus_fill(build_profile.config),
             "project_name": derived_renders(

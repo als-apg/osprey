@@ -196,41 +196,54 @@ The project image (dispatch worker, ARIEL sync, record archive, history page) ha
 is prebuilt or every one of those services it deploys names another image
 (``OSPREY_WORKER_IMAGE`` or ``services.<name>.image``).
 
-The web tier names its registry separately
-------------------------------------------
+.. _deployment-one-registry-one-tag:
+
+One registry and one tag for the whole deployment
+-------------------------------------------------
 
 The web tier — the landing page and the one containerized terminal per
-operator, described in :doc:`/how-to/web-terminal/multi-user/index` — carries
-its own, older spelling of the registry and tag axes, and the two vocabularies
-coexist rather than merging:
+operator, described in :doc:`/how-to/web-terminal/multi-user/index` — reads its
+own keys for the registry and the tag. A profile does not write them: the
+build fills them from the two axes, so a deployment states its registry once
+and its tag once.
 
 .. list-table::
    :header-rows: 1
-   :widths: 24 38 38
+   :widths: 20 30 50
 
    * -
-     - Service images
-     - Web tier
+     - A profile states
+     - The build fills, where the profile leaves it unstated
    * - Registry
-     - ``images.registry`` / ``OSPREY_IMAGE_REGISTRY``
+     - ``deploy.registry.url``, in a ``deploy:`` block in registry mode
+     - ``images.registry`` and ``registry.url``
+   * - Registry, with no ``deploy:`` block
+     - ``images.registry``
      - ``registry.url``
    * - Tag
-     - ``images.tag`` / ``OSPREY_IMAGE_TAG``
+     - ``images.tag``
      - ``modules.web_terminals.image_tag``
+   * - The host never builds
+     - ``deploy.image_source: registry`` (the block's default)
+     - ``modules.web_terminals.image_source`` and ``prebuilt_images: true``
 
-Neither pair reaches the other's images. ``images.registry`` does not move the
-web images, and ``registry.url`` does not move the service images. A
-deployment that mirrors everything sets both pairs, and sets them to the same
-place — that is the one case where the divergence costs you a line of config
-rather than nothing. A profile with a ``deploy:`` block in registry mode does
-not write ``registry.url`` itself, because the build fills it from
-``deploy.registry.url`` (see :ref:`multi-user-registry-images`).
+Moving a deployment to another tag is then one edit, to ``images.tag``.
 
-Whether the web tier pulls those images or builds them on the deploy host is a
-third, separate setting: ``modules.web_terminals.image_source``
-(``registry``, the default, or ``local``). It is unrelated to the axes, and it
-is also the setting that governs the web-terminal and auth-sidecar builds — see
-below.
+Every filled key is still a key of its own. A profile that states
+``registry.url``, ``modules.web_terminals.image_tag``, ``images.registry`` or
+``prebuilt_images`` under ``config:`` keeps what it wrote, so a deployment that
+pulls its terminals from another registry, or pins them at another tag, says so
+with that one key. ``osprey build`` prints each key it filled and the block it
+came from.
+
+A registry-mode ``deploy:`` block with no ``images.tag`` pulls every image at
+``latest``, the tag the web tier defaults to. ``OSPREY_IMAGE_REGISTRY`` and
+``OSPREY_IMAGE_TAG`` move the service images for one shell and do not reach
+the web tier, whose keys the build fills from the profile.
+
+``modules.web_terminals.image_source`` (``registry``, the default, or
+``local``) is the setting that governs the web-terminal and auth-sidecar
+builds; see :ref:`multi-user-registry-images`.
 
 .. _deployment-mirror-channel:
 
@@ -258,7 +271,9 @@ fails at ``up`` on the image it forgot:
        ghcr.io and needs its row. The agent record's ClickHouse store has no
        variable: the profile's ``agent_record.clickhouse.image`` names it.
    * - The web tier's images, auth sidecar included
-     - ``registry.url`` plus ``modules.web_terminals.image_tag``.
+     - Nothing more: they follow ``images.registry`` and ``images.tag``.
+       ``registry.url`` and ``modules.web_terminals.image_tag`` point them
+       somewhere else.
    * - nginx
      - ``images.base_registry`` reaches it too.
        ``modules.web_terminals.nginx_image`` names it outright; **that key
@@ -272,16 +287,14 @@ fails at ``up`` on the image it forgot:
      tag: "2026.08.1"
      base_registry: registry.example.org/dockerhub
 
-   registry:
-     url: registry.example.org/accelerator
-
    services:
      bluesky:
        tiled_image: registry.example.org/mirror/tiled:0.2.18
 
-   modules:
-     web_terminals:
-       image_tag: "2026.08.1"
+The web tier needs no line of its own here: the build fills ``registry.url``
+and ``modules.web_terminals.image_tag`` from the two axes. A profile with a
+registry-mode ``deploy:`` block leaves ``images.registry`` out as well, because
+``deploy.registry.url`` already names it.
 
 Copy only the rows for services you actually deploy — the upstream pins for a
 service that is not in ``deployed_services`` are never rendered.
@@ -332,21 +345,29 @@ The switch covers both ways a build can start
   not on the host. The switch passes ``--no-build``, so compose starts what is
   there instead.
 
-**What the switch does not reach.** It governs compose's implicit builds only.
-The web-terminal images and the auth sidecar are built explicitly, by a different
-mechanism, and stay governed by ``modules.web_terminals.image_source``: a host
-that cannot build at all needs ``image_source: registry`` *as well as*
-``prebuilt_images``. Setting only one of the two is the usual way a genuinely
-build-less host still ends up trying to build something.
+**A registry-mode deploy block turns it on.** ``deploy.image_source: registry``
+says the host pulls what CI built, so the build writes ``prebuilt_images: true``
+into the rendered config beside the web tier's ``image_source``, and nothing on
+that host builds. A host that pulls its terminals and still builds its service
+images states ``prebuilt_images: false`` under ``config:``, and that value is
+kept.
+
+**What the switch does not reach on its own.** It governs compose's implicit
+builds only. The web-terminal images and the auth sidecar are built explicitly,
+by a different mechanism, and stay governed by
+``modules.web_terminals.image_source``. A profile with no ``deploy:`` block
+that sets ``prebuilt_images`` by hand therefore also leaves ``image_source`` at
+``registry``, its default; one that sets ``image_source: local`` still builds
+its terminals.
 
 Nothing checks up front that the tags are really present. A missing one
 surfaces as compose's own ``No such image`` error, which names the image to
 load or pull.
 
 Together with the mirror settings above, the pull-only shape of a restricted
-deployment is: point all four image channels at the mirror, set
-``prebuilt_images: true``, and set ``modules.web_terminals.image_source:
-registry``.
+deployment is a registry-mode ``deploy:`` block, ``images.tag`` and the
+upstream mirror. With no ``deploy:`` block it is ``images.registry``,
+``images.tag``, the upstream mirror and ``prebuilt_images: true``.
 
 .. _deployment-build-cache:
 

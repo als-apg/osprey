@@ -1658,6 +1658,12 @@ Two things about *when* and *where* this applies are worth having straight:
   is what it always was — ``<project>:local`` and its siblings — so a
   deployment that never heard of them is unaffected.
 
+The web tier's images follow the same two axes: the build fills
+``registry.url`` and ``modules.web_terminals.image_tag`` from the config keys
+wherever the profile leaves them unstated
+(:ref:`deployment-one-registry-one-tag`). The two environment variables do not reach
+them.
+
 The axes never touch an upstream pin. Prefixing ``mongo:7`` with your
 registry would name an image that exists in no registry.
 ``images.base_registry`` moves the Docker Hub ones onto a mirror; a ``services.<name>.image`` pin moves one.

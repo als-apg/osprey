@@ -149,7 +149,9 @@ keys:
     evidence: 'bool\(config\.get\("prebuilt_images", False\)\)'
     note: >-
       Turns the deploy's image builds off, so it starts containers from the
-      tags already on the host. OSPREY_PREBUILT_IMAGES outranks it.
+      tags already on the host. OSPREY_PREBUILT_IMAGES outranks it. The build
+      writes it as true for a profile whose deploy block is in registry mode
+      and whose config: block does not state it.
     default: false
   compose_up_timeout:
     rendered: false
@@ -173,8 +175,9 @@ keys:
     evidence: 'url = registry_cfg\.get\("url"\)'
     note: >-
       The registry every registry-mode web-terminal image is named under. The
-      refusal for registry mode with no url names both spellings: the
-      profile's deploy.registry.url, or this key in its config: block.
+      build fills it from the profile's deploy.registry.url, or from
+      images.registry, when the config: block does not state it. The refusal
+      for registry mode with no url names all three.
     default: no-fallback
     default_note: >-
       registry-mode web terminals are refused with no url (REGISTRY_MODE_MISSING_URL)
@@ -4417,7 +4420,9 @@ keys:
   modules.web_terminals.image_tag:
     rendered: false
     evidence: 'raw = web_terminals\.get\("image_tag"\)'
-    note: $VAR references are expanded at render time.
+    note: >-
+      $VAR references are expanded at render time. The build fills it from
+      images.tag when the profile's config: block does not state it.
     default: latest
   modules.web_terminals.nginx_image:
     rendered: false
