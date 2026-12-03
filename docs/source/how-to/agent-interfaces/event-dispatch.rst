@@ -502,27 +502,39 @@ The agent reads an event's ``timestamp`` in the facility zone that
 A webhook body reaches the agent as it was sent, times included. The dispatcher
 keeps its own history in UTC.
 
+.. _dispatch-reaching-the-machine:
+
 Reaching the Machine
 ====================
 
 A trigger's ``source:`` decides what wakes it. ``webhook`` and ``cron`` need
 nothing from the network. ``epics_ca`` monitors channels and does. On a site
 where those channels live behind a gateway, the dispatcher has to be told where
-the gateway is. Both halves of the pair take that from the deployment's
-env chain, through one profile key:
+the gateway is, and it reads that from the deployment's env chain:
+
+.. code-block:: bash
+
+   # .env (or .env.shared)
+   EPICS_CA_ADDR_LIST=ca-gateway.example.org:5064
+   EPICS_CA_AUTO_ADDR_LIST=NO
+
+There is nothing to add to the profile. When a trigger in your file uses
+``source: epics_ca``, the build hands the dispatcher's container
+``EPICS_CA_ADDR_LIST``, ``EPICS_CA_AUTO_ADDR_LIST`` and
+``EPICS_CA_NAME_SERVERS`` from the env chain, so the values rotate with an edit
+and a restart. A worker reads the whole chain, so a run acting on what a
+trigger saw searches Channel Access the same way. The dispatcher's ``epics_ca``
+triggers watch through an EPICS connector that takes its gateway from these
+variables alone, not from the ``gateways`` under ``control_system``.
+
+Any other host variable the pair needs is named once, in ``dispatch.env``, and
+passed through to both containers as ``NAME: ${NAME}``:
 
 .. code-block:: yaml
 
    dispatch:
      triggers: my_triggers.yml
-     env: [EPICS_CA_ADDR_LIST, EPICS_CA_NAME_SERVERS]
-
-Each name is passed through to both containers as ``NAME: ${NAME}``, so the
-values live in ``.env`` / ``.env.shared`` and rotate with an edit and a restart.
-The worker gets the same list as the dispatcher: a run acting on what a trigger
-saw has to be able to see it too. The dispatcher's ``epics_ca`` triggers watch
-through an EPICS connector that takes its gateway from these variables alone,
-not from the ``gateways`` under ``control_system``.
+     env: [EPICS_CA_MAX_ARRAY_BYTES]
 
 The worker's own reach is a separate question, and it is a network one. A
 dispatched job runs the same OSPREY agent a web terminal runs, so it reaches

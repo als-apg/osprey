@@ -151,6 +151,11 @@ drop would each be a new one. To write a trigger source:
    ``osprey.dispatch.pool.QueueFullError`` when the queue is full. What happens
    then is the source's decision; every shipped source logs the event and
    drops it.
+#. If the source reads settings from the dispatcher's environment, name the
+   variables in a ``host_env`` class attribute, a tuple of names. A deployment
+   whose triggers use the source then has them handed to the dispatcher's
+   container from its env chain. The build reads the attribute, so this needs
+   the package installed where ``osprey build`` runs too.
 #. Declare the class as an entry point (below) and install the package where
    the dispatcher runs.
 
