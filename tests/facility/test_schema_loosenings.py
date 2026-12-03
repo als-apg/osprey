@@ -192,6 +192,7 @@ def test_scenario_record_shape(core: dict) -> None:
         "archiver",
         "logbook",
         "sessions",
+        "requests",
         "drivers",
         "couple",
         "noise",
