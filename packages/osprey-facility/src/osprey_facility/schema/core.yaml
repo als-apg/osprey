@@ -1145,6 +1145,21 @@ classes:
           approved?}` or `{answer}`. `channels` lists every channel a turn
           names, `logbook_ids` every logbook entry it cites, from `nominal` or
           this scenario.
+      requests:
+        range: Any
+        multivalued: true
+        list_elements_ordered: true
+        description: >-
+          `[{kind, title, text, sender, when, facts?, origin?, thread?,
+          outcome?}]`, requests and notices people filed before the scenario
+          starts. `kind` is one of `publish`, `access`, `machine_data`,
+          `environment`, `problem`, `agent`, `notice`; `sender` is a login;
+          `facts` maps a name to a scalar; `origin` names where the request was
+          filed from. A `thread` item is `{author, when, text}`; `outcome` is
+          `{state, by, when?, reason?}` with `state` one of `accepted`, `live`,
+          `declined` (which states a `reason`) or `withdrawn`, and a `notice`
+          only ever `withdrawn`. Every `when` is `{days_ago, time}`, as in
+          `logbook`, and none lies before the request's own.
       drivers:
         range: Any
         description: >-

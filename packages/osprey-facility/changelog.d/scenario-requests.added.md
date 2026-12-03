@@ -1,0 +1,1 @@
+A scenario states `requests`, the requests and notices people filed before it starts, each with its kind, sender, time, facts, origin, thread and outcome; the build stops `value-invalid` on an unknown kind, a decline without a reason, or a notice accepted, made live or declined.
