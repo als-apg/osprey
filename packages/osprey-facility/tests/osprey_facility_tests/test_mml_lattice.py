@@ -38,8 +38,8 @@ def _write(root: Path, rows: list[str], form: list[str], deck: dict | None = Non
                 "FamName": "S_1",
                 "Length": 0.2,
                 "PassMethod": "StrMPoleSymplectic4Pass",
-                "PolynomA": [0.0, 0.0, 0.0],
-                "PolynomB": [0.0, 0.0, -3.0],
+                "Skew": [0.0, 0.0, 0.0],
+                "Normal": [0.0, 0.0, -3.0],
             },
         ],
         "properties": {"energy": ENERGY_EV},
@@ -64,12 +64,12 @@ def _rows(extra: list[str] | None = None) -> list[str]:
         ".L{2}.FamName,element name,ml-only,only/names.csv#path=.L{2}.FamName/value,,,,",
         ".L{2}.PassMethod,pass method,generic,decks/ring.json#elements/1/PassMethod,,,,",
         ".L{2}.Length,lattice element,generic,decks/ring.json#elements/1/Length,,,,",
-        ".L{2}.PolynomA,lattice element,generic,decks/ring.json#elements/1/PolynomA,,,,",
+        ".L{2}.Skew,lattice element,generic,decks/ring.json#elements/1/Skew,,,,",
         *(extra or []),
     ]
 
 
-_FORM = [".AD.Energy,unit,GeV from eV", ".L{2},fields,FamName;Length;PassMethod;PolynomA"]
+_FORM = [".AD.Energy,unit,GeV from eV", ".L{2},fields,FamName;Length;PassMethod;Skew"]
 
 
 def _run(facility: Path, *, strict: bool = True) -> gen.Generated:
@@ -87,10 +87,10 @@ def test_the_hook_forms_a_cell_of_element_structs(tmp_path: Path) -> None:
     assert isinstance(part, Cell) and part.size == (2, 1)
     first, second = part.data
     assert isinstance(first, Struct) and first.fields == ("FamName", "Length", "Energy")
-    assert second.fields == ("FamName", "Length", "PassMethod", "PolynomA")
+    assert second.fields == ("FamName", "Length", "PassMethod", "Skew")
     assert first["FamName"] == Char((1, 1), ("D",))
     assert second["PassMethod"] == Char((1, 23), ("StrMPoleSymplectic4Pass",))
-    assert second["PolynomA"].size == (1, 3)
+    assert second["Skew"].size == (1, 3)
     assert {o.status for o in result.owners if o.value_path.startswith(".L{")} == {"generated"}
 
 
@@ -116,9 +116,9 @@ def test_a_derived_value_of_another_fact_is_read(tmp_path: Path) -> None:
 
 def test_the_form_size_drops_trailing_zeros(tmp_path: Path) -> None:
     """A row the form states shorter is held to that size."""
-    form = [*_FORM, ".L{2}.PolynomA,size,1x2"]
+    form = [*_FORM, ".L{2}.Skew,size,1x2"]
     result = _run(_write(tmp_path, _rows(), form))
-    value = result.parts["L"].data[1]["PolynomA"]
+    value = result.parts["L"].data[1]["Skew"]
     assert isinstance(value, Numeric) and value.size == (1, 2)
     assert list(value.to_numpy().ravel()) == [0.0, 0.0]
 
@@ -126,16 +126,16 @@ def test_the_form_size_drops_trailing_zeros(tmp_path: Path) -> None:
 def test_a_size_that_drops_a_number_is_missing(tmp_path: Path) -> None:
     """A size that would drop a number other than zero is no value: missing, and
     strict mode stops."""
-    rows = _rows([".L{2}.PolynomB,lattice element,generic,decks/ring.json#elements/1/PolynomB,,,,"])
-    form = [*_FORM, ".L{2}.PolynomB,size,1x2"]
+    rows = _rows([".L{2}.Normal,lattice element,generic,decks/ring.json#elements/1/Normal,,,,"])
+    form = [*_FORM, ".L{2}.Normal,size,1x2"]
     facility = _write(tmp_path, rows, form)
-    with pytest.raises(gen.MissingFact, match=r"\.L\{2\}\.PolynomB"):
+    with pytest.raises(gen.MissingFact, match=r"\.L\{2\}\.Normal"):
         _run(facility)
     result = _run(facility, strict=False)
-    assert [m.value_path for m in result.missing] == [".L{2}.PolynomB"]
+    assert [m.value_path for m in result.missing] == [".L{2}.Normal"]
     statuses = {o.value_path: o.status for o in result.owners}
-    assert statuses[".L{2}.PolynomB"] == "missing"
-    assert statuses[".L{2}.PolynomA"] == "generated"
+    assert statuses[".L{2}.Normal"] == "missing"
+    assert statuses[".L{2}.Skew"] == "generated"
 
 
 def test_a_fact_not_found_is_missing(tmp_path: Path) -> None:
@@ -153,7 +153,7 @@ def test_an_element_the_table_skips_is_missing(tmp_path: Path) -> None:
 
 
 def test_a_malformed_size_stops(tmp_path: Path) -> None:
-    facility = _write(tmp_path, _rows(), [*_FORM, ".L{2}.PolynomA,size,3x2"])
+    facility = _write(tmp_path, _rows(), [*_FORM, ".L{2}.Skew,size,3x2"])
     with pytest.raises(gen.GenerateError, match="1x<n>"):
         lattice.hook(facility / "form.csv")
 
