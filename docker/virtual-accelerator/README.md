@@ -75,7 +75,8 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
 - **`VA_PUT_RECORD`** names a file every Channel Access put is recorded in:
   one line when the put arrives, with the value received, and one with its
   verdict and the value applied, so a refused put shows as a refusal although
-  its client was told the put succeeded. **`VA_PUT_RECORD_MARKER`** names the
+  its client was told the put succeeded. A refused put carries no applied
+  value. A PVAccess put is not recorded, and the record's header says so. **`VA_PUT_RECORD_MARKER`** names the
   address whose puts set the marker state each line carries. Unset, the
   default, nothing is recorded. The compose block does not pass either: a
   test harness that starts the IOC itself sets them.

@@ -403,6 +403,7 @@ class TestThePutRecord:
 
         assert header["record"] == "puts" and header["marker"] == RECORDED["marker"]
         assert header["absent"] == ["request type", "wait kind"]
+        assert "PVAccess put is not recorded" in header["scope"]
 
     def test_the_order_is_the_arrival_order_over_two_clients(self, recorded: _Served) -> None:
         before = len(recorded.puts())
@@ -467,6 +468,9 @@ class TestThePutRecord:
         (put,) = _since(recorded, before)
         assert put["verdict"] == REFUSED
         assert "not a valid float" in put["cause"]
+        # Offered to the model, never applied.
+        assert put["applied"] is None
+        assert math.isnan(decode_value(put["offered"]))  # type: ignore[arg-type]
         assert math.isnan(decode_value(put["received"]))  # type: ignore[arg-type]
         assert float(_caget(RECORDED["setpoint"])) == held
 

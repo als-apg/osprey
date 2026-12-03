@@ -222,7 +222,8 @@ points it reads.
        empty refuses every model write.
    * - ``VA_PUT_RECORD``
      - A file every Channel Access put is recorded in, on its arrival and
-       again with its verdict. Unset, the default, records nothing. Not
+       again with its verdict. A PVAccess put is not recorded. Unset, the
+       default, records nothing. Not
        passed by the compose file: a test harness that starts the container
        process itself sets it.
    * - ``VA_PUT_RECORD_MARKER``

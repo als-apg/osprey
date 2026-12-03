@@ -183,6 +183,31 @@ class TestTheFile:
         assert header["marker"] == MARKER
         assert header["absent"] == ["request type", "wait kind"]
 
+    def test_the_header_says_which_puts_the_record_holds(self, record: PutRecord) -> None:
+        header = _lines(record.path)[0]
+
+        assert header["scope"] == put_record.SCOPE
+        assert "PVAccess put is not recorded" in header["scope"]
+
+    def test_no_refused_put_carries_an_applied_value(self, driver: _Driver, path: Path) -> None:
+        driver.write(READING, 3.0)
+        driver.write(SETPOINT, 4.0)
+        driver.serve("refused by the model")
+        driver.write(SETPOINT, 5.0)
+        driver.serve()
+
+        by_driver, by_model, accepted = read_put_record(path)
+
+        assert (by_driver["verdict"], by_driver["offered"], by_driver["applied"]) == (
+            REFUSED,
+            None,
+            None,
+        )
+        assert (by_model["verdict"], by_model["applied"]) == (REFUSED, None)
+        assert decode_value(by_model["offered"]) == 4.0
+        assert accepted["verdict"] == ACCEPTED
+        assert decode_value(accepted["offered"]) == decode_value(accepted["applied"]) == 5.0
+
     def test_a_put_is_one_received_line_and_one_closed_line(
         self, driver: _Driver, path: Path
     ) -> None:
@@ -196,7 +221,7 @@ class TestTheFile:
         assert decode_value(received["received"]) == 2.5
         assert closed["seq"] == received["seq"] == 1
         assert closed["verdict"] == ACCEPTED and closed["cause"] is None
-        assert decode_value(closed["applied"]) == 2.5
+        assert decode_value(closed["applied"]) == decode_value(closed["offered"]) == 2.5
 
     def test_the_verdict_is_in_the_file_before_the_put_completes(
         self, driver: _Driver, path: Path
@@ -308,8 +333,9 @@ class TestTheVerdicts:
 
         assert put["verdict"] == REFUSED
         assert put["cause"] == "value 4.0 is above the limit 3.0"
-        # What was handed to the model stays in the record; the verdict says it did not land.
-        assert decode_value(put["applied"]) == 4.0
+        # What was handed to the model stays in the record as offered; nothing was applied.
+        assert decode_value(put["offered"]) == 4.0
+        assert put["applied"] is None
         assert driver.completed == [(SETPOINT, "value 4.0 is above the limit 3.0")]
 
     def test_a_write_that_raises_is_closed_as_refused_and_raises(

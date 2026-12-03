@@ -1,5 +1,8 @@
 """The put record: every Channel Access put the server received, in arrival order.
 
+**Scope.** Channel Access puts only. A put that arrives over PVAccess does not
+pass the driver and is not recorded; the header of every record says so.
+
 A client is told "success" for a put the server refused, so the client's own
 list cannot tell a put that landed from one that did not. This record is taken
 on the server, at the entry of the driver's ``write``: before the put is
@@ -14,18 +17,22 @@ the server behaves and prints exactly as it does without this module.
 take it while the server runs. Its lines are of three kinds:
 
 * a **header**, written once each time a server starts on the file:
-  ``{"record": "puts", "version": 1, "marker": <address or null>, "absent": [...]}``.
-  ``absent`` names what a put carries on the wire that this record cannot
-  hold, the request type and the wait kind: the driver's ``write(reason,
-  value)`` is given neither;
+  ``{"record": "puts", "version": 1, "marker": <address or null>, "scope": ...,
+  "absent": [...]}``. ``scope`` states which puts the record holds and which
+  it does not. ``absent`` names what a put carries on the wire that this
+  record cannot hold, the request type and the wait kind: the driver's
+  ``write(reason, value)`` is given neither;
 * a **received** line, written when the put arrives: ``seq`` (the arrival
   number, from 1), ``address``, ``received`` (the value as the driver got it),
   ``native_type`` (the type and element count the channel is served with) and
   ``marker`` (the marker state, below);
 * a **closed** line, written when the put's verdict is known: ``seq``,
-  ``verdict`` (``accepted`` or ``refused``), ``applied`` (the value handed to
-  the model, after a clamp or a label look-up; ``null`` for a refusal the
-  driver made) and ``cause`` (why it was refused, else ``null``).
+  ``verdict`` (``accepted`` or ``refused``), ``offered`` (the value the driver
+  handed to the model, after a clamp or a label look-up; ``null`` when the
+  driver handed nothing on), ``applied`` (the value in force after an
+  accepted put; always ``null`` for a refused one, whoever refused it) and
+  ``cause`` (why it was refused, else ``null``). A value under ``offered``
+  alone was offered to the model and did not land.
 
 A put is opened on arrival and closed at its verdict because the two are
 apart in time: a model's refusal, a limit's included, is known only when the
@@ -76,6 +83,9 @@ READ_ONLY = "read-only"
 INDEX_OUT_OF_RANGE = "index out of range"
 #: The cause of a refusal the driver made that is none of the above.
 REFUSED_BY_DRIVER = "refused by the driver"
+
+#: Which puts a record holds, written into its header.
+SCOPE = "Channel Access puts only; a PVAccess put is not recorded"
 
 #: What a put carries on the wire that the driver's ``write`` is not given.
 ABSENT = ("request type", "wait kind")
@@ -145,14 +155,14 @@ class PutEntry:
     def __init__(self, record: PutRecord, seq: int) -> None:
         self._record = record
         self.seq = seq
-        self._applied: dict[str, Any] | None = None
+        self._offered: dict[str, Any] | None = None
         #: Whether the put was handed on and waits for its pass.
         self.waiting = False
         self.closed = False
 
-    def handed_on(self, applied: object) -> None:
+    def handed_on(self, offered: object) -> None:
         """Note the value handed to the model; the verdict follows at the pass's end."""
-        self._applied = encode_value(applied)
+        self._offered = encode_value(offered)
         self.waiting = True
 
     def close(self, verdict: str, *, cause: str | None = None, applied: object = None) -> None:
@@ -161,21 +171,25 @@ class PutEntry:
         Args:
             verdict: :data:`ACCEPTED` or :data:`REFUSED`.
             cause: Why the put was refused.
-            applied: The value applied, for a put that was not handed on
-                through :meth:`handed_on`.
+            applied: The value applied, for an accepted put that was not
+                handed on through :meth:`handed_on`. A refused put applied
+                nothing, so its line carries ``null`` whatever is given here.
         """
         if self.closed:
             return
         self.closed = True
-        encoded = self._applied
-        if encoded is None and applied is not None:
-            encoded = encode_value(applied)
+        encoded = None
+        if verdict == ACCEPTED:
+            encoded = self._offered
+            if encoded is None and applied is not None:
+                encoded = encode_value(applied)
         self._record._append(
             {
                 "seq": self.seq,
                 "event": "closed",
                 "t": self._record._clock(),
                 "verdict": verdict,
+                "offered": self._offered,
                 "applied": encoded,
                 "cause": cause,
             }
@@ -216,6 +230,7 @@ class PutRecord:
                 "version": VERSION,
                 "t": clock(),
                 "marker": marker,
+                "scope": SCOPE,
                 "absent": list(ABSENT),
             }
         )
@@ -270,7 +285,7 @@ class PutRecorder:
     applied and the callback the put's pass completes. :meth:`write` opens the
     entry around the driver's own ``write``; :meth:`enqueue`, called by the
     runner for every item it queues, finds the entry open on the same thread,
-    takes the applied value and wraps the callback so the pass's verdict
+    takes the value handed on and wraps the callback so the pass's verdict
     closes the entry. An item another thread queues meanwhile is left alone.
     """
 
@@ -332,8 +347,8 @@ class PutRecorder:
         entry: PutEntry | None = getattr(self._open, "entry", None)
         if entry is None or not values or entry.waiting:
             return done
-        applied = [item["value"] if isinstance(item, Mapping) else item for item in values.values()]
-        entry.handed_on(applied[0] if len(applied) == 1 else applied)
+        offered = [item["value"] if isinstance(item, Mapping) else item for item in values.values()]
+        entry.handed_on(offered[0] if len(offered) == 1 else offered)
 
         def complete(error: str | None) -> None:
             # Closed before the client's put completes, so a reader that waits
@@ -351,8 +366,8 @@ class PutRecorder:
 def read_put_record(path: Path | str) -> list[dict[str, Any]]:
     """The puts of a record file, in arrival order.
 
-    Each put is its received line with ``verdict``, ``applied`` and ``cause``
-    from its closed line, all ``None`` for a put never closed, and ``run``,
+    Each put is its received line with ``verdict``, ``offered``, ``applied`` and
+    ``cause`` from its closed line, all ``None`` for a put never closed, and ``run``,
     the count of headers read before it (a file a server was started on twice
     holds two runs, each numbering its puts from 1).
 
@@ -379,14 +394,16 @@ def read_put_record(path: Path | str) -> list[dict[str, Any]]:
                     key_: line.get(key_)
                     for key_ in ("seq", "t", "address", "received", "native_type", "marker")
                 }
-                put.update({"run": run, "verdict": None, "applied": None, "cause": None})
+                put.update(
+                    {"run": run, "verdict": None, "offered": None, "applied": None, "cause": None}
+                )
                 puts.append(put)
                 by_seq[key] = put
             else:
                 if key not in by_seq:
                     raise ValueError(f"{path}, line {number}: put {key[1]} closed, never received")
                 by_seq[key].update(
-                    {name: line.get(name) for name in ("verdict", "applied", "cause")}
+                    {name: line.get(name) for name in ("verdict", "offered", "applied", "cause")}
                 )
     return puts
 
@@ -398,6 +415,7 @@ __all__ = [
     "READ_ONLY",
     "REFUSED",
     "REFUSED_BY_DRIVER",
+    "SCOPE",
     "UNKNOWN_NAME",
     "PutEntry",
     "PutRecord",
