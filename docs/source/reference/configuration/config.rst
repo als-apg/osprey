@@ -1318,6 +1318,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
    * - ``channel_directory.fleet.roster_sources``
      - ``module:attribute`` references to roster sources, read on ``live``
        only. Default none.
+   * - ``services.server_fleet.mounts``
+     - Host paths bound read-only into the fleet service's container, for
+       what its roster sources read: a list of ``{source, target}``, under
+       the rules of an application container's ``mounts``. Default none.
 
 **Reading the alarm feed without write access.** A Kafka broker with no
 access control lets every client that reaches it produce, so opening its port
