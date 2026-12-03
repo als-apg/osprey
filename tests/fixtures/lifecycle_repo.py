@@ -227,6 +227,7 @@ hooks:
   - turn-state        # Tell the web terminal when a turn starts and ends
   # Available — uncomment to enable:
   # - code-review  # PreToolUse review of the code cells an agent writes with NotebookEdit, under the code_review config section
+  # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled
 
 rules:

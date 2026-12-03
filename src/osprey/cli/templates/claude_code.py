@@ -1156,7 +1156,10 @@ def build_claude_code_context(
             artifacts = tmpl_manifest.get("artifacts", {})
 
     # Derive feature flags from artifact selections
-    selected_hooks = watchdog_hook_selection(artifacts.get("hooks", []), watchdogs_enabled(config))
+    selected_hooks = edit_guard_hook_selection(
+        watchdog_hook_selection(artifacts.get("hooks", []), watchdogs_enabled(config)),
+        lifts_edit(config),
+    )
 
     # Everything the templates read straight out of config.yml and the build's
     # facts file, read once per render (see config_derived_context).
@@ -1962,6 +1965,58 @@ def watchdog_hook_selection(hooks: Iterable[str], watching: bool) -> list[str]:
     return [*selection, WATCHDOG_TRIGGER_HOOK] if watching else selection
 
 
+#: The hook that gates a lifted ``Edit``. It follows
+#: ``claude_code.permissions.remove_deny``, not the profile's ``hooks:`` list
+#: (see :func:`edit_guard_hook_selection`).
+EDIT_GUARD_HOOK = "edit-guard"
+_EDIT_GUARD_OUTPUT = ".claude/hooks/osprey_edit_guard.py"
+
+#: The tool whose lift the edit guard follows, as ``DENY_DEFAULTS`` spells it.
+_EDIT_TOOL = "Edit"
+
+
+def lifts_edit(config: Any) -> bool:
+    """Whether a config's ``claude_code.permissions.remove_deny`` lifts ``Edit``.
+
+    Membership is exact, as the render's own subtraction is
+    (:func:`_rendered_deny_list`): the entry has to be the tool's bare name.
+    A ``remove_deny`` that lifts ``Edit`` leaves no deny of it anywhere in the
+    rendered floor, because the same subtraction runs over the profile's own
+    ``deny``; the two never-filtered parts hold path-scoped and server entries
+    only.
+
+    Args:
+        config: A ``config.yml``-shaped mapping, with the permissions under
+            ``claude_code.permissions``. Anything else lifts nothing.
+    """
+    from osprey.cli.profile_conventions import permission_entries
+
+    claude_code = config.get("claude_code") if isinstance(config, Mapping) else None
+    permissions = claude_code.get("permissions") if isinstance(claude_code, Mapping) else None
+    if not isinstance(permissions, Mapping):
+        return False
+    return _EDIT_TOOL in permission_entries(permissions.get("remove_deny"))
+
+
+def edit_guard_hook_selection(hooks: Iterable[str], edit_lifted: bool) -> list[str]:
+    """A hook selection with the edit guard in it exactly when ``Edit`` is lifted.
+
+    The lift decides, never the profile's ``hooks:`` list: a deployment that
+    lifts ``Edit`` cannot leave it ungated by omitting the guard, and one that
+    keeps the deny renders no guard by naming it.
+
+    Args:
+        hooks: The selection, in short-name form.
+        edit_lifted: Whether the render's ``remove_deny`` lifts ``Edit``
+            (:func:`lifts_edit`).
+
+    Returns:
+        The selection in its order, the guard last when ``Edit`` is lifted.
+    """
+    selection = [name for name in hooks if name != EDIT_GUARD_HOOK]
+    return [*selection, EDIT_GUARD_HOOK] if edit_lifted else selection
+
+
 def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, list[dict]]:
     """The framework's session-event wiring, narrowed to the selected hooks.
 
@@ -2749,7 +2804,10 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     :data:`~osprey.agent_runner.tool_names.DENY_DEFAULTS`; the lint is what
     makes removing them from that floor via
     ``claude_code.permissions.remove_deny`` a build failure rather than a silent
-    widening. The ``code-review`` rule matches ``NotebookEdit`` and does not count:
+    widening. ``Edit`` is the one of the four a profile can lift with nothing of
+    its own: the lift selects the edit-guard hook
+    (:func:`edit_guard_hook_selection`), whose ``Edit`` matcher is a framework
+    rule and so gates it here. The ``code-review`` rule matches ``NotebookEdit`` and does not count:
     with review off its hook allows every edit, and :func:`_pretooluse_matchers`
     leaves it out.
 
@@ -2771,9 +2829,11 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     lint while proving only that a script runs — which is why a tool gated by
     nothing but a profile-declared matcher is allowed through with a build-time
     warning rather than silently. (Refusing outright was considered and rejected:
-    no framework hook matches ``Bash`` or ``Edit``, and ``deny`` outranks
-    ``allow``, so refusing would make a facility-gated shell unbuildable by any
-    means rather than merely loud.)
+    no framework hook matches ``Bash``, and ``deny`` outranks ``allow``, so
+    refusing would make a facility-gated shell unbuildable by any means rather
+    than merely loud. No framework hook can: a shell writes any file by other
+    means than a path a guard could read, so a path guard on it would vouch for
+    what it cannot hold.)
 
     Args:
         ctx: The render context, carrying the rendered deny floor
@@ -3093,11 +3153,16 @@ def create_claude_code_integration(
 
                 # Not in manifest: remove any stale file from an earlier,
                 # wider render pass instead of orphaning it on disk. The trigger
-                # also leaves a render with no manifest filter, which would
-                # otherwise copy it with no watchdog to serve.
-                if (allowed_outputs is not None and dst_rel not in allowed_outputs) or (
-                    dst_rel == _WATCHDOG_TRIGGER_OUTPUT
-                    and WATCHDOG_TRIGGER_HOOK not in (ctx.get("selected_hooks") or [])
+                # and the edit guard also leave a render with no manifest
+                # filter, which would otherwise copy them with nothing to serve.
+                selected = ctx.get("selected_hooks") or []
+                if (
+                    (allowed_outputs is not None and dst_rel not in allowed_outputs)
+                    or (
+                        dst_rel == _WATCHDOG_TRIGGER_OUTPUT
+                        and WATCHDOG_TRIGGER_HOOK not in selected
+                    )
+                    or (dst_rel == _EDIT_GUARD_OUTPUT and EDIT_GUARD_HOOK not in selected)
                 ):
                     if dst_file.exists():
                         dst_file.unlink()
@@ -3265,8 +3330,9 @@ def regenerate_claude_code(
             **regen_manifest,
             "artifacts": {
                 **recorded,
-                "hooks": watchdog_hook_selection(
-                    recorded.get("hooks") or [], watchdogs_enabled(config)
+                "hooks": edit_guard_hook_selection(
+                    watchdog_hook_selection(recorded.get("hooks") or [], watchdogs_enabled(config)),
+                    lifts_edit(config),
                 ),
             },
         }

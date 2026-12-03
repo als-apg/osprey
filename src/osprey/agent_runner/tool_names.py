@@ -242,7 +242,9 @@ OPEN_MODE_EGRESS_TOOLS: tuple[str, ...] = (
 #: that :data:`DENY_DEFAULTS` denies them — and
 #: ``claude_code.permissions.remove_deny`` lets a facility take that away.
 #: Listing them here is what makes ``remove_deny`` of any one of them a build
-#: failure unless something else actually gates the tool.
+#: failure unless something else actually gates the tool. For ``Edit`` the
+#: build supplies that gate itself: lifting it selects the edit-guard hook
+#: (:func:`~osprey.cli.templates.claude_code.edit_guard_hook_selection`).
 #:
 #: The memory-guard hook's ``Write|NotebookEdit`` matcher gates the other two
 #: in the shipped presets; see

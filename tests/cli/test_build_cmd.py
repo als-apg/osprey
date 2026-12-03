@@ -2394,15 +2394,16 @@ def _project_with_permissions(tmp_path: Path, name: str, permissions: dict) -> t
     return manager, project
 
 
-@pytest.mark.parametrize("tool", ["Bash", "Edit", "Monitor", "EnterWorktree"])
+@pytest.mark.parametrize("tool", ["Bash", "Monitor", "EnterWorktree"])
 def test_lint_rejects_remove_deny_of_an_ungated_escape_hatch(tmp_path: Path, tool: str) -> None:
-    """`permissions.remove_deny: ["Bash"]` (or Edit) with nothing else gating it
-    must fail the build.
+    """`permissions.remove_deny: ["Bash"]` with nothing else gating it must fail
+    the build.
 
-    Before the lint covered these two, this exact config built clean: the tool
-    dropped out of permissions.deny, no PreToolUse matcher covered it, and the
-    generated profile shipped an unmediated shell (or file-patch) with no gate
-    of any kind — silently, unlike remove_ask, which at least warns.
+    Before the lint covered it, this exact config built clean: the tool dropped
+    out of permissions.deny, no PreToolUse matcher covered it, and the generated
+    profile shipped an unmediated shell with no gate of any kind — silently,
+    unlike remove_ask, which at least warns. Edit is not in this list: lifting
+    it wires the framework's own guard (the next test).
     """
     manager, project = _project_with_permissions(
         tmp_path, f"remove-deny-{tool.lower()}", {"remove_deny": [tool]}
@@ -2414,6 +2415,58 @@ def test_lint_rejects_remove_deny_of_an_ungated_escape_hatch(tmp_path: Path, too
     message = str(excinfo.value)
     assert tool in message
     assert "remove_deny" in message
+
+
+def test_lifting_edit_wires_the_framework_guard_and_builds_quietly(tmp_path: Path, caplog) -> None:
+    """`permissions.remove_deny: ["Edit"]` builds with no facility hook.
+
+    The lift selects the framework's edit guard, so the lint finds a
+    framework-wired `Edit` matcher and has nothing to warn about: the build can
+    vouch for a gate it ships itself.
+    """
+    import logging
+
+    manager, project = _project_with_permissions(
+        tmp_path, "remove-deny-edit", {"remove_deny": ["Edit"]}
+    )
+
+    with caplog.at_level(logging.WARNING):
+        manager.regenerate_claude_code(project)
+
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    assert "Edit" not in settings["permissions"]["deny"]
+    guard_rules = [
+        rule
+        for rule in settings["hooks"]["PreToolUse"]
+        if any("osprey_edit_guard.py" in hook["command"] for hook in rule["hooks"])
+    ]
+    assert [rule["matcher"] for rule in guard_rules] == ["Edit"]
+    assert (project / ".claude" / "hooks" / "osprey_edit_guard.py").is_file()
+    assert not [r.message for r in caplog.records if "permissionDecision" in r.message]
+
+
+def test_a_regen_that_restores_the_edit_deny_removes_the_guard(tmp_path: Path) -> None:
+    """The guard leaves with the lift, so no render carries a hook for a denied tool."""
+    manager, project = _project_with_permissions(
+        tmp_path, "edit-lift-withdrawn", {"remove_deny": ["Edit"]}
+    )
+    manager.regenerate_claude_code(project)
+    guard = project / ".claude" / "hooks" / "osprey_edit_guard.py"
+    assert guard.is_file()
+
+    config = yaml.safe_load((project / "config.yml").read_text())
+    config["claude_code"]["permissions"] = {}
+    (project / "config.yml").write_text(yaml.dump(config))
+    manager.regenerate_claude_code(project)
+
+    settings = json.loads((project / ".claude" / "settings.json").read_text())
+    assert "Edit" in settings["permissions"]["deny"]
+    assert not guard.exists()
+    assert not any(
+        "osprey_edit_guard.py" in hook["command"]
+        for rule in settings["hooks"]["PreToolUse"]
+        for hook in rule["hooks"]
+    )
 
 
 def test_lint_still_allows_remove_deny_of_a_non_write_tool(tmp_path: Path) -> None:
