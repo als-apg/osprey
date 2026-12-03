@@ -284,6 +284,77 @@ def test_inject_dispatch_writes_the_env_axis_into_both_halves(tmp_path: Path) ->
     assert list(services["dispatch_worker"]["env"]) == names
 
 
+_CA_TRIGGERS = """\
+dispatcher:
+  dispatch_target: http://dispatch-worker-1:9190
+triggers:
+  - name: beam-lost
+    source: epics_ca
+    source_config: {pv: "SR:BEAM:CURRENT", threshold: 1.0, edge: falling}
+    action: {prompt: "Beam was lost."}
+  - name: ask
+    source: webhook
+    action: {prompt: "Answer."}
+"""
+
+_CA_SEARCH = ["EPICS_CA_ADDR_LIST", "EPICS_CA_AUTO_ADDR_LIST", "EPICS_CA_NAME_SERVERS"]
+
+
+def test_an_epics_ca_trigger_hands_the_dispatcher_the_ca_search_variables(
+    tmp_path: Path,
+) -> None:
+    """A triggers file with an ``epics_ca`` trigger is all the profile says.
+
+    The dispatcher's container is handed named variables only, never the env
+    chain, so its Channel Access source searched with the library defaults and
+    never found a channel behind a gateway unless the profile repeated the
+    names in ``dispatch.env``. The worker's block gains nothing: it lists the
+    whole chain as its ``env_file``.
+    """
+    project_path = tmp_path / "project"
+    project_path.mkdir()
+    profile_dir = tmp_path / "profile"
+    profile_dir.mkdir()
+    (profile_dir / "ca_triggers.yml").write_text(_CA_TRIGGERS)
+    _write_config(project_path)
+
+    _inject_dispatch(
+        _dispatch(triggers="ca_triggers.yml"),
+        profile_dir=profile_dir,
+        project_path=project_path,
+    )
+
+    services = _read_config(project_path)["services"]
+    assert list(services["event_dispatcher"]["env"]) == _CA_SEARCH
+    assert "env" not in services["dispatch_worker"]
+
+
+def test_a_declared_name_is_kept_first_and_never_repeated(tmp_path: Path) -> None:
+    """``dispatch.env`` and the sources' variables are one list on the dispatcher."""
+    project_path = tmp_path / "project"
+    project_path.mkdir()
+    profile_dir = tmp_path / "profile"
+    profile_dir.mkdir()
+    (profile_dir / "ca_triggers.yml").write_text(_CA_TRIGGERS)
+    _write_config(project_path)
+
+    declared = ["SITE_KNOB", "EPICS_CA_NAME_SERVERS"]
+    _inject_dispatch(
+        _dispatch(triggers="ca_triggers.yml", env=declared),
+        profile_dir=profile_dir,
+        project_path=project_path,
+    )
+
+    services = _read_config(project_path)["services"]
+    assert list(services["event_dispatcher"]["env"]) == [
+        "SITE_KNOB",
+        "EPICS_CA_NAME_SERVERS",
+        "EPICS_CA_ADDR_LIST",
+        "EPICS_CA_AUTO_ADDR_LIST",
+    ]
+    assert list(services["dispatch_worker"]["env"]) == declared
+
+
 def test_inject_dispatch_omits_the_env_axis_when_nothing_is_declared(tmp_path: Path) -> None:
     """An undeclared axis writes no key, so config.yml is what it always was."""
     project_path = tmp_path / "project"
