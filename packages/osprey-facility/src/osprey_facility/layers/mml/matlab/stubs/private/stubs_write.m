@@ -4,7 +4,7 @@ function n = stubs_write(kind, rec, n)
 %   N = STUBS_WRITE(KIND, REC) writes REC, a 1x1 struct, to
 %   <out>/<KIND>/NNNN.json, numbered per KIND from 1, with the number N as
 %   its first field n. KIND is 'writes', 'entries', 'faults', 'prompts',
-%   'places' or 'defaults'. KIND 'stop' writes REC as it is to
+%   'places', 'defaults', 'calls' or 'marks'. KIND 'stop' writes REC as it is to
 %   <out>/stop.json. STUBS_WRITE(KIND, REC, N) writes record N of KIND again
 %   (a number already given out), in place of what it held. Every
 %   text that holds a secret of the mask table is replaced by the

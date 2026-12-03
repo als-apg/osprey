@@ -13,8 +13,17 @@ function mml_stub_arm(config)
 %     out            the output folder ('${MML_SESSION}/out/stubs')
 %     link           the link entries: a list of {name, kind}. kind 'write'
 %                    (a put that waits), 'write_nowait' (a put that does not
-%                    wait) or 'read' (a get); any other kind is a stubbed
-%                    name whose every call is a fault
+%                    wait) or 'read' (a get); 'record_wait', 'record_nowait',
+%                    'record_call' or 'record_pass' (a recorded name: its
+%                    call goes on to the link library, see MML_STUB_RECORD);
+%                    any other kind is a stubbed name whose every call is
+%                    a fault
+%     library        the folder of the link library. Required when a name
+%                    is recorded: the recorder of a name passes its call on
+%                    to the function of that name in this folder
+%     marker         the unit marker: {channel, link}. MML_STUB_MARK puts
+%                    its text to CHANNEL through the library's function of
+%                    the name LINK, a name of kind 'record_wait'
 %     prompts        the prompt functions: a list of {name, kind}. kind
 %                    'buttons' (questdlg), 'fields' (inputdlg), 'list'
 %                    (listdlg), 'choice' (menu), 'text' (input) or 'wait'
@@ -43,9 +52,10 @@ function mml_stub_arm(config)
 %     exit           true: a stop ends MATLAB (exit status 8 shadowed,
 %                    9 broken); false: it raises mml_stub:stopped
 %
-%   ${NAME} in folder, out and mask is replaced by the environment variable
-%   NAME. Each stand-in is a function file named after the stubbed name
-%   that hands its call to MML_STUB_LINK or MML_STUB_PROMPT. The arm then
+%   ${NAME} in folder, out, mask and library is replaced by the environment
+%   variable NAME. Each stand-in is a function file named after the stubbed
+%   name that hands its call to MML_STUB_LINK or MML_STUB_PROMPT; the file
+%   of a recorded name hands it to MML_STUB_RECORD. The arm then
 %   calls MML_STUB_PLACE, which puts the stand-in folder first on the path
 %   and stops the session when a stubbed name does not resolve to its
 %   stand-in.
@@ -59,6 +69,8 @@ function mml_stub_arm(config)
 %     places/    one record per placement check (MML_STUB_PLACE)
 %     defaults/  one record per channel and source site read by default
 %                (MML_STUB_LINK, with default_readings 'zero')
+%     calls/     one record per call of a recorded name (MML_STUB_RECORD)
+%     marks/     one record per unit marker (MML_STUB_MARK)
 %
 %   and stop.json when the stand-ins stopped the session. Every text that
 %   holds a secret of the mask table is recorded as the credential marker.
@@ -117,6 +129,23 @@ for item = items(option(config, 'partners'))
     S.partners(end + 1) = struct('read', item{1}.read, 'from', item{1}.from);
 end
 S.written = containers.Map('KeyType', 'char', 'ValueType', 'any');
+S.passed = containers.Map('KeyType', 'char', 'ValueType', 'any');
+S.inflight = cell(1, 0);
+S.marking = 0;
+S.library = regexprep(strrep(expand(char(option(config, 'library'))), '\', '/'), '/+$', '');
+recorded = recorded_names(S.link);
+if ~isempty(recorded) && ~isfolder(S.library)
+    error('mml_stub:config', 'a name is recorded and the library folder is none: %s', S.library);
+end
+S.marker = struct('channel', '', 'link', '');
+marker = option(config, 'marker');
+if ~isempty(marker)
+    S.marker = struct('channel', marker.channel, 'link', marker.link);
+    if ~isKey(S.link, S.marker.link) || ~strcmp(S.link(S.marker.link), 'record_wait')
+        error('mml_stub:config', 'the marker''s link is no name of kind record_wait: %s', ...
+            S.marker.link);
+    end
+end
 S.pending = S.pending([]);
 S.counts = structfun(@(x) 0, S.counts, 'UniformOutput', false);
 stubs_state('set', S);
@@ -124,9 +153,13 @@ stubs_state('set', S);
 if ~isfolder(S.folder)
     mkdir(S.folder);
 end
-names = keys(S.link);
+names = setdiff(keys(S.link), recorded);
 for k = 1:numel(names)
     standin(S.folder, names{k}, 'mml_stub_link');
+end
+for k = 1:numel(recorded)
+    recorder(S.folder, recorded{k});
+    S.passed(recorded{k}) = library_function(S.library, recorded{k});
 end
 names = keys(S.prompt);
 for k = 1:numel(names)
@@ -149,6 +182,65 @@ text = sprintf(['function varargout = %s(varargin)\n', ...
     '%%%s Stand-in written by MML_STUB_ARM; the call goes to %s.\n', ...
     '[varargout{1:nargout}] = %s(''%s'', varargin{:});\n', ...
     'end\n'], name, upper(name), upper(target), target, name);
+put(folder, name, text);
+end
+
+function recorder(folder, name)
+% Write the function file of one recorder. What the library's function
+% returns with no output asked for is handed back the same way.
+if ~isvarname(name)
+    error('mml_stub:config', 'a recorded name is no function name: %s', name);
+end
+text = sprintf(['function varargout = %s(varargin)\n', ...
+    '%%%s Recorder written by MML_STUB_ARM; the call is recorded by\n', ...
+    '%%   MML_STUB_RECORD and goes on, unchanged, to the link library.\n', ...
+    'varargout = mml_stub_record(''%s'', nargout, varargin);\n', ...
+    'end\n'], name, upper(name), name);
+put(folder, name, text);
+end
+
+function h = library_function(library, name)
+% The handle of the function NAME that lies in the folder LIBRARY. A handle
+% made while LIBRARY is the current folder is bound to the file there, and
+% stays bound to it after the folder is left.
+here = cd(library);
+back = onCleanup(@() cd(here));
+h = str2func(name);
+info = functions(h);
+clear back
+[found, ~] = fileparts(strrep(info.file, '\', '/'));
+if isempty(info.file) || ~same_folder(found, library)
+    error('mml_stub:library', 'the library folder holds no function %s (found: %s)', ...
+        name, info.file);
+end
+end
+
+function yes = same_folder(a, b)
+% Whether two folder paths are one folder, links resolved.
+yes = strcmp(a, b);
+if ~yes && isfolder(a) && isfolder(b) && usejava('jvm')
+    canonical = @(p) char(java.io.File(p).getCanonicalPath());
+    yes = strcmp(canonical(a), canonical(b));
+end
+end
+
+function names = recorded_names(link)
+% The names of the link list whose kind is a recording kind, sorted.
+names = keys(link);
+keep = false(1, numel(names));
+for k = 1:numel(names)
+    keep(k) = strncmp(link(names{k}), 'record_', 7);
+    if keep(k) && ~any(strcmp(link(names{k}), ...
+            {'record_wait', 'record_nowait', 'record_call', 'record_pass'}))
+        error('mml_stub:config', 'the kind of %s is no recording kind: %s', ...
+            names{k}, link(names{k}));
+    end
+end
+names = names(keep);
+end
+
+function put(folder, name, text)
+% Write the function file NAME of the stand-in folder.
 path = fullfile(folder, [name '.m']);
 [fid, message] = fopen(path, 'w');
 if fid < 0

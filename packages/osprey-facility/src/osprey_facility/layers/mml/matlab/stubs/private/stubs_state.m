@@ -15,8 +15,13 @@ function varargout = stubs_state(op, value)
 %   returns), defaulted (channel and source site -> number and count of its
 %   defaults record), defaulted_reads (the defaulted reads so far), answers
 %   (call site -> answer), partners, written (channel -> last value
-%   written), pending (the pending generic entries) and counts (the last
-%   number written per output folder).
+%   written), pending (the pending generic entries), library (the folder of
+%   the link library a recorder passes its call on to, '' when no name is
+%   recorded), passed (recorded name -> the handle of the library's
+%   function), marker (the channel and the link name of the unit marker),
+%   inflight (the recorded names whose library call has not returned),
+%   marking (the number of the unit marker whose put has not returned) and
+%   counts (the last number written per output folder).
 
 persistent S
 mlock
@@ -36,8 +41,12 @@ if isempty(S)
         'written', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
         'pending', struct('n', {}, 'depth', {}, 'file', {}, 'breakpoint', {}, ...
             'site', {}, 'source', {}, 'inputs', {}), ...
+        'library', '', ...
+        'passed', containers.Map('KeyType', 'char', 'ValueType', 'any'), ...
+        'marker', struct('channel', '', 'link', ''), ...
+        'inflight', {cell(1, 0)}, 'marking', 0, ...
         'counts', struct('writes', 0, 'entries', 0, 'faults', 0, 'prompts', 0, 'places', 0, ...
-            'defaults', 0));
+            'defaults', 0, 'calls', 0, 'marks', 0));
 end
 switch op
     case 'get'
