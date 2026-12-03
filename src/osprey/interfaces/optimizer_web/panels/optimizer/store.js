@@ -293,6 +293,15 @@ function withJob(state, job, at) {
   if (controlledId(next) !== controlledId(state)) {
     next.control = { pending: null, error: null, cancelArmed: false };
   }
+  // A new draft takes the stage from a stored run, another job or the history
+  // table: someone asked for it just now, and behind a past run it would show
+  // only as a row of the runs list. Beside an active run "now" is that run,
+  // so the selection stays.
+  const newDraft = job?.status === 'created' && id !== (state.job?.job_id ?? null);
+  if (newDraft && state.selection.kind !== 'present' && !runJob(next)) {
+    next.selection = { kind: 'present' };
+    next.compare = null;
+  }
   // A set-up of a draft that has started is closed: there is nothing left to
   // edit. One whose draft is no longer the current job stays open.
   const setup = state.setup;

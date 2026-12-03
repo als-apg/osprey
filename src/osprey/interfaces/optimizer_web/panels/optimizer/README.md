@@ -66,7 +66,8 @@ Rules:
 - The newer draft shows in the runs list and opens as its review when it is picked. Its Start follows the same gate. The service refuses a second run, and the review shows the reason.
 - A job picked in the runs list shows its own screen. An active job gives its run page, with Pause, Resume and Cancel bound to its own id. The current job gives its review or its outcome.
 - With no active job, "now" follows the current job. A draft from the agent, or a run that started elsewhere, shows on a panel that shows nothing else.
-- A panel that shows a set-up or a past run keeps it. The runs list shows the new job. With a set-up open, a click on a job row shows that job (an active job with its controls). The set-up keeps its edits.
+- A new draft takes the stage from a stored run, another job or the table of stored runs, unless a job is active. The same draft, read again, does not move the selection.
+- A panel that shows a set-up keeps it. The runs list shows the new job. With a set-up open, a click on a job row shows that job (an active job with its controls). The set-up keeps its edits.
 - A set-up of a draft that has started is closed.
 - A changed draft needs a new acknowledgement before Start is enabled. This is true for a change by the agent and for a change by the operator. `approval-model.js` holds this rule.
 

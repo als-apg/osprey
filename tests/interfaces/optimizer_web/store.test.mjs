@@ -429,14 +429,6 @@ describe('adopting the current job', () => {
     expect(closed.selection).toEqual({ kind: 'present' });
   });
 
-  test('a panel showing a past run keeps it when a draft arrives', () => {
-    const state = run([
-      { type: 'select', selection: { kind: 'run', runId: 'injector/2026-11-16_21-15-04' } },
-      { type: 'poll/job', job: draftJob(), at: 1 },
-    ]);
-    expect(screenOf(state)).toBe('result');
-  });
-
   test('the set-up of a draft that has started is closed; the run shows', () => {
     const state = run([
       ...draftOnScreen(),
@@ -468,6 +460,54 @@ describe('adopting the current job', () => {
     // The service clears its current job only when that job is gone (draft-keep.js).
     expect(screenOf(state)).toBe('review');
     expect(deriveScreen(state).gate?.enabled).toBe(false);
+  });
+
+  test.each([
+    ['a stored run', { kind: 'run', runId: 'injector/2026-11-16_21-15-04' }],
+    ['another job', { kind: 'job', jobId: 'j0' }],
+    ['the table of stored runs', { kind: 'history' }],
+  ])('a new draft takes the stage from %s', (_name, selection) => {
+    const looking = run([
+      { type: 'poll/job', job: null, at: 0 },
+      { type: 'select', selection: /** @type {any} */ (selection) },
+    ]);
+    expect(screenOf(looking)).not.toBe('review');
+    const state = run([{ type: 'poll/job', job: draftJob(), at: 1 }], looking);
+    expect(state.selection).toEqual({ kind: 'present' });
+    expect(deriveScreen(state)).toMatchObject({ job: { job_id: 'j1' } });
+  });
+
+  test('a draft that replaces a draft takes the stage and drops the comparison', () => {
+    const state = run([
+      ...draftOnScreen(),
+      { type: 'select', selection: { kind: 'run', runId: 'injector/2026-11-16_21-15-04' } },
+      { type: 'compare/pick', for: 'injector/2026-11-16_21-15-04', runId: 'injector/older' },
+      { type: 'poll/job', job: draftJob({ job_id: 'j2' }), at: 2 },
+    ]);
+    expect(state.selection).toEqual({ kind: 'present' });
+    expect(state.compare).toBeNull();
+  });
+
+  test('the same draft read again leaves a stored run on the stage', () => {
+    const selection = { kind: 'run', runId: 'injector/2026-11-16_21-15-04' };
+    const state = run([
+      ...draftOnScreen(),
+      { type: 'select', selection: /** @type {any} */ (selection) },
+      { type: 'poll/job', job: draftJob(), at: 2 },
+    ]);
+    expect(state.selection).toEqual(selection);
+    expect(screenOf(state)).toBe('result');
+  });
+
+  test('beside an active run a new draft leaves the selection', () => {
+    const selection = { kind: 'run', runId: 'injector/2026-11-16_21-15-04' };
+    const state = run([
+      { type: 'poll/job', job: runningJob({ job_id: 'r9' }), at: 0 },
+      { type: 'select', selection: /** @type {any} */ (selection) },
+      { type: 'poll/job', job: draftJob(), at: 1 },
+    ]);
+    expect(runJob(state)?.job_id).toBe('r9');
+    expect(state.selection).toEqual(selection);
   });
 });
 
