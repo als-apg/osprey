@@ -203,7 +203,10 @@ screen CANOPY opens first and the channel Trace starts with:
      web.panels.canopy.home_screen: facility/overview
      web.panels.canopy.trace_default_query: pv=SR:DIAG:BPM:03:POSITION:X&range=-1h
 
-``osprey build`` refuses a ``home_screen`` the library does not hold. Every key
+``osprey build`` refuses a ``home_screen`` the library does not hold. Screens
+that a tool on the host generates, and that are too many or change too often
+to commit, are served beside the library as a
+:ref:`screen set <canopy-library-screen-sets>`. Every key
 is in :ref:`the configuration reference <config-web-panels-canopy>`.
 
 Use the panel

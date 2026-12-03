@@ -660,7 +660,9 @@ what a change lets people do to the machine.</p></li>
 viewer’s sidebar (see <a class="reference internal" href="#canopy-library-navigation"><span class="std std-ref">Order the sidebar</span></a>).</p></li>
 </ul>
 <p>Nothing else belongs in that directory, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses any other
-entry by name.</p>
+entry by name. Screens a tool generates on the host stay out of git and are
+served beside the committed ones as a screen set
+(<a class="reference internal" href="#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>).</p>
 <p>One rule keeps the two honest: <strong>every change to the screens is one commit
 together with the regenerated report</strong>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> checks that the report
 still matches the files before it builds anything, and the image build has
@@ -875,7 +877,56 @@ viewer would not draw as written: a file that is not a JSON list of such
 entries, one over 256 KiB, nested deeper than 8 levels or holding more than
 2000 entries, a label over 120 characters, or a <code class="docutils literal notranslate"><span class="pre">screen</span></code> the library does not
 hold. The file has to be a regular file; a symlink or a directory of that name
-is refused.</p>
+is refused. An entry may name a screen of a
+<a class="reference internal" href="#canopy-library-screen-sets"><span class="std std-ref">screen set</span></a>; the build holds it to the
+set’s directory.</p>
+</section>
+<section id="serve-screens-the-host-generates">
+<span id="canopy-library-screen-sets"></span><h2>Serve screens the host generates<a class="headerlink" href="#serve-screens-the-host-generates" title="Link to this heading">#</a></h2>
+<p>Some screens are written by a tool, not by a person: one per rack, per
+device or per channel group, generated from the facility’s own data, in the
+thousands, and regenerated whenever that data changes. Such a set does not
+belong in git or in the image. Keep it in a directory on the host and declare
+it in the profile as a <strong>screen set</strong>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">web.panels.canopy.screen_sets</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">generated</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">var/canopy/generated</span>
+<span class="w">  </span><span class="nt">web.panels.canopy.home_screen</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">generated/home/overview</span>
+</pre></div>
+</div>
+<p>Each entry maps a folder name to a directory, relative to the repository root
+or absolute. Every web terminal that shows CANOPY binds the directory
+read-only as <code class="docutils literal notranslate"><span class="pre">screens/&lt;folder&gt;/</span></code> of its library, so the file
+<code class="docutils literal notranslate"><span class="pre">var/canopy/generated/home/overview.screen.json</span></code> is the screen
+<code class="docutils literal notranslate"><span class="pre">generated/home/overview</span></code>: in the sidebar, as a home screen and in
+<code class="docutils literal notranslate"><span class="pre">navigation.json</span></code>, like a committed one. A terminal
+sees a regenerated set without a restart. A path under <code class="docutils literal notranslate"><span class="pre">var/</span></code> is already
+outside git in a deployment <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> set up; ignore any other
+directory inside the repository yourself.</p>
+<p>The folder name is one name, and the committed library must not hold
+<code class="docutils literal notranslate"><span class="pre">screens/&lt;folder&gt;</span></code>: the build refuses a set that would hide committed
+screens. The directory must lie outside <code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> judge <code class="docutils literal notranslate"><span class="pre">home_screen</span></code> and
+<code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> against the committed library and the declared sets
+together. On a machine that does not hold a set’s directory, such as a
+laptop or a CI runner, an entry of that set cannot be judged; the build goes
+through and names what it left unjudged in a warning. On the host, where the
+directory exists, a missing screen is refused like any other. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
+creates a missing directory empty and warns that the set holds no screen, so
+the terminals start before the set was ever generated.</p>
+<p>Three things stay with you:</p>
+<ul class="simple">
+<li><p>Generating the set, and regenerating it, is your tool’s job. OSPREY reads
+the directory and never writes into it.</p></li>
+<li><p>The report does not cover a set, and neither does review of a shared
+screen. Nobody reads the diff of a generated set, so what its screens can
+write is decided by the generator. Every write from a screen still passes
+the writes gate of the user’s project (<a class="reference internal" href="canopy.html"><span class="doc">CANOPY</span></a>).</p></li>
+<li><p>A set is served in the web terminals. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> on your own machine
+shows the committed library only.</p></li>
+<li><p>A facility collection names committed screens only: the image build checks
+the collections against the library in the image, which holds no set.</p></li>
+</ul>
 </section>
 <section id="facility-collections">
 <h2>Facility collections<a class="headerlink" href="#facility-collections" title="Link to this heading">#</a></h2>
@@ -903,8 +954,10 @@ symlink, a dotfile, a leftover <code class="docutils literal notranslate"><span 
 in case, or an SVG (SVG is markup a browser runs; convert it to a raster
 image);</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> is not a navigation the viewer draws as written, or
-names a screen the library does not hold (see
-<a class="reference internal" href="#canopy-library-navigation"><span class="std std-ref">Order the sidebar</span></a>);</p></li>
+names a screen that neither the library nor a screen set on this machine
+holds (see <a class="reference internal" href="#canopy-library-navigation"><span class="std std-ref">Order the sidebar</span></a>);</p></li>
+<li><p>a screen set is named like a folder the committed library holds under
+<code class="docutils literal notranslate"><span class="pre">screens/</span></code> (see <a class="reference internal" href="#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>);</p></li>
 <li><p>a file is not readable by other users, or is writable by them. The refusal
 prints the <code class="docutils literal notranslate"><span class="pre">chmod</span> <span class="pre">-R</span> <span class="pre">o+rX,o-w</span></code> command that fixes it.</p></li>
 </ul>
@@ -973,6 +1026,7 @@ prints the <code class="docutils literal notranslate"><span class="pre">chmod</s
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#regenerate-the-report">Regenerate the report</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#remove-restore-or-undo-a-screen">Remove, restore or undo a screen</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#order-the-sidebar">Order the sidebar</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#serve-screens-the-host-generates">Serve screens the host generates</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#facility-collections">Facility collections</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#when-the-build-refuses-the-library">When the build refuses the library</a></li>
 </ul>

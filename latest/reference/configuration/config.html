@@ -1301,21 +1301,30 @@ for the channel name. Empty leaves the entry out of the menu.</p></td>
 <td><p>The screen CANOPY opens first, by its id in the deployment’s library:
 its path under <code class="docutils literal notranslate"><span class="pre">screens/</span></code> without <code class="docutils literal notranslate"><span class="pre">.screen.json</span></code>, such as
 <code class="docutils literal notranslate"><span class="pre">facility/overview</span></code>. Empty opens CANOPY’s first screen. <code class="docutils literal notranslate"><span class="pre">osprey</span>
-<span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse an id the library does not hold.</p></td>
+<span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse an id the library does not hold.
+An id inside a screen set’s folder is held to that set’s directory.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.vole_bytes_max</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.screen_sets</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Screens the host holds outside the repository: a map from a folder
+name to a directory, relative to the repository root or absolute. Each
+directory is served read-only as <code class="docutils literal notranslate"><span class="pre">screens/&lt;folder&gt;/</span></code> of the library
+in every web terminal that shows CANOPY
+(<a class="reference internal" href="../../how-to/web-terminal/canopy-library.html#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.vole_bytes_max</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">268435456</span></code></p></td>
 <td><p>Ceiling in bytes on the live-value buffers one user’s CANOPY keeps in
 memory (256 MiB). A value that is not an integer keeps the default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.max_array_elements</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.max_array_elements</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">100000</span></code></p></td>
 <td><p>The longest waveform, in elements, that CANOPY passes on to a screen.
 A longer one is shown cut to this length, with a note on the value.
 Raise it where the facility serves longer waveforms. A value that is
 not a positive integer keeps the default.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.theme_file</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web.panels.canopy.theme_file</span></code></p></td>
 <td><p>unset</p></td>
 <td><p>A colour theme for the panel. A relative path is read from the project
 root; an absolute path is used as written. Unset keeps CANOPY’s own

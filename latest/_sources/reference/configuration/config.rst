@@ -804,6 +804,14 @@ restart of a terminal.
        its path under ``screens/`` without ``.screen.json``, such as
        ``facility/overview``. Empty opens CANOPY's first screen. ``osprey
        build`` and ``osprey validate`` refuse an id the library does not hold.
+       An id inside a screen set's folder is held to that set's directory.
+   * - ``web.panels.canopy.screen_sets``
+     - ``{}``
+     - Screens the host holds outside the repository: a map from a folder
+       name to a directory, relative to the repository root or absolute. Each
+       directory is served read-only as ``screens/<folder>/`` of the library
+       in every web terminal that shows CANOPY
+       (:ref:`canopy-library-screen-sets`).
    * - ``web.panels.canopy.vole_bytes_max``
      - ``268435456``
      - Ceiling in bytes on the live-value buffers one user's CANOPY keeps in
