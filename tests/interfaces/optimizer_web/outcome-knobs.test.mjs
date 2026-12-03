@@ -1,9 +1,10 @@
 /**
  * Unit tests for the knobs of an ended run (outcome-knobs.js): the range and
- * the search window each knob is drawn in, which marks and values appear for
- * the run and its outcome (start, best and final, one mark where they
- * coincide), the line under a bar whose best lies outside the knob's
- * history, the traces of the knobs at each evaluation, the key to the
+ * the search window each knob is drawn in, the part of that range a bar
+ * shows when what it draws lies in a small part of it, which marks and
+ * values appear for the run and its outcome (start, best and final, one mark
+ * where they coincide), the line under a bar whose best lies outside the
+ * knob's history, the traces of the knobs at each evaluation, the key to the
  * drawings, and the rows of what changed per knob.
  */
 
@@ -11,6 +12,7 @@ import { describe, test, expect } from 'vitest';
 
 import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
 import { position } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
+import { historyBars } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-history.js';
 import {
   changeRows,
   knobsKey,
@@ -105,22 +107,65 @@ const keysOf = (legend) =>
  */
 const hist = (min, max) => ({ min, max, counts: [2, 1], samples: 3 });
 
+/**
+ * The range a knob's bar shows, from its end labels.
+ *
+ * @param {HTMLElement} root
+ * @param {string} knob
+ */
+const shownOf = (root, knob) =>
+  Array.from(root.querySelectorAll(`.opt-out-knob[data-knob="${knob}"] .opt-kbar-ends span`), (n) =>
+    parseFloat(n.textContent || '')
+  );
+
 describe('knobsView', () => {
   test('the knobs of the current job are drawn in the windows the run used', () => {
     // The service clamps and snaps the stored windows; variable_bounds are the ones it used.
     const variable_bounds = { phase_a: [-9, 9], sol_b: [2, 4] };
     const view = knobsView(ended('completed', { job: { variable_bounds } }));
     const win = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'window'));
-    const safe = envDetails().variables.phase_a;
-    expect(win.style.left).toBe(`${position(-9, safe.min_value, safe.max_value)?.toFixed(2)}%`);
+    // The window, the start (0) and the best (9) lie in -9 … 9 of -180 … 180: the bar shows -15 … 15.
+    expect(shownOf(view, 'phase_a')).toEqual([-15, 15]);
+    expect(win.style.left).toBe(`${position(-9, -15, 15)?.toFixed(2)}%`);
   });
 
   test("without the run's windows, the stored config's window is drawn", () => {
-    // The stored config's phase_a window is -18 … 18.
+    // The stored config's phase_a window is -18 … 18; the bar shows -30 … 30.
     const view = knobsView(ended('completed', { job: { variable_bounds: null } }));
     const win = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'window'));
-    const safe = envDetails().variables.phase_a;
-    expect(win.style.left).toBe(`${position(-18, safe.min_value, safe.max_value)?.toFixed(2)}%`);
+    expect(shownOf(view, 'phase_a')).toEqual([-30, 30]);
+    expect(win.style.left).toBe(`${position(-18, -30, 30)?.toFixed(2)}%`);
+  });
+
+  test('a bar whose drawings lie in a small part of the safe range shows that part, says so, and draws the history on it', () => {
+    const histories = { phase_a: hist(-5, 5) };
+    const view = knobsView({ ...ended('completed'), histories });
+    const bar = /** @type {HTMLElement} */ (
+      view.querySelector('.opt-out-knob[data-knob="phase_a"] .opt-kbar')
+    );
+    // The window -18 … 18 holds the marks and the history.
+    expect(shownOf(view, 'phase_a')).toEqual([-30, 30]);
+    const words = 'Shown -30 to 30\u00a0deg of the safe range -180 to 180\u00a0deg';
+    expect(bar.querySelector('[data-zoom]')?.textContent).toBe(words);
+    expect(bar.getAttribute('aria-label')).toContain(words);
+    const heights = Array.from(
+      bar.querySelector('[data-mark="history"]')?.children || [],
+      (n) => /** @type {HTMLElement} */ (n).style.height !== '0.0%'
+    );
+    expect(heights).toEqual(historyBars(hist(-5, 5), -30, 30)?.map((v) => v > 0));
+    // sol_b's window, marks and history fill 1 … 5 of 0 … 10: the whole range, as before.
+    const sol = knobsView({ ...ended('completed'), histories: { sol_b: hist(1, 5) } });
+    expect(shownOf(sol, 'sol_b')).toEqual([0, 10]);
+    expect(sol.querySelector('.opt-out-knob[data-knob="sol_b"] [data-zoom]')).toBeNull();
+  });
+
+  test('without the safe range, the words name the search window the bar is a part of', () => {
+    const variable_bounds = { phase_a: [-90, 90], sol_b: [2, 4] };
+    const view = knobsView(ended('completed', { job: { variable_bounds }, env: null }));
+    expect(shownOf(view, 'phase_a')).toEqual([-4, 12]);
+    expect(view.querySelector('.opt-out-knob[data-knob="phase_a"] [data-zoom]')?.textContent).toBe(
+      'Shown -4 to 12 of the search window -90 to 90'
+    );
   });
 
   test('without the safe ranges, each knob is drawn across its search window and no window is marked', () => {
@@ -179,9 +224,11 @@ describe('knobsView', () => {
     // A run that holds its last point: the final value is the last evaluation (phase_a -9).
     const view = knobsView(ended('completed', { config: { on_complete: 'hold' } }));
     const left = (/** @type {string} */ mark) => markOf(view, 'phase_a', mark)?.style.left;
-    expect(left('start')).toBe(`${position(0, -180, 180)?.toFixed(2)}%`);
-    expect(left('best')).toBe(`${position(9, -180, 180)?.toFixed(2)}%`);
-    expect(left('final')).toBe(`${position(-9, -180, 180)?.toFixed(2)}%`);
+    // The window -18 … 18 holds them: the bar shows -30 … 30.
+    expect(shownOf(view, 'phase_a')).toEqual([-30, 30]);
+    expect(left('start')).toBe(`${position(0, -30, 30)?.toFixed(2)}%`);
+    expect(left('best')).toBe(`${position(9, -30, 30)?.toFixed(2)}%`);
+    expect(left('final')).toBe(`${position(-9, -30, 30)?.toFixed(2)}%`);
     expect(valuesOf(view, 'phase_a')).toEqual([
       'start 0\u00a0deg',
       'best 9\u00a0deg',
@@ -195,16 +242,16 @@ describe('knobsView', () => {
     expect(view.querySelectorAll('[data-mark~="final"]')).toHaveLength(2);
     expect(markOf(view, 'phase_a', 'best')).toBeNull();
     expect(markOf(view, 'phase_a', 'final')).toBeNull();
-    // phase_a: the best (evaluation 2) is 9, on a -180 … 180 range.
+    // phase_a: the best (evaluation 2) is 9, on the -30 … 30 the bar shows.
     const one = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'best final'));
-    expect(one.style.left).toBe(`${position(9, -180, 180)?.toFixed(2)}%`);
+    expect(one.style.left).toBe(`${position(9, -30, 30)?.toFixed(2)}%`);
     expect(valuesOf(view, 'phase_a')).toEqual(['start 0\u00a0deg', 'best and final 9\u00a0deg']);
   });
 
   test('a run that wrote its start back has one mark at the start, named start and final', () => {
     const view = knobsView(ended('completed', { config: { on_complete: 'restore' } }));
     const one = /** @type {HTMLElement} */ (markOf(view, 'phase_a', 'start final'));
-    expect(one.style.left).toBe(`${position(0, -180, 180)?.toFixed(2)}%`);
+    expect(one.style.left).toBe(`${position(0, -30, 30)?.toFixed(2)}%`);
     expect(valuesOf(view, 'phase_a')).toEqual(['start and final 0\u00a0deg', 'best 9\u00a0deg']);
   });
 
@@ -232,7 +279,9 @@ describe('knobsView', () => {
       'sol_b. Started 3\u00a0A, best 2\u00a0A, final 2\u00a0A. Setpoint over the last 30 days: 1 to 5\u00a0A'
     );
     const cancelled = knobsView(ended('cancelled', { job: { snapshots: {} } }));
-    expect(label(cancelled, 'phase_a')).toBe('Buncher phase. Best 9\u00a0deg');
+    expect(label(cancelled, 'phase_a')).toBe(
+      'Buncher phase. Best 9\u00a0deg. Shown -30 to 30\u00a0deg of the safe range -180 to 180\u00a0deg'
+    );
   });
 
   test('a run that names no knob draws no knob and no trace', () => {

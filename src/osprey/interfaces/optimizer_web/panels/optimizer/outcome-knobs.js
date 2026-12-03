@@ -10,17 +10,19 @@
  * evaluation, and its final value, the value it holds after the run when the
  * outcome proves one (see outcome-model.js: the best point an `apply_best`
  * run applied, the start a `restore` run wrote back, the last point a `hold`
- * run tried). Marks of one value are one mark, named by each. A line under
- * the bar says when the best lies outside the values of the knob's history.
- * Under the rows, each knob at each evaluation as a line in its search
- * window. A value the run does not hold is not drawn.
+ * run tried). Marks of one value are one mark, named by each. When the
+ * window, the marks and the history lie in a small part of the range, the
+ * bar shows that part (knob-zoom.js). A line under the bar says when the
+ * best lies outside the values of the knob's history. Under the rows, each
+ * knob at each evaluation as a line in its search window. A value the run
+ * does not hold is not drawn.
  *
  * @module outcome-knobs
  */
 
 import { fmt, h } from './hyperscript.js';
-import { knobBar, knobLabel, knobLegend, knobName, markGroups } from './knob-bar.js';
-import { HISTORY_DAYS, historyBars, historyKey, historyText } from './knob-history.js';
+import { KNOB_KEYS, knobBar, knobLabel, knobLegend, knobName, markGroups } from './knob-bar.js';
+import { HISTORY_DAYS, historyKey, historyText } from './knob-history.js';
 import { signed } from './words.js';
 
 /**
@@ -216,7 +218,7 @@ function knobRows({ variables, config, bounds, env, figures, machine, histories 
                 marks: { start, best, final },
                 merge: true,
                 units,
-                history: historyBars(history, lo, hi),
+                zoom: { history, of: meta ? KNOB_KEYS.track : KNOB_KEYS.window },
                 historyNote: historyText(history, units),
                 label: barLabel(
                   knobLabel(name, meta).title,

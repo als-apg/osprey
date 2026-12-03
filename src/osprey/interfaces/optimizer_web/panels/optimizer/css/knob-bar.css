@@ -6,7 +6,8 @@
  * The track is a range; on it the search window (a band), the value before
  * the run (a line), the start (a tick), the best so far (a ring) and the last
  * point written or the value a run left (a dot). A problem window is dashed
- * red, a clamped one amber.
+ * red, a clamped one amber. A track that shows part of its range has a break
+ * across each end that cuts it and a line under it that names the range.
  */
 
 .opt-kbar {
@@ -115,6 +116,46 @@
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: var(--leading-none);
+  color: var(--text-muted);
+}
+
+/* A track that shows part of its range (knob-zoom.js): a cut end is square,
+   with a break across it, two slanted strokes; a limit of the range stays a
+   round end. The strokes are ink, not a gap, so they show on any surface. */
+.opt-kbar-track.is-cut-lo {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.opt-kbar-track.is-cut-hi {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.opt-kbar-track.is-cut-lo::before,
+.opt-kbar-track.is-cut-hi::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--opt-rule) * -1);
+  bottom: calc(var(--opt-rule) * -1);
+  width: calc(var(--opt-rule) * 2);
+  border-left: var(--opt-hairline) solid var(--text-muted);
+  border-right: var(--opt-hairline) solid var(--text-muted);
+  transform: skewX(-20deg);
+}
+
+.opt-kbar-track.is-cut-lo::before {
+  left: var(--space-1);
+}
+
+.opt-kbar-track.is-cut-hi::after {
+  right: var(--space-1);
+}
+
+/* The line under a zoomed bar: the part it shows of the whole range. */
+.opt-kbar-zoom {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 

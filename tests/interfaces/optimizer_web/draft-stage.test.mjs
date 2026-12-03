@@ -2,7 +2,9 @@
  * Tests for the stage of a draft (draft-stage.js): the sentence of what a run
  * does names every knob it writes, the fixed knobs of a model file included,
  * and the stage says when a run may write in terms that hold also when the
- * owner's write switch allows writes by itself.
+ * owner's write switch allows writes by itself; each knob's bar shows the
+ * part of its safe range that matters and says so, and with the memory of a
+ * set-up that part does not narrow.
  */
 
 import { describe, test, expect } from 'vitest';
@@ -12,6 +14,7 @@ import {
   draftStage,
   leadParts,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-stage.js';
+import { createZoomMemory } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-zoom.js';
 import { BEFORE_A_WRITE } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/words.js';
 
 /** @param {(Node|string)[]} parts */
@@ -57,5 +60,64 @@ describe('what a run does to the machine', () => {
     const root = document.createElement('div');
     root.append(...stage);
     expect(root.textContent).toContain(BEFORE_A_WRITE);
+  });
+});
+
+describe('the knob bars of a draft', () => {
+  const env = /** @type {any} */ (envDetails());
+  /** @param {Record<string, any>} [over] */
+  const stage = (over = {}) => {
+    const root = document.createElement('div');
+    root.append(
+      ...draftStage({
+        config: storedConfig(),
+        env,
+        models: [],
+        values: { phase_a: 1 },
+        objectiveNow: null,
+        histories: { phase_a: { min: -20, max: 20, counts: [1, 2], samples: 3 } },
+        ...over,
+      })
+    );
+    return root;
+  };
+  /** @param {HTMLElement} root @param {string} knob */
+  const ends = (root, knob) =>
+    Array.from(
+      root.querySelectorAll(`.opt-knob-row[data-knob="${knob}"] .opt-kbar-ends span`),
+      (n) => n.textContent
+    );
+
+  test('a bar shows the part of the safe range where its window, its value now and its history lie, and says so', () => {
+    const root = stage();
+    // phase_a: the window -18 to 18, now 1 and a history of -20 to 20, of -180 to 180.
+    expect(ends(root, 'phase_a')).toEqual(['-30', '30\u00a0deg']);
+    const bar = root.querySelector('.opt-knob-row[data-knob="phase_a"] .opt-kbar');
+    const words = 'Shown -30 to 30\u00a0deg of the safe range -180 to 180\u00a0deg';
+    expect(bar?.querySelector('[data-zoom]')?.textContent).toBe(words);
+    expect(bar?.getAttribute('aria-label')).toContain('safe range -180 to 180 deg');
+    expect(bar?.getAttribute('aria-label')).toContain(words);
+    // The row still names the window in words.
+    expect(
+      root.querySelector('.opt-knob-row[data-knob="phase_a"] .opt-knob-vals')?.textContent
+    ).toContain('-18 to 18 deg');
+  });
+
+  test('without a memory (review) the part follows the draft; with the memory of a set-up it does not narrow', () => {
+    const overrides = storedConfig().variable_overrides;
+    const narrow = storedConfig({
+      variable_overrides: { ...overrides, phase_a: { ...overrides.phase_a, min: -2, max: 2 } },
+    });
+    expect(ends(stage({ config: narrow, histories: {} }), 'phase_a')).toEqual([
+      '-10',
+      '10\u00a0deg',
+    ]);
+    const memory = createZoomMemory();
+    memory.begin('setup 1');
+    expect(ends(stage({ histories: {}, zoom: memory }), 'phase_a')).toEqual(['-30', '30\u00a0deg']);
+    expect(ends(stage({ config: narrow, histories: {}, zoom: memory }), 'phase_a')).toEqual([
+      '-30',
+      '30\u00a0deg',
+    ]);
   });
 });

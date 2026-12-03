@@ -11,6 +11,13 @@
  * that asks for it (`merge`) draws marks of one value as one mark that shows
  * each of their shapes.
  *
+ * A view that asks for it (`zoom`) gets a track that shows the part of the
+ * range where its window, its marks and its history lie, when that part is
+ * small (knob-zoom.js). Then the end labels are the values the track shows,
+ * a break crosses each end that cuts the range, a line under the bar names
+ * the whole range, and so does its text alternative. A limit of the range
+ * inside the part shown is the track's own end, where it is.
+ *
  * A knob is named by its `VariableMetadata.description`, with the channel
  * identifier on a second line; a knob with no description is named by its
  * identifier alone ({@link knobLabel}).
@@ -19,7 +26,8 @@
  */
 
 import { fmt, h } from './hyperscript.js';
-import { HISTORY_DAYS } from './knob-history.js';
+import { HISTORY_DAYS, historyBars } from './knob-history.js';
+import { interestOf, shownRange } from './knob-zoom.js';
 
 /** The key to the bar's drawings, in the operator's words. */
 export const KNOB_KEYS = Object.freeze({
@@ -51,7 +59,18 @@ export const KNOB_KEYS = Object.freeze({
  *   history?: number[]|null,
  *   historyNote?: string,
  *   merge?: boolean,
+ *   zoom?: KnobZoom|null,
  * }} KnobBarSpec
+ *
+ * The zoom of a bar: `history` is the knob's histogram, put onto the bars of
+ * the range shown (it replaces the spec's `history`); `keep` is the view's
+ * memory of the range it showed (knob-zoom.js); `of` names the whole range
+ * in the words (default: the safe range).
+ * @typedef {{
+ *   history?: import('./knob-history.js').Histogram|null,
+ *   keep?: import('./knob-zoom.js').KeepRange|null,
+ *   of?: string,
+ * }} KnobZoom
  */
 
 /** The marks of a run, in the order they are drawn: a later one lies on top. */
@@ -174,9 +193,12 @@ export function knobBar({
   history = null,
   historyNote = '',
   merge = false,
+  zoom = null,
 }) {
-  const at = (/** @type {number|null|undefined} */ v) => position(v, lo, hi);
-  const track = h('div', { class: 'opt-kbar-track' });
+  const shown = zoom ? zoomedRange({ lo, hi, window, now, marks }, zoom) : { lo, hi };
+  const cut = `${shown.lo > lo ? ' is-cut-lo' : ''}${shown.hi < hi ? ' is-cut-hi' : ''}`;
+  const at = (/** @type {number|null|undefined} */ v) => position(v, shown.lo, shown.hi);
+  const track = h('div', { class: `opt-kbar-track${cut}` });
   const from = at(window?.min);
   const to = at(window?.max);
   if (from !== null && to !== null && to >= from) {
@@ -195,10 +217,18 @@ export function knobBar({
     if (node) track.append(node);
   }
   const unit = units ? `\u00a0${units}` : '';
+  const heights = zoom ? historyBars(zoom.history, shown.lo, shown.hi) : history;
+  const words = cut
+    ? `Shown ${fmt(shown.lo)} to ${fmt(shown.hi)}${unit} of the ${zoom?.of || KNOB_KEYS.track} ${fmt(lo)} to ${fmt(hi)}${unit}`
+    : '';
   return h(
     'div',
-    { class: 'opt-kbar', role: 'img', 'aria-label': label || null },
-    history
+    {
+      class: cut ? 'opt-kbar is-zoomed' : 'opt-kbar',
+      role: 'img',
+      'aria-label': [label, words].filter(Boolean).join('. ') || null,
+    },
+    heights
       ? h(
           'div',
           {
@@ -209,7 +239,7 @@ export function knobBar({
             'data-tip-place': 'above',
           },
           // A place the knob was at all stays visible beside one it rarely left.
-          ...history.map((v) =>
+          ...heights.map((v) =>
             h('i', { style: `height: ${(v > 0 ? Math.max(v * 100, 8) : 0).toFixed(1)}%` })
           )
         )
@@ -219,11 +249,26 @@ export function knobBar({
       ? h(
           'div',
           { class: 'opt-kbar-ends' },
-          h('span', { text: fmt(lo) }),
-          h('span', { text: `${fmt(hi)}${unit}` })
+          h('span', { text: fmt(shown.lo) }),
+          h('span', { text: `${fmt(shown.hi)}${unit}` })
         )
-      : null
+      : null,
+    words ? h('p', { class: 'opt-kbar-zoom', 'data-zoom': '', text: words }) : null
   );
+}
+
+/**
+ * The range a zoomed bar shows: the rule of knob-zoom.js over its window, the
+ * values it marks and its history, or the view's memory of what it showed.
+ *
+ * @param {Required<Pick<KnobBarSpec, 'lo'|'hi'|'window'|'now'|'marks'>>} spec
+ * @param {KnobZoom} zoom
+ */
+function zoomedRange({ lo, hi, window, now, marks }, zoom) {
+  const track = { lo, hi };
+  const values = [now, ...MARK_KINDS.map((kind) => marks[kind])];
+  const part = interestOf(track, { window, values, history: zoom.history });
+  return zoom.keep ? zoom.keep(track, part) : shownRange(track, part);
 }
 
 /**
@@ -237,13 +282,29 @@ export function updateKnobBar(bar, spec) {
   const fresh = knobBar(spec);
   const track = bar.querySelector('.opt-kbar-track');
   const next = fresh.querySelector('.opt-kbar-track');
-  if (track && next) track.replaceChildren(...next.childNodes);
+  if (track && next) {
+    track.replaceChildren(...next.childNodes);
+    track.className = next.className;
+  }
   const hist = bar.querySelector('.opt-kbar-hist');
   const nextHist = fresh.querySelector('.opt-kbar-hist');
   if (hist && nextHist) hist.replaceWith(nextHist);
   else if (nextHist) bar.prepend(nextHist);
   else hist?.remove();
-  bar.setAttribute('aria-label', spec.label || '');
+  // The end labels and the line under a zoomed bar follow the range it shows.
+  const below = (/** @type {Element|null} */ el) => {
+    const nodes = [];
+    for (let n = el?.nextElementSibling; n; n = n.nextElementSibling) nodes.push(n);
+    return nodes;
+  };
+  const was = below(track);
+  const now = below(next);
+  if (track && was.map((n) => n.outerHTML).join('') !== now.map((n) => n.outerHTML).join('')) {
+    for (const n of was) n.remove();
+    track.after(...now);
+  }
+  bar.className = fresh.className;
+  bar.setAttribute('aria-label', fresh.getAttribute('aria-label') ?? '');
 }
 
 /**

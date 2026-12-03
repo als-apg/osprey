@@ -5,12 +5,15 @@
  * During a run each card names the knob, shows its setpoint in the last
  * evaluation recorded and its change from the start, and draws the knob bar
  * zoomed to the run's search window with the start, the best point so far
- * and the last point recorded. The runner writes a point before it records
- * it, so the last record is not proof of what is on the machine, and the
- * card does not say it is. While the run waits for its write approval the
- * cards list what the request covers: each channel with the range the
- * request allows and its value at the start of the run (read when the run
- * started; it may be older than now).
+ * and the last point recorded. When those marks and the knob's history lie
+ * in a small part of the window, the bar shows that part (knob-zoom.js); it
+ * widens when a mark leaves it and does not narrow during the run. The
+ * runner writes a point before it records it, so the last record is not
+ * proof of what is on the machine, and the card does not say it is. While
+ * the run waits for its write approval the cards list what the request
+ * covers: each channel with the range the request allows and its value at
+ * the start of the run (read when the run started; it may be older than
+ * now).
  *
  * Below the cards: where the knobs are as far as the records prove it, the
  * write approval (its state, whose it is, where it was approved, the writes
@@ -25,8 +28,9 @@
 
 import { authorizationScope } from './approval-model.js';
 import { fmt, h } from './hyperscript.js';
-import { knobBar, knobLabel, knobLegend, knobName, updateKnobBar } from './knob-bar.js';
-import { historyBars, historyKey, historyText } from './knob-history.js';
+import { KNOB_KEYS, knobBar, knobLabel, knobLegend, knobName, updateKnobBar } from './knob-bar.js';
+import { historyKey, historyText } from './knob-history.js';
+import { createZoomMemory } from './knob-zoom.js';
 import { finite } from './run-model.js';
 import { approvalRows, machineNow, runKind, settingsRows } from './run-page-model.js';
 import { endWords, signed } from './words.js';
@@ -138,6 +142,8 @@ export function mountRunInspector(ctx) {
   let detailsKey = '';
   /** @type {{ card: Card, row: HTMLElement, value: HTMLElement, delta: HTMLElement, bar: HTMLElement, spec: KnobBarSpec, marks: string }[]} */
   let drawn = [];
+  /** The range each card's bar shows, kept for the run: it widens, never narrows. */
+  const zoom = createZoomMemory();
 
   /**
    * @param {string} title
@@ -162,6 +168,8 @@ export function mountRunInspector(ctx) {
     const kind = runKind(screen);
     const waiting = kind === 'waiting';
     const cards = knobCards(screen, env);
+    const run = screen.job?.job_id ?? '';
+    zoom.begin(run);
     // While the run waits, the cards are the request's channels once it names them.
     const request =
       waiting && !!authorizationScope(screen.job?.write_authorization)?.channels.length;
@@ -205,7 +213,8 @@ export function mountRunInspector(ctx) {
     legend.hidden = cards.length === 0;
 
     const f = screen.figures;
-    const nextCards = JSON.stringify([waiting, cards, !!env]);
+    // The cards of another run are built afresh.
+    const nextCards = JSON.stringify([waiting, cards, !!env, run]);
     if (nextCards !== cardsKey) {
       cardsKey = nextCards;
       drawn = cards.map((card) => {
@@ -233,7 +242,11 @@ export function mountRunInspector(ctx) {
       const meta = v ? env?.variables?.[v] : null;
       const historyNote = historyText(histories[i], meta?.units || '');
       const past = {
-        history: historyBars(histories[i], d.card.lo, d.card.hi),
+        zoom: {
+          history: histories[i],
+          keep: zoom.keeper(d.card.name),
+          of: request ? 'range the request allows' : KNOB_KEYS.window,
+        },
         historyNote,
       };
       const { title } = knobLabel(d.card.name, meta);
@@ -319,13 +332,14 @@ function fillRows(dl, rows) {
 }
 
 /**
- * Move a card's marks, when they moved.
+ * Move a card's marks, when they moved (the range its bar shows follows them).
  *
  * @param {{ bar: HTMLElement, marks: string }} drawn
  * @param {KnobBarSpec} spec
  */
 function moveBar(drawn, spec) {
-  const key = JSON.stringify([spec.now, spec.marks, spec.label, !!spec.history, spec.historyNote]);
+  const history = !!(spec.history || spec.zoom?.history);
+  const key = JSON.stringify([spec.now, spec.marks, spec.label, history, spec.historyNote]);
   if (key === drawn.marks) return;
   drawn.marks = key;
   updateKnobBar(drawn.bar, spec);

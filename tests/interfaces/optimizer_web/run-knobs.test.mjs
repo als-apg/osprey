@@ -2,8 +2,9 @@
  * Tests for the run page's inspector (run-knobs.js): one card per knob, in
  * the window the run used; what a waiting run's request covers; the start,
  * the best so far and the last evaluation recorded, never called what is on
- * the machine; the write approval's rows; the cards and the settings fold
- * kept across polls.
+ * the machine; the part of its window a card shows, which widens and never
+ * narrows during a run; the write approval's rows; the cards and the
+ * settings fold kept across polls.
  */
 
 import { afterEach, describe, test, expect, vi } from 'vitest';
@@ -165,6 +166,77 @@ describe('the knob cards', () => {
     expect(card.querySelector('.opt-kn-val')?.textContent).toContain('3');
     expect(card.querySelector('.opt-kn-val')?.textContent).not.toContain('-9');
     expect(/** @type {HTMLDetailsElement} */ (inspector.querySelector('details')).open).toBe(true);
+  });
+});
+
+describe('the part of its window a card shows', () => {
+  /** @param {HTMLElement} root  the end labels of phase_a's bar */
+  const ends = (root) =>
+    Array.from(
+      root.querySelectorAll('[data-knob="phase_a"] .opt-kbar-ends span'),
+      (n) => n.textContent
+    );
+  /**
+   * A run in the window -18 to 18 that started phase_a at 1, with one
+   * evaluation at each [phase_a, charge]: the best has the highest charge.
+   *
+   * @param {[number, number][]} points
+   * @param {Record<string, unknown>} [job]
+   */
+  const run = (points, job = {}) =>
+    runAt({
+      write_authorization: granted(),
+      data: points.map(([phase_a, charge]) => ({ phase_a, sol_b: 3, charge })),
+      ...job,
+    });
+
+  test('marks in a small part of the window: the card shows that part and names the window', () => {
+    const { inspector, show } = mount();
+    show(run([[1.5, 1]]));
+    // The start (1) and the best and last (1.5), with a margin.
+    expect(ends(inspector)).toEqual(['0.2', '2.2\u00a0deg']);
+    const bar = inspector.querySelector('[data-knob="phase_a"] .opt-kbar');
+    expect(bar?.querySelector('[data-zoom]')?.textContent).toBe(
+      'Shown 0.2 to 2.2\u00a0deg of the search window -18 to 18\u00a0deg'
+    );
+    expect(bar?.getAttribute('aria-label')).toContain('of the search window -18 to 18');
+  });
+
+  test('it widens when a mark leaves it, does not narrow during the run, and starts again for another run', () => {
+    const { inspector, show } = mount();
+    show(run([[1.5, 1]]));
+    const card = inspector.querySelector('[data-knob="phase_a"]');
+    // A best at 2 is inside: the part stays.
+    show(
+      run([
+        [1.5, 1],
+        [2, 2],
+      ])
+    );
+    expect(ends(inspector)).toEqual(['0.2', '2.2\u00a0deg']);
+    // A last evaluation at 4 leaves it: it widens.
+    show(
+      run([
+        [1.5, 1],
+        [2, 2],
+        [4, 0.5],
+      ])
+    );
+    expect(ends(inspector)).toEqual(['0', '5\u00a0deg']);
+    // Back near the start: no narrower.
+    show(
+      run([
+        [1.5, 1],
+        [2, 2],
+        [4, 0.5],
+        [1.2, 0.4],
+      ])
+    );
+    expect(ends(inspector)).toEqual(['0', '5\u00a0deg']);
+    expect(inspector.querySelector('[data-knob="phase_a"]')).toBe(card);
+    // Another run with only the first point: its own part.
+    show(run([[1.5, 1]], { job_id: 'job-5678-efgh' }));
+    expect(ends(inspector)).toEqual(['0.2', '2.2\u00a0deg']);
   });
 });
 

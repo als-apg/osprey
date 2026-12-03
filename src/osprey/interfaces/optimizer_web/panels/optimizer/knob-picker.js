@@ -8,7 +8,8 @@
  * leaves out a knob, the window fields set its bounds and step. Under the
  * fields of the open knob, its knob bar: the window as typed on its safe
  * range, its value now and where it has been (draft-history.js), drawn again
- * on each keystroke from what is held, with no read. It keeps its own filter
+ * on each keystroke from what is held, with no read, on the part of the safe
+ * range the stage shows for the knob (`setupZoom`). It keeps its own filter
  * text, its open window and its open "add" list across redraws, so an
  * environment of fifty knobs stays one filter and a short list away.
  *
@@ -16,7 +17,7 @@
  */
 
 import { icon } from '/design-system/js/icons.js';
-import { rangeBar } from './draft-history.js';
+import { rangeBar, setupZoom } from './draft-history.js';
 import { parseNumber } from './draft-model.js';
 import { fmt, h, replaceChildren } from './hyperscript.js';
 import { knobLabel } from './knob-bar.js';
@@ -63,6 +64,8 @@ export function createKnobPicker(hooks) {
   let ctx = null;
   /** Where each knob in the run has been, by name. */
   let histories = /** @type {Record<string, Histogram|null>} */ ({});
+  /** The set-up whose ranges the open knob's bar was drawn with. */
+  let zoomLife = setupZoom.life;
   /** The open knob's bar, and how to draw it as its fields stand. */
   let range = /** @type {{ el: HTMLElement, draw: () => HTMLElement|null }|null} */ (null);
 
@@ -160,6 +163,7 @@ export function createKnobPicker(hooks) {
         max: v.max,
         now: typeof now === 'number' ? now : null,
         history: histories[v.name] ?? null,
+        keep: setupZoom.keeper(v.name),
       });
     const bar = isOpen ? drawRange() : null;
     if (bar) range = { el: bar, draw: drawRange };
@@ -360,15 +364,18 @@ export function createKnobPicker(hooks) {
     },
     /**
      * Where the knobs have been (draft-history.js). The open knob's bar is
-     * drawn again when its history changed.
+     * drawn again when its history changed, or when another set-up started
+     * its ranges afresh.
      *
      * @param {Record<string, Histogram|null>} next  by knob name
      */
     history(next) {
       const same =
+        zoomLife === setupZoom.life &&
         Object.keys(next).length === Object.keys(histories).length &&
         Object.entries(next).every(([name, past]) => histories[name] === past);
       histories = next;
+      zoomLife = setupZoom.life;
       if (!same) redrawRange();
     },
   };

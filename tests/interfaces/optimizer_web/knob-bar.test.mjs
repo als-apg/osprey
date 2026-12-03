@@ -1,7 +1,8 @@
 /**
  * Unit tests for the knob bar (knob-bar.js): where it puts each drawing for a
  * given range, which drawings it leaves out, how an ended run's marks of one
- * value become one mark, that the live run's bar is drawn as it was, and how
+ * value become one mark, that the live run's bar is drawn as it was, how a
+ * bar that shows part of its range places its drawings and says so, and how
  * it names a knob.
  */
 
@@ -17,6 +18,8 @@ import {
   position,
   updateKnobBar,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
+import { historyBars } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-history.js';
+import { createZoomMemory } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-zoom.js';
 
 /**
  * The left offset (percent) of each drawing on a bar, by its mark.
@@ -241,5 +244,110 @@ describe('the history of a knob', () => {
     expect(hist(bar)?.children).toHaveLength(3);
     updateKnobBar(bar, { lo: 0, hi: 10, marks: { start: 6 } });
     expect(hist(bar)).toBeNull();
+  });
+});
+
+describe('a bar that shows part of its range (zoom)', () => {
+  /** The knob was between 0 and 0.97 A over the last 30 days. */
+  const HIST = { min: 0, max: 0.97, counts: [5, 0, 3, 8], samples: 16 };
+  /**
+   * A safe range of -12 to 12 A, a window 2 A wide around the value now.
+   *
+   * @param {Record<string, unknown>} [over]
+   * @returns {import('../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js').KnobBarSpec}
+   */
+  const narrow = (over = {}) => ({
+    lo: -12,
+    hi: 12,
+    window: { min: -0.5, max: 1.5 },
+    now: 0.5,
+    marks: { start: 0.5, best: 0.62 },
+    units: 'A',
+    label: 'Corrector',
+    zoom: { history: HIST },
+    ...over,
+  });
+  /** @param {HTMLElement} bar */
+  const ends = (bar) =>
+    Array.from(bar.querySelectorAll('.opt-kbar-ends span'), (n) => n.textContent);
+  /** @param {HTMLElement} bar */
+  const cut = (bar) => bar.querySelector('.opt-kbar-track')?.className;
+  const WORDS = 'Shown -1 to 2\u00a0A of the safe range -12 to 12\u00a0A';
+
+  test('places the window, the marks and the history on the part shown, and its ends are that part', () => {
+    const bar = knobBar(narrow());
+    // The window, the marks and the history span -0.5 to 1.5; with a margin, -1 to 2.
+    expect(ends(bar)).toEqual(['-1', '2\u00a0A']);
+    const band = /** @type {HTMLElement} */ (bar.querySelector('[data-mark="window"]'));
+    expect(band.style.left).toBe(`${position(-0.5, -1, 2)?.toFixed(2)}%`);
+    // Every drawing sits where a bar of -1 to 2 puts it.
+    const plain = knobBar({
+      ...narrow(),
+      lo: -1,
+      hi: 2,
+      zoom: null,
+      history: historyBars(HIST, -1, 2),
+    });
+    expect(bar.querySelector('.opt-kbar-track')?.innerHTML).toBe(
+      plain.querySelector('.opt-kbar-track')?.innerHTML
+    );
+    expect(bar.querySelector('.opt-kbar-hist')?.outerHTML).toBe(
+      plain.querySelector('.opt-kbar-hist')?.outerHTML
+    );
+  });
+
+  test('says that it shows a part: a break at each cut end, a line and its text alternative', () => {
+    const bar = knobBar(narrow());
+    expect(bar.className).toBe('opt-kbar is-zoomed');
+    expect(cut(bar)).toBe('opt-kbar-track is-cut-lo is-cut-hi');
+    expect(bar.querySelector('[data-zoom]')?.textContent).toBe(WORDS);
+    expect(bar.getAttribute('aria-label')).toBe(`Corrector. ${WORDS}`);
+    // The words name the whole range the view gives.
+    const run = knobBar(narrow({ zoom: { history: HIST, of: KNOB_KEYS.window } }));
+    expect(run.querySelector('[data-zoom]')?.textContent).toBe(
+      'Shown -1 to 2\u00a0A of the search window -12 to 12\u00a0A'
+    );
+  });
+
+  test('a bar whose drawings fill a quarter of its range or more is the bar drawn without zoom', () => {
+    const spec = narrow({ window: { min: -8, max: 8 } });
+    const wide = knobBar(spec);
+    const plain = knobBar({ ...spec, zoom: null, history: historyBars(HIST, -12, 12) });
+    expect(wide.outerHTML).toBe(plain.outerHTML);
+    expect(ends(wide)).toEqual(['-12', '12\u00a0A']);
+    expect(wide.querySelector('[data-zoom]')).toBeNull();
+    expect(wide.getAttribute('aria-label')).toBe('Corrector');
+  });
+
+  test('a limit of the range in the part shown is the end of the track, not a cut', () => {
+    const bar = knobBar({ lo: 0, hi: 10, units: 'A', marks: { start: 9.6, best: 9.9 }, zoom: {} });
+    expect(ends(bar)).toEqual(['9.5', '10\u00a0A']);
+    expect(cut(bar)).toBe('opt-kbar-track is-cut-lo');
+    expect(bar.querySelector('[data-zoom]')?.textContent).toBe(
+      'Shown 9.5 to 10\u00a0A of the safe range 0 to 10\u00a0A'
+    );
+  });
+
+  test('moving the marks moves the part shown, its ends and its words; a memory keeps it from narrowing', () => {
+    const keep = createZoomMemory().keeper('corrector');
+    const bar = knobBar(narrow({ zoom: { history: HIST, keep } }));
+    expect(ends(bar)).toEqual(['-1', '2\u00a0A']);
+    // The best leaves the part shown: it widens.
+    updateKnobBar(bar, narrow({ marks: { start: 0.5, best: 4 }, zoom: { history: HIST, keep } }));
+    expect(ends(bar)).toEqual(['-2', '6\u00a0A']);
+    expect(bar.querySelectorAll('.opt-kbar-ends')).toHaveLength(1);
+    expect(bar.querySelectorAll('[data-zoom]')).toHaveLength(1);
+    expect(bar.querySelector('[data-zoom]')?.textContent).toContain('Shown -2 to 6\u00a0A');
+    expect(bar.getAttribute('aria-label')).toContain('Shown -2 to 6\u00a0A');
+    // Back inside: no narrower.
+    updateKnobBar(bar, narrow({ zoom: { history: HIST, keep } }));
+    expect(ends(bar)).toEqual(['-2', '6\u00a0A']);
+    // Across the whole range: no break, no line.
+    updateKnobBar(bar, narrow({ marks: { start: -11, best: 11 }, zoom: { history: HIST, keep } }));
+    expect(ends(bar)).toEqual(['-12', '12\u00a0A']);
+    expect(bar.className).toBe('opt-kbar');
+    expect(cut(bar)).toBe('opt-kbar-track');
+    expect(bar.querySelector('[data-zoom]')).toBeNull();
+    expect(bar.getAttribute('aria-label')).toBe('Corrector');
   });
 });

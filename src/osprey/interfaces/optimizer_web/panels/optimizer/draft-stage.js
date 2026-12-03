@@ -248,8 +248,11 @@ export function knobRows(config, env, values, flags = {}, histories = {}) {
   });
 }
 
-/** @param {KnobRow} r */
-function knobRow(r) {
+/**
+ * @param {KnobRow} r
+ * @param {import('./knob-zoom.js').ZoomMemory|null} zoom  the range each bar showed (set-up)
+ */
+function knobRow(r, zoom) {
   const units = r.meta?.units || '';
   const unit = units ? ` ${units}` : '';
   const windowText = r.min != null && r.max != null ? `${fmt(r.min)} to ${fmt(r.max)}${unit}` : '—';
@@ -262,6 +265,7 @@ function knobRow(r) {
     now: r.now,
     history: r.history,
     tone,
+    keep: zoom?.keeper(r.name) ?? null,
   });
   return h(
     'div',
@@ -298,11 +302,12 @@ function knobRow(r) {
  * a reason why, one quiet note says so under the head.
  *
  * @param {KnobRow[]} rows
- * @param {{ tools?: Node|null, historyNote?: string|null }} [options]
- *   `tools`: controls beside the title
+ * @param {{ tools?: Node|null, historyNote?: string|null,
+ *   zoom?: import('./knob-zoom.js').ZoomMemory|null }} [options]
+ *   `tools`: controls beside the title; `zoom`: the range each bar showed
  * @returns {HTMLElement}
  */
-function knobTable(rows, { tools = null, historyNote = null } = {}) {
+function knobTable(rows, { tools = null, historyNote = null, zoom = null } = {}) {
   const anyNow = rows.some((r) => r.now != null);
   const anyHistory = rows.some((r) => r.history);
   return h(
@@ -336,7 +341,7 @@ function knobTable(rows, { tools = null, historyNote = null } = {}) {
           h('span', { class: 'osprey-kicker opt-right', text: 'Window' })
         )
       : h('div', { class: 'osprey-list-empty', text: 'No knob selected.' }),
-    ...rows.map(knobRow)
+    ...rows.map((r) => knobRow(r, zoom))
   );
 }
 
@@ -353,9 +358,11 @@ function knobTable(rows, { tools = null, historyNote = null } = {}) {
  *   tools?: Node|null,
  *   histories?: Record<string, import('./knob-history.js').Histogram|null>,
  *   historyNote?: string|null,
+ *   zoom?: import('./knob-zoom.js').ZoomMemory|null,
  * }} parts  `values`: what each knob reads now; `flags`: a flag per knob name;
  *   `histories`, `historyNote`: where each knob has been, and why none is
- *   shown (draft-history.js)
+ *   shown; `zoom`: the range each knob's bar showed in the set-up, kept so a
+ *   keystroke does not move it (draft-history.js)
  * @returns {HTMLElement[]}
  */
 export function draftStage({
@@ -368,10 +375,11 @@ export function draftStage({
   tools = null,
   histories = {},
   historyNote = null,
+  zoom = null,
 }) {
   return [
     leadBlock(config, env, models),
     objectiveCard(config, env, objectiveNow),
-    knobTable(knobRows(config, env, values, flags, histories), { tools, historyNote }),
+    knobTable(knobRows(config, env, values, flags, histories), { tools, historyNote, zoom }),
   ];
 }

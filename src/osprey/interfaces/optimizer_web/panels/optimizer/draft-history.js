@@ -9,7 +9,11 @@
  * `max_value`); the draft's range (its `min` and `max`) is the band on it.
  * A range that is empty or turned round draws no band and says nothing about
  * it; the history is still drawn on the safe range. A knob with no safe range
- * gets no bar.
+ * gets no bar. When the range, the value now and the history lie in a small
+ * part of the safe range, the bar shows that part (knob-zoom.js). In set-up
+ * that part is kept for the life of the set-up ({@link setupZoom}): it widens
+ * when a typed range leaves it and does not narrow, so a keystroke does not
+ * move the track under the cursor.
  *
  * The history is read once per target and channel through
  * `actions.loadKnobHistory` (its cache); a range typed afresh is drawn again
@@ -21,7 +25,8 @@
 
 import { fmt, h } from './hyperscript.js';
 import { knobBar } from './knob-bar.js';
-import { HISTORY_DAYS, historyBars, historyKey, historyText } from './knob-history.js';
+import { HISTORY_DAYS, historyKey, historyText } from './knob-history.js';
+import { createZoomMemory } from './knob-zoom.js';
 import { knobHistories } from './outcome-knobs.js';
 
 /**
@@ -31,11 +36,19 @@ import { knobHistories } from './outcome-knobs.js';
  * @typedef {import('./approval-model.js').OptimizationConfig} OptimizationConfig
  *
  * The history of a draft's knobs: its target, the setpoint channel of each
- * knob, each knob's histogram by name, and the note for the screen when the
- * archive gave none (null otherwise).
+ * knob, each knob's histogram by name, the note for the screen when the
+ * archive gave none (null otherwise), and, in set-up, the range each knob's
+ * bar shows ({@link setupZoom}; null in review).
  * @typedef {{ target: string, channels: string[], histories: Record<string, Histogram|null>,
- *   historyNote: string|null }} DraftHistory
+ *   historyNote: string|null, zoom: import('./knob-zoom.js').ZoomMemory|null }} DraftHistory
  */
+
+/**
+ * The range each knob's bar shows in the set-up that is open, by knob: the
+ * stage and the knob picker draw from it. One set-up is open at a time;
+ * {@link draftHistory} starts it again for another set-up.
+ */
+export const setupZoom = createZoomMemory();
 
 /** The line under a bar whose range goes beyond the values of the knob's history. */
 export const RANGE_BEYOND_HISTORY = `The range goes beyond the values of the last ${HISTORY_DAYS} days`;
@@ -72,11 +85,14 @@ export function draftHistory(state, config, env, actions) {
   if (actions && env && target && past.channels.length) {
     void actions.loadKnobHistory(target, past.channels);
   }
+  // One set-up is open at a time: another one keeps no range of the last.
+  if (state.setup) setupZoom.begin(`setup ${state.setup.id}`);
   return {
     target,
     channels: past.channels,
     histories: past.byName,
     historyNote: reason ? historyMissing(reason) : null,
+    zoom: state.setup ? setupZoom : null,
   };
 }
 
@@ -124,7 +140,9 @@ export function rangeNotes({ min, max, now = null, history = null }) {
 
 /**
  * A knob's range on its bar, over its history, with the lines under it.
- * Null for a knob with no safe range.
+ * Null for a knob with no safe range. The bar shows the part of the safe
+ * range where the range, the value now and the history lie, when that part
+ * is small; `keep` is the memory of the range it showed (knob-zoom.js).
  *
  * @param {{
  *   title: string,
@@ -134,10 +152,20 @@ export function rangeNotes({ min, max, now = null, history = null }) {
  *   now?: number|null,
  *   history?: Histogram|null,
  *   tone?: 'problem'|'clamped'|null,
+ *   keep?: import('./knob-zoom.js').KeepRange|null,
  * }} knob  `title`: the knob's name in the bar's words
  * @returns {HTMLElement|null}
  */
-export function rangeBar({ title, meta, min, max, now = null, history = null, tone = null }) {
+export function rangeBar({
+  title,
+  meta,
+  min,
+  max,
+  now = null,
+  history = null,
+  tone = null,
+  keep = null,
+}) {
   const lo = meta?.min_value;
   const hi = meta?.max_value;
   if (!finite(lo) || !finite(hi)) return null;
@@ -165,7 +193,7 @@ export function rangeBar({ title, meta, min, max, now = null, history = null, to
       tone,
       units,
       label,
-      history: historyBars(history, lo, hi),
+      zoom: { history, keep },
       historyNote: said,
     }),
     ...notes.map((text) => h('p', { class: 'opt-kbar-note', 'data-note': '', text }))

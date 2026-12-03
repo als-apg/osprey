@@ -153,8 +153,12 @@ describe('a completed run', () => {
     const win = /** @type {HTMLElement} */ (
       c.stage.querySelector('.opt-out-knob[data-knob="phase_a"] [data-mark="window"]')
     );
-    const safe = envDetails().variables.phase_a;
-    expect(win.style.left).toBe(`${position(-9, safe.min_value, safe.max_value)?.toFixed(2)}%`);
+    // On the part of the safe range the bar shows: its end labels.
+    const [lo, hi] = Array.from(
+      c.stage.querySelectorAll('.opt-out-knob[data-knob="phase_a"] .opt-kbar-ends span'),
+      (n) => parseFloat(n.textContent || '')
+    );
+    expect(win.style.left).toBe(`${position(-9, lo, hi)?.toFixed(2)}%`);
   });
 });
 

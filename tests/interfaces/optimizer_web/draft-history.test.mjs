@@ -4,8 +4,10 @@
  * last 30 days; the line on a range beyond that history shows only when it is
  * true and only with a history; the line on a value now outside the range
  * needs no history; the set-up draws a typed range again with no new read; a
- * knob added later gets its history read; a target with no archive gives one
- * note and screens that work as before.
+ * keystroke that stays inside the part of the safe range a bar shows does
+ * not move that part, and one that leaves it widens it; a knob added later
+ * gets its history read; a target with no archive gives one note and
+ * screens that work as before.
  *
  * The views run on a real store and the real `loadKnobHistory`, over a fake
  * `GET knob-history`, so a read the cache spares is a read the test sees not
@@ -24,6 +26,7 @@ import {
   draftHistory,
   rangeNotes,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-history.js';
+import { position } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
 import { mountReviewView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/review-view.js';
 import { mountSetupView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/setup-view.js';
 import { inspectorFrame } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/shell.js';
@@ -119,6 +122,9 @@ const row = (root, knob) =>
   /** @type {HTMLElement} */ (root.querySelector(`.opt-knob-row[data-knob="${knob}"]`));
 /** @param {Element|null} el */
 const notes = (el) => Array.from(el?.querySelectorAll('[data-note]') || [], (n) => n.textContent);
+/** @param {Element|null} el  the end labels of the bar in `el` */
+const ends = (el) =>
+  Array.from(el?.querySelectorAll('.opt-kbar-ends span') || [], (n) => n.textContent);
 
 describe('the lines under a bar', () => {
   test('a range beyond the history is said only when it is, and only with a history', () => {
@@ -223,8 +229,13 @@ describe('the review', () => {
 });
 
 describe('the set-up', () => {
-  /** A set-up of the stored draft `config` on the `va` target. @param {any} config */
-  const editing = (config) => [
+  /**
+   * A set-up of the stored draft `config` on the `va` target.
+   *
+   * @param {any} config
+   * @param {number} [id]  the set-up's id
+   */
+  const editing = (config, id = 1) => [
     { type: 'poll/job', job: { job_id: 'j1', status: 'created' }, at: 0 },
     { type: 'poll/config', jobId: 'j1', revision: 'r1', config },
     { type: 'models', list: [], error: null },
@@ -235,7 +246,7 @@ describe('the set-up', () => {
       target: 'va',
       from: config,
       revision: 'r1',
-      id: 1,
+      id,
     },
     { type: 'env/loaded', name: 'injector', details: envDetails(), presets: {}, error: null },
   ];
@@ -257,15 +268,18 @@ describe('the set-up', () => {
     expect(under().querySelector('[data-mark="history"]')).not.toBeNull();
     expect(notes(under())).toEqual([]);
 
-    // -18 to 18 becomes -30 to 18: beyond the history of -20 to 20.
+    // -18 to 18 becomes -30 to 18: beyond the history of -20 to 20. It leaves
+    // the part of the safe range the bars showed (-30 to 30), which widens.
     type(opts.querySelector('#opt-su-knob-0-min'), '-30');
+    expect(ends(under())).toEqual(['-50', '40\u00a0deg']);
     const band = under().querySelector('[data-mark="window"]');
-    expect(band?.getAttribute('style')).toContain('left: 41.67%');
+    expect(band?.getAttribute('style')).toContain(`left: ${position(-30, -50, 40)?.toFixed(2)}%`);
     expect(notes(under())).toEqual([RANGE_BEYOND_HISTORY]);
     expect(notes(row(t.stage, 'phase_a'))).toEqual([RANGE_BEYOND_HISTORY]);
+    expect(ends(row(t.stage, 'phase_a'))).toEqual(['-50', '40\u00a0deg']);
     expect(
       row(t.stage, 'phase_a').querySelector('[data-mark="window"]')?.getAttribute('style')
-    ).toContain('left: 41.67%');
+    ).toContain(`left: ${position(-30, -50, 40)?.toFixed(2)}%`);
     // An empty field draws the history on the safe range, with no band and no line.
     type(opts.querySelector('#opt-su-knob-0-min'), '');
     expect(under().querySelector('[data-mark="window"]')).toBeNull();
@@ -273,6 +287,43 @@ describe('the set-up', () => {
     expect(notes(under())).toEqual([]);
     await flush();
     expect(t.knobHistory).toHaveBeenCalledTimes(1);
+  });
+
+  test('a keystroke that keeps the range inside the part shown does not move that part; one that leaves it widens it for the set-up', async () => {
+    const t = live(
+      mountSetupView,
+      editing(storedConfig(), 7),
+      archive({ 'A:SP': hist(-20, 20), 'B:SP': hist(0, 5) })
+    );
+    await flush();
+    click(t.inspector, 'opt-su-knob-0-window');
+    const opts = /** @type {HTMLElement} */ (t.inspector.querySelector('#opt-su-knob-0-opts'));
+    const under = () => /** @type {HTMLElement} */ (opts.querySelector('.opt-knob-range'));
+    const stage = () => row(t.stage, 'phase_a');
+    const min = opts.querySelector('#opt-su-knob-0-min');
+    // The window -18 to 18 and the history -20 to 20, with a margin.
+    expect(ends(under())).toEqual(['-30', '30\u00a0deg']);
+    expect(ends(stage())).toEqual(['-30', '30\u00a0deg']);
+    expect(under().querySelector('[data-zoom]')?.textContent).toBe(
+      'Shown -30 to 30\u00a0deg of the safe range -180 to 180\u00a0deg'
+    );
+    // Each keystroke of -25 stays inside: the part stays, the band moves.
+    for (const typed of ['-', '-2', '-25']) {
+      type(min, typed);
+      expect(ends(under())).toEqual(['-30', '30\u00a0deg']);
+      expect(ends(stage())).toEqual(['-30', '30\u00a0deg']);
+    }
+    expect(under().querySelector('[data-mark="window"]')?.getAttribute('style')).toContain(
+      `left: ${position(-25, -30, 30)?.toFixed(2)}%`
+    );
+    // -40 leaves it: it widens on both bars.
+    type(min, '-40');
+    expect(ends(under())).toEqual(['-60', '40\u00a0deg']);
+    expect(ends(stage())).toEqual(['-60', '40\u00a0deg']);
+    // Back to -25: no narrower.
+    type(min, '-25');
+    expect(ends(under())).toEqual(['-60', '40\u00a0deg']);
+    expect(ends(stage())).toEqual(['-60', '40\u00a0deg']);
   });
 
   test('a knob added later gets its history read, and drawn', async () => {
