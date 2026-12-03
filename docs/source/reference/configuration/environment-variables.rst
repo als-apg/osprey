@@ -220,6 +220,14 @@ points it reads.
      - The secret a model RPC write must present, passed through from the
        project ``.env`` to the virtual accelerator instance only. Unset or
        empty refuses every model write.
+   * - ``VA_PUT_RECORD``
+     - A file every Channel Access put is recorded in, on its arrival and
+       again with its verdict. Unset, the default, records nothing. Not
+       passed by the compose file: a test harness that starts the container
+       process itself sets it.
+   * - ``VA_PUT_RECORD_MARKER``
+     - The address whose puts set the marker state the put record carries.
+       Read only when ``VA_PUT_RECORD`` is set.
 
 The Phoebus server's overrides
 ==============================

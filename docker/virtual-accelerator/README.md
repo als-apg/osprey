@@ -72,6 +72,13 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   ticks, in seconds, greater than zero (filled from `simulation.fast_tick_s`);
   unset, the default `0.1` applies. **`VA_MODEL_WRITE_TOKEN`**
   arms model RPC writes; unset refuses them.
+- **`VA_PUT_RECORD`** names a file every Channel Access put is recorded in:
+  one line when the put arrives, with the value received, and one with its
+  verdict and the value applied, so a refused put shows as a refusal although
+  its client was told the put succeeded. **`VA_PUT_RECORD_MARKER`** names the
+  address whose puts set the marker state each line carries. Unset, the
+  default, nothing is recorded. The compose block does not pass either: a
+  test harness that starts the IOC itself sets them.
 - **Port `5064/tcp`**, Channel Access name-server mode
   (`EPICS_CA_NAME_SERVERS=<host>:5064`, `EPICS_CA_AUTO_ADDR_LIST=NO` on the
   connecting client) — the one host↔container CA configuration proven to

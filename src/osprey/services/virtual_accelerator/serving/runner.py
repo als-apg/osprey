@@ -60,6 +60,13 @@ its record was dropped is not completed: the record, and with it the
 client's channel, is gone, so the driver skips the post and the completion
 of a name it no longer serves.
 
+**The put record.** A runner given a put record
+(:mod:`~osprey.services.virtual_accelerator.serving.put_record`) records every
+Channel Access put at the entry of its driver's ``write``, before the put is
+refused, clamped or queued, and closes it with the verdict of its pass.
+Without one, the default, the driver's ``write`` is the base class's and
+nothing is recorded.
+
 Every model access happens on the run loop's thread. The composite is not
 thread-safe, so a model RPC call taken on a p4p worker thread is answered by
 a job the run loop runs, never on the thread that received it; that rule is
@@ -97,6 +104,14 @@ from osprey.services.virtual_accelerator.serving.publication import (
     next_wake,
     timed_pass_names,
     untimed_outputs,
+)
+from osprey.services.virtual_accelerator.serving.put_record import (
+    INDEX_OUT_OF_RANGE,
+    READ_ONLY,
+    REFUSED_BY_DRIVER,
+    UNKNOWN_NAME,
+    PutRecord,
+    PutRecorder,
 )
 from osprey.services.virtual_accelerator.serving.runner_config import (
     HEALTH_KEYS,
@@ -171,6 +186,8 @@ class ModelRunner(Runner):
     _slicing: bool = False
     #: The addresses withheld because their simulated IOC is stopped.
     _stopped: frozenset[str] = frozenset()
+    #: What ties the put record to the driver's writes; ``None`` records nothing.
+    _put_recorder: PutRecorder | None = None
 
     # The stock driver comes with the CA extra; a stand-in runner without it serves no CA.
     if getattr(Runner, "CaDriver", None) is not None:
@@ -200,6 +217,19 @@ class ModelRunner(Runner):
                 if not self._dropped(reason):
                     super().callbackPV(reason)
 
+            def write(self, reason: str, value: Any) -> Any:
+                """The stock write, recorded at its entry when the runner keeps a put record."""
+                recorder = self.runner._put_recorder
+                if recorder is None:
+                    return super().write(reason, value)
+                return recorder.write(
+                    reason,
+                    value,
+                    write=super().write,
+                    native_type=self.runner._ca_native_type(reason),
+                    cause=self.runner._ca_refusal_cause,
+                )
+
         ca_driver_cls = CaDriver
 
     def __init__(
@@ -213,6 +243,7 @@ class ModelRunner(Runner):
         health_file: Path | None = None,
         failed_pass_tolerance: int | None = None,
         fast_interval_s: float = 0.1,
+        put_record: PutRecord | None = None,
     ) -> None:
         """Serve ``composite``, built from the simulator view ``view``.
 
@@ -235,6 +266,9 @@ class ModelRunner(Runner):
             fast_interval_s: the fast period in seconds, the longest a timed
                 pass waits for the next; used only when the view holds a
                 ``fast`` or ``event`` channel.
+            put_record: the record every Channel Access put is written to at
+                the entry of the driver's ``write``, or ``None``, the
+                default, to record nothing.
 
         Raises:
             ValueError: ``fast_interval_s`` is not a number greater than zero.
@@ -248,6 +282,7 @@ class ModelRunner(Runner):
                 f"the fast period must be a number greater than zero, got {fast_interval_s!r}"
             )
         self._fast_interval_s = float(fast_interval_s)
+        self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
         self._instance = instance
         self._health_file = health_file
@@ -873,6 +908,47 @@ class ModelRunner(Runner):
             restore(self._cached_state)
         else:
             super()._reset_to_cached_state()
+
+    def _enqueue(
+        self,
+        values: dict[str, Any],
+        done: Callable[[str | None], None] | None = None,
+        reset: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """Queue an item; a put the driver is handing on is closed in the record by its pass."""
+        if self._put_recorder is not None:
+            done = self._put_recorder.enqueue(values, done)
+        super()._enqueue(values, done, reset, **kwargs)
+
+    def _ca_native_type(self, reason: str) -> dict[str, Any] | None:
+        """The type and element count the Channel Access record ``reason`` is served with."""
+        spec = self.pvdb.get(reason)
+        if spec is None:
+            return None
+        return {"type": spec.get("type", "float"), "count": spec.get("count", 1)}
+
+    def _ca_refusal_cause(self, reason: str, value: Any) -> str:
+        """Why the driver's ``write`` refused ``(reason, value)``, for the put record.
+
+        The driver returns ``False`` for three refusals and names none of
+        them, so the cause is read here from what it tests, in its order.
+        """
+        name = self.pv_to_var.get(reason)
+        if name is None:
+            return UNKNOWN_NAME
+        variable = self.model.supported_variables.get(name)
+        if variable is not None and variable.read_only:
+            return READ_ONLY
+        spec = self.pvdb.get(reason, {})
+        if spec.get("type") == "enum":
+            try:
+                inside = 0 <= value < len(spec.get("enums", ()))
+            except TypeError:
+                inside = False
+            if not inside:
+                return INDEX_OUT_OF_RANGE
+        return REFUSED_BY_DRIVER
 
     def _add_pv(self, pv: str, var: Any, ro: bool, prefix: str, handler: Any) -> None:
         """Add ``var``'s PVs; a text IOC health address is a CA ``DBF_STRING``.

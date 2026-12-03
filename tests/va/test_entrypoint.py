@@ -114,6 +114,8 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "VA_POLL_INTERVAL_S",
         "VA_FAST_INTERVAL_S",
         "VA_MODEL_WRITE_TOKEN",
+        "VA_PUT_RECORD",
+        "VA_PUT_RECORD_MARKER",
     ):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
@@ -375,6 +377,63 @@ class TestTheStateAndTheToken:
 
         assert recorded.runner["model_write_token"] == " s3cret "
         assert "s3cret" not in capsys.readouterr().out
+
+
+class TestThePutRecord:
+    @pytest.mark.parametrize("value", [None, "", "  "])
+    @pytest.mark.usefixtures("served")
+    def test_unset_the_runner_gets_no_record_and_nothing_more_is_printed(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        if value is not None:
+            monkeypatch.setenv("VA_PUT_RECORD", value)
+        # The marker alone switches nothing on.
+        monkeypatch.setenv("VA_PUT_RECORD_MARKER", "ZZ:MARK")
+
+        entrypoint.main()
+
+        assert recorded.runner["put_record"] is None
+        assert "put record" not in capsys.readouterr().out.lower()
+
+    def test_a_named_file_is_the_runners_record_and_is_announced(
+        self,
+        served: Path,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        path = served / "puts.jsonl"
+        monkeypatch.setenv("VA_PUT_RECORD", str(path))
+        monkeypatch.setenv("VA_PUT_RECORD_MARKER", "ZZ:MARK")
+
+        entrypoint.main()
+
+        record = recorded.runner["put_record"]
+        assert record.path == path and record.marker == "ZZ:MARK"
+        assert json.loads(path.read_text(encoding="utf-8"))["marker"] == "ZZ:MARK"
+        assert f"Put record: {path} (marker ZZ:MARK)" in capsys.readouterr().out.splitlines()
+
+    def test_a_record_without_a_marker_has_none(
+        self, served: Path, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VA_PUT_RECORD", str(served / "puts.jsonl"))
+
+        entrypoint.main()
+
+        assert recorded.runner["put_record"].marker is None
+
+    @pytest.mark.usefixtures("recorded")
+    def test_a_file_that_cannot_be_opened_refuses_the_boot(
+        self, served: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VA_PUT_RECORD", str(served / "absent" / "puts.jsonl"))
+
+        with pytest.raises(SystemExit, match="VA_PUT_RECORD"):
+            entrypoint.main()
 
 
 def test_importing_the_entrypoint_loads_neither_the_server_nor_the_composite() -> None:
