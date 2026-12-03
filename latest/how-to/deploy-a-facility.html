@@ -1024,10 +1024,16 @@ written here.</p>
 <p><code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code> says the deploy host builds the web-terminal images
 itself from the rendered login projects, rather than pulling them from a
 registry.</p>
-<p>With <code class="docutils literal notranslate"><span class="pre">registry</span></code>, the host pulls them under names derived from this block’s
-<code class="docutils literal notranslate"><span class="pre">registry.url</span></code>, which the build writes into the rendered config. A
-<code class="docutils literal notranslate"><span class="pre">registry.url</span></code> in <code class="docutils literal notranslate"><span class="pre">config:</span></code> overrides it. The scaffolded pipeline does not
-push those images. The names and what has to push them:
+<p><code class="docutils literal notranslate"><span class="pre">registry</span></code> says the host pulls every image CI built and builds none. The
+build writes this block’s <code class="docutils literal notranslate"><span class="pre">registry.url</span></code> into the rendered config as the
+registry of the service images (<code class="docutils literal notranslate"><span class="pre">images.registry</span></code>) and of the web-terminal
+images (<code class="docutils literal notranslate"><span class="pre">registry.url</span></code>), and turns the host’s image builds off
+(<code class="docutils literal notranslate"><span class="pre">prebuilt_images</span></code>). Every image is pulled at <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, the one tag a
+profile states under <code class="docutils literal notranslate"><span class="pre">config:</span></code>, or at <code class="docutils literal notranslate"><span class="pre">latest</span></code> when it states none. A key
+the profile states under <code class="docutils literal notranslate"><span class="pre">config:</span></code> keeps its own value; see
+<a class="reference internal" href="../reference/configuration/config.html#deployment-image-overrides"><span class="std std-ref">Overriding Service Images</span></a>. The scaffolded pipeline pushes only the
+facility’s own service images, so the facility’s pipeline has to push the
+others. The web-terminal names and what has to push them:
 <a class="reference internal" href="web-terminal/multi-user/index.html#multi-user-registry-images"><span class="std std-ref">Pull the terminal images from a registry</span></a>.</p>
 <div class="admonition important">
 <p class="admonition-title">Important</p>

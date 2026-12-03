@@ -738,48 +738,59 @@ with compose’s own error naming it.</p>
 is prebuilt or every one of those services it deploys names another image
 (<code class="docutils literal notranslate"><span class="pre">OSPREY_WORKER_IMAGE</span></code> or <code class="docutils literal notranslate"><span class="pre">services.&lt;name&gt;.image</span></code>).</p>
 </section>
-<section id="the-web-tier-names-its-registry-separately">
-<h3>The web tier names its registry separately<a class="headerlink" href="#the-web-tier-names-its-registry-separately" title="Link to this heading">#</a></h3>
+<section id="one-registry-and-one-tag-for-the-whole-deployment">
+<span id="deployment-one-registry-one-tag"></span><h3>One registry and one tag for the whole deployment<a class="headerlink" href="#one-registry-and-one-tag-for-the-whole-deployment" title="Link to this heading">#</a></h3>
 <p>The web tier — the landing page and the one containerized terminal per
-operator, described in <a class="reference internal" href="../web-terminal/multi-user/index.html"><span class="doc">Multi-User Support</span></a> — carries
-its own, older spelling of the registry and tag axes, and the two vocabularies
-coexist rather than merging:</p>
+operator, described in <a class="reference internal" href="../web-terminal/multi-user/index.html"><span class="doc">Multi-User Support</span></a> — reads its
+own keys for the registry and the tag. A profile does not write them: the
+build fills them from the two axes, so a deployment states its registry once
+and its tag once.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
-<col style="width: 24.0%" />
-<col style="width: 38.0%" />
-<col style="width: 38.0%" />
+<col style="width: 20.0%" />
+<col style="width: 30.0%" />
+<col style="width: 50.0%" />
 </colgroup>
 <thead>
 <tr class="row-odd"><th class="head"></th>
-<th class="head"><p>Service images</p></th>
-<th class="head"><p>Web tier</p></th>
+<th class="head"><p>A profile states</p></th>
+<th class="head"><p>The build fills, where the profile leaves it unstated</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>Registry</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">images.registry</span></code> / <code class="docutils literal notranslate"><span class="pre">OSPREY_IMAGE_REGISTRY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">deploy.registry.url</span></code>, in a <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block in registry mode</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">images.registry</span></code> and <code class="docutils literal notranslate"><span class="pre">registry.url</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Registry, with no <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">images.registry</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">registry.url</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Tag</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">images.tag</span></code> / <code class="docutils literal notranslate"><span class="pre">OSPREY_IMAGE_TAG</span></code></p></td>
+<tr class="row-even"><td><p>Tag</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">images.tag</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>The host never builds</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">deploy.image_source:</span> <span class="pre">registry</span></code> (the block’s default)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source</span></code> and <code class="docutils literal notranslate"><span class="pre">prebuilt_images:</span> <span class="pre">true</span></code></p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>Neither pair reaches the other’s images. <code class="docutils literal notranslate"><span class="pre">images.registry</span></code> does not move the
-web images, and <code class="docutils literal notranslate"><span class="pre">registry.url</span></code> does not move the service images. A
-deployment that mirrors everything sets both pairs, and sets them to the same
-place — that is the one case where the divergence costs you a line of config
-rather than nothing. A profile with a <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block in registry mode does
-not write <code class="docutils literal notranslate"><span class="pre">registry.url</span></code> itself, because the build fills it from
-<code class="docutils literal notranslate"><span class="pre">deploy.registry.url</span></code> (see <a class="reference internal" href="../web-terminal/multi-user/index.html#multi-user-registry-images"><span class="std std-ref">Pull the terminal images from a registry</span></a>).</p>
-<p>Whether the web tier pulls those images or builds them on the deploy host is a
-third, separate setting: <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source</span></code>
-(<code class="docutils literal notranslate"><span class="pre">registry</span></code>, the default, or <code class="docutils literal notranslate"><span class="pre">local</span></code>). It is unrelated to the axes, and it
-is also the setting that governs the web-terminal and auth-sidecar builds — see
-below.</p>
+<p>Moving a deployment to another tag is then one edit, to <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>.</p>
+<p>Every filled key is still a key of its own. A profile that states
+<code class="docutils literal notranslate"><span class="pre">registry.url</span></code>, <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code>, <code class="docutils literal notranslate"><span class="pre">images.registry</span></code> or
+<code class="docutils literal notranslate"><span class="pre">prebuilt_images</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code> keeps what it wrote, so a deployment that
+pulls its terminals from another registry, or pins them at another tag, says so
+with that one key. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> prints each key it filled and the block it
+came from.</p>
+<p>A registry-mode <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block with no <code class="docutils literal notranslate"><span class="pre">images.tag</span></code> pulls every image at
+<code class="docutils literal notranslate"><span class="pre">latest</span></code>, the tag the web tier defaults to. <code class="docutils literal notranslate"><span class="pre">OSPREY_IMAGE_REGISTRY</span></code> and
+<code class="docutils literal notranslate"><span class="pre">OSPREY_IMAGE_TAG</span></code> move the service images for one shell and do not reach
+the web tier, whose keys the build fills from the profile.</p>
+<p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source</span></code> (<code class="docutils literal notranslate"><span class="pre">registry</span></code>, the default, or
+<code class="docutils literal notranslate"><span class="pre">local</span></code>) is the setting that governs the web-terminal and auth-sidecar
+builds; see <a class="reference internal" href="../web-terminal/multi-user/index.html#multi-user-registry-images"><span class="std std-ref">Pull the terminal images from a registry</span></a>.</p>
 </section>
 <section id="mirroring-every-image-into-one-registry">
 <span id="deployment-mirror-channel"></span><h3>Mirroring every image into one registry<a class="headerlink" href="#mirroring-every-image-into-one-registry" title="Link to this heading">#</a></h3>
@@ -810,7 +821,9 @@ ghcr.io and needs its row. The agent record’s ClickHouse store has no
 variable: the profile’s <code class="docutils literal notranslate"><span class="pre">agent_record.clickhouse.image</span></code> names it.</p></td>
 </tr>
 <tr class="row-even"><td><p>The web tier’s images, auth sidecar included</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">registry.url</span></code> plus <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code>.</p></td>
+<td><p>Nothing more: they follow <code class="docutils literal notranslate"><span class="pre">images.registry</span></code> and <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>.
+<code class="docutils literal notranslate"><span class="pre">registry.url</span></code> and <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code> point them
+somewhere else.</p></td>
 </tr>
 <tr class="row-odd"><td><p>nginx</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">images.base_registry</span></code> reaches it too.
@@ -826,18 +839,15 @@ carries no environment variable</strong>.</p></td>
 <span class="w">  </span><span class="nt">tag</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;2026.08.1&quot;</span>
 <span class="w">  </span><span class="nt">base_registry</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">registry.example.org/dockerhub</span>
 
-<span class="nt">registry</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">registry.example.org/accelerator</span>
-
 <span class="nt">services</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">bluesky</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">tiled_image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">registry.example.org/mirror/tiled:0.2.18</span>
-
-<span class="nt">modules</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">web_terminals</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">image_tag</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;2026.08.1&quot;</span>
 </pre></div>
 </div>
+<p>The web tier needs no line of its own here: the build fills <code class="docutils literal notranslate"><span class="pre">registry.url</span></code>
+and <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code> from the two axes. A profile with a
+registry-mode <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block leaves <code class="docutils literal notranslate"><span class="pre">images.registry</span></code> out as well, because
+<code class="docutils literal notranslate"><span class="pre">deploy.registry.url</span></code> already names it.</p>
 <p>Copy only the rows for services you actually deploy — the upstream pins for a
 service that is not in <code class="docutils literal notranslate"><span class="pre">deployed_services</span></code> are never rendered.</p>
 <p>Naming the mirror is half the job: the host also has to stop <em>building</em>. That
@@ -879,19 +889,26 @@ service whose compose document carries a <code class="docutils literal notransla
 not on the host. The switch passes <code class="docutils literal notranslate"><span class="pre">--no-build</span></code>, so compose starts what is
 there instead.</p></li>
 </ul>
-<p><strong>What the switch does not reach.</strong> It governs compose’s implicit builds only.
-The web-terminal images and the auth sidecar are built explicitly, by a different
-mechanism, and stay governed by <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source</span></code>: a host
-that cannot build at all needs <code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">registry</span></code> <em>as well as</em>
-<code class="docutils literal notranslate"><span class="pre">prebuilt_images</span></code>. Setting only one of the two is the usual way a genuinely
-build-less host still ends up trying to build something.</p>
+<p><strong>A registry-mode deploy block turns it on.</strong> <code class="docutils literal notranslate"><span class="pre">deploy.image_source:</span> <span class="pre">registry</span></code>
+says the host pulls what CI built, so the build writes <code class="docutils literal notranslate"><span class="pre">prebuilt_images:</span> <span class="pre">true</span></code>
+into the rendered config beside the web tier’s <code class="docutils literal notranslate"><span class="pre">image_source</span></code>, and nothing on
+that host builds. A host that pulls its terminals and still builds its service
+images states <code class="docutils literal notranslate"><span class="pre">prebuilt_images:</span> <span class="pre">false</span></code> under <code class="docutils literal notranslate"><span class="pre">config:</span></code>, and that value is
+kept.</p>
+<p><strong>What the switch does not reach on its own.</strong> It governs compose’s implicit
+builds only. The web-terminal images and the auth sidecar are built explicitly,
+by a different mechanism, and stay governed by
+<code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source</span></code>. A profile with no <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block
+that sets <code class="docutils literal notranslate"><span class="pre">prebuilt_images</span></code> by hand therefore also leaves <code class="docutils literal notranslate"><span class="pre">image_source</span></code> at
+<code class="docutils literal notranslate"><span class="pre">registry</span></code>, its default; one that sets <code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code> still builds
+its terminals.</p>
 <p>Nothing checks up front that the tags are really present. A missing one
 surfaces as compose’s own <code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">such</span> <span class="pre">image</span></code> error, which names the image to
 load or pull.</p>
 <p>Together with the mirror settings above, the pull-only shape of a restricted
-deployment is: point all four image channels at the mirror, set
-<code class="docutils literal notranslate"><span class="pre">prebuilt_images:</span> <span class="pre">true</span></code>, and set <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_source:</span>
-<span class="pre">registry</span></code>.</p>
+deployment is a registry-mode <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block, <code class="docutils literal notranslate"><span class="pre">images.tag</span></code> and the
+upstream mirror. With no <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block it is <code class="docutils literal notranslate"><span class="pre">images.registry</span></code>,
+<code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, the upstream mirror and <code class="docutils literal notranslate"><span class="pre">prebuilt_images:</span> <span class="pre">true</span></code>.</p>
 </section>
 <section id="sharing-a-build-cache">
 <span id="deployment-build-cache"></span><h2>Sharing a Build Cache<a class="headerlink" href="#sharing-a-build-cache" title="Link to this heading">#</a></h2>
@@ -976,7 +993,7 @@ have.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#service-template-ownership">Service Template Ownership</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#overriding-service-images">Overriding Service Images</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#when-a-deploy-builds-an-image">When a deploy builds an image</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-web-tier-names-its-registry-separately">The web tier names its registry separately</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#one-registry-and-one-tag-for-the-whole-deployment">One registry and one tag for the whole deployment</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#mirroring-every-image-into-one-registry">Mirroring every image into one registry</a></li>
 </ul>
 </li>

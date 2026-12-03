@@ -1055,7 +1055,9 @@ login the roster or <code class="docutils literal notranslate"><span class="pre"
 A login whose image is built elsewhere states its <code class="docutils literal notranslate"><span class="pre">project</span></code>, the
 project the image was built from, in its own file (and may state its
 <code class="docutils literal notranslate"><span class="pre">image</span></code>); its terminal runs in <code class="docutils literal notranslate"><span class="pre">/app/&lt;project&gt;</span></code>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">&lt;tag&gt;</span></code> is <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code>, <code class="docutils literal notranslate"><span class="pre">latest</span></code> when unset.
+<p><code class="docutils literal notranslate"><span class="pre">&lt;tag&gt;</span></code> is <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code>. The build fills it from
+<code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, the deployment’s one tag, when the profile’s <code class="docutils literal notranslate"><span class="pre">config:</span></code> block
+states no <code class="docutils literal notranslate"><span class="pre">image_tag</span></code> of its own; with neither it is <code class="docutils literal notranslate"><span class="pre">latest</span></code>.
 A <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> in it is expanded from the environment of <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.
 In registry mode a variable that is unset or empty there is refused by lint,
@@ -1066,10 +1068,11 @@ It is the only namespace: two deployments that share a registry keep their
 images apart by giving <code class="docutils literal notranslate"><span class="pre">registry.url</span></code> different paths.</p>
 <p>When the profile has a <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block in registry mode, the build writes
 <code class="docutils literal notranslate"><span class="pre">deploy.registry.url</span></code> into this <code class="docutils literal notranslate"><span class="pre">registry.url</span></code>, so the registry is named once.
+A profile with no <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block names it once as <code class="docutils literal notranslate"><span class="pre">images.registry</span></code>, the
+registry of every image the deployment pulls, and the build writes that here.
 Setting <code class="docutils literal notranslate"><span class="pre">registry.url</span></code> in the profile’s <code class="docutils literal notranslate"><span class="pre">config:</span></code> block
 (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.registry.url=&lt;path&gt;</span></code>) points the terminal images somewhere
-else, and that value wins.
-A profile with no <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block sets it there.</p>
+else, and that value wins.</p>
 <p>The scaffolded pipeline builds only the facility’s own service images, not
 these, so the facility’s pipeline must push them.
 Put that job in <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code> (see <a class="reference internal" href="../../deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a>).

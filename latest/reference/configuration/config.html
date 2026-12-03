@@ -2159,6 +2159,11 @@ filled in by compose at <code class="docutils literal notranslate"><span class="
 is what it always was — <code class="docutils literal notranslate"><span class="pre">&lt;project&gt;:local</span></code> and its siblings — so a
 deployment that never heard of them is unaffected.</p></li>
 </ul>
+<p>The web tier’s images follow the same two axes: the build fills
+<code class="docutils literal notranslate"><span class="pre">registry.url</span></code> and <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code> from the config keys
+wherever the profile leaves them unstated
+(<a class="reference internal" href="../../how-to/deploy-project/compose-templates.html#deployment-one-registry-one-tag"><span class="std std-ref">One registry and one tag for the whole deployment</span></a>). The two environment variables do not reach
+them.</p>
 <p>The axes never touch an upstream pin. Prefixing <code class="docutils literal notranslate"><span class="pre">mongo:7</span></code> with your
 registry would name an image that exists in no registry.
 <code class="docutils literal notranslate"><span class="pre">images.base_registry</span></code> moves the Docker Hub ones onto a mirror; a <code class="docutils literal notranslate"><span class="pre">services.&lt;name&gt;.image</span></code> pin moves one.</p>

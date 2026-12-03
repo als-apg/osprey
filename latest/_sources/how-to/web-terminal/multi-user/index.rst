@@ -448,7 +448,9 @@ A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
 ``image``); its terminal runs in ``/app/<project>``.
 
-``<tag>`` is ``modules.web_terminals.image_tag``, ``latest`` when unset.
+``<tag>`` is ``modules.web_terminals.image_tag``. The build fills it from
+``images.tag``, the deployment's one tag, when the profile's ``config:`` block
+states no ``image_tag`` of its own; with neither it is ``latest``.
 A ``${VAR}`` in it is expanded from the environment of ``osprey build`` and
 ``osprey up``.
 In registry mode a variable that is unset or empty there is refused by lint,
@@ -461,10 +463,11 @@ images apart by giving ``registry.url`` different paths.
 
 When the profile has a ``deploy:`` block in registry mode, the build writes
 ``deploy.registry.url`` into this ``registry.url``, so the registry is named once.
+A profile with no ``deploy:`` block names it once as ``images.registry``, the
+registry of every image the deployment pulls, and the build writes that here.
 Setting ``registry.url`` in the profile's ``config:`` block
 (``osprey set config.registry.url=<path>``) points the terminal images somewhere
 else, and that value wins.
-A profile with no ``deploy:`` block sets it there.
 
 The scaffolded pipeline builds only the facility's own service images, not
 these, so the facility's pipeline must push them.
