@@ -2040,6 +2040,10 @@ keys:
   # The appliance mounts its retrieval servlet at /retrieval; a reverse proxy in
   # front of it may publish the servlet under another prefix.
   archiver.epics_archiver.retrieval_path: {covered-by: archiver.epics_archiver, rendered: false, default: '/retrieval', path: {exempt: 'not-a-path (URL path)'}}
+  # The appliance's management interface (its own port on a bare appliance)
+  # answers what the retrieval servlet cannot: whether a channel is archived
+  # and which channels the appliance holds. Unset, those answers are unknown.
+  archiver.epics_archiver.management_url: {covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.auth:
     rendered: false
     covered-by: archiver.epics_archiver

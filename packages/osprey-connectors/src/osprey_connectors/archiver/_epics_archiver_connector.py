@@ -4,6 +4,10 @@ EPICS Archiver Appliance connector using direct HTTP calls.
 Provides interface to EPICS Archiver Appliance for historical data retrieval.
 Refactored from existing archiver integration code.
 
+Samples are read through the appliance's retrieval servlet. What the appliance
+holds (whether it archives a channel, whether it still reaches it, the list of
+its channels) is a question for its management interface, which the connector
+asks only when ``management_url`` names it.
 """
 
 import asyncio
@@ -19,7 +23,7 @@ from typing import TypeGuard
 import pandas as pd
 from typing_extensions import override
 
-from osprey_connectors.archiver._base import ArchiverConnector, ArchiverMetadata
+from osprey_connectors.archiver._base import ArchiveExtent, ArchiverConnector, ArchiverMetadata
 from osprey_connectors.archiver._timerange import (
     SampleSeries,
     long_frame,
@@ -35,6 +39,28 @@ logger = get_logger("epics_archiver_connector")
 
 #: The fields of one sample in a ``getData.json`` reply.
 _SAMPLE_FIELDS = ("secs", "nanos", "val")
+
+#: The settings key that names the appliance's management interface.
+_MANAGEMENT_KEY = "archiver.settings.management_url"
+
+#: Why nothing about the appliance's holdings is known without that key.
+_NOT_ASKED = (
+    "the EPICS Archiver Appliance connector does not ask the appliance whether this "
+    f"channel is archived: `{_MANAGEMENT_KEY}` names no management interface"
+)
+
+#: The appliance's ``status`` words for a channel it holds: it records the
+#: channel, or holds its history while recording is paused.
+_HELD_STATUSES = frozenset({"Being archived", "Paused"})
+
+#: The appliance's ``status`` word for a channel it holds no record of.
+_NOT_HELD_STATUS = "Not being archived"
+
+#: How the appliance renders an instant, as in ``Sep/08/2026 19:19:17 -07:00``.
+_APPLIANCE_TIME = "%b/%d/%Y %H:%M:%S %z"
+
+#: The most channel names one ``getPVStatus`` request carries.
+_STATUS_BATCH = 100
 
 
 def _is_json_array(value: object) -> TypeGuard[list[object]]:
@@ -76,6 +102,67 @@ def _data_points(payload: object, pv: str) -> list[dict[str, object]]:
     return samples
 
 
+def _status_rows(payload: object) -> dict[str, dict[str, object]]:
+    """The rows of a ``getPVStatus`` reply, by the channel name each answers for.
+
+    The appliance answers one object per channel asked, every value a string:
+    ``pvName`` and ``status`` always, and ``connectionState``, ``lastEvent`` and
+    ``samplingPeriod`` among others for a channel it holds.
+
+    Raises:
+        ValueError: If the reply is not a list of such objects.
+    """
+    if not _is_json_array(payload):
+        raise ValueError("Unexpected archiver reply to getPVStatus: not a list of rows")
+    rows: dict[str, dict[str, object]] = {}
+    for row in payload:
+        if _is_json_object(row) and isinstance(name := row.get("pvName"), str):
+            rows[name] = row
+    return rows
+
+
+def _is_held(row: Mapping[str, object] | None) -> bool | None:
+    """Whether the appliance holds the channel of *row*; ``None`` when it does not say.
+
+    A paused channel is held: its history is in the store. A channel the
+    appliance is still setting up answers ``None``.
+    """
+    status = row.get("status") if row is not None else None
+    if status in _HELD_STATUSES:
+        return True
+    return False if status == _NOT_HELD_STATUS else None
+
+
+def _appliance_time(value: object) -> datetime | None:
+    """An instant as the appliance renders it; ``None`` for ``Never`` or another spelling."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value, _APPLIANCE_TIME)
+    except ValueError:
+        return None
+
+
+def _sampling_period(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _status_words(row: Mapping[str, object]) -> str:
+    """The appliance's own status of a channel, and whether it reaches the channel now."""
+    words = f"appliance status: {row.get('status')}"
+    connected = row.get("connectionState")
+    if connected == "true":
+        return f"{words}; the appliance is connected to the channel"
+    if connected == "false":
+        return f"{words}; the appliance is not connected to the channel"
+    return words
+
+
 class EPICSArchiverConnector(ArchiverConnector):
     """
     EPICS Archiver Appliance connector using direct HTTP calls.
@@ -87,11 +174,17 @@ class EPICSArchiverConnector(ArchiverConnector):
     that fronts the appliance with a reverse proxy may publish it under another
     prefix, named by ``retrieval_path``.
 
+    The appliance's management interface answers what the retrieval servlet
+    cannot: whether a channel is archived, and which channels the appliance
+    holds. It listens on its own port, so it is named whole by
+    ``management_url``; without the key those answers are "unknown".
+
     Example:
         >>> config = {
         >>>     'url': 'https://archiver.example.org:8443',
         >>>     'timeout_s': 60,
         >>>     'retrieval_path': '/retrieval',  # the default; a proxy may rename it
+        >>>     'management_url': 'https://archiver.example.org:17665/mgmt/bpl',
         >>> }
         >>> connector = EPICSArchiverConnector()
         >>> await connector.connect(config)
@@ -109,6 +202,7 @@ class EPICSArchiverConnector(ArchiverConnector):
         self._connected = False
         self._url: str | None = None
         self._retrieval_path = self.DEFAULT_RETRIEVAL_PATH
+        self._management_url: str | None = None
         self._opener: urllib.request.OpenerDirector | None = None
         # The login's key and variable name, for messages; never the secret.
         self._login_key: str | None = None
@@ -127,11 +221,18 @@ class EPICSArchiverConnector(ArchiverConnector):
                   servlet is reached (default: ``/retrieval``). Set it when a
                   reverse proxy in front of the appliance publishes the servlet
                   under another name.
+                - management_url: The appliance's management URL, the
+                  ``mgmtURL`` it reports (``http://host:17665/mgmt/bpl`` on a
+                  bare appliance). Optional: with it the connector asks the
+                  appliance whether a channel is archived and which channels it
+                  holds; without it those answers are unknown.
                 - auth: The login a proxy in front of the appliance asks for:
                   ``token_env`` (sent as a bearer token), or ``username`` and
                   ``password_env`` (sent as HTTP Basic). The secret is read from
                   the named environment variable here, at connect, and is sent
-                  only to the configured origin.
+                  only to the origin of ``url``: the management interface gets
+                  it when a proxy serves both under that origin, and not on a
+                  port of its own.
                 - tls: ``ca_bundle``, the absolute path of the CA file the
                   appliance's certificate is checked against.
 
@@ -149,6 +250,7 @@ class EPICSArchiverConnector(ArchiverConnector):
         if not isinstance(retrieval_path, str):
             raise ValueError("`archiver.settings.retrieval_path` must be a string")
         self._retrieval_path = "/" + retrieval_path.strip("/")
+        self._management_url = _read_management_url(config.get("management_url"))
         self._opener = urllib_opener(settings)
         if settings.login is not None:
             self._login_key = settings.login.env_key
@@ -163,6 +265,7 @@ class EPICSArchiverConnector(ArchiverConnector):
     async def disconnect(self) -> None:
         """Cleanup archiver connection."""
         self._url = None
+        self._management_url = None
         self._opener = None
         self._login_key = None
         self._login_env = None
@@ -189,33 +292,9 @@ class EPICSArchiverConnector(ArchiverConnector):
         params = urllib.parse.urlencode(
             {"pv": pv, "from": start_str, "to": end_str, "fetchLatestMetadata": "true"}
         )
-        url = f"{self._url}{self._retrieval_path}/data/getData.json?{params}"
-        req = urllib.request.Request(url, method="GET")
-        opener = self._opener
-        if opener is None:
-            raise RuntimeError("Archiver not connected")
-
-        try:
-            # Every request this connector makes goes through the opener built at
-            # connect, which carries the login and the CA.
-            with opener.open(req, timeout=self._timeout) as resp:
-                payload: object = json.loads(resp.read().decode())
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                raise ConnectorUnavailableError(self._refused_login_message(e.code)) from e
-            raise ConnectorUnavailableError(
-                f"Cannot connect to archiver at {self._url}: {e}"
-            ) from e
-        except urllib.error.URLError as e:
-            if isinstance(e.reason, ssl.SSLCertVerificationError):
-                raise ConnectorUnavailableError(
-                    f"The archiver at {self._url} presented a certificate this process does "
-                    "not trust: name its CA in `archiver.settings.tls.ca_bundle`, or add it "
-                    "to the image with `images.site_ca`."
-                ) from e
-            raise ConnectorUnavailableError(
-                f"Cannot connect to archiver at {self._url}: {e}"
-            ) from e
+        payload = self._get_json(
+            f"{self._url}{self._retrieval_path}/data/getData.json?{params}", self._url
+        )
 
         # Empty response: [] or [{"meta": ..., "data": []}]
         data_points = _data_points(payload, pv)
@@ -245,19 +324,63 @@ class EPICSArchiverConnector(ArchiverConnector):
 
         return pd.Series(values, index=timestamps, name=pv)
 
-    def _refused_login_message(self, code: int) -> str:
+    def _get_json(self, url: str, base: str | None) -> object:
+        """GET *url* and decode its JSON body; *base* names the service in an error.
+
+        Every request this connector makes goes through the opener built at
+        connect, which carries the login and the CA.
+
+        Raises:
+            RuntimeError: If the archiver is not connected.
+            ConnectorUnavailableError: If the request fails.
+        """
+        opener = self._opener
+        if opener is None:
+            raise RuntimeError("Archiver not connected")
+        req = urllib.request.Request(url, method="GET")
+        try:
+            with opener.open(req, timeout=self._timeout) as resp:
+                payload: object = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise ConnectorUnavailableError(self._refused_login_message(e.code, base)) from e
+            raise ConnectorUnavailableError(f"Cannot connect to archiver at {base}: {e}") from e
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, ssl.SSLCertVerificationError):
+                raise ConnectorUnavailableError(
+                    f"The archiver at {base} presented a certificate this process does "
+                    "not trust: name its CA in `archiver.settings.tls.ca_bundle`, or add it "
+                    "to the image with `images.site_ca`."
+                ) from e
+            raise ConnectorUnavailableError(f"Cannot connect to archiver at {base}: {e}") from e
+        return payload
+
+    def _refused_login_message(self, code: int, base: str | None) -> str:
         """Name the login the appliance refused, or the keys that would supply one."""
         if self._login_key is not None:
             return (
-                f"The archiver at {self._url} refused the login from "
+                f"The archiver at {base} refused the login from "
                 f"`archiver.settings.auth.{self._login_key}` (HTTP {code}). "
                 f"Check the credential in {self._login_env}."
             )
         return (
-            f"The archiver at {self._url} asks for a login (HTTP {code}) and "
+            f"The archiver at {base} asks for a login (HTTP {code}) and "
             "`archiver.settings.auth` names none: set `auth.token_env`, or "
             "`auth.username` and `auth.password_env`."
         )
+
+    def _management(self, route: str, **params: str) -> object:
+        """One read of the appliance's management interface: *route* with *params*."""
+        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        return self._get_json(f"{self._management_url}/{route}{query}", self._management_url)
+
+    def _pv_status(self, channels: list[str]) -> dict[str, dict[str, object]]:
+        """The appliance's ``getPVStatus`` rows for *channels*, by channel name."""
+        rows: dict[str, dict[str, object]] = {}
+        for start in range(0, len(channels), _STATUS_BATCH):
+            batch = channels[start : start + _STATUS_BATCH]
+            rows.update(_status_rows(self._management("getPVStatus", pv=",".join(batch))))
+        return rows
 
     @override
     async def get_data(
@@ -367,23 +490,57 @@ class EPICSArchiverConnector(ArchiverConnector):
         """
         Get archiving metadata for a channel.
 
-        The connector does not ask the appliance's management interface, so it
-        cannot say whether the channel is archived: ``is_archived`` is ``None``.
+        With ``management_url`` set, the appliance's management interface is
+        asked for the channel's status. ``is_archived`` is ``True`` for a
+        channel the appliance holds (it records the channel, or holds its
+        history while recording is paused), ``False`` for one it holds no
+        record of, and ``None`` while the appliance is still setting the
+        channel up. ``archival_end`` is the last event the appliance saw,
+        ``sampling_period`` the channel's period in seconds, and
+        ``description`` the appliance's own status word and whether it is
+        connected to the channel now. A channel that is archived and not
+        connected is one the appliance had and lost, which is evidence about
+        the channel, not about the archive. ``archival_start`` is not asked.
+
+        Without ``management_url`` the appliance is not asked, so it cannot say
+        whether the channel is archived: ``is_archived`` is ``None``.
 
         Args:
             channel: Channel address (EPICS PV name)
 
         Returns:
-            ArchiverMetadata with ``is_archived=None`` and the reason in
+            ArchiverMetadata; with ``is_archived=None``, the reason is in
             ``description``
+
+        Raises:
+            RuntimeError: If the archiver is not connected
+            TimeoutError: If the appliance does not answer in time
+            ConnectorUnavailableError: If the management interface cannot be reached
+            ValueError: If its reply is not of the expected shape
         """
+        if self._management_url is None:
+            return ArchiverMetadata(channel=channel, is_archived=None, description=_NOT_ASKED)
+        if not self._connected:
+            raise RuntimeError("Archiver not connected")
+        try:
+            rows = await asyncio.wait_for(
+                asyncio.to_thread(self._pv_status, [channel]), timeout=self._timeout
+            )
+        except TimeoutError as e:
+            raise TimeoutError(f"Archiver request timed out after {self._timeout}s") from e
+        row = rows.get(channel)
+        if row is None:
+            return ArchiverMetadata(
+                channel=channel,
+                is_archived=None,
+                description="the appliance's management interface gave no status for this channel",
+            )
         return ArchiverMetadata(
             channel=channel,
-            is_archived=None,
-            description=(
-                "the EPICS Archiver Appliance connector does not ask the appliance "
-                "whether this channel is archived"
-            ),
+            is_archived=_is_held(row),
+            archival_end=_appliance_time(row.get("lastEvent")),
+            sampling_period=_sampling_period(row.get("samplingPeriod")),
+            description=_status_words(row),
         )
 
     @override
@@ -391,17 +548,86 @@ class EPICSArchiverConnector(ArchiverConnector):
         """
         Check which PVs are archived.
 
-        The appliance is not asked, so every channel answers ``None`` (unknown).
+        With ``management_url`` set, the appliance is asked for the status of
+        every channel, up to 100 names per request: ``True`` for a channel it
+        holds, ``False`` for one it holds no record of. A channel it gives no
+        clear answer for, and every channel when the management interface does
+        not answer, is ``None``. Without ``management_url`` the appliance is
+        not asked, so every channel answers ``None`` (unknown).
 
         Args:
             channels: Channel addresses to check (EPICS PV names)
 
         Returns:
-            Dictionary mapping every channel address to ``None``
+            Dictionary mapping every channel address to its availability
 
         Raises:
             RuntimeError: If the archiver is not connected.
         """
         if not self._connected:
             raise RuntimeError("Archiver not connected")
-        return dict[str, bool | None].fromkeys(channels, None)
+        unknown = dict[str, bool | None].fromkeys(channels, None)
+        if self._management_url is None or not channels:
+            return unknown
+        try:
+            rows = await asyncio.wait_for(
+                asyncio.to_thread(self._pv_status, list(channels)), timeout=self._timeout
+            )
+        except Exception as e:
+            logger.warning(f"Error checking channel availability: {type(e).__name__}")
+            return unknown
+        return {channel: _is_held(rows.get(channel)) for channel in channels}
+
+    @override
+    async def store_extent(self) -> ArchiveExtent:
+        """The channels the appliance holds.
+
+        With ``management_url`` set, ``channels`` is every channel name of the
+        appliance's ``getAllPVs`` listing: the channels it records and those
+        whose recording is paused. The listing is one request for the whole
+        set, which is as large as the appliance's channel count. ``oldest`` and
+        ``newest`` stay ``None``: the appliance keeps no single oldest or
+        newest sample to report. Without ``management_url`` every part is
+        unknown.
+
+        Returns:
+            The extent; ``channels`` is ``None``, with a ``reason``, when the
+            appliance is not asked or does not answer.
+
+        Raises:
+            RuntimeError: If the archiver is not connected
+        """
+        if not self._connected:
+            raise RuntimeError("Archiver not connected")
+        if self._management_url is None:
+            return ArchiveExtent(reason=f"`{_MANAGEMENT_KEY}` names no management interface to ask")
+        try:
+            payload = await asyncio.wait_for(
+                asyncio.to_thread(self._management, "getAllPVs", limit="-1"),
+                timeout=self._timeout,
+            )
+        except Exception as e:
+            logger.warning(f"Error listing the appliance's channels: {type(e).__name__}")
+            return ArchiveExtent(
+                reason=f"the appliance's management interface did not answer ({type(e).__name__})"
+            )
+        if not _is_json_array(payload):
+            return ArchiveExtent(reason="unexpected reply to getAllPVs: not a list of names")
+        return ArchiveExtent(channels=frozenset(name for name in payload if isinstance(name, str)))
+
+
+def _read_management_url(value: object) -> str | None:
+    """The management URL without its trailing slash; ``None`` when the key is unset.
+
+    Raises:
+        ValueError: If the value is not an http or https url.
+    """
+    if value is None:
+        return None
+    if (
+        not isinstance(value, str)
+        or urllib.parse.urlsplit(value).scheme.lower() not in ("http", "https")
+        or not urllib.parse.urlsplit(value).netloc
+    ):
+        raise ValueError(f"`{_MANAGEMENT_KEY}` must be an http or https url")
+    return value.rstrip("/")
