@@ -1377,7 +1377,7 @@ BOOT_SMOKE_MATRIX_KEY = "case"
 #: The step-level env entry that binds the matrix value for the step's ``-k``.
 BOOT_SMOKE_CASE_ENV = "CASE"
 #: The action whose ``python-version`` input is the Python a job's steps run on.
-SETUP_UV_ACTION = "astral-sh/setup-uv@"
+SETUP_UV_ACTION = "./.github/actions/setup-uv"
 #: A shell variable reference, ``$NAME`` or ``${NAME}``.
 _SHELL_VAR_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 
@@ -14362,9 +14362,14 @@ def test_the_release_resolves_osprey_facility_from_pypi_only(
     assert (staging.get("env") or {}).get("COMPONENT_DISTS") == (
         "${{ needs.build.outputs.component_dists }}"
     ), f"{RELEASE_VERIFY_JOB} does not read the derived refusal"
-    assert not [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")], (
-        f"{RELEASE_VERIFY_JOB} checks out the tree"
-    )
+    # The one checkout the job may make is of the uv setup action alone: a
+    # sparse checkout outside cone mode leaves no file of the tree's root.
+    for checkout in (s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")):
+        given = checkout.get("with") or {}
+        assert (
+            given.get("sparse-checkout") == ".github/actions/setup-uv/"
+            and given.get("sparse-checkout-cone-mode") is False
+        ), f"{RELEASE_VERIFY_JOB} checks out the tree"
     verify = yaml.safe_dump(steps)
     assert not any(n in verify for n in names), (
         f"{RELEASE_VERIFY_JOB} installs osprey-facility from the checkout"
@@ -16472,7 +16477,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache(workflow: dict[str, 
     repository; a CANOPY source tree or wheel saved there outlives the job
     that was allowed to read it."""
     steps = _jobs(workflow)[CANOPY_CONTRACT_JOB]["steps"]
-    setups = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
+    setups = [s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION)]
     assert len(setups) == 1, f"expected one setup-uv step, got {len(setups)}"
     assert setups[0].get("with", {}).get("enable-cache") is False, (
         f"'{CANOPY_CONTRACT_JOB}' must run setup-uv with enable-cache: false"
@@ -16487,7 +16492,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache__mutation_enables_it
 ) -> None:
     mutated = _load_workflow()
     steps = _jobs(mutated)[CANOPY_CONTRACT_JOB]["steps"]
-    setup = next(s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@"))
+    setup = next(s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION))
     if value is None:
         del setup["with"]["enable-cache"]
     else:

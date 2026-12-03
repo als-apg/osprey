@@ -130,7 +130,7 @@ jobs:
         persist-credentials: false
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      uses: ./.github/actions/setup-uv
 
     - name: Set up Python
       run: uv python install 3.11
@@ -234,6 +234,16 @@ jobs:
     # is offered here the day it starts publishing, not after this gate has
     # failed its first tag.
     steps:
+    # The uv setup alone, and nothing of the source tree: a local action is
+    # read from the workspace, and a pyproject.toml beside the install below
+    # would let it resolve from the tree instead of from the index.
+    - name: Checkout the uv setup action
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        sparse-checkout: .github/actions/setup-uv/
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+
     - name: Download distribution artifacts
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
       with:
@@ -241,7 +251,7 @@ jobs:
         path: dist/
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      uses: ./.github/actions/setup-uv
 
     - name: Install framework wheel with deps from PyPI plus the lockstep member wheels
       # `--prerelease if-necessary`, spelled out rather than left to whatever
@@ -316,7 +326,7 @@ jobs:
         path: dist/
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      uses: ./.github/actions/setup-uv
 
     - name: Plan the component floors
       # Writes `requirements` (every armed floor, `<dist>==<floor>`) and `scans`
