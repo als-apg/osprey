@@ -281,6 +281,7 @@ def test_a_text_health_address_is_a_ca_string_and_the_rest_keep_their_spec(
         made._pv_meta = {}
         made.pv_handlers = {}
         made._server_health = frozenset({ENGINEER, HEARTBEAT})
+        made._view = view
         return made
 
     served, plain = runner(ModelRunner), runner(Runner)
@@ -292,4 +293,42 @@ def test_a_text_health_address_is_a_ca_string_and_the_rest_keep_their_spec(
 
     assert served.pvdb[ENGINEER] == {"type": "string", "asyn": True}
     assert served.pvdb[HEARTBEAT] == plain.pvdb[HEARTBEAT]
+    # A model's status is no channel of the view: it keeps the base class's form.
+    assert served.pvdb[STATUS] == plain.pvdb[STATUS]
     assert served.pvdb[STATUS]["type"] == "char"
+
+
+def test_a_text_channel_is_served_in_the_form_the_view_states() -> None:
+    """Short text is a CA string; text with a stated length is a char array of it."""
+    pytest.importorskip("lume_pva_apg")
+    from types import SimpleNamespace
+
+    from lume.variables import StrVariable
+    from lume_pva_apg.runner import Runner
+    from lume_pva_apg.variables import find_variable_handler
+
+    from osprey.services.virtual_accelerator.serving.runner import ModelRunner
+
+    shapes: dict[str, tuple[int, ...] | None] = {"T:SHORT": None, "T:LONG": (120,)}
+    made = object.__new__(ModelRunner)
+    made.pvdb = {}
+    made.ca_pvs = {}
+    made.supports_ca = True
+    made.supports_pva = False
+    made._pv_meta = {}
+    made.pv_handlers = {}
+    made._server_health = frozenset()
+    made._view = SimpleNamespace(channel=lambda name: SimpleNamespace(shape=shapes[name]))
+    plain = object.__new__(Runner)
+    plain.__dict__.update({**made.__dict__, "pvdb": {}, "ca_pvs": {}, "pv_handlers": {}})
+
+    for address in (*shapes, "T:NOT:IN:THE:VIEW"):
+        var = StrVariable(name=address, default_value="", read_only=False)
+        handler = find_variable_handler(type(var))
+        ModelRunner._add_pv(made, address, var, False, "", handler)
+        Runner._add_pv(plain, address, var, False, "", handler)
+
+    assert made.pvdb["T:SHORT"] == {"type": "string", "asyn": True}
+    assert made.pvdb["T:LONG"] == {**plain.pvdb["T:LONG"], "count": 120}
+    assert made.pvdb["T:LONG"]["type"] == "char"
+    assert made.pvdb["T:NOT:IN:THE:VIEW"] == plain.pvdb["T:NOT:IN:THE:VIEW"]

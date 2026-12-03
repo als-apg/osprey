@@ -23,6 +23,7 @@ import pytest
 from lume.exceptions import ReadOnlyError
 
 from osprey_connectors.simulation.composite import Composite, WriteRefusedError
+from osprey_connectors.simulation.values import SHORT_TEXT_BYTES
 from osprey_connectors.simulation.view import SCHEMAS
 
 RECORD = "ZZPK:M:SP"
@@ -33,10 +34,18 @@ FIELD_TEXT = f"{RECORD}.DESC"
 FIELD_READ_ONLY = f"{RECORD}.RTYP"
 MODE = "ZZPK:M:MODE"
 TEXT = "ZZPK:M:NOTE"
+#: A short text channel no seed states: it starts as the empty text.
+BLANK = "ZZPK:M:BLANK"
+#: A text channel the view states long: a character array of LONG_SIZE elements.
+LONG_TEXT = "ZZPK:M:LONGNOTE"
 WAVE = "ZZPK:M:WAVE"
 
 LABELS = ["IDLE", "RUN", "FAULT"]
 WAVE_SIZE = 6
+LONG_SIZE = 120
+#: The longest text a short channel holds, and the shortest it refuses.
+FITS_SHORT = "s" * SHORT_TEXT_BYTES
+OVER_SHORT = "s" * (SHORT_TEXT_BYTES + 1)
 
 #: The scenario whose activation rebuilds the models.
 REBUILD = "zz-pk-rebuild"
@@ -49,6 +58,8 @@ START: dict[str, Any] = {
     FIELD_READ_ONLY: "ao",
     MODE: "RUN",
     TEXT: "start",
+    BLANK: "",
+    LONG_TEXT: "a start text longer than a short text channel holds",
     WAVE: [0.5 * index for index in range(WAVE_SIZE)],
 }
 
@@ -78,6 +89,8 @@ def write_view(root: Path) -> Path:
         _channel(FIELD_READ_ONLY, value_type="string", writable=False),
         _channel(MODE, value_type="enum", options=LABELS),
         _channel(TEXT, value_type="string"),
+        _channel(BLANK, value_type="string"),
+        _channel(LONG_TEXT, value_type="string", shape=[LONG_SIZE]),
         _channel(WAVE, value_type="waveform", shape=[WAVE_SIZE]),
     ]
     documents = {
@@ -100,7 +113,9 @@ def write_view(root: Path) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {name: {"nominal": value} for name, value in START.items()}},
+        "seeds.json": {
+            "seeds": {name: {"nominal": value} for name, value in START.items() if name != BLANK}
+        },
         "scenarios.json": {"scenarios": [{"name": "nominal"}, {"name": REBUILD}]},
     }
     view = root / "data" / "simulator"
@@ -218,6 +233,42 @@ class TestATextPut:
 
         assert composite.held([TEXT]) == {TEXT: ""}
 
+    def test_a_short_text_channel_holds_a_text_that_just_fits(self, composite: Composite) -> None:
+        composite.set({TEXT: FITS_SHORT})
+
+        assert _held(composite) == {**START, TEXT: FITS_SHORT}
+
+    def test_a_text_too_long_for_a_short_channel_is_refused_whole(
+        self, composite: Composite
+    ) -> None:
+        with pytest.raises(WriteRefusedError, match="at most 39 bytes for a short text") as refused:
+            composite.set({TEXT: OVER_SHORT})
+
+        assert refused.value.address == TEXT
+        assert _held(composite) == START
+
+    def test_the_length_of_a_text_is_counted_in_bytes(self, composite: Composite) -> None:
+        # 20 two-byte characters are 40 bytes: one more than a short channel holds.
+        with pytest.raises(WriteRefusedError, match="got 40"):
+            composite.set({TEXT: "\u00e9" * 20})
+
+        assert _held(composite) == START
+
+    def test_a_long_text_channel_holds_what_a_short_one_refuses(self, composite: Composite) -> None:
+        composite.set({LONG_TEXT: OVER_SHORT})
+
+        assert _held(composite) == {**START, LONG_TEXT: OVER_SHORT}
+
+    def test_a_long_text_channel_holds_one_byte_less_than_its_length(
+        self, composite: Composite
+    ) -> None:
+        composite.set({LONG_TEXT: "t" * (LONG_SIZE - 1)})
+        with pytest.raises(WriteRefusedError, match="at most 119 bytes") as refused:
+            composite.set({LONG_TEXT: "u" * LONG_SIZE})
+
+        assert refused.value.address == LONG_TEXT
+        assert composite.held([LONG_TEXT]) == {LONG_TEXT: "t" * (LONG_SIZE - 1)}
+
     def test_a_number_for_a_text_channel_is_refused(self, composite: Composite) -> None:
         with pytest.raises(WriteRefusedError, match="expected a str") as refused:
             composite.set({TEXT: 3.0})
@@ -308,3 +359,15 @@ class TestARebuild:
         composite.set({FIELD_NUMBER: 8.5})
 
         assert _held(composite) == {**START, FIELD_NUMBER: 8.5}
+
+
+def test_a_start_text_too_long_for_its_channel_fails_the_view(
+    tmp_path: Path, state_dir: Path
+) -> None:
+    view = write_view(tmp_path)
+    seeds = json.loads((view / "seeds.json").read_text(encoding="utf-8"))
+    seeds["seeds"][TEXT] = {"nominal": OVER_SHORT}
+    (view / "seeds.json").write_text(json.dumps(seeds), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="at most 39 bytes for a short text"):
+        Composite(view, state_dir=state_dir, model_log=False)

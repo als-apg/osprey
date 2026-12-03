@@ -951,16 +951,31 @@ class ModelRunner(Runner):
         return REFUSED_BY_DRIVER
 
     def _add_pv(self, pv: str, var: Any, ro: bool, prefix: str, handler: Any) -> None:
-        """Add ``var``'s PVs; a text IOC health address is a CA ``DBF_STRING``.
+        """Add ``var``'s PVs; a text channel is served in the form the view states.
 
         The base class serves every text variable on Channel Access as a char
-        array. An IOC health text address stands in for a ``stringin`` record,
-        so it is served as one and every reader gets its text; any other text
-        channel keeps the char array.
+        array of one fixed length. A string record or field is a CA
+        ``DBF_STRING``, and a client that puts a string to a char array has
+        its text read as a number. So a text channel the view states without
+        ``shape`` is served as a ``DBF_STRING``, as is an IOC health text
+        address, which stands in for a ``stringin`` record; one that states
+        ``shape`` is long text, a char array of that length. A text variable
+        the view has no channel for keeps the base class's form.
         """
         super()._add_pv(pv, var, ro, prefix, handler)
-        if var.name in self._server_health and isinstance(var, StrVariable) and pv in self.pvdb:
+        if not isinstance(var, StrVariable) or pv not in self.pvdb:
+            return
+        if var.name in self._server_health:
             self.pvdb[pv] = {"type": "string", "asyn": True}
+            return
+        try:
+            shape = self._view.channel(var.name).shape
+        except KeyError:
+            return
+        if shape is None:
+            self.pvdb[pv] = {"type": "string", "asyn": True}
+        else:
+            self.pvdb[pv] = {**self.pvdb[pv], "count": shape[0]}
 
     def _create_model_info(self) -> None:
         """Serve the model RPC channel beside the base class's model info."""

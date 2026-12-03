@@ -11,10 +11,11 @@ and what the server's driver was handed, which the put record states.
 What the driver is handed for a text is not the client's choice alone: the
 server library converts it to the type the record is served with before the
 driver sees it. A label put as a string arrives as its index. A text channel
-is served as a character array, so a text is put to it as characters; a string
-put to it is read as a number. The cases under
-:class:`TestWhatTheDriverIsHanded` hold that conversion still, so a change of
-it in the library shows here.
+is served in the form the view states: as a string, which is what a string
+record or field is, or, where the view states a length, as a character array.
+A string put to a character array would be read as a number, so the form is
+never guessed. The cases under :class:`TestWhatTheDriverIsHanded` hold that
+conversion still, so a change of it in the library shows here.
 
 The serving stack installs on linux/x86_64 only, so the live classes skip on a
 developer's Mac and run in the live venue (``scripts/va/live_ca/gate.py``).
@@ -69,7 +70,7 @@ if _IN_PYTEST and "EPICS_CA_REPEATER_PORT" not in os.environ:
     os.environ["EPICS_CA_REPEATER_PORT"] = str(hold_ports(1)[0])
 
 #: Floor for this module's own test count.
-MIN_COLLECTED_TESTS = 22
+MIN_COLLECTED_TESTS = 29
 
 CA_TIMEOUT_S = 30.0
 SETTLE_TIMEOUT_S = 60.0
@@ -87,10 +88,17 @@ FIELD_TEXT = f"{RECORD}.DESC"
 FIELD_READ_ONLY = f"{RECORD}.RTYP"
 MODE = "ZZPL:K:MODE"
 TEXT = "ZZPL:K:NOTE"
+#: A short text channel no seed states: it starts as the empty text.
+BLANK = "ZZPL:K:BLANK"
+#: A text channel the view states long: a character array of LONG_SIZE elements.
+LONG_TEXT = "ZZPL:K:LONGNOTE"
 WAVE = "ZZPL:K:WAVE"
 
 LABELS = ["IDLE", "RUN", "FAULT"]
 WAVE_SIZE = 6
+LONG_SIZE = 120
+#: The bytes of text a short text channel holds.
+SHORT_BYTES = 39
 BAND = [-10.0, 10.0]
 
 #: The scenario whose activation rebuilds the models.
@@ -104,10 +112,12 @@ START: dict[str, Any] = {
     FIELD_READ_ONLY: "ao",
     MODE: "RUN",
     TEXT: "start",
+    BLANK: "",
+    LONG_TEXT: "a start text longer than a short text channel holds",
     WAVE: [0.5 * index for index in range(WAVE_SIZE)],
 }
-#: The channels that carry text, which a client reads as a character array.
-TEXT_CHANNELS = (FIELD_TEXT, FIELD_READ_ONLY, TEXT)
+#: The channels that carry short text, which a client reads as a string.
+SHORT_TEXT_CHANNELS = (FIELD_TEXT, FIELD_READ_ONLY, TEXT, BLANK)
 
 
 def _channel(address: str, *, writable: bool = True, **fields: Any) -> dict[str, Any]:
@@ -137,6 +147,8 @@ def _write_view(data_dir: Path) -> Path:
         _channel(FIELD_READ_ONLY, value_type="string", writable=False),
         _channel(MODE, value_type="enum", options=LABELS),
         _channel(TEXT, value_type="string"),
+        _channel(BLANK, value_type="string"),
+        _channel(LONG_TEXT, value_type="string", shape=[LONG_SIZE]),
         _channel(WAVE, value_type="waveform", shape=[WAVE_SIZE]),
     ]
     documents = {
@@ -159,7 +171,9 @@ def _write_view(data_dir: Path) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {name: {"nominal": value} for name, value in START.items()}},
+        "seeds.json": {
+            "seeds": {name: {"nominal": value} for name, value in START.items() if name != BLANK}
+        },
         "scenarios.json": {"scenarios": [{"name": "nominal"}, {"name": REBUILD}]},
     }
     view = data_dir / "simulator"
@@ -244,10 +258,10 @@ def _read(address: str) -> Any:
     """What ``address`` holds, read over the wire in the shape :data:`START` states it."""
     import aioca
 
-    if address in TEXT_CHANNELS:
+    if address == LONG_TEXT:
         reading = _caget(address, datatype=aioca.DBR_CHAR_STR)
         return None if reading is None else str(reading)
-    if address == MODE:
+    if address in SHORT_TEXT_CHANNELS or address == MODE:
         reading = _caget(address, datatype=str)
         return None if reading is None else str(reading)
     reading = _caget(address)
@@ -273,7 +287,7 @@ def _caput(address: str, value: Any, **kwargs: Any) -> bool:
 
 
 def _caput_chars(address: str, text: str) -> bool:
-    """Put ``text`` as a character array, the type a text channel is served with."""
+    """Put ``text`` as a character array, the type a long text channel is served with."""
     import aioca
 
     return _caput(address, text, datatype=aioca.DBR_CHAR_STR)
@@ -373,6 +387,27 @@ class TestEveryChannelIsServed:
         assert _read_all() == START
 
 
+class TestAShortTextWithNoStartValue:
+    def test_it_reads_as_an_empty_string_before_any_put(self, at_start: _Served) -> None:
+        before = len(at_start.puts())
+        reading = _caget(BLANK, datatype=str)
+
+        assert isinstance(reading, str)
+        assert str(reading) == ""
+        assert len(at_start.puts()) == before
+
+    def test_a_text_of_32_bytes_put_as_a_string_is_held_whole(self, at_start: _Served) -> None:
+        token = "unit-07 " * 4
+        told, puts = _put(at_start, BLANK, token)
+
+        assert told
+        assert [decode_value(put["received"]) for put in puts] == [token], puts
+        assert [(put["verdict"], decode_value(put["applied"])) for put in puts] == [
+            (ACCEPTED, token)
+        ]
+        assert _read_all() == {**START, BLANK: token}
+
+
 class TestAFieldPut:
     def test_a_number_field_holds_its_own_value_and_leaves_the_record(
         self, at_start: _Served
@@ -387,7 +422,7 @@ class TestAFieldPut:
     def test_a_text_field_holds_its_own_value_and_leaves_the_record(
         self, at_start: _Served
     ) -> None:
-        told, puts = _put_chars(at_start, FIELD_TEXT, "main supply")
+        told, puts = _put(at_start, FIELD_TEXT, "main supply")
 
         assert told
         assert [(put["address"], put["verdict"]) for put in puts] == [(FIELD_TEXT, ACCEPTED)]
@@ -401,7 +436,7 @@ class TestAFieldPut:
         assert _read_all() == {**START, RECORD: 4.0}
 
     def test_a_put_to_a_field_stated_not_writable_is_refused(self, at_start: _Served) -> None:
-        _told, puts = _put_chars(at_start, FIELD_READ_ONLY, "ai")
+        _told, puts = _put(at_start, FIELD_READ_ONLY, "ai")
 
         assert [(put["verdict"], put["cause"]) for put in puts] == [(REFUSED, READ_ONLY)]
         assert _read_all() == START
@@ -453,18 +488,17 @@ class TestALabelPut:
 
 
 class TestATextPut:
-    def test_a_text_put_as_characters_is_held(self, at_start: _Served) -> None:
-        told, puts = _put_chars(at_start, TEXT, "0.1 second")
+    @pytest.mark.parametrize("text", ["0.1 second", "abc", "s" * SHORT_BYTES])
+    def test_a_text_put_as_a_string_is_held(self, at_start: _Served, text: str) -> None:
+        told, puts = _put(at_start, TEXT, text)
 
         assert told
         assert [(put["address"], put["verdict"]) for put in puts] == [(TEXT, ACCEPTED)]
-        assert decode_value(puts[0]["applied"]) == "0.1 second"
-        assert _read_all() == {**START, TEXT: "0.1 second"}
+        assert decode_value(puts[0]["applied"]) == text
+        assert _read_all() == {**START, TEXT: text}
 
     def test_an_empty_text_is_held(self, at_start: _Served) -> None:
-        # One terminator and nothing before it: a character array of no
-        # element is no put a client can send.
-        told, puts = _put(at_start, TEXT, [0])
+        told, puts = _put(at_start, TEXT, "")
 
         assert (told, [(decode_value(put["received"]), put["verdict"]) for put in puts]) == (
             True,
@@ -478,6 +512,52 @@ class TestATextPut:
         _told, puts = _put(at_start, FIELD_READ_ONLY, "ai")
 
         assert [(put["verdict"], put["cause"]) for put in puts] == [(REFUSED, READ_ONLY)]
+        assert _read_all() == START
+
+    def test_a_text_too_long_for_a_short_channel_is_never_held_in_part(
+        self, at_start: _Served
+    ) -> None:
+        """No client form carries more than a short channel holds into it.
+
+        A string on the wire is of the short channel's own length, so the
+        longer text has to be put as characters, and characters put to a
+        string are refused before the driver.
+        """
+        told, puts = _put_chars(at_start, TEXT, "s" * (SHORT_BYTES + 1))
+
+        assert (told, puts) == (False, [])
+        assert _read_all() == START
+
+
+class TestALongTextPut:
+    def test_a_long_text_put_as_characters_is_held(self, at_start: _Served) -> None:
+        text = "a text of more bytes than a short text channel holds"
+        told, puts = _put_chars(at_start, LONG_TEXT, text)
+
+        assert told
+        assert [(put["address"], put["verdict"]) for put in puts] == [(LONG_TEXT, ACCEPTED)]
+        assert decode_value(puts[0]["applied"]) == text
+        assert _read_all() == {**START, LONG_TEXT: text}
+
+    def test_an_empty_long_text_is_held(self, at_start: _Served) -> None:
+        # One terminator and nothing before it: a character array of no
+        # element is no put a client can send.
+        told, puts = _put(at_start, LONG_TEXT, [0])
+
+        assert (told, [(decode_value(put["received"]), put["verdict"]) for put in puts]) == (
+            True,
+            [("", ACCEPTED)],
+        )
+        assert _read_all() == {**START, LONG_TEXT: ""}
+
+    def test_a_text_that_fills_the_array_and_leaves_no_terminator_is_refused(
+        self, at_start: _Served
+    ) -> None:
+        # As with every put the model refuses, only the record shows the refusal.
+        _told, puts = _put(at_start, LONG_TEXT, [ord("t")] * LONG_SIZE)
+
+        assert [(put["verdict"], put["applied"]) for put in puts] == [(REFUSED, None)], puts
+        assert f"at most {LONG_SIZE - 1} bytes" in puts[0]["cause"]
         assert _read_all() == START
 
 
@@ -515,43 +595,33 @@ class TestWhatTheDriverIsHanded:
         assert [decode_value(put["received"]) for put in puts] == [LABELS.index("FAULT")], puts
         assert puts[0]["native_type"] == {"type": "enum", "count": 1}
 
-    def test_a_text_put_as_characters(self, at_start: _Served) -> None:
-        _told, puts = _put_chars(at_start, TEXT, "abc")
+    def test_a_text_put_as_a_string(self, at_start: _Served) -> None:
+        """A string put to a short text channel is handed on as that text.
+
+        Served as a character array, the channel would have the library read
+        the string as a number: a text that starts with one would arrive as
+        the character of that code, and any other would not arrive.
+        """
+        _told, puts = _put(at_start, TEXT, "0.1 second")
+
+        assert [decode_value(put["received"]) for put in puts] == ["0.1 second"], puts
+        assert puts[0]["native_type"]["type"] == "string"
+
+    def test_a_long_text_put_as_characters(self, at_start: _Served) -> None:
+        _told, puts = _put_chars(at_start, LONG_TEXT, "abc")
 
         assert [decode_value(put["received"]) for put in puts] == ["abc"], puts
-        assert puts[0]["native_type"]["type"] == "char"
-
-    def test_a_string_put_to_a_text_channel_is_read_as_a_number_and_is_no_text_put(
-        self, at_start: _Served
-    ) -> None:
-        """A text channel is served as characters, and a string is no character array.
-
-        The library converts a string to the one character whose code the
-        string reads as. A string that reads as no number never reaches the
-        driver; one that starts with a number reaches it as that character,
-        which for a code of zero is the empty text.
-        """
-        told, puts = _put(at_start, TEXT, "abc")
-
-        assert (told, puts) == (False, [])
-        assert _read_all() == START
-
-        told, puts = _put(at_start, TEXT, "0.1 second")
-
-        assert (told, [(decode_value(put["received"]), put["verdict"]) for put in puts]) == (
-            True,
-            [("", ACCEPTED)],
-        )
-        assert _read_all() == {**START, TEXT: ""}
+        assert puts[0]["native_type"] == {"type": "char", "count": LONG_SIZE}
 
 
 class TestARebuild:
     def test_a_rebuild_drops_the_held_value_of_every_kind(self, at_start: _Served) -> None:
         wave = [6.0, 5.0, 4.0, 3.0, 2.0, 1.0]
         assert _caput(FIELD_NUMBER, 7.5)
-        assert _caput_chars(FIELD_TEXT, "main supply")
+        assert _caput(FIELD_TEXT, "main supply")
         assert _caput(MODE, "FAULT")
-        assert _caput_chars(TEXT, "0.1 second")
+        assert _caput(TEXT, "0.1 second")
+        assert _caput_chars(LONG_TEXT, "a long text")
         assert _caput(WAVE, wave)
         assert _read_all() == {
             **START,
@@ -559,6 +629,7 @@ class TestARebuild:
             FIELD_TEXT: "main supply",
             MODE: "FAULT",
             TEXT: "0.1 second",
+            LONG_TEXT: "a long text",
             WAVE: wave,
         }
 

@@ -2044,6 +2044,16 @@ class _Records:
             if is_waveform(value_type):
                 if not shape or any(n <= 0 for n in shape):
                     problem = "a waveform channel needs `shape`, a list of positive ints"
+            elif value_type == "string":
+                # A string channel is short text; one that states `shape` is
+                # long text, a character array of that length.
+                if shape is not None and not (
+                    isinstance(shape, list)
+                    and len(shape) == 1
+                    and type(shape[0]) is int
+                    and shape[0] > 0
+                ):
+                    problem = "a string channel's `shape` is not one int above 0, its length"
             elif shape is not None:
                 problem = f"a {value_type} channel carries `shape`"
         precision = channel.get("precision")
@@ -2071,7 +2081,8 @@ class _Records:
                 address,
                 stating_files(channel, "options" if "options" in problem else "shape"),
                 problem,
-                "state `options` only on bool and enum channels and `shape` only on waveforms",
+                "state `options` only on bool and enum channels, and `shape` only on waveforms "
+                "and on a string channel that holds long text",
             )
 
     # --- seeds ---------------------------------------------------------------------

@@ -262,10 +262,8 @@ def _caput(address: str, value: Any, *, timeout: float = CA_TIMEOUT_S, **kwargs:
 
 
 def _caput_text(address: str, text: str) -> bool:
-    """Put ``text`` to a text channel, which the server serves as a char array."""
-    import aioca
-
-    return _caput(address, text, datatype=aioca.DBR_CHAR_STR)
+    """Put ``text`` to a short text channel, which the server serves as a string."""
+    return _caput(address, text)
 
 
 def _wait_until(predicate: Any, *, timeout: float = SETTLE_TIMEOUT_S) -> Any:
