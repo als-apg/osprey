@@ -1518,12 +1518,15 @@ write them.</p>
 <span class="w">  </span><span class="nt">typesense</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">template</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ops/services/typesense</span>
 <span class="w">    </span><span class="nt">config</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">TYPESENSE_TELEMETRY</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">HTTPS_PROXY</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">TYPESENSE_TELEMETRY</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">TYPESENSE_LOG_LEVEL</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
 <p>Names only, never values — each becomes a <code class="docutils literal notranslate"><span class="pre">NAME:</span> <span class="pre">${NAME}</span></code> the deploy env
 chain fills in, so rotating a value is an edit to <code class="docutils literal notranslate"><span class="pre">.env</span></code> and a restart. A name
 nothing sets arrives as an empty variable rather than an absent one.</p>
+<p>The site proxy is not something to list here. <code class="docutils literal notranslate"><span class="pre">HTTP_PROXY</span></code>, <code class="docutils literal notranslate"><span class="pre">HTTPS_PROXY</span></code>
+and <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> reach every container from the env chain on their own; see
+<a class="reference internal" href="../../how-to/deploy-project/env-chain.html#deployment-site-proxy"><span class="std std-ref">Egress through a site proxy</span></a>.</p>
 <p>The event dispatcher and its workers take the same axis as <code class="docutils literal notranslate"><span class="pre">dispatch.env</span></code>,
 one list for both halves, because the build writes both of their service blocks
 itself:</p>

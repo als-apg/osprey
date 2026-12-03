@@ -770,7 +770,7 @@ adopt the role on an existing database, see <a class="reference internal" href="
 </div>
 </section>
 <section id="egress-through-a-site-proxy">
-<h2>Egress through a site proxy<a class="headerlink" href="#egress-through-a-site-proxy" title="Link to this heading">#</a></h2>
+<span id="deployment-site-proxy"></span><h2>Egress through a site proxy<a class="headerlink" href="#egress-through-a-site-proxy" title="Link to this heading">#</a></h2>
 <p>If your site reaches the outside world only through a proxy, set the three
 standard names in the chain. Put them in <code class="docutils literal notranslate"><span class="pre">.env.shared</span></code> when every host goes
 through the same proxy, and in <code class="docutils literal notranslate"><span class="pre">.env</span></code> when this one differs:</p>
@@ -779,34 +779,53 @@ through the same proxy, and in <code class="docutils literal notranslate"><span 
 <span class="nv">NO_PROXY</span><span class="o">=</span>localhost,127.0.0.1
 </pre></div>
 </div>
-<p><strong>Spell them in uppercase.</strong> Two containers do not read the chain wholesale.
-They are handed these settings instead:</p>
+<p><strong>Every container gets them.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> hands these settings to every
+container it starts: the bundled services, the event dispatcher and its
+workers, the chat bridges, application and MCP-server containers, your own
+service fragments, the login service and each per-user terminal. You do not
+list them per service, and a service’s <code class="docutils literal notranslate"><span class="pre">env:</span></code> list does not need them.</p>
+<p>It works through one generated override. Each compose command OSPREY runs
+carries a file, <code class="docutils literal notranslate"><span class="pre">build/osprey-proxy.&lt;digest&gt;.override.yml</span></code>, that sets the
+names in the <code class="docutils literal notranslate"><span class="pre">environment:</span></code> of every service the command’s files define.
+(podman-compose gets the same entries merged into <code class="docutils literal notranslate"><span class="pre">.osprey-compose.yml</span></code>.)
+The values in it are references such as <code class="docutils literal notranslate"><span class="pre">${HTTPS_PROXY:-}</span></code>, so the proxy URL
+itself is never written to <code class="docutils literal notranslate"><span class="pre">build/</span></code>.</p>
+<p>These rules apply to every container:</p>
 <ul class="simple">
-<li><p>the login service (<code class="docutils literal notranslate"><span class="pre">env_file</span></code> <code class="docutils literal notranslate"><span class="pre">.env.auth</span></code>);</p></li>
-<li><p>each per-user terminal (<code class="docutils literal notranslate"><span class="pre">env_file</span></code> the closed allowlist <code class="docutils literal notranslate"><span class="pre">.env.users</span></code>).</p></li>
-</ul>
-<p>These rules apply to both containers:</p>
-<ul class="simple">
-<li><p><strong>Only the uppercase names are read.</strong> A lowercase <code class="docutils literal notranslate"><span class="pre">https_proxy</span></code> in the
-chain is not read, and reaches neither container.</p></li>
-<li><p><strong>Both containers get both spellings.</strong> Each setting that has a value
-reaches them under its uppercase name and its lowercase twin. Both carry the
-uppercase value.</p></li>
-<li><p><strong>An empty setting is unset.</strong> A setting with no value is not set in them at
-all, under either spelling. So whatever the container runtime injects is
-left alone; an empty lowercase name would turn the proxy off for that scheme.</p></li>
+<li><p><strong>Spell them in uppercase. Only the uppercase names are read.</strong> A lowercase
+<code class="docutils literal notranslate"><span class="pre">https_proxy</span></code> in the chain is not handed on. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> warns when the
+chain gives a lowercase name a value and its uppercase twin none. The
+warning names the file and the variable; the value is left as written.</p></li>
+<li><p><strong>Every container gets both spellings.</strong> Each setting that has a value
+reaches it under its uppercase name and its lowercase twin. Both carry the
+uppercase value, because HTTP clients disagree about which spelling they
+read.</p></li>
+<li><p><strong>An empty setting is unset.</strong> A setting with no value is not set at all,
+under either spelling. So whatever the container runtime injects is left
+alone; an empty lowercase name would turn the proxy off for that scheme. A
+deployment that sets none of the three gets no override.</p></li>
+<li><p><strong>The deployment’s value wins.</strong> The override is an explicit
+<code class="docutils literal notranslate"><span class="pre">environment:</span></code> entry and comes after every rendered file. It outranks an
+<code class="docutils literal notranslate"><span class="pre">env_file:</span></code>, a value a template spells, and the proxy variables rootless
+Podman copies into a container from the shell that ran <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p></li>
 <li><p><strong>Changes apply at the next</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> decides which
-settings have a value each time it renders the stack. It reads its own
-environment first, then the chain. Change one and run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> again.</p></li>
+settings have a value each time it runs. It reads its own environment
+first, then the chain. Change one and run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> again.</p></li>
 </ul>
-<p>On a deployment that renders web terminals, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> warns when the chain
-gives a lowercase name a value and its uppercase twin none. The warning names
-the file and the variable; the value is left as written.</p>
-<p>Both of those containers make calls of their own, which is why they get these
-settings. The login service fetches the identity provider’s discovery document
-at the first login. The agent in a terminal reaches the model provider on every
-turn. On a proxied host without these names, those calls go out directly. The
-stack comes up and the health check is green, but the calls fail.</p>
+<p><strong>OSPREY adds your own services to</strong> <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code>. Because every container
+honours the proxy, every call one container makes to another has to be on the
+bypass list. OSPREY knows those names, so each container is handed your
+<code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> followed by <code class="docutils literal notranslate"><span class="pre">localhost</span></code>, <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code> and every name a service
+of the deployment answers to on the compose network: its service key, its
+container name and its network aliases. The list is the same whether you
+start one service or the whole stack. Your own <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> keeps what only
+your site knows: internal hosts, domains and subnets.</p>
+<p>Containers make calls of their own, which is why they get these settings. The
+login service fetches the identity provider’s discovery document at the first
+login. The agent in a terminal reaches the model provider on every turn. A
+chat bridge reaches its chat platform. On a proxied host without these names,
+those calls go out directly. The stack comes up and the health check is green,
+but the calls fail.</p>
 <p>Nothing proxy-related belongs in <code class="docutils literal notranslate"><span class="pre">.env.auth</span></code> or <code class="docutils literal notranslate"><span class="pre">.env.users</span></code>. Those files
 are a credential store and a generated allowlist. Proxy settings are
 configuration rather than secrets, and the chain already delivers them (see
@@ -824,13 +843,8 @@ site-CA block <code class="docutils literal notranslate"><span class="pre">ospre
 <p><strong>A changed value lands at the next start.</strong> These values are filled in when a
 container is created, so editing the chain does not reach a running stack.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> is what puts a new proxy into force. The value is interpolated
-into the sidecar’s <code class="docutils literal notranslate"><span class="pre">environment:</span></code>, so a changed value is a service-definition
-change:</p>
-<ul class="simple">
-<li><p>Docker Compose recreates the login service and leaves the running terminals
-alone.</p></li>
-<li><p>podman-compose bounces the whole project.</p></li>
-</ul>
+into every container’s <code class="docutils literal notranslate"><span class="pre">environment:</span></code>, so a changed value is a
+service-definition change, and the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> recreates the containers.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">restart</span></code> also works, but it is a full stop-and-start on either
 provider, so every live web-terminal session drops. Pick the moment for it.</p>
 <div class="admonition warning">

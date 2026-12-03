@@ -835,13 +835,18 @@ OSPREY shapes the command from what the probe found.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>docker compose --project-directory &lt;repo&gt;
     -f &lt;repo&gt;/build/services/&lt;service&gt;/docker-compose.yml   (one -f per rendered file)
     -f &lt;repo&gt;/build/osprey-labels.override.yml
+    -f &lt;repo&gt;/build/osprey-proxy.&lt;digest&gt;.override.yml      (only when the chain declares a proxy)
     --env-file &lt;repo&gt;/.env.shared --env-file &lt;repo&gt;/.env
 </pre></div>
 </div>
 <p>The render writes <code class="docutils literal notranslate"><span class="pre">build/osprey-labels.override.yml</span></code> with the project,
 checkout, project-path and config-digest labels for every service it rendered.
-It comes last, so its values win. A service template therefore does not have to
-spell those labels.</p>
+It comes after the rendered files, so its values win. A service template
+therefore does not have to spell those labels.</p>
+<p>When the env chain gives <code class="docutils literal notranslate"><span class="pre">HTTP_PROXY</span></code>, <code class="docutils literal notranslate"><span class="pre">HTTPS_PROXY</span></code> or <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> a
+value, one more file hands the site proxy to every service of the command (see
+<a class="reference internal" href="env-chain.html#deployment-site-proxy"><span class="std std-ref">Egress through a site proxy</span></a>). podman-compose gets both overrides merged into
+its one document.</p>
 <p>podman-compose is handed one document and one env file:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>podman compose
     -f &lt;repo&gt;/.osprey-compose.yml
