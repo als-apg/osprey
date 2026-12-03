@@ -83,8 +83,8 @@ LIVE_SUITES = ("tests/va/test_apply_fault.py",)
 #: both transports, its timed passes over an evolving composite, the
 #: entrypoint serving the injection chain, one armed turn-by-turn shot, a
 #: scenario's stopped IOC withholding its channels from held clients, the
-#: server fleet end to end over the served demo, and the put record of a
-#: served entrypoint.
+#: server fleet end to end over the served demo, the kinds of put a served
+#: view takes, and the put record of a served entrypoint.
 PVA_SUITES = (
     "tests/va/test_lume_pva_seam.py",
     "tests/va/test_timed_passes_live.py",
@@ -92,6 +92,7 @@ PVA_SUITES = (
     "tests/va/test_turn_by_turn_live.py",
     "tests/va/test_stopped_servers_live.py",
     "tests/va/test_server_fleet_live.py",
+    "tests/va/test_put_kinds_live.py",
     "tests/va/test_put_record_live.py",
 )
 
