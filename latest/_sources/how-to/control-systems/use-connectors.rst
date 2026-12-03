@@ -371,9 +371,12 @@ independently of the control system:
       channel and fills its Archive view (:ref:`channel-finder-directory`).
       Without it OSPREY reads samples as before and reports those facts as
       unknown. The connector sends ``GET`` requests only, to the routes
-      ``getPVStatus`` and ``getAllPVs``. ``getAllPVs`` returns every channel
-      name in one reply, so its size grows with the appliance; each process
-      of the channel directory keeps the answer for 30 s.
+      ``getPVStatus``, ``getAllPVs`` and ``getInstanceMetrics``. ``getAllPVs``
+      returns every channel name in one reply, so its size grows with the
+      appliance; each process of the channel directory keeps the answer for
+      30 s. With the key set, ``osprey health`` also asks the appliance how
+      its instances are doing, in the ``archiver_management`` category
+      (:ref:`config-health`).
 
       ``auth:`` takes ``token_env`` (sent as a bearer token), or ``username``
       and ``password_env`` (sent as HTTP Basic). Each ``*_env`` names an

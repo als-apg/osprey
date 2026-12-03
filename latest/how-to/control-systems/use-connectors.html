@@ -1053,9 +1053,12 @@ recorded, and the channel directory shows the archive’s facts beside each
 channel and fills its Archive view (<a class="reference internal" href="../use-channel-finder.html#channel-finder-directory"><span class="std std-ref">The Channel Directory</span></a>).
 Without it OSPREY reads samples as before and reports those facts as
 unknown. The connector sends <code class="docutils literal notranslate"><span class="pre">GET</span></code> requests only, to the routes
-<code class="docutils literal notranslate"><span class="pre">getPVStatus</span></code> and <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code>. <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code> returns every channel
-name in one reply, so its size grows with the appliance; each process
-of the channel directory keeps the answer for 30 s.</p>
+<code class="docutils literal notranslate"><span class="pre">getPVStatus</span></code>, <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code> and <code class="docutils literal notranslate"><span class="pre">getInstanceMetrics</span></code>. <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code>
+returns every channel name in one reply, so its size grows with the
+appliance; each process of the channel directory keeps the answer for
+30 s. With the key set, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> also asks the appliance how
+its instances are doing, in the <code class="docutils literal notranslate"><span class="pre">archiver_management</span></code> category
+(<a class="reference internal" href="../../reference/configuration/config.html#config-health"><span class="std std-ref">health: — the diagnostic suite</span></a>).</p>
 <p><code class="docutils literal notranslate"><span class="pre">auth:</span></code> takes <code class="docutils literal notranslate"><span class="pre">token_env</span></code> (sent as a bearer token), or <code class="docutils literal notranslate"><span class="pre">username</span></code>
 and <code class="docutils literal notranslate"><span class="pre">password_env</span></code> (sent as HTTP Basic). Each <code class="docutils literal notranslate"><span class="pre">*_env</span></code> names an
 environment variable that is read when the connector connects; the

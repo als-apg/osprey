@@ -757,6 +757,17 @@ service’s evidence while it answers, <code class="docutils literal notranslate
 cannot, and <code class="docutils literal notranslate"><span class="pre">skip</span></code> when it has no source on this target.
 <code class="docutils literal notranslate"><span class="pre">channel_directory_alarm_feed</span></code> (<code class="docutils literal notranslate"><span class="pre">--full</span></code>) starts the alarm feed, waits up to
 its deadline for catch-up and reports what the feed has read.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">archiver_management</span></code> — appears when the archiver is an EPICS Archiver
+Appliance and <code class="docutils literal notranslate"><span class="pre">management_url</span></code> under <code class="docutils literal notranslate"><span class="pre">archiver.settings</span></code> names its
+management interface (<a class="reference internal" href="../../how-to/control-systems/use-connectors.html"><span class="doc">Use Connectors</span></a>). One row from one
+request, <code class="docutils literal notranslate"><span class="pre">getInstanceMetrics</span></code>: <code class="docutils literal notranslate"><span class="pre">ok</span></code> while every instance of the
+appliance reports <code class="docutils literal notranslate"><span class="pre">Working</span></code>, with each instance’s status and how many of
+its channels it is connected to; <code class="docutils literal notranslate"><span class="pre">warning</span></code> when an instance reports another
+status or the interface does not answer within 5 s, with the reason. The
+number of disconnected channels is shown and never graded, because a machine
+that is off disconnects most of them. Whether samples still arrive is a
+different question, answered by an <code class="docutils literal notranslate"><span class="pre">archiver_freshness</span></code> check
+(<a class="reference internal" href="../../how-to/health-and-monitoring/configure-health-checks.html"><span class="doc">Configure Health Checks</span></a>).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">reach</span></code> — appears when this render has a client switched on for a shared
 service: hybrid logbook search and the OKF panel (the qmd sidecar), the
 graph MCP server (the graph store), the Logbook panel and ARIEL MCP server

@@ -261,6 +261,17 @@ configured or deployed, so a minimal build shows no empty tiles.
   cannot, and ``skip`` when it has no source on this target.
   ``channel_directory_alarm_feed`` (``--full``) starts the alarm feed, waits up to
   its deadline for catch-up and reports what the feed has read.
+- ``archiver_management`` — appears when the archiver is an EPICS Archiver
+  Appliance and ``management_url`` under ``archiver.settings`` names its
+  management interface (:doc:`/how-to/control-systems/use-connectors`). One row from one
+  request, ``getInstanceMetrics``: ``ok`` while every instance of the
+  appliance reports ``Working``, with each instance's status and how many of
+  its channels it is connected to; ``warning`` when an instance reports another
+  status or the interface does not answer within 5 s, with the reason. The
+  number of disconnected channels is shown and never graded, because a machine
+  that is off disconnects most of them. Whether samples still arrive is a
+  different question, answered by an ``archiver_freshness`` check
+  (:doc:`/how-to/health-and-monitoring/configure-health-checks`).
 - ``reach`` — appears when this render has a client switched on for a shared
   service: hybrid logbook search and the OKF panel (the qmd sidecar), the
   graph MCP server (the graph store), the Logbook panel and ARIEL MCP server
