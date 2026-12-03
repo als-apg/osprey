@@ -858,6 +858,240 @@ class TestSubSecondPrecision:
         await connector.disconnect()
 
 
+class TestManagementInterface:
+    """With ``management_url``, the appliance says what it holds.
+
+    The rows are the shapes a real appliance answers: every value a string, a
+    channel it does not know carrying ``pvName`` and ``status`` only.
+    """
+
+    _MGMT = "https://archiver.example.com:17665/mgmt/bpl"
+    _CONNECTED = {
+        "pvName": "SR:DCCT",
+        "pvNameOnly": "SR:DCCT",
+        "status": "Being archived",
+        "appliance": "appliance0",
+        "connectionState": "true",
+        "lastEvent": "Sep/08/2026 19:19:17 -07:00",
+        "samplingPeriod": "1.0",
+        "isMonitored": "true",
+    }
+    _LOST = {
+        "pvName": "BL:GAUGE",
+        "status": "Being archived",
+        "connectionState": "false",
+        "lastEvent": "Never",
+        "samplingPeriod": "10.0",
+    }
+    _PAUSED = {"pvName": "SR:OLD", "status": "Paused", "connectionState": "false"}
+    _STARTING = {"pvName": "SR:NEW", "status": "Initial sampling"}
+    _UNKNOWN = {"pvName": "NO:SUCH:PV", "status": "Not being archived"}
+
+    @pytest.fixture
+    def management(self):
+        """Patch the opener: answer each management route from a table, record the URLs."""
+        urls: list[str] = []
+        answers: dict[str, object] = {}
+
+        def mock_open(req, timeout=None):  # noqa: ARG001 - stands in for the opener
+            urls.append(req.full_url)
+            route = req.full_url.split("?")[0].rsplit("/", 1)[1]
+            answer = answers[route]
+            if isinstance(answer, Exception):
+                raise answer
+            return _make_open_response(answer)
+
+        with patch("urllib.request.OpenerDirector.open", side_effect=mock_open):
+            yield urls, answers
+
+    async def _connected(self, **extra):
+        connector = EPICSArchiverConnector()
+        await connector.connect(
+            {"url": "https://archiver.example.com", "management_url": self._MGMT, **extra}
+        )
+        return connector
+
+    @pytest.mark.asyncio
+    async def test_an_archived_connected_channel(self, management):
+        urls, answers = management
+        answers["getPVStatus"] = [self._CONNECTED]
+        connector = await self._connected()
+
+        metadata = await connector.get_metadata("SR:DCCT")
+
+        assert urls == [f"{self._MGMT}/getPVStatus?pv=SR%3ADCCT"]
+        assert metadata.is_archived is True
+        assert metadata.archival_end == datetime(
+            2026, 9, 8, 19, 19, 17, tzinfo=ZoneInfo("America/Los_Angeles")
+        )
+        assert metadata.sampling_period == 1.0
+        assert metadata.archival_start is None
+        assert metadata.description == (
+            "appliance status: Being archived; the appliance is connected to the channel"
+        )
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_an_archived_channel_the_appliance_lost_is_still_archived(self, management):
+        _, answers = management
+        answers["getPVStatus"] = [self._LOST]
+        connector = await self._connected()
+
+        metadata = await connector.get_metadata("BL:GAUGE")
+
+        assert metadata.is_archived is True
+        assert metadata.archival_end is None
+        assert "not connected to the channel" in metadata.description
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("row", "expected"),
+        [(_PAUSED, True), (_UNKNOWN, False), (_STARTING, None)],
+        ids=["paused-is-held", "unknown-to-the-appliance", "still-being-set-up"],
+    )
+    async def test_the_status_word_decides(self, management, row, expected):
+        _, answers = management
+        answers["getPVStatus"] = [row]
+        connector = await self._connected()
+
+        metadata = await connector.get_metadata(row["pvName"])
+
+        assert metadata.is_archived is expected
+        assert row["status"] in metadata.description
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_a_reply_without_the_channel_is_unknown(self, management):
+        _, answers = management
+        answers["getPVStatus"] = []
+        connector = await self._connected()
+
+        metadata = await connector.get_metadata("SR:DCCT")
+
+        assert metadata.is_archived is None
+        assert "gave no status" in metadata.description
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_management_interface_raises(self, management):
+        _, answers = management
+        answers["getPVStatus"] = urllib.error.URLError("Connection refused")
+        connector = await self._connected()
+
+        with pytest.raises(ConnectorUnavailableError, match="17665/mgmt/bpl"):
+            await connector.get_metadata("SR:DCCT")
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_availability_is_one_request_for_the_batch(self, management):
+        urls, answers = management
+        answers["getPVStatus"] = [self._CONNECTED, self._UNKNOWN, self._STARTING]
+        connector = await self._connected()
+
+        availability = await connector.check_availability(
+            ["SR:DCCT", "NO:SUCH:PV", "SR:NEW", "SR:UNANSWERED"]
+        )
+
+        assert availability == {
+            "SR:DCCT": True,
+            "NO:SUCH:PV": False,
+            "SR:NEW": None,
+            "SR:UNANSWERED": None,
+        }
+        assert len(urls) == 1
+        assert "pv=SR%3ADCCT%2CNO%3ASUCH%3APV%2CSR%3ANEW%2CSR%3AUNANSWERED" in urls[0]
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_availability_asks_in_batches_of_a_hundred(self, management):
+        urls, answers = management
+        answers["getPVStatus"] = []
+        connector = await self._connected()
+
+        await connector.check_availability([f"PV:{n}" for n in range(250)])
+
+        assert len(urls) == 3
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_availability_is_unknown_when_the_appliance_does_not_answer(self, management):
+        _, answers = management
+        answers["getPVStatus"] = urllib.error.URLError("Connection refused")
+        connector = await self._connected()
+
+        assert await connector.check_availability(["PV:1", "PV:2"]) == {"PV:1": None, "PV:2": None}
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_the_extent_is_the_appliances_channel_list(self, management):
+        urls, answers = management
+        answers["getAllPVs"] = ["SR:DCCT", "SR:OLD", "BL:GAUGE"]
+        connector = await self._connected()
+
+        extent = await connector.store_extent()
+
+        assert urls == [f"{self._MGMT}/getAllPVs?limit=-1"]
+        assert extent.channels == frozenset({"SR:DCCT", "SR:OLD", "BL:GAUGE"})
+        assert extent.oldest is None and extent.newest is None
+        assert extent.reason is None
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("answer", "reason"),
+        [
+            (urllib.error.URLError("Connection refused"), "did not answer"),
+            ({"error": "no"}, "not a list of names"),
+        ],
+        ids=["unreachable", "wrong-shape"],
+    )
+    async def test_an_extent_that_cannot_be_read_says_why(self, management, answer, reason):
+        _, answers = management
+        answers["getAllPVs"] = answer
+        connector = await self._connected()
+
+        extent = await connector.store_extent()
+
+        assert extent.channels is None
+        assert reason in extent.reason
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_without_the_key_the_extent_names_it(self, management):
+        urls, _ = management
+        connector = EPICSArchiverConnector()
+        await connector.connect({"url": "https://archiver.example.com"})
+
+        extent = await connector.store_extent()
+
+        assert extent.channels is None
+        assert "archiver.settings.management_url" in extent.reason
+        assert urls == []
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    async def test_a_trailing_slash_is_dropped(self, management):
+        urls, answers = management
+        answers["getAllPVs"] = []
+        connector = await self._connected(management_url=self._MGMT + "/")
+
+        await connector.store_extent()
+
+        assert urls == [f"{self._MGMT}/getAllPVs?limit=-1"]
+        await connector.disconnect()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["archiver:17665/mgmt/bpl", "/mgmt/bpl", 17665, ""])
+    async def test_a_value_that_is_not_a_url_is_refused_at_connect(self, value):
+        connector = EPICSArchiverConnector()
+
+        with pytest.raises(ValueError, match="archiver.settings.management_url"):
+            await connector.connect(
+                {"url": "https://archiver.example.com", "management_url": value}
+            )
+
+
 class TestRetrievalPath:
     """The retrieval servlet's mount point is configurable.
 
@@ -1092,3 +1326,55 @@ class TestLoginAndTrust:
         connector = EPICSArchiverConnector()
         with pytest.raises(ValueError, match=r"`archiver\.settings\.timeout_s`"):
             await connector.connect({"url": "https://archiver.example.org", "timeout": 60})
+
+
+class TestManagementLoginScope:
+    """The login goes to the origin of ``url`` only, whichever interface is asked."""
+
+    _SECRET = "tok-3f9a-not-a-real-secret"
+    _STATUS = "/archappl_mgmt/bpl/getPVStatus"
+
+    @pytest.mark.asyncio
+    async def test_a_proxy_that_serves_both_gets_the_login_on_both(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("ARCHIVER_TEST_TOKEN", self._SECRET)
+        with loopback_pair(tmp_path) as pair:
+            pair.https.routes[self._STATUS] = Reply(
+                body=[{"pvName": "SR:DCCT", "status": "Being archived"}]
+            )
+            connector = EPICSArchiverConnector()
+            await connector.connect(
+                {
+                    "url": pair.https.url,
+                    "management_url": f"{pair.https.url}/archappl_mgmt/bpl",
+                    "tls": {"ca_bundle": str(pair.ca_pem)},
+                    "auth": {"token_env": "ARCHIVER_TEST_TOKEN"},
+                }
+            )
+
+            metadata = await connector.get_metadata("SR:DCCT")
+            await connector.disconnect()
+
+            assert metadata.is_archived is True
+            assert pair.https.seen == [(self._STATUS, f"Bearer {self._SECRET}")]
+
+    @pytest.mark.asyncio
+    async def test_a_management_port_of_its_own_gets_no_login(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("ARCHIVER_TEST_TOKEN", self._SECRET)
+        with loopback_pair(tmp_path) as pair:
+            pair.http.routes[self._STATUS] = Reply(
+                body=[{"pvName": "SR:DCCT", "status": "Being archived"}]
+            )
+            connector = EPICSArchiverConnector()
+            await connector.connect(
+                {
+                    "url": pair.https.url,
+                    "management_url": f"{pair.http.url}/archappl_mgmt/bpl",
+                    "tls": {"ca_bundle": str(pair.ca_pem)},
+                    "auth": {"token_env": "ARCHIVER_TEST_TOKEN"},
+                }
+            )
+
+            await connector.get_metadata("SR:DCCT")
+            await connector.disconnect()
+
+            assert pair.http.seen == [(self._STATUS, None)]
