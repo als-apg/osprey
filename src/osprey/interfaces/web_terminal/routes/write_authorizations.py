@@ -254,9 +254,8 @@ def _read_request(request_id: str) -> tuple[wa.WriteRequest | None, str | None]:
 
 def _declined_phrase(grant: wa.Grant | None) -> str | None:
     """``Declined by <login>.`` for a declined request's grant; ``None`` for any other."""
-    if grant is None or not grant.declined or grant.revoked is None:
-        return None
-    return f"Declined by {grant.revoked.by}."
+    by = approval.declined_by(grant)
+    return None if by is None else f"Declined by {by}."
 
 
 def _own_answer(request_id: str) -> dict[str, str] | None:
@@ -268,7 +267,7 @@ def _own_answer(request_id: str) -> dict[str, str] | None:
     directory = wa.authorizations_dir()
     if directory is None or not (directory / f"{request_id}.json").exists():
         return None
-    phrase = _declined_phrase(wa.read_grant(directory, request_id))
+    phrase = _declined_phrase(approval.grant_by_id(directory, request_id))
     if phrase is not None:
         return {"reason": REASON_ALREADY_ANSWERED, "phrase": phrase}
     return {"reason": REASON_ALREADY_APPROVED}
@@ -593,7 +592,7 @@ def _revoke(authorization: str, login: str) -> tuple[bool, wa.Grant | None]:
         raise RuntimeError("No authorizations directory is reachable")
     if wa.revoke_grants(by=login, directory=directory, ids=[authorization]):
         return True, None
-    return False, wa.read_grant(directory, authorization)
+    return False, approval.grant_by_id(directory, authorization)
 
 
 @router.post("/api/terminal/write-authorizations/{authorization}/revoke")

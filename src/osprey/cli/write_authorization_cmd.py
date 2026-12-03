@@ -248,17 +248,11 @@ def _find_request(scope: _Scope, request: str, logins: list[str]) -> Path:
 
 def _declined_by(directory: Path | None, authorization: str) -> str | None:
     """Who declined *authorization*, when its grant in *directory* is a decline; else ``None``."""
-    from osprey_connectors import write_authorization as wa
+    from osprey.write_authorization import declined_by, grant_by_id
 
     if directory is None:
         return None
-    try:
-        grant = wa.read_grant(directory, authorization)
-    except ValueError:  # not an id: no grant carries it
-        return None
-    if grant is None or not grant.declined or grant.revoked is None:
-        return None
-    return grant.revoked.by
+    return declined_by(grant_by_id(directory, authorization))
 
 
 def _no_request(scope: _Scope, request: str, path: Path, logins: list[str]) -> str:
@@ -444,7 +438,7 @@ def _owners(scope: _Scope, owner: str | None) -> list[str]:
 @repo_option
 def list_(owner: str | None, as_json: bool, repo: Path | None) -> None:
     """List the pending requests and the authorizations, pruning what ended long ago."""
-    from osprey.write_authorization import grant_summary
+    from osprey.write_authorization import declined_by, grant_summary
     from osprey_connectors import control_context
     from osprey_connectors import write_authorization as wa
 
@@ -488,7 +482,7 @@ def list_(owner: str | None, as_json: bool, repo: Path | None) -> None:
         row = grant_summary(grant, used=standing.used, now_ns=now)
         row["in_force"] = standing.in_force
         row["self_issued"] = grant.approver.surface == wa.SELF_ISSUE_SURFACE
-        row["declined"] = grant.declined
+        row["declined"] = declined_by(grant) is not None
         grants.append(row)
     pending: list[dict[str, Any]] = []
     issued = {row["id"] for row in grants}

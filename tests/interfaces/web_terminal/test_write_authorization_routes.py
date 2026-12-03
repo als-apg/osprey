@@ -382,8 +382,7 @@ class TestDecline:
             (request.id, False)
         ]
         (grant,) = own_grants()
-        assert grant.declined and grant.revoked is not None
-        assert grant.revoked.by == acting_identity()
+        assert routes.approval.declined_by(grant) == acting_identity()
         assert row(client)["program_hold"] is False
         with pytest.raises(wa.AuthorizationRefused) as refused:
             wa.approved_grant(request.id)
@@ -400,9 +399,9 @@ class TestDecline:
         assert approve(client, approved.id).status_code == 200
         late = decline(client, approved.id)
         assert (late.status_code, late.json()["detail"]["reason"]) == (409, "already_answered")
-        assert {grant.id: grant.declined for grant in own_grants()} == {
-            declined.id: True,
-            approved.id: False,
+        assert {grant.id: routes.approval.declined_by(grant) for grant in own_grants()} == {
+            declined.id: acting_identity(),
+            approved.id: None,
         }
 
     def test_a_missing_request_and_another_logins_are_refused(self, client, requests_dir):
