@@ -438,11 +438,20 @@ class ModelRunner(Runner):
         self._write_health(error)
 
     def _write_health(self, error: str | None) -> None:
-        """Record ``error`` as the latest pass outcome and rewrite the health file."""
+        """Record ``error`` as the latest pass outcome and rewrite the health file.
+
+        A health file that cannot be written is logged in one line and the
+        pass goes on: the record is still held for ``status``, and the run
+        loop, which every pass shares, pays no more for it.
+        """
         self._last_ok = error is None
         document = self._surface.record_pass(error)
-        if self._health_file is not None:
+        if self._health_file is None:
+            return
+        try:
             write_document(self._health_file, document)
+        except OSError as exc:
+            LOG.error("Health record not written: %s", exc)
 
     def _cycle_snapshot_names(self, written: Collection[str], reset: bool) -> list[str]:
         """Snapshot only what a pass writes; the whole settable state for one that resets.

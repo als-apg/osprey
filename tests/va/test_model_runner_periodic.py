@@ -277,6 +277,30 @@ def test_a_pass_whose_outcome_cannot_be_recorded_still_frees_the_next(module: An
     assert runner._periodic_idle.is_set()
 
 
+def test_a_health_file_that_cannot_be_written_costs_a_pass_one_line_and_no_traceback(
+    module: Any, tmp_path: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each pass shares the run loop: what one logs there, every queued pass waits for."""
+    runner = _runner(module, _Model())
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("")
+    runner._health_file = blocker / "health.json"
+    verdicts = _put(runner, 1.0)
+
+    with caplog.at_level("ERROR"):
+        _serve_queue(runner)
+        runner._start_periodic()
+        _serve_queue(runner)
+
+    assert verdicts == [None]
+    assert runner._periodic_idle.is_set()
+    assert runner._surface.recorded == [None, None]
+    lines = [record for record in caplog.records if "Health record not written" in record.message]
+    assert len(lines) == 2
+    assert all(record.exc_info is None for record in lines)
+    assert not [record for record in caplog.records if record not in lines]
+
+
 def test_no_second_periodic_pass_starts_while_one_is_under_way(module: Any) -> None:
     model = _Model()
     runner = _runner(module, model)
