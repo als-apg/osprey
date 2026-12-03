@@ -388,11 +388,14 @@ writes, until this time. To approve a request that names your login:
    until the request expires. A declined request cannot be approved later;
    the program must ask again.
 
-   After an answer, no request is selected. The right side tells you what
-   occurred. To answer the next request, select it in the list. This also
-   occurs when the selected request leaves the list before you answer it.
+   After an answer to the last waiting request, the dialog closes and a short
+   notice at the control-target row names the answer. While other requests
+   wait, the dialog stays open and no request is selected. The right side
+   tells you what occurred. To answer the next request, select it in the
+   list. This also occurs when the selected request leaves the list before
+   you answer it.
 
-#. Press Escape or click **Close** to close the dialog.
+#. Press Escape or click **Close** to close the dialog without an answer.
 
 What can go wrong:
 

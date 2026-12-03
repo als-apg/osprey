@@ -27,6 +27,11 @@
  * takes the place of the one on screen. A re-read of the listing that fails
  * keeps the list under a notice that it may be out of date.
  *
+ * **It leaves when nothing waits.** Once an answer lands and the listing read
+ * after it holds no request, the dialog closes and a toast at the control-target
+ * row says what was answered: what the program does next is behind the dialog.
+ * While other requests wait it stays open.
+ *
  * **One size.** The dialog has one fixed size (the stylesheet's `.wa-review-dialog`,
  * smaller only in a smaller window); choosing another request never resizes
  * it, and the two columns scroll. A re-read of the listing while it is open
@@ -43,6 +48,7 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import {
   TargetRequestError,
+  getChipElement,
   getState,
   isPending,
   refetch,
@@ -50,6 +56,7 @@ import {
   targetRequest,
 } from './control-target-chip.js';
 import { fadeOutOverlay, mountOverlay } from './modal-overlay.js';
+import { showToast } from './toast.js';
 import {
   approveSentence,
   counted,
@@ -108,6 +115,8 @@ const view = {
   sending: null,
   /** @type {{tone: 'done'|'refused'|'notice', text: string}|null} */
   status: null,
+  /** @type {string|null} what was just answered, until the listing read after it */
+  answered: null,
 };
 
 /**
@@ -170,6 +179,7 @@ export function openWriteRequestReview(requestId = null) {
     cardFor: null,
     sending: null,
     status: null,
+    answered: null,
   });
   ui = build();
   mountOverlay(ui.overlay);
@@ -304,8 +314,20 @@ async function readListing() {
     view.listProblem = problem;
   } else {
     view.listProblem = null;
-    view.requests = Array.isArray(answer?.requests) ? answer.requests : [];
+    /** @type {RequestCard[]} */
+    const requests = Array.isArray(answer?.requests) ? answer.requests : [];
+    view.requests = requests;
     view.login = typeof answer?.login === 'string' ? answer.login : null;
+    // The last request answered: the dialog leaves, so the run it stood over
+    // is in view again. With others waiting it stays, and none is selected.
+    const answered = view.answered;
+    view.answered = null;
+    if (answered !== null && requests.length === 0) {
+      closeWriteRequestReview();
+      const host = getChipElement()?.closest('.ctc-anchor');
+      if (host instanceof HTMLElement) showToast(host, answered);
+      return;
+    }
     reselect();
   }
   render();
@@ -405,6 +427,7 @@ async function answer(kind) {
     view.vacated = done;
     view.selected = null;
     view.card = null;
+    view.answered = kind === 'approve' ? `Approved ${name}` : `Declined ${name}`;
   } catch (err) {
     if (!mine.isCurrent()) return;
     view.status = { tone: 'refused', text: refusalText(err) };

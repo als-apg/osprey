@@ -11,9 +11,12 @@
  * selects one by itself, so after an answer, or once the selected request
  * leaves the list, nothing is selected until a row is clicked, and a second
  * open or a panel's message never swaps the request on screen; a listing
- * re-read that fails keeps the list under a notice; Escape and Close dismiss
- * it and give focus back; and the message a panel posts opens it only from
- * the terminal's own origin, from a panel frame, with a request id or none.
+ * re-read that fails keeps the list under a notice; the answer to the last
+ * waiting request closes it and a toast at the control-target row names the
+ * answer, while a refused answer and other waiting requests keep it open;
+ * Escape and Close dismiss it and give focus back; and the message a panel
+ * posts opens it only from the terminal's own origin, from a panel frame,
+ * with a request id or none.
  *
  * Seams: control-target-chip.js is mocked — `targetRequest` is the server
  * (a table of answers per route), `getState` the chip's reading (its
@@ -48,6 +51,7 @@ const chip = vi.hoisted(() => {
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/control-target-chip.js', () => ({
   TargetRequestError: chip.TargetRequestError,
+  getChipElement: () => document.querySelector('#chip'),
   getState: () => chip.state,
   isPending: () => false,
   refetch: chip.refetch,
@@ -431,6 +435,54 @@ describe('the answers', () => {
     await flush();
     expect(status().dataset.tone).toBe('refused');
     expect(status().textContent).toBe('This request has an answer already.');
+  });
+
+  test.each([
+    ['Approve', approveBtn, 'Approved run-42'],
+    ['Decline', declineBtn, 'Declined run-42'],
+  ])('%s on the last waiting request closes it and says so at the row', async (_n, btn, said) => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<span class="ctc-anchor"><button id="chip" type="button">Simulator</button></span>'
+    );
+    waiting = [requestOf(A)];
+    openWriteRequestReview();
+    await flush();
+    waiting = [];
+    btn().click();
+    await flush();
+
+    expect(isReviewOpen()).toBe(false);
+    expect(document.querySelector('.ctc-anchor .osprey-toast')?.textContent).toBe(said);
+  });
+
+  test('a refused answer to the only request keeps it open', async () => {
+    posts[BASE] = [
+      new chip.TargetRequestError('HTTP 409', 409, {
+        reason: 'auth_overlap',
+        phrase: 'Another program holds SR:A.',
+      }),
+    ];
+    waiting = [requestOf(A)];
+    openWriteRequestReview();
+    await flush();
+    approveBtn().click();
+    await flush();
+
+    expect(isReviewOpen()).toBe(true);
+    expect(status().textContent).toBe('Another program holds SR:A.');
+  });
+
+  test('the only request leaving by itself keeps it open, saying none waits', async () => {
+    waiting = [requestOf(A)];
+    openWriteRequestReview();
+    await flush();
+    waiting = [];
+    chip.listeners.forEach((fn) => fn());
+    await flush();
+
+    expect(isReviewOpen()).toBe(true);
+    expect(detail().textContent).toContain(GONE_SENTENCE);
   });
 
   test('with no session read, the answer names none', async () => {
