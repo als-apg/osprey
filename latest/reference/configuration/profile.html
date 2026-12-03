@@ -1532,11 +1532,14 @@ one list for both halves, because the build writes both of their service blocks
 itself:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">dispatch</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my_triggers.yml</span>
-<span class="w">  </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">EPICS_CA_ADDR_LIST</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">EPICS_CA_NAME_SERVERS</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">EPICS_CA_MAX_ARRAY_BYTES</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
 <p>Writing <code class="docutils literal notranslate"><span class="pre">env:</span></code> on either half’s own service block is refused for the same
-reason <code class="docutils literal notranslate"><span class="pre">network:</span></code> there is: the build would overwrite it.</p>
+reason <code class="docutils literal notranslate"><span class="pre">network:</span></code> there is: the build would overwrite it. The Channel Access
+search variables need no entry here: the build hands them to the dispatcher
+whenever a trigger uses <code class="docutils literal notranslate"><span class="pre">source:</span> <span class="pre">epics_ca</span></code>
+(<a class="reference internal" href="../../how-to/agent-interfaces/event-dispatch.html#dispatch-reaching-the-machine"><span class="std std-ref">Reaching the Machine</span></a>).</p>
 <p>A third <code class="docutils literal notranslate"><span class="pre">config</span></code> key the build reads is <code class="docutils literal notranslate"><span class="pre">http</span></code>, default false: it says the
 service answers HTTP on the port it publishes, and the deploy summary prints
 its address as a link instead of a bare <code class="docutils literal notranslate"><span class="pre">host:port</span></code>. Leave it out for a

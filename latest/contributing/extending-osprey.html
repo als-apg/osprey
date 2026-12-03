@@ -577,6 +577,11 @@ when the trigger is disabled. It raises
 <code class="docutils literal notranslate"><span class="pre">osprey.dispatch.pool.QueueFullError</span></code> when the queue is full. What happens
 then is the source’s decision; every shipped source logs the event and
 drops it.</p></li>
+<li><p>If the source reads settings from the dispatcher’s environment, name the
+variables in a <code class="docutils literal notranslate"><span class="pre">host_env</span></code> class attribute, a tuple of names. A deployment
+whose triggers use the source then has them handed to the dispatcher’s
+container from its env chain. The build reads the attribute, so this needs
+the package installed where <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> runs too.</p></li>
 <li><p>Declare the class as an entry point (below) and install the package where
 the dispatcher runs.</p></li>
 </ol>

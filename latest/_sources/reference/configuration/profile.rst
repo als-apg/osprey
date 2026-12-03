@@ -990,10 +990,13 @@ itself:
 
    dispatch:
      triggers: my_triggers.yml
-     env: [EPICS_CA_ADDR_LIST, EPICS_CA_NAME_SERVERS]
+     env: [EPICS_CA_MAX_ARRAY_BYTES]
 
 Writing ``env:`` on either half's own service block is refused for the same
-reason ``network:`` there is: the build would overwrite it.
+reason ``network:`` there is: the build would overwrite it. The Channel Access
+search variables need no entry here: the build hands them to the dispatcher
+whenever a trigger uses ``source: epics_ca``
+(:ref:`Reaching the Machine <dispatch-reaching-the-machine>`).
 
 A third ``config`` key the build reads is ``http``, default false: it says the
 service answers HTTP on the port it publishes, and the deploy summary prints

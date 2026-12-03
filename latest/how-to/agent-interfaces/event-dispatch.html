@@ -1110,23 +1110,31 @@ keeps its own history in UTC.</p>
 </section>
 </section>
 <section id="reaching-the-machine">
-<h2>Reaching the Machine<a class="headerlink" href="#reaching-the-machine" title="Link to this heading">#</a></h2>
+<span id="dispatch-reaching-the-machine"></span><h2>Reaching the Machine<a class="headerlink" href="#reaching-the-machine" title="Link to this heading">#</a></h2>
 <p>A trigger’s <code class="docutils literal notranslate"><span class="pre">source:</span></code> decides what wakes it. <code class="docutils literal notranslate"><span class="pre">webhook</span></code> and <code class="docutils literal notranslate"><span class="pre">cron</span></code> need
 nothing from the network. <code class="docutils literal notranslate"><span class="pre">epics_ca</span></code> monitors channels and does. On a site
 where those channels live behind a gateway, the dispatcher has to be told where
-the gateway is. Both halves of the pair take that from the deployment’s
-env chain, through one profile key:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">dispatch</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my_triggers.yml</span>
-<span class="w">  </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">EPICS_CA_ADDR_LIST</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">EPICS_CA_NAME_SERVERS</span><span class="p p-Indicator">]</span>
+the gateway is, and it reads that from the deployment’s env chain:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span># .env (or .env.shared)
+EPICS_CA_ADDR_LIST=ca-gateway.example.org:5064
+EPICS_CA_AUTO_ADDR_LIST=NO
 </pre></div>
 </div>
-<p>Each name is passed through to both containers as <code class="docutils literal notranslate"><span class="pre">NAME:</span> <span class="pre">${NAME}</span></code>, so the
-values live in <code class="docutils literal notranslate"><span class="pre">.env</span></code> / <code class="docutils literal notranslate"><span class="pre">.env.shared</span></code> and rotate with an edit and a restart.
-The worker gets the same list as the dispatcher: a run acting on what a trigger
-saw has to be able to see it too. The dispatcher’s <code class="docutils literal notranslate"><span class="pre">epics_ca</span></code> triggers watch
-through an EPICS connector that takes its gateway from these variables alone,
-not from the <code class="docutils literal notranslate"><span class="pre">gateways</span></code> under <code class="docutils literal notranslate"><span class="pre">control_system</span></code>.</p>
+<p>There is nothing to add to the profile. When a trigger in your file uses
+<code class="docutils literal notranslate"><span class="pre">source:</span> <span class="pre">epics_ca</span></code>, the build hands the dispatcher’s container
+<code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code>, <code class="docutils literal notranslate"><span class="pre">EPICS_CA_AUTO_ADDR_LIST</span></code> and
+<code class="docutils literal notranslate"><span class="pre">EPICS_CA_NAME_SERVERS</span></code> from the env chain, so the values rotate with an edit
+and a restart. A worker reads the whole chain, so a run acting on what a
+trigger saw searches Channel Access the same way. The dispatcher’s <code class="docutils literal notranslate"><span class="pre">epics_ca</span></code>
+triggers watch through an EPICS connector that takes its gateway from these
+variables alone, not from the <code class="docutils literal notranslate"><span class="pre">gateways</span></code> under <code class="docutils literal notranslate"><span class="pre">control_system</span></code>.</p>
+<p>Any other host variable the pair needs is named once, in <code class="docutils literal notranslate"><span class="pre">dispatch.env</span></code>, and
+passed through to both containers as <code class="docutils literal notranslate"><span class="pre">NAME:</span> <span class="pre">${NAME}</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">dispatch</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my_triggers.yml</span>
+<span class="w">  </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">EPICS_CA_MAX_ARRAY_BYTES</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
 <p>The worker’s own reach is a separate question, and it is a network one. A
 dispatched job runs the same OSPREY agent a web terminal runs, so it reaches
 the control system and the plan queue at whatever addresses your deployment was
