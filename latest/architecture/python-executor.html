@@ -979,6 +979,11 @@ code and say: run <code class="docutils literal notranslate"><span class="pre">o
 such a build; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span> <span class="pre">--as-built</span></code> starts it with a warning. The executor
 reads the list once per run, so a rebuild takes effect at the next run without
 a restart.</p>
+<p><strong>The same list for the Edit tool.</strong> A render whose profile lifts <code class="docutils literal notranslate"><span class="pre">Edit</span></code>
+from the deny list carries a hook that refuses the tool these same paths, with
+Claude Code’s own configuration, the env files and the control-context store
+added (<a class="reference internal" href="../reference/configuration/profile.html#profile-edit-guard"><span class="std std-ref">Lifting Edit</span></a>). Both read one definition, so a path refused
+to executed code is not one the agent can patch with <code class="docutils literal notranslate"><span class="pre">Edit</span></code> instead.</p>
 <p><strong>Limits.</strong> These are known and not covered:</p>
 <ul class="simple">
 <li><p>Notebook cells run in a kernel, not through the executor, and the

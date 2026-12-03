@@ -1079,7 +1079,9 @@ Never list it in <code class="docutils literal notranslate"><span class="pre">ho
 <p>Guards are a floor. Every <code class="docutils literal notranslate"><span class="pre">PreToolUse</span></code> hook in force on the deployment’s
 render — OSPREY’s (approval, <code class="docutils literal notranslate"><span class="pre">writes-check</span></code>, <code class="docutils literal notranslate"><span class="pre">limits</span></code>, <code class="docutils literal notranslate"><span class="pre">memory-guard</span></code>) or
 one <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> declares — reaches every login render, inert where no tool
-it matches is present. A login adds guards; it never drops one by leaving it
+it matches is present. The <code class="docutils literal notranslate"><span class="pre">edit-guard</span></code> is the one that follows a permission
+instead: it is in exactly the renders that lift <code class="docutils literal notranslate"><span class="pre">Edit</span></code>
+(<a class="reference internal" href="../reference/configuration/profile.html#profile-edit-guard"><span class="std std-ref">Lifting Edit</span></a>). A login adds guards; it never drops one by leaving it
 out or by a <code class="docutils literal notranslate"><span class="pre">--set</span></code> edit. A declaration on any other event reaches a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> login with
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>’s config, and a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login only when its own
 <code class="docutils literal notranslate"><span class="pre">config:</span></code> declares it.</p>

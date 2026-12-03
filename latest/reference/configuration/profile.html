@@ -1360,7 +1360,8 @@ are overridable per facility from <code class="docutils literal notranslate"><sp
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">remove_deny</span></code></p></td>
 <td><p>Remove entries from the deny list. Matches an entry <strong>exactly</strong> — the
 string has to be the one being denied, character for character.
-Removing a write-capable tool that nothing else gates fails the build —
+Removing a write-capable tool that nothing else gates fails the build,
+and removing <code class="docutils literal notranslate"><span class="pre">Edit</span></code> wires the framework’s edit guard —
 see below</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">deny</span></code></p></td>
@@ -1394,7 +1395,9 @@ in <code class="docutils literal notranslate"><span class="pre">permissions.deny
 <code class="docutils literal notranslate"><span class="pre">remove_deny:</span> <span class="pre">[&quot;Bash&quot;]</span></code> with nothing put in its place is therefore a build
 failure, not a silent widening. (The shipped presets gate <code class="docutils literal notranslate"><span class="pre">Write</span></code> and
 <code class="docutils literal notranslate"><span class="pre">NotebookEdit</span></code> with the <code class="docutils literal notranslate"><span class="pre">memory-guard</span></code> hook rather than denying them, so
-ordinary memory and notebook writes still work.)</p>
+ordinary memory and notebook writes still work.) <code class="docutils literal notranslate"><span class="pre">Edit</span></code> is the exception:
+lifting it needs no hook of yours, because the build wires its own (see
+<a class="reference internal" href="#profile-edit-guard"><span class="std std-ref">Lifting Edit</span></a>).</p>
 <p>The build checks that a covering rule <em>exists</em>, not that the hook behind it
 refuses anything: a <code class="docutils literal notranslate"><span class="pre">PreToolUse</span></code> hook that exits 0 without a
 <code class="docutils literal notranslate"><span class="pre">permissionDecision</span></code> allows the call. A tool whose only cover is a matcher
@@ -1403,6 +1406,105 @@ really denies. Matchers are read the way the agent runtime reads them: the
 bare tool name, a <code class="docutils literal notranslate"><span class="pre">|</span></code> alternation, any regex that matches the name
 (unanchored), or <code class="docutils literal notranslate"><span class="pre">*</span></code>/<code class="docutils literal notranslate"><span class="pre">.*</span></code>/empty for every tool.</p>
 </div>
+<section id="lifting-edit">
+<span id="profile-edit-guard"></span><h3>Lifting <code class="docutils literal notranslate"><span class="pre">Edit</span></code><a class="headerlink" href="#lifting-edit" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">remove_deny:</span> <span class="pre">[&quot;Edit&quot;]</span></code> gives the agent the file-patch tool. The build then
+wires the framework’s <code class="docutils literal notranslate"><span class="pre">edit-guard</span></code> hook on <code class="docutils literal notranslate"><span class="pre">Edit</span></code> in that render. The lift
+selects it, not the <code class="docutils literal notranslate"><span class="pre">hooks:</span></code> list: a profile cannot lift <code class="docutils literal notranslate"><span class="pre">Edit</span></code> and leave
+the guard out, and a render whose configuration does not lift it carries no
+guard. The profile
+declares no hook of its own for this.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">claude_code.permissions.remove_deny</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">&quot;Edit&quot;</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>The guard refuses an edit to any of these, and records the refusal on the
+<code class="docutils literal notranslate"><span class="pre">hook_edit_guard</span></code> surface of the <a class="reference internal" href="../contracts/audit-trail.html"><span class="doc">agent record</span></a>:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 38.0%" />
+<col style="width: 62.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Path</p></th>
+<th class="head"><p>Why</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Any path with a <code class="docutils literal notranslate"><span class="pre">.claude</span></code> component, in the render, in a
+subdirectory, in the home directory or anywhere else; everything under
+<code class="docutils literal notranslate"><span class="pre">$CLAUDE_CONFIG_DIR</span></code> and the managed-settings directories</p></td>
+<td><p>Settings, hooks, rules, skills, agents and commands: what Claude Code
+reads to decide what the agent may do</p></td>
+</tr>
+<tr class="row-odd"><td><p>Any file named <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.claude.json</span></code>, <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> or
+<code class="docutils literal notranslate"><span class="pre">CLAUDE.local.md</span></code></p></td>
+<td><p>The servers the agent reaches, Claude Code’s own state, and its
+standing instructions</p></td>
+</tr>
+<tr class="row-even"><td><p>The rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code></p></td>
+<td><p>The control target, the write switch, the limits and the approval
+policy are read from it</p></td>
+</tr>
+<tr class="row-odd"><td><p>Everything the python executor refuses executed code (the render zone
+<code class="docutils literal notranslate"><span class="pre">build/</span></code>, <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and the profile’s source directories, the
+agent record and its spool, the state zone, runtime-minted material,
+and every path under <code class="docutils literal notranslate"><span class="pre">protected_paths</span></code>)</p></td>
+<td><p>One list for both writers, so a file agent code may not write is not
+one the agent can patch instead — see
+<a class="reference internal" href="../../architecture/python-executor.html#python-executor-protected-paths"><span class="std std-ref">What executed code may not change</span></a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">control_target/</span></code> under the agent-data root</p></td>
+<td><p>The per-session control context: the write switch lives there</p></td>
+</tr>
+<tr class="row-odd"><td><p>Any file named <code class="docutils literal notranslate"><span class="pre">.env</span></code> or <code class="docutils literal notranslate"><span class="pre">.env.*</span></code></p></td>
+<td><p>The deployment’s secrets and settings</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Every other path gets no opinion from the guard and goes on to the ordinary
+permission flow, where <code class="docutils literal notranslate"><span class="pre">Edit</span></code> is asked of a person unless the profile allows
+it. The agent-data root (<code class="docutils literal notranslate"><span class="pre">var/agent_data</span></code>) is the zone meant for the agent’s
+own files.</p>
+<p>The guard reads the path the way the filesystem will. A relative path is
+anchored on the session’s working directory, <code class="docutils literal notranslate"><span class="pre">..</span></code> is collapsed, and the path
+is judged both as written and with every symbolic link followed, so a link in a
+writable directory that points at a protected file is refused and so is a
+protected name that is itself a link. Names are compared without regard to
+case or Unicode form. An edit the guard cannot place is refused: an unreadable
+hook payload, a call with no path, a path that cannot be resolved, a link loop,
+and a deployment whose <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> lacks the protected-path list (run
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>).</p>
+<div class="warning admonition">
+<p class="admonition-title">What the guard does not do</p>
+<p>It is a path check on one tool, not a sandbox.</p>
+<ul class="simple">
+<li><p>It does not see a <strong>hard link</strong> to a protected file, and it cannot stop a
+file being swapped for a link between its check and the edit.</p></li>
+<li><p>It has no opinion on files outside the table whose content is code: a
+script the deployment runs, a package in the interpreter’s environment, a
+shell start-up file. Those reach the permission flow. Keep <code class="docutils literal notranslate"><span class="pre">Edit</span></code> under
+<code class="docutils literal notranslate"><span class="pre">ask</span></code> unless every such file is out of the agent’s reach.</p></li>
+<li><p>Claude Code treats a hook that cannot start or that times out as a
+non-blocking error, and the call goes on to the permission flow. The guard
+fails closed on everything it decides itself, not on an interpreter that
+is missing.</p></li>
+<li><p>It gates <code class="docutils literal notranslate"><span class="pre">Edit</span></code> only. <code class="docutils literal notranslate"><span class="pre">Write</span></code> and <code class="docutils literal notranslate"><span class="pre">NotebookEdit</span></code> stay with the
+<code class="docutils literal notranslate"><span class="pre">memory-guard</span></code> hook, and executed Python with the executor’s own layer.</p></li>
+</ul>
+<p>The boundary that holds against an agent set on crossing it is the operating
+system’s: run the agent as a user that does not own the render or the
+profile sources.</p>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">Bash</span></code> gets no such guard, and lifting it still needs a hook the profile
+declares, which builds with a warning. A shell writes a file by a hundred
+routes no path check can enumerate (a redirect, <code class="docutils literal notranslate"><span class="pre">sed</span> <span class="pre">-i</span></code>, <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-c</span></code>, a
+variable that holds the path), so a framework hook that inspected commands for
+protected paths would refuse the obvious spelling and pass the rest. That
+would be assurance the build cannot back. A render with a reachable shell is
+bounded by the operating system or a container, not by a hook.</p>
+</section>
 <section id="how-the-deny-list-is-assembled">
 <span id="profile-deny-assembly"></span><h3>How the deny list is assembled<a class="headerlink" href="#how-the-deny-list-is-assembled" title="Link to this heading">#</a></h3>
 <p>The <code class="docutils literal notranslate"><span class="pre">permissions.deny</span></code> array in the rendered <code class="docutils literal notranslate"><span class="pre">.claude/settings.json</span></code> is
@@ -2518,6 +2620,7 @@ there; every write is then refused <code class="docutils literal notranslate"><s
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tool-permissions">Tool permissions</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#lifting-edit">Lifting <code class="docutils literal notranslate"><span class="pre">Edit</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#how-the-deny-list-is-assembled">How the deny list is assembled</a></li>
 </ul>
 </li>
