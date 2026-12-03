@@ -257,12 +257,18 @@ Docker Compose v2 is handed the rendered files where they sit:
    docker compose --project-directory <repo>
        -f <repo>/build/services/<service>/docker-compose.yml   (one -f per rendered file)
        -f <repo>/build/osprey-labels.override.yml
+       -f <repo>/build/osprey-proxy.<digest>.override.yml      (only when the chain declares a proxy)
        --env-file <repo>/.env.shared --env-file <repo>/.env
 
 The render writes ``build/osprey-labels.override.yml`` with the project,
 checkout, project-path and config-digest labels for every service it rendered.
-It comes last, so its values win. A service template therefore does not have to
-spell those labels.
+It comes after the rendered files, so its values win. A service template
+therefore does not have to spell those labels.
+
+When the env chain gives ``HTTP_PROXY``, ``HTTPS_PROXY`` or ``NO_PROXY`` a
+value, one more file hands the site proxy to every service of the command (see
+:ref:`deployment-site-proxy`). podman-compose gets both overrides merged into
+its one document.
 
 podman-compose is handed one document and one env file:
 

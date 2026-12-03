@@ -48,6 +48,12 @@ from osprey.deployment.control_identity import (
 )
 from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.image_facts import stated_image_platform
+from osprey.deployment.proxy_env import (
+    NETWORK_NAMES_KEY,
+    compose_proxy_override,
+    service_network_names,
+    write_proxy_override,
+)
 from osprey.deployment.qmd_service import (
     ARIEL_CORPUS,
     OKF_CORPUS,
@@ -175,7 +181,8 @@ _LABELS_OVERRIDE_HEADER = f"""\
 # OSPREY's labels for every service the render produced, and the platform of
 # every service compose builds when images.platform states one. Every compose
 # command OSPREY runs passes this file last, so these values win over the
-# templates'.
+# templates'. The x- key lists every name a rendered service answers to on
+# the compose network; a deployment behind a site proxy reaches them directly.
 """
 
 #: Where a project image holds its deployment repo: ``templates/project/
@@ -516,6 +523,26 @@ def rendered_checkout(repo_root):
     return RenderedCheckout(frozenset(repo_ids), project_root or None)
 
 
+def rendered_network_names(repo_root):
+    """Every name a service of the last render answers to on the compose network.
+
+    Read from the labels override, which describes the whole render, so an
+    invocation over one service gets the same list as one over all of them.
+
+    :param repo_root: The deployment repo root.
+    :return: Service keys, container names and network aliases, in render
+        order. Empty when there is no override or it records none.
+    :raises ComposeMergeError: The override itself does not parse.
+    """
+    override_file = labels_override_path(repo_root)
+    if not override_file.is_file():
+        return []
+    recorded = _load_compose_document(override_file).get(NETWORK_NAMES_KEY)
+    if not isinstance(recorded, list):
+        return []
+    return [str(name) for name in recorded]
+
+
 def _invocation_labels_override(root, compose_files):
     """The labels override restricted to the services this invocation defines.
 
@@ -598,6 +625,7 @@ def compose_base_cmd(
             --project-directory <repo-root>
             -f <repo-root>/build/<file> ...
             [-f <repo-root>/build/osprey-labels.override.yml]
+            [-f <repo-root>/build/osprey-proxy.<digest>.override.yml]
             [--env-file <repo-root>/.env.shared --env-file <repo-root>/.env]
 
     ``--project-directory`` is what makes the rest true. Without it compose
@@ -611,7 +639,7 @@ def compose_base_cmd(
     podman-compose::
 
         <runtime> compose [--progress plain]
-            -f <repo-root>/.osprey-compose.yml    (rendered files + labels override)
+            -f <repo-root>/.osprey-compose.yml    (rendered files + the overrides)
             [--env-file <repo-root>/build/.env.merged]
 
     No podman-compose version parses ``--project-directory``, so the pin has to
@@ -648,11 +676,28 @@ def compose_base_cmd(
     stack's own) gets none. A render zone without an override leaves the argv
     exactly as the rest of this docstring describes.
 
+    THE PROXY OVERRIDE
+    ==================
+
+    When the env chain (or this process's environment) gives ``HTTP_PROXY``,
+    ``HTTPS_PROXY`` or ``NO_PROXY`` a value, every invocation carries the site
+    proxy for every service its files define
+    (:mod:`osprey.deployment.proxy_env`): one more ``-f`` after the labels
+    override in the docker shape, part of the same overlay in the podman shape.
+    Each setting with a value is set under both spellings as a reference to the
+    uppercase name, so a service reaches the proxy whether or not it reads the
+    chain, and a container runtime that copies the host's proxy variables in
+    cannot outrank the deployment's. ``NO_PROXY`` is the deployment's own list
+    plus ``localhost``, ``127.0.0.1`` and every name a service of the whole
+    render answers to (:func:`rendered_network_names`), so the list is the same
+    whatever subset an invocation names. A deployment that declares no proxy
+    gets none.
+
     THE BUILD CACHE OVERRIDE
     ========================
 
     When ``OSPREY_BUILD_CACHE_FROM`` or ``OSPREY_BUILD_CACHE_TO`` is set and the
-    runtime is Docker, one more ``-f`` follows the labels override: the
+    runtime is Docker, one more ``-f`` follows the overrides above: the
     ``cache_from`` / ``cache_to`` of every service this invocation's files
     build (:mod:`osprey.deployment.build_cache`). Every invocation carries it,
     because ``up`` builds too when it finds an image missing. The podman shape
@@ -687,10 +732,13 @@ def compose_base_cmd(
     root = Path(repo_root).expanduser().absolute()
     cmd = list(runtime_cmd)
     labels = _invocation_labels_override(root, compose_files)
+    proxy = compose_proxy_override(root, compose_files, network_names=rendered_network_names(root))
     if provider is ComposeProvider.PODMAN_COMPOSE:
-        from osprey.deployment.compose_merge import write_merged_compose
+        from osprey.deployment.compose_merge import merge_compose_documents, write_merged_compose
 
-        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=labels))))
+        overlays = [document for document in (labels, proxy) if document is not None]
+        overlay = merge_compose_documents(overlays) if overlays else None
+        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=overlay))))
     else:
         cmd.extend(("--project-directory", str(root)))
         for compose_file in compose_files:
@@ -698,6 +746,10 @@ def compose_base_cmd(
             cmd.extend(("-f", str(path if path.is_absolute() else root / path)))
         if labels is not None:
             cmd.extend(("-f", str(_labels_override_file(root, labels))))
+        if proxy is not None:
+            from osprey_connectors.workspace import BUILD_DIR_NAME
+
+            cmd.extend(("-f", str(write_proxy_override(root / BUILD_DIR_NAME, proxy))))
         cache = compose_cache_override_file(cmd[0], root, compose_files)
         if cache is not None:
             cmd.extend(("-f", str(cache)))
@@ -2245,10 +2297,14 @@ def write_labels_override(out_base, compose_files, config):
     target = Path(out_base) / LABELS_OVERRIDE_FILENAME
     names: list[str] = []
     built: set[str] = set()
+    network_names: list[str] = []
     for compose_file in compose_files:
         services = _load_compose_document(Path(compose_file)).get("services")
         if isinstance(services, dict):
             names.extend(str(name) for name in services if str(name) not in names)
+            for name in service_network_names(services):
+                if name not in network_names:
+                    network_names.append(name)
             built.update(
                 str(name)
                 for name, body in services.items()
@@ -2259,11 +2315,16 @@ def write_labels_override(out_base, compose_files, config):
         return None
     labels = generated_label_entries(config)
     stated = resolve_image_platform(config)
-    document = {"services": {name: {"labels": dict(labels)} for name in names}}
+    document: dict[str, Any] = {"services": {name: {"labels": dict(labels)} for name in names}}
     if stated:
         for name in names:
             if name in built:
                 document["services"][name]["platform"] = stated
+    # Every name a rendered service answers to, for the proxy bypass list each
+    # invocation hands every container. Recorded here because this file is
+    # the one place that describes the whole render, whatever subset of it an
+    # invocation names.
+    document[NETWORK_NAMES_KEY] = network_names
     target.parent.mkdir(parents=True, exist_ok=True)
     text = _LABELS_OVERRIDE_HEADER + "\n" + _dump_override(document)
     atomic_replace(target, text.encode("utf-8"), mode=_COMPOSE_FILE_MODE, sync="best_effort")
