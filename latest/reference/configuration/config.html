@@ -1723,8 +1723,12 @@ CSV export. Default <code class="docutils literal notranslate"><span class="pre"
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel_directory.display.server_health_suffixes</span></code></p></td>
 <td><p>The name suffix of the channel that holds each health role of a server
-(<code class="docutils literal notranslate"><span class="pre">heartbeat</span></code>, <code class="docutils literal notranslate"><span class="pre">uptime</span></code>, <code class="docutils literal notranslate"><span class="pre">engineer</span></code>). Default
-<code class="docutils literal notranslate"><span class="pre">{heartbeat:</span> <span class="pre">HEARTBEAT,</span> <span class="pre">uptime:</span> <span class="pre">UPTIME}</span></code>.</p></td>
+(<code class="docutils literal notranslate"><span class="pre">heartbeat</span></code>, <code class="docutils literal notranslate"><span class="pre">uptime</span></code>, <code class="docutils literal notranslate"><span class="pre">engineer</span></code>). A channel holds a role when
+its name ends with the suffix, so a separator such as <code class="docutils literal notranslate"><span class="pre">:</span></code> is part of
+the suffix. Default <code class="docutils literal notranslate"><span class="pre">{heartbeat:</span> <span class="pre">HEARTBEAT,</span> <span class="pre">uptime:</span> <span class="pre">UPTIME}</span></code>. The
+roles listed lay over the default: <code class="docutils literal notranslate"><span class="pre">{heartbeat:</span> <span class="pre">&quot;:HB&quot;}</span></code> changes the
+heartbeat and keeps <code class="docutils literal notranslate"><span class="pre">uptime</span></code>. A role set to <code class="docutils literal notranslate"><span class="pre">null</span></code> has no suffix,
+and no channel is looked up for it.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel_directory.display.engineer_property</span></code></p></td>
 <td><p>The directory property that names the engineer of a server. Default
@@ -1814,7 +1818,8 @@ requirement (<a class="reference internal" href="../../how-to/deploy-project/pro
 and which channels show its health. A server that no roster source assigns a
 class has the default class: its liveness channel is the <code class="docutils literal notranslate"><span class="pre">heartbeat</span></code> of
 <code class="docutils literal notranslate"><span class="pre">channel_directory.display.server_health_suffixes</span></code>, judged as a counter, and
-it has no health channel, so it is never degraded. A named class gives
+it has no health channel, so it is never degraded. With <code class="docutils literal notranslate"><span class="pre">heartbeat:</span> <span class="pre">null</span></code>
+there the default class has no liveness channel. A named class gives
 <code class="docutils literal notranslate"><span class="pre">liveness</span></code> with a <code class="docutils literal notranslate"><span class="pre">kind</span></code> (<code class="docutils literal notranslate"><span class="pre">counter</span></code>: alive when it moves; <code class="docutils literal notranslate"><span class="pre">status</span></code>:
 alive when it answers) and a list of <code class="docutils literal notranslate"><span class="pre">health</span></code> channels, each with a
 <code class="docutils literal notranslate"><span class="pre">good</span></code> range <code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code> where one side may be <code class="docutils literal notranslate"><span class="pre">null</span></code>. Each channel is
@@ -1861,7 +1866,8 @@ server off
 <span class="w">  </span><span class="nt">display</span><span class="p">:</span>
 <span class="w">    </span><span class="c1"># Shown first on the page of a channel.</span>
 <span class="w">    </span><span class="nt">detail_properties</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">recordDesc</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">iocName</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">hostName</span><span class="p p-Indicator">]</span>
-<span class="w">    </span><span class="nt">server_health_suffixes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">heartbeat</span><span class="p">:</span><span class="w"> </span><span class="nv">HEARTBEAT</span><span class="p p-Indicator">,</span><span class="nt"> uptime</span><span class="p">:</span><span class="w"> </span><span class="nv">UPTIME</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="c1"># The heartbeat of a server is &lt;name&gt;:HB here; uptime keeps its default.</span>
+<span class="w">    </span><span class="nt">server_health_suffixes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">heartbeat</span><span class="p">:</span><span class="w"> </span><span class="s">&quot;:HB&quot;</span><span class="p p-Indicator">}</span>
 <span class="w">  </span><span class="nt">alarm_log</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">phoebus_alarm_logger</span>
 <span class="w">    </span><span class="nt">settings</span><span class="p">:</span>
