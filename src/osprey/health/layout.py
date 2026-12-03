@@ -647,6 +647,14 @@ RULES: tuple[Rule, ...] = (
         display=_after_colon,
     ),
     Rule(
+        "archiver_management",
+        "*",
+        "archiver-connector",
+        "management interface",
+        "http GET getInstanceMetrics",
+        display=_after_colon,
+    ),
+    Rule(
         "ariel", "ariel_status", "ariel-db", "service", "http GET /health", display=_ok_word("200")
     ),
     Rule("ariel", "ariel_entries", "ariel-db", "entries", "sql count"),

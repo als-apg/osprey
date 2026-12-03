@@ -121,6 +121,41 @@ def _status_rows(payload: object) -> dict[str, dict[str, object]]:
     return rows
 
 
+def _instance_rows(payload: object) -> list[dict[str, object]]:
+    """The instances of a ``getInstanceMetrics`` reply, reduced to what they say of themselves.
+
+    The appliance answers one object per instance of the cluster, every value a
+    string and every count thousands-separated: ``instance``, ``status``
+    (``Working`` for one that records), ``pvCount`` and ``connectedPVCount``
+    among others. A count that is absent or not a number is ``None``.
+
+    Raises:
+        ValueError: If the reply is not a non-empty list of such objects.
+    """
+    if not _is_json_array(payload) or not payload or not all(map(_is_json_object, payload)):
+        raise ValueError("Unexpected archiver reply to getInstanceMetrics: not a list of instances")
+    return [
+        {
+            "instance": str(row.get("instance", "")),
+            "status": str(row.get("status", "")),
+            "channels": _count(row.get("pvCount")),
+            "connected": _count(row.get("connectedPVCount")),
+        }
+        for row in payload
+        if _is_json_object(row)
+    ]
+
+
+def _count(value: object) -> int | None:
+    """A count as the appliance renders it (``"74,816"``); ``None`` when it is not one."""
+    if _is_json_number(value):
+        return int(value)
+    if not isinstance(value, str):
+        return None
+    digits = value.replace(",", "").strip()
+    return int(digits) if digits.isdigit() else None
+
+
 def _is_held(row: Mapping[str, object] | None) -> bool | None:
     """Whether the appliance holds the channel of *row*; ``None`` when it does not say.
 
@@ -614,6 +649,43 @@ class EPICSArchiverConnector(ArchiverConnector):
         if not _is_json_array(payload):
             return ArchiveExtent(reason="unexpected reply to getAllPVs: not a list of names")
         return ArchiveExtent(channels=frozenset(name for name in payload if isinstance(name, str)))
+
+    async def instance_status(self, timeout: float | None = None) -> list[dict[str, object]]:
+        """What each instance of the appliance says of itself, for a health check.
+
+        One request to the management interface, ``getInstanceMetrics``, which
+        the appliance answers from memory. Each instance is a mapping with
+        ``instance`` (its name), ``status`` (``Working`` for one that records),
+        and ``channels`` and ``connected``, the number of channels it holds and
+        of those it is connected to (``None`` when the appliance gives no
+        number).
+
+        Args:
+            timeout: Seconds to wait for the answer; the connector's own
+                ``timeout`` when ``None``.
+
+        Returns:
+            The instances, one per member of the appliance's cluster.
+
+        Raises:
+            RuntimeError: If the archiver is not connected, or
+                ``management_url`` names no management interface
+            TimeoutError: If the management interface does not answer in time
+            ConnectorUnavailableError: If it cannot be reached or refuses the login
+            ValueError: If its reply is not of the expected shape
+        """
+        if not self._connected:
+            raise RuntimeError("Archiver not connected")
+        if self._management_url is None:
+            raise RuntimeError(f"`{_MANAGEMENT_KEY}` names no management interface to ask")
+        wait = self._timeout if timeout is None else timeout
+        try:
+            payload = await asyncio.wait_for(
+                asyncio.to_thread(self._management, "getInstanceMetrics"), timeout=wait
+            )
+        except TimeoutError as e:
+            raise TimeoutError(f"Archiver request timed out after {wait}s") from e
+        return _instance_rows(payload)
 
 
 def _read_management_url(value: object) -> str | None:

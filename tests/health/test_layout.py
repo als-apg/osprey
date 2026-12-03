@@ -193,3 +193,19 @@ def test_the_event_loop_row_sits_with_the_panels_under_the_web_terminal():
 
     assert [g["name"] for g in tile["groups"]] == ["Logbook", "Web terminal"]
     assert tile["issue"] == "Web terminal event loop: 3 stalls, longest 3.4 s"
+
+
+def test_the_archiver_management_row_lands_on_the_archiver_tile():
+    rows = [
+        _row(
+            "archiver_management",
+            "archiver_management",
+            "warning",
+            message="management interface: appliance0 Starting",
+        )
+    ]
+    tile = _components(build_layers(rows, {}))["archiver-connector"]
+
+    assert tile["rows"] == [0]
+    assert tile["status"] == "warning"
+    assert rows[0]["layer"] == "out"
