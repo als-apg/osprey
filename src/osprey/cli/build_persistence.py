@@ -44,14 +44,19 @@ def _apply_config_overrides(project_path: Path, config_dict: dict[str, Any]) -> 
     store never enters the render in the first place. Undoing a template's
     injection after the fact — what the bare ``services.graphdb:`` override
     used to mean — has no injection left to undo.
+
+    The one thing the block says that no render carries is a roster entry's
+    ``password``. It is a deploy input, read from the profile by ``osprey up``;
+    a rendered ``config.yml`` is mounted into every container.
     """
+    from osprey.deployment.web_terminals.roster import without_roster_passwords
     from osprey.utils.config_writer import config_update_fields
 
     config_path = project_path / "config.yml"
     if not config_path.exists():
         logger.warning("config.yml not found at %s. Skipping the config overrides.", config_path)
         return
-    config_update_fields(config_path, config_dict)
+    config_update_fields(config_path, without_roster_passwords(config_dict))
 
 
 #: The facility description, as the profile's rules convention directory and

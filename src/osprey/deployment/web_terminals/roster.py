@@ -34,7 +34,7 @@ functions.
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
@@ -2417,6 +2417,148 @@ def authored_people(web_terminals: Any) -> list[Any]:
     """
     users = as_dict(web_terminals).get("users")
     return list(users) if isinstance(users, list) else []
+
+
+#: The roster-entry key holding a login's published starting password. The one
+#: per-person key that is a deploy input rather than part of the rendered
+#: roster: :func:`normalize_users` never carries it and
+#: :func:`without_roster_passwords` keeps it out of every ``config.yml``.
+ROSTER_PASSWORD_KEY = "password"  # noqa: S105 -- names a profile key, holds no secret
+
+_USERS_PATH = "modules.web_terminals.users"
+
+
+def roster_password_problem(value: Any) -> str | None:
+    """Why ``value`` cannot be a roster entry's ``password``, or ``None`` when it can.
+
+    A password is a non-empty string once surrounding whitespace is trimmed,
+    which is what the deploy hashes. YAML reads an unquoted ``1234`` as a
+    number and ``yes`` as a boolean, so anything but a string is refused
+    instead of being turned into text nobody typed.
+    """
+    if not isinstance(value, str):
+        return f"must be a string, got {type(value).__name__} (quote it)"
+    if not value.strip():
+        return "is empty"
+    return None
+
+
+def published_roster_passwords(web_terminals: Any) -> dict[str, str]:
+    """The starting password each roster person's entry publishes, by username.
+
+    Read off the authored ``users:`` entries of a profile's
+    ``modules.web_terminals`` subtree. An entry without the key, a bare-string
+    entry and a value :func:`roster_password_problem` refuses publish nothing;
+    lint reports the refused ones. Values are trimmed, as the deploy hashes
+    them. A name listed twice keeps its first entry's value, the entry every
+    other reader resolves.
+
+    Args:
+        web_terminals: The ``modules.web_terminals`` subtree as the profile
+            authors it. A rendered ``config.yml`` carries no passwords, so its
+            subtree answers with an empty mapping.
+
+    Returns:
+        ``{username: password}`` for the entries that publish one.
+    """
+    published: dict[str, str] = {}
+    for entry in authored_people(web_terminals):
+        if not isinstance(entry, dict) or ROSTER_PASSWORD_KEY not in entry:
+            continue
+        name = entry.get("name")
+        value = entry[ROSTER_PASSWORD_KEY]
+        if not isinstance(name, str) or name in published:
+            continue
+        if roster_password_problem(value) is None:
+            published[name] = value.strip()
+    return published
+
+
+def without_roster_passwords(config: Any) -> Any:
+    """``config`` with every roster entry's ``password`` removed.
+
+    For the one writer that turns a profile's ``config:`` block into a rendered
+    ``config.yml``. A published password is a deploy input: ``osprey up`` reads
+    it from the profile and stores its hash in ``.env.auth``. The rendered
+    config is mounted into every terminal and service container, so the
+    plaintext never goes there.
+
+    Every spelling of the roster is covered: the dotted
+    ``modules.web_terminals.users`` key, the ``modules.web_terminals`` subtree,
+    and a nested ``modules:`` mapping. The input is never mutated; a config
+    with no roster password is returned as it was passed.
+
+    Args:
+        config: A flat or nested bag of config keys.
+
+    Returns:
+        The same keys, minus each roster entry's ``password``.
+    """
+    return _without_roster_passwords(config, "")
+
+
+def _without_roster_passwords(node: Any, path: str) -> Any:
+    """:func:`without_roster_passwords` for the node at dotted ``path``."""
+    if path == _USERS_PATH:
+        if not isinstance(node, list):
+            return node
+        if not any(isinstance(entry, dict) and ROSTER_PASSWORD_KEY in entry for entry in node):
+            return node
+        return [
+            {key: value for key, value in entry.items() if key != ROSTER_PASSWORD_KEY}
+            if isinstance(entry, dict)
+            else entry
+            for entry in node
+        ]
+    if not isinstance(node, Mapping):
+        return node
+    changed = False
+    stripped: dict[Any, Any] = {}
+    for key, value in node.items():
+        child = f"{path}.{key}" if path else str(key)
+        # Only a key that still leads to the roster is walked.
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            cleaned = _without_roster_passwords(value, child)
+            changed = changed or cleaned is not value
+            stripped[key] = cleaned
+        else:
+            stripped[key] = value
+    return stripped if changed else node
+
+
+def drop_roster_passwords(config: Any) -> bool:
+    """Delete every roster entry's ``password`` from ``config``, in place.
+
+    :func:`without_roster_passwords` for a document that is edited and written
+    back with its comments: the copy of a profile an image is built from. The
+    same three spellings of the roster are covered.
+
+    Args:
+        config: A profile's ``config:`` block, as a mutable mapping.
+
+    Returns:
+        Whether anything was deleted.
+    """
+    return _drop_roster_passwords(config, "")
+
+
+def _drop_roster_passwords(node: Any, path: str) -> bool:
+    """:func:`drop_roster_passwords` for the node at dotted ``path``."""
+    if path == _USERS_PATH:
+        dropped = False
+        for entry in node if isinstance(node, list) else ():
+            if isinstance(entry, MutableMapping) and ROSTER_PASSWORD_KEY in entry:
+                del entry[ROSTER_PASSWORD_KEY]
+                dropped = True
+        return dropped
+    if not isinstance(node, Mapping):
+        return False
+    dropped = False
+    for key, value in node.items():
+        child = f"{path}.{key}" if path else str(key)
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            dropped = _drop_roster_passwords(value, child) or dropped
+    return dropped
 
 
 def roster_people(web_terminals: Any, *, strict: bool = True) -> list[dict[str, Any]]:

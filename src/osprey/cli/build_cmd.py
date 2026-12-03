@@ -3645,6 +3645,54 @@ def _strip_secrets(image_root: Path) -> None:
             path.unlink()
 
 
+def _strip_published_passwords(image_root: Path) -> None:
+    """Delete every roster entry's ``password:`` from the container repo's profile files.
+
+    A published starting password is a deploy input: ``osprey up`` reads it from
+    the host's ``profile.yml`` and stores its hash in ``.env.auth``. Nothing in
+    a container reads it, so the copy of the profile an image is built from
+    does not carry it, as no rendered ``config.yml`` does
+    (:func:`~osprey.cli.build_persistence._apply_config_overrides`).
+
+    Covers every file that can declare the roster: ``profile.yml``, each
+    variant overlay under ``profiles/`` whether or not this host selects it,
+    and each login file under ``tiers/``. A file with no roster password is
+    left byte for byte as it was copied. Run before the manifest is stamped
+    (:func:`_relocate_container_manifest`), so the fingerprint the container
+    recomputes is the one taken over the file it holds.
+
+    The saved copy of the presets under ``.osprey/`` is not a declaration of
+    this deployment's roster and keeps the demo logins OSPREY ships.
+
+    Raises:
+        BuildProfileError: A file that mentions a password cannot be parsed, so
+            it cannot be shown to carry none.
+    """
+    from osprey.deployment.web_terminals.roster import ROSTER_PASSWORD_KEY, drop_roster_passwords
+    from osprey.utils.workspace import TIERS_DIRNAME
+
+    from .variant_selection import VARIANT_DIRNAME
+
+    candidates = [image_root / PROFILE_FILENAME]
+    for directory in (VARIANT_DIRNAME, TIERS_DIRNAME):
+        candidates.extend(sorted((image_root / directory).glob("*.yml")))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        if ROSTER_PASSWORD_KEY not in path.read_text(encoding="utf-8"):
+            continue
+        try:
+            document = load_config_document(path)
+        except Exception as exc:
+            raise BuildProfileError(
+                f"{path.relative_to(image_root).as_posix()} cannot be parsed, so the copy an "
+                f"image is built from cannot be cleared of roster passwords: {exc}"
+            ) from exc
+        config = document.get("config") if isinstance(document, Mapping) else None
+        if drop_roster_passwords(config):
+            save_config_document(path, document)
+
+
 def _write_image_context_dockerignore(image_root: Path) -> list[str]:
     """Emit the ``.dockerignore`` that governs the image's build context.
 
@@ -4032,6 +4080,7 @@ def _render_container_project(
         )
     _stage_canopy_into_image(zones.stage, image_root)
     _strip_secrets(image_root)
+    _strip_published_passwords(image_root)
     # Written, then applied to the tree, and only then is the manifest stamped:
     # the fingerprint has to be taken over the tree the image will actually
     # receive, or the container recomputes a different one and reports drift.
@@ -4240,6 +4289,7 @@ def _build_repo(
     """
     from osprey.deployment.errors import CapturedProcessError
     from osprey.deployment.subprocess_capture import diagnose_captured_failure
+    from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
     from osprey.integrations.canopy.stage import SCREEN_SETS_ENV, screen_sets_env
 
     from .build_profile import resolve_build_document
@@ -4384,6 +4434,7 @@ def _build_repo(
             *web_errors,
             *limits_block_errors(build_profile.config),
             *system_timezone_errors(build_profile.config),
+            *retired_password_default_errors(build_profile.env.defaults),
             *repo_home_screen_errors(build_profile, repo_root, profile_overlays),
         ]
         if web_errors:

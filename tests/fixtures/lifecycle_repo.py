@@ -1265,8 +1265,8 @@ config:
     #   nginx_port: 18000         # the landing page everyone opens first
     #   web_base_port: 18100      # first per-user web-terminal port
     default_tier: readonly   # used for any user below with no tier
-    # Every terminal below asks for a login (user alice: password alice, and
-    # so on — set in this repo's .env; rotate with `osprey users passwd`).
+    # Every terminal below asks for a login. Each person's starting password
+    # is the `password:` on their entry under `users:`.
     auth:
       method: password
       # How long a browser stays signed in, in whole seconds. Applies to every
@@ -1332,14 +1332,24 @@ config:
       # One web terminal per person. `index` pins that user's ports, `tier`
       # names their access level in tiers/, and `display_name` becomes the
       # browser tab title, which is how you tell the terminals apart.
+      # `password` is the login's starting password, and it is published:
+      # everyone who can read this file knows it. That suits a demo on this
+      # machine and nothing else, and `osprey up` refuses to start a deployment
+      # browsers reach from elsewhere while a login still accepts one. For a
+      # real person, delete the key: set OSPREY_AUTH_PW_<USER> in this repo's
+      # .env before the first start, or let `osprey up` print a random
+      # password once. Later edits here change nothing for a login that already
+      # exists; `osprey users passwd <user>` does.
       - name: alice
         index: 0
         tier: readwrite
         display_name: "Control Room (Alice)"
+        password: alice
       - name: bob
         index: 1
         tier: readonly
         display_name: "Read-Only View (Bob)"
+        password: bob
       # The one login that can change this deployment's configuration — the web
       # Config panel, the scaffold gallery's editors, and the agent's own setup
       # tool. Behind the login wall like every other person on this page: an
@@ -1349,11 +1359,12 @@ config:
         index: 2
         tier: admin
         display_name: "Deployment Admin (Carol)"
+        password: carol
     # Logins everyone above may open, each defined in tiers/<name>.yml: a
     # second agent beside this deployment's own, on this deployment's services,
     # sealed read-only for everyone. Each gets its own container and a port slot
     # counted down from the top of the user block, in this order; no password of
-    # its own, so none is set in .env.
+    # its own, since each is opened with the opener's own login.
     shared:
       - logbook          # Logbook Research: search and synthesise the logbook
       - knowledge        # Facility Knowledge: how the machine is built
@@ -1479,12 +1490,6 @@ env:
   required:
     - EVENT_DISPATCHER_TOKEN
     - DISPATCH_WORKER_TOKEN
-  # Demo login passwords for the terminals above, written into this repo's
-  # .env by `osprey init`. Edit them there — these are not secrets.
-  defaults:
-    OSPREY_AUTH_PW_ALICE: alice
-    OSPREY_AUTH_PW_BOB: bob
-    OSPREY_AUTH_PW_CAROL: carol
 # Minimum OSPREY release that understands this profile's keys. Builds below it abort.
 requires_osprey_version: '>=2026.10.0'
 # What this profile was materialized from. Emitted, not hand-written: a
@@ -2289,12 +2294,6 @@ ENV_EXAMPLE = """\
 # ALS_APG_API_KEY=your-als-apg-api-key-here
 # OPENROUTER_API_KEY=your-openrouter-api-key-here
 # ASKSAGE_API_KEY=your-asksage-api-key-here
-
-# Declared by this profile with a default (`env.defaults`). Override only if
-# your facility needs a different value.
-OSPREY_AUTH_PW_ALICE=alice
-OSPREY_AUTH_PW_BOB=bob
-OSPREY_AUTH_PW_CAROL=carol
 
 # Proxy settings (NO_PROXY, HTTP_PROXY, HTTPS_PROXY) live in `.env.shared`:
 # a site behind a corporate firewall is behind it on every host, so they are a

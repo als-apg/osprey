@@ -990,16 +990,18 @@ def test_env_is_seeded_from_the_shell(
     assert stat.S_IMODE((target / ".env").stat().st_mode) == 0o600
 
 
-def test_a_shell_with_no_keys_seeds_only_the_profiles_declared_defaults(
+def test_a_shell_with_no_keys_writes_no_env_and_no_login_password(
     exemplar_repo: Path,
 ) -> None:
-    """With nothing exported, the ``.env`` that appears carries exactly the
-    preset's own ``env.defaults`` (the demo login passwords) — no provider key
-    is invented, and the example file still documents the full variable set."""
-    env_text = (exemplar_repo / ".env").read_text(encoding="utf-8")
-    assert "OSPREY_AUTH_PW_ALICE=alice" in env_text
-    assert "OSPREY_AUTH_PW_BOB=bob" in env_text
-    assert "ANTHROPIC_API_KEY" not in env_text
+    """With nothing exported, no ``.env`` appears: the preset declares no
+    ``env.defaults``, and its demo login passwords are on the roster entries,
+    so ``init`` writes none of them into any env file."""
+    assert not (exemplar_repo / ".env").exists()
+    for name in (".env.example", ".env.shared"):
+        assert "OSPREY_AUTH_PW_" not in (exemplar_repo / name).read_text(encoding="utf-8")
+    profile = (exemplar_repo / "profile.yml").read_text(encoding="utf-8")
+    assert "        password: alice\n" in profile
+    assert "OSPREY_AUTH_PW_ALICE:" not in profile
     assert (exemplar_repo / ".env.example").is_file()
 
 
@@ -1044,7 +1046,7 @@ EXEMPLAR_REPORT = f"""\
   facility/     channel lists and facility docs; edit these
   web/          the screens and pages the web panels show
   tiers/        the logins of your assistant: admin, channel-finder, knowledge, logbook, readonly, readwrite
-  .env          seeded: OSPREY_AUTH_PW_ALICE, OSPREY_AUTH_PW_BOB, OSPREY_AUTH_PW_CAROL. Add your API key; not in git
+  .env          empty; copy .env.example and add your API key
   .env.shared   settings shared by every host; your .env wins
   README.md     what everything here does
 
