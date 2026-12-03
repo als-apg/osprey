@@ -55,9 +55,9 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "8c93435e6b008877d151cc04e7c8ab1e8965ee48",
-    "react-trace": "cca92f6e91235082f035123a62de39cec80d5d48",
-    "canopy-sdk-js": "453d340a53287f6226712a0dedbdd5ad9c7c7a72",
+    "canopy-screen-runtime": "2f36a8c88fa81ea75fa6cc505c642729b5fbdd06",
+    "react-trace": "4bf3784ac7a2e562fe21d180678a22a3068f86c9",
+    "canopy-sdk-js": "0dde499574ef5e6197f5083aaa96c0587019affd",
     "builder": "7a6c250cdf344016cf09bd65c66e241a12097b08",
 }
 
@@ -78,7 +78,7 @@ MIRRORS: dict[str, str] = {
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.4",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.5",
     "pnpm": "11.1.1",
     "canopy.version": "0.0.2.dev538+g5336ca1a4",
     "PyDMConverter.version": "1.1.2.dev3+gc3a6568c3",
