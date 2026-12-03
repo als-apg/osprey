@@ -62,7 +62,12 @@ deployment's screen library (``web/canopy/library``) against its write-binding
 report with :func:`~osprey.integrations.canopy.library.library_is_fresh`. A
 library whose files changed since the report was written stops the build
 here, with one line per difference and the command that regenerates the
-report; a deployment with no library, or an empty one, passes.
+report; a deployment with no library, or an empty one, passes. The screen sets
+the profile declares (``web.panels.canopy.screen_sets``) reach the step in
+``OSPREY_CANOPY_SCREEN_SETS``, which ``osprey build`` sets for its steps: a
+screen the library's ``navigation.json`` names below a set's folder is held to
+the set's directory, and where this machine has no such directory the step
+says so in one line and passes.
 
 This module imports nothing from CANOPY: it runs under the interpreter that
 runs ``osprey build``, where CANOPY is not installed.
@@ -79,7 +84,11 @@ from pathlib import Path
 
 from osprey.integrations.canopy import LIBRARY_SUBPATH, PAYLOAD_DIRNAME, PROVEN_COMMITS
 from osprey.integrations.canopy import proven as proven_module
-from osprey.integrations.canopy.library import library_is_fresh
+from osprey.integrations.canopy.library import (
+    ScreenSet,
+    declared_screen_sets,
+    library_is_fresh,
+)
 from osprey_connectors.dotenv import merge_chain
 from osprey_connectors.safety_file import atomic_replace
 
@@ -93,6 +102,10 @@ CHECK_ENV = "OSPREY_CANOPY_PAYLOAD_CHECK"
 #: The stage directory of the render being built, exported by the lifecycle
 #: runner to every step it runs; the swap turns it into ``build/``.
 STAGE_DIR_ENV = "OSPREY_BUILD_STAGE_DIR"
+#: The screen sets the profile being built declares, exported by ``osprey
+#: build`` to every step it runs: the JSON of ``web.panels.canopy.screen_sets``,
+#: folder name to host directory. Unset or empty declares none.
+SCREEN_SETS_ENV = "OSPREY_CANOPY_SCREEN_SETS"
 
 #: The file that makes a directory a payload, and names what it was built from.
 STAGED_FILENAME = "STAGED.json"
@@ -318,14 +331,34 @@ def stage(stage_dir: Path, payload: Payload) -> None:
     _remove(previous)
 
 
-def check_library(repo_root: Path) -> None:
+def screen_sets_env(declared: object) -> str:
+    """What :data:`SCREEN_SETS_ENV` carries for a profile's declaration: its JSON, or nothing."""
+    return json.dumps(declared, sort_keys=True) if isinstance(declared, dict) and declared else ""
+
+
+def _declared_sets(repo_root: Path) -> tuple[ScreenSet, ...]:
+    """The screen sets :data:`SCREEN_SETS_ENV` names; none when it is unset or not a JSON object.
+
+    The build has judged the declaration itself before any step runs, so an
+    entry that is not well-formed is left out here without a word.
+    """
+    try:
+        declared = json.loads(os.environ.get(SCREEN_SETS_ENV, "") or "null")
+    except ValueError:
+        return ()
+    return declared_screen_sets(declared, repo_root, repo_root / LIBRARY_SUBPATH)[0]
+
+
+def check_library(repo_root: Path) -> tuple[str, ...]:
     """Refuse a screen library whose report no longer covers its files.
 
+    :return: What was left unjudged on this machine, one line each.
     :raises StaleLibrary: with every line of the refusal.
     """
-    verdict = library_is_fresh(repo_root / LIBRARY_SUBPATH)
+    verdict = library_is_fresh(repo_root / LIBRARY_SUBPATH, _declared_sets(repo_root))
     if not verdict:
         raise StaleLibrary(verdict.lines)
+    return verdict.notes
 
 
 def run(repo_root: Path, stage_dir: Path | None) -> str:
@@ -342,7 +375,8 @@ def run(repo_root: Path, stage_dir: Path | None) -> str:
     :raises StageError: the named payload is refused, or there is no stage
         directory to stage it into.
     """
-    check_library(repo_root)
+    for note in check_library(repo_root):
+        print(f"canopy library: {note}")
     if staging_skipped(repo_root):
         return f"skipped ({CHECK_ENV}=0)"
 

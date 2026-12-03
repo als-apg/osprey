@@ -28,7 +28,11 @@ from osprey.deployment.web_terminals.roster import (
     tier_privileges,
 )
 from osprey.integrations.canopy import LIBRARY_SUBPATH, PAYLOAD_DIRNAME
-from osprey.integrations.canopy.library import library_is_fresh, regeneration_command
+from osprey.integrations.canopy.library import (
+    configured_screen_sets,
+    library_is_fresh,
+    regeneration_command,
+)
 from osprey_connectors.config import load_project_config
 
 from .refusals import (
@@ -275,8 +279,13 @@ class _ExclusiveLibraryLock(_SharedLibraryLock):
 
 
 def _check_fresh(deployment: Deployment) -> None:
-    """Refuse unless the library's report covers its files; a report refusal also prints the recovery."""
-    freshness = library_is_fresh(deployment.library)
+    """Refuse unless the library's report covers its files; a report refusal also prints the recovery.
+
+    The navigation's entries below a declared screen set's folder are held to
+    the set's directory, which the host that reviews a push holds.
+    """
+    screen_sets = configured_screen_sets(deployment.config, deployment.root, deployment.library)
+    freshness = library_is_fresh(deployment.library, screen_sets)
     if freshness:
         return
     lines = [f"the library {deployment.library} is not fresh:", *freshness.lines]

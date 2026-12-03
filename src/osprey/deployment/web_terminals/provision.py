@@ -34,6 +34,7 @@ from osprey.deployment.compose_generator import (
     compose_provider_env,
     control_target_tree_dir,
     derived_compose_dirs,
+    ensure_canopy_screen_set_dirs,
     ensure_control_target_dir,
     ensure_shared_corpus_dir,
     ensure_spool_dir,
@@ -1629,6 +1630,12 @@ def deploy_up_web_terminals(
     for identity in _audit_identities(config):
         ensure_spool_dir(repo_root, identity, relative_to=repo_root)
         ensure_state_dir(repo_root, identity, relative_to=repo_root)
+
+    # The screen sets the profile declares: every terminal that shows the
+    # screen viewer binds each one read-only, and podman refuses a bind whose
+    # source is missing. The start verbs are as-built, so a directory removed
+    # since the build is made again here.
+    ensure_canopy_screen_set_dirs(repo_root, config)
 
     # The control-context tree, and one directory in it per roster user: the
     # other per-identity bind this stack is about to declare, provisioned here
