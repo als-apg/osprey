@@ -972,11 +972,15 @@ write them.
      typesense:
        template: ops/services/typesense
        config:
-         env: [TYPESENSE_TELEMETRY, HTTPS_PROXY]
+         env: [TYPESENSE_TELEMETRY, TYPESENSE_LOG_LEVEL]
 
 Names only, never values — each becomes a ``NAME: ${NAME}`` the deploy env
 chain fills in, so rotating a value is an edit to ``.env`` and a restart. A name
 nothing sets arrives as an empty variable rather than an absent one.
+
+The site proxy is not something to list here. ``HTTP_PROXY``, ``HTTPS_PROXY``
+and ``NO_PROXY`` reach every container from the env chain on their own; see
+:ref:`deployment-site-proxy`.
 
 The event dispatcher and its workers take the same axis as ``dispatch.env``,
 one list for both halves, because the build writes both of their service blocks

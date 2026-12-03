@@ -48,6 +48,7 @@ from osprey.deployment.control_identity import (
 )
 from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.image_facts import stated_image_platform
+from osprey.deployment.proxy_env import compose_proxy_override, write_proxy_override
 from osprey.deployment.qmd_service import (
     ARIEL_CORPUS,
     OKF_CORPUS,
@@ -598,6 +599,7 @@ def compose_base_cmd(
             --project-directory <repo-root>
             -f <repo-root>/build/<file> ...
             [-f <repo-root>/build/osprey-labels.override.yml]
+            [-f <repo-root>/build/osprey-proxy.<digest>.override.yml]
             [--env-file <repo-root>/.env.shared --env-file <repo-root>/.env]
 
     ``--project-directory`` is what makes the rest true. Without it compose
@@ -611,7 +613,7 @@ def compose_base_cmd(
     podman-compose::
 
         <runtime> compose [--progress plain]
-            -f <repo-root>/.osprey-compose.yml    (rendered files + labels override)
+            -f <repo-root>/.osprey-compose.yml    (rendered files + the overrides)
             [--env-file <repo-root>/build/.env.merged]
 
     No podman-compose version parses ``--project-directory``, so the pin has to
@@ -648,11 +650,25 @@ def compose_base_cmd(
     stack's own) gets none. A render zone without an override leaves the argv
     exactly as the rest of this docstring describes.
 
+    THE PROXY OVERRIDE
+    ==================
+
+    When the env chain (or this process's environment) gives ``HTTP_PROXY``,
+    ``HTTPS_PROXY`` or ``NO_PROXY`` a value, every invocation carries the site
+    proxy for every service its files define
+    (:mod:`osprey.deployment.proxy_env`): one more ``-f`` after the labels
+    override in the docker shape, part of the same overlay in the podman shape.
+    Each setting with a value is set under both spellings as a reference to the
+    uppercase name, so a service reaches the proxy whether or not it reads the
+    chain, and a container runtime that copies the host's proxy variables in
+    cannot outrank the deployment's. A deployment that declares no proxy gets
+    none.
+
     THE BUILD CACHE OVERRIDE
     ========================
 
     When ``OSPREY_BUILD_CACHE_FROM`` or ``OSPREY_BUILD_CACHE_TO`` is set and the
-    runtime is Docker, one more ``-f`` follows the labels override: the
+    runtime is Docker, one more ``-f`` follows the overrides above: the
     ``cache_from`` / ``cache_to`` of every service this invocation's files
     build (:mod:`osprey.deployment.build_cache`). Every invocation carries it,
     because ``up`` builds too when it finds an image missing. The podman shape
@@ -687,10 +703,13 @@ def compose_base_cmd(
     root = Path(repo_root).expanduser().absolute()
     cmd = list(runtime_cmd)
     labels = _invocation_labels_override(root, compose_files)
+    proxy = compose_proxy_override(root, compose_files)
     if provider is ComposeProvider.PODMAN_COMPOSE:
-        from osprey.deployment.compose_merge import write_merged_compose
+        from osprey.deployment.compose_merge import merge_compose_documents, write_merged_compose
 
-        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=labels))))
+        overlays = [document for document in (labels, proxy) if document is not None]
+        overlay = merge_compose_documents(overlays) if overlays else None
+        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=overlay))))
     else:
         cmd.extend(("--project-directory", str(root)))
         for compose_file in compose_files:
@@ -698,6 +717,10 @@ def compose_base_cmd(
             cmd.extend(("-f", str(path if path.is_absolute() else root / path)))
         if labels is not None:
             cmd.extend(("-f", str(_labels_override_file(root, labels))))
+        if proxy is not None:
+            from osprey_connectors.workspace import BUILD_DIR_NAME
+
+            cmd.extend(("-f", str(write_proxy_override(root / BUILD_DIR_NAME, proxy))))
         cache = compose_cache_override_file(cmd[0], root, compose_files)
         if cache is not None:
             cmd.extend(("-f", str(cache)))

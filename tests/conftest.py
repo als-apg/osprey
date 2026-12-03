@@ -541,6 +541,29 @@ def module_spool_zone(_isolate_module_spool_zone: SpoolZone) -> SpoolZone:
 
 
 @pytest.fixture(autouse=True, scope="function")
+def no_site_proxy_in_the_test_process(request):
+    """Unit tests see no site proxy exported by the shell that runs them.
+
+    Every compose invocation hands the proxy the environment declares to every
+    container (``osprey.deployment.proxy_env``), so on a proxied host an
+    exported ``HTTPS_PROXY`` would add an override to every argv a test pins.
+    The e2e suite keeps its environment: it makes real outbound calls.
+    """
+    if "tests/e2e/" in request.node.nodeid:
+        yield
+        return
+    exported = {
+        name: os.environ.pop(name)
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
+        if name in os.environ
+    }
+    try:
+        yield
+    finally:
+        os.environ.update(exported)
+
+
+@pytest.fixture(autouse=True, scope="function")
 def reset_state_between_tests():
     """Auto-reset registry and config before each test to ensure isolation.
 

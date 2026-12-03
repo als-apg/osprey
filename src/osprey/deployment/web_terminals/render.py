@@ -64,6 +64,7 @@ from osprey.deployment.control_identity import (
     CONTROL_IDENTITY_CONTAINER_DIR,
     CONTROL_IDENTITY_CONTAINER_PATH,
 )
+from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import is_loopback_bind
 from osprey.deployment.upstream_images import upstream_image
 from osprey.deployment.web_terminals.auth_credentials import (
@@ -272,13 +273,6 @@ TERMINAL_SECRET_HEADER = "X-Osprey-Terminal-Secret"  # noqa: S105 -- names a hea
 #: referenced another. Kept under a render-side name because the templates and
 #: the render errors below refer to it by that name.
 TERMINAL_SECRET_ENV_PREFIX = TERMINAL_SECRET_VAR_PREFIX
-
-#: The proxy settings every outbound container of this stack is handed, in the
-#: spelling the deploy env chain carries them under. Each one that has a value
-#: reaches the login service and every terminal under this name and under its
-#: lowercase twin, both interpolated from this name; one with no value reaches
-#: neither under either spelling.
-PROXY_ENV_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 
 #: Output-relative directory the per-user nginx *templates* land in — mounted
 #: read-only at ``/etc/nginx/templates``, where the base image's entrypoint
