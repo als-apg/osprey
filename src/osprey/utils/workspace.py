@@ -29,7 +29,16 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
-from osprey.repo_layout import child_display_path, entry, layer_rows
+from osprey.repo_layout import (
+    Zone,
+    child_display_path,
+    entry,
+    layer_rows,
+    moved_from_top_level_names,
+    retired_paths,
+    rows_in_zone,
+    top_level_names,
+)
 from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 from osprey_connectors.workspace import (
     BUILD_DIR_NAME,
@@ -69,10 +78,13 @@ __all__ = [
     "deployment_env_chain",
     "layer_dir_kind",
     "load_protected_paths",
+    "permitted_write_roots",
     "protected_roots_from_entries",
+    "protected_write_roots",
     "read_protected_paths",
     "repo_root_for_agent_data",
     "session_hold_dir",
+    "source_zone_entries",
 ]
 
 #: The durable state zone inside a deployment repo: ``var/`` survives every
@@ -436,6 +448,85 @@ def protected_roots_from_entries(
                 "%s entry %r protects nothing: %s.", PROTECTED_PATHS_CONFIG_KEY, stated, reason
             )
     return tuple(roots)
+
+
+def source_zone_entries() -> tuple[str, ...]:
+    """The profile source zone, as repo-root-relative names.
+
+    The top-level name each source-zone row of :mod:`osprey.repo_layout`
+    occupies at the deployment root, then every retired path, then the
+    top-level name of every path a row has moved from, in declaration order.
+    Everything a build reads to produce a render: a write there changes what
+    the next render allows.
+    """
+    rows = rows_in_zone(Zone.SOURCE)
+    return (*top_level_names(rows), *retired_paths(rows), *moved_from_top_level_names(rows))
+
+
+def protected_write_roots(
+    project_root: Path | str,
+    *,
+    source_entries: Iterable[str],
+    entries: Iterable[str],
+    permitted_roots: Iterable[Path | str],
+) -> tuple[Path, ...]:
+    """The paths of a deployment the agent may not write, by any means.
+
+    One list for every writer the agent has: the python executor refuses
+    executed code a write under any of them
+    (:func:`osprey.mcp_server.python_executor.executor.resolve_protected_roots`,
+    which documents each group), and the ``edit-guard`` hook refuses the
+    ``Edit`` tool the same paths. Both call this, so the two cannot name
+    different sets.
+
+    Args:
+        project_root: The deployment repo root.
+        source_entries: The profile source zone (:func:`source_zone_entries`).
+        entries: The entries of the deployment's
+            :data:`PROTECTED_PATHS_CONFIG_KEY` set; empty for a project that
+            carries none.
+        permitted_roots: The roots the agent may write, against which the
+            entries are anchored.
+
+    Returns:
+        Absolute, resolved paths, de-duplicated, order preserved.
+    """
+    root = Path(project_root).resolve()
+    candidates = [
+        root / BUILD_DIR_NAME,
+        root / PRE_UPGRADE_AUDIT_RELPATH,
+        root / SPOOL_DIR_RELPATH,
+        root / RECORD_DIR_RELPATH,
+        root / STATE_DIR_RELPATH,
+        root / ARCHIVE_DIR_RELPATH,
+        root / RUNTIME_DIR_RELPATH,
+    ]
+    candidates += [root / name for name in source_entries]
+    entries = tuple(entries)
+    if entries:
+        candidates += protected_roots_from_entries(entries, root, tuple(permitted_roots))
+    return tuple(dict.fromkeys(path.resolve() for path in candidates))
+
+
+def permitted_write_roots(
+    project_root: Path | str, config: Mapping[str, object] | None
+) -> tuple[Path, ...]:
+    """The paths carved back out of :func:`protected_write_roots`: the agent-data root.
+
+    Read through :func:`~osprey_connectors.workspace.agent_data_base_dir`
+    rather than assumed to be ``var/agent_data``, because a project may move it.
+
+    Args:
+        project_root: The deployment repo root.
+        config: The loaded config mapping.
+
+    Returns:
+        Absolute, resolved paths.
+    """
+    from osprey_connectors.workspace import agent_data_base_dir
+
+    root = Path(project_root).resolve()
+    return (anchored_path(agent_data_base_dir(config), root).resolve(),)
 
 
 def session_hold_dir(project_root: Path | str) -> Path:

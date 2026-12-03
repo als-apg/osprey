@@ -2491,7 +2491,8 @@ keys:
     evidence: '_remove_deny = list\(facility_perms\.get\("remove_deny", \[\]\) or \[\]\)'
     note: >-
       Lifts entries from the deny list; the kill-switch matchers are appended
-      after the filter, so no remove_deny can lift them.
+      after the filter, so no remove_deny can lift them. Lifting Edit selects
+      the framework's edit-guard hook for the render.
     default: []
   claude_code.effort:
     rendered: false

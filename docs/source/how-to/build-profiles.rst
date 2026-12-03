@@ -547,7 +547,9 @@ Valid events: ``PreToolUse``, ``PostToolUse``, ``PostToolUseFailure``,
 Guards are a floor. Every ``PreToolUse`` hook in force on the deployment's
 render — OSPREY's (approval, ``writes-check``, ``limits``, ``memory-guard``) or
 one ``profile.yml`` declares — reaches every login render, inert where no tool
-it matches is present. A login adds guards; it never drops one by leaving it
+it matches is present. The ``edit-guard`` is the one that follows a permission
+instead: it is in exactly the renders that lift ``Edit``
+(:ref:`profile-edit-guard`). A login adds guards; it never drops one by leaving it
 out or by a ``--set`` edit. A declaration on any other event reaches a ``lists: add`` login with
 ``profile.yml``'s config, and a ``lists: own`` login only when its own
 ``config:`` declares it.
