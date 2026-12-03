@@ -269,14 +269,14 @@ These rules apply to every container:
   settings have a value each time it runs. It reads its own environment
   first, then the chain. Change one and run ``osprey up`` again.
 
-**List your own services in** ``NO_PROXY``. Because every container honours
-the proxy, every container also honours the bypass list. ``NO_PROXY`` has to
-name what a container reaches directly: ``localhost``, ``127.0.0.1``, the
-internal hosts of your site, and the names the deployment's own services
-answer to on the compose network (``postgresql``, ``event-dispatcher``,
-``agent-record`` and so on, as the rendered compose files under ``build/``
-name them). A service missing from the list is asked for through the proxy,
-which usually refuses an internal name.
+**OSPREY adds your own services to** ``NO_PROXY``. Because every container
+honours the proxy, every call one container makes to another has to be on the
+bypass list. OSPREY knows those names, so each container is handed your
+``NO_PROXY`` followed by ``localhost``, ``127.0.0.1`` and every name a service
+of the deployment answers to on the compose network: its service key, its
+container name and its network aliases. The list is the same whether you
+start one service or the whole stack. Your own ``NO_PROXY`` keeps what only
+your site knows: internal hosts, domains and subnets.
 
 Containers make calls of their own, which is why they get these settings. The
 login service fetches the identity provider's discovery document at the first

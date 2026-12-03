@@ -1,5 +1,9 @@
 """The site proxy the env chain declares reaches every container OSPREY starts.
 
+And every container reaches the deployment's own services directly: the bypass
+list each is handed is the deployment's ``NO_PROXY`` plus the names OSPREY
+itself knows, the same list whichever services an invocation names.
+
 A deployment says ``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY`` once, in its
 env chain. Every compose invocation then carries an override that sets them in
 the ``environment:`` of every service its files define, under both spellings,
@@ -18,13 +22,19 @@ from osprey.deployment.compose_generator import (
     COMPOSE_ENV_FILENAME,
     ENV_SHARED_FILENAME,
     compose_base_cmd,
+    labels_override_path,
+    rendered_network_names,
+    write_labels_override,
 )
 from osprey.deployment.compose_merge import MERGED_COMPOSE_FILENAME, merge_compose_documents
 from osprey.deployment.proxy_env import (
+    NETWORK_NAMES_KEY,
     PROXY_ENV_NAMES,
     compose_proxy_override,
+    no_proxy_value,
     proxy_env_names_with_a_value,
     proxy_environment,
+    service_network_names,
 )
 from osprey.deployment.runtime_helper import ComposeProvider
 
@@ -105,16 +115,79 @@ def _f_entries(argv: list[str]) -> list[str]:
 
 
 def test_each_setting_is_written_under_both_spellings_from_the_uppercase_name() -> None:
-    assert proxy_environment(PROXY_ENV_NAMES) == ALL_SIX
-    assert list(proxy_environment(PROXY_ENV_NAMES)) == list(ALL_SIX)
+    entries = proxy_environment(PROXY_ENV_NAMES, no_proxy="localhost,127.0.0.1")
+
+    assert entries == ALL_SIX
+    assert list(entries) == list(ALL_SIX)
 
 
-def test_a_setting_with_no_value_is_written_under_neither_spelling() -> None:
-    assert proxy_environment(["NO_PROXY"]) == {
-        "NO_PROXY": "${NO_PROXY:-}",
-        "no_proxy": "${NO_PROXY:-}",
-    }
+def test_a_proxy_with_no_value_is_written_under_neither_spelling() -> None:
+    entries = proxy_environment(["HTTPS_PROXY", "NO_PROXY"], no_proxy="localhost,127.0.0.1")
+
+    assert list(entries) == ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"]
     assert proxy_environment([]) == {}
+
+
+# ---------------------------------------------------------------------------
+# The bypass list: the deployment's own, then the names OSPREY knows
+# ---------------------------------------------------------------------------
+
+
+def test_the_deployments_list_is_followed_by_loopback_and_the_render_names() -> None:
+    value = no_proxy_value(".example.org,10.89.0.0/16", ["postgresql", "site-ariel-postgres"])
+
+    assert value == "${NO_PROXY:-},localhost,127.0.0.1,postgresql,site-ariel-postgres"
+
+
+def test_an_empty_base_leaves_no_separator_behind() -> None:
+    value = no_proxy_value("", ["postgresql", "qmd-okf"])
+
+    assert value == "localhost,127.0.0.1,postgresql,qmd-okf"
+    assert no_proxy_value("  ") == "localhost,127.0.0.1"
+
+
+def test_a_name_the_deployment_already_lists_is_not_repeated() -> None:
+    value = no_proxy_value("LocalHost, postgresql ,idp.example.org", ["postgresql", "qmd-okf"])
+
+    assert value == "${NO_PROXY:-},127.0.0.1,qmd-okf"
+    assert no_proxy_value("localhost,127.0.0.1,qmd-okf", ["qmd-okf"]) == "${NO_PROXY:-}"
+
+
+def test_a_render_name_is_added_once_and_in_render_order() -> None:
+    value = no_proxy_value("", ["b-svc", "a-svc", "b-svc", "localhost"])
+
+    assert value == "localhost,127.0.0.1,b-svc,a-svc"
+
+
+def test_the_bypass_list_is_written_whenever_a_proxy_is_and_under_both_spellings() -> None:
+    entries = proxy_environment(["HTTPS_PROXY"], network_names=["postgresql"])
+
+    assert entries == {
+        "HTTPS_PROXY": "${HTTPS_PROXY:-}",
+        "https_proxy": "${HTTPS_PROXY:-}",
+        "NO_PROXY": "localhost,127.0.0.1,postgresql",
+        "no_proxy": "localhost,127.0.0.1,postgresql",
+    }
+
+
+def test_a_service_answers_to_its_key_its_container_name_and_its_aliases() -> None:
+    services = {
+        "postgresql": {
+            "container_name": "site-ariel-postgres",
+            "networks": {"osprey-network": {"aliases": ["ariel-postgres"]}},
+        },
+        "qmd-okf": {"container_name": "site-qmd-okf", "networks": ["osprey-network"]},
+        "bare": None,
+    }
+
+    assert service_network_names(services) == [
+        "postgresql",
+        "site-ariel-postgres",
+        "ariel-postgres",
+        "qmd-okf",
+        "site-qmd-okf",
+        "bare",
+    ]
 
 
 def test_names_are_read_from_the_process_environment_before_the_chain(tmp_path: Path) -> None:
@@ -263,4 +336,90 @@ def test_the_deployments_value_outranks_one_a_template_spells() -> None:
         "HTTPS_PROXY": "${HTTPS_PROXY:-}",
         "A": "1",
         "https_proxy": "${HTTPS_PROXY:-}",
+        "NO_PROXY": "localhost,127.0.0.1",
+        "no_proxy": "localhost,127.0.0.1",
     }
+
+
+# ---------------------------------------------------------------------------
+# The render names come from the whole render, whatever the invocation names
+# ---------------------------------------------------------------------------
+
+#: The bypass list of a deployment whose own list names one site domain.
+SITE_CHAIN = f"HTTPS_PROXY={PROXY}\nNO_PROXY=.example.org\n"
+
+
+def _rendered_site(tmp_path: Path) -> list[str]:
+    """The two-file repo, with the labels override its render would have written."""
+    files = _repo(tmp_path, shared=SITE_CHAIN)
+    config = {"project_name": "site", "project_root": str(tmp_path)}
+    write_labels_override(tmp_path / "build", files, config)
+    return files
+
+
+def _no_proxy_of(argv: list[str], service: str) -> dict[str, str]:
+    document = yaml.safe_load(Path(_f_entries(argv)[-1]).read_text(encoding="utf-8"))
+    environment = document["services"][service]["environment"]
+    return {name: environment[name] for name in ("NO_PROXY", "no_proxy")}
+
+
+def test_the_render_records_every_name_its_services_answer_to(tmp_path: Path) -> None:
+    _rendered_site(tmp_path)
+
+    assert rendered_network_names(tmp_path) == ["chat-bridge", "panel", "panel-redis"]
+    override = yaml.safe_load(labels_override_path(tmp_path).read_text(encoding="utf-8"))
+    assert override[NETWORK_NAMES_KEY] == ["chat-bridge", "panel", "panel-redis"]
+
+
+def test_a_build_that_recorded_no_names_adds_loopback_alone(tmp_path: Path) -> None:
+    files = _repo(tmp_path, shared=SITE_CHAIN)
+
+    assert rendered_network_names(tmp_path) == []
+    argv = compose_base_cmd(["docker", "compose"], files, tmp_path)
+    assert _no_proxy_of(argv, "panel")["NO_PROXY"] == "${NO_PROXY:-},localhost,127.0.0.1"
+
+
+def test_a_subset_invocation_writes_the_bypass_list_of_the_whole_render(tmp_path: Path) -> None:
+    files = _rendered_site(tmp_path)
+    expected = "${NO_PROXY:-},localhost,127.0.0.1,chat-bridge,panel,panel-redis"
+
+    whole = compose_base_cmd(["docker", "compose"], files, tmp_path, env_file_args=[])
+    subset = compose_base_cmd(["docker", "compose"], files[:1], tmp_path, env_file_args=[])
+    reordered = compose_base_cmd(["docker", "compose"], files[::-1], tmp_path, env_file_args=[])
+
+    assert _no_proxy_of(whole, "chat-bridge") == {"NO_PROXY": expected, "no_proxy": expected}
+    assert _no_proxy_of(subset, "chat-bridge") == _no_proxy_of(whole, "chat-bridge")
+    assert _no_proxy_of(reordered, "chat-bridge") == _no_proxy_of(whole, "chat-bridge")
+
+
+def test_the_podman_document_carries_the_derived_bypass_list(tmp_path: Path) -> None:
+    files = _rendered_site(tmp_path)
+    expected = "${NO_PROXY:-},localhost,127.0.0.1,chat-bridge,panel,panel-redis"
+
+    compose_base_cmd(
+        ["podman", "compose"], files[:1], tmp_path, provider=ComposeProvider.PODMAN_COMPOSE
+    )
+
+    merged = yaml.safe_load((tmp_path / MERGED_COMPOSE_FILENAME).read_text(encoding="utf-8"))
+    assert list(merged["services"]) == ["chat-bridge"]
+    environment = merged["services"]["chat-bridge"]["environment"]
+    assert environment["NO_PROXY"] == expected
+    assert environment["no_proxy"] == expected
+    # The record of names is the render's, not a compose key of the invocation.
+    assert NETWORK_NAMES_KEY not in merged
+
+
+def test_every_shipped_template_dials_only_names_the_render_records() -> None:
+    """Each shipped service is recorded under its key and its container name,
+    and the two in-network aliases the store templates pin are recorded too."""
+    names: list[str] = []
+    for golden in sorted(RENDER_DEFAULTS.glob("*.yml")):
+        services = yaml.safe_load(golden.read_text(encoding="utf-8")).get("services") or {}
+        for key, service in services.items():
+            recorded = service_network_names({key: service})
+            assert recorded[0] == key
+            if service.get("container_name"):
+                assert service["container_name"] in recorded
+            names.extend(recorded)
+
+    assert {"ariel-postgres", "archiver-mongodb"} <= set(names)

@@ -19,6 +19,8 @@ The rules are the ones a container needs to actually use the proxy:
   turn the proxy off for that scheme and override whatever the container
   runtime injects itself, so a name that resolves to nothing is written under
   neither spelling. A deployment that declares no proxy gets no override.
+  ``NO_PROXY`` is the exception once any of the three holds a value: it is
+  then always written, because OSPREY adds to it (below).
 * **Values stay references.** The override spells ``${NAME:-}``; compose
   interpolates it from the same ``--env-file`` chain and process environment
   every other reference is resolved from, so no proxy URL is written to disk.
@@ -30,10 +32,20 @@ variables unless the container sets them itself: without the override a service
 that does not read the chain runs on the login shell's proxy settings instead of
 the deployment's.
 
-``NO_PROXY`` is handed through as the deployment wrote it. Every container now
-honours it, so it has to list what containers reach directly: ``localhost``,
-``127.0.0.1``, and the names the deployment's own services answer to on the
-compose network.
+``NO_PROXY`` is the one setting OSPREY adds to. Every container honours the
+proxy, so every call one container makes to another has to be on the bypass
+list, and OSPREY is what knows those names. Each container is handed the
+deployment's own ``NO_PROXY`` followed by ``localhost``, ``127.0.0.1`` and
+every name a service of the render answers to on the compose network: its
+service key, its ``container_name`` and its network aliases
+(:func:`service_network_names`). The deployment's list keeps what only the
+site knows: internal hosts, domains and subnets.
+
+The names come from the whole render, not from the files of one invocation, so
+starting a single service writes the same value as starting the stack. A name
+the deployment's list already holds is not repeated. The deployment's part
+stays a reference; the added names are literals, and no separator is written
+beside an empty reference.
 """
 
 from __future__ import annotations
@@ -54,12 +66,20 @@ from osprey_connectors.dotenv import merge_chain
 #: spelling.
 PROXY_ENV_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 
+#: The addresses of a container's own loopback, which never go through a proxy.
+LOOPBACK_NAMES = ("localhost", "127.0.0.1")
+
+#: The top-level extension key the labels override records the render's
+#: network names under. Compose ignores a top-level ``x-`` key.
+NETWORK_NAMES_KEY = "x-osprey-network-names"
+
 _OVERRIDE_HEADER = """\
 # osprey-proxy.*.override.yml — written for one compose invocation. Do not edit.
 #
 # The site proxy the env chain declares (HTTP_PROXY, HTTPS_PROXY, NO_PROXY), for
 # every service of the invocation, under both spellings. Values are references:
-# compose interpolates them from the chain.
+# compose interpolates them from the chain. NO_PROXY is followed by the names
+# the deployment's own services answer to, which containers reach directly.
 """
 
 
@@ -84,23 +104,83 @@ def proxy_env_names_with_a_value(
     return tuple(name for name in PROXY_ENV_NAMES if environ.get(name, chain.get(name, "")).strip())
 
 
-def proxy_environment(names: Iterable[str]) -> dict[str, str]:
-    """The ``environment:`` entries that hand *names* to one container.
+def service_network_names(services: Mapping) -> list[str]:
+    """Every name the services of one compose document answer to on its networks.
+
+    Args:
+        services: A compose document's ``services:`` mapping.
+
+    Returns:
+        Per service, in document order: its key, its ``container_name`` and
+        the aliases of each network it joins. No name twice.
+    """
+    names: list[str] = []
+    for key, service in services.items():
+        found = [str(key)]
+        if isinstance(service, Mapping):
+            if service.get("container_name"):
+                found.append(str(service["container_name"]))
+            networks = service.get("networks")
+            if isinstance(networks, Mapping):
+                for network in networks.values():
+                    aliases = network.get("aliases") if isinstance(network, Mapping) else None
+                    if isinstance(aliases, list):
+                        found.extend(str(alias) for alias in aliases)
+        names.extend(name for name in found if name not in names)
+    return names
+
+
+def no_proxy_value(base: str, network_names: Iterable[str] = ()) -> str:
+    """What a container's ``NO_PROXY`` is set to.
+
+    Args:
+        base: The deployment's own ``NO_PROXY`` where compose reads it; blank
+            when it sets none.
+        network_names: The names the render's services answer to.
+
+    Returns:
+        A reference to the deployment's list, when it holds a value, followed
+        by :data:`LOOPBACK_NAMES` and *network_names*, leaving out what that
+        list already names. No leading, trailing or doubled comma.
+    """
+    listed = {entry.strip().lower() for entry in base.split(",")}
+    added: list[str] = []
+    for name in (*LOOPBACK_NAMES, *network_names):
+        if name.lower() not in listed and name not in added:
+            added.append(name)
+    parts = (["${NO_PROXY:-}"] if base.strip() else []) + added
+    return ",".join(parts)
+
+
+def proxy_environment(
+    names: Iterable[str], no_proxy: str = "", network_names: Iterable[str] = ()
+) -> dict[str, str]:
+    """The ``environment:`` entries that hand the site proxy to one container.
 
     Args:
         names: Members of :data:`PROXY_ENV_NAMES` that hold a value.
+        no_proxy: The deployment's own ``NO_PROXY`` value; blank when none.
+        network_names: The names the render's services answer to.
 
     Returns:
         Each name and its lowercase twin, in :data:`PROXY_ENV_NAMES` order,
-        both set to a compose reference to the uppercase name.
+        both set to a compose reference to the uppercase name. ``NO_PROXY`` is
+        always among them when any name holds a value, and carries
+        :func:`no_proxy_value`. Empty when no name holds a value.
     """
     held = set(names)
+    if not held:
+        return {}
     entries: dict[str, str] = {}
     for name in PROXY_ENV_NAMES:
-        if name in held:
-            reference = f"${{{name}:-}}"
-            entries[name] = reference
-            entries[name.lower()] = reference
+        if name == "NO_PROXY":
+            value = no_proxy_value(no_proxy if name in held else "", network_names)
+        elif name in held:
+            value = f"${{{name}:-}}"
+        else:
+            continue
+        entries[name] = value
+        entries[name.lower()] = value
     return entries
 
 
@@ -108,6 +188,7 @@ def compose_proxy_override(
     root: Path | str,
     compose_files: Sequence[str | Path],
     environ: Mapping[str, str] | None = None,
+    network_names: Iterable[str] = (),
 ) -> dict | None:
     """The proxy entries for every service *compose_files* define.
 
@@ -116,6 +197,8 @@ def compose_proxy_override(
             against it, and it holds the env chain.
         compose_files: The invocation's compose files.
         environ: The environment to read; ``None`` reads the process's.
+        network_names: The names the services of the WHOLE render answer to,
+            which every container reaches directly.
 
     Returns:
         An override document, or ``None`` when no proxy setting holds a value
@@ -124,7 +207,10 @@ def compose_proxy_override(
     from osprey.deployment.compose_merge import ComposeMergeError, _load_compose_document
 
     root = Path(root)
-    entries = proxy_environment(proxy_env_names_with_a_value(root, environ))
+    environ = os.environ if environ is None else environ
+    held = proxy_env_names_with_a_value(root, environ)
+    no_proxy = environ.get("NO_PROXY", merge_chain(root).get("NO_PROXY", ""))
+    entries = proxy_environment(held, no_proxy, network_names)
     if not entries:
         return None
     services: dict[str, dict] = {}
