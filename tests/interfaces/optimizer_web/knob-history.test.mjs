@@ -8,6 +8,7 @@ import { describe, test, expect } from 'vitest';
 
 import {
   HISTORY_BARS,
+  HISTORY_RETRY_MS,
   historyBars,
   historyEntries,
   historyKey,
@@ -33,6 +34,24 @@ describe('what the panel keeps of an answer', () => {
     const none = historyEntries(['A'], answer({ available: false, reason: 'no history of va' }));
     expect(none.A).toEqual({ loading: false, histogram: null, reason: 'no history of va' });
     expect(historyEntries(['A'], answer(null, false)).A.reason).toBe('unreachable');
+  });
+
+  test('a read that failed says when to read again; a target with no archive does not', () => {
+    const failed = answer({ available: false, reason: 'timed out', retry: true });
+    expect(historyEntries(['A'], failed, { at: 100 }).A).toMatchObject({
+      tries: 1,
+      retryAt: 100 + HISTORY_RETRY_MS[0],
+    });
+    // No answer at all is a failed read too.
+    expect(historyEntries(['A'], answer(null, false), { at: 100 }).A.retryAt).toBeDefined();
+    const last = historyEntries(['A'], failed, {
+      at: 100,
+      tried: { A: HISTORY_RETRY_MS.length },
+    }).A;
+    expect(last.tries).toBe(HISTORY_RETRY_MS.length + 1);
+    expect(last.retryAt).toBeUndefined();
+    const none = historyEntries(['A'], answer({ available: false, reason: 'no history of va' }));
+    expect(none.A.retryAt).toBeUndefined();
   });
 
   test('a histogram with no counts or no range is not kept', () => {

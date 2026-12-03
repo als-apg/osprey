@@ -13,7 +13,9 @@ The archive is the one the deployment's ``archiver`` block names, and it holds
 the history of the targets :func:`osprey_connectors.archive_targets.archive_targets`
 lists. A run on any other target has no history here: the answer is
 ``{"available": false, "reason": …}`` and the panel draws none. An archive that
-cannot be read answers the same way, with the connector's error as the reason.
+cannot be read answers the same way, with the connector's error as the reason
+and ``"retry": true``: the read may pass the next time (a first read of a cold
+archive can pass the archive's own time limit), so the panel asks again.
 A channel the archive holds nothing for is ``null``.
 
 Reads are cached for ten minutes per target, channel and period: the panel
@@ -366,7 +368,8 @@ async def knob_history(
     try:
         found = await histograms(target, list(dict.fromkeys(channels)), days, reader=read_means)
     except Exception as exc:
-        return JSONResponse({"available": False, "reason": f"the archive could not be read: {exc}"})
+        reason = f"the archive could not be read: {exc}"
+        return JSONResponse({"available": False, "reason": reason, "retry": True})
     return JSONResponse(
         {"available": True, "days": days, "bin_minutes": BIN_MS // 60000, "channels": found}
     )

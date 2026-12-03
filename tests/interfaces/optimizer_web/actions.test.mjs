@@ -88,8 +88,9 @@ test('after an update the store holds the revision the service stored, before th
  * status and a body; each path answers the next of its list, then the last).
  *
  * @param {Record<string, [number, unknown][]>} answers
+ * @param {() => number} [now]  the clock the actions read
  */
-function routed(answers) {
+function routed(answers, now) {
   /** @type {string[]} */
   const reads = [];
   /** @type {typeof fetch} */
@@ -105,6 +106,7 @@ function routed(answers) {
     api: createApi({ prefix: '', fetchImpl }),
     store,
     refresh: vi.fn(async () => {}),
+    ...(now ? { now } : {}),
   });
   return { store, actions, reads };
 }
@@ -186,4 +188,51 @@ test("a knob's history is read once per target and channel; a refusal is kept, n
   expect(reads).toHaveLength(2);
   await actions.loadKnobHistory('', ['A:SP']);
   expect(reads).toHaveLength(2);
+});
+
+test("a knob's history that could not be read is read again when due, a few times, then left", async () => {
+  const histogram = { min: 0, max: 1, counts: [2, 1], samples: 3 };
+  /** @type {[number, unknown]} */
+  const failed = [200, { available: false, reason: 'timed out', retry: true }];
+  let clock = 1000;
+  const { store, actions, reads } = routed({ 'knob-history': [failed, failed] }, () => clock);
+  const entry = () => store.state.knobHistory['va|A:SP'];
+
+  await actions.loadKnobHistory('va', ['A:SP']);
+  expect(entry()).toMatchObject({ histogram: null, reason: 'timed out', tries: 1 });
+  const first = /** @type {number} */ (entry().retryAt);
+  // Not before its time: a poll tick asks for nothing.
+  clock = first - 1;
+  await actions.loadKnobHistory('va', ['A:SP']);
+  expect(reads).toHaveLength(1);
+
+  // Each failure waits longer; after the last wait the reason stays and no read follows.
+  for (let tries = 2; entry().retryAt !== undefined; tries++) {
+    const waited = /** @type {number} */ (entry().retryAt) - clock;
+    clock = /** @type {number} */ (entry().retryAt);
+    await actions.loadKnobHistory('va', ['A:SP']);
+    expect(entry().tries).toBe(tries);
+    const next = entry().retryAt;
+    if (next !== undefined) expect(next - clock).toBeGreaterThan(waited);
+  }
+  const asked = reads.length;
+  expect(asked).toBeGreaterThan(2);
+  clock += 3_600_000;
+  await actions.loadKnobHistory('va', ['A:SP']);
+  expect(reads).toHaveLength(asked);
+  expect(entry().reason).toBe('timed out');
+
+  // A read that passes on the second try is kept like a first answer.
+  const again = routed(
+    { 'knob-history': [failed, [200, { available: true, channels: { 'A:SP': histogram } }]] },
+    () => clock
+  );
+  await again.actions.loadKnobHistory('va', ['A:SP']);
+  clock = /** @type {number} */ (again.store.state.knobHistory['va|A:SP'].retryAt);
+  await again.actions.loadKnobHistory('va', ['A:SP']);
+  expect(again.store.state.knobHistory['va|A:SP']).toEqual({
+    loading: false,
+    histogram,
+    reason: null,
+  });
 });

@@ -366,17 +366,24 @@ export function createActions({ api, store, refresh, now = Date.now }) {
     },
     /**
      * Read where `channels` have been on `target` into `state.knobHistory`.
-     * A channel is read once: an answer, a refusal and a failed read are all
-     * kept, so a target with no archive is not asked again on every poll.
+     * An answer and a refusal are kept, so a target with no archive is not
+     * asked again on every poll. A read that failed is asked again when its
+     * `retryAt` has come, a few times (knob-history.js).
      *
      * @param {string} target
      * @param {string[]} channels
      */
     async loadKnobHistory(target, channels) {
-      const wanted = channels.filter((c) => !store.state.knobHistory[historyKey(target, c)]);
+      const held = (/** @type {string} */ c) => store.state.knobHistory[historyKey(target, c)];
+      const wanted = channels.filter((c) => {
+        const entry = held(c);
+        return !entry || (entry.retryAt !== undefined && now() >= entry.retryAt);
+      });
       if (!target || !wanted.length) return;
+      const tried = Object.fromEntries(wanted.map((c) => [c, held(c)?.tries ?? 0]));
       dispatch({ type: 'history/loading', keys: wanted.map((c) => historyKey(target, c)) });
-      const read = historyEntries(wanted, await api.knobHistory(target, wanted, HISTORY_DAYS));
+      const answer = await api.knobHistory(target, wanted, HISTORY_DAYS);
+      const read = historyEntries(wanted, answer, { at: now(), tried });
       const entries = Object.fromEntries(
         Object.entries(read).map(([channel, entry]) => [historyKey(target, channel), entry])
       );

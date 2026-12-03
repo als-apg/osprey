@@ -83,6 +83,7 @@ def test_a_target_the_archive_does_not_hold_is_not_read(archive) -> None:
 
     assert body["available"] is False
     assert "live" in body["reason"]
+    assert "retry" not in body
     assert reads == []
 
 
@@ -100,6 +101,8 @@ def test_an_archive_that_cannot_be_read_says_so_and_is_not_a_server_error(
     assert response.status_code == 200
     assert response.json()["available"] is False
     assert "connection refused" in response.json()["reason"]
+    # A read that failed may pass the next time: the panel is told to ask again.
+    assert response.json()["retry"] is True
 
 
 def test_a_fresh_answer_is_served_without_a_second_read_and_each_period_is_its_own(archive) -> None:

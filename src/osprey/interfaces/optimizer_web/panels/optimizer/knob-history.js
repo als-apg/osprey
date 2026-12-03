@@ -12,7 +12,9 @@
  *
  * A target with no archive, an archive that could not be read and a channel
  * with no history all draw nothing: the bar never shows a history it was not
- * given.
+ * given. A read that failed is tried again a few times ({@link HISTORY_RETRY_MS}):
+ * a first read of a cold archive can pass the archive's own time limit, and
+ * the next one does not. A target with no archive is not asked again.
  *
  * @module knob-history
  */
@@ -25,6 +27,9 @@ export const HISTORY_DAYS = 30;
 /** How many bars the histogram of one knob bar has. */
 export const HISTORY_BARS = 48;
 
+/** The waits before a failed read is tried again, milliseconds; after the last it is left. */
+export const HISTORY_RETRY_MS = Object.freeze([5000, 15000, 45000]);
+
 /**
  * One channel's histogram as the sidecar sends it.
  * @typedef {{ min: number, max: number, counts: number[], samples: number }} Histogram
@@ -32,7 +37,10 @@ export const HISTORY_BARS = 48;
  * What the panel holds for one channel on one target: `histogram` is null
  * while loading, when the target has no archive, when the read failed
  * (`reason` says which) and when the archive holds nothing for the channel.
- * @typedef {{ loading: boolean, histogram: Histogram|null, reason: string|null }} HistoryEntry
+ * A failed read also holds `tries`, the reads that failed so far, and, while
+ * another is due, `retryAt`, the time from which it is read again.
+ * @typedef {{ loading: boolean, histogram: Histogram|null, reason: string|null,
+ *   tries?: number, retryAt?: number }} HistoryEntry
  */
 
 /**
@@ -45,15 +53,20 @@ export const historyKey = (target, channel) => `${target}|${channel}`;
 
 /**
  * The entries of one answer of `GET knob-history`, per channel asked for.
+ * An answer that says to try again (`retry`), and a request that got no
+ * answer, are failed reads: `at` and the reads that failed before (`tried`,
+ * per channel) give when the next one is due.
  *
  * @param {string[]} channels
  * @param {import('./api-client.js').ApiResult} result
+ * @param {{ at?: number, tried?: Record<string, number> }} [again]
  * @returns {Record<string, HistoryEntry>}
  */
-export function historyEntries(channels, result) {
+export function historyEntries(channels, result, { at = 0, tried = {} } = {}) {
   const data = result.ok ? result.data : null;
   const reason =
     data?.available === true ? null : data?.reason || result.error || 'no history was read';
+  const failed = data?.available !== true && (!result.ok || data?.retry === true);
   /** @type {Record<string, HistoryEntry>} */
   const entries = {};
   for (const channel of channels) {
@@ -64,7 +77,14 @@ export function historyEntries(channels, result) {
       Number.isFinite(h.max) &&
       Array.isArray(h.counts) &&
       h.counts.length > 0;
-    entries[channel] = { loading: false, histogram: sound ? h : null, reason };
+    /** @type {HistoryEntry} */
+    const entry = { loading: false, histogram: sound ? h : null, reason };
+    if (failed) {
+      entry.tries = (tried[channel] ?? 0) + 1;
+      const wait = HISTORY_RETRY_MS[entry.tries - 1];
+      if (wait !== undefined) entry.retryAt = at + wait;
+    }
+    entries[channel] = entry;
   }
   return entries;
 }
