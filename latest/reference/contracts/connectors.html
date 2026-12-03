@@ -730,8 +730,9 @@ refused whole (<code class="docutils literal notranslate"><span class="pre">VALI
 is asked again right before the send: a switch turned off, a hold or a stop
 that arrived during the checks refuses every write not yet sent.</p>
 <p>A batch does not raise <code class="docutils literal notranslate"><span class="pre">ChannelLimitsViolationError</span></code>; a limits refusal is a
-<code class="docutils literal notranslate"><span class="pre">refused</span></code> row with reason <code class="docutils literal notranslate"><span class="pre">LIMITS</span></code>. The EPICS connector sends the puts of a
-batch together; the other connectors send them in the order given.</p>
+<code class="docutils literal notranslate"><span class="pre">refused</span></code> row with reason <code class="docutils literal notranslate"><span class="pre">LIMITS</span></code>. The EPICS connector and the simulator
+served in process send the writes of a batch together; the other connectors
+send them in the order given.</p>
 <p>A caller that must not proceed on a batch passes its results to
 <code class="docutils literal notranslate"><span class="pre">raise_for_write_results()</span></code>, which raises for a refused write before the
 writes its batch held back.</p>
