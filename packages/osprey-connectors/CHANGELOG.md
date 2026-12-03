@@ -20,6 +20,63 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-03
+
+This release is the V1 contract: from it, the public API of `osprey_connectors`
+(every public module, name and class member, their signatures and what they do)
+stays as released until the package's `v2/` replaces it.
+
+### Added
+
+- The EPICS Archiver Appliance connector has `instance_status()`, which reads
+  `getInstanceMetrics` from the management interface and returns each
+  instance's name, status and channel counts.
+- An owner can decline a program's write request with `decline_request()`, so
+  the program stops waiting at once instead of at the request's expiry. The grant
+  the holder waits for is written already revoked: `approved_grant()` raises
+  `auth_revoked` with the detail `Declined by <login>.`, a write named under it
+  is refused the same way, and the request can no longer be approved. A listing
+  keeps the declined grant until the request's expiry, so the request is not
+  shown as waiting again. A decline only reads the owner's control-context
+  record: it creates none and changes none. `approved_grant()` and
+  `start_lease()` now say who stopped a revoked grant (`Stopped by <login>.`).
+- The EPICS Archiver Appliance connector asks the appliance what it holds
+  when
+  `archiver.settings.management_url` names its management interface:
+  `get_metadata` and `check_availability` say whether a channel is archived and
+  whether the appliance still reaches it, and `store_extent` lists the channels
+  the appliance holds. Without the key every one of those answers stays unknown,
+  as before.
+- The simulator reads a command that states `momentary` at a written value
+  for `for_s` seconds after each write, then at its nominal.
+
+### Changed
+
+- An EPICS connector built for one control target refuses to connect
+  (`CaContextInUseError`) while a connector for another target is still
+  connected in the same process: the connect used to repoint the process's
+  one Channel Access context and move the first connector to the second
+  machine. A gateway change within one target repoints as before.
+- A model input that names a channel no model wires is delivered the value
+  the texture serves for it.
+
+### Fixed
+
+- A process that holds every login's record and has none bound when it
+  connects (an application backend, a lane's worker) chooses its Channel
+  Access gateway by run mode, tier and target, so a write a later login is
+  allowed is no longer refused `switching`; each write is still judged under
+  the login bound for it. `posture_store.serves_any_owner` and
+  `posture_store.unowned_verdict` state the two questions.
+- A connector-host child selects its gateway for the owner its pool key
+  names, or as refused when the key names none. A child for no owner under a
+  bound tree had selected the write gateway, and the pool refused it as
+  disagreeing with its own verdict.
+- The in-process simulator sends the writes of a batch together instead of
+  one
+  after the other, so a batch takes about as long as one write, and a write the
+  simulator refuses at the send is still refused alone.
+
 ## [2026.12.0] - 2026-12-01
 
 ### Added
