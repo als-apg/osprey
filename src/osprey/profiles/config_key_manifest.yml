@@ -2681,7 +2681,7 @@ keys:
   channel_directory.display.hidden_properties: {rendered: false, evidence: 'self\._display\.get\("hidden_properties"\)', default: []}
   channel_directory.display.exact_properties: {rendered: false, evidence: 'display\.get\("exact_properties"\)', default: [pvStatus, recordType]}
   channel_directory.display.filter_cap: {rendered: false, evidence: 'self\._display\.get\("filter_cap"\)', default: 5000}
-  channel_directory.display.server_health_suffixes: {rendered: false, evidence: 'self\._display\.get\("server_health_suffixes"\)', default: {heartbeat: HEARTBEAT, uptime: UPTIME}}
+  channel_directory.display.server_health_suffixes: {rendered: false, evidence: 'HEALTH_SUFFIXES_KEY = "server_health_suffixes"', default: {heartbeat: HEARTBEAT, uptime: UPTIME}}
   channel_directory.display.server_health_suffixes.heartbeat: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: HEARTBEAT}
   channel_directory.display.server_health_suffixes.uptime: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: UPTIME}
   channel_directory.display.server_health_suffixes.engineer: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: null}
