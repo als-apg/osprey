@@ -177,6 +177,12 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
     "weight-medium",
     "shadow-dropdown",
     "z-dropdown",
+    "series-1",
+    "series-2",
+    "series-3",
+    "series-4",
+    "series-5",
+    "series-6",
 )
 
 #: The names rendered into the front process's environment.
