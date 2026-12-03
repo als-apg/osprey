@@ -166,6 +166,9 @@ _MAX_LABEL = 25
 #: than 17 significant digits.
 _MAX_PRECISION = 17
 
+#: The field name under which a record's value is also reached; a view states the record.
+_VALUE_FIELD = ".VAL"
+
 #: How ``idle`` is typed by its status; the schema description and the docs row say the same.
 _IDLE_TYPING = (
     "a label on a bool or enum channel, an integer on an int, a number on a float, "
@@ -1446,6 +1449,7 @@ class _Records:
 
         self.coerce = coerce
         for address, channel in sorted(self.index.channels.items()):
+            yield from self._value_field(address, channel)
             yield from self._value_shape(address, channel)
         for address, channel in sorted(self.index.channels.items()):
             if address not in self._borrowing:
@@ -2026,6 +2030,27 @@ class _Records:
                     detail,
                     remedy,
                 )
+
+    # --- the value field name ------------------------------------------------------
+
+    def _value_field(
+        self, address: str, channel: Mapping[str, Any]
+    ) -> Iterator[FacilityBuildError]:
+        """A channel whose address is the value field name of a record.
+
+        ``<record>.VAL`` is the record itself and is served with it, so a
+        channel of that name would be a second value for one record.
+        """
+        if not address.endswith(_VALUE_FIELD):
+            return
+        yield self._error(
+            "value-invalid",
+            "channel",
+            address,
+            stating_files(channel, None),
+            f"the address ends in `{_VALUE_FIELD}`, the value field of the record before it",
+            "state the record; its value field is served with it",
+        )
 
     # --- value type, options, shape ------------------------------------------------
 

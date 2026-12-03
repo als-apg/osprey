@@ -113,6 +113,10 @@ from osprey.services.virtual_accelerator.serving.put_record import (
     PutRecord,
     PutRecorder,
 )
+from osprey.services.virtual_accelerator.serving.record_names import (
+    VALUE_FIELD,
+    serve_value_field_names,
+)
 from osprey.services.virtual_accelerator.serving.runner_config import (
     HEALTH_KEYS,
     apply_safety,
@@ -324,6 +328,7 @@ class ModelRunner(Runner):
             if failed_pass_tolerance is not None
             else HEALTH_KEYS["failed_pass_tolerance"]
         )
+        serve_value_field_names()
         super().__init__(model=composite, config=config)
 
     def first_pass(self) -> str | None:
@@ -961,8 +966,15 @@ class ModelRunner(Runner):
         address, which stands in for a ``stringin`` record; one that states
         ``shape`` is long text, a char array of that length. A text variable
         the view has no channel for keeps the base class's form.
+
+        On PVAccess the variable's channel is also provided under its value
+        field name, as the same object, so both names are one channel there
+        too; on Channel Access the name table answers it.
         """
         super()._add_pv(pv, var, ro, prefix, handler)
+        provided = self.providers.get(f"{prefix}{pv}")
+        if provided is not None and not pv.endswith(VALUE_FIELD):
+            self.providers[f"{prefix}{pv}{VALUE_FIELD}"] = provided
         if not isinstance(var, StrVariable) or pv not in self.pvdb:
             return
         if var.name in self._server_health:

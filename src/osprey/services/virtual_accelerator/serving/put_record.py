@@ -9,6 +9,9 @@ on the server, at the entry of the driver's ``write``: before the put is
 refused, clamped or queued. It holds a refused put as a refusal, never as a
 put that was sent on.
 
+**The address** of a put is the record, as the driver sees it: a put sent to
+``X.VAL`` is recorded under ``X``. The name the client sent is not recorded.
+
 **Off by default.** The record is switched on where the server is started, by
 naming the file it is appended to. With no file named nothing is recorded and
 the server behaves and prints exactly as it does without this module.

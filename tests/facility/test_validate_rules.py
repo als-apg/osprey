@@ -868,6 +868,23 @@ class TestValueRules:
         error = _rule(tmp_path, _with_channels({"id": "T", **channel}), "value-invalid")
         assert detail in error.detail
 
+    def test_a_channel_named_as_the_value_field_of_a_record_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        error = _rule(tmp_path, _with_channels({"id": "T.VAL"}), "value-invalid")
+        assert error.detail == "the address ends in `.VAL`, the value field of the record before it"
+        assert error.remedy == "state the record; its value field is served with it"
+
+    def test_the_value_field_of_a_stated_record_is_refused_too(self, tmp_path: Path) -> None:
+        files = _with_channels({"id": "T"}, {"id": "T.VAL"})
+        error = _rule(tmp_path, files, "value-invalid")
+        assert error.record_id == "T.VAL"
+
+    @pytest.mark.parametrize("address", ["T.DESC", "T.HIGH", "T.VALUE", "TVAL", "T.VAL.X"])
+    def test_another_field_name_is_a_channel_of_its_own(self, tmp_path: Path, address: str) -> None:
+        result = _run(tmp_path, _with_channels({"id": address}))
+        assert result.ok, _lines(result)
+
     def test_a_precision_of_17_is_accepted(self, tmp_path: Path) -> None:
         assert _run(tmp_path, _with_channels({"id": "T", "precision": 17})).ok
 
