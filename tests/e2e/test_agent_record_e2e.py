@@ -1244,15 +1244,19 @@ def _restart_and_rewrite_keep_counts(stack: Stack, checks: list[tuple[str, set[s
     _read_replay_once(stack)
 
 
-def _day_exported_on_host(stack: Stack, today: date) -> date:
-    """Close *today*, the day the case started writing, with the jobs clock;
-    its Parquet file and mark on the host, once."""
-    if datetime.now(UTC).date() != today:
-        pytest.fail(
-            f"the case crossed UTC midnight (started {today}): its facts span two"
-            " arrival days, so the one-day export cannot be judged; re-run it"
-        )
-    stack.env[JOBS_CLOCK_ENV] = (today + timedelta(days=1)).isoformat()
+def _day_exported_on_host(stack: Stack, started_on: date) -> date:
+    """Close every day the case wrote on, with the jobs clock; each one's
+    Parquet file and mark on the host, once.
+
+    The record files a fact under the UTC day it arrived, and the case writes
+    for minutes: one that runs past UTC midnight has facts on two days. The
+    jobs clock is set past the later one, so both are closed and judged.
+
+    Returns:
+        The day the case started on, which holds its first facts.
+    """
+    last = datetime.now(UTC).date()
+    stack.env[JOBS_CLOCK_ENV] = (last + timedelta(days=1)).isoformat()
     # `up` recreates agent-record with the clock passed through; its start-up
     # jobs export every closed day before health reports them ready.
     _up(stack)
@@ -1262,33 +1266,44 @@ def _day_exported_on_host(stack: Stack, today: date) -> date:
     export = health["export"]
     assert export.get("last_error") is None, export
     assert export.get("lag_days") == 0, export
-    assert export.get("last_exported_day") == today.isoformat(), export
-    assert today in exported_days(stack.archive_root)
-
-    day_dir = stack.archive_root / today.isoformat()
-    parquet = day_dir / EXPORT_SUBDIR / EXPORT_FILE
-    try:
-        exported = parquet.is_file()
-    except PermissionError:
-        exported = False
-    assert exported, (
-        f"no Parquet file for {today} the host can read: {parquet}\n{_listing(day_dir)}"
-    )
-    lines = [json.loads(x) for x in (day_dir / MANIFEST_NAME).read_text().splitlines() if x]
-    marks = [x for x in lines if x.get("kind") == "agent_record_day"]
-    assert len(marks) == 1 and marks[0]["day"] == today.isoformat(), lines
-    files = [
-        x for x in lines if x.get("kind") == "file" and x.get("path", "").endswith(EXPORT_FILE)
-    ]
-    assert len(files) == 1, lines
-    assert files[0]["sha256"] == hashlib.sha256(parquet.read_bytes()).hexdigest(), files
-    assert marks[0]["rows"] == files[0]["rows"] > 0, lines
-    assert lines.index(marks[0]) > lines.index(files[0]), "the day mark is not last"
+    exported = sorted(exported_days(stack.archive_root))
+    assert started_on in exported, (started_on, exported)
+    assert all(started_on <= day <= last for day in exported), (started_on, last, exported)
+    assert export.get("last_exported_day") == exported[-1].isoformat(), export
+    for day in exported:
+        # The case wrote from its first day on; a later day may hold nothing.
+        _assert_day_archived(stack, day, holds_facts=day == started_on)
 
     rerun = httpx.post(f"{stack.url}/jobs/export", auth=stack.operator_auth(), timeout=120)
     assert rerun.status_code == 200, rerun.text
     assert rerun.json().get("exported") == [], f"a day was exported twice: {rerun.json()}"
-    return today
+    return started_on
+
+
+def _assert_day_archived(stack: Stack, day: date, *, holds_facts: bool) -> None:
+    """*day*'s one day mark in the manifest, last. A day with facts has its
+    Parquet file, readable on the host, and one file line counting the same
+    rows; a day without has the mark at no rows and no file."""
+    day_dir = stack.archive_root / day.isoformat()
+    parquet = day_dir / EXPORT_SUBDIR / EXPORT_FILE
+    lines = [json.loads(x) for x in (day_dir / MANIFEST_NAME).read_text().splitlines() if x]
+    marks = [x for x in lines if x.get("kind") == "agent_record_day"]
+    assert len(marks) == 1 and marks[0]["day"] == day.isoformat(), lines
+    files = [
+        x for x in lines if x.get("kind") == "file" and x.get("path", "").endswith(EXPORT_FILE)
+    ]
+    if not holds_facts and marks[0]["rows"] == 0:
+        assert files == [] and not parquet.exists(), lines
+        return
+    try:
+        exported = parquet.is_file()
+    except PermissionError:
+        exported = False
+    assert exported, f"no Parquet file for {day} the host can read: {parquet}\n{_listing(day_dir)}"
+    assert len(files) == 1, lines
+    assert files[0]["sha256"] == hashlib.sha256(parquet.read_bytes()).hexdigest(), files
+    assert marks[0]["rows"] == files[0]["rows"] > 0, lines
+    assert lines.index(marks[0]) > lines.index(files[0]), "the day mark is not last"
 
 
 def _listing(directory: Path) -> str:
