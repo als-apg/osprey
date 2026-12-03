@@ -4229,10 +4229,13 @@ def _build_repo(
     """
     from osprey.deployment.errors import CapturedProcessError
     from osprey.deployment.subprocess_capture import diagnose_captured_failure
+    from osprey.integrations.canopy.stage import SCREEN_SETS_ENV, screen_sets_env
 
     from .build_profile import resolve_build_document
     from .build_profile_canopy import (
+        declared_sets,
         repo_home_screen_errors,
+        repo_screen_set_warnings,
         unstaged_panel_error,
         without_unstaged_panel,
     )
@@ -4387,6 +4390,9 @@ def _build_repo(
             # Advisory: UTC is a legal, reproducible choice, and `config.yml`
             # carries it whether chosen or defaulted, so the build reminds.
             *system_timezone_reminders(build_profile.config),
+            # A declared screen set this machine does not hold, and the home
+            # screen left unjudged with it.
+            *repo_screen_set_warnings(build_profile, repo_root, profile_overlays),
         ]
         # The catalog is what `provider:` may name: the build renders its
         # entries into `api.providers`, so a name absent from it reaches a
@@ -4490,6 +4496,9 @@ def _build_repo(
                 venv=None,
                 repo_root=repo_root,
                 stream=stream,
+                # The staging step holds the library's navigation to the
+                # screen sets this profile declares.
+                step_env={SCREEN_SETS_ENV: screen_sets_env(declared_sets(build_profile.config))},
             )
         # A panel kept for a payload that pre_build then did not stage would
         # ship with no CANOPY behind it.

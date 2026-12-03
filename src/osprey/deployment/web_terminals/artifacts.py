@@ -49,6 +49,7 @@ from osprey.deployment.web_terminals.roster import (
     referenced_render_project_dirs,
     render_stop_grace,
     rendered_configs,
+    renders_declaring_panel,
     renders_needing_archiver_ca_bundles,
     renders_needing_archiver_credentials,
     renders_needing_ariel_mirror,
@@ -1224,6 +1225,7 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         resolve_facility_bundle_dir,
         shared_corpus_gid,
     )
+    from osprey.integrations.canopy import PANEL_ID as CANOPY_PANEL
     from osprey.utils.facility import facility_name
     from osprey.utils.workspace import TIERS_DIRNAME
 
@@ -1253,6 +1255,9 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
             config, root
         ),
         "facility_bundle_renders": renders_needing_facility_bundle(config, root),
+        # The renders that show the screen viewer: each binds the declared
+        # screen sets into its library.
+        "canopy_renders": renders_declaring_panel(config, root, CANOPY_PANEL),
         # A pure read, like every other disk-derived input here: the deploy path
         # provisions the bundle directory before this render (see
         # deploy_up_web_terminals), and this asks what group it ended up with so

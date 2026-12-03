@@ -47,7 +47,9 @@ The library and its report
   viewer's sidebar (see :ref:`canopy-library-navigation`).
 
 Nothing else belongs in that directory, and ``osprey build`` refuses any other
-entry by name.
+entry by name. Screens a tool generates on the host stay out of git and are
+served beside the committed ones as a screen set
+(:ref:`canopy-library-screen-sets`).
 
 One rule keeps the two honest: **every change to the screens is one commit
 together with the regenerated report**. ``osprey build`` checks that the report
@@ -299,7 +301,63 @@ viewer would not draw as written: a file that is not a JSON list of such
 entries, one over 256 KiB, nested deeper than 8 levels or holding more than
 2000 entries, a label over 120 characters, or a ``screen`` the library does not
 hold. The file has to be a regular file; a symlink or a directory of that name
-is refused.
+is refused. An entry may name a screen of a
+:ref:`screen set <canopy-library-screen-sets>`; the build holds it to the
+set's directory.
+
+.. _canopy-library-screen-sets:
+
+Serve screens the host generates
+--------------------------------
+
+Some screens are written by a tool, not by a person: one per rack, per
+device or per channel group, generated from the facility's own data, in the
+thousands, and regenerated whenever that data changes. Such a set does not
+belong in git or in the image. Keep it in a directory on the host and declare
+it in the profile as a **screen set**:
+
+.. code-block:: yaml
+
+   config:
+     web.panels.canopy.screen_sets:
+       generated: var/canopy/generated
+     web.panels.canopy.home_screen: generated/home/overview
+
+Each entry maps a folder name to a directory, relative to the repository root
+or absolute. Every web terminal that shows CANOPY binds the directory
+read-only as ``screens/<folder>/`` of its library, so the file
+``var/canopy/generated/home/overview.screen.json`` is the screen
+``generated/home/overview``: in the sidebar, as a home screen and in
+``navigation.json``, like a committed one. A terminal
+sees a regenerated set without a restart. A path under ``var/`` is already
+outside git in a deployment ``osprey init`` set up; ignore any other
+directory inside the repository yourself.
+
+The folder name is one name, and the committed library must not hold
+``screens/<folder>``: the build refuses a set that would hide committed
+screens. The directory must lie outside ``web/canopy/library``.
+
+``osprey build`` and ``osprey validate`` judge ``home_screen`` and
+``navigation.json`` against the committed library and the declared sets
+together. On a machine that does not hold a set's directory, such as a
+laptop or a CI runner, an entry of that set cannot be judged; the build goes
+through and names what it left unjudged in a warning. On the host, where the
+directory exists, a missing screen is refused like any other. ``osprey up``
+creates a missing directory empty and warns that the set holds no screen, so
+the terminals start before the set was ever generated.
+
+Three things stay with you:
+
+- Generating the set, and regenerating it, is your tool's job. OSPREY reads
+  the directory and never writes into it.
+- The report does not cover a set, and neither does review of a shared
+  screen. Nobody reads the diff of a generated set, so what its screens can
+  write is decided by the generator. Every write from a screen still passes
+  the writes gate of the user's project (:doc:`canopy`).
+- A set is served in the web terminals. ``osprey web`` on your own machine
+  shows the committed library only.
+- A facility collection names committed screens only: the image build checks
+  the collections against the library in the image, which holds no set.
 
 Facility collections
 --------------------
@@ -329,8 +387,10 @@ when:
   in case, or an SVG (SVG is markup a browser runs; convert it to a raster
   image);
 - ``navigation.json`` is not a navigation the viewer draws as written, or
-  names a screen the library does not hold (see
-  :ref:`canopy-library-navigation`);
+  names a screen that neither the library nor a screen set on this machine
+  holds (see :ref:`canopy-library-navigation`);
+- a screen set is named like a folder the committed library holds under
+  ``screens/`` (see :ref:`canopy-library-screen-sets`);
 - a file is not readable by other users, or is writable by them. The refusal
   prints the ``chmod -R o+rX,o-w`` command that fixes it.
 

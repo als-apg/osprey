@@ -3838,8 +3838,28 @@ keys:
       CANOPY_HOME_SCREEN. Unset or empty passes nothing, and CANOPY opens its
       first screen; an id the library does not hold is refused by `osprey
       build` and `osprey validate`, and warned about and passed as nothing by
-      the sidecar.
+      the sidecar. An id below the folder of a declared screen set
+      (`web.panels.canopy.screen_sets`) is held to that set's directory, and
+      only warned about on a machine that does not hold the directory.
     default: '""'
+  web.panels.canopy.screen_sets:
+    rendered: false
+    data-map: true
+    evidence: 'SCREEN_SETS_KEY = "web\.panels\.canopy\.screen_sets"'
+    note: >-
+      Screens the host holds outside the repository, as a map from a folder
+      name to a directory (relative to the repository root, or absolute). Each
+      directory is bound read-only at `screens/<folder>/` of the screen
+      library in every web terminal whose project shows the CANOPY panel, so
+      its screens have ids `<folder>/...`. `osprey build` and `osprey
+      validate` hold `home_screen` and the library's `navigation.json` to the
+      committed library and these sets together, refuse a folder name the
+      committed library already holds, and warn instead of refusing where the
+      machine does not hold a set's directory. The start verbs create a
+      missing directory empty. Writing the set is the deployment's own job;
+      the library report does not cover it. Not rendered: no preset has such
+      a set.
+    default: {}
   web.panels.canopy.vole_bytes_max:
     evidence: 'settings\.get\("vole_bytes_max"'
     note: >-

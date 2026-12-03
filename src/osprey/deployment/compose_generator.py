@@ -6004,6 +6004,113 @@ def ensure_canopy_value_set_dirs(repo_root, config, relative_to=None):
     return gid
 
 
+def configured_canopy_screen_sets(config, repo_root):
+    """The screen sets a deployment's config declares for the screen viewer.
+
+    ``web.panels.canopy.screen_sets`` of the DEPLOY config, read through the
+    one reader the build judges it with
+    (:func:`osprey.integrations.canopy.library.declared_screen_sets`): the
+    sets that are well-formed, in the order written. The build has refused
+    the rest.
+
+    :param config: The parsed deploy config
+    :type config: dict
+    :param repo_root: The deployment repo root a relative directory is read against
+    :type repo_root: str | pathlib.Path
+    :return: The declared sets
+    :rtype: tuple[osprey.integrations.canopy.library.ScreenSet, ...]
+    """
+    from osprey.integrations.canopy import LIBRARY_SUBPATH
+    from osprey.integrations.canopy.library import configured_screen_sets
+
+    return configured_screen_sets(config, repo_root, Path(repo_root) / LIBRARY_SUBPATH)
+
+
+def canopy_screen_set_mounts(config, container_project_dir):
+    """The read-only binds that serve the declared screen sets to one web terminal.
+
+    One compose volume string per set of ``web.panels.canopy.screen_sets``:
+    the host directory, bound at ``screens/<folder>/`` of the screen library
+    below *container_project_dir*, which is where the terminal's CANOPY reads
+    its library (:data:`osprey.integrations.canopy.LIBRARY_SUBPATH`). The
+    viewer then lists the set as one more folder of the library, and a screen
+    of it has the id ``<folder>/<path>``. Reads no filesystem. A directory
+    written with an environment reference is passed on as written, for the
+    compose runtime to read.
+
+    :param config: The parsed deploy config
+    :type config: dict
+    :param container_project_dir: The terminal's in-container project root
+    :type container_project_dir: str
+    :return: Compose volume strings, in the order the sets are written
+    :rtype: list[str]
+    """
+    from osprey.integrations.canopy import LIBRARY_SUBPATH
+    from osprey.integrations.canopy.library import SCREENS_DIRNAME
+
+    screens = PurePosixPath(container_project_dir) / LIBRARY_SUBPATH.as_posix() / SCREENS_DIRNAME
+    return [
+        "{}:{}:ro".format(
+            screen_set.source
+            if screen_set.path is None
+            else repo_relative_mount_source(screen_set.source),
+            (screens / screen_set.name).as_posix(),
+        )
+        for screen_set in configured_canopy_screen_sets(config, ".")
+    ]
+
+
+def ensure_canopy_screen_set_dirs(repo_root, config):
+    """Create the directory of every declared screen set the host does not hold yet.
+
+    Every web terminal that shows the screen viewer binds each set's directory
+    read-only, and a missing bind source either stops the container (podman)
+    or is created root-owned by the daemon (docker), where the facility's own
+    tooling could then not write the set. So the web-terminal deploy creates
+    a missing directory, empty, before compose runs (the start verbs are
+    as-built, so the build is not the place), and warns about a set with no
+    screen in it: the terminals start, the viewer shows an empty folder, and a home
+    screen of that set falls back to the library's first screen. Writing the
+    set is the facility's job and needs no restart. A directory that cannot be
+    created warns and the deploy goes on.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param config: The parsed deploy config
+    :type config: dict
+    :return: The directories of the declared sets, created or found
+    :rtype: list[pathlib.Path]
+    """
+    from osprey.integrations.canopy.library import SCREEN_SETS_KEY, SCREEN_SUFFIX
+
+    found = []
+    for screen_set in configured_canopy_screen_sets(config, repo_root):
+        if screen_set.path is None:
+            continue
+        try:
+            screen_set.path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning(
+                f"Screen set {screen_set.name!r} ({SCREEN_SETS_KEY}): cannot create "
+                f"{screen_set.path}: {exc}. Every web terminal that shows the screen viewer "
+                "binds it and may not start."
+            )
+            continue
+        found.append(screen_set.path)
+        holds_a_screen = any(
+            name.endswith(SCREEN_SUFFIX)
+            for _directory, _subdirs, names in os.walk(screen_set.path)
+            for name in names
+        )
+        if not holds_a_screen:
+            logger.warning(
+                f"Screen set {screen_set.name!r} ({SCREEN_SETS_KEY}): {screen_set.path} holds "
+                "no screen. The viewer shows an empty folder until the set is written there; "
+                "a running terminal sees it without a restart."
+            )
+    return found
+
+
 #: The holders' write-ledger directory under the state zone: where a program's
 #: connector child spends its authorization's steps, and where the holder
 #: writes the requests a person approves. One directory per deployment; a
