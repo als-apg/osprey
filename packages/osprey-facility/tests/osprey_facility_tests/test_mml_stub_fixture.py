@@ -194,8 +194,8 @@ MAIN_PROMPTS = [
 ]
 
 #: How many names each placement checks: four link entries, seven prompts and
-#: the two functions the stand-ins call.
-CHECKED = [13.0]
+#: the three functions the stand-ins and the recorders call.
+CHECKED = [14.0]
 
 
 def caught(site, catch, handler, identifier, message, stack) -> dict[str, Any]:

@@ -8,5 +8,8 @@ pass the shadow check stopped its session
 pass the defaults session ends by itself
 pass the defaults session exits 0
 pass the defaults session ran to its end
-checks: 9
+pass the readings session ends by itself
+pass the readings session exits 0
+pass the readings session ran to its end
+checks: 12
 failed: 0
