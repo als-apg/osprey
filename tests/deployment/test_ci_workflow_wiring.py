@@ -5919,6 +5919,11 @@ def test_the_pinned_cli_action_installs_and_verifies_the_one_pinned_version() ->
     assert "scripts/pinned_claude.py --pin" in run
     # The resolver is the verification: it fails the step when nothing reports the pin.
     assert re.search(r"scripts/pinned_claude\.py\)", run), "the action never resolves the CLI"
+    # npm leaves the executable out, exiting 0, when its download stalls: an
+    # install the resolver refuses is removed and made again, each download bounded.
+    assert re.search(r"if dir=\"\$\(uv run --locked python scripts/pinned_claude\.py\)\"", run)
+    assert 'npm uninstall -g "@anthropic-ai/claude-code"' in run
+    assert "NPM_CONFIG_FETCH_TIMEOUT=" in run
     assert '>> "$GITHUB_PATH"' in run
 
 
