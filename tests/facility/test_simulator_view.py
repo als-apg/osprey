@@ -42,7 +42,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.pairing import simulated_pairs
 from osprey_facility.records import FacilityRecords
 from osprey_facility.render import FACILITY_FILE
-from tests._builds import init_project
+from tests._builds import copy_build, init_project, run_build
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -750,6 +750,7 @@ def test_scenarios_carry_every_scenario_and_its_blocks(
             "archiver",
             "logbook",
             "sessions",
+            "requests",
             "drivers",
             "couple",
             "noise",
@@ -762,6 +763,52 @@ def test_scenarios_carry_every_scenario_and_its_blocks(
     authored = yaml.safe_load((source / "rf-thermal-live.yaml").read_text())
     for block in ("drivers", "couple", "noise"):
         assert live[block] == authored[block]
+
+
+def test_a_scenarios_requests_survive_osprey_build_into_the_view(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    requests = [
+        {
+            "kind": "machine_data",
+            "title": "Archive the RF cavity temperatures",
+            "text": "Please add the cavity temperatures to the archiver.",
+            "sender": "alice",
+            "when": {"days_ago": 3, "time": "14:20:00"},
+            "facts": {"channel": "SR:RF:VOLT"},
+            "origin": "limits",
+            "thread": [
+                {"author": "bob", "when": {"days_ago": 2, "time": "08:05:00"}, "text": "Done."}
+            ],
+            "outcome": {"state": "declined", "by": "bob", "reason": "Already archived."},
+        },
+        {
+            "kind": "notice",
+            "title": "Archiver maintenance Thursday",
+            "text": "The archiver is read-only from 08:00 to 10:00.",
+            "sender": "bob",
+            "when": {"days_ago": 1, "time": "17:00:00"},
+        },
+    ]
+    repo = copy_build(built_demo.repo, tmp_path)
+    facility_dir = repo / built_demo.facility_dir.relative_to(built_demo.repo)
+    scenario = facility_dir / "simulation" / "scenarios" / "requests-only.yaml"
+    scenario.write_text(
+        yaml.safe_dump({"description": "Requests only.", "requests": requests}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    result = run_build(repo, "--skip-lifecycle")
+
+    assert result.exit_code == 0, result.output
+    (entry,) = [
+        e
+        for e in _view(repo / built_demo.build_dir.relative_to(built_demo.repo), SCENARIOS)[
+            "scenarios"
+        ]
+        if e["name"] == "requests-only"
+    ]
+    assert entry == {"name": "requests-only", "description": "Requests only.", "requests": requests}
 
 
 def test_each_attached_file_is_a_byte_copy_beside_the_scenarios(

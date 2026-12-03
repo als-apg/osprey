@@ -21,7 +21,6 @@ one helper makes that class of drift impossible.
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,12 +30,15 @@ from osprey.agent_runner.tool_names import OPEN_MODE_EGRESS_TOOLS
 from osprey.apps.manifest import is_write_method, launch_token_env
 from osprey.bluesky_bridge_connection import lane_env_prefix
 from osprey.deployment.errors import DeploymentError
+from osprey.deployment.proxy_env import (  # noqa: F401  (re-exported)
+    PROXY_ENV_NAMES,
+    proxy_env_names_with_a_value,
+)
 from osprey.deployment.web_terminals.auth_credentials import (
     AUTH_ENV_FILENAME,
     terminal_secret_var,
 )
 from osprey.deployment.web_terminals.render import (
-    PROXY_ENV_NAMES,
     _auth_tls_context,
     clear_nginx_templates_dir,
     render_web_terminals,
@@ -49,6 +51,7 @@ from osprey.deployment.web_terminals.roster import (
     referenced_render_project_dirs,
     render_stop_grace,
     rendered_configs,
+    renders_declaring_panel,
     renders_needing_archiver_ca_bundles,
     renders_needing_archiver_credentials,
     renders_needing_ariel_mirror,
@@ -65,7 +68,7 @@ from osprey.deployment.web_terminals.roster import (
     settings_json_deny_entries,
     settings_json_is_rendered,
 )
-from osprey_connectors.dotenv import ENV_LOCAL_FILENAME, merge_chain, parse_dotenv_file
+from osprey_connectors.dotenv import ENV_LOCAL_FILENAME, parse_dotenv_file
 from osprey_connectors.types import WRITES_KEY
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -1151,25 +1154,6 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
-def proxy_env_names_with_a_value(root: Path) -> tuple[str, ...]:
-    """The members of :data:`PROXY_ENV_NAMES` compose will interpolate to a value.
-
-    Read where compose reads them, in its order: this process's environment
-    first, then the merged env chain. A name that resolves to nothing there
-    is left out, so the render writes it under neither spelling.
-
-    Args:
-        root: The deployment repo root, which holds the env chain.
-
-    Returns:
-        The names with a non-blank value, in :data:`PROXY_ENV_NAMES` order.
-    """
-    chain = merge_chain(root)
-    return tuple(
-        name for name in PROXY_ENV_NAMES if os.environ.get(name, chain.get(name, "")).strip()
-    )
-
-
 def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     """Every disk-derived input the deploy hands :func:`render_web_terminals`.
 
@@ -1224,6 +1208,7 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         resolve_facility_bundle_dir,
         shared_corpus_gid,
     )
+    from osprey.integrations.canopy import PANEL_ID as CANOPY_PANEL
     from osprey.utils.facility import facility_name
     from osprey.utils.workspace import TIERS_DIRNAME
 
@@ -1253,6 +1238,9 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
             config, root
         ),
         "facility_bundle_renders": renders_needing_facility_bundle(config, root),
+        # The renders that show the screen viewer: each binds the declared
+        # screen sets into its library.
+        "canopy_renders": renders_declaring_panel(config, root, CANOPY_PANEL),
         # A pure read, like every other disk-derived input here: the deploy path
         # provisions the bundle directory before this render (see
         # deploy_up_web_terminals), and this asks what group it ended up with so

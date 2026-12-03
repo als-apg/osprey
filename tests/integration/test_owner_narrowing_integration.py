@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -137,11 +137,12 @@ class _RecordingInProcessConnector(VAInProcessConnector):
         self.puts: list[tuple[str, Any]] = []
         self.after_first_put: Callable[[], None] | None = None
 
-    def _put(self, channel_address: str, value: Any) -> None:
-        super()._put(channel_address, value)
-        self.puts.append((channel_address, value))
-        if len(self.puts) == 1 and self.after_first_put is not None:
+    def _put(self, values_by_address: Mapping[str, Any]) -> float:
+        t_s = super()._put(values_by_address)
+        self.puts.extend(values_by_address.items())
+        if len(self.puts) == len(values_by_address) and self.after_first_put is not None:
             self.after_first_put()
+        return t_s
 
 
 class _Params(BaseModel):

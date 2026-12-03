@@ -47,6 +47,7 @@ from osprey.deployment.compose_generator import (
     WEB_TERMINAL_CHANNEL_SNAPSHOT,
     WRITE_LEDGER_VIEW_CONTAINER_DIR,
     WRITE_REQUESTS_CONTAINER_DIR,
+    canopy_screen_set_mounts,
     canopy_value_sets_relpath,
     configured_ariel_mirror_path,
     deployed_app_audit_identities,
@@ -64,6 +65,7 @@ from osprey.deployment.control_identity import (
     CONTROL_IDENTITY_CONTAINER_DIR,
     CONTROL_IDENTITY_CONTAINER_PATH,
 )
+from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import is_loopback_bind
 from osprey.deployment.upstream_images import upstream_image
 from osprey.deployment.web_terminals.auth_credentials import (
@@ -272,13 +274,6 @@ TERMINAL_SECRET_HEADER = "X-Osprey-Terminal-Secret"  # noqa: S105 -- names a hea
 #: referenced another. Kept under a render-side name because the templates and
 #: the render errors below refer to it by that name.
 TERMINAL_SECRET_ENV_PREFIX = TERMINAL_SECRET_VAR_PREFIX
-
-#: The proxy settings every outbound container of this stack is handed, in the
-#: spelling the deploy env chain carries them under. Each one that has a value
-#: reaches the login service and every terminal under this name and under its
-#: lowercase twin, both interpolated from this name; one with no value reaches
-#: neither under either spelling.
-PROXY_ENV_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 
 #: Output-relative directory the per-user nginx *templates* land in — mounted
 #: read-only at ``/etc/nginx/templates``, where the base image's entrypoint
@@ -920,6 +915,7 @@ def render_web_terminals(
     graphdb_renders: set[str] | None = None,
     facility_bundle_renders: set[str] | None = None,
     facility_bundle_gid: int | None = None,
+    canopy_renders: set[str] | None = None,
     ariel_mirror_renders: set[str] | None = None,
     ariel_mirror_gid: int | None = None,
     archiver_credential_renders: dict[str, tuple[str, ...]] | None = None,
@@ -1095,6 +1091,14 @@ def render_web_terminals(
             the renders whose channel directory blocks name a host CA file under
             ``tls.ca_bundle``, mounted as ``archiver_ca_bundle_renders`` mounts
             the archiver's. ``None`` emits no mount.
+        canopy_renders: Render names whose project shows the CANOPY panel
+            (:func:`osprey.deployment.web_terminals.roster.renders_declaring_panel`).
+            Each such user's service binds every screen set the deploy config
+            declares under ``web.panels.canopy.screen_sets`` read-only into its
+            screen library
+            (:func:`osprey.deployment.compose_generator.canopy_screen_set_mounts`).
+            Resolved from disk and passed in for the same reason as
+            ``dispatcher_renders``. ``None`` emits no mount.
         phoebus_handle_renders: Render names whose project runs a Phoebus
             MCP server and does not set ``phoebus.require_handle: false`` (see
             :func:`osprey.deployment.web_terminals.roster.renders_needing_phoebus_handles`).
@@ -1515,6 +1519,15 @@ def render_web_terminals(
                     _container_mirror_dir(root, entry["container_project_dir"])
                     if entry["render"] in (ariel_mirror_renders or set())
                     else None
+                ),
+                # The declared screen sets, bound read-only into THIS user's
+                # screen library when its project shows the screen viewer. Per
+                # service for the bundle's reason: the library sits under the
+                # render's own container_project_dir.
+                "screen_set_mounts": (
+                    canopy_screen_set_mounts(root, entry["container_project_dir"])
+                    if entry["render"] in (canopy_renders or set())
+                    else []
                 ),
                 # Whether this user's container carries PHOEBUS_REQUIRE_HANDLE=1,
                 # which makes the Phoebus MCP server refuse the implicit

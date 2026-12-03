@@ -18,6 +18,20 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-03
+
+### Added
+
+- A command's seed states `momentary: {for_s}`, the seconds the simulated command reads a written value before its nominal; the build stops `seed-invalid` or `value-invalid` on a misplaced one.
+- A scenario states `requests`, the requests and notices people filed before it starts, each with its kind, sender, time, facts, origin, thread and outcome; the build stops `value-invalid` on an unknown kind, a decline without a reason, or a notice accepted, made live or declined.
+- A wiring slice states a `factor`, what one magnet gives of its design at the same setpoint (a finite number above 0, absent means 1); the build stops `pair-invalid` on any other.
+- A waveform's seed states `nominal_file`, a text file of its start value by its path relative to the facility tree, in place of an inline `nominal`; the build stops `seed-invalid` or `value-invalid` on a path or a file that does not fit.
+
+### Changed
+
+- The package requires `osprey-connectors>=2026.12.0`, the framework's own floor.
+- A model's `inputs` may name a channel no model wires, not only a record another model wires; an address that is no channel of the facility still stops the build `reference-missing`.
+
 ## [2026.11.2] - 2026-11-29
 
 ### Added

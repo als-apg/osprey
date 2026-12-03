@@ -799,7 +799,7 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 #     services:
 #       corrector-trim:          # a container key from its app.yml
 #         network: host          # bridge | host
-#         env: [HTTP_PROXY]      # host variables passed through
+#         env: [TRIM_LOG_LEVEL]  # host variables passed through
 #
 # A login (tiers/<name>.yml) chooses what its card shows: `apps: {<name>:
 # {shown: false}}`, and `lists: own` to show only what it names.

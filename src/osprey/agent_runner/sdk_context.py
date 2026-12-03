@@ -28,8 +28,9 @@ try:
         PermissionResultDeny,
         PermissionUpdate,
     )
-    from claude_agent_sdk.types import CanUseTool, SystemPromptPreset
+    from claude_agent_sdk.types import CanUseTool, PermissionRuleValue, SystemPromptPreset
 except ImportError:
+    PermissionRuleValue = None  # type: ignore[assignment,misc]
     PermissionResultAllow = object  # type: ignore[assignment,misc]
     PermissionResultDeny = object  # type: ignore[assignment,misc]
     PermissionUpdate = None  # type: ignore[assignment,misc]

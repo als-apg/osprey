@@ -689,7 +689,7 @@ class TestResolveEnvBlockRegression:
             "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5",
             "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
             "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
-            "ANTHROPIC_MODEL": "claude-sonnet-5",
+            "ANTHROPIC_MODEL": "claude-sonnet-5-5",
         }
 
     def test_env_block_regression_custom_provider(self):

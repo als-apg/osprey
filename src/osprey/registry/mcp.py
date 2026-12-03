@@ -139,6 +139,14 @@ class ServerDefinition:
     # exactly one of side-effecting (refused in plan mode unless
     # ``plan_mode_allowed``) or an audited read.
     audited_reads: list[str] = field(default_factory=list)
+    # Approval-gated tools whose approval may stand for the rest of a chat
+    # session, by short tool name, and the words the approval card names them
+    # by. A subset of ``permissions_ask``, so every side-effect consumer still
+    # counts them; the settings render leaves them out of the static ``ask``
+    # list and the approval hook steps aside for them, which is what lets a
+    # session allow rule take effect (see :func:`session_ask_groups`).
+    session_ask: list[str] = field(default_factory=list)
+    session_ask_label: str = ""
     # The tools a custom server declares as writes (``mcp_servers.<n>.writes``),
     # bare names in declared order. ``None`` is a server with no list (it keeps
     # its whole-server hook rule); ``()`` is one that declares nothing writes.
@@ -946,6 +954,23 @@ def derive_panel_servers(
                 f"Sidecar panel {panel_id!r} names {stray} in mcp_writes but not in mcp_ask; "
                 "a tool that writes the machine is one the operator is asked about."
             )
+        stray = sorted(set(panel.mcp_session) - set(panel.mcp_ask))
+        if stray:
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} names {stray} in mcp_session but not in mcp_ask; "
+                "a session approval is an answer to a tool the operator is asked about."
+            )
+        governed = sorted(set(panel.mcp_session) & set(panel.mcp_writes))
+        if governed:
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} names {governed} in both mcp_session and "
+                "mcp_writes; a tool that writes the machine is never approved for a session."
+            )
+        if panel.mcp_session and not panel.mcp_session_label.strip():
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} declares mcp_session without mcp_session_label; "
+                "the approval card names what a session approval covers."
+            )
         derived[panel_id] = ServerDefinition(
             name=panel_id,
             module="",
@@ -957,6 +982,8 @@ def derive_panel_servers(
             condition=f"{PANEL_DECLARED_CONDITION_PREFIX}{panel_id}",
             permissions_allow=list(panel.mcp_allow),
             permissions_ask=list(panel.mcp_ask),
+            session_ask=list(panel.mcp_session),
+            session_ask_label=panel.mcp_session_label,
             hooks_pre=[
                 HookRule(
                     matcher=f"mcp__{panel_id}__{tool}",
@@ -1291,8 +1318,13 @@ def rule_carries_both_write_hooks(hooks: list[dict]) -> bool:
     it. The approval entry counts in either budget (:data:`_APPROVAL`,
     :data:`_APPROVAL_PREFLIGHT`); the commands differ by ``--budget``.
     """
+    return rule_carries_writes_check(hooks) and rule_carries_approval(hooks)
+
+
+def rule_carries_approval(hooks: list[dict]) -> bool:
+    """Whether a resolved hook rule's ``hooks`` run an approval hook, in either budget."""
     approval = {_APPROVAL.command, _APPROVAL_PREFLIGHT.command}
-    return rule_carries_writes_check(hooks) and any(h.get("command") in approval for h in hooks)
+    return any(h.get("command") in approval for h in hooks)
 
 
 # ---------------------------------------------------------------------------
@@ -2575,6 +2607,8 @@ def _server_to_dict(sdef: ServerDefinition, ctx: dict) -> dict:
         "permissions_ask": permissions_ask,
         "fixed_allow": list(sdef.fixed_allow),
         "fixed_ask": fixed_ask,
+        "session_ask": list(sdef.session_ask),
+        "session_ask_label": sdef.session_ask_label,
         "hooks_pre": hooks_pre,
         "hooks_post": hooks_post,
         "is_custom": sdef.is_external and sdef.name not in FRAMEWORK_SERVERS,

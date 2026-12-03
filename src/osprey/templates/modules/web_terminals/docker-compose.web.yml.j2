@@ -114,6 +114,12 @@
           "agent_record_login_digest": str | None,
                                         # its sha256, the `agent_record_digest_label` label;
                                         #   None (a render outside the deploy path) emits none.
+          "screen_set_mounts": [str, ...],
+                                        # one read-only bind per screen set the deploy config
+                                        #   declares (`web.panels.canopy.screen_sets`), into
+                                        #   this user's screen library; empty when its project
+                                        #   does not show the screen viewer or none is declared.
+                                        #   Built by compose_generator.canopy_screen_set_mounts().
           "extra_mounts": [str, ...],   # resolved by resolve_cards() from the render's
                                         #   `extra_mounts` -> extra per-user `volumes:` lines
                                         #   (compose volume strings, e.g. "/opt/data:/app/data:ro").
@@ -1647,6 +1653,14 @@ services:
       # The deploy provisions it setgid + group-writable, and the entrypoint
       # joins its group ({{ value_sets_env }} above).
       - {{ value_sets_source }}:{{ svc.container_project_dir }}/{{ value_sets_relpath }}
+{%- for mount in svc.screen_set_mounts %}
+{%- if loop.first %}
+      # The DEPLOYMENT's declared screen sets, READ-ONLY: screens the host
+      # holds outside the repository, each served as one folder of this
+      # terminal's screen library. The deploy creates a missing directory.
+{%- endif %}
+      - {{ mount }}
+{%- endfor %}
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The

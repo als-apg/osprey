@@ -1013,6 +1013,33 @@ async def test_configured_health_suffixes_and_engineer_property(tmp_path: Path) 
     assert ioc["ports"] is None
 
 
+async def test_a_listed_health_suffix_keeps_the_default_of_every_other_role(
+    tmp_path: Path,
+) -> None:
+    FakeDirectory.records = _records(
+        _record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:hb"), _record("SR:IOC-A:UPTIME")
+    )
+    display = {"server_health_suffixes": {"heartbeat": ":hb"}}
+    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "display": display}), tmp_path)
+
+    ioc = await page.server_facts("ioc-a")
+
+    assert ioc["health_channels"] == [
+        {"name": "SR:IOC-A:UPTIME", "role": "uptime"},
+        {"name": "SR:IOC-A:hb", "role": "heartbeat"},
+    ]
+
+
+async def test_a_null_health_suffix_looks_up_no_channel_for_the_role(tmp_path: Path) -> None:
+    FakeDirectory.records = _records(_record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:UPTIME"))
+    display = {"server_health_suffixes": {"uptime": None}}
+    page = _facts(_config(tmp_path, LIVE_BUILD, {**FACILITY, "display": display}), tmp_path)
+
+    ioc = await page.server_facts("ioc-a")
+
+    assert ioc["health_channels"] == [{"name": "SR:IOC-A:HEARTBEAT", "role": "heartbeat"}]
+
+
 async def test_a_suffix_list_assigns_no_role_and_the_default_roles_apply(tmp_path: Path) -> None:
     FakeDirectory.records = _records(
         _record("SR:BPM1"), _record("SR:IOC-A:HEARTBEAT"), _record("SR:IOC-A:ALIVE")

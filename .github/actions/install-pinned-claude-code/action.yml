@@ -23,7 +23,20 @@ runs:
       run: |
         set -euo pipefail
         pin="$(uv run --locked python scripts/pinned_claude.py --pin)"
-        npm install -g "@anthropic-ai/claude-code@$pin"
-        dir="$(uv run --locked python scripts/pinned_claude.py)"
+        # The CLI's executable is an optional dependency of the package: npm
+        # leaves it out, and still exits 0, when its download stalls. The
+        # resolver is what says whether it arrived, so an install it refuses
+        # is removed and made again, each download bounded.
+        export NPM_CONFIG_FETCH_TIMEOUT=60000
+        for attempt in 1 2 3; do
+          npm install -g "@anthropic-ai/claude-code@$pin"
+          if dir="$(uv run --locked python scripts/pinned_claude.py)"; then
+            break
+          fi
+          if [ "$attempt" -eq 3 ]; then
+            exit 1
+          fi
+          npm uninstall -g "@anthropic-ai/claude-code"
+        done
         echo "claude $pin on PATH: $dir"
         echo "$dir" >> "$GITHUB_PATH"

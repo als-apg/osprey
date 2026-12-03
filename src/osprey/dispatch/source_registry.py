@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,35 @@ if TYPE_CHECKING:
 logger = logging.getLogger("osprey.dispatch.source_registry")
 
 ENTRY_POINT_GROUP = "osprey.trigger_sources"
+
+
+def source_host_env(source_types: Iterable[str]) -> tuple[str, ...]:
+    """The host variables the named trigger sources read, in a stable order.
+
+    A source that reads its settings from the dispatcher's environment names
+    them in ``host_env`` (see :class:`~osprey.dispatch.sources.base.TriggerSource`).
+    The build asks this for the sources a triggers file uses and hands the
+    dispatcher's container those variables from the deployment's env chain, so a
+    deployment does not restate in its profile what its triggers already say.
+
+    Only the named sources are loaded. A type with no entry point where this
+    runs contributes nothing: the dispatcher reports it when it starts.
+
+    Args:
+        source_types: The ``source:`` values of a triggers file.
+
+    Returns:
+        Each variable name once, in order of first appearance.
+    """
+    wanted = set(source_types)
+    names: list[str] = []
+    for ep in entry_points(group=ENTRY_POINT_GROUP):
+        if ep.name not in wanted:
+            continue
+        for name in getattr(ep.load(), "host_env", ()):
+            if name not in names:
+                names.append(name)
+    return tuple(names)
 
 
 class SourceRegistry:

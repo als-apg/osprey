@@ -50,13 +50,6 @@ from osprey.mcp_server.sandbox_env import (
     configured_child_env_passthrough,
     scrub_sandbox_child_env,
 )
-from osprey.repo_layout import (
-    Zone,
-    moved_from_top_level_names,
-    retired_paths,
-    rows_in_zone,
-    top_level_names,
-)
 from osprey.stores.artifact_manifest import (
     MAX_COLLECTED_ENTRIES,
     MAX_COLLECTED_TOTAL_BYTES,
@@ -64,7 +57,7 @@ from osprey.stores.artifact_manifest import (
     is_collectable_file,
 )
 from osprey.utils.execution_method import EXECUTION_METHOD_SUBPROCESS
-from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE
+from osprey.utils.workspace import NO_PROTECTED_PATHS_CONSEQUENCE, source_zone_entries
 from osprey_connectors import posture_store
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.posture_env import POSTURE_ENV_VAR
@@ -109,11 +102,7 @@ _PERIMETER_OPEN_VALUE = "open"
 #: guard refuses a write under any of these paths, so their order never changes
 #: a decision; it only picks which root a static refusal names when a relative
 #: path matches two of them.
-PROFILE_SOURCE_ENTRIES: tuple[str, ...] = (
-    *top_level_names(rows_in_zone(Zone.SOURCE)),
-    *retired_paths(rows_in_zone(Zone.SOURCE)),
-    *moved_from_top_level_names(rows_in_zone(Zone.SOURCE)),
-)
+PROFILE_SOURCE_ENTRIES: tuple[str, ...] = source_zone_entries()
 
 #: The target stamp carried into the sandbox. These two names are the routing
 #: contract between this module (the only writer of the stamp) and
@@ -499,37 +488,22 @@ def resolve_protected_roots(
         Absolute, resolved paths — de-duplicated, order preserved. The child
         gets these as literals and never re-derives them.
     """
-    from osprey.utils.workspace import (
-        ARCHIVE_DIR_RELPATH,
-        PRE_UPGRADE_AUDIT_RELPATH,
-        RECORD_DIR_RELPATH,
-        RUNTIME_DIR_RELPATH,
-        SPOOL_DIR_RELPATH,
-        STATE_DIR_RELPATH,
-        protected_roots_from_entries,
-    )
-    from osprey_connectors.workspace import BUILD_DIR_NAME
+    from osprey.utils.workspace import protected_write_roots
 
     root = Path(project_root) if project_root is not None else _resolve_project_root()
     root = root.resolve()
-
-    candidates = [
-        root / BUILD_DIR_NAME,
-        root / PRE_UPGRADE_AUDIT_RELPATH,
-        root / SPOOL_DIR_RELPATH,
-        root / RECORD_DIR_RELPATH,
-        root / STATE_DIR_RELPATH,
-        root / ARCHIVE_DIR_RELPATH,
-        root / RUNTIME_DIR_RELPATH,
-    ]
-    candidates += [root / entry for entry in PROFILE_SOURCE_ENTRIES]
     entries = tuple(entries)
+    permitted: Iterable[Path] = ()
     if entries:
         permitted = (
             tuple(permitted_roots) if permitted_roots is not None else resolve_permitted_roots(root)
         )
-        candidates += protected_roots_from_entries(entries, root, permitted)
-    return tuple(dict.fromkeys(path.resolve() for path in candidates))
+    return protected_write_roots(
+        root,
+        source_entries=PROFILE_SOURCE_ENTRIES,
+        entries=entries,
+        permitted_roots=permitted,
+    )
 
 
 def resolve_permitted_roots(
@@ -556,14 +530,14 @@ def resolve_permitted_roots(
     Returns:
         Absolute, resolved paths.
     """
-    from osprey_connectors.workspace import agent_data_base_dir, anchored_path, load_osprey_config
+    from osprey.utils.workspace import permitted_write_roots
+    from osprey_connectors.workspace import load_osprey_config
 
     root = Path(project_root) if project_root is not None else _resolve_project_root()
-    root = root.resolve()
     if config is None:
         config = load_osprey_config()
 
-    return (anchored_path(agent_data_base_dir(config), root).resolve(),)
+    return permitted_write_roots(root, config)
 
 
 def resolve_secret_roots(project_root: Path | None = None) -> tuple[Path, ...]:

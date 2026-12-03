@@ -30,6 +30,7 @@ from osprey_connectors.write_authorization import (
     Grant,
     Revocation,
     WriteRequest,
+    _declined,
     _grant_in_force,
     _issue_grant,
     _parse_request,
@@ -458,7 +459,7 @@ class TestDecline:
     def test_the_holder_hears_it_declined_at_once(self):
         request = ask()
         grant = decline_request(request, surface="chip")
-        assert grant.id == request.id and grant.declined
+        assert grant.id == request.id and _declined(grant)
         assert grant.revoked == Revocation(at_ns=grant.issued_at_ns, by=ME)
         assert (grant.approver.identity, grant.approver.surface) == (ME, "chip")
         assert grant.switch_epoch == epoch()
@@ -481,14 +482,22 @@ class TestDecline:
         approve_request(approved, surface="chip")
         with pytest.raises(FileExistsError):
             decline_request(approved, surface="chip")
-        # A second program asking for the channel the first holds: a decline
-        # makes no overlap check, and then nothing can approve it.
+        # A declined request: nothing can approve it, or decline it again.
         declined = ask()
         decline_request(declined, surface="chip")
         with pytest.raises(FileExistsError):
             approve_request(declined, surface="chip")
         with pytest.raises(FileExistsError):
             decline_request(declined, surface="chip")
+
+    def test_another_holders_overlap_refuses_an_approval_not_a_decline(self):
+        """The request most worth declining is one that collides with a running program."""
+        approve_request(ask(), surface="chip", peers=())
+        theirs = _parse_request(json.dumps(request_payload(holder="optimizer")))
+        with pytest.raises(AuthorizationRefused) as refused:
+            approve_request(theirs, surface="chip", peers=())
+        assert refused.value.reason == "auth_overlap"
+        assert _declined(decline_request(theirs, surface="chip"))
 
     def test_a_stop_is_not_a_decline(self):
         grant = approve_request(ask(), surface="chip")
@@ -497,7 +506,7 @@ class TestDecline:
             approved_grant(grant.id)
         assert str(refused.value.detail).startswith("Stopped by ")
         (stopped,) = list_grants(own_dir())[0]
-        assert stopped.revoked is not None and not stopped.declined
+        assert stopped.revoked is not None and not _declined(stopped)
 
     def test_a_decline_is_listed_until_the_request_expires(self):
         """Pruned an hour after it, the request would be listed as waiting again."""
@@ -536,13 +545,13 @@ class TestDecline:
         request = ask()
         grant = decline_request(request, surface="chip")
         assert not path.exists()
-        assert grant.declined and grant.switch_epoch == 0
+        assert _declined(grant) and grant.switch_epoch == 0
         with pytest.raises(AuthorizationRefused) as refused:
             approved_grant(request.id)
         assert refused.value.reason == "auth_revoked"
         assert refused.value.detail == f"Declined by {ME}."
         assert not _grant_in_force(grant, None)
-        assert wa.read_grant(own_dir(), request.id) == grant
+        assert list_grants(own_dir())[0] == (grant,)
 
 
 # -- overlap ---------------------------------------------------------------------

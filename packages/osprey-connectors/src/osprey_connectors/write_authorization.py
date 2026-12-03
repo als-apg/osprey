@@ -18,8 +18,10 @@ the connector-host pool sets that variable for a child whose key names one; a
 gateway choice and a child's report take :func:`authorized_write_verdict`.
 
 **1. Two files, two writers.** The grant is ``<authorizations dir>/<id>.json``,
-written once by the approver's process and afterwards only to mark it
-revoked (:func:`_issue_grant`, :func:`revoke_grants`). The authorizations
+written once by the approver's process — or, already revoked, by the process
+of the person who declines the request — and afterwards only to mark it
+revoked (:func:`_issue_grant`, :func:`decline_request`, :func:`revoke_grants`).
+The authorizations
 directory is the owner's: :data:`AUTHORIZATIONS_DIR_NAME` inside the owner's
 directory of the read-only control-context tree when one is bound, else inside
 this host's :func:`~osprey_connectors.posture_store.state_dir`. The **ledger**
@@ -184,7 +186,6 @@ __all__ = [
     "listed_grants",
     "named_authorization",
     "prune_grants",
-    "read_grant",
     "read_request",
     "renew_lease",
     "requests_dir",
@@ -425,15 +426,6 @@ class Grant:
         """Not revoked and not expired at *now_ns*. The lease is the ledger's."""
         return self.revoked is None and now_ns < self.expires_at_ns
 
-    @property
-    def declined(self) -> bool:
-        """Written already revoked, at its issue: its owner declined the request.
-
-        Only :func:`decline_request` writes a grant whose revocation carries its
-        own issue time; a stop marks a grant later (:func:`revoke_grants`).
-        """
-        return self.revoked is not None and self.revoked.at_ns == self.issued_at_ns
-
 
 @dataclass(frozen=True)
 class LedgerStep:
@@ -553,9 +545,10 @@ def _within_ceilings(steps: int, start_ns: int, expires_ns: int, lease_s: float)
     """Refuse a budget, an expiry or a lease past its ceiling.
 
     The ceilings are :data:`MAX_STEPS`, :data:`MAX_EXPIRES_S` from *start_ns*,
-    and :data:`_MAX_LEASE_S`. Every new grant and request is written through
-    this (:func:`_issue_grant`, :func:`write_request`), so an approval and a
-    self-issue meet the same ceilings. Reading does not apply them: a file
+    and :data:`_MAX_LEASE_S`. Every new grant and request but a decline's is
+    written through this (:func:`_issue_grant`, :func:`write_request`), so an
+    approval and a self-issue meet the same ceilings; :func:`decline_request`
+    skips them, as a revoked grant authorizes nothing. Reading does not apply them: a file
     already on disk past a ceiling is honoured as it was before the ceilings,
     so readers of every version agree on it.
     """
@@ -1991,11 +1984,11 @@ _PRUNE_AFTER_S: Final = 3600.0
 def _ended_at(grant: Grant) -> int:
     """When *grant* stopped standing for good: its stop or its expiry, the earlier.
 
-    A declined request's grant counts as standing until the request's expiry, so
-    a listing keeps it until then: pruned earlier, the request it answers would
+    A declined request's grant is taken to end at the request's expiry, so a
+    listing keeps it until then: pruned earlier, the request it answers would
     be listed as waiting again while its holder had not withdrawn it.
     """
-    if grant.revoked is None or grant.declined:
+    if grant.revoked is None or _declined(grant):
         return grant.expires_at_ns
     return min(grant.revoked.at_ns, grant.expires_at_ns)
 
@@ -2560,10 +2553,19 @@ def _owner_record_file(request: WriteRequest, record_file: Path | None) -> Path:
     return Path(record_file)
 
 
+def _declined(grant: Grant) -> bool:
+    """Whether *grant* was written already revoked, at its issue: its owner declined it.
+
+    Only :func:`decline_request` writes a grant whose revocation carries its
+    own issue time; a stop marks a grant later (:func:`revoke_grants`).
+    """
+    return grant.revoked is not None and grant.revoked.at_ns == grant.issued_at_ns
+
+
 def _stopped_by(grant: Grant) -> str:
     """Who ended a revoked *grant*, as a holder is told it."""
     assert grant.revoked is not None
-    if grant.declined:
+    if _declined(grant):
         return f"Declined by {grant.revoked.by}."
     return f"Stopped by {grant.revoked.by}."
 
@@ -2579,11 +2581,16 @@ def decline_request(
 
     The holder waits for a grant under the request's id (:func:`approved_grant`).
     A decline writes that grant already revoked, by the person who declined,
-    at its issue time (:attr:`Grant.declined`), so the holder's wait ends at
-    once with ``auth_revoked`` (``Declined by <login>.``) rather than at the
-    request's expiry, and a later approval of the same id finds it answered.
+    at its issue time, so the holder's wait ends at once with ``auth_revoked``
+    (``Declined by <login>.``) rather than at the request's expiry, and a later
+    approval of the same id finds it answered.
     A revoked grant authorizes no write, so no overlap check is made, and the
     ceilings are not checked: a request past one can still be declined.
+
+    A declined grant is a revoked grant whose ``revoked.at_ns`` equals its
+    ``issued_at_ns``; a stop marks a grant later (:func:`revoke_grants`). That
+    equality, read from the public fields of a grant :func:`list_grants`
+    returns, is how a reader tells a decline from a stop.
 
     The record lock and the grants directory's lock are taken in the order
     :func:`approve_request` takes them. The record is only read, never
@@ -2591,15 +2598,33 @@ def decline_request(
     grant carries the record's epoch, or ``0`` when there is no record or it
     has no epoch; a revoked grant authorizes nothing whatever its epoch.
 
+    Args:
+        request: What the holder asked for; the declined grant carries it
+            exactly, under its id.
+        surface: ``chip`` or ``cli``.
+        record_file: The owner's record; ``None`` is this host's own, which
+            only the owner's own process may use.
+        approver: The person declining, recorded as both
+            ``approver.identity`` and ``revoked.by``; ``None`` or ``""`` is
+            this process's acting identity.
+
+    Returns:
+        The grant written, already revoked.
+
     Raises:
-        ValueError: *surface* is not an approval surface; nothing is written.
+        ValueError: *surface* is not an approval surface, or the grant would
+            not read back — an *approver* that is not a name, such as
+            ``" alice"``, or a request this version cannot read; nothing is
+            written.
         AuthorizationRefused: ``record_unavailable`` for an unreadable record;
             ``auth_expired`` for a request whose expiry has passed;
             ``owner_foreign`` for no *record_file* and an owner who is not
             this process.
-        FileExistsError: The request is approved or declined already.
+        FileExistsError: A grant under the request's id exists: the request
+            was approved or declined already; nothing is written.
         RuntimeError: A lock was not acquired in time, or no record path resolves.
-        OSError: A write failed.
+        OSError: A lock file could not be opened, the grants directory is not
+            a plain directory, or a write failed.
     """
     if surface not in _APPROVAL_SURFACES:
         raise ValueError(f"surface {surface!r} is not one of {_APPROVAL_SURFACES}")
@@ -2631,18 +2656,3 @@ def decline_request(
                 raise FileExistsError(errno.EEXIST, f"{path} exists; nothing was written")
             _write_json(path, payload)
     return grant
-
-
-def read_grant(directory: Path, authorization: str) -> Grant | None:
-    """The grant *authorization* in *directory*, or ``None`` when absent or unreadable.
-
-    For a surface that names how a request was answered: a grant whose
-    :attr:`Grant.declined` is set is a refusal, not an approval. An unreadable
-    one is logged and answers ``None``.
-
-    Raises:
-        ValueError: *authorization* is not an id.
-    """
-    _authorization_id(authorization)
-    status, grant = _read_grant_at(_Place(Path(directory)), authorization)
-    return grant if status == "ok" else None

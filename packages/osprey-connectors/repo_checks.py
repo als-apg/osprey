@@ -216,6 +216,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.write_authorization.Revocation": (
         "a revoked grant says whose stop ended it in this type"
     ),
+    "osprey_connectors.write_authorization.decline_request": (
+        "an approval surface declines a waiting write request with it"
+    ),
     "osprey_connectors.write_target.UNRESOLVED": (
         "a caller tells an unplaced write by this sentinel"
     ),
@@ -375,6 +378,16 @@ CHECKS: tuple[Check, ...] = (
         (),
         scope=("packages/*/src/**.py", "src/**.py", OWN_FILE),
         builtin=_check_public_names,
+    ),
+    # The V1 freeze: the package's public API against the V1 contract release
+    # tag, read with griffe (so in the framework's environment, with history).
+    Check(
+        "connectors-v1-freeze",
+        "static",
+        BOTH,
+        (*kit.UV_RUN, "python", "scripts/check_connectors_v1_freeze.py"),
+        scope=("packages/osprey-connectors/src/**.py", "scripts/check_connectors_v1_freeze.py"),
+        needs=("uv", "history"),
     ),
 )
 
