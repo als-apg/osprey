@@ -27,6 +27,15 @@ pass no form of a secret is left in the record
 pass the live state is unchanged
 pass the recorder adds no global
 pass the recorder adds no application data
+pass the chain record writes a part once
+pass the prints name every part
+pass an unchanged part is written as the base
+pass a changed part is written in full
+pass a part the record cannot hold is left out and named, and the record goes on
+pass the whole record names a left-out part in omitted
+pass a part changed in two places is written once
+pass a part that is gone has no part
+pass a left-out part stays named in a delta
 pass a missing mask table is refused
 pass a form the mask cannot replace is refused
 pass the lattice record has its parts in order
@@ -133,5 +142,5 @@ pass the data file format -v7.3
 pass an unrecordable variable is refused with its class and path
 pass a file that mixes recordable and unrecordable variables is recorded in part
 pass a left-out variable is named with its class and cause
-checks: 133
+checks: 142
 failed: 0

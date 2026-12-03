@@ -75,7 +75,14 @@
      ]
     },
     {
-     "$credential": "observe-selftest-site"
+     "class": "char",
+     "rows": [
+      "key <credential:observe-selftest-site> in the message"
+     ],
+     "size": [
+      1,
+      53
+     ]
     },
     {
      "class": "cell",

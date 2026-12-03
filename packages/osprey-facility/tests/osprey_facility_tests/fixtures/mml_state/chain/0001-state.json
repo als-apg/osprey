@@ -1,0 +1,153 @@
+{
+ "base": "0000-state.json",
+ "omitted": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "appdata.SyntheticTable"
+     ],
+     "size": [
+      1,
+      22
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "table"
+     ],
+     "size": [
+      1,
+      5
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      ".appdata.SyntheticTable.t"
+     ],
+     "size": [
+      1,
+      25
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "mml_record:class"
+     ],
+     "size": [
+      1,
+      16
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "part",
+   "class",
+   "path",
+   "identifier"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ },
+ "parts": {
+  "AD": {
+   "$base": true
+  },
+  "AO": {
+   "$base": true
+  },
+  "THERING": {
+   "$base": true
+  },
+  "appdata": {
+   "AcceleratorData": {
+    "$base": true
+   },
+   "AcceleratorObjects": {
+    "$base": true
+   },
+   "SyntheticCharMap": {
+    "$base": true
+   },
+   "SyntheticMap": {
+    "$base": true
+   },
+   "SyntheticSettings": {
+    "$base": true
+   }
+  },
+  "globals": {
+   "GLOBAL_COUNT": {
+    "class": "int32",
+    "data": [
+     "00000008"
+    ],
+    "size": [
+     1,
+     1
+    ]
+   },
+   "GLOBAL_TOKEN": {
+    "$base": true
+   },
+   "THERING": {
+    "$base": true
+   }
+  },
+  "session": {
+   "class": "struct",
+   "elements": [
+    [
+     {
+      "class": "char",
+      "rows": [
+       "mode-2"
+      ],
+      "size": [
+       1,
+       6
+      ]
+     },
+     {
+      "class": "char",
+      "rows": [
+       "Mode 2 - synthetic optics"
+      ],
+      "size": [
+       1,
+       25
+      ]
+     },
+     {
+      "class": "char",
+      "rows": [
+       "2026-12-03T22:23:00Z"
+      ],
+      "size": [
+       1,
+       20
+      ]
+     }
+    ]
+   ],
+   "fields": [
+    "mode",
+    "OperationalMode",
+    "date"
+   ],
+   "size": [
+    1,
+    1
+   ]
+  }
+ },
+ "record": "osprey-mml-state/2"
+}
