@@ -1031,6 +1031,7 @@ EPICS</label><div class="sd-tab-content docutils">
 <span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://archiver.facility.edu:8443</span><span class="w">   </span><span class="c1"># required</span>
 <span class="w">    </span><span class="nt">timeout_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span><span class="w">                              </span><span class="c1"># seconds, default 60</span>
 <span class="w">    </span><span class="nt">retrieval_path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/retrieval</span><span class="w">                 </span><span class="c1"># default; a reverse proxy may rename it</span>
+<span class="w">    </span><span class="c1"># management_url: https://archiver.facility.edu:17665/mgmt/bpl   # optional, see below</span>
 <span class="w">    </span><span class="c1"># auth:                                    # only when a proxy asks for a login</span>
 <span class="w">    </span><span class="c1">#   token_env: OSPREY_ARCHIVER_TOKEN       # the variable that holds the token</span>
 <span class="w">    </span><span class="c1"># tls:                                     # only for a CA the image does not trust</span>
@@ -1041,11 +1042,27 @@ EPICS</label><div class="sd-tab-content docutils">
 reads through the appliance’s retrieval servlet, mounted at <code class="docutils literal notranslate"><span class="pre">/retrieval</span></code>
 on a bare appliance; when a proxy in front of the appliance publishes that
 servlet under a different prefix, name the prefix with <code class="docutils literal notranslate"><span class="pre">retrieval_path</span></code>.</p>
+<p>The retrieval servlet returns samples and nothing else. Whether the
+appliance archives a channel, whether it still reaches that channel and
+which channels it holds are answers of its management interface, which
+listens on a port of its own. Name it with <code class="docutils literal notranslate"><span class="pre">management_url</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">mgmtURL</span></code> the appliance reports (<code class="docutils literal notranslate"><span class="pre">http://&lt;host&gt;:17665/mgmt/bpl</span></code> on a
+bare appliance, or the address a proxy publishes it at). With the key
+set, <code class="docutils literal notranslate"><span class="pre">archiver_read</span></code> can say that an empty channel was never
+recorded, and the channel directory shows the archive’s facts beside each
+channel and fills its Archive view (<a class="reference internal" href="../use-channel-finder.html#channel-finder-directory"><span class="std std-ref">The Channel Directory</span></a>).
+Without it OSPREY reads samples as before and reports those facts as
+unknown. The connector sends <code class="docutils literal notranslate"><span class="pre">GET</span></code> requests only, to the routes
+<code class="docutils literal notranslate"><span class="pre">getPVStatus</span></code> and <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code>. <code class="docutils literal notranslate"><span class="pre">getAllPVs</span></code> returns every channel
+name in one reply, so its size grows with the appliance; each process
+of the channel directory keeps the answer for 30 s.</p>
 <p><code class="docutils literal notranslate"><span class="pre">auth:</span></code> takes <code class="docutils literal notranslate"><span class="pre">token_env</span></code> (sent as a bearer token), or <code class="docutils literal notranslate"><span class="pre">username</span></code>
 and <code class="docutils literal notranslate"><span class="pre">password_env</span></code> (sent as HTTP Basic). Each <code class="docutils literal notranslate"><span class="pre">*_env</span></code> names an
 environment variable that is read when the connector connects; the
 connector refuses to start while it is unset. The login goes only to the
-host <code class="docutils literal notranslate"><span class="pre">url</span></code> names, never to a host a redirect names. <code class="docutils literal notranslate"><span class="pre">tls.ca_bundle</span></code> is
+host <code class="docutils literal notranslate"><span class="pre">url</span></code> names, never to a host a redirect names; the management
+interface receives it when a proxy serves it under that same host and
+port, and not otherwise. <code class="docutils literal notranslate"><span class="pre">tls.ca_bundle</span></code> is
 an absolute path to the CA file the appliance’s certificate is checked
 against; a <code class="docutils literal notranslate"><span class="pre">~</span></code> path is refused, because each process would expand it
 against its own home. It replaces the trust store for this appliance. When
