@@ -512,7 +512,7 @@ nothing from the network. ``epics_ca`` monitors channels and does. On a site
 where those channels live behind a gateway, the dispatcher has to be told where
 the gateway is, and it reads that from the deployment's env chain:
 
-.. code-block:: bash
+.. code-block:: ini
 
    # .env (or .env.shared)
    EPICS_CA_ADDR_LIST=ca-gateway.example.org:5064
