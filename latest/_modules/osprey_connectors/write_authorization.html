@@ -448,8 +448,10 @@
 <span class="sd">gateway choice and a child&#39;s report take :func:`authorized_write_verdict`.</span>
 
 <span class="sd">**1. Two files, two writers.** The grant is ``&lt;authorizations dir&gt;/&lt;id&gt;.json``,</span>
-<span class="sd">written once by the approver&#39;s process and afterwards only to mark it</span>
-<span class="sd">revoked (:func:`_issue_grant`, :func:`revoke_grants`). The authorizations</span>
+<span class="sd">written once by the approver&#39;s process — or, already revoked, by the process</span>
+<span class="sd">of the person who declines the request — and afterwards only to mark it</span>
+<span class="sd">revoked (:func:`_issue_grant`, :func:`decline_request`, :func:`revoke_grants`).</span>
+<span class="sd">The authorizations</span>
 <span class="sd">directory is the owner&#39;s: :data:`AUTHORIZATIONS_DIR_NAME` inside the owner&#39;s</span>
 <span class="sd">directory of the read-only control-context tree when one is bound, else inside</span>
 <span class="sd">this host&#39;s :func:`~osprey_connectors.posture_store.state_dir`. The **ledger**</span>
@@ -539,7 +541,9 @@
 <span class="sd">A person acting as the owner approves it (:func:`approve_request`): under the</span>
 <span class="sd">owner&#39;s record lock, then the grants directory&#39;s — the one lock order every</span>
 <span class="sd">writer of both keeps — the grant is written under the request&#39;s own id, so the</span>
-<span class="sd">holder waits for exactly that id (:func:`approved_grant`). The switch&#39;s own</span>
+<span class="sd">holder waits for exactly that id (:func:`approved_grant`). A person who declines</span>
+<span class="sd">it (:func:`decline_request`) writes that grant already revoked, so the wait ends</span>
+<span class="sd">at once with ``auth_revoked``; the grant authorizes nothing. The switch&#39;s own</span>
 <span class="sd">writer, :func:`~osprey_connectors.control_context.set_switch`, revokes every</span>
 <span class="sd">grant on the machines a stop names inside its record lock</span>
 <span class="sd">(:func:`revoke_grants`), so a stop is one gesture and refuses the next write;</span>
@@ -547,7 +551,7 @@
 <span class="sd">ends every grant of that owner. Every lock here is created at 0o660 whatever</span>
 <span class="sd">the umask, because a grants directory is written by several uids through its</span>
 <span class="sd">group. A listing removes grants that ended more than :data:`_PRUNE_AFTER_S` ago</span>
-<span class="sd">(:func:`prune_grants`).</span>
+<span class="sd">(:func:`prune_grants`); a declined request&#39;s grant ends at the request&#39;s expiry.</span>
 
 <span class="sd">This module imports nothing from ``osprey`` and sits above the record and the</span>
 <span class="sd">posture store, which it reads.</span>
@@ -604,6 +608,7 @@
     <span class="s2">&quot;authorizations_dir&quot;</span><span class="p">,</span>
     <span class="s2">&quot;authorized_execution_verdict&quot;</span><span class="p">,</span>
     <span class="s2">&quot;authorized_write_verdict&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;decline_request&quot;</span><span class="p">,</span>
     <span class="s2">&quot;grant_standing&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ledger_dir&quot;</span><span class="p">,</span>
     <span class="s2">&quot;list_grants&quot;</span><span class="p">,</span>
@@ -1006,9 +1011,10 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Refuse a budget, an expiry or a lease past its ceiling.</span>
 
 <span class="sd">    The ceilings are :data:`MAX_STEPS`, :data:`MAX_EXPIRES_S` from *start_ns*,</span>
-<span class="sd">    and :data:`_MAX_LEASE_S`. Every new grant and request is written through</span>
-<span class="sd">    this (:func:`_issue_grant`, :func:`write_request`), so an approval and a</span>
-<span class="sd">    self-issue meet the same ceilings. Reading does not apply them: a file</span>
+<span class="sd">    and :data:`_MAX_LEASE_S`. Every new grant and request but a decline&#39;s is</span>
+<span class="sd">    written through this (:func:`_issue_grant`, :func:`write_request`), so an</span>
+<span class="sd">    approval and a self-issue meet the same ceilings; :func:`decline_request`</span>
+<span class="sd">    skips them, as a revoked grant authorizes nothing. Reading does not apply them: a file</span>
 <span class="sd">    already on disk past a ceiling is honoured as it was before the ceilings,</span>
 <span class="sd">    so readers of every version agree on it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -1602,7 +1608,7 @@
     <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">target</span> <span class="o">!=</span> <span class="n">named</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">refuse</span><span class="p">(</span><span class="s2">&quot;auth_channel&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;The authorization covers </span><span class="si">{</span><span class="n">grant</span><span class="o">.</span><span class="n">target</span><span class="si">}</span><span class="s2">, not this machine.&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">refuse</span><span class="p">(</span><span class="s2">&quot;auth_revoked&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;Stopped by </span><span class="si">{</span><span class="n">grant</span><span class="o">.</span><span class="n">revoked</span><span class="o">.</span><span class="n">by</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">refuse</span><span class="p">(</span><span class="s2">&quot;auth_revoked&quot;</span><span class="p">,</span> <span class="n">_stopped_by</span><span class="p">(</span><span class="n">grant</span><span class="p">))</span>
     <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">switch_epoch</span> <span class="o">!=</span> <span class="n">grant</span><span class="o">.</span><span class="n">switch_epoch</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">refuse</span><span class="p">(</span><span class="s2">&quot;auth_revoked&quot;</span><span class="p">,</span> <span class="s2">&quot;The switch record has moved past its approval.&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">now_ns</span> <span class="o">&gt;=</span> <span class="n">grant</span><span class="o">.</span><span class="n">expires_at_ns</span><span class="p">:</span>
@@ -1988,7 +1994,9 @@
         <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_unreadable&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">owner</span> <span class="o">!=</span> <span class="n">resolved</span> <span class="ow">or</span> <span class="n">grant</span><span class="o">.</span><span class="n">holder</span> <span class="o">!=</span> <span class="n">acting_identity</span><span class="p">():</span>
         <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_holder&quot;</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">switch_epoch</span> <span class="o">!=</span> <span class="n">grant</span><span class="o">.</span><span class="n">switch_epoch</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_revoked&quot;</span><span class="p">,</span> <span class="n">_stopped_by</span><span class="p">(</span><span class="n">grant</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">switch_epoch</span> <span class="o">!=</span> <span class="n">grant</span><span class="o">.</span><span class="n">switch_epoch</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_revoked&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">now_ns</span> <span class="o">&gt;=</span> <span class="n">grant</span><span class="o">.</span><span class="n">expires_at_ns</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_expired&quot;</span><span class="p">)</span>
@@ -2473,8 +2481,13 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_ended_at</span><span class="p">(</span><span class="n">grant</span><span class="p">:</span> <span class="n">Grant</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;When *grant* stopped standing for good: its stop or its expiry, the earlier.&quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;When *grant* stopped standing for good: its stop or its expiry, the earlier.</span>
+
+<span class="sd">    A declined request&#39;s grant is taken to end at the request&#39;s expiry, so a</span>
+<span class="sd">    listing keeps it until then: pruned earlier, the request it answers would</span>
+<span class="sd">    be listed as waiting again while its holder had not withdrawn it.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_declined</span><span class="p">(</span><span class="n">grant</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">grant</span><span class="o">.</span><span class="n">expires_at_ns</span>
     <span class="k">return</span> <span class="nb">min</span><span class="p">(</span><span class="n">grant</span><span class="o">.</span><span class="n">revoked</span><span class="o">.</span><span class="n">at_ns</span><span class="p">,</span> <span class="n">grant</span><span class="o">.</span><span class="n">expires_at_ns</span><span class="p">)</span>
 
@@ -3040,13 +3053,7 @@
     <span class="k">if</span> <span class="n">surface</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_APPROVAL_SURFACES</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;surface </span><span class="si">{</span><span class="n">surface</span><span class="si">!r}</span><span class="s2"> is not one of </span><span class="si">{</span><span class="n">_APPROVAL_SURFACES</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
     <span class="n">identity</span> <span class="o">=</span> <span class="n">approver</span> <span class="ow">or</span> <span class="n">acting_identity</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">record_file</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">owner</span> <span class="o">!=</span> <span class="n">acting_identity</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;owner_foreign&quot;</span><span class="p">)</span>
-        <span class="n">record_file</span> <span class="o">=</span> <span class="n">control_context</span><span class="o">.</span><span class="n">record_path</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">record_file</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;No agent-data root: there is no record to approve under&quot;</span><span class="p">)</span>
-    <span class="n">record_file</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">record_file</span><span class="p">)</span>
+    <span class="n">record_file</span> <span class="o">=</span> <span class="n">_owner_record_file</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">record_file</span><span class="p">)</span>
     <span class="n">directory</span> <span class="o">=</span> <span class="n">record_file</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="n">AUTHORIZATIONS_DIR_NAME</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">with</span> <span class="n">control_context</span><span class="o">.</span><span class="n">held_epoch</span><span class="p">(</span><span class="n">record_file</span><span class="p">,</span> <span class="n">request</span><span class="o">.</span><span class="n">target</span><span class="p">)</span> <span class="k">as</span> <span class="n">epoch</span><span class="p">:</span>
@@ -3066,6 +3073,131 @@
     <span class="k">except</span> <span class="n">control_context</span><span class="o">.</span><span class="n">RecordUnavailable</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;record_unavailable&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
     <span class="n">control_context</span><span class="o">.</span><span class="n">invalidate_cache</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">grant</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_owner_record_file</span><span class="p">(</span><span class="n">request</span><span class="p">:</span> <span class="n">WriteRequest</span><span class="p">,</span> <span class="n">record_file</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*record_file*, or this host&#39;s own record for an owner who is this process.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        AuthorizationRefused: ``owner_foreign`` — no *record_file*, and the</span>
+<span class="sd">            request&#39;s owner is not this process.</span>
+<span class="sd">        RuntimeError: No record path resolves.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">record_file</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">request</span><span class="o">.</span><span class="n">owner</span> <span class="o">!=</span> <span class="n">acting_identity</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;owner_foreign&quot;</span><span class="p">)</span>
+        <span class="n">record_file</span> <span class="o">=</span> <span class="n">control_context</span><span class="o">.</span><span class="n">record_path</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">record_file</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&quot;No agent-data root: there is no record to answer under&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">record_file</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_declined</span><span class="p">(</span><span class="n">grant</span><span class="p">:</span> <span class="n">Grant</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether *grant* was written already revoked, at its issue: its owner declined it.</span>
+
+<span class="sd">    Only :func:`decline_request` writes a grant whose revocation carries its</span>
+<span class="sd">    own issue time; a stop marks a grant later (:func:`revoke_grants`).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span><span class="o">.</span><span class="n">at_ns</span> <span class="o">==</span> <span class="n">grant</span><span class="o">.</span><span class="n">issued_at_ns</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_stopped_by</span><span class="p">(</span><span class="n">grant</span><span class="p">:</span> <span class="n">Grant</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Who ended a revoked *grant*, as a holder is told it.&quot;&quot;&quot;</span>
+    <span class="k">assert</span> <span class="n">grant</span><span class="o">.</span><span class="n">revoked</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">_declined</span><span class="p">(</span><span class="n">grant</span><span class="p">):</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;Declined by </span><span class="si">{</span><span class="n">grant</span><span class="o">.</span><span class="n">revoked</span><span class="o">.</span><span class="n">by</span><span class="si">}</span><span class="s2">.&quot;</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;Stopped by </span><span class="si">{</span><span class="n">grant</span><span class="o">.</span><span class="n">revoked</span><span class="o">.</span><span class="n">by</span><span class="si">}</span><span class="s2">.&quot;</span>
+
+
+<div class="viewcode-block" id="decline_request">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.write_authorization.decline_request">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">decline_request</span><span class="p">(</span>
+    <span class="n">request</span><span class="p">:</span> <span class="n">WriteRequest</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">surface</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;chip&quot;</span><span class="p">,</span> <span class="s2">&quot;cli&quot;</span><span class="p">],</span>
+    <span class="n">record_file</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">approver</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Grant</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Refuse *request*, as the person acting as its owner declines it.</span>
+
+<span class="sd">    The holder waits for a grant under the request&#39;s id (:func:`approved_grant`).</span>
+<span class="sd">    A decline writes that grant already revoked, by the person who declined,</span>
+<span class="sd">    at its issue time, so the holder&#39;s wait ends at once with ``auth_revoked``</span>
+<span class="sd">    (``Declined by &lt;login&gt;.``) rather than at the request&#39;s expiry, and a later</span>
+<span class="sd">    approval of the same id finds it answered.</span>
+<span class="sd">    A revoked grant authorizes no write, so no overlap check is made, and the</span>
+<span class="sd">    ceilings are not checked: a request past one can still be declined.</span>
+
+<span class="sd">    A declined grant is a revoked grant whose ``revoked.at_ns`` equals its</span>
+<span class="sd">    ``issued_at_ns``; a stop marks a grant later (:func:`revoke_grants`). That</span>
+<span class="sd">    equality, read from the public fields of a grant :func:`list_grants`</span>
+<span class="sd">    returns, is how a reader tells a decline from a stop.</span>
+
+<span class="sd">    The record lock and the grants directory&#39;s lock are taken in the order</span>
+<span class="sd">    :func:`approve_request` takes them. The record is only read, never</span>
+<span class="sd">    written: a decline creates no record and moves no machine into one. The</span>
+<span class="sd">    grant carries the record&#39;s epoch, or ``0`` when there is no record or it</span>
+<span class="sd">    has no epoch; a revoked grant authorizes nothing whatever its epoch.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        request: What the holder asked for; the declined grant carries it</span>
+<span class="sd">            exactly, under its id.</span>
+<span class="sd">        surface: ``chip`` or ``cli``.</span>
+<span class="sd">        record_file: The owner&#39;s record; ``None`` is this host&#39;s own, which</span>
+<span class="sd">            only the owner&#39;s own process may use.</span>
+<span class="sd">        approver: The person declining, recorded as both</span>
+<span class="sd">            ``approver.identity`` and ``revoked.by``; ``None`` or ``&quot;&quot;`` is</span>
+<span class="sd">            this process&#39;s acting identity.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The grant written, already revoked.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: *surface* is not an approval surface, or the grant would</span>
+<span class="sd">            not read back — an *approver* that is not a name, such as</span>
+<span class="sd">            ``&quot; alice&quot;``, or a request this version cannot read; nothing is</span>
+<span class="sd">            written.</span>
+<span class="sd">        AuthorizationRefused: ``record_unavailable`` for an unreadable record;</span>
+<span class="sd">            ``auth_expired`` for a request whose expiry has passed;</span>
+<span class="sd">            ``owner_foreign`` for no *record_file* and an owner who is not</span>
+<span class="sd">            this process.</span>
+<span class="sd">        FileExistsError: A grant under the request&#39;s id exists: the request</span>
+<span class="sd">            was approved or declined already; nothing is written.</span>
+<span class="sd">        RuntimeError: A lock was not acquired in time, or no record path resolves.</span>
+<span class="sd">        OSError: A lock file could not be opened, the grants directory is not</span>
+<span class="sd">            a plain directory, or a write failed.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">surface</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_APPROVAL_SURFACES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;surface </span><span class="si">{</span><span class="n">surface</span><span class="si">!r}</span><span class="s2"> is not one of </span><span class="si">{</span><span class="n">_APPROVAL_SURFACES</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+    <span class="n">identity</span> <span class="o">=</span> <span class="n">approver</span> <span class="ow">or</span> <span class="n">acting_identity</span><span class="p">()</span>
+    <span class="n">record_file</span> <span class="o">=</span> <span class="n">_owner_record_file</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">record_file</span><span class="p">)</span>
+    <span class="n">directory</span> <span class="o">=</span> <span class="n">record_file</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="n">AUTHORIZATIONS_DIR_NAME</span>
+    <span class="c1"># control_context&#39;s own lock and reader: held_epoch would create the</span>
+    <span class="c1"># record, or stamp it, to have an epoch to yield.</span>
+    <span class="k">with</span> <span class="n">control_context</span><span class="o">.</span><span class="n">_record_lock</span><span class="p">(</span><span class="n">record_file</span><span class="p">):</span>
+        <span class="n">record</span><span class="p">,</span> <span class="n">status</span> <span class="o">=</span> <span class="n">control_context</span><span class="o">.</span><span class="n">_read</span><span class="p">(</span><span class="n">record_file</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">status</span> <span class="o">==</span> <span class="s2">&quot;unreadable&quot;</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;record_unavailable&quot;</span><span class="p">)</span>
+        <span class="n">epoch</span> <span class="o">=</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">switch_epoch</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">record</span><span class="o">.</span><span class="n">switch_epoch</span>
+        <span class="n">now</span> <span class="o">=</span> <span class="n">_now_ns</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">now</span> <span class="o">&gt;=</span> <span class="n">request</span><span class="o">.</span><span class="n">expires_at_ns</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">AuthorizationRefused</span><span class="p">(</span><span class="s2">&quot;auth_expired&quot;</span><span class="p">,</span> <span class="s2">&quot;The request&#39;s expiry has passed.&quot;</span><span class="p">)</span>
+        <span class="n">issued</span> <span class="o">=</span> <span class="n">request</span><span class="o">.</span><span class="n">grant</span><span class="p">(</span>
+            <span class="n">switch_epoch</span><span class="o">=</span><span class="n">epoch</span><span class="p">,</span>
+            <span class="n">approver</span><span class="o">=</span><span class="n">Approver</span><span class="p">(</span><span class="n">identity</span><span class="o">=</span><span class="n">identity</span><span class="p">,</span> <span class="n">surface</span><span class="o">=</span><span class="n">surface</span><span class="p">,</span> <span class="n">at_ns</span><span class="o">=</span><span class="n">now</span><span class="p">),</span>
+            <span class="n">issued_at_ns</span><span class="o">=</span><span class="n">now</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">grant</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="n">issued</span><span class="p">,</span> <span class="n">revoked</span><span class="o">=</span><span class="n">Revocation</span><span class="p">(</span><span class="n">at_ns</span><span class="o">=</span><span class="n">now</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="n">identity</span><span class="p">))</span>
+        <span class="n">payload</span> <span class="o">=</span> <span class="n">grant</span><span class="o">.</span><span class="n">to_payload</span><span class="p">()</span>
+        <span class="n">_parse_grant</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">payload</span><span class="p">))</span>  <span class="c1"># what is written must read back</span>
+        <span class="n">_prepare_directory</span><span class="p">(</span><span class="n">directory</span><span class="p">)</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">directory</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">grant</span><span class="o">.</span><span class="n">id</span><span class="si">}{</span><span class="n">_GRANT_SUFFIX</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="k">with</span> <span class="n">_locked</span><span class="p">(</span><span class="n">directory</span> <span class="o">/</span> <span class="n">_DIRECTORY_LOCK_NAME</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">lexists</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">FileExistsError</span><span class="p">(</span><span class="n">errno</span><span class="o">.</span><span class="n">EEXIST</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2"> exists; nothing was written&quot;</span><span class="p">)</span>
+            <span class="n">_write_json</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">payload</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">grant</span></div>
 
 </pre></div>

@@ -1400,8 +1400,10 @@ names an authorization (<a class="reference internal" href="#osprey_connectors.w
 the connector-host pool sets that variable for a child whose key names one; a
 gateway choice and a child’s report take <a class="reference internal" href="#osprey_connectors.write_authorization.authorized_write_verdict" title="osprey_connectors.write_authorization.authorized_write_verdict"><code class="xref py py-func docutils literal notranslate"><span class="pre">authorized_write_verdict()</span></code></a>.</p>
 <p><strong>1. Two files, two writers.</strong> The grant is <code class="docutils literal notranslate"><span class="pre">&lt;authorizations</span> <span class="pre">dir&gt;/&lt;id&gt;.json</span></code>,
-written once by the approver’s process and afterwards only to mark it
-revoked (<code class="xref py py-func docutils literal notranslate"><span class="pre">_issue_grant()</span></code>, <a class="reference internal" href="#osprey_connectors.write_authorization.revoke_grants" title="osprey_connectors.write_authorization.revoke_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">revoke_grants()</span></code></a>). The authorizations
+written once by the approver’s process — or, already revoked, by the process
+of the person who declines the request — and afterwards only to mark it
+revoked (<code class="xref py py-func docutils literal notranslate"><span class="pre">_issue_grant()</span></code>, <a class="reference internal" href="#osprey_connectors.write_authorization.decline_request" title="osprey_connectors.write_authorization.decline_request"><code class="xref py py-func docutils literal notranslate"><span class="pre">decline_request()</span></code></a>, <a class="reference internal" href="#osprey_connectors.write_authorization.revoke_grants" title="osprey_connectors.write_authorization.revoke_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">revoke_grants()</span></code></a>).
+The authorizations
 directory is the owner’s: <a class="reference internal" href="#osprey_connectors.write_authorization.AUTHORIZATIONS_DIR_NAME" title="osprey_connectors.write_authorization.AUTHORIZATIONS_DIR_NAME"><code class="xref py py-data docutils literal notranslate"><span class="pre">AUTHORIZATIONS_DIR_NAME</span></code></a> inside the owner’s
 directory of the read-only control-context tree when one is bound, else inside
 this host’s <a class="reference internal" href="#osprey_connectors.posture_store.state_dir" title="osprey_connectors.posture_store.state_dir"><code class="xref py py-func docutils literal notranslate"><span class="pre">state_dir()</span></code></a>. The <strong>ledger</strong>
@@ -1483,7 +1485,9 @@ reads the holders’ requests from a read-only bind, <a class="reference interna
 A person acting as the owner approves it (<a class="reference internal" href="#osprey_connectors.write_authorization.approve_request" title="osprey_connectors.write_authorization.approve_request"><code class="xref py py-func docutils literal notranslate"><span class="pre">approve_request()</span></code></a>): under the
 owner’s record lock, then the grants directory’s — the one lock order every
 writer of both keeps — the grant is written under the request’s own id, so the
-holder waits for exactly that id (<a class="reference internal" href="#osprey_connectors.write_authorization.approved_grant" title="osprey_connectors.write_authorization.approved_grant"><code class="xref py py-func docutils literal notranslate"><span class="pre">approved_grant()</span></code></a>). The switch’s own
+holder waits for exactly that id (<a class="reference internal" href="#osprey_connectors.write_authorization.approved_grant" title="osprey_connectors.write_authorization.approved_grant"><code class="xref py py-func docutils literal notranslate"><span class="pre">approved_grant()</span></code></a>). A person who declines
+it (<a class="reference internal" href="#osprey_connectors.write_authorization.decline_request" title="osprey_connectors.write_authorization.decline_request"><code class="xref py py-func docutils literal notranslate"><span class="pre">decline_request()</span></code></a>) writes that grant already revoked, so the wait ends
+at once with <code class="docutils literal notranslate"><span class="pre">auth_revoked</span></code>; the grant authorizes nothing. The switch’s own
 writer, <a class="reference internal" href="#osprey_connectors.control_context.set_switch" title="osprey_connectors.control_context.set_switch"><code class="xref py py-func docutils literal notranslate"><span class="pre">set_switch()</span></code></a>, revokes every
 grant on the machines a stop names inside its record lock
 (<a class="reference internal" href="#osprey_connectors.write_authorization.revoke_grants" title="osprey_connectors.write_authorization.revoke_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">revoke_grants()</span></code></a>), so a stop is one gesture and refuses the next write;
@@ -1491,7 +1495,7 @@ a stop whose marks cannot be written moves the record’s epoch instead, which
 ends every grant of that owner. Every lock here is created at 0o660 whatever
 the umask, because a grants directory is written by several uids through its
 group. A listing removes grants that ended more than <code class="xref py py-data docutils literal notranslate"><span class="pre">_PRUNE_AFTER_S</span></code> ago
-(<a class="reference internal" href="#osprey_connectors.write_authorization.prune_grants" title="osprey_connectors.write_authorization.prune_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">prune_grants()</span></code></a>).</p>
+(<a class="reference internal" href="#osprey_connectors.write_authorization.prune_grants" title="osprey_connectors.write_authorization.prune_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">prune_grants()</span></code></a>); a declined request’s grant ends at the request’s expiry.</p>
 <p>This module imports nothing from <code class="docutils literal notranslate"><span class="pre">osprey</span></code> and sits above the record and the
 posture store, which it reads.</p>
 <dl class="py data">
@@ -2217,6 +2221,65 @@ follow a session’s hold. It reads and never spends.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference internal" href="#osprey_connectors.posture_store.WriteVerdict" title="osprey_connectors.posture_store.WriteVerdict"><em>WriteVerdict</em></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.write_authorization.decline_request">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.write_authorization.</span></span><span class="sig-name descname"><span class="pre">decline_request</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">request</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">surface</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">approver</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/write_authorization.html#decline_request"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.write_authorization.decline_request" title="Link to this definition">#</a></dt>
+<dd><p>Refuse <em>request</em>, as the person acting as its owner declines it.</p>
+<p>The holder waits for a grant under the request’s id (<a class="reference internal" href="#osprey_connectors.write_authorization.approved_grant" title="osprey_connectors.write_authorization.approved_grant"><code class="xref py py-func docutils literal notranslate"><span class="pre">approved_grant()</span></code></a>).
+A decline writes that grant already revoked, by the person who declined,
+at its issue time, so the holder’s wait ends at once with <code class="docutils literal notranslate"><span class="pre">auth_revoked</span></code>
+(<code class="docutils literal notranslate"><span class="pre">Declined</span> <span class="pre">by</span> <span class="pre">&lt;login&gt;.</span></code>) rather than at the request’s expiry, and a later
+approval of the same id finds it answered.
+A revoked grant authorizes no write, so no overlap check is made, and the
+ceilings are not checked: a request past one can still be declined.</p>
+<p>A declined grant is a revoked grant whose <code class="docutils literal notranslate"><span class="pre">revoked.at_ns</span></code> equals its
+<code class="docutils literal notranslate"><span class="pre">issued_at_ns</span></code>; a stop marks a grant later (<a class="reference internal" href="#osprey_connectors.write_authorization.revoke_grants" title="osprey_connectors.write_authorization.revoke_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">revoke_grants()</span></code></a>). That
+equality, read from the public fields of a grant <a class="reference internal" href="#osprey_connectors.write_authorization.list_grants" title="osprey_connectors.write_authorization.list_grants"><code class="xref py py-func docutils literal notranslate"><span class="pre">list_grants()</span></code></a>
+returns, is how a reader tells a decline from a stop.</p>
+<p>The record lock and the grants directory’s lock are taken in the order
+<a class="reference internal" href="#osprey_connectors.write_authorization.approve_request" title="osprey_connectors.write_authorization.approve_request"><code class="xref py py-func docutils literal notranslate"><span class="pre">approve_request()</span></code></a> takes them. The record is only read, never
+written: a decline creates no record and moves no machine into one. The
+grant carries the record’s epoch, or <code class="docutils literal notranslate"><span class="pre">0</span></code> when there is no record or it
+has no epoch; a revoked grant authorizes nothing whatever its epoch.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>request</strong> (<a class="reference internal" href="#osprey_connectors.write_authorization.WriteRequest" title="osprey_connectors.write_authorization.WriteRequest"><em>WriteRequest</em></a>) – What the holder asked for; the declined grant carries it
+exactly, under its id.</p></li>
+<li><p><strong>surface</strong> (<em>Literal</em><em>[</em><em>'chip'</em><em>, </em><em>'cli'</em><em>]</em>) – <code class="docutils literal notranslate"><span class="pre">chip</span></code> or <code class="docutils literal notranslate"><span class="pre">cli</span></code>.</p></li>
+<li><p><strong>record_file</strong> (<em>Path</em><em> | </em><em>None</em>) – The owner’s record; <code class="docutils literal notranslate"><span class="pre">None</span></code> is this host’s own, which
+only the owner’s own process may use.</p></li>
+<li><p><strong>approver</strong> (<em>str</em><em> | </em><em>None</em>) – The person declining, recorded as both
+<code class="docutils literal notranslate"><span class="pre">approver.identity</span></code> and <code class="docutils literal notranslate"><span class="pre">revoked.by</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;&quot;</span></code> is
+this process’s acting identity.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The grant written, already revoked.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ValueError</strong> – <em>surface</em> is not an approval surface, or the grant would
+    not read back — an <em>approver</em> that is not a name, such as
+    <code class="docutils literal notranslate"><span class="pre">&quot;</span> <span class="pre">alice&quot;</span></code>, or a request this version cannot read; nothing is
+    written.</p></li>
+<li><p><a class="reference internal" href="#osprey_connectors.write_authorization.AuthorizationRefused" title="osprey_connectors.write_authorization.AuthorizationRefused"><strong>AuthorizationRefused</strong></a> – <code class="docutils literal notranslate"><span class="pre">record_unavailable</span></code> for an unreadable record;
+    <code class="docutils literal notranslate"><span class="pre">auth_expired</span></code> for a request whose expiry has passed;
+    <code class="docutils literal notranslate"><span class="pre">owner_foreign</span></code> for no <em>record_file</em> and an owner who is not
+    this process.</p></li>
+<li><p><strong>FileExistsError</strong> – A grant under the request’s id exists: the request
+    was approved or declined already; nothing is written.</p></li>
+<li><p><strong>RuntimeError</strong> – A lock was not acquired in time, or no record path resolves.</p></li>
+<li><p><strong>OSError</strong> – A lock file could not be opened, the grants directory is not
+    a plain directory, or a write failed.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#osprey_connectors.write_authorization.Grant" title="osprey_connectors.write_authorization.Grant"><em>Grant</em></a></p>
 </dd>
 </dl>
 </dd></dl>
@@ -4673,6 +4736,7 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.authorizations_dir"><code class="docutils literal notranslate"><span class="pre">authorizations_dir()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.authorized_execution_verdict"><code class="docutils literal notranslate"><span class="pre">authorized_execution_verdict()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.authorized_write_verdict"><code class="docutils literal notranslate"><span class="pre">authorized_write_verdict()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.decline_request"><code class="docutils literal notranslate"><span class="pre">decline_request()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.grant_standing"><code class="docutils literal notranslate"><span class="pre">grant_standing()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.ledger_dir"><code class="docutils literal notranslate"><span class="pre">ledger_dir()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.write_authorization.list_grants"><code class="docutils literal notranslate"><span class="pre">list_grants()</span></code></a></li>
