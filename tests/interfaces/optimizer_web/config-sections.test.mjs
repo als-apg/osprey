@@ -9,6 +9,7 @@ import { describe, test, expect } from 'vitest';
 import { envDetails, storedConfig } from './_fixtures.mjs';
 import {
   MOVED_WINDOW,
+  configFlags,
   configSections,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/config-sections.js';
 
@@ -140,5 +141,43 @@ describe('the settings of a stored config', () => {
   test('a window the service moved is not said to be clamped only: a snap to the step grid counts', () => {
     // movedKnobs counts a snap to the step grid as well as a clamp to the range.
     expect(MOVED_WINDOW).toMatch(/step/);
+  });
+
+  test.each([
+    [
+      'the real machine, a read-only run, a direction, a model, two knobs',
+      {
+        control_target: 'live',
+        execution_mode: 'readonly',
+        objective_direction: 'MINIMIZE',
+        model_file: 'gone.joblib',
+        variable_overrides: {
+          phase_a: { min: -18, max: 18, step_size: 0.5 },
+          sol_b: { min: 2, max: 4, step_size: null },
+        },
+      },
+      envDetails(),
+    ],
+    [
+      'no target, no objective, no environment',
+      { control_target: null, objective_name: null },
+      null,
+    ],
+  ])('the flags of configFlags are the ones drawn, each on its field: %s', (_name, over, env) => {
+    const config = /** @type {any} */ (storedConfig(over));
+    const flags = configFlags(config, /** @type {any} */ (env), [], ['phase_a']);
+    const root = mount(
+      configSections(config, /** @type {any} */ (env), [], { moved: ['phase_a'] })
+    );
+    for (const [key, flag] of Object.entries(flags.fields)) {
+      expect(field(root, key)).toMatchObject({ flagged: true, tone: flag.tone });
+      expect(field(root, key).text).toContain(flag.text);
+    }
+    expect(root.querySelectorAll('dd.is-flagged')).toHaveLength(Object.keys(flags.fields).length);
+    for (const [name, flag] of Object.entries(flags.knobs)) {
+      const knob = root.querySelector(`[data-knob="${name}"]`);
+      expect(knob?.classList.contains(`is-${flag.tone}`)).toBe(true);
+      expect(knob?.textContent).toContain(flag.text);
+    }
   });
 });

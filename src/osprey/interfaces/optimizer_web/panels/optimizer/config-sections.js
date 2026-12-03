@@ -4,12 +4,14 @@
  * goal, its knobs, its search, what happens at its end, and the advanced
  * fields. Every value is the stored value, as the service holds it; the rules
  * of approval-model.js (the direction against the observable's own, the
- * initial samples, the fixed channels of a model) give the flags that draw
- * the eye to what changes what a run does to the machine.
+ * initial samples, the fixed channels of a model) give the flags
+ * (`configFlags`) that draw the eye to what changes what a run does to the
+ * machine.
  *
- * The review shows these before Start; the outcome of a run and a stored run
- * show the settings a run had. The names of the method, the end action and
- * the direction come from words.js.
+ * The review shows these before Start, folded under its summary
+ * (draft-glance.js); the outcome of a run and a stored run show the settings
+ * a run had. The names of the method, the end action and the direction come
+ * from words.js.
  *
  * @module config-sections
  */
@@ -144,11 +146,85 @@ export function configSection(key, title, aside, content) {
 }
 
 /**
+ * An execution mode's word: "Read only", or the mode as the service names it.
+ *
+ * @param {string} mode
+ * @returns {string}
+ */
+export function modeLabel(mode) {
+  return mode === 'readonly' ? 'Read only' : mode;
+}
+
+/**
+ * A config's model file in words: its path, with the channels it holds fixed
+ * at their values now when the service lists the model; "none" with no model.
+ *
+ * @param {OptimizationConfig} config
+ * @param {ModelFileInfo[]|null} models
+ * @returns {string}
+ */
+export function modelText(config, models) {
+  if (!config.model_file) return 'none';
+  const fixed = fixedFeatureChannels(config, models);
+  if (!fixed.known) return config.model_file;
+  return fixed.channels.length
+    ? `${config.model_file} (fixed at their values now: ${fixed.channels.join(', ')})`
+    : `${config.model_file} (no fixed channels)`;
+}
+
+/**
+ * The flags of a stored config: what changes what a run does to the machine,
+ * or what a start needs. `fields` holds a flag by the key of the field it
+ * marks (`data-field` of its row in the settings), `knobs` by knob name. The
+ * settings draw each flag on its field; the review's summary
+ * (draft-glance.js) on its row.
+ *
  * @param {OptimizationConfig} config
  * @param {EnvironmentDetails|null} env
- * @param {string[]} moved
+ * @param {ModelFileInfo[]|null} models
+ * @param {string[]} [moved]  the knobs whose window the service moved on save
+ * @returns {{ fields: Record<string, Flag>, knobs: Record<string, Flag> }}
  */
-function knobList(config, env, moved) {
+export function configFlags(config, env, models, moved = []) {
+  /** @type {Record<string, Flag>} */
+  const fields = {};
+  const target = config.control_target || '';
+  if (target === 'live') fields.target = { tone: 'err', text: 'The real machine.' };
+  else if (!target) fields.target = { tone: 'err', text: 'Required to start.' };
+  if (config.execution_mode === 'readonly') {
+    fields['execution-mode'] = { tone: 'warn', text: 'Every write is refused.' };
+  }
+  if (!config.objective_name) fields.objective = { tone: 'err', text: 'Required.' };
+  const direction = objectiveDirection(config, env);
+  if (!env) fields.direction = { tone: 'warn', text: 'Not verified: the environment is not read.' };
+  else if (direction.mismatch) {
+    fields.direction = {
+      tone: 'warn',
+      text: `Differs from the observable's own direction (${direction.observableDefault}).`,
+    };
+  }
+  if (config.model_file && !fixedFeatureChannels(config, models).known) {
+    fields['model-file'] = {
+      tone: 'warn',
+      text: 'Fixed channels unknown: the model is not listed.',
+    };
+  }
+  /** @type {Record<string, Flag>} */
+  const knobs = {};
+  for (const r of variableRows(config, env)) {
+    if (r.unresolved)
+      knobs[r.name] = { tone: 'err', text: 'The window or the step is not resolved.' };
+    else if (moved.includes(r.name)) knobs[r.name] = { tone: 'warn', text: MOVED_WINDOW };
+  }
+  return { fields, knobs };
+}
+
+/**
+ * @param {OptimizationConfig} config
+ * @param {EnvironmentDetails|null} env
+ * @param {Record<string, Flag>} flags  a flag per knob name
+ */
+function knobList(config, env, flags) {
   const rows = variableRows(config, env);
   if (!rows.length) return h('p', { class: 'opt-note', text: 'No knobs.' });
   return h(
@@ -157,10 +233,7 @@ function knobList(config, env, moved) {
     ...rows.map((r) => {
       const { title, channel } = knobLabel(r.name, env?.variables?.[r.name]);
       const unit = r.units ? ` ${r.units}` : '';
-      /** @type {Flag|null} */
-      let flag = null;
-      if (r.unresolved) flag = { tone: 'err', text: 'The window or the step is not resolved.' };
-      else if (moved.includes(r.name)) flag = { tone: 'warn', text: MOVED_WINDOW };
+      const flag = flags[r.name] ?? null;
       const meta = [`step ${fmt(r.step)}`];
       if (r.maxStep != null) meta.push(`at most ${fmt(r.maxStep)} per write`);
       if (r.rangePct != null) meta.push(`${r.rangePct.toFixed(1)} % of the safe range`);
@@ -201,32 +274,12 @@ export function configSections(config, env, models, { environmentLabel = null, m
   const direction = objectiveDirection(config, env);
   const init = initialSamples(config);
   const planned = plannedEvaluations(config);
-  const fixed = fixedFeatureChannels(config, models);
   const objective = observableLabel(env, config.objective_name);
   const constraints = Object.entries(config.constraints || {});
   const end = endWords(config.on_complete);
   const envName = config.environment_name || '';
-
-  /** @type {Flag|null} */
-  let directionFlag = null;
-  if (!env) directionFlag = { tone: 'warn', text: 'Not verified: the environment is not read.' };
-  else if (direction.mismatch)
-    directionFlag = {
-      tone: 'warn',
-      text: `Differs from the observable's own direction (${direction.observableDefault}).`,
-    };
-
-  let modelText = 'none';
-  /** @type {Flag|null} */
-  let modelFlag = null;
-  if (config.model_file) {
-    modelText = config.model_file;
-    if (!fixed.known)
-      modelFlag = { tone: 'warn', text: 'Fixed channels unknown: the model is not listed.' };
-    else if (fixed.channels.length)
-      modelText += ` (fixed at their values now: ${fixed.channels.join(', ')})`;
-    else modelText += ' (no fixed channels)';
-  }
+  const flags = configFlags(config, env, models, moved);
+  const flag = (/** @type {string} */ key) => flags.fields[key] ?? null;
   const envConfig = config.environment_config || {};
 
   return [
@@ -240,23 +293,15 @@ export function configSections(config, env, models, { environmentLabel = null, m
           label: 'Control target',
           value: target ? targetLabel(target) : 'not set',
           raw: target || null,
-          flag:
-            target === 'live'
-              ? { tone: 'err', text: 'The real machine.' }
-              : target
-                ? null
-                : { tone: 'err', text: 'Required to start.' },
+          flag: flag('target'),
         },
         config.execution_mode
           ? {
               key: 'execution-mode',
               label: 'Execution mode',
-              value: config.execution_mode === 'readonly' ? 'Read only' : config.execution_mode,
+              value: modeLabel(config.execution_mode),
               raw: config.execution_mode,
-              flag:
-                config.execution_mode === 'readonly'
-                  ? { tone: 'warn', text: 'Every write is refused.' }
-                  : null,
+              flag: flag('execution-mode'),
             }
           : null,
         {
@@ -278,7 +323,7 @@ export function configSections(config, env, models, { environmentLabel = null, m
           label: 'Objective',
           value: objective.title || 'not set',
           raw: objective.raw,
-          flag: config.objective_name ? null : { tone: 'err', text: 'Required.' },
+          flag: flag('objective'),
         },
         {
           key: 'direction',
@@ -291,7 +336,7 @@ export function configSections(config, env, models, { environmentLabel = null, m
             direction.effective && direction.observableDefault
               ? `${direction.effective} (${direction.mismatch ? 'set in the draft' : "the objective's own"})`
               : direction.effective,
-          flag: directionFlag,
+          flag: flag('direction'),
         },
         {
           key: 'constraints',
@@ -310,7 +355,7 @@ export function configSections(config, env, models, { environmentLabel = null, m
       'knobs',
       'Knobs',
       `${(config.variables || []).length} · window and step`,
-      knobList(config, env, moved)
+      knobList(config, env, flags.knobs)
     ),
     configSection(
       'search',
@@ -368,7 +413,12 @@ export function configSections(config, env, models, { environmentLabel = null, m
           label: 'Surrogate model',
           value: config.surrogate_model || 'default',
         },
-        { key: 'model-file', label: 'Model file', value: modelText, flag: modelFlag },
+        {
+          key: 'model-file',
+          label: 'Model file',
+          value: modelText(config, models),
+          flag: flag('model-file'),
+        },
         {
           key: 'environment-config',
           label: 'Environment config',

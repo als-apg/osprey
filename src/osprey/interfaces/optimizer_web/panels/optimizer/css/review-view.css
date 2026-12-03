@@ -1,10 +1,115 @@
 /*
- * OPTIMIZER panel: the review's inspector foot (review-view.js): the notices
- * beside Start, the acknowledgement, how long the draft is kept, what Start
- * starts, and Start. The stage is draft-stage.css; the stored values are
- * config-sections.css.
- * Tokens only.
+ * OPTIMIZER panel: the review's inspector (review-view.js): the summary of the
+ * draft and the folder of its stored values (draft-glance.js), then the foot:
+ * the notices beside Start, the acknowledgement, how long the draft is kept,
+ * what Start starts, Edit draft and Start. The stage is draft-stage.css; the
+ * stored values in the folder are config-sections.css.
+ * Tokens and the `--opt-` sizes of shell.css only.
  */
+
+/* ---- The summary: one tight row per fact ---- */
+
+.opt-gl {
+  display: grid;
+  grid-template-columns: minmax(var(--opt-label-min-w), max-content) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-snug);
+}
+
+/* A term may have more than one row (the knobs): each keeps its column. */
+.opt-gl > dt {
+  grid-column: 1;
+  color: var(--text-muted);
+}
+
+.opt-gl > dd {
+  grid-column: 2;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.opt-gl > dd[data-tone='err'] > .opt-gl-val {
+  color: var(--color-error);
+}
+
+.opt-gl-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.opt-gl-more {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.opt-gl-flag {
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+}
+
+.opt-gl-flag.is-err {
+  color: var(--color-error);
+}
+
+/* A knob: its name, and its window on the same line when both fit. */
+.opt-gl > dd.opt-gl-knob {
+  flex-flow: row wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.opt-gl-knob > .opt-gl-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.opt-gl-range {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.opt-gl-knob > .opt-gl-flag {
+  flex-basis: 100%;
+}
+
+/* ---- The folder of every stored value ---- */
+
+.opt-gl-fold {
+  min-width: 0;
+  margin-top: var(--space-1);
+  border-top: var(--opt-hairline) solid var(--surface-hairline);
+  padding-top: var(--space-1);
+}
+
+.opt-gl-fold > summary:focus-visible {
+  outline: var(--opt-rule) solid var(--color-accent);
+  outline-offset: var(--opt-hairline);
+}
+
+/* The flags of fields that have no row in the summary. */
+.opt-gl-fold-flags {
+  min-width: 0;
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  font-weight: var(--weight-regular);
+}
+
+/* ---- The foot ---- */
 
 .opt-review-foot {
   flex: 1 1 auto;
@@ -13,6 +118,17 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-2);
+}
+
+/* The last line: Edit draft, then Start, which takes the rest of the width. */
+.opt-review-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.opt-review-actions > .opt-start {
+  flex: 1 1 auto;
+  justify-content: center;
 }
 
 .opt-ack {

@@ -8,10 +8,11 @@
  * has been in the last 30 days (draft-history.js). The inspector
  * holds the notices (a draft changed since it was shown, with the control
  * that acknowledges it; a session with no account; windows the service moved
- * on save; a refused Start), the exact stored values by section, and in its
- * foot how long the service keeps the draft, what Start starts (the revision,
- * the account, the target) and Start. The toolbar's primary slot holds the
- * same Start.
+ * on save; a refused Start), the summary of the draft (draft-glance.js: one
+ * row per fact, each with its flags) over the exact stored values by section
+ * in one folder, and in its foot how long the service keeps the draft, what
+ * Start starts (the revision, the account, the target), Edit draft and Start.
+ * The toolbar's primary slot holds the same Start.
  *
  * Everything is drawn from the stored draft and the revision of the response
  * it came from, so what the operator reads is what Start runs. When Start is
@@ -22,8 +23,12 @@
  *
  * Start keeps its place: the foot is pinned to the bottom of the inspector and
  * a notice that arrives late (the session's answer) grows the foot upward,
- * above Start, never under the cursor. Readings of the machine are not part of
- * the draft: a new reading redraws the stage only, never Start.
+ * above Start, never under the cursor. Edit draft is always beside it, held
+ * when it cannot open, so Start's width does not change either. Readings of
+ * the machine are not part of the draft: a new reading redraws the stage
+ * only, never Start. The folder of stored values is one element kept across
+ * drawings: it stays open or closed as the operator left it, until another
+ * draft is shown.
  *
  * The line on how long the draft is kept (draft-keep.js) follows the clock:
  * a timer rewrites that line alone when its words change, and reads nothing.
@@ -34,9 +39,9 @@
  */
 
 import { renderState } from '/design-system/js/panel-state.js';
-import { icon } from '/design-system/js/icons.js';
 import { REVIEWED_NOTICE, approvalEnvKey } from './approval-model.js';
-import { MOVED_WINDOW, configSections, targetLabel } from './config-sections.js';
+import { MOVED_WINDOW, targetLabel } from './config-sections.js';
+import { draftGlance, glanceFold } from './draft-glance.js';
 import { draftHistory } from './draft-history.js';
 import { DRAFT_GONE, KEEP_RULE, keepNow } from './draft-keep.js';
 import { draftStage } from './draft-stage.js';
@@ -134,6 +139,9 @@ export function mountReviewView(ctx) {
    * @type {[State, Screen]|null}
    */
   let last = null;
+  /** The folder of stored values, and the draft it was last drawn for. */
+  const fold = glanceFold();
+  let foldFor = /** @type {string|null} */ (null);
 
   /** @param {import('./approval-model.js').OptimizationConfig|null} config */
   function setUpAgain(config) {
@@ -233,6 +241,10 @@ export function mountReviewView(ctx) {
     ]);
     if (key === inspectorKey) return;
     inspectorKey = key;
+    if (foldFor !== approval.jobId) {
+      foldFor = approval.jobId;
+      fold.open = false;
+    }
     const reviewed = approval.notice === REVIEWED_NOTICE;
     const start = () => void actions.start(shown);
     // A draft that is gone has nothing to acknowledge and nothing to start:
@@ -254,29 +266,19 @@ export function mountReviewView(ctx) {
             ? notice('warn', 'environment', `The environment could not be read: ${env.error}`)
             : null,
           ...(config
-            ? configSections(config, env?.details || null, env?.models || null, {
-                environmentLabel: label,
-                moved: note?.moved || [],
-              })
+            ? draftGlance(
+                config,
+                env?.details || null,
+                env?.models || null,
+                { environmentLabel: label, moved: note?.moved || [] },
+                fold
+              )
             : [h('p', { class: 'opt-note', text: 'Reading the draft' })]),
         ];
+    const editable = !gone && job?.status === 'created';
     shell.fillInspector({
       title: 'Review and start',
       desc: live && approval.revision ? `revision ${approval.revision.slice(0, 8)}` : null,
-      tools: h(
-        'button',
-        {
-          type: 'button',
-          class: 'osprey-icon-btn',
-          id: 'edit-draft-btn',
-          'aria-label': 'Edit the draft',
-          title: 'Edit the draft',
-          'data-tip-detail': 'Opens the set-up. A saved change needs a new look before Start.',
-          disabled: gone || job?.status !== 'created',
-          onclick: () => actions.editDraft(),
-        },
-        icon('pen')
-      ),
       body,
       foot: h(
         'div',
@@ -312,17 +314,38 @@ export function mountReviewView(ctx) {
           ? null
           : h('p', { class: 'opt-foot-note opt-start-why', 'data-why': '', text: gate.reason }),
         h(
-          'button',
-          {
-            type: 'button',
-            class: 'osprey-btn primary block',
-            id: 'start-btn',
-            disabled: !gate.enabled,
-            title: gate.enabled ? 'Start run' : gate.reason || 'Start run',
-            'data-tip-detail': gate.enabled ? 'Starts exactly the stored draft shown above.' : null,
-            onclick: start,
-          },
-          h('span', { class: 'osprey-btn-label', text: 'Start run' })
+          'div',
+          { class: 'opt-review-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'osprey-btn',
+              id: 'edit-draft-btn',
+              disabled: !editable,
+              title: 'Edit draft',
+              'data-tip-detail': editable
+                ? 'Opens the set-up. A saved change needs a new look before Start.'
+                : null,
+              onclick: () => actions.editDraft(),
+            },
+            h('span', { class: 'osprey-btn-label', text: 'Edit draft' })
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'osprey-btn primary opt-start',
+              id: 'start-btn',
+              disabled: !gate.enabled,
+              title: gate.enabled ? 'Start run' : gate.reason || 'Start run',
+              'data-tip-detail': gate.enabled
+                ? 'Starts exactly the stored draft shown above.'
+                : null,
+              onclick: start,
+            },
+            h('span', { class: 'osprey-btn-label', text: 'Start run' })
+          )
         )
       ),
     });

@@ -4,9 +4,11 @@
  * the view drew; a draft that changed while on screen holds Start until it is
  * acknowledged; a session with no account warns and leaves Start enabled; a
  * refused Start shows its reason and is not sent again; a reading of the
- * machine never rebuilds Start. The line on how long the service keeps the
- * draft follows the clock and rewrites only itself; a draft that is no longer
- * kept holds Start and offers to set it up again.
+ * machine never rebuilds Start. The inspector opens on a summary of the draft,
+ * one row per fact, over a folder of every stored value that stays as the
+ * operator left it; Edit draft sits beside Start. The line on how long the
+ * service keeps the draft follows the clock and rewrites only itself; a draft
+ * that is no longer kept holds Start and offers to set it up again.
  */
 
 import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest';
@@ -21,6 +23,7 @@ import {
   DRAFT_GONE,
   KEEP_RULE,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-keep.js';
+import { MOVED_WINDOW } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/config-sections.js';
 import { mountReviewView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/review-view.js';
 
 const KEY = approvalEnvKey(storedConfig());
@@ -84,6 +87,7 @@ describe('Start on the review', () => {
     expect(t.inspector.querySelector('[data-notice="changed"]')).not.toBeNull();
     // The new values are the ones on screen.
     expect(t.inspector.querySelector('[data-field="iterations"]')?.textContent).toBe('99');
+    expect(t.inspector.querySelector('[data-row="evaluations"]')?.textContent).toBe('102');
 
     const ack = /** @type {HTMLInputElement} */ (t.inspector.querySelector('#reviewed-check'));
     ack.checked = true;
@@ -144,6 +148,22 @@ describe('Start on the review', () => {
     expect(startBtn(t.inspector).disabled).toBe(true);
     expect(t.primary()).toMatchObject({ disabled: true });
   });
+
+  test('Start stays the last control of the foot, with Edit draft beside it', () => {
+    const t = mountWith(mountReviewView, draft());
+    const last = () =>
+      [...(t.inspector.querySelector('.opt-review-foot')?.lastElementChild?.children || [])].map(
+        (b) => b.id
+      );
+    expect(last()).toEqual(['edit-draft-btn', 'start-btn']);
+    // A notice that arrives late, then a changed draft: both go above Start.
+    t.apply({ type: 'session', owner: null, ownerKnown: false });
+    expect(t.inspector.querySelector('[data-notice="start-warning"]')).not.toBeNull();
+    expect(last()).toEqual(['edit-draft-btn', 'start-btn']);
+    t.apply({ type: 'poll/config', jobId: 'j1', revision: 'rev-2', config: storedConfig() });
+    expect(t.inspector.querySelector('#reviewed-check')).not.toBeNull();
+    expect(last()).toEqual(['edit-draft-btn', 'start-btn']);
+  });
 });
 
 describe('what the review shows', () => {
@@ -164,15 +184,106 @@ describe('what the review shows', () => {
     expect(
       t.inspector.querySelector('.opt-cfg-knob[data-knob="phase_a"]')?.classList.contains('is-warn')
     ).toBe(true);
+    // The summary carries the same flag on the knob's row, outside the folder.
+    const row = t.inspector.querySelector('[data-part="glance"] [data-name="phase_a"]');
+    expect(row?.getAttribute('data-tone')).toBe('warn');
+    expect(row?.querySelector('.opt-gl-flag')?.textContent).toBe(MOVED_WINDOW);
     expect(
       t.stage.querySelector('.opt-knob-row[data-knob="sol_b"]')?.classList.contains('is-warn')
     ).toBe(false);
   });
 
-  test('the objective is read on the draft target, and Edit opens the set-up', () => {
+  test('the summary comes first under the notices, its stored values folded under it', () => {
+    const t = mountWith(
+      mountReviewView,
+      draft([
+        {
+          type: 'setup/saved',
+          note: { jobId: 'j1', tone: 'ok', text: 'Draft created.', moved: [] },
+        },
+      ])
+    );
+    const body = /** @type {HTMLElement} */ (t.inspector.querySelector('.opt-insp-body'));
+    expect(
+      [...body.children].map((c) => /** @type {HTMLElement} */ (c).dataset.notice || c.tagName)
+    ).toEqual(['saved', 'DL', 'DETAILS']);
+    expect(
+      [...body.querySelectorAll('[data-part="glance"] > dd')].map(
+        (d) => /** @type {HTMLElement} */ (d).dataset.row
+      )
+    ).toEqual([
+      'machine',
+      'environment',
+      'objective',
+      'knob',
+      'knob',
+      'method',
+      'evaluations',
+      'end',
+    ]);
+    const fold = /** @type {HTMLDetailsElement} */ (body.querySelector('details'));
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')?.textContent).toBe('All stored values');
+    expect(
+      [...fold.querySelectorAll('[data-section]')].map((s) => s.getAttribute('data-section'))
+    ).toEqual(['where', 'goal', 'knobs', 'search', 'end', 'advanced']);
+  });
+
+  test('the folder stays open or closed across the redraws, and closes for another draft', () => {
+    const t = mountWith(mountReviewView, draft());
+    const fold = () =>
+      /** @type {HTMLDetailsElement} */ (t.inspector.querySelector('[data-part="all-values"]'));
+    const summary = () => /** @type {HTMLElement} */ (fold().querySelector('summary'));
+    expect(fold().open).toBe(false);
+    summary().click();
+    expect(fold().open).toBe(true);
+
+    // A refused Start, then a new revision: each draws the inspector again.
+    let start = startBtn(t.inspector);
+    t.apply({ type: 'start/sent' }, { type: 'start/answered', error: 'refused' });
+    expect(startBtn(t.inspector)).not.toBe(start);
+    expect(fold().open).toBe(true);
+    start = startBtn(t.inspector);
+    t.apply({
+      type: 'poll/config',
+      jobId: 'j1',
+      revision: 'rev-2',
+      config: storedConfig({ n_iterations: 99 }),
+    });
+    expect(startBtn(t.inspector)).not.toBe(start);
+    expect(fold().open).toBe(true);
+    expect(fold().querySelector('[data-field="iterations"]')?.textContent).toBe('99');
+
+    // Closed by the operator, it stays closed.
+    summary().click();
+    t.apply({ type: 'approval/reviewed' });
+    expect(fold().open).toBe(false);
+
+    // Another draft opens with the folder closed.
+    summary().click();
+    t.apply(
+      {
+        type: 'poll/job',
+        job: { job_id: 'j2', status: 'created', environment_name: 'injector' },
+        at: 3,
+      },
+      { type: 'poll/config', jobId: 'j2', revision: 'rev-9', config: storedConfig() }
+    );
+    expect(t.state.approval.jobId).toBe('j2');
+    expect(fold().open).toBe(false);
+  });
+
+  test('the objective is read on the draft target, and Edit draft opens the set-up', () => {
     const t = mountWith(mountReviewView, draft());
     expect(t.actions.read).toHaveBeenCalledWith('observables', 'injector', 'va', ['charge']);
-    /** @type {HTMLElement} */ (t.inspector.querySelector('#edit-draft-btn')).click();
+    const edit = /** @type {HTMLButtonElement} */ (t.inspector.querySelector('#edit-draft-btn'));
+    // A labelled button in the foot, beside Start; the head has none.
+    expect(edit.textContent).toBe('Edit draft');
+    expect(edit.closest('.opt-insp-foot')).not.toBeNull();
+    expect(edit.nextElementSibling).toBe(startBtn(t.inspector));
+    expect(t.inspector.querySelector('.opt-insp-head #edit-draft-btn')).toBeNull();
+    expect(edit.disabled).toBe(false);
+    edit.click();
     expect(t.actions.editDraft).toHaveBeenCalledTimes(1);
     expect(t.inspector.querySelector('.opt-foot-note')?.textContent).toContain('op1');
   });
@@ -253,7 +364,9 @@ describe('how long the draft is kept', () => {
     expect(startBtn(t.inspector).disabled).toBe(true);
     expect(startBtn(t.inspector).title).toBe(DRAFT_GONE);
     expect(t.primary()).toMatchObject({ disabled: true, why: DRAFT_GONE });
+    // Edit draft is held where the pencil was, and stays beside Start.
     expect(t.inspector.querySelector('#edit-draft-btn')?.hasAttribute('disabled')).toBe(true);
+    expect(startBtn(t.inspector).previousElementSibling?.id).toBe('edit-draft-btn');
     expect(t.stage.textContent).toContain('This draft is no longer kept');
     expect(vi.getTimerCount()).toBe(0);
 
