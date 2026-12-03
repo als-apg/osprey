@@ -1321,6 +1321,29 @@ with <code class="docutils literal notranslate"><span class="pre">roster_static.
 <code class="docutils literal notranslate"><span class="pre">roster_sources:</span> <span class="pre">[&quot;roster_static:roster&quot;]</span></code> uses it. To check a source of
 your own, call <code class="docutils literal notranslate"><span class="pre">check_roster_source(source)</span></code> from the roster module: it
 returns one line per problem, and none when the source conforms.</p>
+<p>The fleet service runs the sources, in a container of the project image. A
+source is importable there when its package is one the profile’s
+<code class="docutils literal notranslate"><span class="pre">dependencies</span></code> lists by local path, which the build installs into that
+image. What a source reads is often a record the facility keeps on the host:
+a list on a network share, a boot directory. <code class="docutils literal notranslate"><span class="pre">services.server_fleet.mounts</span></code>
+binds such a path into the service’s container, always read-only:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">channel_directory</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">fleet</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">roster_sources</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">&quot;site_roster:roster&quot;</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="nt">services.server_fleet.mounts</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="nv">/nfs/controls/roster</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/roster</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>Here <code class="docutils literal notranslate"><span class="pre">site_roster.py</span></code> holds
+<code class="docutils literal notranslate"><span class="pre">roster</span> <span class="pre">=</span> <span class="pre">StaticRoster(&quot;/roster/servers.yml&quot;,</span> <span class="pre">name=&quot;controls-list&quot;)</span></code>, so the
+service reads the list the controls group edits on the share, and an edit
+shows on the next refresh. <code class="docutils literal notranslate"><span class="pre">source</span></code> is an absolute host path, written out
+(no variable); <code class="docutils literal notranslate"><span class="pre">target</span></code> is an absolute container path outside <code class="docutils literal notranslate"><span class="pre">/app</span></code> and
+<code class="docutils literal notranslate"><span class="pre">/osprey</span></code>. A source that does not exist fails the start, and the build
+refuses one that holds, or lies inside, the deployment’s guarded-run, limits,
+control-context or identity paths.</p>
 </section>
 </section>
 <section id="web-interface">

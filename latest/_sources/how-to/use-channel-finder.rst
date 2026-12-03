@@ -560,6 +560,32 @@ with ``roster_static.yml`` beside it. With that directory importable,
 your own, call ``check_roster_source(source)`` from the roster module: it
 returns one line per problem, and none when the source conforms.
 
+The fleet service runs the sources, in a container of the project image. A
+source is importable there when its package is one the profile's
+``dependencies`` lists by local path, which the build installs into that
+image. What a source reads is often a record the facility keeps on the host:
+a list on a network share, a boot directory. ``services.server_fleet.mounts``
+binds such a path into the service's container, always read-only:
+
+.. code-block:: yaml
+
+   # profile.yml
+   config:
+     channel_directory:
+       fleet:
+         roster_sources: ["site_roster:roster"]
+     services.server_fleet.mounts:
+       - {source: /nfs/controls/roster, target: /roster}
+
+Here ``site_roster.py`` holds
+``roster = StaticRoster("/roster/servers.yml", name="controls-list")``, so the
+service reads the list the controls group edits on the share, and an edit
+shows on the next refresh. ``source`` is an absolute host path, written out
+(no variable); ``target`` is an absolute container path outside ``/app`` and
+``/osprey``. A source that does not exist fails the start, and the build
+refuses one that holds, or lies inside, the deployment's guarded-run, limits,
+control-context or identity paths.
+
 
 Web Interface
 =============
