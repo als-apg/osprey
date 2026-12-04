@@ -1,11 +1,11 @@
-"""The pyat engine's tolerant periodic solve: a turn-by-turn ring keeps serving without a closed orbit.
+"""The pyat engine's tolerant periodic solve: a ring keeps serving without a closed orbit.
 
 The RF is switched off by zeroing every cavity's voltage on the model's own
 lattice, the way a later setpoint will: a six-dimensional ring then has no
-closed orbit. A turn-by-turn ring stays built, its orbit and optics read NaN
-and its settings stay writable; any other ring refuses the write that
-reaches that state and rolls it back; with the voltages restored, the orbit
-returns.
+closed orbit. Every periodic ring stays built, its orbit and optics read NaN,
+its settings stay writable and it names the readings that have no value;
+with the voltages restored, the orbit returns. A load that passes through
+such a state lands whole.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ from osprey_facility.records import FacilityRecords
 MODEL = "SR"
 INJECTION = "INJ"
 CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
+#: A current of the ring's first focusing quadrupole at which it has no closed orbit.
+UNSTABLE_CURRENT = 712.2
 MONITOR_X = "SR:DIAG:BPM:01:POSITION:X"
 TUNE_X = "SR:DIAG:TUNE:X"
 CHROM_X = "SR:DIAG:CHROM:X"
@@ -186,19 +188,86 @@ class TestTurnByTurnRing:
 
 
 class TestOtherRing:
-    def test_it_is_built_strict(self, demo: dict[str, Any]) -> None:
-        model = _build(demo, demo["settings"])
-        assert not isinstance(model.simulator, TolerantPeriodicSimulator)
-        assert not model.no_closed_orbit
+    """A ring with no turn-by-turn settings takes the same writes."""
 
-    def test_rf_off_refuses_the_write_and_rolls_it_back(self, demo: dict[str, Any]) -> None:
+    def test_it_is_built_tolerant_too(self, demo: dict[str, Any]) -> None:
         model = _build(demo, demo["settings"])
-        held = model.get([CORRECTOR, MONITOR_X])
-        before = _set_voltage(model.lattice, 0.0)
-        with pytest.raises(OrbitSolveError):
-            model.set({CORRECTOR: 0.5})
+        assert isinstance(model.simulator, TolerantPeriodicSimulator)
         assert not model.no_closed_orbit
-        assert model.get([CORRECTOR, MONITOR_X]) == held
+        assert model.undefined() is None
+        assert engine.undefined(model) is None
+
+    def test_rf_off_keeps_the_write_and_the_orbit_reads_failed(self, demo: dict[str, Any]) -> None:
+        model = _build(demo, demo["settings"])
+        before = _set_voltage(model.lattice, 0.0)
+        model.set({CORRECTOR: 0.5})  # the write that solves; it lands
+        assert model.no_closed_orbit
+        values = model.get([CORRECTOR, MONITOR_X, TUNE_X, CHROM_X])
+        assert values[CORRECTOR] == 0.5
+        assert math.isnan(values[MONITOR_X])
+        assert math.isnan(values[TUNE_X])
+        assert math.isnan(values[CHROM_X])
         _set_voltage(model.lattice, before)
         model.set({CORRECTOR: 0.5})
+        assert not model.no_closed_orbit
         assert math.isfinite(model.get([MONITOR_X])[MONITOR_X])
+
+    def test_it_names_the_reason_and_the_readings_with_no_value(self, demo: dict[str, Any]) -> None:
+        model = _build(demo, demo["settings"])
+        _set_voltage(model.lattice, 0.0)
+        model.set({CORRECTOR: 0.5})
+        stated = engine.undefined(model)
+        assert stated is not None
+        reason, names = stated
+        assert reason == model.simulator.last_solution.reason
+        assert reason
+        assert {MONITOR_X, TUNE_X, CHROM_X, TUNES, BETA_AT_MONITORS} <= names
+        assert CORRECTOR not in names
+        read = model.get(sorted(name for name in names if name in model.supported_variables))
+        assert all(np.isnan(value).all() for value in read.values())
+
+    def test_a_start_state_with_no_closed_orbit_is_still_refused(
+        self, demo: dict[str, Any], tmp_path: Any
+    ) -> None:
+        ring = at.load_lattice(str(demo["deck"]))
+        _set_voltage(ring, 0.0)
+        deck = tmp_path / "rf-off.json"
+        ring.save(str(deck))
+        with pytest.raises(OrbitSolveError):
+            engine.build(MODEL, demo["wiring"], deck, demo["settings"], {})
+
+
+class TestALoadThroughAnUnstableMiddle:
+    """Settings stable only together are written one at a time and land whole."""
+
+    def test_every_write_lands_and_the_orbit_returns_with_the_last(
+        self, demo: dict[str, Any]
+    ) -> None:
+        model = _build(demo, demo["settings"])
+        quadrupole = min(
+            entry["address"]
+            for entry in demo["wiring"]
+            if entry.get("direction") == "write" and ":MAG:QF:" in entry["address"]
+        )
+        held = model.get([quadrupole, CORRECTOR])
+        reference = model.get([MONITOR_X, TUNE_X])
+
+        # The first put of the load alone leaves no closed orbit; it lands.
+        model.set({quadrupole: UNSTABLE_CURRENT})
+        assert model.no_closed_orbit
+        assert model.get([quadrupole])[quadrupole] == UNSTABLE_CURRENT
+        # The middle: further puts are taken while there is no closed orbit.
+        model.set({CORRECTOR: 0.5})
+        assert model.no_closed_orbit
+        assert model.get([CORRECTOR])[CORRECTOR] == 0.5
+        assert math.isnan(model.get([MONITOR_X])[MONITOR_X])
+        # The last puts bring the closed orbit back.
+        model.set({quadrupole: held[quadrupole]})
+        assert not model.no_closed_orbit
+        model.set({CORRECTOR: held[CORRECTOR]})
+
+        assert engine.undefined(model) is None
+        assert model.get([quadrupole, CORRECTOR]) == held
+        values = model.get([MONITOR_X, TUNE_X])
+        assert values[TUNE_X] == pytest.approx(reference[TUNE_X], abs=1e-9)
+        assert values[MONITOR_X] == pytest.approx(reference[MONITOR_X], abs=1e-9)

@@ -288,8 +288,7 @@ class TurnByTurnModel(PyATLatticeModel):
             channels: As for ``PyATLatticeModel``, turn variables among them.
             turn_settings: The ring's turn-by-turn settings block.
             model_id: The model's id, which keys each shot's jitter.
-            **kwargs: ``PyATLatticeModel``'s keywords; ``tolerant`` is
-                always on.
+            **kwargs: ``PyATLatticeModel``'s keywords.
 
         Raises:
             UnknownElementError: a turn record names a monitor the lattice
@@ -331,7 +330,6 @@ class TurnByTurnModel(PyATLatticeModel):
                 self._shot_names.append(variable.name)
             elif isinstance(variable, TurnArrayVariable):
                 self._array_names.setdefault(variable.monitor, {})[variable.signal] = variable.name
-        kwargs["tolerant"] = True
         self._pickups: dict[str, Pickup] = {
             name: pickup
             for name in dict.fromkeys(monitors)

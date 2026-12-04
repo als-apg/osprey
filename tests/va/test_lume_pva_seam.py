@@ -1410,6 +1410,55 @@ class TestDemoComposite:
         assert _pva_alarm(pva) == PVA_UDF
         assert status != "ok"
 
+    def test_a_put_that_loses_the_closed_orbit_lands_and_alarms_the_readings_on_both_wires(
+        self, demo_server: _Server
+    ) -> None:
+        ((quadrupole, unstable),) = UNSTABLE_QUADRUPOLE.items()
+        held = _ca(quadrupole)["value"]
+        health_before = demo_server.rpc("status")["health"]
+
+        try:
+            taken = _caput(quadrupole, unstable)
+            setpoint = _ca(quadrupole)
+            reading = _ca(BPM_X)
+            pva = demo_server.pva_get(BPM_X)
+            status = _ca_text(SR_STATUS)
+            # A further put is taken while there is no closed orbit.
+            target = 0.75 if abs(_ca(CORRECTOR)["value"] - 0.75) > 0.1 else -0.75
+            corrector_before = _ca(CORRECTOR)["value"]
+            middle = _caput(CORRECTOR, target)
+            corrector = _ca(CORRECTOR)
+            still = _ca(BPM_X)
+            _caput(CORRECTOR, corrector_before)
+        finally:
+            back = _caput(quadrupole, held)
+        restored = _ca(BPM_X)
+        restored_pva = demo_server.pva_get(BPM_X)
+        health_after = demo_server.rpc("status")["health"]
+
+        # The put landed: the setpoint holds what was written and carries no alarm.
+        assert taken and middle and back
+        assert setpoint["value"] == pytest.approx(unstable)
+        assert (setpoint["severity"], setpoint["status"]) == NO_ALARM
+        assert corrector["value"] == pytest.approx(target)
+        assert (corrector["severity"], corrector["status"]) == NO_ALARM
+        # The beam reading has no value and says so on both wires, not a bare NaN.
+        assert math.isnan(reading["value"])
+        assert (reading["severity"], reading["status"]) == CA_UDF
+        assert math.isnan(pva["value"])
+        assert _pva_alarm(pva) == PVA_UDF
+        assert math.isnan(still["value"])
+        assert (still["severity"], still["status"]) == CA_UDF
+        # The status channel carries the reason; no pass failed on the way.
+        assert status != "ok"
+        assert "one-turn" in status or "closed orbit" in status
+        assert health_after["passes_failed"] == health_before["passes_failed"]
+        # The next good pass clears it.
+        assert math.isfinite(restored["value"])
+        assert (restored["severity"], restored["status"]) == NO_ALARM
+        assert _pva_alarm(restored_pva) == NO_ALARM
+        assert _ca_text(SR_STATUS) == "ok"
+
     def test_a_rejected_write_on_a_failed_child_costs_no_solve(self, demo_server: _Server) -> None:
         with _sr_failed(demo_server):
             before = demo_server.ask("counts")

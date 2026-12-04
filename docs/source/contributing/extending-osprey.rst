@@ -356,6 +356,12 @@ What a plug-in is given and asked for:
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The
   rest of the namespace is still served.
+- **Report a state with no solve.** A built model whose present settings
+  give some readings no value states it through the optional
+  ``undefined(model)``: ``None``, or a reason and the addresses that have no
+  value. The composite then serves those addresses with the ``udf``
+  condition and the reason on the status channel, and takes every write; an
+  engine without the name has no such state.
 - **The contract in code.**
   ``osprey_connectors.simulation.engines.EnginePlugin`` names those five
   functions, and ``isinstance(module, EnginePlugin)`` checks a module states
