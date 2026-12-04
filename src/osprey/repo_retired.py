@@ -108,6 +108,7 @@ PATH_KEYS: tuple[str, ...] = (
     "config.services.bluesky.plan_dir",
     "config.services.qmd.models_dir",
     "config.web.panels.canopy.theme_file",
+    "config.requests.changes.limits_path",
     "dispatch.triggers",
     "optimizer.environments_dir",
     "lifecycle.*.*.cwd",

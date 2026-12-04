@@ -541,8 +541,9 @@ class ForgeClient(ForgeConnection):
 
 def _first_url(listed: list[Any], key: str) -> str | None:
     for item in listed:
-        if isinstance(item, dict) and isinstance(item.get(key), str) and item[key]:
-            return item[key]
+        value = item.get(key) if isinstance(item, dict) else None
+        if isinstance(value, str) and value:
+            return value
     return None
 
 

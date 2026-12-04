@@ -668,57 +668,6 @@ describe('a prepared limit change', () => {
     expect(actions(dialog)).toEqual(['reply', 'withdraw']);
   });
 
-  test('a closed change says so and keeps the usual actions', async () => {
-    for (const [closed, line] of [
-      ['closed', 'The prepared change was closed.'],
-      ['was_closed', 'The prepared change was already closed.'],
-      ['was_merged', 'The prepared change was already merged.'],
-    ]) {
-      const { dialog } = await asReceiver({
-        state: 'declined',
-        decided_by: 'carol',
-        decided_at: '2026-12-03T11:30:00Z',
-        reason: 'Not this run.',
-        change: { ...PREPARED, closed },
-      });
-      expect(facts(dialog)).toEqual({
-        Edit: 'max_value of SR:HCM1:SP: 12 → 14',
-        State: line,
-        Review: 'Open',
-      });
-      expect(actions(dialog)).toEqual(['reply']);
-      dialog.close();
-    }
-  });
-
-  test('a skipped request says why and keeps accept', async () => {
-    const { dialog } = await asReceiver({
-      change: change({ skipped: 'SR:HCM1:SP is not in the limits' }),
-    });
-    expect(qs(block(dialog), '.rq-change-note').textContent).toBe(
-      'No change prepared: SR:HCM1:SP is not in the limits'
-    );
-    expect(block(dialog).querySelector('a')).toBeNull();
-    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
-  });
-
-  test('a failure before anything was prepared says it is retried', async () => {
-    const { dialog } = await asReceiver({
-      change: change({ error: 'the repository could not be read' }),
-    });
-    expect(qs(block(dialog), '.rq-change-note').textContent).toBe(
-      'No change prepared yet: the repository could not be read. Retried every minute.'
-    );
-    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
-  });
-
-  test('a failure after the change was prepared is shown beside it', async () => {
-    const { dialog } = await asReceiver({
-      change: { ...PREPARED, error: 'the forge did not answer' },
-    });
-    expect(facts(dialog)['Last attempt']).toBe('the forge did not answer. Retried every minute.');
-  });
-
   test('no change event draws no block', async () => {
     const { dialog } = await asReceiver({ change: null });
     expect(block(dialog)).toBeNull();

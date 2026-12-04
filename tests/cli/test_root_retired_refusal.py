@@ -264,6 +264,8 @@ EXEMPT: dict[str, str] = {
     "feedback export": "reads the running deployment's feedback store",
     "feedback list": "reads the running deployment's feedback store",
     "requests accept": "answers a request in the running deployment's agent record",
+    "requests answered": "answers requests in the running deployment's agent record",
+    "requests prepare": "reads a request from the running deployment's agent record first",
     "requests decline": "answers a request in the running deployment's agent record",
     "requests list": "reads the running deployment's agent record",
     "requests live": "answers a request in the running deployment's agent record",
