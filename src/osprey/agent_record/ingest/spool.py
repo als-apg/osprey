@@ -26,6 +26,14 @@ wins). A refused line is recorded under
 ``on_behalf_of`` is kept only where the trust list allows it, else dropped.
 Every body is scrubbed against the build's secret set before it is appended.
 
+**Standing (D2).** A ``request`` entry and a feedback entry stamped
+``request_kind`` get ``standing`` from the grant of the directory's identity in
+the config this consumer was given: ``host`` for the host identity,
+``receiver`` or ``person`` for a terminal the build granted either, and no
+field at all otherwise (a shared card, a service). Whatever the line put in
+that field is discarded. The stamp is stored with the entry, so a later change
+of the grants never alters it. No other entry is touched.
+
 **Checkpoints.** After each batch is appended, the committed byte offset is put
 under ``spool:<identity>:<segment name>:<inode>``. A ``.sealed`` segment whose
 lines are all committed is deleted; an ``.open`` segment is read up to its last
@@ -64,6 +72,9 @@ from typing import Any
 
 from osprey.agent_record.contract import (
     ABANDONED_OPEN_S,
+    FEEDBACK_REQUEST_KIND_FIELD,
+    KIND_FEEDBACK,
+    KIND_REQUEST,
     KIND_RUN,
     OPEN_SUFFIX,
     OTLP_SPOOL_DIR,
@@ -75,6 +86,7 @@ from osprey.agent_record.contract import (
     RUN_PHASE_FIELD,
     SEALED_SUFFIX,
     SEGMENT_MAX_BYTES,
+    STANDING_FIELD,
     SURFACE_FIELD,
     TRANSCRIPT_FORWARDING_CLASSES,
     WRITER_ERRORS_FILE,
@@ -103,11 +115,15 @@ from osprey.agent_record.contract import (
 )
 from osprey.agent_record.identities import (
     IdentityClasses,
+    host_identity,
     keep_on_behalf_of,
     login_source_identity,
+    request_standing,
     spool_source_identity,
+    terminal_identities,
     trusted_on_behalf,
 )
+from osprey.requests.state import STANDING_HOST, STANDING_PERSON, STANDING_RECEIVER
 
 __all__ = [
     "QUARANTINE_SUFFIX",
@@ -312,6 +328,7 @@ class SpoolConsumer:
         self._now = now or (lambda: datetime.now(UTC))
         self._trusted = trusted_on_behalf(self.config)
         self._class = IdentityClasses(self.config)
+        self._standings = _standings(self.config)
         self._lock = threading.Lock()
         #: Committed offsets known to this process, used while the backend is down.
         self._offsets: dict[str, int] = {}
@@ -847,7 +864,13 @@ class SpoolConsumer:
         refusal = self._first_accept(identity, segment, line, entry, claimed)
         if refusal is not None:
             return None, refusal
-        return replace(entry, body=scrub(entry.body, self._secrets)), None
+        body = scrub(entry.body, self._secrets)
+        if _carries_standing(entry.kind, body):
+            body = {k: v for k, v in body.items() if k != STANDING_FIELD}
+            standing = self._standings.get(identity)
+            if standing is not None:
+                body[STANDING_FIELD] = standing
+        return replace(entry, body=body), None
 
     # ------------------------------------------------------------------ first accept wins
 
@@ -901,6 +924,30 @@ class SpoolConsumer:
                 known[session] = row.key
         self._accepts[identity] = known
         return known
+
+
+def _standings(config: Mapping[str, Any]) -> dict[str, str]:
+    """``identity -> standing`` for every identity that has one under *config* (D2).
+
+    The host identity stands as the host; a terminal as a receiver or a person
+    when the build granted it so. Every other identity is absent: no standing.
+    """
+    table: dict[str, str] = {}
+    for login in terminal_identities(config):
+        person, receiver = request_standing(config, login)
+        if receiver:
+            table[login] = STANDING_RECEIVER
+        elif person:
+            table[login] = STANDING_PERSON
+    host = host_identity(config)
+    if host is not None:
+        table[host] = STANDING_HOST
+    return table
+
+
+def _carries_standing(kind: str, body: Mapping[str, Any]) -> bool:
+    """Whether an entry of *kind* with *body* is one the record service stamps (D2)."""
+    return kind == KIND_REQUEST or (kind == KIND_FEEDBACK and FEEDBACK_REQUEST_KIND_FIELD in body)
 
 
 def _last_line_end(path: Path, size: int) -> int:

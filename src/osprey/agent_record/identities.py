@@ -22,7 +22,17 @@ A login is the identity's name, except a named reader's: the identity
 ``reader:<name>`` logs in as ``reader.<name>``, because a Basic user-id cannot
 contain ``:``. Only the ``history`` login may assert a viewer
 (:class:`ViewerAsserted`); the reader maps that viewer to ``Own``, ``All`` or
-``Reader`` the way the history page's own sign-in mapping does.
+``Reader`` the way the history page's own sign-in mapping does. A terminal's
+grant also says whether a person is behind the login and whether that person
+receives requests, read from ``deployment.request_standing``
+(:func:`request_standing`), which the build writes because only the build can
+read the tier renders that decide it
+(:mod:`osprey.deployment.web_terminals.request_standing`).
+
+**The record service's identity.** :data:`~osprey.agent_record.contract.RECORD_SERVICE_IDENTITY`
+is reserved: it is no spool directory's identity, no OTLP sender's and no
+login's (:func:`check_not_reserved`), so only the record service itself ever
+writes under it, by appending to its backend directly.
 
 The module holds no I/O. Config helpers from :mod:`osprey.deployment` are
 imported inside the functions that use them, so importing this module stays
@@ -38,6 +48,7 @@ from typing import Any
 
 from osprey.agent_record.contract import (
     KINDS,
+    RECORD_SERVICE_IDENTITY,
     SOURCE_BRIDGE,
     SOURCE_DISPATCH,
     SOURCE_HISTORY,
@@ -89,6 +100,14 @@ TERMINAL_TRANSCRIPT_VOLUME_SUFFIX = "-claude-projects"
 DISPATCH_TRANSCRIPT_VOLUME = "dispatch_claude_projects"
 HOST_TRANSCRIPT_ROOT = "host"
 _DISPATCH_VOLUME_RE = re.compile(r"^dispatch_claude_projects_([1-9][0-9]*)$")
+
+#: Where under ``deployment:`` the build writes each terminal login's request
+#: standing: ``{login: {"person": bool, "request_receiver": bool}}``.
+REQUEST_STANDING_KEY = "request_standing"
+#: The flag saying a person is behind the login.
+REQUEST_PERSON_FIELD = "person"
+#: The flag saying the login receives requests.
+REQUEST_RECEIVER_FIELD = "request_receiver"
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +209,23 @@ def derived_host_identity(account: str) -> str | None:
     return candidate if USERNAME_CHARSET_RE.fullmatch(candidate) else None
 
 
+def request_standing(config: Mapping[str, Any] | None, login: str) -> tuple[bool, bool]:
+    """``(person, request_receiver)`` for terminal *login*, as the build wrote them.
+
+    Read from ``deployment.request_standing``. A login the map does not name,
+    a map that is absent, and any flag that is not literally ``true`` all read
+    as ``False``: a config no build has stamped grants nobody a standing. A
+    login that is no person is never a receiver.
+    """
+    deployment = _config(config).get("deployment")
+    table = deployment.get(REQUEST_STANDING_KEY) if isinstance(deployment, Mapping) else None
+    flags = table.get(login) if isinstance(table, Mapping) else None
+    if not isinstance(flags, Mapping):
+        return False, False
+    person = flags.get(REQUEST_PERSON_FIELD) is True
+    return person, person and flags.get(REQUEST_RECEIVER_FIELD) is True
+
+
 def reader_entries(config: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     """The ``agent_record.readers`` entries that name a reader."""
     block = _config(config).get("agent_record") or {}
@@ -202,6 +238,19 @@ def reader_entries(config: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
 # ---------------------------------------------------------------------------
 # The source-identity map
 # ---------------------------------------------------------------------------
+
+
+def check_not_reserved(identity: str) -> str:
+    """Return *identity*, or raise when it is the record service's own.
+
+    Raises:
+        ValueError: If *identity* is :data:`RECORD_SERVICE_IDENTITY`.
+    """
+    if identity == RECORD_SERVICE_IDENTITY:
+        raise ValueError(
+            f"{identity!r} is reserved for the record service and no source may send under it"
+        )
+    return identity
 
 
 def _collapse_dispatch(config: Mapping[str, Any] | None, name: str) -> str:
@@ -217,21 +266,22 @@ def spool_source_identity(config: Mapping[str, Any] | None, directory: str) -> s
     the shared identity in the shared mode.
 
     Raises:
-        ValueError: If *directory* cannot be an identity.
+        ValueError: If *directory* cannot be an identity or is the record
+            service's reserved identity.
     """
-    return _collapse_dispatch(config, check_identity(directory))
+    return _collapse_dispatch(config, check_not_reserved(check_identity(directory)))
 
 
 def login_source_identity(config: Mapping[str, Any] | None, login: str) -> str:
     """The trusted identity of an OTLP sender (and of ``.otlp/<login>/``).
 
     Raises:
-        ValueError: If *login* is a reader's login (readers send nothing) or
-            cannot be an identity.
+        ValueError: If *login* is a reader's login (readers send nothing), the
+            record service's reserved identity, or cannot be an identity.
     """
     if login.startswith(READER_LOGIN_PREFIX):
         raise ValueError(f"reader login {login!r} is not a record source")
-    return _collapse_dispatch(config, check_identity(login))
+    return _collapse_dispatch(config, check_not_reserved(check_identity(login)))
 
 
 def transcript_source_identity(config: Mapping[str, Any] | None, root: str) -> str:
@@ -365,12 +415,18 @@ class CredentialGrant:
     A ``Source`` grant held by a dispatch worker may be narrowed per request
     (its own session, or the allow-listed run ids); the grant itself is the
     widest view the login ever gets.
+
+    ``person`` says a person is behind the login and ``request_receiver`` that
+    the login receives requests; both come from ``deployment.request_standing``
+    (:func:`request_standing`) and only a terminal's grant ever carries them.
     """
 
     login: str
     identity: str
     source_class: str
     scope: Grant
+    person: bool = False
+    request_receiver: bool = False
 
     @property
     def may_assert_viewer(self) -> bool:
@@ -409,26 +465,35 @@ def _reader_scope(entry: Mapping[str, Any]) -> Reader:
 def credential_table(config: Mapping[str, Any] | None) -> dict[str, CredentialGrant]:
     """Every login agent-record accepts, keyed by login, in a stable order.
 
-    Terminals and the host identity read ``Own`` of their person; dispatch
+    Terminals and the host identity read ``Own`` of their person, and each
+    terminal carries its request standing (:func:`request_standing`); dispatch
     workers, bridges and the sidecar read ``Source`` of their identity; the
     history front asserts a viewer; the operator reads ``All``; each named
     reader reads its ``Reader`` scope.
 
+    The record service's reserved identity is never a login.
+
     Raises:
         ValueError: If two grants would share a login, naming both, or an
-            identity cannot be a login.
+            identity cannot be a login or is the reserved record-service identity.
     """
     grants: list[CredentialGrant] = []
 
-    def add(identity: str, source_class: str, scope: Grant, what: str) -> None:
+    def add(
+        identity: str,
+        source_class: str,
+        scope: Grant,
+        what: str,
+        standing: tuple[bool, bool] = (False, False),
+    ) -> None:
         try:
-            login = login_for(identity)
+            login = check_not_reserved(login_for(identity))
         except ValueError as exc:
             raise ValueError(f"{what} {identity!r} cannot be a record login: {exc}") from None
-        grants.append(CredentialGrant(login, identity, source_class, scope))
+        grants.append(CredentialGrant(login, identity, source_class, scope, *standing))
 
     for user in terminal_identities(config):
-        add(user, SOURCE_TERMINAL, Own(user), "roster name")
+        add(user, SOURCE_TERMINAL, Own(user), "roster name", request_standing(config, user))
     for worker in dispatch_identities(config):
         add(worker, SOURCE_DISPATCH, Source(worker), "dispatch worker")
     for bridge in bridge_identities(config):

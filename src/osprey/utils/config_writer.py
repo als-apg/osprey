@@ -524,6 +524,11 @@ def load_config_document(path: Path) -> Any:
 
 
 def _load_from_disk(path: Path) -> Any:
+    handoff = _handoffs.pop(_session_key(path), None)
+    if handoff is not None:
+        digest, document = handoff
+        if hashlib.sha256(Path(path).read_bytes()).digest() == digest:
+            return document
     with open(path, encoding="utf-8") as f:
         data = _yaml.load(f)
     return data if data is not None else CommentedMap()
@@ -636,9 +641,36 @@ class _EditSession:
 
 _sessions: dict[Path, _EditSession] = {}
 
+#: The document a closed session last synced with its file, and the digest of
+#: the bytes it mirrors. The next load of the file takes it instead of parsing
+#: the bytes again, if they are still the ones the document mirrors; a file
+#: rewritten since is parsed afresh. Taken once, so no two writers share a
+#: document. The oldest go past the cap.
+_handoffs: dict[Path, tuple[bytes, Any]] = {}
+_HANDOFF_CAP = 256
+
 
 def _session_key(path: Path) -> Path:
     return Path(path).resolve()
+
+
+def _keep_handoff(key: Path, digest: bytes, document: Any) -> None:
+    _handoffs.pop(key, None)
+    _handoffs[key] = (digest, document)
+    while len(_handoffs) > _HANDOFF_CAP:
+        del _handoffs[next(iter(_handoffs))]
+
+
+def config_document_moved(old_path: Path, new_path: Path) -> None:
+    """Say a config file closed sessions edited now lives at *new_path*.
+
+    The document its last session left for the next writer
+    (see :func:`config_edit_session`) follows the file, so a write at the new
+    path does not parse it again. A file nothing was left for is a no-op.
+    """
+    handoff = _handoffs.pop(_session_key(old_path), None)
+    if handoff is not None:
+        _keep_handoff(_session_key(new_path), *handoff)
 
 
 @contextmanager
@@ -678,6 +710,11 @@ def config_edit_session(config_path: Path) -> Iterator[None]:
         session.flush()
     finally:
         del _sessions[key]
+        # A build edits a render's config.yml in one session and may write it
+        # once more after the session (a step that needs every render first):
+        # that write takes this document rather than parsing the file again.
+        if session.doc is not None and not session.dirty and session.synced_digest:
+            _keep_handoff(key, session.synced_digest, session.doc)
 
 
 def flush_config_edits(config_path: Path) -> None:

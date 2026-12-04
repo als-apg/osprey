@@ -131,9 +131,10 @@ def _expected_flatten(build: Path, staged_path: Path) -> dict[str, Any]:
         answers_for_logins,
         in_network_gateways,
         with_shared_container_tier,
+        without_request_standing,
     )
 
-    root = _load(build / "config.yml")
+    root = without_request_standing(_load(build / "config.yml"))
     service = staged_path.parent.name
     if (
         service != "bluesky"

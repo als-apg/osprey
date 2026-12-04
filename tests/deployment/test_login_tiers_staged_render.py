@@ -412,9 +412,12 @@ def _expected_staged_render(repo: Path, service: str, case: Case) -> dict[str, A
     The Bluesky lanes are always on the bridge; the dispatch worker follows its
     ``network:`` key; the tiered worker's copy is the tier's render as built.
     """
-    from osprey.deployment.compose_generator import in_network_gateways
+    from osprey.deployment.compose_generator import (
+        in_network_gateways,
+        without_request_standing,
+    )
 
-    render = _load(_container_render(repo, service, case))
+    render = without_request_standing(_load(_container_render(repo, service, case)))
     if service == "dispatch_worker" and case.worker_tier is not None:
         return render
     root = _load(repo / "build" / "config.yml")

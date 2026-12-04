@@ -71,6 +71,7 @@ from osprey.profiles.providers import (
 from osprey.repo_layout import entry as root_entry
 from osprey.repo_layout import image_excluded_rows, paths
 from osprey.utils.config_writer import (
+    config_document_moved,
     config_edit_session,
     flush_config_edits,
     load_config_document,
@@ -4022,6 +4023,7 @@ def _render_container_project(
         extra_known=unknown_root_entries(shared.repo_root),
     )
     rendered.rename(image_root / BUILD_DIR_NAME)
+    config_document_moved(rendered / "config.yml", image_root / BUILD_DIR_NAME / "config.yml")
     scratch.rmdir()
     _stage_source_zone(shared.repo_root, image_root, build_inputs=build_inputs, machine=machine)
     if shared.deployment_packages:
@@ -4189,6 +4191,40 @@ def _stage_tiered_dispatch_config(zones: _RenderZones, config: dict[str, Any]) -
     with target.open("w", encoding="utf-8") as f:
         yaml_loader.safe_dump(staged, f, default_flow_style=False, sort_keys=False)
     return target
+
+
+def _stage_request_standing(zones: _RenderZones, project_name: str) -> dict[str, Any]:
+    """Write ``deployment.request_standing`` into the configs the record service loads.
+
+    Who is a person and who receives requests is decided by each login's tier
+    render, which the record service cannot read. So the build works it out
+    from the renders staged under ``zones.stage``
+    (:func:`~osprey.deployment.web_terminals.request_standing.stage_request_standing`)
+    and writes it into the deployment's render (``build/config.yml``, read on
+    the host) and into that render's image copy (read in the container).
+
+    Args:
+        zones: The render's paths; everything is read and written in the
+            staged tree.
+        project_name: The deployment's project name, naming its image context.
+
+    Returns:
+        The map written; empty when the deployment has no web terminals.
+    """
+    from osprey.deployment.web_terminals.request_standing import stage_request_standing
+
+    root_config = zones.stage / "config.yml"
+    if not root_config.is_file():
+        return {}
+    return stage_request_standing(
+        _rendered_config(zones.stage),
+        zones.repo_root,
+        layer_root=str(zones.stage),
+        config_files=(
+            root_config,
+            zones.stage / IMAGE_DIR_NAME / project_name / BUILD_DIR_NAME / "config.yml",
+        ),
+    )
 
 
 def _build_repo(
@@ -4773,6 +4809,10 @@ def _build_repo(
                 # its tier's container render, which exists only now.
                 if config is not None:
                     _stage_tiered_dispatch_config(zones, config)
+            # After the image contexts too: the record service loads the
+            # deployment's image copy, which exists only now, and both copies
+            # are stamped from the tier renders staged above.
+            _stage_request_standing(zones, name)
 
         # Both remaining phases run against the staged tree, before the swap:
         # a profile whose own validation fails must not be able to replace a

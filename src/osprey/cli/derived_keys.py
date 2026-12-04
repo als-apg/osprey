@@ -68,6 +68,8 @@ _DERIVED_KEY_SOURCES: dict[str, str] = {
     "execution.environment.inherit_exclude": (
         "the build derives it from the deployment's Python environment"
     ),
+    # Who is a person and who receives requests, written by the build itself.
+    "deployment.request_standing": "the build derives it from each login's tier render",
     # The port layout.
     "artifact_server.port": "the build derives it from `deployment.port_base`",
     # Profile fields.

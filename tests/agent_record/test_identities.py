@@ -256,6 +256,58 @@ def test_login_mapping_for_readers():
         ids.login_for("reader:")
 
 
+# --- request standing on the grants (D5) -------------------------------------------------
+
+
+def _standing(table: dict) -> dict:
+    return {login: (g.person, g.request_receiver) for login, g in table.items()}
+
+
+def test_terminal_grants_carry_the_standing_the_build_wrote():
+    config = _full_config()
+    config["deployment"]["request_standing"] = {
+        "alice": {"person": True, "request_receiver": True},
+        "bob": {"person": True, "request_receiver": False},
+    }
+    standing = _standing(ids.credential_table(config))
+    assert standing["alice"] == (True, True)
+    assert standing["bob"] == (True, False)
+    # Only a terminal's grant carries a standing, whatever the map names.
+    for login, flags in standing.items():
+        if login not in ("alice", "bob"):
+            assert flags == (False, False), login
+
+
+def test_an_unstamped_config_grants_nobody_a_standing():
+    standing = _standing(ids.credential_table(_full_config()))
+    assert set(standing.values()) == {(False, False)}
+
+
+@pytest.mark.parametrize(
+    ("table", "expected"),
+    [
+        (None, (False, False)),
+        ("junk", (False, False)),
+        ({}, (False, False)),
+        ({"alice": "yes"}, (False, False)),
+        ({"alice": {"person": "true", "request_receiver": True}}, (False, False)),
+        ({"alice": {"person": False, "request_receiver": True}}, (False, False)),
+        ({"alice": {"person": True}}, (True, False)),
+        ({"alice": {"person": True, "request_receiver": 1}}, (True, False)),
+        ({"alice": {"person": True, "request_receiver": True}}, (True, True)),
+        ({"bob": {"person": True, "request_receiver": True}}, (False, False)),
+    ],
+)
+def test_request_standing_reads_only_literal_true(table, expected):
+    config = {"deployment": {"request_standing": table}} if table is not None else {}
+    assert ids.request_standing(config, "alice") == expected
+
+
+def test_request_standing_key_names():
+    assert ids.REQUEST_STANDING_KEY == "request_standing"
+    assert (ids.REQUEST_PERSON_FIELD, ids.REQUEST_RECEIVER_FIELD) == ("person", "request_receiver")
+
+
 def test_minimal_deployment_still_has_history_and_operator():
     table = ids.credential_table(_config(roster=False, host=None))
     assert list(table) == ["history", "operator"]

@@ -30,6 +30,7 @@ from osprey.utils.config_writer import (
     ConfigEditConflict,
     config_add_to_list,
     config_delete_field,
+    config_document_moved,
     config_edit_session,
     config_remove_from_list,
     config_replace_list,
@@ -451,3 +452,39 @@ class TestDocumentApi:
         text = path.read_text(encoding="utf-8")
         assert "\n  - added\n" in text
         assert f"note: {long_value}\n" in text
+
+
+class TestHandoffAfterTheSession:
+    """A write after a session takes the session's document, not a second parse."""
+
+    def test_the_next_write_of_unchanged_bytes_does_not_parse_again(
+        self, tmp_path: Path, counters: dict[str, int]
+    ):
+        path = _write(tmp_path / "config.yml")
+        with config_edit_session(path):
+            config_update_fields(path, {"claude_code.timeout": 600})
+        assert counters["load"] == 1
+
+        # Renamed into place, as an image render is, and said so.
+        moved = path.rename(tmp_path / "moved.yml")
+        config_document_moved(path, moved)
+        config_update_fields(moved, {"claude_code.default_model": "claude-sonnet-5"})
+        assert counters["load"] == 1
+
+        text = moved.read_text(encoding="utf-8")
+        assert "timeout: 600" in text
+        assert "default_model: claude-sonnet-5" in text
+        assert "# quoted on purpose" in text
+
+    def test_a_file_rewritten_since_the_session_is_parsed_afresh(
+        self, tmp_path: Path, counters: dict[str, int]
+    ):
+        path = _write(tmp_path / "config.yml")
+        with config_edit_session(path):
+            config_update_fields(path, {"claude_code.timeout": 600})
+        path.write_text(SAMPLE.replace("timeout: 300", "timeout: 900"), encoding="utf-8")
+
+        config_update_fields(path, {"claude_code.default_model": "claude-sonnet-5"})
+
+        assert counters["load"] == 2
+        assert "timeout: 900" in path.read_text(encoding="utf-8")
