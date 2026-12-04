@@ -196,6 +196,9 @@ RELAY_CONNECT_RETRY_S = "3"
 #: the bound on one of its requests.
 MOLE_ARCHIVER_NAME = "osprey"
 MOLE_TIMEOUT_S = "10"
+#: The appliance settings DATA's reader takes as extras, under the names the
+#: appliance connector reads them by.
+APPLIANCE_PATH_KEYS = ("retrieval_path", "management_url")
 MOLE_TYPES = {
     types.MONGODB_ARCHIVER: "osprey.integrations.canopy.mongo_recorder:OspreyMongoRecorderAdapter",
     types.EPICS_ARCHIVER: "epics_archiver_appliance",
@@ -390,7 +393,18 @@ def _archiver_address(
     if mole_type == MOLE_TYPES[types.EPICS_ARCHIVER]:
         if not url:
             raise ValueError("archiver url is not set")
-        return url, {}, None
+        # The keys the appliance connector reads: a proxy that renames the
+        # retrieval servlet, and a management interface served elsewhere.
+        paths: dict[str, str] = {}
+        for key in APPLIANCE_PATH_KEYS:
+            value = settings.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                raise ValueError(f"archiver {key} must be a string")
+            if value.strip():
+                paths[key] = value.strip()
+        return url, paths, None
 
     from osprey_connectors.archiver import address_overrides
 

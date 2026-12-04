@@ -425,6 +425,37 @@ class TestMoleBlock:
         assert mole_block(config, "standin") == expected
         assert mole_block(config, "va") == {}
 
+    def test_an_appliance_behind_a_renaming_proxy_is_read_where_the_config_says(self):
+        """The panel reads the appliance at the address the connector uses: a
+        proxy that renames the retrieval servlet and a management interface
+        served elsewhere reach DATA's archive reader, not the stock paths."""
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {
+                    "url": "http://controls-web.example.org",
+                    "retrieval_path": "/archml_retrieval",
+                    "management_url": "http://appliance.example.org:17665/mgmt/bpl",
+                },
+            }
+        }
+        prefix = "CANOPY_MOLE__ARCHIVERS__OSPREY__"
+        block = mole_block(config, "live")
+        assert block[f"{prefix}URL"] == "http://controls-web.example.org"
+        assert block[f"{prefix}EXTRAS__RETRIEVAL_PATH"] == "/archml_retrieval"
+        assert block[f"{prefix}EXTRAS__MANAGEMENT_URL"] == (
+            "http://appliance.example.org:17665/mgmt/bpl"
+        )
+
+    def test_an_appliance_retrieval_path_that_is_not_text_renders_no_archive(self):
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {"url": "http://controls-web.example.org", "retrieval_path": 7},
+            }
+        }
+        assert mole_block(config, "live") == {}
+
     def test_a_virtual_accelerators_own_store_is_its_archive_beside_a_stand_in(self):
         """The real attribution: the store is ``va``'s whether or not a stand-in
         was built and recorded, and whatever machine the sessions start on —
