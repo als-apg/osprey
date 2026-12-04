@@ -247,6 +247,22 @@ def _values_read(host: PanelHost) -> None:
     )
 
 
+def _every_value_answered(host: PanelHost, attempts: int = 5) -> None:
+    """Read the page's values until every row holds one, by Refresh as an operator would.
+
+    A read is bounded per channel, so on a loaded host a row can come back unread
+    ("—" or "no answer", the reason on hover). That is the page's answer to a slow
+    read, not a missing value, and Refresh is its remedy.
+    """
+    unread = "…", "—", "no answer"
+    for _ in range(attempts):
+        _values_read(host)
+        if all(row["value"] not in unread for row in _rows(host)):
+            return
+        host.locator('.channels [data-action="refresh"]').click()
+    _values_read(host)
+
+
 def _sections(host: PanelHost) -> list[str]:
     return host.eval_on_selector_all(
         ".channel-page .chp-card", "els => els.map(e => e.dataset.section)"
@@ -288,7 +304,7 @@ def test_a_word_search_lists_curated_and_control_system_only_rows(
 ):
     host = _open(chromium_browser, panel_url, "#/channels")
     _search(host, WORD)
-    _values_read(host)
+    _every_value_answered(host)
     rows = {row["name"]: row for row in _rows(host)}
     assert _count(host) == len(rows)
     health = {name for name in rows if name.startswith("ca:SIM:")}
