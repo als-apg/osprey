@@ -58,7 +58,7 @@ PAYLOAD_COMMITS: dict[str, str] = {
     "canopy-screen-runtime": "173a3fcb3caa6e5fb9aadeed7e7b5f785996a245",
     "react-trace": "c4f0cd8a7a419d710630b469405f91995f088851",
     "canopy-sdk-js": "67f341a168dfa46b8fea47b7eef249257f4f1837",
-    "builder": "7a6c250cdf344016cf09bd65c66e241a12097b08",
+    "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.

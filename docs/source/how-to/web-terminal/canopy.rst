@@ -177,7 +177,9 @@ commits' ``packageManager`` names; the builder refuses any other pnpm on
    repository's mirror (``git -C <clone> fetch --tags``) and build again.
 
 4. Set ``OSPREY_CANOPY_PAYLOAD=/srv/canopy/payload`` in the deployment's
-   ``.env``.
+   ``.env``. ``osprey build`` refuses a payload whose Trace would send its
+   requests to the site root instead of to CANOPY, as one from a builder
+   older than ``builder`` does: rebuild it with the pinned builder.
 
 5. Install OSPREY from its clone **editable**, and build and start with
    ``--dev``, so the images carry that checkout rather than a PyPI release:

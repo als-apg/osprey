@@ -93,6 +93,7 @@ from osprey.integrations.canopy import (
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
     STATEMENT_FILENAME,
+    TRACE_DIRNAME,
     VIEWS_SUBPATH,
     WRITE_BUDGET_ENV,
 )
@@ -179,7 +180,6 @@ WRITE_MODULES = ("hare",)
 #: come from the payload's ``spec/`` when it has one, which FRONT finds beside
 #: the viewer on its own.
 VIEWER_DIRNAME = "viewer"
-TRACE_DIRNAME = "trace"
 IR_MAP_FILENAME = "ir-map.json"
 
 #: ``web.panels.canopy.vole_bytes_max`` when the config does not carry it.
