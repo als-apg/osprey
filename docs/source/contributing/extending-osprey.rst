@@ -44,7 +44,11 @@ compare what you read back against what was sent. That way your connector
 confirms a write exactly as every other one does. Register it with
 ``ConnectorFactory.register_control_system``, or ship it as an
 ``osprey.registry.base.ConnectorRegistration`` passed to
-``osprey.registry.helpers.extend_framework_registry``. Pinning test:
+``osprey.registry.helpers.extend_framework_registry``. A deployment then
+selects it by that name in ``control_system.type``. The controls server loads
+the registry's connectors and passes their names to its connector-host child,
+which imports each class by its module path, so the module must be installed
+where the child runs. Pinning test:
 ``tests/connectors/test_connector_factory.py``. What every connector owes its
 callers is :doc:`/reference/contracts/connectors`; deployers point a project
 at yours in :doc:`/how-to/control-systems/use-connectors`.
