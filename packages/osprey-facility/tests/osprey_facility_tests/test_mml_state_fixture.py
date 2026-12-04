@@ -333,21 +333,21 @@ def expected_parts(step: int) -> dict[str, record.Value]:
     return parts
 
 
-def expected_chain(step: int) -> dict[str, state.Base | state.Same | record.Value]:
+def expected_chain(step: int) -> dict[str, state._Base | state._Same | record.Value]:
     """The parts of chain record STEP as the writer marks them, stated in full."""
     parts = expected_parts(step)
     if step == 0:
-        marked: dict[str, state.Base | state.Same | record.Value] = dict(parts)
-        marked["globals.THERING"] = state.Same("THERING")
-        marked["appdata.AcceleratorData"] = state.Same("AD")
-        marked["appdata.AcceleratorObjects"] = state.Same("AO")
+        marked: dict[str, state._Base | state._Same | record.Value] = dict(parts)
+        marked["globals.THERING"] = state._Same("THERING")
+        marked["appdata.AcceleratorData"] = state._Same("AD")
+        marked["appdata.AcceleratorObjects"] = state._Same("AO")
         return marked
-    marked = {name: state.Base() for name in parts}
+    marked = {name: state._Base() for name in parts}
     if step == 1:
         marked["globals.GLOBAL_COUNT"] = parts["globals.GLOBAL_COUNT"]
     else:
         marked["AO"] = parts["AO"]
-        marked["appdata.AcceleratorObjects"] = state.Same("AO")
+        marked["appdata.AcceleratorObjects"] = state._Same("AO")
     return marked
 
 
@@ -554,7 +554,7 @@ class TestTheChain:
 
     def test_the_last_record_rebuilds_the_whole_state(self):
         read = state.read_state(FIXTURE / CHAIN[2])
-        assert read.value == state.whole_value(
+        assert read.value == state._whole_value(
             _session(_chain_date(CHAIN[2])), expected_parts(2), (TABLE_LEFT_OUT,)
         )
         assert read.fresh == {"session", "AO", "appdata.AcceleratorObjects"}
@@ -562,7 +562,7 @@ class TestTheChain:
     def test_the_whole_record_names_the_left_out_part(self):
         _held(
             "omitted.json",
-            state.whole_value(
+            state._whole_value(
                 _session(_date("omitted.json")), expected_parts(1), (TABLE_LEFT_OUT,)
             ),
         )

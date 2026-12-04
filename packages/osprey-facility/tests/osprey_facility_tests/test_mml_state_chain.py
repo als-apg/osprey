@@ -18,7 +18,7 @@ import pytest
 
 from osprey_facility.layers.mml import record, state
 from osprey_facility.layers.mml.record import Cell, Credential, RecordError, char, numeric
-from osprey_facility.layers.mml.state import Base, Omission, Same
+from osprey_facility.layers.mml.state import Omission
 
 #: The whole state record the recorder wrote before parts could be left out.
 OLD_WHOLE = Path(__file__).resolve().parent / "fixtures" / "mml_state" / "state.json"
@@ -91,7 +91,7 @@ class TestTheWholeForm:
     def test_a_left_out_part_is_named_last_and_has_no_field(self):
         p = parts()
         del p["AD"]
-        value = state.whole_value(
+        value = state._whole_value(
             SESSION, p, [LEFT_OUT, Omission("AD", "table", ".AD.t", "mml_record:class")]
         )
         assert value.fields == ("session", "AO", "THERING", "globals", "appdata", "omitted")
@@ -103,7 +103,7 @@ class TestTheWholeForm:
         assert "AD" not in read.parts
 
     def test_no_omitted_field_without_a_left_out_part(self):
-        assert "omitted" not in state.whole_value(SESSION, parts()).fields
+        assert "omitted" not in state._whole_value(SESSION, parts()).fields
 
     def test_a_struct_of_other_fields_is_no_state_record(self):
         with pytest.raises(RecordError, match="fields"):
@@ -113,11 +113,11 @@ class TestTheWholeForm:
 class TestTheChainForm:
     def test_each_part_is_written_once(self):
         marked = state.delta(parts(), None)
-        assert marked["appdata.AcceleratorObjects"] == Same("AO")
-        assert marked["globals.THERING"] == Same("THERING")
+        assert marked["appdata.AcceleratorObjects"] == state._Same("AO")
+        assert marked["globals.THERING"] == state._Same("THERING")
         assert marked["AO"] == _ao(200.0)
         doc = json.loads(state.dumps_chain(SESSION, marked))
-        assert doc["record"] == state.CHAIN_FORMAT
+        assert doc["record"] == state._CHAIN_FORMAT
         assert "base" not in doc and "omitted" not in doc
         assert doc["parts"]["appdata"]["AcceleratorObjects"] == {"$same": "AO"}
 
@@ -136,20 +136,20 @@ class TestTheChainForm:
             base = None if previous is None else f"{k - 1:04d}-state.json"
             marked = state.delta(p, previous)
             write(tmp_path, f"{k:04d}-state.json", state.dumps_chain(SESSION, marked, o, base))
-            previous = state.State(SESSION, p, o)
-        cache: dict[Path, state.State] = {}
+            previous = state._State(SESSION, p, o)
+        cache: dict[Path, state._State] = {}
         for k, (p, o) in enumerate(zip(states, omitted, strict=True)):
             read = state.read_state(tmp_path / f"{k:04d}-state.json", cache)
-            assert read.value == state.whole_value(SESSION, p, o)
+            assert read.value == state._whole_value(SESSION, p, o)
             assert record.dumps(read.value) == state.dumps_whole(SESSION, p, o)
 
     def test_a_delta_writes_only_what_changed(self, tmp_path):
-        first = state.State(SESSION, parts(), ())
+        first = state._State(SESSION, parts(), ())
         marked = state.delta(parts(scale=300.0), first)
         assert marked["AO"] == _ao(300.0)
-        assert marked["appdata.AcceleratorObjects"] == Same("AO")
+        assert marked["appdata.AcceleratorObjects"] == state._Same("AO")
         assert all(
-            isinstance(marked[n], Base)
+            isinstance(marked[n], state._Base)
             for n in marked
             if n not in ("AO", "appdata.AcceleratorObjects")
         )
@@ -179,7 +179,7 @@ class TestTheChainForm:
         later = dict(first)
         later["appdata.Copy"] = later["AD"]
         marked = state.delta(later, state.read_state(tmp_path / "0000-state.json"))
-        assert marked["AD"] == Base() and marked["appdata.Copy"] == Same("AD")
+        assert marked["AD"] == state._Base() and marked["appdata.Copy"] == state._Same("AD")
         write(
             tmp_path, "0001-state.json", state.dumps_chain(SESSION, marked, base="0000-state.json")
         )
@@ -190,7 +190,7 @@ class TestTheChainForm:
         base = state.read_state(tmp_path / "start.json")
         marked = state.delta(parts(count=9), base)
         write(tmp_path, "0000-state.json", state.dumps_chain(SESSION, marked, base="start.json"))
-        assert state.read_state(tmp_path / "0000-state.json").value == state.whole_value(
+        assert state.read_state(tmp_path / "0000-state.json").value == state._whole_value(
             SESSION, parts(count=9)
         )
 
@@ -205,7 +205,7 @@ class TestTheChainForm:
 
 
 def _chain(parts_doc: dict, **extra) -> bytes:
-    doc = {"record": state.CHAIN_FORMAT, "parts": parts_doc, **extra}
+    doc = {"record": state._CHAIN_FORMAT, "parts": parts_doc, **extra}
     return json.dumps(doc).encode()
 
 
@@ -223,7 +223,7 @@ class TestRefusals:
     def test_the_session_is_always_written(self):
         doc = _parts()
         doc["session"] = {"$base": True}
-        base = state.State(SESSION, {})
+        base = state._State(SESSION, {})
         with pytest.raises(RecordError, match="session is always written"):
             state.loads_state(_chain(doc, base="x"), base)
 
@@ -249,9 +249,9 @@ class TestRefusals:
 
     def test_the_writer_refuses_what_the_reader_would(self):
         with pytest.raises(RecordError, match="needs a base"):
-            state.dumps_chain(SESSION, {"AO": Base()})
+            state.dumps_chain(SESSION, {"AO": state._Base()})
         with pytest.raises(RecordError, match="no earlier written part"):
-            state.dumps_chain(SESSION, {"AO": Same("AD"), "AD": numeric(1.0)})
+            state.dumps_chain(SESSION, {"AO": state._Same("AD"), "AD": numeric(1.0)})
         with pytest.raises(RecordError, match="not a part name"):
             state.dumps_chain(SESSION, {"other.X": numeric(1.0)})
 

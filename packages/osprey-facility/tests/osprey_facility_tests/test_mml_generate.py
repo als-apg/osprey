@@ -345,7 +345,7 @@ def facility(tmp_path: Path) -> Path:
     return root
 
 
-def _run(root: Path, **kwargs: object) -> gen.Generated:
+def _run(root: Path, **kwargs: object) -> gen._Generated:
     kwargs.setdefault("form", root / "only" / "form.csv")
     return gen.generate(root, root / "own" / "PART-A.csv", **kwargs)
 
@@ -357,11 +357,11 @@ def _field(value: record.Value, path: str) -> record.Value:
     return value
 
 
-def _ao(result: gen.Generated, path: str) -> record.Value:
+def _ao(result: gen._Generated, path: str) -> record.Value:
     return _field(result.parts["AO"], path)
 
 
-def _ad(result: gen.Generated, path: str) -> record.Value:
+def _ad(result: gen._Generated, path: str) -> record.Value:
     return _field(result.parts["AD"], path)
 
 
@@ -497,7 +497,7 @@ def test_a_missing_fact_stops_and_names_the_value_and_the_fact(facility: Path) -
         [".AO.PICK.Monitor.Gain", "calibration", "generic", "held.csv#locator=AO.PICK.Gain/value"]
     ]
     _write_table(facility, rows)
-    with pytest.raises(gen.MissingFact) as caught:
+    with pytest.raises(gen._MissingFact) as caught:
         _run(facility)
     missing = caught.value.missing
     assert [(m.value_path, m.fact_path) for m in missing] == [
@@ -691,7 +691,7 @@ def test_the_files_are_the_parts_a_loader_the_record_and_the_owners(facility: Pa
     assert "mml_record_read" in loader and "'AO.json'" in loader and "setao(" in loader
     assert "'AD.json'" in loader and "setad(" in loader
     for data in (files["AO.json"], files["AD.json"], files["record.json"]):
-        assert record.is_canonical(data)
+        assert record._is_canonical(data)
 
 
 def test_the_loader_sets_a_hook_part_as_a_global(facility: Path) -> None:
@@ -720,7 +720,7 @@ def test_two_runs_give_the_same_bytes_wherever_the_facility_lies(
 def test_write_puts_the_files_into_the_folder(facility: Path, tmp_path: Path) -> None:
     result = _run(facility)
     out = tmp_path / "out"
-    written = gen.write(result, out)
+    written = gen._write(result, out)
     assert [p.name for p in written] == sorted(result.files())
     for path in written:
         assert path.read_bytes() == result.files()[path.name]
@@ -1414,7 +1414,7 @@ def test_a_part_b_fact_the_model_does_not_state_is_missing(
         ("data/pick.mat#Config.UnitsString", "unit", "generic", "chans.yaml#id=c:XX/unit"),
     ]
     table = _ownership(tmp_path / "b.csv", rows)
-    with pytest.raises(gen.MissingFact) as caught:
+    with pytest.raises(gen._MissingFact) as caught:
         gen.generate_records(records_facility, table, "B")
     assert "data/pick.mat#Config.UnitsString" in str(caught.value)
     assert "chans.yaml#id=c:XX/unit" in str(caught.value)
@@ -1494,7 +1494,7 @@ def test_a_part_c_fact_of_differing_values_is_missing(
 ) -> None:
     (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
     table = _ownership(tmp_path / "c.csv", C_TABLE)
-    with pytest.raises(gen.MissingFact, match="first.s3"):
+    with pytest.raises(gen._MissingFact, match="first.s3"):
         gen.generate_records(records_facility, table, "C")
 
 
@@ -1549,7 +1549,7 @@ def test_a_part_d_fact_the_model_does_not_state_is_missing(
     part; not strict, its site is left out of the record and nothing stands in."""
     rows = [*D_TABLE, ("set.s6c3", "set-up value", "generic", "chans.yaml#id=c:XX/unit")]
     table = _ownership(tmp_path / "d.csv", rows)
-    with pytest.raises(gen.MissingFact) as caught:
+    with pytest.raises(gen._MissingFact) as caught:
         gen.generate_records(records_facility, table, "D")
     assert "set.s6c3" in str(caught.value) and "chans.yaml#id=c:XX/unit" in str(caught.value)
     lenient = gen.generate_records(records_facility, table, "D", strict=False)
@@ -1565,7 +1565,7 @@ def test_a_part_d_fact_of_differing_values_is_missing(
     selector of devices, is missing."""
     (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
     table = _ownership(tmp_path / "d.csv", D_TABLE)
-    with pytest.raises(gen.MissingFact, match="set.s2c5"):
+    with pytest.raises(gen._MissingFact, match="set.s2c5"):
         gen.generate_records(records_facility, table, "D")
 
 
@@ -1580,7 +1580,7 @@ def test_a_part_d_value_path_is_a_stem_and_a_site(records_facility: Path, tmp_pa
 def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
     """The control-room values form a struct of the parts at their value paths, and
     each has one owner row of status stated."""
-    block = gen.control_room(records_facility, "room.csv")
+    block = gen._control_room(records_facility, "room.csv")
     assert block.value["AO"]["PICK"]["Monitor"]["Mode"] == char("Online")
     assert block.value["AD"]["Directory"]["Data"] == char("/data")
     assert [(o.value_path, o.owner, o.status) for o in block.owners] == [
@@ -1589,7 +1589,7 @@ def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
     ]
     assert block.owners[0].fact_path == "room.csv#path=.AO.PICK.Monitor.Mode/value"
     assert set(block.files()) == {"control-room.json", "owners-control-room.csv"}
-    assert gen.control_room(records_facility, None).value.fields == ()
+    assert gen._control_room(records_facility, None).value.fields == ()
 
 
 def test_the_loader_does_not_read_the_control_room_block() -> None:
@@ -1726,7 +1726,7 @@ def test_a_missing_fact_of_part_d_stops_the_export(records_facility: Path, tmp_p
         "C": _ownership(tmp_path / "c.csv", C_TABLE),
         "D": _ownership(tmp_path / "d.csv", rows),
     }
-    with pytest.raises(gen.MissingFact, match="set.s6c3"):
+    with pytest.raises(gen._MissingFact, match="set.s6c3"):
         gen.export(records_facility, tables)
 
 

@@ -21,8 +21,6 @@ import pytest
 from osprey_facility.layers.mml import record
 from osprey_facility.layers.mml.record import (
     FORMAT,
-    NUMERIC_CLASSES,
-    ROOT_TOKENS,
     Cell,
     Char,
     Credential,
@@ -38,14 +36,10 @@ from osprey_facility.layers.mml.record import (
     char,
     compare,
     dumps,
-    host_paths,
-    is_canonical,
     loads,
     numeric,
     read,
-    resolve_path,
     scalar_struct,
-    tokenize_path,
     write,
 )
 from osprey_facility_tests._harness._paths import PACKAGE_SRC
@@ -153,7 +147,7 @@ class TestEveryClass:
 
     def test_the_whole_set_round_trips(self):
         data = _round_trip(VALUE_SET_RECORD)
-        assert is_canonical(data)
+        assert record._is_canonical(data)
 
     @pytest.mark.parametrize(
         ("cls", "values", "digits"),
@@ -178,7 +172,7 @@ class TestEveryClass:
 
     def test_every_numeric_class_is_in_the_value_set(self):
         classes = {v.cls for v in VALUE_SET.values() if isinstance(v, Numeric)}
-        assert classes == set(NUMERIC_CLASSES)
+        assert classes == set(record._NUMERIC_CLASSES)
 
     def test_a_complex_array_keeps_its_imaginary_part_even_when_zero(self):
         entry = _entry(VALUE_SET["complex_zero_imag"])
@@ -412,7 +406,7 @@ class TestContainers:
 class TestEmpties:
     """An empty value keeps its class and its shape."""
 
-    @pytest.mark.parametrize("cls", list(NUMERIC_CLASSES))
+    @pytest.mark.parametrize("cls", list(record._NUMERIC_CLASSES))
     @pytest.mark.parametrize("size", [(0, 0), (1, 0), (0, 3), (0, 3, 2)], ids=str)
     def test_numeric_empties(self, cls, size):
         value = Numeric(cls, size, ())
@@ -473,7 +467,7 @@ class TestRootTokens:
     }
 
     def test_the_four_tokens(self):
-        assert ROOT_TOKENS == ("<copy>", "<session>", "<matlabroot>", "<harness>")
+        assert record._ROOT_TOKENS == ("<copy>", "<session>", "<matlabroot>", "<harness>")
 
     @pytest.mark.parametrize(
         ("path", "written"),
@@ -486,19 +480,19 @@ class TestRootTokens:
         ],
     )
     def test_a_path_is_written_from_its_longest_root(self, path, written):
-        assert tokenize_path(path, self.ROOTS) == written
+        assert record._tokenize_path(path, self.ROOTS) == written
         if not path.startswith("<"):
-            assert resolve_path(written, self.ROOTS) == path
+            assert record._resolve_path(written, self.ROOTS) == path
 
     def test_a_path_under_no_root_is_refused(self):
         with pytest.raises(RecordError, match="under no root"):
-            tokenize_path("/srv/copyright/x.m", self.ROOTS)
+            record._tokenize_path("/srv/copyright/x.m", self.ROOTS)
 
     def test_an_unknown_token_is_refused(self):
         with pytest.raises(RecordError, match="not a root token"):
-            tokenize_path("/x", {"<home>": "/x"})
+            record._tokenize_path("/x", {"<home>": "/x"})
         with pytest.raises(RecordError, match="does not start with a root token"):
-            resolve_path("/abs/x.m", self.ROOTS)
+            record._resolve_path("/abs/x.m", self.ROOTS)
 
     def test_host_paths_finds_every_untokenized_path(self):
         value = scalar_struct(
@@ -512,7 +506,7 @@ class TestRootTokens:
                 )
             }
         )
-        assert host_paths(value, self.ROOTS) == [".Directory.Data", ".Directory.List{1}(1)"]
+        assert record._host_paths(value, self.ROOTS) == [".Directory.Data", ".Directory.List{1}(1)"]
 
 
 class TestCanonicalBytes:
@@ -591,9 +585,9 @@ class TestCanonicalBytes:
         data = dumps(VALUE_SET["double_row"])
         compact = json.dumps(json.loads(data), separators=(",", ":"), sort_keys=True).encode()
         assert loads(compact) == VALUE_SET["double_row"]
-        assert not is_canonical(compact)
-        assert not is_canonical(data + b"\n")
-        assert is_canonical(data)
+        assert not record._is_canonical(compact)
+        assert not record._is_canonical(data + b"\n")
+        assert record._is_canonical(data)
 
     def test_write_and_read_a_file(self, tmp_path):
         target = write(VALUE_SET_RECORD, tmp_path / "state.json")

@@ -2,7 +2,7 @@
 
 ``mml_record_state.m`` (``layers/mml/matlab/record/``) records the state a
 start-up or a call leaves in MATLAB. It writes one of two forms, and this module
-reads both (:func:`read_state`) into the same :class:`State`, so a judge never
+reads both (:func:`read_state`) into the same :class:`_State`, so a judge never
 needs to know which form a file holds.
 
 The parts
@@ -73,9 +73,9 @@ Reading
 -------
 
 :func:`read_state` reads either form and follows ``base`` to the first whole
-record or chain record without one. ``State.value`` is the struct of the whole
+record or chain record without one. ``_State.value`` is the struct of the whole
 form, so the state of call N read from a chain is equal to the whole record the
-recorder would have written for it. ``State.fresh`` names the parts the record
+recorder would have written for it. ``_State.fresh`` names the parts the record
 itself wrote (not ``$base``): a part outside it on both sides of a comparison is
 the part of the base on both sides.
 """
@@ -92,30 +92,22 @@ from osprey_facility.layers.mml import record
 from osprey_facility.layers.mml.record import Char, RecordError, Struct, Value
 
 __all__ = [
-    "CHAIN_FORMAT",
-    "GROUPS",
-    "TOP_PARTS",
-    "Base",
     "Omission",
-    "Part",
-    "Same",
-    "State",
     "delta",
     "dumps_chain",
     "dumps_whole",
     "loads_state",
     "read_state",
-    "whole_value",
 ]
 
 #: The tag of the chain form, the document's ``record`` key.
-CHAIN_FORMAT = "osprey-mml-state/2"
+_CHAIN_FORMAT = "osprey-mml-state/2"
 
 #: The single parts after ``session``, in record order.
-TOP_PARTS = ("AO", "AD", "THERING")
+_TOP_PARTS = ("AO", "AD", "THERING")
 
 #: The groups of named parts, in record order.
-GROUPS = ("globals", "appdata")
+_GROUPS = ("globals", "appdata")
 
 #: The fields of an omission, in the order of the ``omitted`` struct.
 _OMISSION_FIELDS = ("part", "class", "path", "identifier")
@@ -132,22 +124,22 @@ class Omission:
 
 
 @dataclass(frozen=True)
-class Base:
+class _Base:
     """The marker of a part whose value is that of the same part in the base."""
 
 
 @dataclass(frozen=True)
-class Same:
+class _Same:
     """The marker of a part whose value is that of the earlier part ``part``."""
 
     part: str
 
 
-Part: TypeAlias = Value | Base | Same
+_Part: TypeAlias = Value | _Base | _Same
 
 
 @dataclass(frozen=True)
-class State:
+class _State:
     """A recorded state, rebuilt in full whatever form it was read from.
 
     ``parts`` maps each recorded part name to its value, in record order; a
@@ -163,7 +155,7 @@ class State:
     @property
     def value(self) -> Struct:
         """The struct of the whole form of this state."""
-        return whole_value(self.session, self.parts, self.omitted)
+        return _whole_value(self.session, self.parts, self.omitted)
 
 
 # --------------------------------------------------------------------------- parts
@@ -172,12 +164,12 @@ class State:
 def _order_key(name: str) -> tuple[int, str]:
     if name == "session":
         return (0, "")
-    if name in TOP_PARTS:
-        return (1 + TOP_PARTS.index(name), "")
+    if name in _TOP_PARTS:
+        return (1 + _TOP_PARTS.index(name), "")
     group, _, key = name.partition(".")
-    if group not in GROUPS or not key or "." in key:
+    if group not in _GROUPS or not key or "." in key:
         raise RecordError(f"{name!r} is not a part name of the state record")
-    return (1 + len(TOP_PARTS) + GROUPS.index(group), key)
+    return (1 + len(_TOP_PARTS) + _GROUPS.index(group), key)
 
 
 def _ordered(names: Iterable[str]) -> list[str]:
@@ -200,7 +192,7 @@ def _omitted_value(omitted: tuple[Omission, ...]) -> Struct:
     )
 
 
-def whole_value(
+def _whole_value(
     session: Value, parts: Mapping[str, Value], omitted: Iterable[Omission] = ()
 ) -> Struct:
     """The struct of the whole form: ``session``, the parts, ``omitted`` if any."""
@@ -208,8 +200,8 @@ def whole_value(
     for name in parts:
         _order_key(name)
     fields: list[tuple[str, Value]] = [("session", session)]
-    fields += [(name, parts[name]) for name in TOP_PARTS if name in parts]
-    for group in GROUPS:
+    fields += [(name, parts[name]) for name in _TOP_PARTS if name in parts]
+    for group in _GROUPS:
         keys = sorted(n.partition(".")[2] for n in parts if n.startswith(group + "."))
         fields.append((group, record.scalar_struct((k, parts[f"{group}.{k}"]) for k in keys)))
     if omitted:
@@ -239,54 +231,54 @@ def _omissions(value: Value) -> tuple[Omission, ...]:
     )
 
 
-def _from_whole(value: Value) -> State:
+def _from_whole(value: Value) -> _State:
     if not isinstance(value, Struct) or value.size != (1, 1):
         raise RecordError("a whole state record holds one 1x1 struct")
     fields = dict(zip(value.fields, value.elements[0], strict=True))
-    expected = ["session", *(n for n in TOP_PARTS if n in fields), *GROUPS]
+    expected = ["session", *(n for n in _TOP_PARTS if n in fields), *_GROUPS]
     if "omitted" in fields:
         expected.append("omitted")
     if list(value.fields) != expected:
         raise RecordError(f"the state record's fields {list(value.fields)} are not {expected}")
-    parts: dict[str, Value] = {n: fields[n] for n in TOP_PARTS if n in fields}
-    for group in GROUPS:
+    parts: dict[str, Value] = {n: fields[n] for n in _TOP_PARTS if n in fields}
+    for group in _GROUPS:
         inner = fields[group]
         if not isinstance(inner, Struct) or inner.size != (1, 1):
             raise RecordError(f".{group} is not a 1x1 struct")
         for key, v in zip(inner.fields, inner.elements[0], strict=True):
             parts[f"{group}.{key}"] = v
     omitted = _omissions(fields["omitted"]) if "omitted" in fields else ()
-    return State(fields["session"], parts, omitted, frozenset(parts) | {"session"})
+    return _State(fields["session"], parts, omitted, frozenset(parts) | {"session"})
 
 
 # --------------------------------------------------------------------------- the chain form
 
 
-def _marker(entry: Any, where: str) -> Base | Same | None:
+def _marker(entry: Any, where: str) -> _Base | _Same | None:
     if not isinstance(entry, dict):
         raise RecordError(f"{where}: a part is an object, not {type(entry).__name__}")
     if "$base" in entry:
         if entry != {"$base": True}:
             raise RecordError(f'{where}: the base marker is exactly {{"$base": true}}')
-        return Base()
+        return _Base()
     if "$same" in entry:
         if set(entry) != {"$same"} or not isinstance(entry["$same"], str):
             raise RecordError(f'{where}: the same marker is exactly {{"$same": <part name>}}')
-        return Same(entry["$same"])
+        return _Same(entry["$same"])
     return None
 
 
 def _chain_parts(parts: Any) -> dict[str, Any]:
     if not isinstance(parts, dict):
         raise RecordError("parts is a JSON object")
-    allowed = {"session", *TOP_PARTS, *GROUPS}
-    if not set(parts) <= allowed or "session" not in parts or not set(GROUPS) <= set(parts):
+    allowed = {"session", *_TOP_PARTS, *_GROUPS}
+    if not set(parts) <= allowed or "session" not in parts or not set(_GROUPS) <= set(parts):
         raise RecordError(
             f"parts has the keys {sorted(parts)}; it needs session, globals and appdata "
-            f"and may have {', '.join(TOP_PARTS)}"
+            f"and may have {', '.join(_TOP_PARTS)}"
         )
-    flat: dict[str, Any] = {n: parts[n] for n in ("session", *TOP_PARTS) if n in parts}
-    for group in GROUPS:
+    flat: dict[str, Any] = {n: parts[n] for n in ("session", *_TOP_PARTS) if n in parts}
+    for group in _GROUPS:
         if not isinstance(parts[group], dict):
             raise RecordError(f"parts.{group} is a JSON object")
         for key, entry in parts[group].items():
@@ -294,7 +286,7 @@ def _chain_parts(parts: Any) -> dict[str, Any]:
     return flat
 
 
-def loads_state(data: bytes | str, base: State | None = None) -> State:
+def loads_state(data: bytes | str, base: _State | None = None) -> _State:
     """The state a record's bytes hold, whole or chain.
 
     ``base`` is the state of the record a chain record names; a record that
@@ -312,9 +304,9 @@ def loads_state(data: bytes | str, base: State | None = None) -> State:
         raise RecordError("a state record is a JSON object")
     if document.get("record") == record.FORMAT:
         return _from_whole(record.loads(data))
-    if document.get("record") != CHAIN_FORMAT:
+    if document.get("record") != _CHAIN_FORMAT:
         raise RecordError(
-            f"record format {document.get('record')!r} is not {record.FORMAT} or {CHAIN_FORMAT}"
+            f"record format {document.get('record')!r} is not {record.FORMAT} or {_CHAIN_FORMAT}"
         )
     extra = set(document) - {"record", "base", "parts", "omitted"}
     if extra or "parts" not in document:
@@ -331,7 +323,7 @@ def loads_state(data: bytes | str, base: State | None = None) -> State:
     for name in _ordered(flat):
         where = f"parts.{name}"
         mark = _marker(flat[name], where)
-        if isinstance(mark, Base):
+        if isinstance(mark, _Base):
             if name == "session":
                 raise RecordError(f"{where}: the session is always written")
             if base is None or name not in base.parts:
@@ -339,9 +331,9 @@ def loads_state(data: bytes | str, base: State | None = None) -> State:
             values[name] = base.parts[name]
             continue
         fresh.add(name)
-        if isinstance(mark, Same):
+        if isinstance(mark, _Same):
             target = mark.part
-            if target not in values or isinstance(_marker(flat[target], target), Same):
+            if target not in values or isinstance(_marker(flat[target], target), _Same):
                 raise RecordError(f"{where}: {target!r} is no earlier written part of this record")
             values[name] = values[target]
             continue
@@ -354,10 +346,10 @@ def loads_state(data: bytes | str, base: State | None = None) -> State:
     if not omitted and "omitted" in document:
         raise RecordError("omitted is written only when a part is left out")
     session = values.pop("session")
-    return State(session, values, omitted, frozenset(fresh))
+    return _State(session, values, omitted, frozenset(fresh))
 
 
-def read_state(path: str | Path, cache: dict[Path, State] | None = None) -> State:
+def read_state(path: str | Path, cache: dict[Path, _State] | None = None) -> _State:
     """The state the record file at ``path`` holds, its base chain followed.
 
     ``cache`` (resolved path -> state) is filled with every record read, so
@@ -398,7 +390,7 @@ def _base_name(data: bytes, file: Path) -> str | None:
         document = json.loads(data)
     except (ValueError, UnicodeDecodeError) as err:
         raise RecordError(f"{file}: the state record is not JSON: {err}") from None
-    if not isinstance(document, dict) or document.get("record") != CHAIN_FORMAT:
+    if not isinstance(document, dict) or document.get("record") != _CHAIN_FORMAT:
         return None
     name = document.get("base")
     if name is None:
@@ -422,37 +414,37 @@ def dumps_whole(
     session: Value, parts: Mapping[str, Value], omitted: Iterable[Omission] = ()
 ) -> bytes:
     """The canonical bytes of the whole form of a state."""
-    return record.dumps(whole_value(session, parts, omitted))
+    return record.dumps(_whole_value(session, parts, omitted))
 
 
 def dumps_chain(
     session: Value,
-    parts: Mapping[str, Part],
+    parts: Mapping[str, _Part],
     omitted: Iterable[Omission] = (),
     base: str | None = None,
 ) -> bytes:
     """The canonical bytes of a chain record.
 
-    ``parts`` maps each part name to its value, :class:`Base` or :class:`Same`;
-    ``base`` names the base record's file (needed when a part is :class:`Base`).
+    ``parts`` maps each part name to its value, :class:`_Base` or :class:`_Same`;
+    ``base`` names the base record's file (needed when a part is :class:`_Base`).
 
     Raises:
-        RecordError: a part name is unknown, a :class:`Base` has no base, or a
-            :class:`Same` names no earlier written part.
+        RecordError: a part name is unknown, a :class:`_Base` has no base, or a
+            :class:`_Same` names no earlier written part.
     """
     omitted = tuple(omitted)
     names = _check_parts(parts)
     tree: dict[str, Any] = {"session": record.to_entry(session, ".session")}
-    for group in GROUPS:
+    for group in _GROUPS:
         tree[group] = {}
     for i, name in enumerate(names):
         part = parts[name]
-        if isinstance(part, Base):
+        if isinstance(part, _Base):
             if base is None:
                 raise RecordError(f"{name}: a base marker needs a base")
             entry: Any = {"$base": True}
-        elif isinstance(part, Same):
-            if part.part not in names[:i] or isinstance(parts[part.part], Same):
+        elif isinstance(part, _Same):
+            if part.part not in names[:i] or isinstance(parts[part.part], _Same):
                 raise RecordError(f"{name}: {part.part!r} is no earlier written part")
             entry = {"$same": part.part}
         else:
@@ -462,7 +454,7 @@ def dumps_chain(
             tree[group][key] = entry
         else:
             tree[name] = entry
-    document: dict[str, Any] = {"record": CHAIN_FORMAT, "parts": tree}
+    document: dict[str, Any] = {"record": _CHAIN_FORMAT, "parts": tree}
     if base is not None:
         document["base"] = base
     if omitted:
@@ -471,21 +463,21 @@ def dumps_chain(
     return text.encode("ascii")
 
 
-def delta(parts: Mapping[str, Value], base: State | None) -> dict[str, Part]:
+def delta(parts: Mapping[str, Value], base: _State | None) -> dict[str, _Part]:
     """The parts of a chain record of ``parts`` on ``base``, as the writer marks them.
 
-    A part equal to the same part of ``base`` is :class:`Base`; otherwise a part
-    equal to an earlier part (record order) that is not a :class:`Same` is
-    :class:`Same` of the first such part; otherwise the value.
+    A part equal to the same part of ``base`` is :class:`_Base`; otherwise a part
+    equal to an earlier part (record order) that is not a :class:`_Same` is
+    :class:`_Same` of the first such part; otherwise the value.
     """
-    out: dict[str, Part] = {}
+    out: dict[str, _Part] = {}
     targets: list[str] = []
     for name in _check_parts(parts):
         value = parts[name]
         if base is not None and name in base.parts and base.parts[name] == value:
-            out[name] = Base()
+            out[name] = _Base()
         elif (twin := next((t for t in targets if parts[t] == value), None)) is not None:
-            out[name] = Same(twin)
+            out[name] = _Same(twin)
             continue
         else:
             out[name] = value

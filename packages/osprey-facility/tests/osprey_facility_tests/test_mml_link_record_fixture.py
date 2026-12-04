@@ -143,7 +143,7 @@ def typed(folder: Path) -> list[record.Struct]:
     found = []
     for path in sorted(folder.glob("*.json")):
         data = path.read_bytes()
-        assert record.is_canonical(data), f"{path.name} is not in the record's canonical form"
+        assert record._is_canonical(data), f"{path.name} is not in the record's canonical form"
         found.append(record.loads(data))
     return found
 

@@ -64,7 +64,7 @@ from osprey_facility.layers.mml import generate as gen
 from osprey_facility.layers.mml import record
 from osprey_facility.layers.mml.record import Cell, Numeric, Value
 
-__all__ = ["hook", "lattice_parts"]
+__all__ = ["hook"]
 
 #: The value path of an element field: the part, the element, the field path.
 _ELEMENT = re.compile(
@@ -72,7 +72,7 @@ _ELEMENT = re.compile(
 )
 
 
-def lattice_parts(table: Sequence[gen.Row]) -> tuple[str, ...]:
+def _lattice_parts(table: Sequence[gen.Row]) -> tuple[str, ...]:
     """The lattice parts of the table: the parts whose rows are cell elements, in order."""
     names: dict[str, None] = {}
     for row in table:
@@ -155,7 +155,7 @@ class _Lattice:
 
     def build(self) -> gen.Lattice:
         parts: dict[str, Value] = {}
-        for name in lattice_parts(self.table):
+        for name in _lattice_parts(self.table):
             parts[name] = self._part(name)
         return gen.Lattice(parts=parts, missing=tuple(self.missing))
 

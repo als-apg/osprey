@@ -167,7 +167,7 @@ def plain(value: record.Value) -> Any:
 
 def load(path: Path) -> Any:
     data = path.read_bytes()
-    assert record.is_canonical(data), f"{path.name} is not in the record's canonical form"
+    assert record._is_canonical(data), f"{path.name} is not in the record's canonical form"
     return plain(record.loads(data))
 
 

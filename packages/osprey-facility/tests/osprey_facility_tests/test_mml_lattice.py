@@ -72,7 +72,7 @@ def _rows(extra: list[str] | None = None) -> list[str]:
 _FORM = [".AD.Energy,unit,GeV from eV", ".L{2},fields,FamName;Length;PassMethod;Skew"]
 
 
-def _run(facility: Path, *, strict: bool = True) -> gen.Generated:
+def _run(facility: Path, *, strict: bool = True) -> gen._Generated:
     form = facility / "form.csv"
     return gen.generate(
         facility, facility / "table.csv", form=form, lattice=lattice.hook(form), strict=strict
@@ -129,7 +129,7 @@ def test_a_size_that_drops_a_number_is_missing(tmp_path: Path) -> None:
     rows = _rows([".L{2}.Normal,lattice element,generic,decks/ring.json#elements/1/Normal,,,,"])
     form = [*_FORM, ".L{2}.Normal,size,1x2"]
     facility = _write(tmp_path, rows, form)
-    with pytest.raises(gen.MissingFact, match=r"\.L\{2\}\.Normal"):
+    with pytest.raises(gen._MissingFact, match=r"\.L\{2\}\.Normal"):
         _run(facility)
     result = _run(facility, strict=False)
     assert [m.value_path for m in result.missing] == [".L{2}.Normal"]
@@ -159,5 +159,5 @@ def test_a_malformed_size_stops(tmp_path: Path) -> None:
 
 
 def test_the_lattice_parts_are_the_cell_parts_of_the_table(tmp_path: Path) -> None:
-    table = gen.read_table(_write(tmp_path, _rows(), _FORM) / "table.csv")
-    assert lattice.lattice_parts(table) == ("L",)
+    table = gen._read_table(_write(tmp_path, _rows(), _FORM) / "table.csv")
+    assert lattice._lattice_parts(table) == ("L",)

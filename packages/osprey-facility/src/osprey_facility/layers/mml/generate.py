@@ -131,9 +131,9 @@ a record and not a value, several values that nothing orders, a device of two
 records or two devices on one row, a value stated once that the rows state apart,
 and a value selected by its own value or by a value that is itself missing.
 
-:func:`generate` stops on the missing facts (:class:`MissingFact`), naming each
+:func:`generate` stops on the missing facts (:class:`_MissingFact`), naming each
 value path, its fact path and why. With ``strict=False`` it leaves them out of
-the structs and lists them in :attr:`Generated.missing`.
+the structs and lists them in :attr:`_Generated.missing`.
 
 The structs
 -----------
@@ -145,7 +145,7 @@ form names and no row gives is not made.
 The files
 ---------
 
-:meth:`Generated.files` holds every output as bytes, and :func:`write` writes
+:meth:`_Generated.files` holds every output as bytes, and :func:`_write` writes
 them into a folder:
 
 * ``<part>.json``: the typed record of each part (``AO.json``, ``AD.json``, and
@@ -192,42 +192,29 @@ from osprey_facility.layers.mml.rows import ROWS_FILE
 
 __all__ = [
     "ALL_PARTS",
-    "CONFIG",
-    "CONTROL_ROOM",
-    "INSTALL",
-    "LOADER",
-    "OWNERS",
     "PARTS",
-    "ControlRoom",
-    "Records",
     "GenerateError",
-    "Generated",
     "GuardError",
     "Lattice",
     "LatticeHook",
     "Missing",
-    "MissingFact",
     "Model",
-    "Owner",
     "Row",
-    "control_room",
     "export",
     "generate",
     "generate_records",
     "install_files",
-    "read_table",
-    "write",
     "write_files",
 ]
 
 #: The owner kinds of the ownership table.
-OWNERS = ("generic", "ml-only", "logic")
+_OWNERS = ("generic", "ml-only", "logic")
 
 #: The parts this generator writes; the lattice hook adds its own.
 PARTS = ("AO", "AD")
 
 #: The MATLAB function that installs the generated parts, and its file.
-LOADER = "mml_generated_load"
+_LOADER = "mml_generated_load"
 
 _HEADER = "# Written by the part A generator of osprey-facility; do not edit."
 _OWNER_COLUMNS = ("value_path", "owner", "fact_path", "status", "reason")
@@ -264,7 +251,7 @@ class Missing:
     reason: str
 
 
-class MissingFact(GenerateError):
+class _MissingFact(GenerateError):
     """Values the model states no value for; :attr:`missing` names each."""
 
     def __init__(self, missing: Sequence[Missing]) -> None:
@@ -303,7 +290,7 @@ class Row:
 
 
 @dataclass(frozen=True)
-class Owner:
+class _Owner:
     """A generated value path, its owner and fact path from the table, and its status."""
 
     value_path: str
@@ -533,7 +520,7 @@ class Model:
 # ── The table, the form and the guard ─────────────────────────────────────────
 
 
-def read_table(path: str | Path) -> tuple[Row, ...]:
+def _read_table(path: str | Path) -> tuple[Row, ...]:
     """The rows of an ownership table.
 
     Raises:
@@ -552,9 +539,9 @@ def read_table(path: str | Path) -> tuple[Row, ...]:
             reason=entry.get("reason") or "",
             source=entry.get("source") or "",
         )
-        if row.owner not in OWNERS:
+        if row.owner not in _OWNERS:
             raise GenerateError(
-                f"{row.value_path}: owner {row.owner!r} is none of {', '.join(OWNERS)}"
+                f"{row.value_path}: owner {row.owner!r} is none of {', '.join(_OWNERS)}"
             )
         if row.value_path in seen:
             raise GenerateError(f"{row.value_path} is twice in the ownership table")
@@ -1375,11 +1362,11 @@ def _tree(values: Iterable[tuple[str, Value]]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class Generated:
+class _Generated:
     """The generated part A: its parts, each value's owner, and what was missing."""
 
     parts: Mapping[str, Value]
-    owners: tuple[Owner, ...]
+    owners: tuple[_Owner, ...]
     missing: tuple[Missing, ...] = ()
 
     def record(self) -> bytes:
@@ -1389,7 +1376,7 @@ class Generated:
     def files(self) -> dict[str, bytes]:
         """Every output file by name, as bytes."""
         files = {f"{name}.json": record.dumps(value) for name, value in self.parts.items()}
-        files[f"{LOADER}.m"] = _loader(tuple(self.parts)).encode("ascii")
+        files[f"{_LOADER}.m"] = _loader(tuple(self.parts)).encode("ascii")
         files["record.json"] = self.record()
         files["owners.csv"] = _owners_csv(self.owners).encode("utf-8")
         return dict(sorted(files.items()))
@@ -1397,10 +1384,10 @@ class Generated:
 
 def _loader(parts: Sequence[str]) -> str:
     lines = [
-        f"function {LOADER}(folder)",
-        f"%{LOADER.upper()} Install the generated part A configuration.",
+        f"function {_LOADER}(folder)",
+        f"%{_LOADER.upper()} Install the generated part A configuration.",
         "%",
-        f"%   {LOADER.upper()}(FOLDER) reads the typed records the generator wrote",
+        f"%   {_LOADER.upper()}(FOLDER) reads the typed records the generator wrote",
         "%   into FOLDER and installs them: the AO with setao, the AD with setad, and",
         "%   every other part as the global of its name.",
         "%",
@@ -1421,7 +1408,7 @@ def _loader(parts: Sequence[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _owners_csv(owners: Sequence[Owner], header: str = _HEADER) -> str:
+def _owners_csv(owners: Sequence[_Owner], header: str = _HEADER) -> str:
     buffer = io.StringIO()
     buffer.write(header + "\n")
     writer = csv.writer(buffer, lineterminator="\n")
@@ -1439,7 +1426,7 @@ def generate(
     guard: str | Path | None = None,
     lattice: LatticeHook | None = None,
     strict: bool = True,
-) -> Generated:
+) -> _Generated:
     """Part A's AO and AD from the model (and the lattice parts, through the hook).
 
     Args:
@@ -1449,16 +1436,16 @@ def generate(
         guard: The guard of the protection values.
         lattice: The hook that adds the lattice parts and the lattice's values.
         strict: Stop on a value the model does not state (the default); when
-            false, leave it out and list it in :attr:`Generated.missing`.
+            false, leave it out and list it in :attr:`_Generated.missing`.
 
     Raises:
         GenerateError: The table names another owner kind or a value path twice,
             or a value path of the AO or the AD is not a path of struct fields.
         GuardError: A guarded value disagrees with its guard.
-        MissingFact: ``strict`` and the model does not state a value.
+        _MissingFact: ``strict`` and the model does not state a value.
     """
     model = Model(facility)
-    table = read_table(ownership)
+    table = _read_table(ownership)
     rows = {row.value_path: row for row in table}
     shape = _read_form(Path(form) if form is not None else None)
     if guard is not None:
@@ -1478,29 +1465,29 @@ def generate(
             f"the AD in the table: {', '.join(stray)}"
         )
     former = _Former(model, rows, shape, added)
-    owners: list[Owner] = []
+    owners: list[_Owner] = []
     missing: list[Missing] = []
     for row in mine:
         try:
             former.value(row.value_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
             continue
         status = (
             "logic" if row.owner == "logic" and row.value_path not in added.values else "generated"
         )
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_Owner(row.value_path, row.owner, row.fact_path, status))
     hook_missing = {m.value_path: m for m in added.missing}
     missing.extend(added.missing)
     if missing and strict:
-        raise MissingFact(missing)
+        raise _MissingFact(missing)
     owners.extend(
-        Owner(
+        _Owner(
             row.value_path, row.owner, row.fact_path, "missing", hook_missing[row.value_path].reason
         )
         if row.value_path in hook_missing
-        else Owner(row.value_path, row.owner, row.fact_path, "generated")
+        else _Owner(row.value_path, row.owner, row.fact_path, "generated")
         for row in table
         if row.part in added.parts
     )
@@ -1513,11 +1500,11 @@ def generate(
         ]
         parts[name] = _struct(f".{name}", _tree(values), shape)
     parts.update(added.parts)
-    return Generated(parts, tuple(owners), tuple(missing))
+    return _Generated(parts, tuple(owners), tuple(missing))
 
 
-def write(generated: Generated, out: str | Path) -> list[Path]:
-    """Write :meth:`Generated.files` into the folder ``out``; the paths, sorted."""
+def _write(generated: _Generated, out: str | Path) -> list[Path]:
+    """Write :meth:`_Generated.files` into the folder ``out``; the paths, sorted."""
     folder = Path(out)
     folder.mkdir(parents=True, exist_ok=True)
     written = []
@@ -1535,11 +1522,11 @@ ALL_PARTS = ("A", "B", "C", "D")
 #: The folder of the records of a part that is written as records.
 _FOLDERS = {"B": "files", "C": "tables", "D": "writes"}
 #: The configuration's one manifest.
-CONFIG = "config.json"
+_CONFIG = "config.json"
 #: The control-room block: the stated values of part A, and their owners.
-CONTROL_ROOM = ("control-room.json", "owners-control-room.csv")
+_CONTROL_ROOM = ("control-room.json", "owners-control-room.csv")
 #: Where the install files go, and the MATLAB files of the package copied there.
-INSTALL = "install"
+_INSTALL = "install"
 _INSTALL_FILES = (
     "mml_generated_install.m",
     "mml_generated_path.m",
@@ -1757,13 +1744,13 @@ def _device_rows(fact_path: str, values: Sequence[Value]) -> Value | None:
 
 
 @dataclass(frozen=True)
-class Records:
+class _Records:
     """A generated part B, C or D: its records by name, each value's owner, what was
     missing."""
 
     part: str
     records: Mapping[str, Value]
-    owners: tuple[Owner, ...]
+    owners: tuple[_Owner, ...]
     missing: tuple[Missing, ...] = ()
 
     def files(self) -> dict[str, bytes]:
@@ -1810,7 +1797,7 @@ def _split_c(value_path: str, part: str = "C") -> tuple[str, str]:
 
 def generate_records(
     facility: str | Path, ownership: str | Path, part: str, *, strict: bool = True
-) -> Records:
+) -> _Records:
     """Part B (data files), part C (stage files) or part D (write files) from the
     model.
 
@@ -1835,34 +1822,34 @@ def generate_records(
     Raises:
         GenerateError: The table is malformed, names a logic row of part B, or a
             path its record does not hold.
-        MissingFact: ``strict`` and the model does not state a value.
+        _MissingFact: ``strict`` and the model does not state a value.
     """
     if part not in _FOLDERS:
         raise GenerateError(f"part {part} is not generated as records")
     model = Model(facility)
-    table = read_table(ownership)
-    owners: list[Owner] = []
+    table = _read_table(ownership)
+    owners: list[_Owner] = []
     missing: list[Missing] = []
     values: dict[str, Value] = {}
     for row in table:
         if row.owner == "logic":
             if part == "B":
                 raise GenerateError(f"{row.value_path}: a part B value has no logic owner")
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "logic"))
+            owners.append(_Owner(row.value_path, row.owner, row.fact_path, "logic"))
             continue
         try:
             values[row.value_path] = _fact_value(model, row.fact_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
             continue
         # A value copied from a held typed record is ``held``; one a model fact
         # states is ``generated``.
         copied = _record_file(model, row.fact_path.partition("#")[0]) is not None
         status = "held" if copied else "generated"
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_Owner(row.value_path, row.owner, row.fact_path, status))
     if missing and strict:
-        raise MissingFact(missing)
+        raise _MissingFact(missing)
     records: dict[str, Value] = {}
     if part != "B":
         sites: dict[str, list[tuple[str, Value]]] = {}
@@ -1888,28 +1875,28 @@ def generate_records(
                 if steps and path in values:
                     value = _put(value, steps, values[path], path)
             records[copy] = value
-    return Records(part, records, tuple(owners), tuple(missing))
+    return _Records(part, records, tuple(owners), tuple(missing))
 
 
 # ── The control-room block, the install files and the manifest ────────────────
 
 
 @dataclass(frozen=True)
-class ControlRoom:
+class _ControlRoom:
     """The values the control-room branch of a start-up sets: stated, not applied."""
 
     value: Struct
-    owners: tuple[Owner, ...]
+    owners: tuple[_Owner, ...]
 
     def files(self) -> dict[str, bytes]:
-        values, owners = CONTROL_ROOM
+        values, owners = _CONTROL_ROOM
         return {
             values: record.dumps(self.value),
             owners: _owners_csv(self.owners, _HEADERS["control-room"]).encode("utf-8"),
         }
 
 
-def control_room(facility: str | Path, facts: str | None) -> ControlRoom:
+def _control_room(facility: str | Path, facts: str | None) -> _ControlRoom:
     """The control-room block from the typed facts file ``facts`` (relative to
     ``facility``; rows ``path``, ``matlab_class``, ``size``, ``value``): a 1x1
     struct of the parts, each value at its value path, in row order, and one owner
@@ -1924,7 +1911,7 @@ def control_room(facility: str | Path, facts: str | None) -> ControlRoom:
     model = Model(facility)
     rows = model.load(facts) if facts else None
     pairs: list[tuple[str, Value]] = []
-    owners: list[Owner] = []
+    owners: list[_Owner] = []
     seen: set[str] = set()
     for entry in rows or []:
         path = entry.get("path") or ""
@@ -1937,8 +1924,8 @@ def control_room(facility: str | Path, facts: str | None) -> ControlRoom:
             raise GenerateError(f"{facts}: {path}: {exc}") from exc
         pairs.append((path, value))
         glob = re.sub(r"([*?\[\]])", r"[\1]", path).replace("/", "[/]")
-        owners.append(Owner(path, "ml-only", f"{facts}#path={glob}/value", "stated"))
-    return ControlRoom(_plain_struct(_tree(pairs)), tuple(owners))
+        owners.append(_Owner(path, "ml-only", f"{facts}#path={glob}/value", "stated"))
+    return _ControlRoom(_plain_struct(_tree(pairs)), tuple(owners))
 
 
 def _plain_struct(tree: Mapping[str, Any]) -> Struct:
@@ -1958,10 +1945,10 @@ def install_files(parts: Sequence[str] = ()) -> dict[str, bytes]:
     same bytes from the same package file.
     """
     folder = _package_files("osprey_facility.layers.mml").joinpath("matlab", "generated")
-    out = {f"{INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
+    out = {f"{_INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
     if "D" in parts:
         for name, path in _WRITES_FILES.items():
-            out[f"{INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
+            out[f"{_INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
     return dict(sorted(out.items()))
 
 
@@ -1976,8 +1963,8 @@ def export(
 ) -> dict[str, bytes]:
     """Every file of the configuration of the parts ``tables`` names, by path.
 
-    Part A writes :meth:`Generated.files` and the control-room block; parts B, C
-    and D :meth:`Records.files`. Every configuration has the install files under
+    Part A writes :meth:`_Generated.files` and the control-room block; parts B, C
+    and D :meth:`_Records.files`. Every configuration has the install files under
     ``install/`` (:func:`install_files`, copied byte for byte from the package; a
     configuration without part D has the files it had before) and ``config.json``, its
     one manifest: the parts written, the install folder and step, the path step,
@@ -1992,25 +1979,25 @@ def export(
                 facility, tables[part], form=form, guard=guard, lattice=lattice, strict=True
             )
             files.update(generated.files())
-            files.update(control_room(facility, control_room_facts).files())
+            files.update(_control_room(facility, control_room_facts).files())
         else:
             files.update(generate_records(facility, tables[part], part, strict=True).files())
     files.update(install_files(parts))
     manifest: dict[str, Any] = {
         "schema": 1,
         "parts": parts,
-        "install": f"{INSTALL}/",
-        "install_step": f"{INSTALL}/mml_generated_install.m",
-        "path_step": f"{INSTALL}/mml_generated_path.m",
+        "install": f"{_INSTALL}/",
+        "install_step": f"{_INSTALL}/mml_generated_install.m",
+        "path_step": f"{_INSTALL}/mml_generated_path.m",
     }
     if "A" in parts:
-        manifest["loader"] = f"{LOADER}.m"
+        manifest["loader"] = f"{_LOADER}.m"
         manifest["control_room"] = {
-            "values": CONTROL_ROOM[0],
-            "owners": CONTROL_ROOM[1],
+            "values": _CONTROL_ROOM[0],
+            "owners": _CONTROL_ROOM[1],
             "applied": False,
         }
-    files[CONFIG] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    files[_CONFIG] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     return dict(sorted(files.items()))
 
 

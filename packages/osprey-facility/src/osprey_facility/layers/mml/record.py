@@ -112,9 +112,9 @@ ensure_ascii=True)`` plus ``"\\n"``.
 Paths
 -----
 
-A path inside a record is written from a root token (:data:`ROOT_TOKENS`), never
-as an absolute host path: ``<copy>/machine/x.m``. :func:`tokenize_path` and
-:func:`resolve_path` convert, and :func:`host_paths` finds every text in a value
+A path inside a record is written from a root token (:data:`_ROOT_TOKENS`), never
+as an absolute host path: ``<copy>/machine/x.m``. :func:`_tokenize_path` and
+:func:`_resolve_path` convert, and :func:`_host_paths` finds every text in a value
 that still names a root's absolute path.
 """
 
@@ -134,11 +134,6 @@ from osprey_facility.errors import FacilityError
 
 __all__ = [
     "FORMAT",
-    "MAP_KEY_TYPES",
-    "MAP_VALUE_TYPES",
-    "NUMERIC_CLASSES",
-    "ROOT_TOKENS",
-    "SPARSE_CLASSES",
     "Cell",
     "Char",
     "Credential",
@@ -157,15 +152,11 @@ __all__ = [
     "compare",
     "dumps",
     "from_entry",
-    "host_paths",
-    "is_canonical",
     "loads",
     "numeric",
     "read",
-    "resolve_path",
     "scalar_struct",
     "to_entry",
-    "tokenize_path",
     "write",
 ]
 
@@ -173,7 +164,7 @@ __all__ = [
 FORMAT = "osprey-mml-record/1"
 
 #: Each numeric and logical class, by its width in bytes.
-NUMERIC_CLASSES: Mapping[str, int] = {
+_NUMERIC_CLASSES: Mapping[str, int] = {
     "double": 8,
     "single": 4,
     "int8": 1,
@@ -188,19 +179,19 @@ NUMERIC_CLASSES: Mapping[str, int] = {
 }
 
 #: The classes MATLAB stores sparse.
-SPARSE_CLASSES = frozenset({"double", "logical"})
+_SPARSE_CLASSES = frozenset({"double", "logical"})
 
 #: The key types a ``containers.Map`` takes.
-MAP_KEY_TYPES = frozenset({"char", "double", "single", "int32", "uint32", "int64", "uint64"})
+_MAP_KEY_TYPES = frozenset({"char", "double", "single", "int32", "uint32", "int64", "uint64"})
 
 #: The value types a ``containers.Map`` takes.
-MAP_VALUE_TYPES = frozenset(
+_MAP_VALUE_TYPES = frozenset(
     {"any", "char", "logical", "double", "single", "int8", "uint8", "int16", "uint16"}
     | {"int32", "uint32", "int64", "uint64"}
 )
 
 #: The root tokens a path in a record starts with.
-ROOT_TOKENS = ("<copy>", "<session>", "<matlabroot>", "<harness>")
+_ROOT_TOKENS = ("<copy>", "<session>", "<matlabroot>", "<harness>")
 
 #: The numpy type of each numeric class, for :func:`numeric` and ``to_numpy``.
 _NUMPY = {
@@ -270,7 +261,7 @@ class Numeric:
     imag: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
-        if self.cls not in NUMERIC_CLASSES:
+        if self.cls not in _NUMERIC_CLASSES:
             raise RecordError(f"class {self.cls} is not a numeric class of the typed record")
         object.__setattr__(self, "size", _check_size(self.size, self.cls))
         object.__setattr__(self, "real", tuple(self.real))
@@ -304,7 +295,7 @@ class Sparse:
     imag: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
-        if self.cls not in SPARSE_CLASSES:
+        if self.cls not in _SPARSE_CLASSES:
             raise RecordError(f"class {self.cls} is never sparse")
         size = _check_size(self.size, self.cls)
         if len(size) != 2:
@@ -442,9 +433,9 @@ class Map:
     values: tuple[Value, ...]
 
     def __post_init__(self) -> None:
-        if self.keytype not in MAP_KEY_TYPES:
+        if self.keytype not in _MAP_KEY_TYPES:
             raise RecordError(f"containers.Map key type {self.keytype} is not one MATLAB takes")
-        if self.valuetype not in MAP_VALUE_TYPES:
+        if self.valuetype not in _MAP_VALUE_TYPES:
             raise RecordError(f"containers.Map value type {self.valuetype} is not one MATLAB takes")
         object.__setattr__(self, "keys", tuple(self.keys))
         object.__setattr__(self, "values", tuple(self.values))
@@ -524,7 +515,7 @@ Value: TypeAlias = (
 )
 
 #: The ``class`` values an entry may carry besides an object's own.
-_ENTRY_CLASSES = frozenset(NUMERIC_CLASSES) | {
+_ENTRY_CLASSES = frozenset(_NUMERIC_CLASSES) | {
     "char",
     "string",
     "function_handle",
@@ -551,7 +542,7 @@ _VALUE_TYPES = (
 
 
 def _check_bits(cls: str, real: Sequence[int], imag: Sequence[int] | None, n: int) -> None:
-    top = 1 << (8 * NUMERIC_CLASSES[cls])
+    top = 1 << (8 * _NUMERIC_CLASSES[cls])
     if cls == "logical":
         top = 2
     for part in (real, imag) if imag is not None else (real,):
@@ -563,7 +554,7 @@ def _check_bits(cls: str, real: Sequence[int], imag: Sequence[int] | None, n: in
 
 
 def _from_bits(cls: str, bits: Sequence[int]) -> np.ndarray:
-    width = NUMERIC_CLASSES[cls]
+    width = _NUMERIC_CLASSES[cls]
     raw = np.array(bits, dtype=f">u{width}")
     if cls == "logical":
         return raw.astype(np.bool_)
@@ -586,7 +577,7 @@ def _to_bits(cls: str, array: np.ndarray) -> tuple[int, ...]:
     flat = np.asarray(array).ravel(order="F")
     if cls == "logical":
         return tuple(int(b) for b in flat.astype(np.uint8))
-    width = NUMERIC_CLASSES[cls]
+    width = _NUMERIC_CLASSES[cls]
     typed = flat.astype(_NUMPY[cls]).astype(np.dtype(_NUMPY[cls]).newbyteorder(">"))
     return tuple(int(b) for b in typed.view(f">u{width}"))
 
@@ -608,7 +599,7 @@ def numeric(values: Any, cls: str | None = None) -> Numeric:
         if dtype.newbyteorder("=") not in _CLASS_OF_DTYPE:
             raise RecordError(f"class {dtype} is not a numeric class of the typed record")
         cls = _CLASS_OF_DTYPE[dtype.newbyteorder("=")]
-    if cls not in NUMERIC_CLASSES:
+    if cls not in _NUMERIC_CLASSES:
         raise RecordError(f"class {cls} is not a numeric class of the typed record")
     if array.ndim == 0:
         array = array.reshape(1, 1)
@@ -641,7 +632,7 @@ def scalar_struct(fields: Mapping[str, Value] | Iterable[tuple[str, Value]]) -> 
 
 
 def _hex(cls: str, bits: Sequence[int]) -> list[str]:
-    width = 2 * NUMERIC_CLASSES[cls]
+    width = 2 * _NUMERIC_CLASSES[cls]
     return [format(b, f"0{width}x") for b in bits]
 
 
@@ -803,7 +794,7 @@ def _keys(entry: Mapping[str, Any], required: set[str], optional: set[str], path
 
 
 def _bits(cls: str, digits: Any, path: str) -> tuple[int, ...]:
-    width = 2 * NUMERIC_CLASSES[cls]
+    width = 2 * _NUMERIC_CLASSES[cls]
     if not isinstance(digits, list):
         raise RecordError(f"{path or '<root>'}: element bits are not a list")
     out = []
@@ -843,7 +834,7 @@ def _value(entry: Any, path: str) -> Value:
 
 
 def _decode(cls: str, size: tuple[int, ...], entry: dict[str, Any], path: str) -> Value:
-    if cls in NUMERIC_CLASSES and entry.get("sparse") is not None:
+    if cls in _NUMERIC_CLASSES and entry.get("sparse") is not None:
         _keys(entry, {"class", "size", "sparse", "rows", "cols", "data"}, {"imag"}, path)
         if entry["sparse"] is not True:
             raise RecordError("sparse is true or absent")
@@ -856,7 +847,7 @@ def _decode(cls: str, size: tuple[int, ...], entry: dict[str, Any], path: str) -
             _bits(cls, entry["data"], path),
             imag,
         )
-    if cls in NUMERIC_CLASSES:
+    if cls in _NUMERIC_CLASSES:
         _keys(entry, {"class", "size", "data"}, {"imag"}, path)
         imag = _bits(cls, entry["imag"], path) if "imag" in entry else None
         return Numeric(cls, size, _bits(cls, entry["data"], path), imag)
@@ -985,7 +976,7 @@ def read(path: str | Path) -> Value:
         raise RecordError(f"{target}: {err.message}") from None
 
 
-def is_canonical(data: bytes) -> bool:
+def _is_canonical(data: bytes) -> bool:
     """Whether ``data`` is a record in exactly the canonical bytes."""
     try:
         return dumps(loads(data)) == data
@@ -1095,10 +1086,10 @@ def _diff(a: Any, b: Any, path: str) -> Iterator[Difference]:
 # --------------------------------------------------------------------------- paths
 
 
-def tokenize_path(path: str, roots: Mapping[str, str | Path]) -> str:
+def _tokenize_path(path: str, roots: Mapping[str, str | Path]) -> str:
     """``path`` written from the root token whose absolute root holds it.
 
-    ``roots`` maps each token (one of :data:`ROOT_TOKENS`) to its absolute root
+    ``roots`` maps each token (one of :data:`_ROOT_TOKENS`) to its absolute root
     on the host. The longest root that holds the path wins, so a session folder
     inside the copy is written from ``<session>``. A path already written from a
     token is returned as it is.
@@ -1107,8 +1098,8 @@ def tokenize_path(path: str, roots: Mapping[str, str | Path]) -> str:
         RecordError: an unknown token, or a path under no root.
     """
     for token in roots:
-        if token not in ROOT_TOKENS:
-            raise RecordError(f"{token} is not a root token ({', '.join(ROOT_TOKENS)})")
+        if token not in _ROOT_TOKENS:
+            raise RecordError(f"{token} is not a root token ({', '.join(_ROOT_TOKENS)})")
     if _token_of(path) is not None:
         return path
     best: tuple[int, str, str] | None = None
@@ -1122,7 +1113,7 @@ def tokenize_path(path: str, roots: Mapping[str, str | Path]) -> str:
     return best[1] + best[2]
 
 
-def resolve_path(text: str, roots: Mapping[str, str | Path]) -> str:
+def _resolve_path(text: str, roots: Mapping[str, str | Path]) -> str:
     """The absolute path a token-written path names on the host."""
     token = _token_of(text)
     if token is None:
@@ -1133,13 +1124,13 @@ def resolve_path(text: str, roots: Mapping[str, str | Path]) -> str:
 
 
 def _token_of(text: str) -> str | None:
-    for token in ROOT_TOKENS:
+    for token in _ROOT_TOKENS:
         if text == token or text.startswith(token + "/"):
             return token
     return None
 
 
-def host_paths(value: Value, roots: Mapping[str, str | Path]) -> list[str]:
+def _host_paths(value: Value, roots: Mapping[str, str | Path]) -> list[str]:
     """The value paths of every text in ``value`` that names a root's absolute path.
 
     A record must name none: such a text is a path that was not tokenized.
