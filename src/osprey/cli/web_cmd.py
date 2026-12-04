@@ -1788,7 +1788,12 @@ def web_stop(ctx: click.Context, repo: Path | None) -> None:
             # A failed read keeps the last answer.
             with contextlib.suppress(process_table.ProcessTableUnreadable):
                 survivors = _running_members(groups, process_table.snapshot())
-        if (not server_alive and not survivors) or time.monotonic() >= deadline:
+        if not server_alive and not survivors:
+            break
+        if time.monotonic() >= deadline:
+            # A slow process-table read can outlast the wait; decide on a look
+            # taken now, not on the one taken before that read.
+            server_alive = _server_alive(pid)
             break
         time.sleep(_STOP_POLL_S)
 
