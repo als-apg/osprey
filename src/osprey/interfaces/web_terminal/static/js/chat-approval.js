@@ -52,8 +52,38 @@ function targetLine(target) {
   return line;
 }
 
-/** The request filing tool, under any server prefix. Its card shows the request. */
-const REQUEST_TOOL = /(^|__)request_file$/;
+/** The request filing tool, by the one full name the registry gives it. */
+const REQUEST_TOOL = 'mcp__osprey_workspace__request_file';
+/** Every input field the request view accounts for: the five shown and the binding digest. */
+const REQUEST_FIELDS = new Set([
+  'kind',
+  'title',
+  'text',
+  'subject_key',
+  'facts',
+  'approved_request_sha256',
+]);
+
+/**
+ * Whether a call is a filing the request view shows whole. A call under another
+ * name, or one whose input carries a field the view would not show, keeps the
+ * plain card, where every field of the input is listed.
+ * @param {WireEvent} request
+ */
+function isFiling(request) {
+  if (request.tool_name_raw !== REQUEST_TOOL) return false;
+  const input = request.input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  if (!Object.keys(input).every((name) => REQUEST_FIELDS.has(name))) return false;
+  // A field of a shape the view would drop is shown by the plain card instead.
+  const texts = [input.kind, input.title, input.text, input.subject_key];
+  if (!texts.every((value) => value === undefined || value === null || typeof value === 'string'))
+    return false;
+  const facts = input.facts;
+  return (
+    facts === undefined || facts === null || (typeof facts === 'object' && !Array.isArray(facts))
+  );
+}
 
 /**
  * A filing call's input read as the request it files: every field the person
@@ -70,9 +100,8 @@ function requestView(input) {
     list.append(elem('dt', 'op-kv-key', name), elem('dd', 'op-kv-value', value));
   row('Kind', kindLabel(String(request.kind ?? '')));
   row('Title', String(request.title ?? ''));
-  if (typeof request.text === 'string' && request.text.trim()) row('Text', request.text);
-  if (typeof request.subject_key === 'string' && request.subject_key.trim())
-    row('About', request.subject_key);
+  if (request.text) row('Text', request.text);
+  if (request.subject_key) row('About', request.subject_key);
   const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
   for (const name of Object.keys(facts)) row(factLabel(name), factText(facts[name]));
   return list;
@@ -96,7 +125,7 @@ let cardSeq = 0;
  */
 export function createApprovalCard(request, hooks) {
   const isPlan = request.kind === 'plan';
-  const isRequest = !isPlan && REQUEST_TOOL.test(String(request.tool_name_raw ?? ''));
+  const isRequest = !isPlan && isFiling(request);
   const toolName = String(request.tool_name || request.tool_name_raw || 'this tool');
   const el = elem('section', `op-card op-approval${isPlan ? ' op-plan' : ''}`);
   el.dataset.state = 'pending';

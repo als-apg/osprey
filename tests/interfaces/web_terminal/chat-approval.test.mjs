@@ -209,11 +209,39 @@ test('confirming a filing call posts the plain answer', async () => {
   expect(h.answer).toHaveBeenCalledWith({ allow: true });
 });
 
-test('a tool whose name only contains request_file keeps the plain card', () => {
+test.each([
+  [
+    'a tool of another server with the same short name',
+    { tool_name_raw: 'mcp__other__request_file' },
+  ],
+  ['the bare short name', { tool_name_raw: 'request_file' }],
+  [
+    'a filing whose input carries a field the request view would not show',
+    { input: { kind: 'problem', title: 'Archiver panel is empty', route: 'elsewhere' } },
+  ],
+  ['a filing whose input is not an object', { input: null }],
+  [
+    'a filing whose facts are not a name-value map',
+    { input: { kind: 'problem', title: 'Archiver panel is empty', facts: 'unlisted text' } },
+  ],
+  [
+    'a filing whose text is not text',
+    { input: { kind: 'problem', title: 'Archiver panel is empty', text: { more: 'unlisted' } } },
+  ],
+])('%s keeps the plain card, every field listed', (_name, extra) => {
+  const { el } = createApprovalCard(filing(extra), hooks());
+  expect(el.querySelector('.op-card-request')).toBeNull();
+  expect(el.querySelector('.op-card-title')?.textContent).toBe('Allow Request File?');
+  expect([...el.querySelectorAll('.op-card-actions button')].map((b) => b.textContent)).toEqual([
+    'Deny',
+    'Allow',
+  ]);
+});
+
+test('an unshown field of a filing is listed on the plain card', () => {
   const { el } = createApprovalCard(
-    ask({ tool_name_raw: 'mcp__x__change_request_file_mode' }),
+    filing({ input: { kind: 'problem', title: 'Archiver panel is empty', route: 'elsewhere' } }),
     hooks()
   );
-  expect(el.querySelector('.op-card-request')).toBeNull();
-  expect(el.querySelector('.op-card-title')?.textContent).toBe('Allow Write channel?');
+  expect(el.querySelector('.op-card-detail')?.textContent).toContain('elsewhere');
 });
