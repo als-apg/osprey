@@ -10,7 +10,7 @@ limits, a published panel, a tier, a Python package, an agent answer that was
 wrong. The logins that may edit the deployment, the **receivers**, see it in
 their terminal and answer it. This page is for the people who run the
 deployment: who receives, the host command, the config keys, the tracker
-mirror and how long the record keeps a request.
+mirror, prepared limit changes and how long the record keeps a request.
 
 Requests are on in every deployment whose terminals sit behind a login, until
 ``requests.enabled`` turns them off. A
@@ -84,16 +84,40 @@ receiver's in the terminal: a decline needs a reason, ``live`` follows an
 acceptance, and when two answers meet the first one stands. The sender sees
 the answer marked as given on the host.
 
-Accepting a request changes nothing in the deployment. Edit the limits file,
-accept the CANOPY screen or change the tier with the usual tools, then mark
-the request live.
+Accepting a request changes nothing in the deployment. Accept the CANOPY
+screen or change the tier with the usual tools, then mark the request live. A
+Machine data request for a value the limits exclude is marked live by the
+next start once the limits file admits the value
+(:ref:`multi-user-requests-live-at-start`).
+
+.. _multi-user-requests-live-at-start:
+
+A Machine data request goes live at start
+-----------------------------------------
+
+After a detached ``osprey up`` or an ``osprey restart`` succeeds, the host
+reads the built limits, ``data/channel_limits.json`` in ``build/``: the limits
+the started stack enforces. Each waiting or accepted Machine data request
+whose asked value now lies on or between its channel's ``min_value`` and
+``max_value`` is marked accepted, if it still waits, and live. The answers are
+the host's. Each prints one line naming the request, the value and the
+channel.
+
+``osprey build`` writes the built limits from ``facility/limits.yaml``, or
+from the mounted machine repository's (:doc:`/how-to/describe-your-facility`).
+How that file came to admit the value does not matter: a merged prepared
+change (:ref:`multi-user-requests-changes`), ``osprey requests prepare``, or a
+hand edit. An edit answers nothing until it is built. A request a scenario
+seeded is not answered. A failure prints one warning naming
+``osprey requests answered`` and does not fail the start.
+``osprey requests answered`` runs the same check on demand.
 
 .. _multi-user-requests-config:
 
 Config keys
 ===========
 
-Three keys, all optional, under ``config:`` in ``profile.yml``. No preset
+Six keys, all optional, under ``config:`` in ``profile.yml``. No preset
 spells them.
 
 .. list-table::
@@ -118,6 +142,21 @@ spells them.
      - unset
      - The name of the environment variable that holds the tracker's token.
        The token itself is never written into config.
+   * - ``requests.changes.repository``
+     - unset
+     - The repository that holds the limits file, in the same two forms as
+       ``requests.mirror.tracker``. Unset, no limit change is prepared and no
+       outbound call is made. A malformed value is logged and read as unset.
+   * - ``requests.changes.token_env``
+     - unset
+     - The name of the environment variable that holds the repository's
+       token. Prepared changes are off until this key and
+       ``requests.changes.repository`` are both set; one without the other is
+       logged.
+   * - ``requests.changes.limits_path``
+     - ``facility/limits.yaml``
+     - The limits file's path inside the repository. An absolute path or one
+       with a ``..`` part is logged and turns prepared changes off.
 
 .. code-block:: yaml
 
@@ -125,6 +164,8 @@ spells them.
    config:
      requests.mirror.tracker: https://git.example-facility.org/controls/requests
      requests.mirror.token_env: REQUESTS_TRACKER_TOKEN
+     requests.changes.repository: https://git.example-facility.org/controls/deployment
+     requests.changes.token_env: LIMITS_REPOSITORY_TOKEN
 
 The mirror is not the Feedback tracker (``web.feedback.*``): see
 :ref:`feedback-trackers`.
@@ -171,6 +212,132 @@ example
 ``failed: git.example-facility.org/controls/requests refused the token (HTTP 401)``. The reason never holds the
 token or the tracker's response. A failure that repeats the last one is not
 recorded again.
+
+.. _multi-user-requests-changes:
+
+Prepared limit changes
+======================
+
+With ``requests.changes`` set, the record service turns a Machine data request
+for a value the limits exclude into a pull request (GitHub) or merge request
+(GitLab) on the repository that holds the limits file. The change moves one
+bound of the channel's record to the asked value. A receiver reviews and
+merges it, and the next start marks the request live.
+
+**What is prepared.** A new Machine data request that names a channel and
+carries a numeric asked value. **Request a limit change** on a refused write
+fills in both, and the agent's ``request_file`` tool requires both for such a
+request. The record service reads the limits file at the tip of the
+repository's default branch. The request is preparable when the file holds
+one record for the channel, the record states both ``min_value`` and
+``max_value`` and does not say ``writable: false``, and the asked value lies
+above ``max_value`` or below ``min_value``. The bound on that side moves to
+the asked value. Every other line of the file is kept as it was, comments
+included, and the changed record must pass the facility schema.
+
+The service commits the file to branch ``requests/r-<hash>``, one commit, and
+opens a pull or merge request from it to the default branch, titled for
+example ``Set max_value of SR:MAG:HCM:02:CURRENT:SP to 14.0``. The body names
+the channel, the field, the old and new value, the sender, the request id, and
+the request's title and text.
+
+**What is not prepared.** The request records the reason and is answered
+like any other request. These reasons are final:
+
+- no channel or no numeric asked value, for example a channel to add to the
+  limits;
+- a channel the limits file does not list, lists twice, or marks
+  ``writable: false``;
+- a record without both bounds;
+- a value the limits already admit.
+
+One reason is not final: another waiting or accepted request already holds a
+prepared change for the channel. The reason names that request. Once it is
+declined, withdrawn or live, the waiting request is tried again against the
+limits file as it then stands.
+
+Access, Publish, Environment, Agent and Problem requests have no prepared
+change. A request a scenario seeded is left alone and records nothing.
+
+**Turn it on.** Set ``requests.changes.repository`` and
+``requests.changes.token_env`` (:ref:`multi-user-requests-config`). Name the
+repository the deployment builds its limits from: the deployment repository
+itself, or the machine repository when one is mounted. In a machine
+repository, set ``requests.changes.limits_path`` to the limits file's path
+there. Export the token under the variable's name
+(``LIMITS_REPOSITORY_TOKEN`` in the example) in the shell that runs
+``osprey up``, and run ``osprey up``. It copies the token into
+``.env.agent-record.changes-token`` at the repo root, mode 0600, which only
+the agent-record service reads. With the repository set and no token in the
+shell, ``osprey up`` warns ``limit changes are not prepared: no token in
+LIMITS_REPOSITORY_TOKEN in this shell; export it and run `osprey up` again``
+and starts without prepared changes. Start refuses while a file every
+terminal or dispatch worker reads (the env chain or ``.env.users``) sets the
+variable. The record service checks for new requests once a minute.
+
+**What the token can do.** The service needs it to read the limits file, push
+a branch, open a pull or merge request, and comment on and close one. The
+service writes only ``requests/r-`` branches and refuses a commit to the
+default branch before it calls the forge. The token itself holds whatever
+rights the forge grants it; protect the default branch on the forge so that
+only reviewed merges reach it.
+
+**What the receiver does.** The request shows the edit, for example
+``max_value of SR:MAG:HCM:02:CURRENT:SP: 12.0 → 14.0``, and offers **Open**,
+**Reply** and **Decline**. A terminal refuses **Accept** and **Mark live** on
+it while the change is open (HTTP 409, ``change_prepared``); the host command
+does not. To answer it:
+
+1. Review and merge the pull or merge request on the forge.
+2. Bring the merge into the checkout the deployment builds from. With a
+   mounted machine repository, pull it there and commit the new submodule
+   commit in the deployment.
+3. Run ``osprey build`` and ``osprey up -d``. The start marks the request
+   live (:ref:`multi-user-requests-live-at-start`).
+
+**When the request closes.** When a receiver declines the request, its
+sender withdraws it, or it goes live, the record service closes a pull or
+merge request that is still open, with a note naming the request. A decline's
+note adds who declined it and the reason; a live request's note says the
+deployed limits admit the asked value. The branch stays. A pull request that
+was already closed or merged is left as it is, and the request records which.
+
+**The forge does not reach OSPREY.** A merge, a close or a comment on the
+forge changes nothing on the request. What answers it is the built limits the
+deployment starts with. A pull request closed on the forge leaves the request
+waiting; decline it in OSPREY.
+
+**A failed preparation.** A forge that refuses or cannot be reached never
+fails the request. The reason is recorded on the request, and the attempt is
+retried on the next pass. A failure that repeats the last one is not recorded
+again. A limits file that is missing at the default branch's tip, or cannot
+be read as a limits file, is recorded the same way and retried until the file
+is fixed. The reason never holds the token or the forge's response.
+
+**On the host.** ``osprey requests list`` marks a waiting request with an
+open change ``change prepared``. ``osprey requests show`` prints a ``Change``
+line: the pull request's URL with the bound it moves, ``not prepared:`` with
+the reason, ``failed:`` with the last failure, or, once closed, what closing
+found. The terminal shows the same under **Limit change**.
+
+**Without a repository.** ``osprey requests prepare ID`` makes the same edit
+to the limits file in the working tree, the machine repository's when one is
+mounted, and prints the git commands that commit it. It runs no git.
+``--dry-run`` prints the edit as a diff and writes nothing. Commit the file,
+then run ``osprey build`` and ``osprey up -d``:
+
+.. code-block:: bash
+
+   osprey requests prepare sp:alice:3f2a9c1e
+   git commit -m "Set max_value of SR:MAG:HCM:02:CURRENT:SP to 14.0 (was 12.0)" -- facility/limits.yaml
+   osprey build
+   osprey up -d
+
+``prepare`` refuses a request that is not a waiting Machine data request,
+names no channel or numeric value, asks for a value the limits already admit,
+or, with ``requests.changes.repository`` set, already has a prepared change
+(:ref:`cli-osprey-requests`). A hand edit of the limits file, built and
+started, answers the request the same way.
 
 How long a request is kept
 ==========================

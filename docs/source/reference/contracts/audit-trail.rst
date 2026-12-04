@@ -588,10 +588,19 @@ add up to.
 - **Who writes them.** Only terminal logins and the host identity; the
   record refuses a ``request`` entry from any other source. The entry's
   ``event`` field is one of ``filed``, ``reply``, ``accepted``, ``declined``,
-  ``live``, ``withdrawn``, ``seen`` and ``mirror``. An answer the host
-  command wrote carries ``via: "host"``. A ``mirror`` entry, saying what the
-  tracker mirror posted, is written by the record service itself and by
-  nothing else. A Problem filed through Feedback is the Feedback entry, marked
+  ``live``, ``withdrawn``, ``seen``, ``mirror`` and ``change``. An answer the
+  host command wrote carries ``via: "host"``. A ``mirror`` entry, saying what
+  the tracker mirror posted, is written by the record service itself and by
+  nothing else. So is a ``change`` entry, saying what the record service did
+  with a Machine data request's limit change
+  (:ref:`multi-user-requests-changes`): ``prepared`` (the pull or merge
+  request's URL, with ``field``, ``old`` and ``new``), ``skipped`` (why it is
+  not preparable, with ``held_by`` naming the request that holds the
+  channel's change when that is the reason; such a request is tried again and
+  the latest skip is the one shown), ``closed`` (``closed``, ``was_closed`` or
+  ``was_merged``, after a decline, a withdrawal or the request going live) or
+  ``error`` (why an attempt failed; it is retried). A ``mirror`` or ``change`` entry from any other author is never
+  shown, and neither changes a request's state. A Problem filed through Feedback is the Feedback entry, marked
   with its ``request_kind``.
 - **Who may answer.** When an entry arrives the record stamps it with its
   author's standing (person, receiver, host or none) from the deployment's

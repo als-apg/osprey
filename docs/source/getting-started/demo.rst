@@ -510,6 +510,31 @@ anything a refusal did not offer. alice's sidebar has no **Feedback** row:
 
    alice's New request form. Captured with OSPREY |captured_requests_form|.
 
+**Answer it on the host.** The demo names no limits repository, so no limit
+change is prepared for alice's request (:ref:`multi-user-requests-changes`).
+Answer it from the deploy host instead. In the repository's directory,
+find the request's id and edit the limits file for it:
+
+.. code-block:: bash
+
+   osprey requests list --state waiting
+   osprey requests prepare <id>
+
+``prepare`` moves the ``max_value`` of ``SR:MAG:HCM:02:CURRENT:SP`` from 12.0
+to 14.0 in ``facility/limits.yaml`` and prints the commands that commit it.
+``osprey init`` made the repository with a first commit, so commit the edit,
+build and start:
+
+.. code-block:: bash
+
+   git commit -m "Set max_value of SR:MAG:HCM:02:CURRENT:SP to 14.0 (was 12.0)" -- facility/limits.yaml
+   osprey build
+   osprey up -d
+
+The start prints a line saying the request is marked live. In alice's
+terminal the request moves to **Answered** as live, given on the host, and her
+count rises. The limits now admit 14 A on HCM02.
+
 :doc:`../how-to/web-terminal/requests` covers what a request sends and every
 place one is filed from. :ref:`multi-user-requests` covers who receives them
 and how to set that up.

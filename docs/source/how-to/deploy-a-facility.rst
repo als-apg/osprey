@@ -179,7 +179,7 @@ Step 1 — Create the facility repository
    cd demo-facility
 
 The command writes the whole repository, runs ``git init`` at its root, and
-commits nothing. It prints the handful of entries you edit: the profile,
+makes the first commit. It prints the handful of entries you edit: the profile,
 ``facility/`` and ``web/``, the six login files it wrote in ``tiers/``, the two
 env files, and the README.
 

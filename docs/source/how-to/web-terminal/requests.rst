@@ -160,7 +160,9 @@ What the states mean
      - A deployment admin will make the change. Accepting changes nothing by
        itself: the admin still edits the deployment and rebuilds it.
    * - ``live``
-     - The change is in place and works now.
+     - The change is in place and works now. A Machine data request is
+       marked live from the deploy host when the deployment starts with
+       limits that admit your value.
    * - ``declined``
      - Not done. A decline always carries a reason, shown in the thread.
    * - ``withdrawn``
@@ -172,6 +174,30 @@ answered is told who answered first, for example
 given on the host.
 
 Either side can reply at any time; the reply joins the request's thread.
+
+A prepared limit change
+-----------------------
+
+A deployment can prepare the limit change a Machine data request asks for: a
+pull or merge request on the repository that holds the limits, moving the one
+bound that excludes your value (:ref:`multi-user-requests-changes`). The
+request then has a **Limit change** section with the edit, for example
+``max_value of SR:MAG:HCM:02:CURRENT:SP: 12.0 → 14.0``, and the next step.
+Its row in the list reads ``change prepared`` while it waits.
+
+- **As the sender** you read ``A change is prepared for the admins to
+  review.`` and a link to it. **Withdraw** also closes the change.
+- **As a deployment admin** the request offers **Open**, **Reply** and
+  **Decline**, and reads ``Merge it, then run osprey build and osprey up on
+  the host. The start marks this request live.`` There is no **Accept** and
+  no **Mark live**. **Decline** closes
+  the change with your reason.
+
+When no change can be prepared, the section says why, for example
+``No change prepared: the record for SR:VAC:ION-PUMP:01:VOLTAGE:SP marks it
+not writable``, and the request is answered like any other. When an
+attempt failed, it reads ``No change prepared yet:`` with the reason and
+``Retried every minute.``
 
 How the answer arrives
 ----------------------
@@ -204,8 +230,8 @@ dialog.
 .. seealso::
 
    :ref:`multi-user-requests`
-      Who receives requests, how they are answered from the host, and the
-      config keys.
+      Who receives requests, how they are answered from the host, the config
+      keys and prepared limit changes.
 
    :doc:`send-feedback`
       What a Problem's session context holds, and Feedback where Requests
