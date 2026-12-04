@@ -16,6 +16,7 @@ import { inputDetail, inputView } from './chat-format.js';
 import { CATEGORY_ICON, summarizeInput, toolCategory } from './chat-tool-vocab.js';
 import { deliver } from './chat-permission.js';
 import { KIND_BANNERS, KIND_WORDS, machineKind } from './control-target-facts.js';
+import { factLabel, factText, kindLabel } from './requests-client.js';
 
 /** @typedef {import('./chat-icons.js').ChatIconName} ChatIconName */
 /** @typedef {import('./chat-dom.js').WireEvent} WireEvent */
@@ -51,6 +52,32 @@ function targetLine(target) {
   return line;
 }
 
+/** The request filing tool, under any server prefix. Its card shows the request. */
+const REQUEST_TOOL = /(^|__)request_file$/;
+
+/**
+ * A filing call's input read as the request it files: every field the person
+ * confirms, open, in the words the Requests dialog uses. The digest that binds
+ * the answer to this input is not a field of the request and is left out.
+ * @param {any} input
+ * @returns {HTMLElement}
+ */
+function requestView(input) {
+  const request = input && typeof input === 'object' ? input : {};
+  const list = elem('dl', 'op-kv op-card-request');
+  /** @param {string} name @param {string} value */
+  const row = (name, value) =>
+    list.append(elem('dt', 'op-kv-key', name), elem('dd', 'op-kv-value', value));
+  row('Kind', kindLabel(String(request.kind ?? '')));
+  row('Title', String(request.title ?? ''));
+  if (typeof request.text === 'string' && request.text.trim()) row('Text', request.text);
+  if (typeof request.subject_key === 'string' && request.subject_key.trim())
+    row('About', request.subject_key);
+  const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
+  for (const name of Object.keys(facts)) row(factLabel(name), factText(facts[name]));
+  return list;
+}
+
 /** Numbers the card titles, so each card can name its group by its title. */
 let cardSeq = 0;
 
@@ -69,6 +96,7 @@ let cardSeq = 0;
  */
 export function createApprovalCard(request, hooks) {
   const isPlan = request.kind === 'plan';
+  const isRequest = !isPlan && REQUEST_TOOL.test(String(request.tool_name_raw ?? ''));
   const toolName = String(request.tool_name || request.tool_name_raw || 'this tool');
   const el = elem('section', `op-card op-approval${isPlan ? ' op-plan' : ''}`);
   el.dataset.state = 'pending';
@@ -80,7 +108,11 @@ export function createApprovalCard(request, hooks) {
     isPlan ? 'read' : CATEGORY_ICON[toolCategory(request.tool_name_raw ?? request.tool_name)]
   );
   toolIcon.classList.add('op-card-icon');
-  const titleText = isPlan ? 'Ready to start on this plan?' : `Allow ${toolName}?`;
+  const titleText = isPlan
+    ? 'Ready to start on this plan?'
+    : isRequest
+      ? 'File this request for you?'
+      : `Allow ${toolName}?`;
   const title = elem('span', 'op-card-title', titleText);
   title.id = `op-card-title-${++cardSeq}`;
   el.setAttribute('aria-labelledby', title.id);
@@ -98,6 +130,11 @@ export function createApprovalCard(request, hooks) {
     if (hooks.renderText) hooks.renderText(plan, text);
     else plan.textContent = text;
     body.append(plan);
+  } else if (isRequest) {
+    body.append(
+      requestView(request.input),
+      elem('p', 'op-card-reason', 'It goes to the deployment admins under your login.')
+    );
   } else {
     const shown = summarizeInput(request.input);
     const summary = elem('div', 'op-card-summary');
@@ -123,8 +160,11 @@ export function createApprovalCard(request, hooks) {
 
   const error = elem('p', 'op-card-error');
   error.hidden = true;
-  const deny = button('op-btn', isPlan ? 'Keep planning' : 'Deny');
-  const allow = button('op-btn op-btn-primary', isPlan ? 'Approve plan' : 'Allow');
+  const deny = button('op-btn', isPlan ? 'Keep planning' : isRequest ? 'Do not file' : 'Deny');
+  const allow = button(
+    'op-btn op-btn-primary',
+    isPlan ? 'Approve plan' : isRequest ? 'File request' : 'Allow'
+  );
   const sessionText = request.session_allow_label
     ? `Allow ${request.session_allow_label} for this session`
     : 'Allow for this session';

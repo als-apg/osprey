@@ -308,7 +308,9 @@
   font-size: var(--text-md);
 }
 
+/* A form's foot is one row: the sentence takes the width, the buttons their own. */
 .rq-form-actions {
+  flex: 0 0 auto;
   justify-content: flex-end;
 }
 

@@ -147,3 +147,73 @@ test('allowing a rehearsal write posts the plain answer', async () => {
   await vi.waitFor(() => expect(h.onSettled).toHaveBeenCalled());
   expect(h.answer).toHaveBeenCalledWith({ allow: true });
 });
+
+/** A filing call's request, as the approval hook hands it on. */
+const filing = (extra = {}) =>
+  ask({
+    tool_name: 'Request File',
+    tool_name_raw: 'mcp__osprey_workspace__request_file',
+    input: {
+      kind: 'machine_data',
+      title: 'Raise the HCM02 limit to 14 A',
+      text: 'Orbit bump study on Friday.\nNo write was attempted.',
+      subject_key: 'SR:MAG:HCM:02:CURRENT:SP',
+      facts: { asked_value: 14, current_max: 12 },
+      approved_request_sha256: 'e524b5dc',
+    },
+    ...extra,
+  });
+
+test('a filing call shows the whole request, open, in the dialog words', () => {
+  const { el } = createApprovalCard(filing(), hooks());
+  expect(el.querySelector('.op-card-title')?.textContent).toBe('File this request for you?');
+  const rows = [...el.querySelectorAll('.op-card-request dt')].map((dt) => [
+    dt.textContent,
+    dt.nextElementSibling?.textContent,
+  ]);
+  expect(rows).toEqual([
+    ['Kind', 'Machine data'],
+    ['Title', 'Raise the HCM02 limit to 14 A'],
+    ['Text', 'Orbit bump study on Friday.\nNo write was attempted.'],
+    ['About', 'SR:MAG:HCM:02:CURRENT:SP'],
+    ['Asked value', '14'],
+    ['Current max', '12'],
+  ]);
+  // Nothing of the request waits behind a toggle, and the digest is not shown.
+  expect(el.querySelector('.op-card-toggle')).toBeNull();
+  expect(el.querySelector('.op-card-detail')).toBeNull();
+  expect(el.textContent).not.toContain('e524b5dc');
+  expect(el.textContent).toContain('deployment admins');
+  expect([...el.querySelectorAll('.op-card-actions button')].map((b) => b.textContent)).toEqual([
+    'Do not file',
+    'File request',
+  ]);
+});
+
+test('a filing call with no text, subject or facts shows its kind and title', () => {
+  const { el } = createApprovalCard(
+    filing({ input: { kind: 'problem', title: 'Archiver panel is empty', text: '', facts: null } }),
+    hooks()
+  );
+  expect([...el.querySelectorAll('.op-card-request dt')].map((dt) => dt.textContent)).toEqual([
+    'Kind',
+    'Title',
+  ]);
+});
+
+test('confirming a filing call posts the plain answer', async () => {
+  const h = hooks();
+  const card = createApprovalCard(filing(), h);
+  /** @type {HTMLButtonElement} */ (card.el.querySelector('.op-btn-primary')).click();
+  await vi.waitFor(() => expect(h.onSettled).toHaveBeenCalled());
+  expect(h.answer).toHaveBeenCalledWith({ allow: true });
+});
+
+test('a tool whose name only contains request_file keeps the plain card', () => {
+  const { el } = createApprovalCard(
+    ask({ tool_name_raw: 'mcp__x__change_request_file_mode' }),
+    hooks()
+  );
+  expect(el.querySelector('.op-card-request')).toBeNull();
+  expect(el.querySelector('.op-card-title')?.textContent).toBe('Allow Write channel?');
+});
