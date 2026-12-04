@@ -19,7 +19,7 @@
 
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { targetRequest } from './control-target-chip.js';
-import { relativeTime } from './write-request-card.js';
+import { counted, relativeTime, sentenceCase, tidyLabel } from './write-request-card.js';
 
 /**
  * @typedef {object} Listing
@@ -88,14 +88,32 @@ function button(cls, text) {
 }
 
 /**
+ * What a line says, in two parts: the sentence, then what tells one request
+ * from another, quieter beneath it.
+ * @param {string} main
+ * @param {string[]} sub  the parts of the second line; empty parts are dropped
+ * @returns {HTMLElement}
+ */
+function what(main, sub) {
+  const node = el('span', 'wa-what');
+  node.append(el('span', 'wa-what-main', main));
+  const rest = sub.filter(Boolean).join(' · ');
+  if (rest) node.append(el('span', 'wa-what-sub', rest));
+  return node;
+}
+
+/**
  * The section: the requests waiting on this login and its authorizations in
  * force, or `null` when there is neither, so the popover stays as it was.
+ * A line names the machine as the popover's rows do (*nameOf*) and gives the
+ * program's label without the ids in it; the whole label is the line's title.
  * @param {Listing|null} current
  * @param {string|null} status  the last gesture's outcome, if any
  * @param {{onReview: (id: string) => void, onRevoke: (id: string) => void}} handlers
+ * @param {(target: string) => string} [nameOf]  a target's name; its id when omitted
  * @returns {HTMLElement|null}
  */
-export function renderPrograms(current, status, handlers) {
+export function renderPrograms(current, status, handlers, nameOf = (target) => target) {
   const requests = current?.requests ?? [];
   const held = (current?.authorizations ?? []).filter((a) => a.in_force);
   if (requests.length === 0 && held.length === 0 && !status) return null;
@@ -104,14 +122,14 @@ export function renderPrograms(current, status, handlers) {
   for (const request of requests) {
     const line = el('div', 'wa-request');
     line.dataset.request = request.id;
-    line.append(
-      el(
-        'span',
-        'wa-what',
-        `${request.holder} asks for ${request.steps} writes on ${request.target}` +
-          (request.label ? ` (${request.label})` : '')
-      )
+    const said = what(
+      sentenceCase(
+        `${request.holder} asks for ${counted(request.steps, 'write')} on ${nameOf(request.target)}`
+      ),
+      [tidyLabel(request.label)]
     );
+    if (request.label) said.title = request.label;
+    line.append(said);
     const review = button('wa-review osprey-btn', 'Review');
     review.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -123,16 +141,18 @@ export function renderPrograms(current, status, handlers) {
   for (const grant of held) {
     const line = el('div', 'wa-held');
     line.dataset.authorization = grant.id;
-    const what = el(
-      'span',
-      'wa-what',
-      `${grant.holder} may write ${grant.steps} times on ${grant.target}` +
-        (grant.label ? ` (${grant.label})` : '') +
-        (grant.used == null ? '' : ` · ${grant.used}/${grant.steps} used`) +
-        ` · ends ${relativeTime(grant.expires_in_s)}`
+    const said = what(
+      sentenceCase(
+        `${grant.holder} may write ${counted(grant.steps, 'time')} on ${nameOf(grant.target)}`
+      ),
+      [
+        tidyLabel(grant.label),
+        grant.used == null ? '' : `${grant.used}/${grant.steps} used`,
+        `ends ${relativeTime(grant.expires_in_s)}`,
+      ]
     );
-    what.title = `Expires ${grant.expires_at}`;
-    line.append(what);
+    said.title = `${grant.label ? `${grant.label} · ` : ''}Expires ${grant.expires_at}`;
+    line.append(said);
     if (grant.self_issued === true) line.dataset.selfIssued = 'true';
     if (grant.revocable === false) {
       // Issued by the program itself at `allowed`, in a directory this terminal
@@ -172,22 +192,28 @@ function revokeNote(answer) {
  * @param {string|null} sessionId
  * @param {() => void} rerender
  * @param {(id: string) => void} review
+ * @param {(target: string) => string} [nameOf]  a target's name, as the popover's rows give it
  * @returns {HTMLElement|null}
  */
-export function programsSection(sessionId, rerender, review) {
+export function programsSection(sessionId, rerender, review, nameOf) {
   const session = sessionId ? { session_id: sessionId } : {};
-  return renderPrograms(listing, note, {
-    onReview: review,
-    onRevoke: async (id) => {
-      try {
-        note = revokeNote(
-          await targetRequest(`${PROGRAMS_API}/${id}/revoke`, { method: 'POST', json: session })
-        );
-      } catch (err) {
-        note = err instanceof Error ? err.message : String(err);
-      }
-      await refreshPrograms();
-      rerender();
+  return renderPrograms(
+    listing,
+    note,
+    {
+      onReview: review,
+      onRevoke: async (id) => {
+        try {
+          note = revokeNote(
+            await targetRequest(`${PROGRAMS_API}/${id}/revoke`, { method: 'POST', json: session })
+          );
+        } catch (err) {
+          note = err instanceof Error ? err.message : String(err);
+        }
+        await refreshPrograms();
+        rerender();
+      },
     },
-  });
+    nameOf
+  );
 }

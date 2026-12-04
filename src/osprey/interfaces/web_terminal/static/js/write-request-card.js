@@ -141,6 +141,31 @@ export function refusalSentence(refusal) {
   return ANSWER_WORDS[refusal.reason] ?? reasonPhrase(refusal.reason);
 }
 
+/** An id a program put in its label: a UUID or 32 hex digits, with its brackets if it has them. */
+const LABEL_ID =
+  /\s*[([]?\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\b[)\]]?/gi;
+
+/**
+ * A program's label as a line shows it: without the ids in it, which tell a
+ * person nothing. The whole label stays where the card gives every fact.
+ * @param {string|null|undefined} label
+ * @returns {string}
+ */
+export function tidyLabel(label) {
+  return String(label ?? '')
+    .replace(LABEL_ID, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * @param {string} text
+ * @returns {string} *text* with its first letter in upper case
+ */
+export function sentenceCase(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /**
  * What a request's line in a list says.
  * @param {RequestCard} request
@@ -148,7 +173,7 @@ export function refusalSentence(refusal) {
  */
 export function requestLine(request) {
   return {
-    title: request.label || request.holder,
+    title: tidyLabel(request.label) || sentenceCase(request.holder),
     facts: [
       request.holder,
       counted(request.channels.length, 'channel'),
@@ -191,7 +216,8 @@ export function renderRequestCard(request) {
     el(
       'div',
       'wa-card-title',
-      `${request.holder} asks to write on ${request.target}${request.label ? ` — ${request.label}` : ''}`
+      sentenceCase(`${request.holder} asks to write on ${request.target}`) +
+        (tidyLabel(request.label) ? ` — ${tidyLabel(request.label)}` : '')
     )
   );
   const table = el('table', 'wa-channels');

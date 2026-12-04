@@ -84,19 +84,49 @@ describe('the section', () => {
     expect(node).not.toBeNull();
     const section = /** @type {HTMLElement} */ (node);
     expect(section.querySelectorAll('.wa-request')).toHaveLength(1);
-    expect(section.querySelector('.wa-request .wa-what')?.textContent).toBe(
-      'optimizer asks for 12 writes on standin (run-42)'
+    const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-request .wa-what'));
+    expect(asked.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer asks for 12 writes on standin'
     );
+    expect(asked.querySelector('.wa-what-sub')?.textContent).toBe('run-42');
     expect(section.querySelectorAll('.wa-held')).toHaveLength(1);
     const held = /** @type {HTMLElement} */ (section.querySelector('.wa-held .wa-what'));
-    expect(held.textContent).toContain('2/5 used');
-    expect(held.textContent).toContain('ends in 10 min');
-    expect(held.title).toBe('Expires later');
+    expect(held.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer may write 5 times on standin'
+    );
+    expect(held.querySelector('.wa-what-sub')?.textContent).toBe(
+      'run-41 · 2/5 used · ends in 10 min'
+    );
+    expect(held.title).toBe('run-41 · Expires later');
     expect(section.querySelector('.wa-review')?.classList.contains('osprey-btn')).toBe(true);
     /** @type {HTMLButtonElement} */ (section.querySelector('.wa-review')).click();
     expect(spies.onReview).toHaveBeenCalledWith(ID);
     /** @type {HTMLButtonElement} */ (section.querySelector('.wa-revoke')).click();
     expect(spies.onRevoke).toHaveBeenCalledWith(GRANT);
+  });
+
+  test('a line names the machine as its row does and leaves the ids out of the label', () => {
+    const label = 'va_horizontal_orbit optimization (f05ba78b-41ff-4fac-9b59-d92d09d4376c)';
+    const section = /** @type {HTMLElement} */ (
+      renderPrograms(
+        /** @type {any} */ ({
+          requests: [requestOf({ target: 'va', label, steps: 1 })],
+          authorizations: [],
+        }),
+        null,
+        handlers(),
+        (target) => (target === 'va' ? 'Simulator' : target)
+      )
+    );
+    const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-what'));
+    expect(asked.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer asks for 1 write on Simulator'
+    );
+    expect(asked.querySelector('.wa-what-sub')?.textContent).toBe(
+      'va_horizontal_orbit optimization'
+    );
+    // The whole label, id included, stays one hover away.
+    expect(asked.title).toBe(label);
   });
 
   test('no card in the section: reviewing is the dialog’s', () => {

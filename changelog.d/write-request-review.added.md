@@ -12,3 +12,7 @@ longer shows the service-health dot; the collapsed sidebar shows the write
 state as a dot on the machine icon. The card, the approve and revoke routes,
 Revoke in the control-target popover and `osprey write-authorization approve`,
 `list` and `revoke` name a declined request as declined, with who declined it.
+In the control-target popover, a waiting request and an authorization in force
+each read as one sentence that names the machine as its row does (*Optimizer
+asks for 18 writes on Simulator*), with the program's label beneath it; ids in
+a label are left out there and in the dialog's list.

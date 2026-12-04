@@ -20,6 +20,7 @@ import {
   relativeTime,
   renderRequestCard,
   requestLine,
+  tidyLabel,
   valueText,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/write-request-card.js';
 
@@ -58,7 +59,7 @@ describe('the card', () => {
     expect(rows[1].querySelector('.wa-current')?.textContent).toBe('not read');
     const text = node.textContent ?? '';
     for (const fact of [
-      'optimizer asks to write on standin — run-42',
+      'Optimizer asks to write on standin — run-42',
       '12 write calls',
       'applies the best point found',
       'in 1 h 58 min',
@@ -155,9 +156,25 @@ describe('the words', () => {
     });
     const one = cardOf({ label: '', steps: 1, channels: [cardOf().channels[0]] });
     expect(requestLine(/** @type {any} */ (one))).toMatchObject({
-      title: 'optimizer',
+      title: 'Optimizer',
       facts: 'optimizer · 1 channel · 1 write',
     });
+  });
+
+  test('a label loses the ids in it and keeps its words', () => {
+    const uuid = 'f05ba78b-41ff-4fac-9b59-d92d09d4376c';
+    expect(tidyLabel(`va_horizontal_orbit optimization (${uuid})`)).toBe(
+      'va_horizontal_orbit optimization'
+    );
+    expect(tidyLabel(`${uuid} restore`)).toBe('restore');
+    expect(tidyLabel(`run [${ID}] again`)).toBe('run again');
+    expect(tidyLabel(`(${uuid})`)).toBe('');
+    expect(tidyLabel('restore va_orbit/2026-12-03_22-22-41')).toBe(
+      'restore va_orbit/2026-12-03_22-22-41'
+    );
+    expect(tidyLabel(null)).toBe('');
+    // A request whose label is only an id is named by its holder.
+    expect(requestLine(/** @type {any} */ (cardOf({ label: uuid }))).title).toBe('Optimizer');
   });
 
   test('what approving allows, in one sentence', () => {

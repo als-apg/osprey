@@ -506,7 +506,10 @@ function render() {
     popover.append(status);
   }
 
-  const programs = programsSection(state.session_id ?? null, render, reviewRequest);
+  const programs = programsSection(state.session_id ?? null, render, reviewRequest, (target) => {
+    const row = rows.find((/** @type {any} */ r) => r.target === target);
+    return row ? displayName(row, kindAttr(row)) : target;
+  });
   if (programs) {
     popover.append(separator());
     popover.append(programs);
