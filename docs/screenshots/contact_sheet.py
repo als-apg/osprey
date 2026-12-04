@@ -383,6 +383,8 @@ class HermeticHub(NamedTuple):
     record: HermeticRecord | None = None
     chat: FakeChat | None = None
     naming: NamingSeam | None = None
+    app: Any = None
+    """The hub's own ASGI app, for a caller that sets what a host sets on it."""
 
 
 # ---------------------------------------------------------------------------
@@ -904,12 +906,33 @@ def _replay_shell_command(transcript_path: Path) -> list[str]:
     return ["bash", "-c", replay]
 
 
+def prefix_stand_in(app: Any, prefix: str) -> Any:
+    """ASGI wrapper doing what nginx does in front of a per-user terminal.
+
+    The browser asks for ``/u/<login>/...`` and the app is handed the path with
+    the prefix removed (bare ``/u/<login>`` is ``/``); the ``lifespan`` scope
+    passes through untouched so the app's start-up still runs.
+    """
+
+    async def asgi(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            if scope["path"] == prefix:
+                scope = dict(scope, path="/")
+            elif scope["path"].startswith(f"{prefix}/"):
+                scope = dict(scope, path=scope["path"][len(prefix) :])
+        await app(scope, receive, send)
+
+    return asgi
+
+
 @contextmanager
 def hermetic_hub(
     *,
     seed: Callable[[Path, Path], None] | None = None,
     e2e: bool = False,
     custom_panels: Sequence[dict[str, Any]] = (),
+    url_prefix: str = "",
+    wrap: Callable[[Any], Any] | None = None,
 ) -> Iterator[HermeticHub]:
     """Boot the full hermetic capture stack; yield a :class:`HermeticHub`.
 
@@ -951,6 +974,12 @@ def hermetic_hub(
     cutoff and ``beam_profile`` extension type (off for the contact sheet,
     whose cards must stay byte-stable). ``custom_panels`` adds config-declared
     panels beside the artifacts panel, in the form ``_load_panel_config`` returns.
+
+    ``url_prefix`` (``/u/<login>``) serves the hub the way a multi-user
+    deployment does: the app self-addresses under the prefix and is reached
+    through :func:`prefix_stand_in`, so the page names its login from it, and
+    ``base_url`` ends in the prefix. ``wrap``, when given, wraps the hub's ASGI
+    app (behind the prefix) before it is served.
     """
     from osprey.agent_record.backends.embedded import EmbeddedBackend
     from osprey.agent_runner.project_paths import encode_claude_project_path
@@ -1089,8 +1118,15 @@ def hermetic_hub(
             from osprey.interfaces.web_terminal.app import create_app as create_hub_app
             from osprey.services.session_naming import SessionNamer
 
+            if url_prefix:
+                stack.enter_context(
+                    mock.patch(f"{app_mod}.compute_url_prefix", return_value=url_prefix)
+                )
             hub_app = create_hub_app(shell_command=shell_command, project_dir=project_dir)
-            base_url = stack.enter_context(run_app_server(hub_app))
+            served = wrap(hub_app) if wrap is not None else hub_app
+            if url_prefix:
+                served = prefix_stand_in(served, url_prefix)
+            base_url = stack.enter_context(run_app_server(served)) + url_prefix
             if getattr(hub_app.state, "session_namer", None) is None:
                 hub_app.state.session_namer = SessionNamer(hub_app, project_dir=project_dir)
 
@@ -1102,6 +1138,7 @@ def hermetic_hub(
                 record=record,
                 chat=chat,
                 naming=naming,
+                app=hub_app,
             )
     finally:
         shutil.rmtree(project_dir, ignore_errors=True)

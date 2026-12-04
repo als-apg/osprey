@@ -559,7 +559,9 @@ Who can read it
 **The record decides.** Every process reads the record under a login of its
 own, and the record answers each login only what that login may see. A
 terminal's login reads what its own identity wrote, so alice's terminal cannot
-read bob's entries, though both are in one record. Inside a container the admin
+read bob's entries, though both are in one record. Requests are the one
+exception: a receiver's terminal reads every request
+(:ref:`audit-trail-requests`). Inside a container the admin
 tier reads its own entries without a shell. ``GET /api/audit/recent`` returns
 the newest ``audit`` entries this identity wrote, newest first, behind the same
 switch as the Config panel (``web.config_panel.enabled``). It never reaches
@@ -572,6 +574,39 @@ is answered by a reader, on the history page or with a reader key
 window, it is answered from the archive on the deploy host, where whoever owns
 ``var/archive/`` reads every day's export.
 
+.. _audit-trail-requests:
+
+Requests
+========
+
+A request a person files from a web terminal, and every answer to it, lives in
+the same record as ``request`` entries
+(:doc:`/how-to/web-terminal/multi-user/requests`). The record never changes a
+request: each event appends one entry, and the request is what those entries
+add up to.
+
+- **Who writes them.** Only terminal logins and the host identity; the
+  record refuses a ``request`` entry from any other source. The entry's
+  ``event`` field is one of ``filed``, ``reply``, ``accepted``, ``declined``,
+  ``live``, ``withdrawn``, ``seen`` and ``mirror``. An answer the host
+  command wrote carries ``via: "host"``. A ``mirror`` entry, saying what the
+  tracker mirror posted, is written by the record service itself and by
+  nothing else. A Problem filed through Feedback is the Feedback entry, marked
+  with its ``request_kind``.
+- **Who may answer.** When an entry arrives the record stamps it with its
+  author's standing (person, receiver, host or none) from the deployment's
+  config; a standing the entry itself claims is discarded. An answer whose
+  author had no right to give it stays in the record and is never shown.
+- **Who reads them.** A terminal login reads the requests it sent and the
+  Notices; a receiver and the host read every request. A named reader whose ``kinds`` include ``request`` reads the
+  entries as it reads any kind. A Problem's session context is returned only
+  to a login that may read that request.
+- **How long they stay.** A request's entries are kept while it is waiting or
+  accepted, however old, and leave together once it closed more than
+  ``agent_record.retention_days`` ago. A Problem's Feedback entry, with its
+  session context, stays as long. The archive copies them by arrival day like
+  any entry.
+
 .. _audit-trail-payloads:
 
 What the trail is not
@@ -579,7 +614,7 @@ What the trail is not
 
 **It is append-only, not tamper-evident.** Entries are only ever added, and
 OSPREY never rewrites one; it removes them only by whole day, under the
-retention rule below. But there is no hash chain and no signature. Anyone who
+retention rule below, sparing the entries of requests it still keeps. But there is no hash chain and no signature. Anyone who
 can write the record's files or the archive can edit or delete entries ---
 the host's administrator included. Nothing in a later read would show
 that they had. It is an operational record of what the deployment
@@ -589,9 +624,10 @@ host as they are written. Send them to a collector the deployment cannot reach
 back into.
 
 **The record keeps it for a window; the archive keeps it for good.** The
-record removes whole arrival days past ``agent_record.retention_days``. It
-removes only the days the archive already holds, so no entry leaves the record
-before it has a lasting copy. Nothing in OSPREY deletes the archive's exports
+record removes whole arrival days past ``agent_record.retention_days``, except
+the entries of a request that is open or closed within the window
+(:ref:`audit-trail-requests`). It removes only the days the archive already
+holds, so no entry leaves the record before it has a lasting copy. Nothing in OSPREY deletes the archive's exports
 except ``osprey reset --purge-audit``, which marks each day it purged in that day's
 manifest.
 

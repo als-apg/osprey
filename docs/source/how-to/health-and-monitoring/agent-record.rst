@@ -96,7 +96,7 @@ top-level ``agent_record:`` block:
   the web terminals sign people on with ``oidc``. A reader with the same name as
   a roster user is that user already, and may not carry a subject.
 - ``kinds`` — the kinds of entry the reader may read (``prompt``, ``answer``,
-  ``tool_call``, ``audit``, ``run`` and the rest).
+  ``tool_call``, ``audit``, ``run``, ``request`` and the rest).
 - ``days_back`` — how far back the reader sees, at most
   ``agent_record.retention_days``.
 
@@ -130,6 +130,8 @@ cannot read from it. A roster user named as a reader signs in as themselves;
 one off the roster is recognised by its ``oidc_subject``. See
 :ref:`multi-user-history-page`.
 
+.. _agent-record-retention:
+
 How long the record keeps an entry
 ==================================
 
@@ -141,14 +143,20 @@ oldest first. It removes only the days the archive holds, so an export that is
 down for longer than the window removes nothing, and the record grows until the
 export catches up.
 
+A request is the exception: its entries stay while it is waiting or accepted,
+and leave together once it closed more than ``retention_days`` ago, whatever
+day they arrived. A Problem filed through Feedback keeps its session context
+as long. See :doc:`/how-to/web-terminal/multi-user/requests`.
+
 .. dropdown:: Removed days, and changing the window
    :icon: info
 
-   The record removes whole days, never single entries. A removed day stays
-   out: a transcript that Claude Code rewrites still carries the lines of
-   removed days, and the record skips every line older than its oldest
-   remaining day. The export never goes back to a day before the record's
-   oldest day either.
+   The record removes whole days; only the entries of requests it still keeps
+   are spared. A removed day stays out: a transcript that Claude Code
+   rewrites still carries the lines of removed days, and the record skips
+   every line older than the oldest day it still holds whole. The export
+   never goes back to a day before that day either, so a request waiting for
+   months moves neither.
 
    A lower ``agent_record.retention_days`` takes effect at the next daily run.
    A higher value keeps the days the record still holds, not the ones it

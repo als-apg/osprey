@@ -75,6 +75,9 @@ Every key is optional.
        scenario itself, or the build stops. The scenario must also state the
        events its sessions tell of, under ``archiver`` and ``logbook``. A
        resumed session that reads the archive then sees the same story.
+   * - ``requests``
+     - Requests people filed before the scenario starts. `Requests`_ lists
+       the fields.
 
 Select readings to still
 ========================
@@ -135,6 +138,56 @@ A ``step`` on a float channel may end with ``until``, ``until_offset`` or
 ``until_when``. The end must match the step's position and come later than it.
 After the end, the channel returns to its baseline. A daily ``at_time`` step
 does not end.
+
+Requests
+========
+
+``requests`` is a list. Each entry is one request, or a Notice, that a person
+filed before the scenario starts:
+
+.. code-block:: yaml
+
+   - kind: machine_data
+     title: Widen the HCM01 limit to 14 A
+     text: The aperture study this week needs HCM01 at 14 A.
+     sender: alice
+     when: {days_ago: 1, time: "09:40:00"}
+     origin: limits
+     facts:
+       channel: SR:MAG:HCM:01:CURRENT:SP
+       attempted_value: 14.0
+     thread:
+       - author: carol
+         when: {days_ago: 1, time: "10:05:00"}
+         text: For how long, and does the magnet group agree?
+     outcome:
+       state: declined
+       by: carol
+       reason: Not during the study shifts.
+
+- ``kind``: ``publish``, ``access``, ``machine_data``, ``environment``,
+  ``problem``, ``agent`` or ``notice``.
+- ``title``, ``text``, ``sender`` and ``when`` are required. Every person is
+  named by login. ``when`` is ``{days_ago, time}``, as in ``logbook``.
+- ``facts``: ``{<name>: <scalar>}``, what was sent with the request.
+- ``origin``: where it was filed from.
+- ``thread``: the replies, each ``{author, when, text}``.
+- ``outcome``: ``{state, by, when?, reason?}``, left out while the request
+  waits. ``state`` is ``accepted``, ``live``, ``declined`` or ``withdrawn``;
+  ``declined`` needs a ``reason``. A Notice's only outcome is ``withdrawn``.
+
+No ``when`` lies before the request's own. The build stops on a malformed
+entry and names its path.
+
+On a deployment's first start, the requests of its default scenarios are
+written as if each person had sent them, with their times counted back from
+the start. Seeding checks each request whole against the deployment: every
+login it names must be on the roster, and the sender of a Notice and the
+author of an outcome must receive requests. A withdrawal, except of a
+Notice, must be by its sender. The host identity may stand in for any login
+and receives. A request that fails is skipped
+and logged. A later start and ``osprey sim apply`` seed nothing. See
+:doc:`/how-to/web-terminal/multi-user/requests`.
 
 .. _scenario-channel-faults:
 

@@ -29,6 +29,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 # Fixed output location; filenames keep parity with the consuming ``.rst`` figures.
 OUTPUT_SUBDIR = "source/_static/screenshots"
@@ -140,6 +141,23 @@ class DocShot:
         return [self.name]
 
 
+# The Requests recipes' hub page: ``?click=`` names, in order, the selectors
+# ``docs.screenshots.pages.drive_page`` clicks once each is shown; it marks the
+# page with DRIVEN when it is done.
+DRIVEN = "html[data-docshot-driven]"
+
+
+def _clicks(*selectors: str) -> str:
+    """The hub page that clicks *selectors* in order (``/?docshot`` with none)."""
+    if not selectors:
+        return "/?docshot"
+    return "/?" + "&".join(f"click={quote(sel, safe='')}" for sel in selectors)
+
+
+REQUESTS_ROW = "#panel-requests-btn"
+REQUESTS_FIRST = '.osprey-list-detail [role="option"]'
+REQUESTS_NEW = 'button[data-do="new-request"]'
+
 # ---------------------------------------------------------------------------
 # The registry. Phase-2 recipe tasks append their DocShots here.
 # ---------------------------------------------------------------------------
@@ -249,6 +267,49 @@ REGISTRY: list[DocShot] = [
         element_selector="#inner",
         viewport=(1280, 1700),
     ),
+    # Requests (docs/screenshots/pages.py): carol's and alice's terminals of
+    # the demo build over one record holding the demo scenario's seeded
+    # requests. Each is the hub page itself, driven by ``?click=`` selectors
+    # (pages.drive_page) and cropped to the element, so the Agent tile is never
+    # in the picture. carol's Requests row, with what waits for her:
+    DocShot(
+        name="requests_row",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_receiver_hub",
+        path=_clicks(),
+        wait_selector=f"{DRIVEN} #panel-requests-badge:not([hidden])",
+        capture_mode="element",
+        element_selector="#panel-requests-btn",
+        themes=("light", "dark"),
+        viewport=(1280, 800),
+    ),
+    # carol's Requests dialog, the newest waiting request open.
+    DocShot(
+        name="requests_dialog",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_receiver_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_FIRST),
+        wait_selector=f"{DRIVEN} .osprey-list-detail .rq-detail-title",
+        capture_mode="element",
+        element_selector=".osprey-list-detail",
+        themes=("light", "dark"),
+        viewport=(1280, 800),
+    ),
+    # alice's New request form.
+    DocShot(
+        name="requests_form",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_person_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_NEW),
+        wait_selector=f"{DRIVEN} .osprey-list-detail .rq-form",
+        capture_mode="element",
+        element_selector=".osprey-list-detail",
+        themes=("light", "dark"),
+        viewport=(1280, 800),
+    ),
     # The lattice app's panel, served by its own backend over the example
     # facility's storage ring: pyAT computes the optics before the capture
     # (docs/screenshots/lattice_panel.py), so the shot is the ready analysis.
@@ -336,7 +397,8 @@ def validate_registry(registry: list[DocShot] | None = None) -> None:
       * a ``stage`` requires the ``hermetic_hub`` environment and must be a key
         of :data:`docs.screenshots.contact_sheet.STAGES`;
       * a ``hub`` requires the ``hermetic_hub`` environment, excludes a
-        ``stage`` and names a ``path`` other than ``/``; without one, a ``hermetic_hub`` recipe is the operator chat
+        ``stage`` and names a ``path`` other than ``/``; on the hub page
+        itself (``/?...``) it is an element crop; without one, a ``hermetic_hub`` recipe is the operator chat
         at ``/`` with no sub-views;
       * ``themes`` is a non-empty subset of ``{light, dark}``.
     """
@@ -393,6 +455,10 @@ def validate_registry(registry: list[DocShot] | None = None) -> None:
                 raise ValueError(f"{shot.name!r}: a hub recipe is a page, not a chat stage")
             if shot.path == "/":
                 raise ValueError(f"{shot.name!r}: a hub recipe names a page other than '/'")
+            if shot.path.startswith("/?") and shot.capture_mode != "element":
+                raise ValueError(
+                    f"{shot.name!r}: a hub recipe on the hub page itself is an element crop"
+                )
         elif shot.environment == "hermetic_hub" and (shot.path != "/" or shot.subviews):
             raise ValueError(
                 f"{shot.name!r}: a hermetic_hub recipe with a path or sub-views requires a hub"

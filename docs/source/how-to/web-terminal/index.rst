@@ -83,6 +83,14 @@ without ever leaving the page.
       Report a problem from the terminal itself, and read back the reports a
       deployment collected.
 
+   .. grid-item-card:: Requests
+      :link: requests
+      :link-type: doc
+      :shadow: md
+
+      Ask the people who run the deployment for access, a channel or a
+      package, and follow their answer.
+
    .. grid-item-card:: Share CANOPY screens
       :link: canopy-library
       :link-type: doc
@@ -101,4 +109,5 @@ without ever leaving the page.
    canopy
    canopy-library
    send-feedback
+   requests
    multi-user/index

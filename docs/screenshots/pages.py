@@ -12,8 +12,10 @@ the code that serves it, on state that never changes between runs.
 * :func:`history_app` — the history page on a canned agent record, behind a
   stand-in for the web tier that signs the request in as ``alice``.
 
-:func:`activity_hub` is the one context manager here, for a ``hermetic_hub``
-recipe: the web terminal with one recorded session behind its Activity page.
+The context managers here are ``hermetic_hub`` recipes: :func:`activity_hub`,
+the web terminal with one recorded session behind its Activity page, and
+:func:`requests_receiver_hub` / :func:`requests_person_hub`, carol's and
+alice's terminals over one record holding the demo's seeded requests.
 """
 
 from __future__ import annotations
@@ -51,6 +53,8 @@ class WebTier:
     landing_html: str
     auth_env: Mapping[str, str]
     """The sign-in service's environment, as its compose entry carries it."""
+    config: Mapping[str, Any] | None = None
+    """The config the build wrote (``build/config.yml``): roster, request standing."""
 
 
 @cache
@@ -96,7 +100,7 @@ def demo_web_tier() -> WebTier:
     auth_env = dict(pair.split("=", 1) for pair in auth.get("environment") or [] if "=" in pair)
     if not auth_env:
         raise ScreenshotSkip("the demo build rendered no sign-in service")
-    return WebTier(landing_html=rendered["nginx/landing.html"], auth_env=auth_env)
+    return WebTier(landing_html=rendered["nginx/landing.html"], auth_env=auth_env, config=config)
 
 
 def landing_app() -> FastAPI:
@@ -413,4 +417,199 @@ def activity_hub() -> Iterator[HermeticHub]:
             "osprey.interfaces.web_terminal.routes.session.record_client", new=lambda: record
         ),
     ):
+        yield hub
+
+
+# ---------------------------------------------------------------------------
+# Requests: carol's and alice's terminals over one record
+# ---------------------------------------------------------------------------
+
+#: The demo's one admin login, who receives requests.
+REQUESTS_RECEIVER = "carol"
+#: A demo login who files requests and reads their answers.
+REQUESTS_PERSON = "alice"
+
+#: The facility scenario whose ``requests`` a demo deployment seeds on first start.
+_REQUESTS_SCENARIO = "demo-history"
+_REQUESTS_SCENARIO_FILE = (
+    Path(__file__).resolve().parents[2]
+    / "src/osprey/templates/facilities/example/simulation/scenarios/demo-history.yaml"
+)
+
+#: Query parameter of the hub page naming, in order, the selectors clicked after
+#: boot (see :data:`_DRIVE_SCRIPT`), and the attribute set once they are clicked.
+DRIVE_PARAM = "click"
+DRIVEN_SELECTOR = "html[data-docshot-driven]"
+
+# Injected into the hub page's <head>: dismiss the first-run tour (as
+# ``capture_hub_view`` does), then click each ``?click=`` selector in order, each
+# once it is shown, the way a person opens the Requests row and its form.
+_DRIVE_SCRIPT = (
+    "<script>(function () {"
+    "try { localStorage.setItem('osprey-tour-dismissed-v2', '1'); } catch (e) {}"
+    f"var steps = new URLSearchParams(location.search).getAll('{DRIVE_PARAM}').filter(Boolean);"
+    "function shown(sel) { var el = document.querySelector(sel);"
+    " return el && !el.hidden && el.getClientRects().length ? el : null; }"
+    "function step(i) { if (i >= steps.length) {"
+    " document.documentElement.setAttribute('data-docshot-driven', ''); return; }"
+    " var el = shown(steps[i]);"
+    " if (!el) { setTimeout(function () { step(i); }, 100); return; }"
+    " el.click(); setTimeout(function () { step(i + 1); }, 300); }"
+    "window.addEventListener('load', function () { step(0); });"
+    "})();</script>"
+)
+
+
+def drive_page(app: Any) -> Any:
+    """Wrap the hub so its page (``GET /``) carries :data:`_DRIVE_SCRIPT`.
+
+    Only the page's HTML changes; every route, script and style is the
+    product's. The request goes in without ``Accept-Encoding`` so the page
+    comes back as plain text the script can be added to.
+    """
+
+    async def asgi(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope["path"] != "/" or scope["method"] != "GET":
+            await app(scope, receive, send)
+            return
+        headers = [(k, v) for k, v in scope["headers"] if k.lower() != b"accept-encoding"]
+        start: dict[str, Any] = {}
+        body = bytearray()
+
+        async def capture(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                start.update(message)
+                return
+            body.extend(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            content = bytes(body)
+            kept = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
+            if b"text/html" in dict(kept).get(b"content-type", b""):
+                content = content.replace(b"</head>", _DRIVE_SCRIPT.encode() + b"</head>", 1)
+            kept.append((b"content-length", str(len(content)).encode()))
+            await send({**start, "headers": kept})
+            await send({"type": "http.response.body", "body": content})
+
+        await app(dict(scope, headers=headers), receive, capture)
+
+    return asgi
+
+
+def _token(login: str) -> str:
+    return f"docshot-token-of-{login}-0123456789"
+
+
+def _b64(text: str) -> str:
+    import base64
+
+    return base64.b64encode(text.encode()).decode()
+
+
+def _scenario_requests(_project_dir: Path) -> dict[str, Any]:
+    """The scenario view's answer, for the one scenario the demo seeds requests from."""
+    import yaml
+
+    raw = yaml.safe_load(_REQUESTS_SCENARIO_FILE.read_text(encoding="utf-8"))
+    return {_REQUESTS_SCENARIO: {"requests": raw["requests"]}}
+
+
+@contextmanager
+def requests_record(root: Path, config: Mapping[str, Any]) -> Iterator[str]:
+    """The agent-record service of *config*, seeded as a demo's first start seeds it.
+
+    The service runs on the embedded backend and ingests the spools under
+    ``<root>/var/spool``; the seeding is the product's own
+    (:func:`osprey.requests.seeding.seed_scenario_requests`) over the demo
+    scenario's ``requests``, so the requests, threads and answers are the ones
+    a fresh demo stack shows. Yields the service URL once every login's list
+    reads back whole.
+    """
+    from osprey.agent_record import contract as c
+    from osprey.agent_record import credentials as creds
+    from osprey.agent_record import identities as ids
+    from osprey.agent_record import service
+    from osprey.agent_record.backends.embedded import EmbeddedBackend
+    from osprey.agent_record.client import RecordClient
+    from osprey.interfaces._serving import run_app_server
+    from osprey.requests.seeding import seed_scenario_requests
+
+    record_dir = root / "record-service"
+    (record_dir / "archive").mkdir(parents=True, mode=0o700)
+    spool_root = root / "var" / "spool"
+    lines = "".join(
+        creds.verifier_line(login, _token(login)) + "\n" for login in ids.credential_table(config)
+    )
+    env = {
+        creds.VERIFIER_ENV: _b64(lines),
+        creds.SECRETS_ENV: _b64(json.dumps(["docshot-secret-value-0123456789"])),
+        service.SPOOL_ROOT_ENV: str(spool_root),
+        service.RECORD_DIR_ENV: str(record_dir / "record"),
+        service.TRANSCRIPTS_DIR_ENV: str(record_dir / "transcripts"),
+        service.ARCHIVE_DIR_ENV: str(record_dir / "archive"),
+    }
+    with mock.patch.dict(os.environ):
+        os.environ.pop(c.RECORD_OFF_ENV, None)
+        with mock.patch("osprey.simulation.apply.view_scenarios", _scenario_requests):
+            # Anchored at capture time on purpose: the dialog labels a row by the
+            # browser's clock (time today, weekday within six days, else a date),
+            # so a fixed anchor would age into dates. The weekday labels change
+            # between captures; the interface does not.
+            seeded = seed_scenario_requests(
+                config, root, [_REQUESTS_SCENARIO], datetime.now().astimezone()
+            )
+        if not seeded:
+            raise RuntimeError("the demo scenario seeded no requests")
+        with EmbeddedBackend(record_dir / "record.duckdb") as backend:
+            app = service.create_app(config=dict(config), backend=backend, env=env)
+            with run_app_server(app) as url:
+                for login in ids.terminal_identities(config):
+                    answer = RecordClient(url, login, _token(login)).requests_list(wait=c.Drain())
+                    if not answer.available:
+                        raise RuntimeError(f"the record answered no list for {login}")
+                yield url
+
+
+@contextmanager
+def requests_hub(login: str) -> Iterator[HermeticHub]:
+    """*login*'s web terminal of the demo build, over a record holding its requests.
+
+    The hub is served under ``/u/<login>`` as a deployment serves it, so the
+    page names the login, and is given *login*'s record client and spool after
+    start-up as a host running several logins in one process gives them
+    (``_request_seams``). Its page carries :func:`drive_page`'s clicks.
+    """
+    from docs.screenshots.contact_sheet import hermetic_hub
+
+    from osprey.agent_record.client import RecordClient
+    from osprey.interfaces.web_terminal.routes.requests import count_keeper
+
+    config = demo_web_tier().config
+    if not config:
+        raise RuntimeError("the demo build wrote no config")
+    root = Path(tempfile.mkdtemp(prefix="osprey-docshot-requests-")).resolve()
+    try:
+        with (
+            requests_record(root, config) as url,
+            hermetic_hub(url_prefix=f"/u/{login}", wrap=drive_page) as hub,
+        ):
+            hub.app.state.record_client = RecordClient(url, login, _token(login))
+            hub.app.state.request_spool_dir = root / "var" / "spool" / login
+            count_keeper(hub.app).poke()
+            yield hub
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+@contextmanager
+def requests_receiver_hub() -> Iterator[HermeticHub]:
+    """carol's terminal: the requests waiting for her, and the notice she posted."""
+    with requests_hub(REQUESTS_RECEIVER) as hub:
+        yield hub
+
+
+@contextmanager
+def requests_person_hub() -> Iterator[HermeticHub]:
+    """alice's terminal: her requests, waiting, answered and live."""
+    with requests_hub(REQUESTS_PERSON) as hub:
         yield hub

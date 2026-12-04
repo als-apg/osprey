@@ -121,7 +121,7 @@ already matches.
 
    The store is compressed (zstd) and bounded by its retention window: at the
    shipped settings it stays under 2 GiB on disk, and samples expire rather than
-   accumulating forever. Tuning that is Step 7.
+   accumulating forever. Tuning that is Step 8.
 
 Step 2: What's Different from Hello World
 ------------------------------------------
@@ -324,7 +324,7 @@ the result. The visualizer produces a self-contained figure artifact:
 The ``data-visualizer`` can produce interactive Plotly figures, publication-quality
 matplotlib images, dashboards, and LaTeX reports. Here the query hits the store
 this project deploys; in production the same query hits your facility's archiver
-(see Step 7).
+(see Step 8).
 
 Two things follow from the history being *stored* rather than made up on
 demand. The last 24 hours come back at one sample every 10 seconds, because that
@@ -383,7 +383,123 @@ panel tabs, focusing artifacts, composing layouts.
    and channel-finder panels. It has its own guide —
    see :doc:`../how-to/web-terminal/operate` to launch it with ``osprey web``.
 
-Step 7: Tune the Assistant and Go to Production
+Step 7: Ask the Admins Through Requests
+---------------------------------------
+
+Some things only the people who run the deployment can change: a write tier,
+a channel's limits, a Python package in the executor. A person asks for one
+with a **request**, and an admin answers it in their own terminal. Requests
+exist only behind a login, so this step uses the multi-user web terminals
+``osprey up`` started, not ``osprey chat``.
+
+The demo roster has three people. ``carol`` is the admin and receives
+requests; ``alice`` and ``bob`` file them. On the first start the
+``demo-history`` scenario seeds a week of requests, so both lists already hold
+some.
+
+**See what is waiting, as carol.** Open ``http://127.0.0.1:10000``, click
+carol's card and sign in with the password ``carol``. The **Requests** row in
+the sidebar footer counts what waits for her:
+
+.. figure:: /_static/screenshots/requests_row_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: The Requests row in the sidebar footer, its badge showing 3
+   :width: 220px
+
+   carol's Requests row: three requests wait for her. Captured with OSPREY
+   |captured_requests_row|.
+
+.. figure:: /_static/screenshots/requests_row_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: The Requests row in the sidebar footer, its badge showing 3
+   :width: 220px
+
+   carol's Requests row: three requests wait for her. Captured with OSPREY
+   |captured_requests_row|.
+
+Click **Requests**. carol's list holds every request in the deployment, under
+**Waiting**, **Answered** and **Notices**. Select a waiting request to read
+it, and answer it with **Reply**, **Decline** or **Accept**. A decline needs a
+reason in the reply field.
+
+.. figure:: /_static/screenshots/requests_dialog_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: The Requests dialog as carol sees it: three waiting requests, three
+         answered ones and a notice on the left; bob's Access request for the
+         Bluesky panel open on the right, with Reply, Decline and Accept
+   :width: 100%
+
+   carol's Requests dialog, bob's waiting Access request open. Captured with
+   OSPREY |captured_requests_dialog|.
+
+.. figure:: /_static/screenshots/requests_dialog_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: The Requests dialog as carol sees it: three waiting requests, three
+         answered ones and a notice on the left; bob's Access request for the
+         Bluesky panel open on the right, with Reply, Decline and Accept
+   :width: 100%
+
+   carol's Requests dialog, bob's waiting Access request open. Captured with
+   OSPREY |captured_requests_dialog|.
+
+**See an answer, as alice.** Click **Sign out** in the sidebar footer, then
+click alice's card and sign in with the password ``alice``. alice's list holds
+the requests she filed and the open notices. Under **Answered**, *Write tier
+allowed on the storage ring* was declined, and carol's reason shows with it,
+and *Panel: Injection efficiency* is live. An answer carol gives later raises
+alice's count without a reload.
+
+**File one from a refused write.** Still as alice, first arm her writes: a
+write switch starts *off* on every machine, and a write refused for that
+offers no request. Click the :ref:`control-target chip
+<web-terminal-session-posture>` in the sidebar and set the write switch of the
+machine you stand on to *asked* (see
+:doc:`../how-to/control-systems/switch-control-target`). Then ask for a write
+the demo's limits refuse. They hold the storage-ring corrector HCM02 between
+-12 A and 12 A:
+
+.. code-block:: text
+
+   You: Set the storage ring corrector HCM02 to 14 A.
+
+If the terminal asks you to approve the write, approve it. The limits refuse
+the write, and the refusal offers **Request this channel**. Click it. The
+request form opens with the kind **Machine data**, the channel and the refused
+value already filled in. Say why you need it and click **Send request**. The
+request is now in carol's **Waiting** list.
+
+**New request** at the top of the dialog opens the same form empty, for
+anything a refusal did not offer:
+
+.. figure:: /_static/screenshots/requests_form_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: The New request form as alice sees it: five kinds (Publish, Access,
+         Machine data, Environment, Problem), a one-line field, a Why field,
+         what is sent with the request, and Send request
+   :width: 100%
+
+   alice's New request form. Captured with OSPREY |captured_requests_form|.
+
+.. figure:: /_static/screenshots/requests_form_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: The New request form as alice sees it: five kinds (Publish, Access,
+         Machine data, Environment, Problem), a one-line field, a Why field,
+         what is sent with the request, and Send request
+   :width: 100%
+
+   alice's New request form. Captured with OSPREY |captured_requests_form|.
+
+:doc:`../how-to/web-terminal/requests` covers what a request sends and every
+place one is filed from. :ref:`multi-user-requests` covers who receives them
+and how to set that up.
+
+Step 8: Tune the Assistant and Go to Production
 ------------------------------------------------
 
 **Choose a channel-finder strategy.** The preset defaults to ``graph`` mode,
@@ -468,7 +584,7 @@ Next Steps
 ==========
 
 You've built the full demo: channel finding, logbook
-search, historical plotting, and operator skills. Where to go next:
+search, historical plotting, operator skills, and requests between logins. Where to go next:
 
 - **Run your first plan**: this project can run real measurement plans — ask
   the agent for a grid scan, review it in the BLUESKY panel, and start it from
@@ -479,6 +595,8 @@ search, historical plotting, and operator skills. Where to go next:
   each one's data format.
 - **Web terminal**: :doc:`../how-to/web-terminal/operate` launches the browser UI and
   its panels with ``osprey web``.
+- **Requests**: :doc:`../how-to/web-terminal/requests` covers filing and
+  following requests to the deployment admins.
 - **Start your own deployment**: trim ``demo`` down to what your facility
   needs, or build up from ``hello-world``; :doc:`../how-to/build-profiles`
   shows how either becomes a profile you own and edit.

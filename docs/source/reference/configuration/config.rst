@@ -13,7 +13,8 @@ The parts of that file gathered here are the models its simulator serves
 diagnostic suite (``health:``), the browser UI's documentation and feedback
 settings (``web:``), the artifact gallery's
 extension types (``artifact_server:``), the Python sandbox's run ceiling
-(``python_executor:``), where screenshots are written (``screen_capture:``), the
+(``python_executor:``), where screenshots are written (``screen_capture:``),
+requests and their tracker mirror (``requests:``), the
 links from an answer to a
 logbook entry (``ariel.entry_url_template``), the login the agent's SQL tool
 uses on a logbook database you run yourself (``ariel.database.readonly_uri``),
@@ -1445,6 +1446,38 @@ the directory holding ``profile.yml``, never on the working directory of the
 process that started the server; ``~`` expands to the home directory. The
 directory is created on the first capture. The key is read once per MCP
 server process, so a change lands after ``osprey build`` and a restart.
+
+.. _config-requests:
+
+``requests:`` — requests and their tracker mirror
+-------------------------------------------------
+
+.. code-block:: yaml
+
+   # build/config.yml
+   requests:
+     enabled: true
+     mirror:
+       tracker: https://git.example-facility.org/controls/requests
+       token_env: REQUESTS_TRACKER_TOKEN
+
+- ``requests.enabled`` (default ``true``) — the one switch for the requests
+  people file from signed-in web terminals. A value that is not ``true`` or
+  ``false`` is logged and read as ``true``.
+- ``requests.mirror.tracker`` (unset) — the tracker each request and its
+  outcome are copied to: a GitHub repository spelled ``owner/name``, or a
+  GitLab project's ``http(s)`` URL. Unset, nothing is mirrored and no outbound
+  call is made; a malformed value is logged and read as unset. It is not the
+  Feedback tracker (:ref:`feedback-trackers`): an item carries logins and
+  machine facts, so name a private tracker.
+- ``requests.mirror.token_env`` (unset) — the name of the environment
+  variable, in the shell that runs ``osprey up``, that holds the tracker's
+  token. The token is never written into config. The mirror is off until the
+  tracker and a token are both set.
+
+No preset spells these keys. Set them in the profile's ``config:`` block in the
+dotted form. Who receives requests, the host command and what the mirror posts
+are in :doc:`/how-to/web-terminal/multi-user/requests`.
 
 .. _config-deployment:
 

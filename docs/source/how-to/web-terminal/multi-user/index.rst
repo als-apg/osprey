@@ -729,6 +729,8 @@ The rules at the edges:
   unless the card's own roster entry (or its role) says ``history: all``.
 - A person admitted to a card by an access rule, with no roster entry of their
   own, is refused: the page has no person to scope by.
+- ``all`` covers sessions only. The terminal's Requests dialog follows its own
+  rule (:ref:`multi-user-requests-receivers`).
 - A dispatched job is recorded under its worker, ``dispatch-worker-<i>``, so it
   is visible to ``all`` viewers and readers; the dispatch dashboard links each
   run to it.
@@ -761,6 +763,13 @@ Related pages
       The terminal itself — running it single-user, operating sessions,
       companion panels, and theming.
 
+   .. grid-item-card:: Receive and Answer Requests
+      :link: requests
+      :link-type: doc
+
+      Who receives the requests people file, the host command, the config
+      keys and the tracker mirror.
+
    .. grid-item-card:: Deploy a Project
       :link: ../../deploy-project/index
       :link-type: doc
@@ -773,3 +782,4 @@ Related pages
 
    tiers
    login
+   requests

@@ -29,20 +29,35 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
-  "multi_user_landing": {
-    "captured_utc": "2026-11-11T16:54:14.780352+00:00",
-    "kind": "static",
-    "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
-  },
   "lattice_panel": {
     "captured_utc": "2026-11-10T22:20:48.579669+00:00",
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6849+gc2c5062ce.d20261110"
   },
+  "multi_user_landing": {
+    "captured_utc": "2026-11-11T16:54:14.780352+00:00",
+    "kind": "static",
+    "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
+  },
   "qmd_query_pipeline": {
     "captured_utc": "2026-11-11T16:53:50.571915+00:00",
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
+  },
+  "requests_dialog": {
+    "captured_utc": "2026-12-03T23:44:36.913727+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
+  },
+  "requests_form": {
+    "captured_utc": "2026-12-03T23:45:19.863995+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
+  },
+  "requests_row": {
+    "captured_utc": "2026-12-03T23:43:50.010132+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
   },
   "retrieval_map": {
     "captured_utc": "2026-11-11T16:53:48.719524+00:00",
