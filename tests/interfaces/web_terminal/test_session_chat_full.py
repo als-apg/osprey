@@ -781,7 +781,11 @@ class TestReplayedTurnEnds:
 
         error, text, result = turn["events"]
         assert error == _event_to_wire(ApiErrorEvent(error="authentication_failed"))
-        assert text == {"type": "text", "content": failure}
+        assert {k: v for k, v in text.items() if k != "turn_key"} == {
+            "type": "text",
+            "content": failure,
+        }
+        assert text["turn_key"].startswith("cc:")
         assert result["type"] == "result"
         assert result["is_error"] is True
 

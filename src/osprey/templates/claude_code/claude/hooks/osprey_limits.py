@@ -216,6 +216,38 @@ def _supports_per_target_postures(validator_cls):
         return False
 
 
+#: The mark that ends the deny: ``[osprey-limits: <JSON list>]``, one entry per
+#: refused write. The web terminal reads it (``tool_preview.LIMITS_MARK``) to show
+#: the deny as a limits refusal; the python executor ends a refused run the same way.
+LIMITS_MARK = "osprey-limits"
+
+
+def _refused_write(channel, value, exc):
+    """The mark's entry for one refused write: channel, attempted value, violation type.
+
+    Read from the validator's error where it says them; a failure that is not a
+    limits verdict keeps the operation's own channel and value, type ``unknown``.
+    """
+    return {
+        "channel": getattr(exc, "channel_address", None) or channel,
+        "attempted_value": getattr(exc, "attempted_value", value),
+        "violation_type": getattr(exc, "violation_type", None) or "unknown",
+    }
+
+
+def _deny_reason(violations, refused):
+    """The deny text: the violation lines for the agent, then the mark on its own line."""
+    violation_text = "\n".join(violations)
+    mark = json.dumps(refused, default=str, ensure_ascii=False, separators=(",", ":"))
+    return (
+        "\U0001f6ab CHANNEL LIMITS VIOLATION\n\n"
+        "The following operations violate configured limits:\n"
+        f"{violation_text}\n\n"
+        "These writes have been BLOCKED for safety.\n"
+        f"[{LIMITS_MARK}: {mark}]"
+    )
+
+
 def main():
     hook_input = get_hook_input()
     if not hook_input:
@@ -292,6 +324,7 @@ def main():
     check = getattr(validator, "validate_without_step_check", validator.validate)
 
     violations = []
+    refused = []
     for op in operations:
         channel = op.get("channel", "")
         value = op.get("value")
@@ -299,6 +332,7 @@ def main():
             check(channel, value)
         except Exception as exc:
             violations.append(f"  {channel}={value}: {exc}")
+            refused.append(_refused_write(channel, value, exc))
 
     if not violations:
         log_hook("limits", hook_input, status="allow")
@@ -318,17 +352,11 @@ def main():
             reason="limits_violation",
             detail=f"violations={len(violations)}",
         )
-    violation_text = "\n".join(violations)
     output = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                "\U0001f6ab CHANNEL LIMITS VIOLATION\n\n"
-                "The following operations violate configured limits:\n"
-                f"{violation_text}\n\n"
-                "These writes have been BLOCKED for safety."
-            ),
+            "permissionDecisionReason": _deny_reason(violations, refused),
         }
     }
     json.dump(output, sys.stdout)

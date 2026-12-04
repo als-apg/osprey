@@ -1405,6 +1405,17 @@ def _approved_in(nodes: list[dict[str, Any]]) -> set[str]:
     )
 
 
+def _keyed(frame: dict[str, Any], node: Mapping[str, Any]) -> dict[str, Any]:
+    """*frame* with ``turn_key``, the record key of the *node* it draws.
+
+    The node's key is the record's own (:func:`osprey.agent_record.contract.transcript_key`),
+    the key the live stream stamps on the same block's frame. A node with no
+    key leaves the frame as it is.
+    """
+    key = node.get("key")
+    return {**frame, "turn_key": key} if isinstance(key, str) and key else frame
+
+
 def _tool_use_event(node: Mapping[str, Any]) -> dict[str, Any]:
     """The ``tool_use`` frame of a ``tool_call`` node."""
     from osprey.interfaces.web_terminal.operator_session import format_tool_name
@@ -1412,13 +1423,14 @@ def _tool_use_event(node: Mapping[str, Any]) -> dict[str, Any]:
 
     body = _node_body(node)
     name = body.get("name", "")
-    return {
+    frame = {
         "type": "tool_use",
         "tool_name": format_tool_name(name),
         "tool_name_raw": name,
         "tool_use_id": body.get("id", "") or node.get("tool_use_id") or "",
         "input": clip_input(body.get("input", {})),
     }
+    return _keyed(frame, node)
 
 
 def _tool_result_event(result: Mapping[str, Any], tool_use_id: str, approved: set[str]) -> dict:
@@ -1461,7 +1473,7 @@ def _subagent_events(timeline: list[dict[str, Any]], parent: str) -> list[dict[s
         kind = node.get("kind")
         body = _node_body(node)
         if kind == "answer" and str(body.get("text") or "").strip():
-            events.append({"type": "text", "content": body["text"]})
+            events.append(_keyed({"type": "text", "content": body["text"]}, node))
         elif kind == "tool_call":
             call = _tool_use_event(node)
             events.append(call)
@@ -1708,9 +1720,11 @@ def _chat_turns(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             kind = node.get("kind")
             body = _node_body(node)
             if kind == "answer":
-                current["events"].append({"type": "text", "content": body["text"]})
+                current["events"].append(_keyed({"type": "text", "content": body["text"]}, node))
             elif kind == "thinking":
-                event: dict[str, Any] = {"type": "thinking", "content": body.get("text", "")}
+                event: dict[str, Any] = _keyed(
+                    {"type": "thinking", "content": body.get("text", "")}, node
+                )
                 if since is not None and stamp is not None:
                     event["duration_ms"] = max(0, round((stamp - since).total_seconds() * 1000))
                 current["events"].append(event)
@@ -1743,6 +1757,22 @@ def _chat_turns(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return turns
 
 
+def _offered(turns: list[dict[str, Any]], requests_on: bool) -> list[dict[str, Any]]:
+    """*turns* with each refusal offering its request, as the live stream does (D13).
+
+    :func:`~osprey.interfaces.web_terminal.operator_session.offer_requests` puts
+    the ``request`` member on every replayed refusal; the tool it answers is read
+    off its call, which may sit in an earlier turn.
+    """
+    from osprey.interfaces.web_terminal.operator_session import offer_requests
+
+    tools: dict[str, str] = {}
+    for turn in turns:
+        if isinstance(turn.get("events"), list):
+            turn["events"] = offer_requests(turn["events"], requests_on=requests_on, tools=tools)
+    return turns
+
+
 @router.get("/api/session-chat")
 async def session_chat(request: Request):
     """Return conversation turns of a session, read from the agent record.
@@ -1757,6 +1787,7 @@ async def session_chat(request: Request):
     replaying a conversation onto another surface needs. Without either, each
     message is cut at the diagnostics view's cap.
     """
+    from osprey.interfaces.web_terminal.operator_session import requests_on_in
     from osprey.mcp_server.workspace.transcript_reader import MAX_CHAT_MESSAGE_LENGTH
 
     try:
@@ -1764,7 +1795,12 @@ async def session_chat(request: Request):
         if read is None:
             return {"turns": [], "count": 0, "record": session_record.RECORD_COMPLETE}
         if request.query_params.get("session_id") and _wants_events(request):
-            turns = _chat_turns(read.nodes)
+            turns = _offered(
+                _chat_turns(read.nodes),
+                await asyncio.to_thread(
+                    requests_on_in, getattr(request.app.state, "project_cwd", None)
+                ),
+            )
         elif request.query_params.get("session_id") and _wants_full_messages(request):
             turns = session_record.chat_history(read.nodes, max_chars=None)
         else:

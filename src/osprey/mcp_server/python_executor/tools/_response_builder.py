@@ -70,6 +70,18 @@ _UNREVIEWED_SUGGESTIONS = [
 ]
 
 
+#: The mark that ends a run's error message when the limits database refused one
+#: of its writes: ``[osprey-limits: <JSON list>]``, the limits hook's mark. The
+#: web terminal reads it (``tool_preview.LIMITS_MARK``) to show a limits refusal.
+LIMITS_MARK = "osprey-limits"
+
+
+def limits_mark(violations: list[dict[str, Any]]) -> str:
+    """The mark line for *violations*: channel, attempted value and violation type each."""
+    body = json.dumps(violations, default=str, ensure_ascii=False, separators=(",", ":"))
+    return f"[{LIMITS_MARK}: {body}]"
+
+
 def _exec_id() -> str:
     """The run's identity: the tool call in scope, or ``""`` (nothing links)."""
     return current_tool_use_id() or ""
@@ -181,6 +193,10 @@ def _raise_failure(exec_result: ExecutionResult, stderr_text: str, payload: dict
     not hold at the launch (:data:`FAILURE_KIND_UNREVIEWED`) is the sixth:
     nothing ran, and calling again reviews it.
 
+    A ``script_error`` whose code raised ``ChannelLimitsViolationError`` ends its
+    message with :func:`limits_mark`, the limits hook's mark, so the web
+    terminal shows the run as a limits refusal.
+
     ``details`` carries the response the success path would have returned, so
     a failed run still surfaces its artifacts, plus :data:`SUBSYSTEM` and the
     ``kind`` — the same "one shared error_type, identity in details" contract
@@ -212,9 +228,12 @@ def _raise_failure(exec_result: ExecutionResult, stderr_text: str, payload: dict
         kind, suggestions = FAILURE_KIND_UNREVIEWED, _UNREVIEWED_SUGGESTIONS
     else:
         kind, suggestions = "script_error", _SCRIPT_ERROR_SUGGESTIONS
+    message = (stderr_text or "Execution reported an error.")[:_STDERR_PREVIEW_LIMIT]
+    if kind == "script_error" and exec_result.limits_violations:
+        message = f"{message.rstrip()}\n{limits_mark(exec_result.limits_violations)}"
     make_error(
         "execution_error",
-        (stderr_text or "Execution reported an error.")[:_STDERR_PREVIEW_LIMIT],
+        message,
         suggestions,
         details={**payload, "subsystem": SUBSYSTEM, "kind": kind},
     )

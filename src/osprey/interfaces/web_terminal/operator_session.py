@@ -61,6 +61,8 @@ from osprey.interfaces.web_terminal.tool_preview import (
     tool_result_refusal,
     tool_result_text,
 )
+from osprey.requests.config import requests_enabled
+from osprey.requests.origins import offer
 from osprey.utils.tool_rules import matches_denylist
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR, ensure_session
@@ -840,6 +842,91 @@ def _event_to_wire(event: AgentEvent) -> dict[str, Any] | None:
     return None
 
 
+#: Frames of a complete assistant block: the ones that carry their turn's key.
+TURN_KEYED_FRAMES = frozenset({"text", "thinking", "tool_use"})
+
+
+def turn_key(
+    identity: str | None, session_id: str | None, uuid: str | None, block_index: int | None
+) -> str | None:
+    """The agent record's key for one assistant block, ``None`` when a part is unusable.
+
+    The key is :func:`osprey.agent_record.contract.transcript_key` of the
+    transcript line the block was written to, so a frame keyed live names the
+    same record entry a reloaded page's frame names. The browser holds it as
+    an opaque string.
+    """
+    from osprey.agent_record.contract import transcript_key
+
+    if not identity or not session_id or not uuid or block_index is None:
+        return None
+    try:
+        return transcript_key(identity, session_id, uuid, block_index)
+    except ValueError:
+        return None
+
+
+def offer_request(frame: dict[str, Any], tool: str | None, *, requests_on: bool) -> dict[str, Any]:
+    """*frame* with its refusal's ``request`` member, the request that could lift it (D13).
+
+    The member is :func:`osprey.requests.origins.offer` of the refusal, the
+    ``{kind, facts, subject_key}`` of the request its reason offers, and ``None``
+    when the reason offers nothing or *requests_on* says the feature is off.
+    *tool* is the raw name of the call the refusal answers, ``None`` when its
+    ``tool_use`` was not seen. A frame without a refusal comes back as it is;
+    the frame given is never changed.
+    """
+    refusal = frame.get("refusal")
+    if not isinstance(refusal, dict):
+        return frame
+    request = offer(refusal, tool=tool) if requests_on else None
+    return {**frame, "refusal": {**refusal, "request": request}}
+
+
+def offer_requests(
+    events: list[dict[str, Any]],
+    *,
+    requests_on: bool,
+    tools: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """*events* with every refusal offering its request, as :func:`offer_request` does.
+
+    The tool a ``tool_result`` answers is read off the ``tool_use`` with its id
+    earlier in *events*; *tools* carries those names across several calls (a
+    replay's turns), and is filled in place.
+    """
+    names: dict[str, str] = {} if tools is None else tools
+    offered: list[dict[str, Any]] = []
+    for event in events:
+        kind = event.get("type")
+        if kind == "tool_use" and event.get("tool_use_id"):
+            names[event["tool_use_id"]] = event.get("tool_name_raw") or ""
+        elif kind == "tool_result":
+            tool = names.get(event.get("tool_use_id") or "") or None
+            event = offer_request(event, tool, requests_on=requests_on)
+        offered.append(event)
+    return offered
+
+
+def requests_on_in(project_dir: str | Path | None) -> bool:
+    """Whether ``requests.enabled`` is on in *project_dir*'s ``config.yml``. BLOCKING.
+
+    Read from the render the child runs in, as :func:`_read_render` reads it. A
+    config that is missing or unreadable states no switch, so the feature's
+    default holds (:func:`osprey.requests.config.requests_enabled`); whether a
+    person may use it is the browser's availability export (D11).
+    """
+    import yaml
+
+    config: Any = None
+    if project_dir is not None:
+        try:
+            config = yaml.safe_load((Path(project_dir) / "config.yml").read_text(encoding="utf-8"))
+        except Exception:
+            logger.debug("No readable config in %s; requests.enabled at its default", project_dir)
+    return requests_enabled(config if isinstance(config, dict) else None)
+
+
 def _notice_fields(event: SystemEvent) -> dict[str, Any]:
     """The fields the chat shows for a CLI notice: compaction, API retries, status.
 
@@ -966,6 +1053,7 @@ class OperatorSession:
         env: dict[str, str] | None = None,
         *,
         session_key: str | None = None,
+        identity: str | None = None,
     ) -> None:
         """Build an unstarted session.
 
@@ -980,8 +1068,13 @@ class OperatorSession:
                 starts a conversation of its own. Omitted, one is minted here,
                 so the key is stable for the life of the object rather than
                 re-drawn on every :meth:`start`.
+            identity: Whose transcripts the child writes, the identity the
+                agent record files them under; part of each frame's turn key
+                (:func:`turn_key`). Omitted, it is the acting identity, the
+                one this terminal's record reads are made under.
         """
         self._cwd = cwd
+        self._identity = identity
         self._env = env
         self._session_key = session_key or str(uuid.uuid4())
         # The runner's handle, kept after close so the child stays observable
@@ -1040,6 +1133,11 @@ class OperatorSession:
         # The render the child runs in, read at start: its config, hook_config and
         # whether its tier allows writes at all.
         self._render = _NO_RENDER
+        # Whether the render's ``requests.enabled`` is on, and the raw tool name of
+        # each call whose result has not come back yet: what a refusal frame's
+        # request offer is built from (:meth:`_offer_request`).
+        self._requests_on = requests_enabled(None)
+        self._pending_tools: dict[str, str] = {}
         # The side-effect surface this render refuses headless, read at start. No session
         # allow is ever offered for one: its approval is per call.
         self._side_effect_tools: tuple[str, ...] = ()
@@ -1196,6 +1294,7 @@ class OperatorSession:
         # project's settings and hooks raise reaches ``_can_use_tool``, which
         # puts it in front of the operator on a write-enabled render.
         self._render = await asyncio.to_thread(_read_render, self._cwd)
+        self._requests_on = requests_enabled(self._render.config or None)
         self._default_model = await asyncio.to_thread(default_chat_model, self._cwd)
         if self._model is None:
             self._model = self._default_model
@@ -1649,6 +1748,8 @@ class OperatorSession:
                     frame = _event_to_wire(event)
                     if frame is None:
                         continue
+                    frame = self._offer_request(frame)
+                    frame = self._key_turn(frame, event)
                     if frame["type"] == "system" and frame["subtype"] == "init":
                         frame["model"] = self._model
                     if self._conversation_moved(frame):
@@ -1726,6 +1827,41 @@ class OperatorSession:
         which records it where every reader and every respawn looks.
         """
         return self._transcript_id
+
+    def _offer_request(self, frame: dict[str, Any]) -> dict[str, Any]:
+        """*frame*, a refusal on it offering the request that could lift it (D13).
+
+        A ``tool_use`` frame notes its call's tool; the ``tool_result`` answering
+        it takes the name back for :func:`offer_request`. A refusal raised by a
+        hook or by the permission callback reaches the stream as that result too.
+        """
+        kind = frame.get("type")
+        if kind == "tool_use" and frame.get("tool_use_id"):
+            self._pending_tools[frame["tool_use_id"]] = frame.get("tool_name_raw") or ""
+            return frame
+        if kind != "tool_result":
+            return frame
+        tool = self._pending_tools.pop(frame.get("tool_use_id") or "", "") or None
+        return offer_request(frame, tool, requests_on=self._requests_on)
+
+    def _key_turn(self, frame: dict[str, Any], event: AgentEvent) -> dict[str, Any]:
+        """*frame* with ``turn_key``, the record's key for the block it draws.
+
+        Set on the frame of a complete assistant block, which is when the
+        block's line is known; partial frames carry none, and neither does a
+        block whose message named no line. A message that states no session id is on the
+        transcript the child last reported.
+        """
+        if frame.get("type") not in TURN_KEYED_FRAMES:
+            return frame
+        if self._identity is None:
+            from osprey_connectors.identity import acting_identity
+
+            self._identity = acting_identity()
+        uuid_ = getattr(event, "uuid", None)
+        session_id = getattr(event, "session_id", None) or self._transcript_id
+        key = turn_key(self._identity, session_id, uuid_, getattr(event, "block_index", None))
+        return frame if key is None else {**frame, "turn_key": key}
 
     def _conversation_moved(self, frame: dict[str, Any]) -> bool:
         """Note the transcript id *frame* carries; True when a result moved the child.

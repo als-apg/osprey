@@ -36,12 +36,22 @@ except ImportError:
     _HAS_SDK = False
 
 
+# The three source fields below name the transcript line a complete assistant
+# block was written to, which is how the agent record keys it
+# (:func:`osprey.agent_record.contract.transcript_key`): the line's session id,
+# its uuid, and the block's index in the line's content. They are set only when
+# the message carries a uuid, and stay ``None`` otherwise.
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TextEvent:
     """Assistant text."""
 
     text: str
     parent_tool_use_id: str | None
+    session_id: str | None = None
+    uuid: str | None = None
+    block_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,6 +60,9 @@ class ThinkingEvent:
 
     text: str
     parent_tool_use_id: str | None = None
+    session_id: str | None = None
+    uuid: str | None = None
+    block_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -60,6 +73,9 @@ class ToolUseEvent:
     name: str
     input: dict[str, Any]
     parent_tool_use_id: str | None
+    session_id: str | None = None
+    uuid: str | None = None
+    block_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -174,14 +190,20 @@ _REASONING_BLOCKS = frozenset({"thinking", "redacted_thinking"})
 _TOOL_BLOCKS = frozenset({"tool_use", "server_tool_use"})
 
 
-def _tool_block_event(block: object, parent_tool_use_id: str | None) -> AgentEvent | None:
-    """The record for a tool-use or tool-result block, ``None`` for any other block."""
+def _tool_block_event(
+    block: object, parent_tool_use_id: str | None, source: dict[str, Any] | None = None
+) -> AgentEvent | None:
+    """The record for a tool-use or tool-result block, ``None`` for any other block.
+
+    *source* holds a tool-use record's source fields (see :class:`TextEvent`).
+    """
     if isinstance(block, ToolUseBlock):
         return ToolUseEvent(
             tool_use_id=block.id,
             name=block.name,
             input=dict(block.input),
             parent_tool_use_id=parent_tool_use_id,
+            **(source or {}),
         )
     if isinstance(block, ToolResultBlock):
         return ToolResultEvent(
@@ -222,13 +244,21 @@ def translate_message(message: object) -> list[AgentEvent]:
         parent = message.parent_tool_use_id
         if message.error is not None:
             events.append(ApiErrorEvent(error=str(message.error)))
-        for block in message.content:
+        uuid = getattr(message, "uuid", None)
+        session_id = getattr(message, "session_id", None)
+        for index, block in enumerate(message.content):
+            # The index counts every block of the message, as the record does.
+            source: dict[str, Any] = (
+                {"session_id": session_id, "uuid": uuid, "block_index": index} if uuid else {}
+            )
             if isinstance(block, TextBlock):
-                events.append(TextEvent(text=block.text, parent_tool_use_id=parent))
+                events.append(TextEvent(text=block.text, parent_tool_use_id=parent, **source))
             elif isinstance(block, ThinkingBlock):
-                events.append(ThinkingEvent(text=block.thinking, parent_tool_use_id=parent))
+                events.append(
+                    ThinkingEvent(text=block.thinking, parent_tool_use_id=parent, **source)
+                )
             else:
-                tool_event = _tool_block_event(block, parent)
+                tool_event = _tool_block_event(block, parent, source)
                 if tool_event is not None:
                     events.append(tool_event)
     elif isinstance(message, UserMessage):

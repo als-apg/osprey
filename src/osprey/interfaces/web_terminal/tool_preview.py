@@ -21,6 +21,16 @@ A refused write ends its text with the trailer ``[osprey-refusal: <reason>]``
 head cut loses, so :func:`tool_result_refusal` reads it from the full text before
 any preview is cut, and both surfaces call it.
 
+A write outside a channel's limits is refused with reason ``limits_violation``, a
+terminal-side reason outside the connectors' closed list. Three texts carry it:
+the control-system server's error envelope (``error_type`` ``limits_violation``,
+the violations under ``details``), and the limits hook's deny and the python
+executor's failed run, which both end their text with the mark
+``[osprey-limits: <JSON list>]`` (:data:`LIMITS_MARK`), one entry per refused
+write with ``channel``, ``attempted_value`` and ``violation_type``. The same
+helper reads all three; a refusal it builds carries those entries as
+``violations`` beside the reason and the phrase.
+
 The notes the CLI appends to a result for the model (``<system-reminder>…``)
 are not part of the tool's output and are left out of the preview; the model
 still receives them.
@@ -77,6 +87,20 @@ _REFUSAL_TRAILER = re.compile(r"\r?\n\[osprey-refusal: ([a-z_]+)\][ \t]*(?=\r?\n
 #: The lead the CLI puts before a PreToolUse hook's deny reason in a tool result.
 _HOOK_ERROR_LEAD = re.compile(r"\APreToolUse:\S+ hook error: (?:\[[^\]\n]*\]: )?")
 
+#: The terminal-side reason of a write the limits database refused.
+LIMITS_REASON = "limits_violation"
+
+#: The mark that ends a limits refusal's text: ``[osprey-limits: <JSON list>]``.
+#: The limits hook and the python executor write it; both spell it themselves
+#: (the hook is a template copied into deployments and imports nothing of this).
+LIMITS_MARK = "osprey-limits"
+
+#: The limits mark on a line of its own. The JSON list sits on that one line.
+_LIMITS_MARK_LINE = re.compile(r"\r?\n\[osprey-limits: (\[.*\])\][ \t]*(?=\r?\n|\Z)")
+
+#: The fields of one refused write a limits refusal carries.
+_VIOLATION_FIELDS = ("channel", "attempted_value", "violation_type")
+
 #: A note the CLI adds to a tool result for the model's eyes only.
 _SYSTEM_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
 
@@ -106,7 +130,7 @@ def tool_result_text(content: str | list[Any] | None) -> str:
     return "\n".join(parts)
 
 
-def tool_result_refusal(text: str, is_error: bool) -> tuple[dict[str, str] | None, str]:
+def tool_result_refusal(text: str, is_error: bool) -> tuple[dict[str, Any] | None, str]:
     """The refusal a tool result carries, and the text with its trailer stripped.
 
     Returns ``({reason, phrase}, stripped)`` for an error result whose text ends
@@ -120,9 +144,14 @@ def tool_result_refusal(text: str, is_error: bool) -> tuple[dict[str, str] | Non
     what stopped the write and who can lift it. Only
     a reason in ``osprey_connectors.refusals.REASONS`` counts; a result that is
     not an error is never a refusal, whatever it quotes.
+
+    A limits refusal (see the module docstring) is read by :func:`_limits_refusal`
+    and returns ``{reason, phrase, violations}``.
     """
-    if not is_error or "[osprey-refusal: " not in text:
+    if not is_error:
         return None, text
+    if "[osprey-refusal: " not in text:
+        return _limits_refusal(text)
     found = _trailer(text)
     if found is not None:
         return found
@@ -136,6 +165,129 @@ def tool_result_refusal(text: str, is_error: bool) -> tuple[dict[str, str] | Non
     if not hit:
         return None, text
     return hit[0], text[:start] + json.dumps(stripped_payload, ensure_ascii=False)
+
+
+def _limits_refusal(text: str) -> tuple[dict[str, Any] | None, str]:
+    """The limits refusal an error result carries, and its text without the mark.
+
+    The mark is read on the text's own last lines or inside a string of a JSON
+    result (the executor's envelope carries it in ``error_message``); the
+    server's envelope is recognised by its ``error_type``. Every other text is
+    ``(None, text)``.
+    """
+    if "[osprey-limits: " in text:
+        found = _limits_mark(text)
+        if found is not None:
+            violations, stripped = found
+            return _limits_frame(violations), stripped
+        start = text.find("{")
+        payload = _container(text[start:]) if start >= 0 else None
+        if payload is not None:
+            hit: list[list[dict[str, Any]]] = []
+            stripped_payload = _strip_limits_marks(payload, hit, depth=0)
+            if hit:
+                stripped = text[:start] + json.dumps(stripped_payload, ensure_ascii=False)
+                return _limits_frame(hit[0]), stripped
+    if LIMITS_REASON not in text:
+        return None, text
+    envelope = _limits_envelope(text)
+    if envelope is None:
+        return None, text
+    return _limits_frame(envelope), text
+
+
+def _limits_mark(text: str) -> tuple[list[dict[str, Any]], str] | None:
+    """``(violations, text without the mark)`` when *text* ends a line with one.
+
+    The last mark counts; a mark whose JSON is not a list of objects is none.
+    """
+    matches = list(_LIMITS_MARK_LINE.finditer(text))
+    if not matches:
+        return None
+    match = matches[-1]
+    violations = _violations(_container(match.group(1)))
+    if not violations:
+        return None
+    return violations, text[: match.start()] + text[match.end() :]
+
+
+def _strip_limits_marks(value: Any, hit: list[list[dict[str, Any]]], depth: int) -> Any:
+    """*value* with the first limits mark found in its strings stripped."""
+    if depth > MAX_DEPTH or hit:
+        return value
+    if isinstance(value, str):
+        found = _limits_mark(value) if "[osprey-limits: " in value else None
+        if found is not None:
+            hit.append(found[0])
+            return found[1]
+        inner = _container(value)
+        if inner is not None:
+            stripped = _strip_limits_marks(inner, hit, depth + 1)
+            if hit:
+                return json.dumps(stripped, ensure_ascii=False)
+        return value
+    if isinstance(value, list):
+        return [_strip_limits_marks(item, hit, depth + 1) for item in value]
+    if isinstance(value, dict):
+        return {key: _strip_limits_marks(item, hit, depth + 1) for key, item in value.items()}
+    return value
+
+
+def _limits_envelope(text: str) -> list[dict[str, Any]] | None:
+    """The violations of the server's ``limits_violation`` envelope in *text*, or ``None``.
+
+    The envelope may sit behind a short lead and inside MCP envelopes. Its
+    ``details`` is one violation (a write the connector refused) or a list of
+    them (the server's own check before the write).
+    """
+    start = text.find("{")
+    value: Any = _container(text[start:]) if start >= 0 else None
+    for _ in range(MAX_ENVELOPES + 1):
+        if isinstance(value, dict) and list(value) == ["result"]:
+            inner = value["result"]
+            value = _container(inner) if isinstance(inner, str) else inner
+            continue
+        break
+    if not isinstance(value, dict) or value.get("error_type") != LIMITS_REASON:
+        return None
+    details = value.get("details")
+    return _violations(details if isinstance(details, list) else [details]) or [{}]
+
+
+def _violations(value: Any) -> list[dict[str, Any]]:
+    """The refused writes in *value*, each cut to :data:`_VIOLATION_FIELDS`."""
+    if not isinstance(value, list):
+        return []
+    return [
+        {field: item.get(field) for field in _VIOLATION_FIELDS}
+        for item in value
+        if isinstance(item, dict) and item.get("channel") is not None
+    ]
+
+
+def _limits_frame(violations: list[dict[str, Any]]) -> dict[str, Any]:
+    """The refusal of a limits violation: reason, phrase and the refused writes."""
+    named = [v for v in violations if v.get("channel") is not None]
+    if not named:
+        phrase = "The channel limits refused the write."
+    elif len(named) == 1:
+        phrase = f"The channel limits refused {_write_words(named[0])}."
+    else:
+        phrase = (
+            f"The channel limits refused {len(named)} writes: "
+            + "; ".join(_write_words(v) for v in named)
+            + "."
+        )
+    return {"reason": LIMITS_REASON, "phrase": phrase, "violations": named}
+
+
+def _write_words(violation: dict[str, Any]) -> str:
+    """``<channel> = <value> (<type>)``; the type is left out when unknown."""
+    value = violation.get("attempted_value")
+    shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    kind = violation.get("violation_type")
+    words = f"{violation['channel']} = {shown}"
+    return f"{words} ({kind})" if kind and kind != "unknown" else words
 
 
 def _trailer(text: str) -> tuple[dict[str, str], str] | None:

@@ -275,6 +275,11 @@ class ExecutionResult:
     #: What the code review said to the agent about a run it let proceed; ``None``
     #: when no review ran or it had nothing to say.
     code_review: str | None = None
+    #: The write the limits database refused, when the run's own code raised
+    #: ``ChannelLimitsViolationError``: ``channel``, ``attempted_value`` and
+    #: ``violation_type``, read from the run's record by
+    #: :func:`limits_violations_from_record`. Empty for every other run.
+    limits_violations: list[dict[str, Any]] = field(default_factory=list)
 
 
 def execution_timeout_seconds(value: object) -> float:
@@ -1593,6 +1598,8 @@ def _result_from_run(
     if stderr_notice:
         final_stderr = f"{final_stderr.rstrip()}\n{stderr_notice}".lstrip()
 
+    limits_violations = [] if success else limits_violations_from_record(metadata)
+
     return ExecutionResult(
         success=success,
         stdout=final_stdout,
@@ -1607,7 +1614,66 @@ def _result_from_run(
         written_channels=_read_written_channels(execution_folder),
         execution_folder=execution_folder,
         pid=pid,
+        limits_violations=limits_violations,
     )
+
+
+#: The class name the sandbox records for a write the limits database refused.
+_LIMITS_ERROR_TYPE = "ChannelLimitsViolationError"
+
+
+def limits_violations_from_record(metadata: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """The refused write a run's record names, as a one-entry list; ``[]`` for any other run.
+
+    A run whose code raised ``ChannelLimitsViolationError`` has that class name
+    as the record's ``error_type``. A ``limits_violation`` object in the record,
+    when the sandbox wrote one, is read as it stands. Otherwise the channel and
+    the attempted value come from the error's message lines (``Channel
+    Address:`` and ``Attempted Value:``), and the type, which the message does
+    not state, is ``unknown``. Never raises.
+    """
+    if not isinstance(metadata, Mapping) or metadata.get("error_type") != _LIMITS_ERROR_TYPE:
+        return []
+    recorded = metadata.get("limits_violation")
+    if isinstance(recorded, Mapping) and recorded.get("channel") is not None:
+        return [
+            {
+                "channel": recorded.get("channel"),
+                "attempted_value": recorded.get("attempted_value"),
+                "violation_type": recorded.get("violation_type") or "unknown",
+            }
+        ]
+    message = metadata.get("error_message")
+    if not isinstance(message, str):
+        return []
+    lines: dict[str, str] = {}
+    for line in message.splitlines():
+        label, sep, rest = line.partition(":")
+        if sep and label.strip() in ("Channel Address", "Attempted Value"):
+            lines.setdefault(label.strip(), rest.strip())
+    channel = lines.get("Channel Address")
+    if not channel:
+        return []
+    return [
+        {
+            "channel": channel,
+            "attempted_value": _literal(lines.get("Attempted Value")),
+            "violation_type": "unknown",
+        }
+    ]
+
+
+def _literal(text: str | None) -> Any:
+    """*text* as the Python literal it spells (a number, mostly), else the text itself."""
+    if text is None:
+        return None
+    import ast
+
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return text
+    return value if isinstance(value, int | float | str | bool) else text
 
 
 def _read_written_channels(execution_folder: Path) -> list[str]:
