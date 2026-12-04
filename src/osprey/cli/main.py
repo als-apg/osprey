@@ -147,6 +147,7 @@ class LazyGroup(click.Group):
             "query": "osprey.cli.query_cmd",  # Headless agent query
             "users": "osprey.cli.users_cmd",  # Web-terminal roster
             "feedback": "osprey.cli.feedback_cmd",  # Web-terminal feedback store
+            "requests": "osprey.cli.requests_cmd",  # Read and answer requests from the host
             "watchdog": "osprey.cli.watchdog_cmd",  # Replay labelled prompts through watchdogs
             # Approve, list, revoke a program's bounded write authorization
             "write-authorization": "osprey.cli.write_authorization_cmd",
@@ -228,6 +229,7 @@ class LazyGroup(click.Group):
             "query",
             "users",
             "feedback",
+            "requests",
             "watchdog",
             "write-authorization",
         ]

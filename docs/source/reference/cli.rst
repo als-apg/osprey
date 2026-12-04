@@ -38,6 +38,7 @@ names another one explicitly.
    osprey users              # Manage web-terminal users
    osprey write-authorization # Approve, list and revoke programs' write authorizations
    osprey feedback           # Read feedback sent from the web terminals
+   osprey requests           # Read and answer requests sent from the web terminals
    osprey profile            # Validate and inspect build profiles
    osprey health             # Check system health
    osprey channel-finder     # Channel finder CLI
@@ -881,6 +882,75 @@ detects that, so do not read an empty multi-user listing as proof. See
 
 See :doc:`/how-to/web-terminal/send-feedback` for the dialog these records come from and what
 each submission carries.
+
+.. _cli-osprey-requests:
+
+osprey requests
+===============
+
+Read and answer the requests people send from their web terminals. Every verb
+reads the agent record with the operator login, so it sees every request in the
+deployment, and waits for every spool to be read first. When no stack and no
+host session is up, the agent record is started on this machine for the verb
+and stopped again afterwards. Every verb takes ``--repo DIRECTORY``.
+
+An answer is written under the host identity and marked as given on the host;
+it shows in the sender's terminal like a receiver's answer. The rules are the
+ones a receiver's terminal follows: a decision and ``live`` need a waiting and
+an accepted request respectively, and a decline needs a reason. A broken rule
+writes nothing and exits non-zero, naming the reason (``reason_required``,
+``not_waiting``, ``not_accepted``).
+
+Who receives requests, the tracker mirror and the config keys are in
+:doc:`/how-to/web-terminal/multi-user/requests`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 46 32
+
+   * - Verb
+     - What it does
+     - Also accepts
+   * - ``list``
+     - One line per request, newest filed first: id, kind, state, sender, when
+       it was filed (UTC), title, and the marks ``seeded`` (written by a
+       scenario at first start) and ``mirror failed``.
+     - ``--state``, ``--kind``, ``--json``
+   * - ``show ID``
+     - One request with its facts, text and thread.
+     - ``--json``
+   * - ``reply ID TEXT``
+     - Add a message to the request's thread.
+     - —
+   * - ``accept ID``
+     - Accept a waiting request.
+     - ``--reason``
+   * - ``decline ID``
+     - Decline a waiting request.
+     - ``--reason`` (required)
+   * - ``live ID``
+     - Say an accepted request is now in effect.
+     - —
+   * - ``notice TITLE``
+     - Post a Notice every person reads; it stays open for 30 days.
+     - ``--text``
+
+Exit status: ``0`` on success. Non-zero when the repository has no build,
+Requests are off (``requests.enabled: false``), the build records no host
+identity, the agent record does not answer, no request has the id, a rule refused the answer,
+or the answer did not read back from the record.
+
+.. code-block:: bash
+
+   osprey requests list
+   osprey requests list --state waiting --kind access
+   osprey requests list --json
+   osprey requests show sp:alice:3f2a9c1e
+   osprey requests reply sp:alice:3f2a9c1e "Which lane do you need?"
+   osprey requests accept sp:alice:3f2a9c1e --reason "Granted until Friday"
+   osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
+   osprey requests live sp:alice:3f2a9c1e
+   osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
 
 osprey health
 =============
