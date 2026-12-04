@@ -45,10 +45,12 @@ rendered files carry disjoint ``services:`` maps (one file per deployed
 service) plus the top-level file's ``networks:``/``volumes:``, so the merge is
 in practice a union — but the precedence rule is stated and tested, because a
 future template that does overlap must resolve the way compose would. Service
-``labels:`` are the single place where the list form is read as the mapping
-compose reads it (``key=value`` items, a bare ``key`` meaning an empty value),
-because a later file's label mapping must add to an earlier file's list rather
-than replace it.
+``labels:`` and ``environment:`` are the two places where the list form is read
+as the mapping compose reads it, because a later file's mapping must add to an
+earlier file's list rather than replace it: a label item is ``key=value``, a
+bare ``key`` meaning an empty value; an environment item is ``NAME=value``, a
+bare ``NAME`` meaning "take it from the invoking environment", which the
+mapping form spells as a null value.
 """
 
 from __future__ import annotations
@@ -128,12 +130,12 @@ def merge_compose_documents(documents: Iterable[Mapping[str, Any]]) -> dict[str,
     """
     merged: dict[str, Any] = {}
     for document in documents:
-        _merge_into(merged, _normalise_service_labels(document))
+        _merge_into(merged, _normalise_service_lists(document))
     return merged
 
 
-def _normalise_service_labels(document: Mapping[str, Any]) -> Mapping[str, Any]:
-    """*document* with every list-form ``services.<name>.labels`` as a mapping.
+def _normalise_service_lists(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*document* with every list-form service ``labels`` and ``environment`` as a mapping.
 
     Returns *document* itself when nothing needs normalising, and otherwise a
     copy that shares every untouched value with it, so the input is never
@@ -145,14 +147,34 @@ def _normalise_service_labels(document: Mapping[str, Any]) -> Mapping[str, Any]:
     normalised: dict[str, Any] = {}
     changed = False
     for name, service in services.items():
-        labels = service.get("labels") if isinstance(service, Mapping) else None
-        if isinstance(labels, list):
-            service = {**service, "labels": _labels_as_mapping(labels)}
-            changed = True
+        if isinstance(service, Mapping):
+            if isinstance(service.get("labels"), list):
+                service = {**service, "labels": _labels_as_mapping(service["labels"])}
+                changed = True
+            if isinstance(service.get("environment"), list):
+                service = {
+                    **service,
+                    "environment": _environment_as_mapping(service["environment"]),
+                }
+                changed = True
         normalised[name] = service
     if not changed:
         return document
     return {**document, "services": normalised}
+
+
+def _environment_as_mapping(environment: list[Any]) -> dict[str, Any]:
+    """Compose's reading of a list-form ``environment:``.
+
+    Each item is split on its first ``=``. An item with no ``=`` names a
+    variable compose takes from the invoking environment, which the mapping
+    form spells as a null value.
+    """
+    mapping: dict[str, Any] = {}
+    for item in environment:
+        key, assigned, value = str(item).partition("=")
+        mapping[key] = value if assigned else None
+    return mapping
 
 
 def _labels_as_mapping(labels: list[Any]) -> dict[str, Any]:

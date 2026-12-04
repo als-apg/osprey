@@ -196,8 +196,10 @@ async def _run_mock(scenario: Scenario, monkeypatch, tmp_path) -> WriteRun:
 
     if scenario is VALUE_DIFFERS:
 
-        def clamping_put(channel_address, _value):
-            connector._composite.set({channel_address: VALUE_HELD_INSTEAD})
+        def clamping_put(*put):
+            # One mapping of channels, or an address and a value in an older connectors release.
+            addresses = put[0] if len(put) == 1 else [put[0]]
+            connector._composite.set(dict.fromkeys(addresses, VALUE_HELD_INSTEAD))
 
         monkeypatch.setattr(connector, "_put", clamping_put)
 

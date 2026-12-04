@@ -101,6 +101,9 @@ def _runner(module: Any, model: _Model) -> Any:
     runner._udf = frozenset()
     runner._tick_interval_s = None
     runner._tick_lock = threading.Lock()
+    runner._periodic_under_way = False
+    runner._periodic_idle = threading.Event()
+    runner._periodic_idle.set()
     runner._cycle_requested_names = ()
     runner._periodic = frozenset()
     runner._setting_records = {}
@@ -188,7 +191,7 @@ def _queue_reset(runner: Any, _ran: list[str]) -> None:
 
 
 def _queue_tick(runner: Any, _ran: list[str]) -> None:
-    runner._tick()
+    runner._start_periodic()
 
 
 def _queue_job(runner: Any, ran: list[str]) -> None:
@@ -203,7 +206,7 @@ def _queue_pass(runner: Any, _ran: list[str]) -> None:
     ("queue_other", "between"),
     [
         (_queue_reset, [("reset", None), ("set", {})]),
-        (_queue_tick, [("set", {})]),
+        (_queue_tick, []),
         (_queue_job, []),
         (_queue_pass, [("set", {})]),
     ],
@@ -229,10 +232,12 @@ def test_merging_stops_at_an_item_that_is_not_a_plain_write_and_serves_it_next(
     served = [entry for entry in model.log if entry[0] in ("set", "reset")]
     assert served == [("set", {FIRST: 1.0, SECOND: 2.0}), *between, ("set", {THIRD: 3.0})]
     assert verdicts == [[None]] * 3
-    assert len(posts) == len(model.calls("set"))
+    # A periodic pass writes nothing: it posts without a ``model.set``.
+    periodic = queue_other is _queue_tick
+    assert len(posts) == len(model.calls("set")) + periodic
     if queue_other is _queue_job:
         assert ran == ["set", "job", "set"]
-    assert runner._tick_pending is False
+    assert runner._periodic_under_way is False
 
 
 def test_a_write_that_carries_a_job_is_merged_into_no_pass(posts: list[Any]) -> None:
@@ -378,9 +383,9 @@ def test_a_tick_posts_a_refused_channel_again_and_nothing_else_unchanged(posts: 
     _serve_queue(runner)
     del posts[:]
 
-    runner._tick()
+    runner._start_periodic()
     _serve_queue(runner)
-    runner._tick()
+    runner._start_periodic()
     _serve_queue(runner)
 
     assert refused == [f"{SECOND} refused"]

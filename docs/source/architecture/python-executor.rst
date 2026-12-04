@@ -530,6 +530,12 @@ such a build; ``osprey up --as-built`` starts it with a warning. The executor
 reads the list once per run, so a rebuild takes effect at the next run without
 a restart.
 
+**The same list for the Edit tool.** A render whose profile lifts ``Edit``
+from the deny list carries a hook that refuses the tool these same paths, with
+Claude Code's own configuration, the env files and the control-context store
+added (:ref:`profile-edit-guard`). Both read one definition, so a path refused
+to executed code is not one the agent can patch with ``Edit`` instead.
+
 **Limits.** These are known and not covered:
 
 - Notebook cells run in a kernel, not through the executor, and the

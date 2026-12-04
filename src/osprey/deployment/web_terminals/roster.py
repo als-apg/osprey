@@ -3745,7 +3745,8 @@ def _render_ref_by_name(
 REGISTRY_MODE_MISSING_URL: str = (
     "modules.web_terminals.image_source is 'registry' (the default) but registry.url is not "
     "set, so no web-terminal image can be named; set the profile's deploy.registry.url, or "
-    "registry.url in its config: block"
+    "images.registry (the registry every image of the deployment is pulled from) or "
+    "registry.url (the web tier's own) in its config: block"
 )
 
 #: The refusal the render, the deploy preflight, the render image build and

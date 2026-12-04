@@ -518,10 +518,16 @@ written here.
 itself from the rendered login projects, rather than pulling them from a
 registry.
 
-With ``registry``, the host pulls them under names derived from this block's
-``registry.url``, which the build writes into the rendered config. A
-``registry.url`` in ``config:`` overrides it. The scaffolded pipeline does not
-push those images. The names and what has to push them:
+``registry`` says the host pulls every image CI built and builds none. The
+build writes this block's ``registry.url`` into the rendered config as the
+registry of the service images (``images.registry``) and of the web-terminal
+images (``registry.url``), and turns the host's image builds off
+(``prebuilt_images``). Every image is pulled at ``images.tag``, the one tag a
+profile states under ``config:``, or at ``latest`` when it states none. A key
+the profile states under ``config:`` keeps its own value; see
+:ref:`deployment-image-overrides`. The scaffolded pipeline pushes only the
+facility's own service images, so the facility's pipeline has to push the
+others. The web-terminal names and what has to push them:
 :ref:`multi-user-registry-images`.
 
 .. important::

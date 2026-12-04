@@ -164,6 +164,7 @@ _SCENARIO_BLOCKS = (
     "archiver",
     "logbook",
     "sessions",
+    "requests",
     "drivers",
     "couple",
     "noise",

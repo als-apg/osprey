@@ -810,7 +810,8 @@ are overridable per facility from ``config:``, using dotted keys:
    * - ``remove_deny``
      - Remove entries from the deny list. Matches an entry **exactly** — the
        string has to be the one being denied, character for character.
-       Removing a write-capable tool that nothing else gates fails the build —
+       Removing a write-capable tool that nothing else gates fails the build,
+       and removing ``Edit`` wires the framework's edit guard —
        see below
    * - ``deny``
      - Add facility-specific deny entries
@@ -839,7 +840,9 @@ are overridable per facility from ``config:``, using dotted keys:
    ``remove_deny: ["Bash"]`` with nothing put in its place is therefore a build
    failure, not a silent widening. (The shipped presets gate ``Write`` and
    ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them, so
-   ordinary memory and notebook writes still work.)
+   ordinary memory and notebook writes still work.) ``Edit`` is the exception:
+   lifting it needs no hook of yours, because the build wires its own (see
+   :ref:`profile-edit-guard`).
 
    The build checks that a covering rule *exists*, not that the hook behind it
    refuses anything: a ``PreToolUse`` hook that exits 0 without a
@@ -848,6 +851,101 @@ are overridable per facility from ``config:``, using dotted keys:
    really denies. Matchers are read the way the agent runtime reads them: the
    bare tool name, a ``|`` alternation, any regex that matches the name
    (unanchored), or ``*``/``.*``/empty for every tool.
+
+.. _profile-edit-guard:
+
+Lifting ``Edit``
+----------------
+
+``remove_deny: ["Edit"]`` gives the agent the file-patch tool. The build then
+wires the framework's ``edit-guard`` hook on ``Edit`` in that render. The lift
+selects it, not the ``hooks:`` list: a profile cannot lift ``Edit`` and leave
+the guard out, and a render whose configuration does not lift it carries no
+guard. The profile
+declares no hook of its own for this.
+
+.. code-block:: yaml
+
+   config:
+     claude_code.permissions.remove_deny: ["Edit"]
+
+The guard refuses an edit to any of these, and records the refusal on the
+``hook_edit_guard`` surface of the :doc:`agent record </reference/contracts/audit-trail>`:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Path
+     - Why
+   * - Any path with a ``.claude`` component, in the render, in a
+       subdirectory, in the home directory or anywhere else; everything under
+       ``$CLAUDE_CONFIG_DIR`` and the managed-settings directories
+     - Settings, hooks, rules, skills, agents and commands: what Claude Code
+       reads to decide what the agent may do
+   * - Any file named ``.mcp.json``, ``.claude.json``, ``CLAUDE.md`` or
+       ``CLAUDE.local.md``
+     - The servers the agent reaches, Claude Code's own state, and its
+       standing instructions
+   * - The rendered ``config.yml``
+     - The control target, the write switch, the limits and the approval
+       policy are read from it
+   * - Everything the python executor refuses executed code (the render zone
+       ``build/``, ``profile.yml`` and the profile's source directories, the
+       agent record and its spool, the state zone, runtime-minted material,
+       and every path under ``protected_paths``)
+     - One list for both writers, so a file agent code may not write is not
+       one the agent can patch instead --- see
+       :ref:`python-executor-protected-paths`
+   * - ``control_target/`` under the agent-data root
+     - The per-session control context: the write switch lives there
+   * - Any file named ``.env`` or ``.env.*``
+     - The deployment's secrets and settings
+
+Every other path gets no opinion from the guard and goes on to the ordinary
+permission flow, where ``Edit`` is asked of a person unless the profile allows
+it. The agent-data root (``var/agent_data``) is the zone meant for the agent's
+own files.
+
+The guard reads the path the way the filesystem will. A relative path is
+anchored on the session's working directory, ``..`` is collapsed, and the path
+is judged both as written and with every symbolic link followed, so a link in a
+writable directory that points at a protected file is refused and so is a
+protected name that is itself a link. Names are compared without regard to
+case or Unicode form. An edit the guard cannot place is refused: an unreadable
+hook payload, a call with no path, a path that cannot be resolved, a link loop,
+and a deployment whose ``config.yml`` lacks the protected-path list (run
+``osprey build``).
+
+.. admonition:: What the guard does not do
+   :class: warning
+
+   It is a path check on one tool, not a sandbox.
+
+   - It does not see a **hard link** to a protected file, and it cannot stop a
+     file being swapped for a link between its check and the edit.
+   - It has no opinion on files outside the table whose content is code: a
+     script the deployment runs, a package in the interpreter's environment, a
+     shell start-up file. Those reach the permission flow. Keep ``Edit`` under
+     ``ask`` unless every such file is out of the agent's reach.
+   - Claude Code treats a hook that cannot start or that times out as a
+     non-blocking error, and the call goes on to the permission flow. The guard
+     fails closed on everything it decides itself, not on an interpreter that
+     is missing.
+   - It gates ``Edit`` only. ``Write`` and ``NotebookEdit`` stay with the
+     ``memory-guard`` hook, and executed Python with the executor's own layer.
+
+   The boundary that holds against an agent set on crossing it is the operating
+   system's: run the agent as a user that does not own the render or the
+   profile sources.
+
+``Bash`` gets no such guard, and lifting it still needs a hook the profile
+declares, which builds with a warning. A shell writes a file by a hundred
+routes no path check can enumerate (a redirect, ``sed -i``, ``python -c``, a
+variable that holds the path), so a framework hook that inspected commands for
+protected paths would refuse the obvious spelling and pass the rest. That
+would be assurance the build cannot back. A render with a reachable shell is
+bounded by the operating system or a container, not by a hook.
 
 .. _profile-deny-assembly:
 
@@ -972,11 +1070,15 @@ write them.
      typesense:
        template: ops/services/typesense
        config:
-         env: [TYPESENSE_TELEMETRY, HTTPS_PROXY]
+         env: [TYPESENSE_TELEMETRY, TYPESENSE_LOG_LEVEL]
 
 Names only, never values — each becomes a ``NAME: ${NAME}`` the deploy env
 chain fills in, so rotating a value is an edit to ``.env`` and a restart. A name
 nothing sets arrives as an empty variable rather than an absent one.
+
+The site proxy is not something to list here. ``HTTP_PROXY``, ``HTTPS_PROXY``
+and ``NO_PROXY`` reach every container from the env chain on their own; see
+:ref:`deployment-site-proxy`.
 
 The event dispatcher and its workers take the same axis as ``dispatch.env``,
 one list for both halves, because the build writes both of their service blocks
@@ -986,10 +1088,13 @@ itself:
 
    dispatch:
      triggers: my_triggers.yml
-     env: [EPICS_CA_ADDR_LIST, EPICS_CA_NAME_SERVERS]
+     env: [EPICS_CA_MAX_ARRAY_BYTES]
 
 Writing ``env:`` on either half's own service block is refused for the same
-reason ``network:`` there is: the build would overwrite it.
+reason ``network:`` there is: the build would overwrite it. The Channel Access
+search variables need no entry here: the build hands them to the dispatcher
+whenever a trigger uses ``source: epics_ca``
+(:ref:`Reaching the Machine <dispatch-reaching-the-machine>`).
 
 A third ``config`` key the build reads is ``http``, default false: it says the
 service answers HTTP on the port it publishes, and the deploy summary prints

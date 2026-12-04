@@ -1377,7 +1377,7 @@ BOOT_SMOKE_MATRIX_KEY = "case"
 #: The step-level env entry that binds the matrix value for the step's ``-k``.
 BOOT_SMOKE_CASE_ENV = "CASE"
 #: The action whose ``python-version`` input is the Python a job's steps run on.
-SETUP_UV_ACTION = "astral-sh/setup-uv@"
+SETUP_UV_ACTION = "./.github/actions/setup-uv"
 #: A shell variable reference, ``$NAME`` or ``${NAME}``.
 _SHELL_VAR_RE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
 
@@ -5919,6 +5919,11 @@ def test_the_pinned_cli_action_installs_and_verifies_the_one_pinned_version() ->
     assert "scripts/pinned_claude.py --pin" in run
     # The resolver is the verification: it fails the step when nothing reports the pin.
     assert re.search(r"scripts/pinned_claude\.py\)", run), "the action never resolves the CLI"
+    # npm leaves the executable out, exiting 0, when its download stalls: an
+    # install the resolver refuses is removed and made again, each download bounded.
+    assert re.search(r"if dir=\"\$\(uv run --locked python scripts/pinned_claude\.py\)\"", run)
+    assert 'npm uninstall -g "@anthropic-ai/claude-code"' in run
+    assert "NPM_CONFIG_FETCH_TIMEOUT=" in run
     assert '>> "$GITHUB_PATH"' in run
 
 
@@ -14357,9 +14362,14 @@ def test_the_release_resolves_osprey_facility_from_pypi_only(
     assert (staging.get("env") or {}).get("COMPONENT_DISTS") == (
         "${{ needs.build.outputs.component_dists }}"
     ), f"{RELEASE_VERIFY_JOB} does not read the derived refusal"
-    assert not [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")], (
-        f"{RELEASE_VERIFY_JOB} checks out the tree"
-    )
+    # The one checkout the job may make is of the uv setup action alone: a
+    # sparse checkout outside cone mode leaves no file of the tree's root.
+    for checkout in (s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")):
+        given = checkout.get("with") or {}
+        assert (
+            given.get("sparse-checkout") == ".github/actions/setup-uv/"
+            and given.get("sparse-checkout-cone-mode") is False
+        ), f"{RELEASE_VERIFY_JOB} checks out the tree"
     verify = yaml.safe_dump(steps)
     assert not any(n in verify for n in names), (
         f"{RELEASE_VERIFY_JOB} installs osprey-facility from the checkout"
@@ -16467,7 +16477,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache(workflow: dict[str, 
     repository; a CANOPY source tree or wheel saved there outlives the job
     that was allowed to read it."""
     steps = _jobs(workflow)[CANOPY_CONTRACT_JOB]["steps"]
-    setups = [s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")]
+    setups = [s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION)]
     assert len(setups) == 1, f"expected one setup-uv step, got {len(setups)}"
     assert setups[0].get("with", {}).get("enable-cache") is False, (
         f"'{CANOPY_CONTRACT_JOB}' must run setup-uv with enable-cache: false"
@@ -16482,7 +16492,7 @@ def test_canopy_contract_keeps_its_sources_out_of_the_cache__mutation_enables_it
 ) -> None:
     mutated = _load_workflow()
     steps = _jobs(mutated)[CANOPY_CONTRACT_JOB]["steps"]
-    setup = next(s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@"))
+    setup = next(s for s in steps if str(s.get("uses", "")).startswith(SETUP_UV_ACTION))
     if value is None:
         del setup["with"]["enable-cache"]
     else:
@@ -16779,12 +16789,14 @@ CHECKS_WITHOUT_A_CI_STEP = {
     # these on the whole tree; SWEPT_CHECK_TESTS names it.
     "config-keys": "its guard and back-test run in a module of the parallel sweep",
     "connectors-public-names": "its tree scan runs in a module of the parallel sweep",
+    "connectors-v1-freeze": "its guard and the tree's own run in a module of the parallel sweep",
     "hand-typed-sweeps": "its tree scan runs in a module of the parallel sweep",
 }
 #: The sweep's module that runs each exempted check above on the whole tree.
 SWEPT_CHECK_TESTS = {
     "config-keys": ("tests/scripts/test_config_key_guard.py",),
     "connectors-public-names": ("tests/scripts/test_connectors_public_names.py",),
+    "connectors-v1-freeze": ("tests/scripts/test_connectors_v1_freeze.py",),
     "hand-typed-sweeps": ("tests/scripts/test_check.py",),
 }
 #: The `if:` clause that puts a step on the runners that meet the venue.

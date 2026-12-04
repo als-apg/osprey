@@ -135,7 +135,7 @@ jobs:
           --input-tag "$DOCS_INPUT_TAG" >> "$GITHUB_OUTPUT"
 
     - name: Install uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      uses: ./.github/actions/setup-uv
       with:
         enable-cache: true
 

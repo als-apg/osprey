@@ -76,7 +76,7 @@ refusal never share one.
        ``bluesky``. A server that was never told its name records on ``mcp``
    * - ``hook_writes_check``, ``hook_approval``,
        ``hook_limits``, ``hook_memory_guard``,
-       ``hook_plan_mode``
+       ``hook_edit_guard``, ``hook_plan_mode``
      - What the safety hooks denied, and what they put in front of a person
    * - ``hook_code_review``
      - What the code review decided on a notebook edit --- see

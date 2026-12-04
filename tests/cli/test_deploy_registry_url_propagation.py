@@ -68,10 +68,8 @@ def _web_stack(**extra: Any) -> dict[str, Any]:
 def test_registry_mode_fills_the_rendered_registry_url() -> None:
     overrides = deploy_config_overrides(_parsed(DEPLOY_BLOCK), _web_stack())
 
-    assert overrides == {
-        IMAGE_SOURCE_CONFIG_KEY: "registry",
-        REGISTRY_URL_CONFIG_KEY: REGISTRY_URL,
-    }
+    assert overrides[IMAGE_SOURCE_CONFIG_KEY] == "registry"
+    assert overrides[REGISTRY_URL_CONFIG_KEY] == REGISTRY_URL
 
 
 @pytest.mark.parametrize(
@@ -107,12 +105,14 @@ def test_local_mode_fills_nothing_and_draws_no_unused_url_warning() -> None:
     assert not any("registry.url" in message for message in warnings), warnings
 
 
-def test_no_deploy_block_or_no_web_stack_contributes_nothing() -> None:
+def test_no_deploy_block_or_no_web_stack_fills_no_web_tier_registry() -> None:
     deploy = _parsed(DEPLOY_BLOCK)
 
     assert deploy_config_overrides(None, _web_stack()) == {}
-    assert deploy_config_overrides(deploy, {"control_system.type": "epics"}) == {}
-    assert deploy_config_overrides(deploy, {}) == {}
+    for config in ({"control_system.type": "epics"}, {}):
+        overrides = deploy_config_overrides(deploy, config)
+        assert REGISTRY_URL_CONFIG_KEY not in overrides
+        assert IMAGE_SOURCE_CONFIG_KEY not in overrides
 
 
 @pytest.mark.parametrize(

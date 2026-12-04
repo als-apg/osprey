@@ -227,6 +227,7 @@ hooks:
   - turn-state        # Tell the web terminal when a turn starts and ends
   # Available — uncomment to enable:
   # - code-review  # PreToolUse review of the code cells an agent writes with NotebookEdit, under the code_review config section
+  # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled
 
 rules:
@@ -614,6 +615,10 @@ config:
   # Only when a reverse proxy in front of the appliance publishes its
   # `/retrieval` servlet under another prefix; the bare appliance needs no line.
   # archiver.settings.retrieval_path: /retrieval
+  # The appliance's management URL (the `mgmtURL` it reports). With it OSPREY
+  # asks the appliance whether a channel is archived and which channels it
+  # holds; without it both are reported as unknown.
+  # archiver.settings.management_url: https://your-archiver.example.com:17665/mgmt/bpl
   # Only when a proxy in front of the appliance asks for a login: a bearer
   # token, OR a user and password. Each names the environment variable that
   # holds the secret; the secret itself never goes in this file.

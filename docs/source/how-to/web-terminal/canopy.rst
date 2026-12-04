@@ -203,7 +203,10 @@ screen CANOPY opens first and the channel Trace starts with:
      web.panels.canopy.home_screen: facility/overview
      web.panels.canopy.trace_default_query: pv=SR:DIAG:BPM:03:POSITION:X&range=-1h
 
-``osprey build`` refuses a ``home_screen`` the library does not hold. Every key
+``osprey build`` refuses a ``home_screen`` the library does not hold. Screens
+that a tool on the host generates, and that are too many or change too often
+to commit, are served beside the library as a
+:ref:`screen set <canopy-library-screen-sets>`. Every key
 is in :ref:`the configuration reference <config-web-panels-canopy>`.
 
 Use the panel
@@ -554,7 +557,13 @@ three groups:
   closed**.
 - **Author** --- create, edit or delete a screen in your personal store,
   convert a legacy panel (``.bob``, ``.opi``, ``.edl``, ``.ui``), or ask for a
-  screen to join the library (``request_push``). Each call asks you first.
+  screen to join the library (``request_push``). The first edit to your
+  drafts asks you, and the card offers **Allow draft edits for this session**:
+  one answer for the creating, editing and converting that building a screen
+  takes, until the chat session ends. Deleting a draft and asking for a
+  library review ask on every call. A deployment sets
+  ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
+  ``skip`` to have it never ask.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the

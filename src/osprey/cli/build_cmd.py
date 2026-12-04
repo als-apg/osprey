@@ -2474,7 +2474,11 @@ def _render_project(
         missing_posture_errors,
     )
     from .build_profile_archiver import va_archiver_config_overrides
-    from .build_profile_deploy import deploy_config_overrides, profile_dispatch_tier
+    from .build_profile_deploy import (
+        deploy_config_overrides,
+        profile_dispatch_tier,
+        web_image_axis_overrides,
+    )
     from .build_profile_health import health_config_overrides
     from .build_profile_panels import (
         apply_panel_selection,
@@ -2503,7 +2507,7 @@ def _render_project(
         profile_artifact_lists,
         render_convention_selections,
     )
-    from .templates.claude_code import watchdog_hook_selection
+    from .templates.claude_code import edit_guard_hook_selection, watchdog_hook_selection
     from .validate_claude_artifacts import (
         agent_model_pin_errors,
         validate_agent_tools_against_permissions,
@@ -2535,12 +2539,17 @@ def _render_project(
     effective_artifacts = manager._effective_artifacts(data_bundle, artifacts or None)
     # The trigger hook follows the block, whatever `hooks:` says: an enabled
     # watchdog watches every session, and with none the hook ships nowhere.
+    # The edit guard follows the profile's `remove_deny` the same way: a lifted
+    # Edit is gated in every render, and a denied one ships no guard.
     if effective_artifacts is not None:
         effective_artifacts = {
             **effective_artifacts,
-            "hooks": watchdog_hook_selection(
-                effective_artifacts.get("hooks") or [],
-                bool(enabled_watchdogs(build_profile.watchdogs)),
+            "hooks": edit_guard_hook_selection(
+                watchdog_hook_selection(
+                    effective_artifacts.get("hooks") or [],
+                    bool(enabled_watchdogs(build_profile.watchdogs)),
+                ),
+                _profile_lifts_edit(build_profile),
             ),
         }
 
@@ -2682,6 +2691,8 @@ def _render_project(
         derived_by_block = {
             "layout": layout_port_fill(build_profile.config, _profile_port_base(build_profile)),
             "deploy": deploy_config_overrides(build_profile.deploy, build_profile.config),
+            # The web tier's registry and tag, following the stack-wide axes.
+            "images": web_image_axis_overrides(build_profile.deploy, build_profile.config),
             "modules.web_terminals": health_config_overrides(build_profile.config),
             "graphdb": graphdb_corpus_fill(build_profile.config),
             "project_name": derived_renders(
@@ -4229,10 +4240,13 @@ def _build_repo(
     """
     from osprey.deployment.errors import CapturedProcessError
     from osprey.deployment.subprocess_capture import diagnose_captured_failure
+    from osprey.integrations.canopy.stage import SCREEN_SETS_ENV, screen_sets_env
 
     from .build_profile import resolve_build_document
     from .build_profile_canopy import (
+        declared_sets,
         repo_home_screen_errors,
+        repo_screen_set_warnings,
         unstaged_panel_error,
         without_unstaged_panel,
     )
@@ -4387,6 +4401,9 @@ def _build_repo(
             # Advisory: UTC is a legal, reproducible choice, and `config.yml`
             # carries it whether chosen or defaulted, so the build reminds.
             *system_timezone_reminders(build_profile.config),
+            # A declared screen set this machine does not hold, and the home
+            # screen left unjudged with it.
+            *repo_screen_set_warnings(build_profile, repo_root, profile_overlays),
         ]
         # The catalog is what `provider:` may name: the build renders its
         # entries into `api.providers`, so a name absent from it reaches a
@@ -4490,6 +4507,9 @@ def _build_repo(
                 venv=None,
                 repo_root=repo_root,
                 stream=stream,
+                # The staging step holds the library's navigation to the
+                # screen sets this profile declares.
+                step_env={SCREEN_SETS_ENV: screen_sets_env(declared_sets(build_profile.config))},
             )
         # A panel kept for a payload that pre_build then did not stage would
         # ship with no CANOPY behind it.
@@ -4974,6 +4994,25 @@ def _profile_setup_patch_capable(build_profile: Any) -> bool:
 
     overrides = build_profile.config if isinstance(build_profile.config, dict) else {}
     return is_setup_patch_capable(render_capability_document(overrides))
+
+
+def _profile_lifts_edit(build_profile: Any) -> bool:
+    """Whether *build_profile*'s render lifts ``Edit`` from the deny floor.
+
+    Read from the ``config:`` overrides through
+    :func:`~osprey.deployment.web_terminals.roster.render_capability_document`,
+    the one reader of every spelling ``claude_code.permissions`` can take, as
+    :func:`_profile_setup_patch_capable` reads the setup tool's deny.
+
+    Args:
+        build_profile: The resolved profile for the render being built.
+    """
+    from osprey.deployment.web_terminals.roster import render_capability_document
+
+    from .templates.claude_code import lifts_edit
+
+    overrides = build_profile.config if isinstance(build_profile.config, dict) else {}
+    return lifts_edit(render_capability_document(overrides))
 
 
 def _profile_image_checks_context(build_profile: Any) -> dict[str, Any]:

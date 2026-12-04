@@ -129,7 +129,12 @@ def check_profile_file(profile_file: Path) -> None:
     from osprey.repo_retired import refuse_retired_layout
 
     from .build_profile import resolve_build_profile
-    from .build_profile_canopy import profile_home_screen_errors, repo_home_screen_errors
+    from .build_profile_canopy import (
+        profile_home_screen_errors,
+        profile_screen_set_warnings,
+        repo_home_screen_errors,
+        repo_screen_set_warnings,
+    )
     from .build_profile_deploy import (
         deploy_aware_config_errors,
         deploy_aware_config_warnings,
@@ -226,8 +231,10 @@ def check_profile_file(profile_file: Path) -> None:
     try:
         if profile_file.name == PROFILE_FILENAME:
             web_errors.extend(repo_home_screen_errors(build_profile, profile_root, overlays))
+            screen_set_warnings = repo_screen_set_warnings(build_profile, profile_root, overlays)
         else:
             web_errors.extend(profile_home_screen_errors(build_profile, profile_dir))
+            screen_set_warnings = profile_screen_set_warnings(build_profile, profile_dir)
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
     if web_errors:
@@ -251,6 +258,8 @@ def check_profile_file(profile_file: Path) -> None:
         ),
         # The same UTC reminder `osprey build` prints.
         *system_timezone_reminders(build_profile.config),
+        # A declared screen set this machine does not hold, as the build says it.
+        *screen_set_warnings,
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
         *_inner_call_key_warnings(build_profile, root_dir),

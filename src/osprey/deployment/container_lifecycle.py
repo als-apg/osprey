@@ -100,6 +100,7 @@ from osprey.deployment.host_ports import (
     read_host_network_ports,
     write_host_network_ports,
 )
+from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import preflight_qmd_corpora, preflight_qmd_models_dir
 from osprey.deployment.runtime_helper import (
     PODMAN_COMPOSE_PROVIDER_REMEDY,
@@ -133,7 +134,7 @@ from osprey.deployment.web_terminals.provision import (
     deploy_up_web_terminals,
     preflight_web_terminals,
 )
-from osprey.deployment.web_terminals.render import PROXY_ENV_NAMES, web_stack_service_names
+from osprey.deployment.web_terminals.render import web_stack_service_names
 from osprey.deployment.web_terminals.render_images import (
     build_render_images,
     dispatch_worker_tier_image,
@@ -3441,26 +3442,25 @@ def _preflight_pinned_overrides(repo_root: Path | str) -> list[str]:
     )
 
 
-#: The lowercase spelling of each proxy name the web-terminal stack is handed:
-#: the one curl honours and site documentation hands out.
+#: The lowercase spelling of each proxy name a container is handed: the one
+#: curl honours and site documentation hands out.
 _LOWERCASE_PROXY_NAMES = tuple(name.lower() for name in PROXY_ENV_NAMES)
 
 
-def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tuple[str, str]]:
-    """Warn (never rewrite) when the chain spells a proxy name the web stack cannot see.
+def _warn_lowercase_proxy_names(repo_root: Path | str) -> list[tuple[str, str]]:
+    """Warn (never rewrite) when the chain spells a proxy name only in lowercase.
 
-    Every container in the web-terminal stack, the login service and each
-    per-user terminal, is handed ``HTTP_PROXY``, ``HTTPS_PROXY`` and
-    ``NO_PROXY`` from the chain, each under that name and its lowercase twin,
-    both interpolated from the UPPERCASE name. Neither reads the chain
-    wholesale: the login service's ``env_file`` is ``.env.auth``, and a
-    terminal's is ``.env.users``, a closed allowlist. A value the chain holds
-    only under the lowercase name therefore reaches no container of the stack
-    under either spelling, and nothing notices: the stack starts, the health
-    check is green, and the outbound calls fail. ``no_proxy`` is the sharp case:
-    a lowercase bypass list beside an uppercase proxy hands a container a proxy
-    with no exceptions, and an on-site host is then asked for through a relay
-    that refuses internal addresses.
+    Every container the deployment starts is handed ``HTTP_PROXY``,
+    ``HTTPS_PROXY`` and ``NO_PROXY`` from the chain, each under that name and
+    its lowercase twin, both interpolated from the UPPERCASE name
+    (:mod:`osprey.deployment.proxy_env`). A value the chain holds only under
+    the lowercase name therefore reaches no container that does not read the
+    chain wholesale, the login service and every per-user terminal among them,
+    and nothing notices: the stack starts, the health check is green, and the
+    outbound calls fail. ``no_proxy`` is the sharp case: a lowercase bypass
+    list beside an uppercase proxy hands a container a proxy with no
+    exceptions, and an on-site host is then asked for through a relay that
+    refuses internal addresses.
 
     Reading the lowercase names from the chain as well is not the fix: two
     chain names for one setting can disagree, and one container would then be
@@ -3470,20 +3470,15 @@ def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tup
 
     Advisory, and the value is left as written, on the same grounds as
     ``_warn_on_invalid_proxy_env`` in the resolver: a rename the operator did
-    not make would surprise every other consumer of the name. Scoped to a
-    deployment that renders the web-terminal stack, because that is where this
-    passthrough is the only delivery. **Names only, never values.**
+    not make would surprise every other consumer of the name. **Names only,
+    never values.**
 
     :param repo_root: The deployment repo holding the chain.
-    :param config: The rendered config, for the web-terminal gate.
     :return: ``(file, name)`` per lowercase name holding a value whose
         uppercase twin holds none anywhere in the chain, naming the file that
         set it (the local file when both do, since that is the line that wins).
         Empty when there is nothing to say.
     """
-    if not _web_terminals_enabled(config):
-        return []
-
     root = Path(repo_root).expanduser().absolute()
     shared_path = root / ENV_SHARED_FILENAME
     local_path = root / COMPOSE_ENV_FILENAME
@@ -3498,11 +3493,11 @@ def _warn_lowercase_proxy_names(repo_root: Path | str, config: dict) -> list[tup
         where = COMPOSE_ENV_FILENAME if lower in local else ENV_SHARED_FILENAME
         findings.append((where, lower))
         logger.warning(
-            "%s sets %s, and nothing in the chain gives %s a value. The web-terminal "
-            "stack is handed each proxy setting under both spellings, taken from the "
-            "uppercase name only, so its outbound fetches will not see this value: the "
-            "stack will start, and every call that needs the proxy will fail. Rename it "
-            "to %s. The value is left as written.",
+            "%s sets %s, and nothing in the chain gives %s a value. Every container "
+            "is handed each proxy setting under both spellings, taken from the "
+            "uppercase name only, so a container that does not read the chain itself "
+            "will not see this value: the stack will start, and every call that needs "
+            "the proxy will fail. Rename it to %s. The value is left as written.",
             where,
             lower,
             lower.upper(),
@@ -6684,11 +6679,11 @@ def _start_stack(
     # doomed by a contradicted pin aborts having provisioned nothing.
     _preflight_pinned_overrides(repo_root)
     # Advisory sibling on the same chain: a proxy name spelled in lowercase
-    # misses the whole web-terminal stack, which is handed each proxy setting
-    # from its uppercase name only. Warned here, beside the refusals that read
-    # the same two files, so the file and the variable are named while the
-    # operator still has them in front of them.
-    _warn_lowercase_proxy_names(repo_root, config)
+    # misses every container that does not read the chain itself, because each
+    # is handed the proxy settings from the uppercase names only. Warned here,
+    # beside the refusals that read the same two files, so the file and the
+    # variable are named while the operator still has them in front of them.
+    _warn_lowercase_proxy_names(repo_root)
 
     # Self-provision fail-closed service tokens into .env (before the --env-file
     # check below) so a fresh deploy is secure by default. The dispatch worker

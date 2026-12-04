@@ -639,7 +639,22 @@ def test_a_scenario_switch_returns_every_paired_texture_setpoint_to_its_seed(
     before = _read(e2e_conftest.CA_PORT, list(written))
     _switch(va_container, e2e_conftest.BURST_SCENARIO_NAME)
     try:
-        after = _read(e2e_conftest.CA_PORT, [*pairs, *pairs.values()])
+        # The container posts a pass a slice at a time, so the burst gauge
+        # `_switch` waits on can be served a slice ahead of these channels.
+        deadline = time.monotonic() + SWITCH_BOUND_S
+        while True:
+            after = _read(e2e_conftest.CA_PORT, [*pairs, *pairs.values()])
+            if (
+                all(
+                    after[setpoint]["value"] == seed
+                    and abs(after[pairs[setpoint]]["value"] - seed)
+                    <= view.motion_band(pairs[setpoint], z)
+                    for setpoint, seed in seeds.items()
+                )
+                or time.monotonic() >= deadline
+            ):
+                break
+            time.sleep(0.2)
         held = mock.held([*pairs, *pairs.values()])
     finally:
         _switch(va_container, "nominal")
@@ -694,10 +709,19 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
         while _lane_status() == "ok":
             assert time.monotonic() < deadline, "the container never failed the physics model"
             time.sleep(0.2)
-        wire = _read(e2e_conftest.CA_PORT, session_view.addresses)
         mock = _composite(session_view, va_container.state_dir)
         failed = mock.output_severity(session_view.addresses)
         mock_status = mock.status(e2e_conftest.LANE_MODEL)
+        # The container posts a pass a slice at a time, so the lane status
+        # can be served a slice ahead of the failed model's channels.
+        while True:
+            wire = _read(e2e_conftest.CA_PORT, session_view.addresses)
+            if (
+                all(wire[address]["severity"] == UDF_SEVERITY for address in failed)
+                or time.monotonic() >= deadline
+            ):
+                break
+            time.sleep(0.2)
     finally:
         _to_nominal(va_container)
 

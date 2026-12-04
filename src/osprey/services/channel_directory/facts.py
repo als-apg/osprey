@@ -59,6 +59,7 @@ from osprey.services.channel_directory.health_selectors import (
     match_rows,
     role_of,
 )
+from osprey.services.channel_directory.health_suffixes import health_suffixes
 from osprey.services.channel_directory.resolve import SectionError, predicates, resolve_section
 from osprey.services.channel_directory.service import DirectoryService
 from osprey.services.channel_directory.vocabulary import (
@@ -572,7 +573,7 @@ class Facts:
         if on_va:
             selectors = health_selectors(SIMULATOR_DIRECTORY, SIMULATED_SIGNALS)
         else:
-            selectors = health_selectors(_SUFFIX_DIRECTORY, self._health_suffixes())
+            selectors = health_selectors(_SUFFIX_DIRECTORY, health_suffixes(self._display))
         pages = await asyncio.gather(
             *(
                 self._service.search(server=[ioc], **selector.query(), page_size=_HEALTH_PAGE_SIZE)
@@ -592,24 +593,6 @@ class Facts:
         )
         failed = [page["reason"] for page in pages if page["outcome"] == "unavailable"]
         return health, failed[0] if failed and not health else no_health, engineer
-
-    def _health_suffixes(self) -> dict[str, str]:
-        """The record-name suffix of each IOC health role: ``display.server_health_suffixes``.
-
-        A mapping of role to suffix; anything else, or a mapping naming no
-        known role, answers the default: each role but the engineer's, ended
-        by its signal's own word.
-        """
-        value = self._display.get("server_health_suffixes")
-        if isinstance(value, Mapping):
-            listed = {
-                role: suffix
-                for role, suffix in value.items()
-                if role in SIMULATED_SIGNALS and isinstance(suffix, str) and suffix
-            }
-            if listed:
-                return listed
-        return {role: signal for role, signal in SIMULATED_SIGNALS.items() if signal != ENGINEER}
 
     # -- small helpers ---------------------------------------------------
 

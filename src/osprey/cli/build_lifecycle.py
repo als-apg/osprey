@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Any
 
@@ -254,6 +255,7 @@ def _run_lifecycle_phase(
     repo_root: Path,
     abort_on_failure: bool = True,
     stream: bool = False,
+    step_env: Mapping[str, str] | None = None,
 ) -> None:
     """Run lifecycle commands for a build phase.
 
@@ -273,6 +275,8 @@ def _run_lifecycle_phase(
         abort_on_failure: If True, raise BuildProfileError on failure.
             If False, warn and continue (used for validate phase).
         stream: If True, stream stdout/stderr in real-time instead of capturing.
+        step_env: What the build tells every step of the profile it builds,
+            as variables set over the env chain; an empty value sets none.
     """
     # Apply the repository's env chain to the subprocess environment through
     # the one loader every launch path uses: `.env` wins over `.env.shared`,
@@ -290,6 +294,13 @@ def _run_lifecycle_phase(
     # Every step learns the stage directory of the render being built, the one
     # place a step may write into the render: the swap makes it `build/`.
     sub_env[STAGE_DIR_ENV] = str(project_path)
+    # What the build itself states wins over the shell and the env chain: a
+    # step reads the profile being built, not a value left in the environment.
+    for name, value in (step_env or {}).items():
+        if value:
+            sub_env[name] = value
+        else:
+            sub_env.pop(name, None)
 
     # The caller names the venv, and nothing here looks for one: with a venv
     # named, its `bin/` leads PATH so `python` is that venv's interpreter.
