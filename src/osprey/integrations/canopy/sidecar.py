@@ -117,8 +117,9 @@ from osprey.runtime.session import (
     EXIT_START_REFUSED,
     EXIT_TRANSPORT_STALE,
 )
-from osprey_connectors import control_context, types
+from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.archive_targets import archive_targets
+from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR
 from osprey_connectors.workspace import repo_root_for_config
@@ -827,7 +828,10 @@ class CanopySidecar:
         Rendered at every (re)start; the write budget is the one fixed at
         :meth:`spawn`, so DATA's bound never outgrows the stop grace and the
         relay timeout fixed with it. The terminal's hold store is named when
-        there is one. The
+        there is one. DATA's control session reads the record from the
+        directory this process resolves and acts as this process's identity:
+        in a container both are already bound, and on a host they are
+        rendered here, so DATA follows the record the terminal owns. The
         reachability the previous DATA stated last is taken here too
         (:func:`carried_reach`) and rendered only while the record is the one
         it was stated for.
@@ -845,6 +849,10 @@ class CanopySidecar:
         if config_path:
             env["CONFIG_FILE"] = config_path
             env["OSPREY_CONFIG"] = config_path
+        state_dir = posture_store.state_dir()
+        if state_dir is not None:
+            env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] = str(state_dir)
+        env[AUDIT_IDENTITY_ENV] = acting_identity()
         try:
             vole_bytes_max = int(settings.get("vole_bytes_max", DEFAULT_VOLE_BYTES_MAX))
         except (TypeError, ValueError):
