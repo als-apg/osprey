@@ -21,7 +21,7 @@
        {
         "class": "char",
         "rows": [
-         "2026-12-03T22:23:00Z"
+         "2026-12-04T03:36:35Z"
         ],
         "size": [
          1,
@@ -180,8 +180,8 @@
         "FamName",
         "Length",
         "K",
-        "PolynomA",
-        "PolynomB",
+        "Skew",
+        "Normal",
         "MaxOrder",
         "NumIntSteps",
         "PassMethod"
@@ -307,8 +307,8 @@
         "BendingAngle",
         "EntranceAngle",
         "ExitAngle",
-        "PolynomA",
-        "PolynomB",
+        "Skew",
+        "Normal",
         "MaxOrder",
         "NumIntSteps",
         "PassMethod"

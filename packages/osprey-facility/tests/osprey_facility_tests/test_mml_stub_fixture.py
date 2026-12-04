@@ -283,7 +283,7 @@ def outputs() -> list[Path]:
     """Every file the self-test wrote."""
     return [
         p
-        for case in ("main", "shadow", "defaults", "readings")
+        for case in ("main", "shadow", "defaults", "readings", "roots")
         for p in (FIXTURE / case).rglob("*")
         if p.is_file()
     ] + [FIXTURE / "selftest.txt", FIXTURE / "sources.sha256"]
@@ -483,6 +483,56 @@ class TestReplacedReadings:
         assert (driver["exit"], driver["timed_out"]) == (0, False)
 
 
+#: The last frame of the session with no observer: its entry file.
+ROOTS_ENTRY = f"{M}/stb_roots.m:11"
+
+
+class TestTheSessionWithNoObserver:
+    def test_each_write_states_its_site_from_the_roots(self):
+        chain = [f"{L}/stb_setpvonline.m:6", f"{G}/stb_setpv.m:6", f"{G}/stb_setsp.m:4"]
+        assert numbered(FIXTURE / "roots/stubs/writes") == [
+            write("lcaPut", "SYN01:SP", [1.5], "wait", f"{M}/stb_write.m:3",
+                  [*chain, f"{M}/stb_write.m:3", ROOTS_ENTRY], NO_ENTRY),
+            write("lcaPut", "SYN02:SP", [2.5], "wait", f"{M}/stb_write.m:3",
+                  [*chain, f"{M}/stb_write.m:3", ROOTS_ENTRY], NO_ENTRY),
+            write("lcaPutNoWait", "SYN:Mode", "fast", "nowait", f"{M}/stb_write.m:4",
+                  [f"{L}/stb_setpvonline.m:4", f"{G}/stb_setpv.m:6", f"{M}/stb_write.m:4",
+                   ROOTS_ENTRY], NO_ENTRY),
+            write("lcaPut", "SYN:A", [10.0], "wait", f"{M}/stb_write.m:5",
+                  [f"{L}/stb_setpvonline.m:6", f"{M}/stb_write.m:5", ROOTS_ENTRY], NO_ENTRY),
+            write("lcaPut", "SYN:B", [20.0], "wait", f"{M}/stb_write.m:5",
+                  [f"{L}/stb_setpvonline.m:6", f"{M}/stb_write.m:5", ROOTS_ENTRY], NO_ENTRY),
+        ]  # fmt: skip
+
+    def test_the_writes_are_those_of_the_observed_session_but_for_the_entry(self):
+        """Same call, same site and chain; the observer's entry frame and the
+        generic entry a write joins are what only an observed session has."""
+        observed = numbered(FIXTURE / "main/stubs/writes")[:5]
+        alone = numbered(FIXTURE / "roots/stubs/writes")
+        for a, b in zip(alone, observed, strict=True):
+            assert a["stack"][:-1] == b["stack"][:-2]
+            assert {k: v for k, v in a.items() if k not in ("stack", "entry")} == {
+                k: v for k, v in b.items() if k not in ("stack", "entry")
+            }
+
+    def test_the_placement_states_its_site_from_the_roots(self):
+        assert numbered(FIXTURE / "roots/stubs/places") == [
+            {"site": f"{M}/stb_roots.m:10", "names": [5.0], "shadowed": []}
+        ]
+
+    def test_no_site_is_a_whole_path(self):
+        for folder in ("writes", "places"):
+            for item in numbered(FIXTURE / "roots/stubs" / folder):
+                sites = [item["site"], *item.get("stack", [])]
+                assert all(site.startswith("<") for site in sites), sites
+
+    def test_the_session_ended_by_itself_and_wrote_no_observer_record(self):
+        session = load_json(FIXTURE / "roots/session.json")
+        assert (session["exit"], session["timed_out"]) == (0, False)
+        assert sorted(p.name for p in (FIXTURE / "roots").iterdir()) == ["session.json", "stubs"]
+        assert sorted(p.name for p in (FIXTURE / "roots/stubs").iterdir()) == ["places", "writes"]
+
+
 class TestTheSelfTest:
     def test_every_check_passed(self):
         lines = (FIXTURE / "selftest.txt").read_text(encoding="ascii").splitlines()
@@ -491,11 +541,12 @@ class TestTheSelfTest:
         assert failed == []
         assert "failed: 0" in lines
         assert f"checks: {len(passed)}" in lines
-        # One check of the syntax session, three of each recording session.
+        # One check of the syntax session, three of each recording session and
+        # three of the session with no observer.
         assert "pass every shipped file parses" in passed
-        assert len(passed) == 1 + 3 * sum(
-            (FIXTURE / case).is_dir() for case in selftest_module().CASES
-        )
+        module = selftest_module()
+        sessions = [*module.CASES, module.ROOTS_CASE]
+        assert len(passed) == 1 + 3 * sum((FIXTURE / case).is_dir() for case in sessions)
 
     def test_the_fixture_names_no_host_path(self):
         text = "".join(p.read_text(encoding="utf-8") for p in outputs())
@@ -537,6 +588,17 @@ class TestTheConfiguration:
         entry = (FIXTURE / "copy/machine/stb_roots.m").read_text(encoding="utf-8")
         assert "config.roots = struct('copy', copy, 'harness', harness);" in entry
         assert "mml_observe" not in entry
+
+    def test_the_arm_refuses_roots_before_it_sets_any(self):
+        """Held on the source text alone: no session of the self-test hands
+        roots with the observer armed, so the refusal itself has not run."""
+        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        code = arm[arm.index("given = option(config, 'roots');") :]
+        asked = code.index("[~, armed] = mml_observe_roots();")
+        refused = code.index("'roots is for a session that does not arm the observer")
+        set_ = code.index("mml_observe_roots(struct('copy'")
+        assert asked < code.index("if armed") < refused < set_
+        assert code.count("mml_observe_roots(struct(") == 1
 
     def test_the_roots_are_made_by_one_piece_of_code(self):
         """The observer's arm and the stand-ins' arm hand their roots to one

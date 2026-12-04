@@ -12,5 +12,8 @@ pass the defaults session ran to its end
 pass the readings session ends by itself
 pass the readings session exits 0
 pass the readings session ran to its end
-checks: 13
+pass the roots session ends by itself
+pass the roots session exits 0
+pass the roots session wrote its records
+checks: 16
 failed: 0
