@@ -38,7 +38,7 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "5336ca1a43c511e02916f59d75a32fd28013039a",  # osprey:not-a-port (a sha)
+    "canopy": "be696b4599a2f12038aecdb71b0cffba07bc34b0",  # osprey:not-a-port (a sha)
     "PyDMConverter": "c3a6568c39abf47a8f4ed2ead5e279a96531928d",
 }
 
@@ -80,7 +80,7 @@ PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
     "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.6",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev538+g5336ca1a4",
+    "canopy.version": "0.0.2.dev539+gbe696b459",
     "PyDMConverter.version": "1.1.2.dev3+gc3a6568c3",
 }
 
