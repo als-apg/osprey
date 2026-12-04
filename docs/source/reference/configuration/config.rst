@@ -587,7 +587,7 @@ Documentation and feedback keys
    * - ``web.sidecar_ready_timeout_s``
      - ``60``
      - Seconds the terminal waits for a panel that runs its own server (the
-       **JUPYTER** and **CANOPY** tabs) to answer before it greys that tab. The terminal starts
+       **JUPYTER** and **SCREENS** tabs) to answer before it greys that tab. The terminal starts
        serving once the panel answers or the wait passes, so a larger value also
        lengthens a start in which the panel fails. A value that is not a
        positive number is refused with a warning, and 60 applies.
