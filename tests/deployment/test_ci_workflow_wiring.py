@@ -5211,11 +5211,14 @@ COMBOBOX_BROWSER_TEST_FILE = "tests/interfaces/bluesky_web/test_channel_combobox
 HISTORY_BROWSER_TEST_FILE = "tests/interfaces/history/test_history_page_browser.py"
 
 #: The browser suites (h) and its siblings each pin by name: the login flow, the
-#: channel combobox and the history page.
+#: channel combobox, the history page, and the Requests flows and their
+#: wall-clock bound.
 _NAMED_BROWSER_TEST_FILES = [
     AUTH_BROWSER_TEST_FILE,
     COMBOBOX_BROWSER_TEST_FILE,
     HISTORY_BROWSER_TEST_FILE,
+    "tests/interfaces/web_terminal/test_requests_browser.py",
+    "tests/interfaces/web_terminal/test_requests_wallclock.py",
 ]
 
 
@@ -5475,6 +5478,74 @@ def test_no_container_backed_suite_runs_in_the_parallel_step__mutation_moves_one
     step = _find_named_step(mutated, BROWSER_JOB, BROWSER_RUN_STEP)
     step["run"] = step["run"].replace(f"--ignore={AUTH_BROWSER_TEST_FILE}", "")
     assert _parallel_step_container_suites(mutated) == [AUTH_BROWSER_TEST_FILE]
+
+
+# ---------------------------------------------------------------------------
+# (h3c) the Requests dialog's wall-clock bound runs alone, serially, in the job
+# that installs the browser: four workers sharing the runner would time each
+# other, and a skip (no chromium) would report the bound green having timed
+# nothing
+# ---------------------------------------------------------------------------
+
+REQUESTS_BROWSER_TEST_FILE = "tests/interfaces/web_terminal/test_requests_browser.py"
+REQUESTS_WALLCLOCK_TEST_FILE = "tests/interfaces/web_terminal/test_requests_wallclock.py"
+REQUESTS_WALLCLOCK_STEP = "Run the Requests wall-clock bound serially"
+
+
+def _requests_wallclock_problems(wf: dict[str, Any]) -> list[str]:
+    """What keeps the wall-clock step from timing the bound alone and serially."""
+    step = _find_named_step(wf, BROWSER_JOB, REQUESTS_WALLCLOCK_STEP)
+    run = re.sub(r"\\\n[ \t]*", " ", step["run"])
+    problems = []
+    if _modules_collected_by(step["run"]) != {REQUESTS_WALLCLOCK_TEST_FILE}:
+        problems.append("collects more or less than the wall-clock file")
+    if re.search(r"(?:^|\s)(?:-n|--numprocesses|--dist)(?:[\s=]|$)", run):
+        problems.append("parallel")
+    if "-p no_skips" not in run:
+        problems.append("a skip passes")
+    parallel = _find_named_step(wf, BROWSER_JOB, BROWSER_RUN_STEP)["run"]
+    if REQUESTS_WALLCLOCK_TEST_FILE in _modules_collected_by(parallel):
+        problems.append("also in the parallel step")
+    return problems
+
+
+def test_the_requests_wallclock_bound_runs_alone_and_serially(workflow: dict[str, Any]) -> None:
+    assert _requests_wallclock_problems(workflow) == []
+    assert REQUESTS_BROWSER_TEST_FILE in _modules_collected_by(
+        _find_named_step(workflow, BROWSER_JOB, BROWSER_RUN_STEP)["run"]
+    )
+
+
+def test_the_requests_wallclock_bound_runs_alone__mutation_adds_workers() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    step = _find_named_step(mutated, BROWSER_JOB, REQUESTS_WALLCLOCK_STEP)
+    step["run"] = step["run"].replace("uv run pytest ", "uv run pytest -n 4 ", 1)
+    assert _requests_wallclock_problems(mutated) == ["parallel"]
+
+
+def test_the_requests_wallclock_bound_runs_alone__mutation_drops_the_parallel_ignore() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    step = _find_named_step(mutated, BROWSER_JOB, BROWSER_RUN_STEP)
+    before = step["run"]
+    step["run"] = before.replace(f"--ignore={REQUESTS_WALLCLOCK_TEST_FILE}", "")
+    assert step["run"] != before, "no ignore for the wall-clock file — mutation is stale"
+    assert _requests_wallclock_problems(mutated) == ["also in the parallel step"]
+
+
+def test_the_requests_wallclock_bound_runs_alone__mutation_shares_the_step() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    step = _find_named_step(mutated, BROWSER_JOB, REQUESTS_WALLCLOCK_STEP)
+    step["run"] = step["run"].replace(
+        REQUESTS_WALLCLOCK_TEST_FILE, f"{REQUESTS_WALLCLOCK_TEST_FILE} {REQUESTS_BROWSER_TEST_FILE}"
+    )
+    assert "collects more or less than the wall-clock file" in _requests_wallclock_problems(mutated)
+
+
+def test_the_requests_wallclock_bound_runs_alone__mutation_lets_a_skip_pass() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    step = _find_named_step(mutated, BROWSER_JOB, REQUESTS_WALLCLOCK_STEP)
+    step["run"] = step["run"].replace("-p no_skips", "")
+    assert _requests_wallclock_problems(mutated) == ["a skip passes"]
 
 
 # ---------------------------------------------------------------------------
@@ -18195,6 +18266,8 @@ _NO_SKIPS_PARTIAL = "--no-skips-allow-partial"
 NO_SKIPS_GATED: dict[str, tuple[str, ...] | None] = {
     # Its container-backed suites skip by design on a runner without the image.
     BROWSER_AGENT_JOB: ("Run the watchdog browser suite",),
+    # A wall-clock bound that skipped has timed nothing; the parallel lane is not gated.
+    BROWSER_JOB: ("Run the Requests wall-clock bound serially",),
     NO_MODEL_JOB: None,
     RECORD_E2E_JOB: None,
     GCHAT_JOB: None,

@@ -990,7 +990,18 @@ jobs:
           --ignore=tests/interfaces/web_terminal/test_auth_login_browser.py \
           --ignore=tests/interfaces/web_terminal/test_ariel_embedded_agent_browser.py \
           --ignore=tests/interfaces/design_system/test_visual.py \
+          --ignore=tests/interfaces/web_terminal/test_requests_wallclock.py \
           -v --tb=short
+
+    # Serial, after the parallel lane: the Requests dialog's 200-request bound is a time, and four
+    # workers sharing the runner would time each other. A skip fails the step.
+    - name: Run the Requests wall-clock bound serially
+      timeout-minutes: 10
+      env:
+        PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
+      run: |
+        uv run pytest tests/interfaces/web_terminal/test_requests_wallclock.py -m browser -v --tb=short \
+          -p no_skips --no-skips-message "the Requests wall-clock bound ran; nothing skipped"
 
   visual-theming-agent:
     # Playwright.
