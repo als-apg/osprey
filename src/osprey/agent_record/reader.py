@@ -88,12 +88,15 @@ from typing import Any, Protocol
 from osprey.agent_record.attribution import Attribution, is_run_accept
 from osprey.agent_record.contract import (
     CHUNK_PART_FIELD,
+    FEEDBACK_REQUEST_KIND_FIELD,
     KIND_ANSWER,
     KIND_AUDIT,
     KIND_BRIDGE_TURN,
     KIND_DEBUG,
     KIND_DECISION,
+    KIND_FEEDBACK,
     KIND_PROMPT,
+    KIND_REQUEST,
     KIND_RUN,
     KIND_SUBAGENT,
     KIND_TOOL_CALL,
@@ -105,6 +108,7 @@ from osprey.agent_record.contract import (
     RUN_ACCEPT,
     RUN_KEY_PREFIX,
     RUN_TERMINAL,
+    STANDING_FIELD,
     SURFACE_FIELD,
     UNSPLIT,
     All,
@@ -134,6 +138,8 @@ from osprey.agent_record.identities import (
     transcript_roots,
 )
 from osprey.bluesky_tool_names import QUEUE_ADD, QUEUE_START
+from osprey.requests import state as request_state
+from osprey.requests.access import visible as request_visible
 
 __all__ = [
     "BRIDGE_TURNS",
@@ -142,6 +148,7 @@ __all__ = [
     "PREFLIGHT_MATCH_SECONDS",
     "QUEUE_SUBMIT_TOOLS",
     "READ_SECONDS",
+    "REQUEST_ROWS",
     "SCAN_ROWS",
     "SESSION_ROWS",
     "SOURCE_FIELD",
@@ -169,6 +176,8 @@ PAGE_ROWS = 500
 SESSION_ROWS = 200
 #: Turns one bridge history holds: the bridges' own history window.
 BRIDGE_TURNS = 100
+#: Requests one request list holds, newest filed first.
+REQUEST_ROWS = 1000
 #: Rows one read scans from the backend before it stops and answers incomplete.
 SCAN_ROWS = 100_000
 #: Body and text bytes one answer carries before it stops and answers incomplete.
@@ -278,6 +287,7 @@ class Limits:
 
     rows: int = PAGE_ROWS
     sessions: int = SESSION_ROWS
+    requests: int = REQUEST_ROWS
     scan_rows: int = SCAN_ROWS
     bytes: int = MAX_BYTES
     seconds: float = READ_SECONDS
@@ -665,6 +675,45 @@ def _final_answer(nodes: Sequence[TimelineNode]) -> tuple[str | None, bool]:
     whole = all(not i.incomplete for i in tail)
     texts = [i.body.get("text") for i in tail if i.body is not None]
     return "\n".join(t for t in texts if isinstance(t, str)), whole
+
+
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+
+#: The fields of a feedback entry the request fold reads (D4); the rest, its
+#: session context and scrollback, only :meth:`RecordReader.request_get` loads.
+FEEDBACK_LIGHT_FIELDS = frozenset({FEEDBACK_REQUEST_KIND_FIELD, STANDING_FIELD, "excerpt", "text"})
+#: The kinds the request fold reads.
+_REQUEST_FOLD_KINDS = frozenset({KIND_REQUEST, KIND_FEEDBACK})
+
+
+def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, Any]:
+    """One folded request as the request reads answer it, with ``unread``."""
+    return {
+        "id": request.id,
+        "kind": request.kind,
+        "title": request.title,
+        "text": request.text,
+        "sender": request.sender,
+        "filed_at": _iso(request.filed_at),
+        "origin": request.origin,
+        "facts": _jsonable(dict(request.facts)),
+        "subject_key": request.subject_key,
+        "client_token": request.client_token,
+        "state": request.state,
+        "decided_by": request.decided_by,
+        "decided_at": _iso(request.decided_at),
+        "reason": request.reason,
+        "closed_at": _iso(request.closed_at),
+        "thread": [
+            {"author": m.author, "at": _iso(m.at), "text": m.text, "via": m.via}
+            for m in request.thread
+        ],
+        "mirror": None if request.mirror is None else _jsonable(dict(request.mirror)),
+        "seeded": request.seeded,
+        "unread": unread,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1675,5 +1724,142 @@ class RecordReader:
             if source is not None:
                 items = [i for i in items if i.entry.body.get(SOURCE_FIELD) == source]
             return self._page(ctx, items, self._rows(limit, self.limits.rows))
+
+        return self._answer(scope, wait, build)
+
+    # -- requests -------------------------------------------------------------
+
+    def _request_caller(self, scope: Scope, person: str | None, receiver: bool) -> tuple[str, bool]:
+        """Who reads requests and whether as a receiver: ``Own`` reads as its person,
+        ``All`` as *person* and always as a receiver (D6).
+
+        Raises:
+            ValueError: For a ``Source`` or ``Reader`` scope: requests are read
+                by a person or by an ``All`` caller, never by a source's or a
+                named reader's view (a reader holding the kind reads the
+                entries through :meth:`entries`).
+        """
+        if isinstance(scope, Own):
+            return scope.person, receiver
+        if isinstance(scope, All):
+            return person or "", True
+        raise ValueError(f"{scope!r} reads no requests: only Own and All do")
+
+    def _request_entries(self, ctx: _Ctx) -> list[Entry]:
+        """Every ``request`` entry, and the light fields of every stamped feedback entry.
+
+        Rows are deduplicated and reassembled as everywhere else; a chunk set
+        with a missing chunk is left out and makes the answer incomplete. A
+        feedback entry's heavy fields are dropped here, so nothing past this
+        point counts them.
+        """
+        rows = self._select(ctx, ScopeFilter(kinds=_REQUEST_FOLD_KINDS), Query(), newest=True)
+        groups: dict[str, list[Entry]] = {}
+        seen: set[tuple[str, int]] = set()
+        for row in rows:
+            if row.unique_key in seen:
+                continue
+            seen.add(row.unique_key)
+            groups.setdefault(row.key, []).append(row)
+        entries: list[Entry] = []
+        for chunks in groups.values():
+            if self._out_of_time(ctx):
+                break
+            whole = reassemble(chunks)
+            if whole.body is None:
+                ctx.incomplete("an entry's chunk set is incomplete")
+                continue
+            body: Mapping[str, Any] = whole.body
+            if whole.first.kind == KIND_FEEDBACK:
+                if FEEDBACK_REQUEST_KIND_FIELD not in body:
+                    continue
+                body = {k: v for k, v in body.items() if k in FEEDBACK_LIGHT_FIELDS}
+            entries.append(replace(whole.first, body=body, chunk=UNSPLIT))
+        return entries
+
+    def _visible_requests(
+        self, ctx: _Ctx, person: str, receiver: bool
+    ) -> tuple[list[tuple[request_state.Request, bool]], list[Entry]]:
+        """The requests *person* may read, newest filed first, each with ``unread``."""
+        entries = self._request_entries(ctx)
+        folded = request_state.fold(entries, now=self._now())
+        seen = [e for e in entries if e.kind == KIND_REQUEST]
+        shown = [
+            (request, request_state.unread_for(request, person, seen))
+            for request in folded.values()
+            if request_visible(request, person, receiver=receiver)
+        ]
+        shown.sort(key=lambda pair: (pair[0].filed_at, pair[0].id), reverse=True)
+        return shown, entries
+
+    def requests_list(
+        self,
+        scope: Scope,
+        *,
+        person: str | None = None,
+        receiver: bool = False,
+        wait: WaitMark | None = None,
+    ) -> ReadAnswer:
+        """The requests the caller may read (D6), newest filed first, each with ``unread``.
+
+        ``data`` is ``{"requests": [...]}``. An ``Own`` scope reads as its
+        person, a receiver when *receiver* says so; an ``All`` scope reads
+        every request, judging ``unread`` for *person*. Only the light fields
+        of a feedback entry are read, and the list has its own bound
+        (:attr:`Limits.requests`), so a Problem's context never cuts it short.
+        """
+        caller, as_receiver = self._request_caller(scope, person, receiver)
+
+        def build(ctx: _Ctx) -> tuple[Any, bool]:
+            shown, _ = self._visible_requests(ctx, caller, as_receiver)
+            rows = [_request_json(r, unread=unread) for r, unread in shown]
+            page, more = self._page(ctx, rows, self.limits.requests)
+            return {"requests": page}, more
+
+        return self._answer(scope, wait, build)
+
+    def request_get(
+        self,
+        scope: Scope,
+        request_id: str,
+        *,
+        person: str | None = None,
+        receiver: bool = False,
+        wait: WaitMark | None = None,
+    ) -> ReadAnswer:
+        """One request the caller may read, with ``unread`` and ``context``.
+
+        ``context`` is ``[feedback entry]`` for a Problem filed through
+        Feedback, its whole body loaded here (D6), and ``None`` for every other
+        request. ``data`` is ``None`` when there is no such request or the
+        caller may not read it.
+        """
+        if not isinstance(request_id, str) or not request_id:
+            raise ValueError("request_get needs a request id")
+        caller, as_receiver = self._request_caller(scope, person, receiver)
+
+        def build(ctx: _Ctx) -> tuple[Any, bool]:
+            shown, entries = self._visible_requests(ctx, caller, as_receiver)
+            found = next(((r, u) for r, u in shown if r.id == request_id), None)
+            if found is None:
+                return None, False
+            request, unread = found
+            answer = _request_json(request, unread=unread)
+            answer["context"] = None
+            filing = next((e for e in entries if e.key == request_id), None)
+            if filing is not None and filing.kind == KIND_FEEDBACK:
+                loaded = self._load(
+                    ctx,
+                    ScopeFilter(kinds=frozenset({KIND_FEEDBACK})),
+                    Query(keys=frozenset({request_id})),
+                )
+                if loaded and loaded[0].incomplete:
+                    ctx.incomplete(f"entry {request_id!r} is incomplete: a chunk is missing")
+                elif loaded:
+                    context, _ = self._page(ctx, loaded[:1], 1)
+                    answer["context"] = context or None
+            if not self._admit(ctx, {k: v for k, v in answer.items() if k != "context"}):
+                return None, False
+            return answer, False
 
         return self._answer(scope, wait, build)

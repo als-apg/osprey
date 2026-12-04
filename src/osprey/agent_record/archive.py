@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from osprey.agent_record.contract import RecordBackend, RecordBackendError
+from osprey.agent_record.contract import RecordBackend, RecordBackendError, oldest_whole_day
 from osprey.services.archive.manifest import AGENT_RECORD_DAY, load_state
 from osprey.services.archive.run import ArchiveTree, file_record
 
@@ -70,15 +70,21 @@ def unexported_days(oldest: date | None, today: date, done: set[date]) -> list[d
 
 
 def oldest_arrival_day(record: RecordBackend) -> date | None:
-    """The oldest arrival day *record* holds; ``None`` when it holds no entry.
+    """The oldest arrival day *record* holds whole; ``None`` when it holds no entry.
+
+    A day before retention's last cutoff, which holds only the entries of
+    requests retention spared, does not count
+    (:func:`~osprey.agent_record.contract.oldest_whole_day`): the export never
+    writes such a day again and retention never walks it again.
 
     Raises:
-        RecordBackendError: If the record's health is not ok, so it cannot say.
+        RecordBackendError: If the record's health is not ok, so it cannot say,
+            or its state cannot be read.
     """
     health = record.health()
     if not health.ok:
         raise RecordBackendError(f"the record cannot say which days it holds: {health.detail}")
-    return health.oldest_arrival_day
+    return oldest_whole_day(health.oldest_arrival_day, record)
 
 
 def _export_day(record: RecordBackend, tree: ArchiveTree, day: date) -> None:

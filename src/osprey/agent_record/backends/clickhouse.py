@@ -157,14 +157,21 @@ class ClickHouseBackend:
 
     # ------------------------------------------------------------------ transport
 
-    def _post(self, sql: str, what: str, *, data: bytes = b"") -> httpx.Response:
+    def _post(
+        self,
+        sql: str,
+        what: str,
+        *,
+        data: bytes = b"",
+        settings: Mapping[str, str] | None = None,
+    ) -> httpx.Response:
         if self._closed:
             raise RecordBackendUnavailable(f"the agent record store {self.url} is closed")
         content = sql.encode("utf-8") + (b"\n" + data if data else b"")
         try:
             response = self._client.post(
                 self.url,
-                params=_SETTINGS,
+                params={**_SETTINGS, **(settings or {})},
                 content=content,
                 headers={"X-ClickHouse-User": self._user, "X-ClickHouse-Key": self._password},
             )
@@ -280,25 +287,61 @@ class ClickHouseBackend:
             {**row, "ts": _read_time(row["ts"]), "inserted_at": _read_time(row["inserted_at"])}
         )
 
-    def delete_arrived_before(self, day: date) -> int:
-        """Drop every arrival-day partition before *day*; the count of entries dropped."""
+    def delete_arrived_before(self, day: date, spare: Iterable[str] = ()) -> int:
+        """Drop the entries of every arrival day before *day* whose key is not in
+        *spare*; the count of entries dropped.
+
+        A day that holds no spared key is dropped as a whole partition; on a
+        day that does, the other entries are deleted by a mutation the call
+        waits for.
+        """
         if not isinstance(day, date):
             raise RecordBackendError(f"delete_arrived_before needs a date, not {day!r}")
+        before = f"toDate(inserted_at) < toDate({ddl.quote(day.isoformat())})"
         with self._lock:
             days = self._rows(
                 f"SELECT toString(toDate(inserted_at)) AS day, count() AS n FROM {_ENTRIES}"
-                f" WHERE toDate(inserted_at) < toDate({ddl.quote(day.isoformat())})"
-                " GROUP BY day ORDER BY day",
+                f" WHERE {before} GROUP BY day ORDER BY day",
                 "delete",
             )
+            kept = self._spared_by_day(before, set(spare)) if days else {}
             dropped = 0
             for row in days:
+                label = str(row["day"])
+                held = kept.get(label)
+                if not held:
+                    self._post(
+                        f"ALTER TABLE {_ENTRIES} DROP PARTITION {ddl.quote(label)}",
+                        f"delete of arrival day {label}",
+                    )
+                    dropped += int(row["n"])
+                    continue
+                keys, rows_kept = held
                 self._post(
-                    f"ALTER TABLE {_ENTRIES} DROP PARTITION {ddl.quote(str(row['day']))}",
-                    f"delete of arrival day {row['day']}",
+                    f"ALTER TABLE {_ENTRIES} DELETE IN PARTITION {ddl.quote(label)}"
+                    f" WHERE key NOT IN {_strings(keys)}",
+                    f"delete of arrival day {label}",
+                    settings={"mutations_sync": "2"},
                 )
-                dropped += int(row["n"])
+                dropped += int(row["n"]) - rows_kept
         return dropped
+
+    def _spared_by_day(self, before: str, spare: set[str]) -> dict[str, tuple[set[str], int]]:
+        """Per arrival day matching *before*: the spared keys it holds and their row count."""
+        held: dict[str, tuple[set[str], int]] = {}
+        keys = sorted(spare)
+        for start in range(0, len(keys), _BATCH):
+            rows = self._rows(
+                f"SELECT toString(toDate(inserted_at)) AS day, key, count() AS n"
+                f" FROM {_ENTRIES} WHERE {before}"
+                f" AND key IN {_strings(keys[start : start + _BATCH])} GROUP BY day, key",
+                "delete's spared keys",
+            )
+            for row in rows:
+                found, n = held.get(str(row["day"]), (set(), 0))
+                found.add(str(row["key"]))
+                held[str(row["day"])] = (found, n + int(row["n"]))
+        return held
 
     def export_parquet(self, arrival_day: date, dest: Path) -> int:
         """Write the entries of one arrival day to *dest* as Parquet; the row count.

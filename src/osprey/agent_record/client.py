@@ -18,6 +18,12 @@ takes:
     A ``Source`` login's narrowing to one session or to a set of run ids.
     The service refuses either on any other login.
 
+Two reads answer for the login's own standing and are named apart, in
+:data:`REQUEST_READ_NAMES`: :meth:`RecordClient.requests_list` (the requests
+the login may read, with its ``caller_is_person``, ``caller_is_receiver``,
+the deployment's ``receiver_posture`` and ``mirror_tracker``) and
+:meth:`RecordClient.request_get` (one request, with a Problem's ``context``).
+
 Two calls are not reads: :meth:`RecordClient.health_sources` answers the
 service's ``GET /health/sources`` report as ``data`` (any login may ask), and
 :meth:`RecordClient.export` runs ``POST /jobs/export`` and answers the days
@@ -55,6 +61,7 @@ from osprey.agent_record.reader import READ_SECONDS, WAIT_SECONDS
 __all__ = [
     "DEFAULT_TIMEOUT",
     "READ_NAMES",
+    "REQUEST_READ_NAMES",
     "URL_ENV",
     "ClientAnswer",
     "RecordClient",
@@ -82,6 +89,10 @@ READ_NAMES = (
     "bridge_history",
     "entries",
 )
+
+#: The request reads, named as the service's routes; the service answers them
+#: for the login's own standing (D5, D6).
+REQUEST_READ_NAMES = ("requests_list", "request_get")
 
 _READ_PATH = "/v1/read/"
 
@@ -479,3 +490,14 @@ class RecordClient:
         before *limit* counts."""
         args = {"kind": kind, "since": since, "limit": limit, "source": source}
         return self._read("entries", args, wait, narrow_session, narrow_runs)
+
+    def requests_list(self, *, wait: Drain | WaitMark | None = None) -> ClientAnswer:
+        """The requests this login may read, newest filed first, each with ``unread``;
+        ``data`` also carries ``caller_is_person``, ``caller_is_receiver``,
+        ``receiver_posture`` and ``mirror_tracker``."""
+        return self._read("requests_list", {}, wait, None, ())
+
+    def request_get(self, request_id: str, *, wait: Drain | WaitMark | None = None) -> ClientAnswer:
+        """One request with ``unread`` and ``context``; ``data`` is ``None`` when
+        this login may not read it."""
+        return self._read("request_get", {"id": request_id}, wait, None, ())

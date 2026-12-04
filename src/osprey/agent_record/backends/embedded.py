@@ -315,12 +315,23 @@ class EmbeddedBackend:
     def _entry(row: tuple[Any, ...]) -> Entry:
         return entry_from_row(dict(zip(ENTRY_COLUMNS, row, strict=True)))
 
-    def delete_arrived_before(self, day: date) -> int:
-        """Drop every entry whose arrival day is before *day*; the count dropped."""
+    def delete_arrived_before(self, day: date, spare: Iterable[str] = ()) -> int:
+        """Drop every entry whose arrival day is before *day* and whose key is not
+        in *spare*; the count dropped."""
+        kept = sorted(set(spare))
         with self._lock:
             con = self._connection()
             try:
-                result = con.execute("DELETE FROM entries WHERE arrival_day < ?", [day]).fetchone()
+                if kept:
+                    result = con.execute(
+                        "DELETE FROM entries WHERE arrival_day < ?"
+                        " AND NOT list_contains(?::VARCHAR[], key)",
+                        [day, kept],
+                    ).fetchone()
+                else:
+                    result = con.execute(
+                        "DELETE FROM entries WHERE arrival_day < ?", [day]
+                    ).fetchone()
             except duckdb.Error as exc:
                 raise RecordBackendError(f"delete from {self.path} failed: {exc}") from exc
         return int(result[0]) if result else 0

@@ -10,8 +10,9 @@ engine, no TTL and no person column. Its ``ORDER BY (identity, session_id,
 key, chunk_index)`` is permanent: a change of the sorting key, the partition
 key or a column's type is a migration, never something a stage applies in
 place. ``PARTITION BY toDate(inserted_at)`` makes one partition per arrival
-day, so retention drops whole days with ``DROP PARTITION`` and an export reads
-one partition. Uniqueness of ``(key, chunk_index)`` is the backend's job (it
+day, so retention drops whole days with ``DROP PARTITION`` (a day that holds
+entries of a spared request is cut down by a mutation instead) and an export
+reads one partition. Uniqueness of ``(key, chunk_index)`` is the backend's job (it
 checks before it inserts), because no MergeTree enforces it.
 
 **The state table** ``state`` is a ``ReplacingMergeTree(version)`` keyed by

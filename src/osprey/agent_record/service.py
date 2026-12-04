@@ -27,6 +27,20 @@ runs. It hosts:
     (a malformed ``after`` cursor too), or one the method does not take,
     answers 400.
 
+``GET /v1/read/requests_list`` and ``GET /v1/read/request_get?id=<id>``
+    The request reads (:data:`REQUEST_READS`), answered for the caller's grant
+    as it is now (D5, D6). A terminal or the host identity reads as its
+    person, a receiver when its grant carries ``request_receiver``; the
+    operator, and the history login reading for ``all``, read every request;
+    the history login reading for ``own:<person>`` reads as that person's
+    grant. Any other login is refused 403. ``requests_list`` adds to its
+    ``data`` the caller's ``caller_is_person`` and ``caller_is_receiver``,
+    the deployment's ``receiver_posture`` (``present`` while any grant
+    receives requests, else ``none``) and ``mirror_tracker``, the display
+    name of ``requests.mirror.tracker`` or ``null``. ``request_get`` answers
+    one request with its ``context`` (a Problem's feedback entry), ``data:
+    null`` when the caller may not read it.
+
 ``GET /health``
     Unauthenticated: 200 ``{"status": "ok", "jobs_ready": <bool>}``, where
     ``jobs_ready`` turns true once the jobs' start-up run has finished
@@ -99,7 +113,10 @@ runs three tasks: the transcript tailer, the spool consumer (a pass every
 :data:`SPOOL_INTERVAL_S` and right after each accepted OTLP batch) and the
 jobs (:mod:`osprey.agent_record.scheduler`): export, then retention, once at
 start and then daily, in a worker thread so neither start-up nor a read ever
-waits on them. Shutdown cancels the tasks, waits for a job thread still
+waits on them. With ``requests.mirror.tracker`` set and its token
+variable non-empty, a fourth task runs the tracker mirror
+(:mod:`osprey.requests.mirror`) on its own short interval, apart from the
+daily jobs; it is the one writer that appends to the backend directly. Shutdown cancels the tasks, waits for a job thread still
 running, and closes the backend the lifespan opened; an injected backend is
 the caller's to close.
 
@@ -168,7 +185,7 @@ import math
 import os
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -216,6 +233,8 @@ from osprey.agent_record.ingest.otlp import (
 from osprey.agent_record.ingest.spool import SegmentMark, SpoolConsumer, SpoolHealth
 from osprey.agent_record.ingest.tailer import POLL_INTERVAL_S, FileMark, TranscriptTailer
 from osprey.agent_record.reader import ReadAnswer, RecordReader
+from osprey.requests import mirror
+from osprey.requests.config import requests_settings
 from osprey.utils.bearer import credential_bytes
 
 logger = logging.getLogger(__name__)
@@ -233,6 +252,7 @@ __all__ = [
     "JOBS_CLOCK_ENV",
     "READ_METHODS",
     "RECORD_DIR_ENV",
+    "REQUEST_READS",
     "REFUSALS_WINDOW",
     "SPOOL_INTERVAL_S",
     "SPOOL_ROOT_ENV",
@@ -307,6 +327,18 @@ READ_METHODS: Mapping[str, _Method] = {
     "bridge_history": _Method(optional=("conversation", "since", "limit")),
     "entries": _Method(("kind",), ("since", "limit", "source")),
 }
+
+
+#: The request reads, ``/v1/read/<name>``: each answers for the caller's own
+#: standing, which the service resolves from the grant (D5, D6).
+REQUEST_READS: Mapping[str, _Method] = {
+    "requests_list": _Method(),
+    "request_get": _Method(("id",)),
+}
+
+#: ``receiver_posture`` while some grant receives requests, and while none does.
+POSTURE_PRESENT = "present"
+POSTURE_NONE = "none"
 
 
 class _Refused(Exception):
@@ -718,6 +750,39 @@ def _written_by(config: Mapping[str, Any], grant: ids.CredentialGrant, value: st
         raise _Refused(400, str(exc)) from None
 
 
+@dataclass(frozen=True)
+class _RequestCaller:
+    """Who a request read answers for, resolved from the grant as it is now."""
+
+    person: str
+    is_person: bool
+    receiver: bool
+
+
+def _request_caller(
+    settings: _Settings, grant: ids.CredentialGrant, scope: Scope
+) -> _RequestCaller:
+    """The caller of a request read: an ``Own`` scope reads as its person's grant,
+    an ``All`` scope as a receiver (D6).
+
+    Raises:
+        _Refused: 403 for any other scope (a source's or a named reader's view).
+    """
+    if isinstance(scope, All):
+        return _RequestCaller(grant.identity, grant.person, True)
+    if isinstance(scope, Own):
+        owner = settings.grants.get(scope.person) if grant.may_assert_viewer else grant
+        if owner is None:
+            return _RequestCaller(scope.person, False, False)
+        return _RequestCaller(scope.person, owner.person, owner.request_receiver)
+    raise _Refused(403, f"login {grant.login!r} reads no requests")
+
+
+def _receiver_posture(grants: Mapping[str, ids.CredentialGrant]) -> str:
+    """:data:`POSTURE_PRESENT` while any grant receives requests, else :data:`POSTURE_NONE`."""
+    return POSTURE_PRESENT if any(g.request_receiver for g in grants.values()) else POSTURE_NONE
+
+
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
@@ -1039,6 +1104,9 @@ def create_app(
     config = dict(config)
     environ: Mapping[str, str] = os.environ if env is None else env
     settings = _settings(config, environ)
+    posture = _receiver_posture(settings.grants)
+    request_settings = requests_settings(config)
+    mirror_tracker = request_settings.mirror_tracker
     jobs_clock = (
         scheduler.wall_clock
         if settings.jobs_clock is None
@@ -1121,6 +1189,8 @@ def create_app(
                     )
                 )
             )
+            if mirror.mirror_on(request_settings, environ):
+                tasks.append(asyncio.create_task(mirror.run(record, request_settings, environ)))
 
         def first_pass() -> None:
             runtime.consumer.consume()
@@ -1255,8 +1325,46 @@ def create_app(
     for path in (TRACES_PATH, METRICS_PATH):
         app.add_api_route(path, not_exported, methods=["POST"], include_in_schema=False)
 
+    async def request_read(name: str, request: Request) -> JSONResponse:
+        try:
+            grant = _authenticate(settings, request)
+            scope = _scope(settings, grant, request)
+            caller = _request_caller(settings, grant, scope)
+            try:
+                kwargs = _read_arguments(REQUEST_READS[name], request)
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            if "id" in kwargs:
+                kwargs["request_id"] = kwargs.pop("id")
+            runtime = runtime_of(request)
+        except _Refused as exc:
+            return _refusal(exc)
+        call: Callable[..., ReadAnswer] = getattr(runtime.reader, name)
+        try:
+            answer = await run_in_threadpool(
+                lambda: call(scope, person=caller.person, receiver=caller.receiver, **kwargs)
+            )
+        except ValueError as exc:
+            return _refusal(_Refused(400, str(exc)))
+        except RecordBackendError as exc:
+            answer = ReadAnswer.unavailable(str(exc))
+        if name == "requests_list" and answer.available:
+            answer = replace(
+                answer,
+                data={
+                    **answer.data,
+                    "caller_is_person": caller.is_person,
+                    "caller_is_receiver": caller.receiver,
+                    "receiver_posture": posture,
+                    "mirror_tracker": mirror_tracker,
+                },
+            )
+        return _answer(answer)
+
     @app.get("/v1/read/{name}")
     async def read(name: str, request: Request) -> JSONResponse:
+        if name in REQUEST_READS:
+            return await request_read(name, request)
         method = READ_METHODS.get(name)
         try:
             grant = _authenticate(settings, request)

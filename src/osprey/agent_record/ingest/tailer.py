@@ -57,7 +57,7 @@ import os
 import stat
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -70,6 +70,7 @@ from osprey.agent_record.contract import (
     StateStore,
     TranscriptOffset,
     check_projects_relpath,
+    oldest_whole_day,
     scrub,
     transcript_passed,
     transcript_state_name,
@@ -387,7 +388,10 @@ class TranscriptTailer:
         if health is None or not health.ok:
             # Unknown: keep the last known floor rather than widen it.
             return floor if self._floor is None else min(self._floor, floor)
-        oldest: date | None = health.oldest_arrival_day
+        try:
+            oldest = oldest_whole_day(health.oldest_arrival_day, self.backend)
+        except RecordBackendError:
+            return floor if self._floor is None else min(self._floor, floor)
         if oldest is not None:
             floor = min(floor, datetime.combine(oldest, time.min, tzinfo=UTC))
         self._floor = floor
