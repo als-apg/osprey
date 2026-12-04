@@ -62,9 +62,11 @@ kind, a title, a text, and a list headed **Sent with the request**.
    * - Asking the agent to share a CANOPY screen
      - Publish
      - The screen and what it uses (:doc:`canopy-library`).
-   * - Asking the agent to file one
+   * - Asking the agent to file one, or saying yes when it offers to
      - Any but Notice
-     - What the agent wrote. It asks you before it files, every time.
+     - What the agent wrote. It offers a request when you need something only
+       a deployment admin can change, and it shows you the whole request to
+       confirm before it files, every time.
 
 A refusal for any other reason offers no request: a write you were asked to
 approve, a call that can be retried, a scheduled run.

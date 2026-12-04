@@ -453,24 +453,33 @@ allowed on the storage ring* was declined, and carol's reason shows with it,
 and *Panel: Injection efficiency* is live. An answer carol gives later raises
 alice's count without a reload.
 
-**File one from a refused write.** Still as alice, first arm her writes: a
-write switch starts *off* on every machine, and a write refused for that
-offers no request. Click the :ref:`control-target chip
-<web-terminal-session-posture>` in the sidebar and set the write switch of the
-machine you stand on to *asked* (see
-:doc:`../how-to/control-systems/switch-control-target`). Then ask for a write
-the demo's limits refuse. They hold the storage-ring corrector HCM02 between
+**File one for a value the limits exclude.** Still as alice, first arm her
+writes: a write switch starts *off* on every machine. Click the
+:ref:`control-target chip <web-terminal-session-posture>` in the sidebar and
+set the write switch of the machine you stand on to *asked* (see
+:doc:`../how-to/control-systems/switch-control-target`). Then ask for a value
+the demo's limits exclude. They hold the storage-ring corrector HCM02 between
 -12 A and 12 A:
 
 .. code-block:: text
 
    You: Set the storage ring corrector HCM02 to 14 A.
 
-If the terminal asks you to approve the write, approve it. The limits refuse
-the write, and the refusal offers **Request this channel**. Click it. The
-request form opens with the kind **Machine data**, the channel and the refused
-value already filled in. Say why you need it and click **Send request**. The
-request is now in carol's **Waiting** list.
+The agent reads the channel and its limits first. It writes nothing, says that
+a deployment admin can change the limits, and offers to file the request.
+Answer:
+
+.. code-block:: text
+
+   You: Yes, file the request. I need 14 A for an orbit bump study on Friday.
+
+The terminal shows the whole request under **File this request for you?**.
+Click **File request**. The request is now in carol's **Waiting** list, and
+her count rises without a reload.
+
+A write the limits refuse when it is sent carries the same offer as a button
+on the refusal, **Request this channel**. It opens the request form with the
+kind **Machine data**, the channel and the refused value already filled in.
 
 **New request** at the top of the dialog opens the same form empty, for
 anything a refusal did not offer:
