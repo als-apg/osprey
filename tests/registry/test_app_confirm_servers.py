@@ -26,8 +26,10 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import (
     _APPROVAL_PREFLIGHT,
     _custom_server_from_spec,
+    canopy_push_confirm,
     facility_write_tools,
     governed_write_tools,
+    request_tool_confirm,
     resolve_servers,
     server_side_effect_tools,
 )
@@ -224,8 +226,13 @@ def test_every_tier_renders_the_confirm_tool_asked_and_declared(tmp_path, tier) 
     assert len(commands) == 1 and "osprey_approval.py" in commands[0]
 
     hook_config = json.loads((project_dir / ".claude" / "hooks" / "hook_config.json").read_text())
+    # Beside the framework's own confirms, which a render with Requests on and a
+    # login wall carries whatever its applications declare.
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
     assert hook_config["app_confirms"] == {
-        TOOL: {"app": "share", **_project(tier)["apps"]["share"]["confirm"]["propose_screen"]}
+        TOOL: {"app": "share", **_project(tier)["apps"]["share"]["confirm"]["propose_screen"]},
+        **request_tool_confirm(config),
+        **canopy_push_confirm(config),
     }
     assert TOOL not in hook_config["app_approvals"]
     assert TOOL not in hook_config["write_tools"]

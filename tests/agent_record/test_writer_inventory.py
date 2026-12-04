@@ -16,6 +16,18 @@ else. This module pins that two ways:
   every file that appears afterwards is a spool file. None is a ledger file, a
   run record, a ``history.json``, a feedback record, a ``hook_debug.jsonl`` or an
   API-call ``.txt``.
+
+The ``request`` kind has one set of framework spool writers, the functions of
+:mod:`osprey.requests.filing`, and one hook-side twin, the hooks' own spool
+emitter in ``osprey_hook_log`` (a hook imports nothing from the framework, so
+the CANOPY push step files its Publish request through it; its line is pinned
+against ``filing.file`` in ``tests/hooks/test_canopy_push_request.py``). The
+record has exactly one writer outside a
+spool: :mod:`osprey.requests.mirror`, the tracker mirror pass, which runs inside
+the record service and appends its ``mirror`` events to the backend directly
+under :data:`~osprey.agent_record.contract.RECORD_SERVICE_IDENTITY`. A third
+AST scan pins both: no other production module writes a ``request`` entry or
+builds a record-service key.
 """
 
 from __future__ import annotations
@@ -23,6 +35,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import fnmatch
+import importlib.util
 import json
 import os
 import subprocess
@@ -256,6 +269,153 @@ def test_a_docstring_naming_a_retired_file_is_not_a_hit(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Request writers
+# ---------------------------------------------------------------------------
+
+#: The one module whose functions write ``request`` entries, through the spool.
+REQUEST_SPOOL_WRITER = "osprey.requests.filing"
+
+#: The hooks' own spool emitter: the one other module that writes a ``request``
+#: line, for the CANOPY push step, which may import nothing from the framework.
+HOOK_REQUEST_WRITER = "osprey.templates.claude_code.claude.hooks.osprey_hook_log"
+
+#: Every module that writes ``request`` entries to a spool, and what each is.
+REQUEST_SPOOL_WRITERS: dict[str, str] = {
+    REQUEST_SPOOL_WRITER: "the filing functions every framework surface calls",
+    HOOK_REQUEST_WRITER: "the hooks' spool emitter, pinned against filing.file",
+}
+
+#: The writers that append to the record directly instead of through a spool,
+#: and what each is. The mirror pass is the single exception.
+DIRECT_APPEND_WRITERS: dict[str, str] = {
+    "osprey.requests.mirror": "the tracker mirror pass inside the record service",
+}
+
+#: Names that write a spool line, and the name that builds a direct-append key.
+#: ``_emit`` is the hooks' own spool emitter.
+_SPOOL_WRITE_CALLS = frozenset({"write", "write_received", "write_batch", "_emit"})
+_DIRECT_KEY_CALL = "record_service_key"
+
+
+@dataclass(frozen=True)
+class RequestWrite:
+    """One place a production module writes a ``request`` entry or a record-service key."""
+
+    module: str
+    line: int
+    how: str  # "spool" | "direct"
+
+    def __str__(self) -> str:
+        return f"{self.module}:{self.line}: {self.how}"
+
+
+def _called_name(node: ast.Call) -> str | None:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    return None
+
+
+def _names_the_request_kind(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return node.value == contract.KIND_REQUEST
+    if isinstance(node, ast.Name):
+        return node.id == "KIND_REQUEST"
+    return isinstance(node, ast.Attribute) and node.attr == "KIND_REQUEST"
+
+
+def _request_writes_in(path: Path) -> list[RequestWrite]:
+    module = _module_name(path) or path.relative_to(REPO_ROOT).as_posix()
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    found: list[RequestWrite] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _called_name(node)
+        if name == _DIRECT_KEY_CALL:
+            found.append(RequestWrite(module, node.lineno, "direct"))
+        elif name in _SPOOL_WRITE_CALLS:
+            kind = node.args[0] if node.args else None
+            kind = kind or next((k.value for k in node.keywords if k.arg == "kind"), None)
+            if kind is not None and _names_the_request_kind(kind):
+                found.append(RequestWrite(module, node.lineno, "spool"))
+    return found
+
+
+@pytest.fixture(scope="module")
+def request_writes() -> list[RequestWrite]:
+    writes: list[RequestWrite] = []
+    for path in _production_modules():
+        writes.extend(_request_writes_in(path))
+    return writes
+
+
+def test_only_the_filing_module_writes_request_entries_to_the_spool(request_writes):
+    stray = [
+        w for w in request_writes if w.how == "spool" and w.module not in REQUEST_SPOOL_WRITERS
+    ]
+    assert not stray, f"only {sorted(REQUEST_SPOOL_WRITERS)} write request entries:\n  " + (
+        "\n  ".join(str(w) for w in stray)
+    )
+
+
+def test_the_hook_emitter_is_found_as_a_request_writer(request_writes):
+    """The hook-side writer is seen by the scan, so the allowance is not vacuous."""
+    assert HOOK_REQUEST_WRITER in {w.module for w in request_writes if w.how == "spool"}
+
+
+def test_the_mirror_is_the_one_writer_that_appends_directly(request_writes):
+    stray = [
+        w for w in request_writes if w.how == "direct" and w.module not in DIRECT_APPEND_WRITERS
+    ]
+    assert not stray, "only the named direct writers build a record-service key:\n  " + "\n  ".join(
+        str(w) for w in stray
+    )
+    assert list(DIRECT_APPEND_WRITERS) == ["osprey.requests.mirror"]
+
+
+@pytest.mark.parametrize(
+    ("source", "how"),
+    [
+        ("from osprey.agent_record import writer\nwriter.write('request', {})\n", "spool"),
+        (
+            "from osprey.agent_record.contract import KIND_REQUEST\nwrite(KIND_REQUEST, {})\n",
+            "spool",
+        ),
+        (
+            "import osprey.agent_record.contract as c\nw.write(kind=c.KIND_REQUEST, body={})\n",
+            "spool",
+        ),
+        (
+            "KIND_REQUEST = 'request'\n_emit(KIND_REQUEST, None, lambda ts: ({}, None, None))\n",
+            "spool",
+        ),
+        (
+            "from osprey.agent_record.contract import record_service_key\nrecord_service_key('m')\n",
+            "direct",
+        ),
+    ],
+)
+def test_the_request_scan_catches_a_stray_writer(tmp_path, monkeypatch, source, how):
+    """The scan is not vacuous: a request write outside the named modules is found."""
+    fake = tmp_path / "src" / "osprey" / "fake.py"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+    assert [w.how for w in _request_writes_in(fake)] == [how]
+    assert _request_writes_in(fake)[0].module == "osprey.fake"
+
+
+def test_the_request_scan_ignores_other_kinds(tmp_path, monkeypatch):
+    fake = tmp_path / "src" / "osprey" / "fake.py"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("writer.write('feedback', {'request_kind': 'problem'})\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "REPO_ROOT", tmp_path)
+    assert _request_writes_in(fake) == []
+
+
+# ---------------------------------------------------------------------------
 # Runtime check
 # ---------------------------------------------------------------------------
 
@@ -287,6 +447,10 @@ EXPECTED_KINDS: frozenset[str] = frozenset(
         contract.KIND_API_CALL,
     }
 )
+
+#: Whether the request kind's spool writers exist yet; once they do, the runtime
+#: check drives them and expects ``request`` lines too.
+REQUEST_FILING_PRESENT = importlib.util.find_spec(REQUEST_SPOOL_WRITER) is not None
 
 SIDECAR_IDENTITY = "sidecar"
 
@@ -361,6 +525,20 @@ def _spool_kinds(project: Project) -> set[str]:
                 if raw.strip():
                     kinds.add(contract.parse_spool_line(raw).kind)
     return kinds
+
+
+def _spool_request_lines(project: Project) -> int:
+    """How many ``request`` lines the sealed segments under the spool roots hold."""
+    record_writer.seal_all()
+    count = 0
+    for root in _spool_roots(project):
+        for path in _files(root):
+            if contract.parse_segment_name(path.name) is None:
+                continue
+            for raw in path.read_bytes().splitlines():
+                if raw.strip() and contract.parse_spool_line(raw).kind == contract.KIND_REQUEST:
+                    count += 1
+    return count
 
 
 # --- the writers, each through its production entry point ---------------------
@@ -553,7 +731,57 @@ def _api_call(project: Project, monkeypatch) -> None:
     )
 
 
+def _request(project: Project) -> None:
+    from osprey.requests import filing
+
+    project.write_as("alice")
+    filing.file("access", "Read the RF archive", "for the lifetime study", origin="form", facts={})
+
+
+def _canopy_hook_config(project: Project) -> Path:
+    """The render's ``hook_config.json``, declaring the push's confirm; written up front."""
+    path = project.tmp / "hook_config.json"
+    path.write_text(
+        json.dumps({"app_confirms": {"mcp__canopy__request_push": {"app": "canopy"}}}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _hook_request(project: Project, hook_config: Path) -> None:
+    """A CANOPY push a person confirmed: the hook step files one Publish request."""
+    project.write_as("alice")
+    env = {name: os.environ[name] for name in _BASE_VARS if name in os.environ}
+    env.update(
+        {
+            "CLAUDE_PROJECT_DIR": str(project.root),
+            "OSPREY_TERMINAL_USER": "alice",
+            "OSPREY_AGENT_DATA_ROOT": str(project.agent_data),
+            "OSPREY_HOOK_CONFIG": str(hook_config),
+            **project.spool_env("alice"),
+        }
+    )
+    payload = {
+        "hook_event_name": "PostToolUse",
+        "permission_mode": "default",
+        "tool_name": "mcp__canopy__request_push",
+        "tool_input": {"id": "rf/view", "target_dir": "sr/rf", "note": "RF overview"},
+        "tool_response": {"rid": "0123456789abcdef", "files": 1},
+    }
+    result = subprocess.run(
+        [sys.executable, str(HOOKS_DIR / "osprey_canopy_request.py")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(project.root),
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_every_writer_leaves_only_spool_files(project, monkeypatch):
+    hook_config = _canopy_hook_config(project)
     before = _files(project.tmp)
 
     _audit(project)
@@ -563,9 +791,16 @@ def test_every_writer_leaves_only_spool_files(project, monkeypatch):
     _bridge(project)
     _feedback(project, monkeypatch)
     _api_call(project, monkeypatch)
+    expected = set(EXPECTED_KINDS)
+    if REQUEST_FILING_PRESENT:
+        _request(project)
+        expected.add(contract.KIND_REQUEST)
     record_writer.seal_all()
+    before_hook = _spool_request_lines(project)
+    _hook_request(project, hook_config)
+    assert _spool_request_lines(project) == before_hook + 1, "the hook step filed no request"
 
-    assert _spool_kinds(project) >= EXPECTED_KINDS
+    assert _spool_kinds(project) >= expected
 
     appeared = sorted(_files(project.tmp) - before)
     retired = [

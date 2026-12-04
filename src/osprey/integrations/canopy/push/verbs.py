@@ -17,7 +17,7 @@ import tarfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1351,6 +1351,96 @@ def _staged_summary(
     return target_dir, files
 
 
+# --- the Publish request (D21) -----------------------------------------------------------------
+#
+# A push a person confirmed in a login's terminal filed a Publish request in that
+# login's spool, with the push id as its subject key. The review's outcome is
+# written on that one request, under the host identity and marked ``via: host``,
+# as ``osprey requests accept|decline`` writes an answer. Nothing here may cost
+# the review: the library and the push log are already written when this runs.
+
+#: The request outcome of each review decision.
+OUTCOMES = {"accept": "accepted", "reject": "declined"}
+
+
+@contextlib.contextmanager
+def _outcome_record(deployment: Deployment) -> Iterator[Any]:
+    """An operator record client: the login that sees every user's requests."""
+    from osprey.cli.feedback_cmd import _record_client
+    from osprey.cli.record_access import Deployment as RecordDeployment
+
+    with _record_client(RecordDeployment(root=deployment.root, config=deployment.config)) as client:
+        yield client
+
+
+def _host_spool(deployment: Deployment) -> Path:
+    """The host identity's spool directory, created when it is not there yet."""
+    from osprey.agent_record.identities import host_identity
+    from osprey.deployment.compose_generator import spool_identity_dir
+
+    identity = host_identity(deployment.config)
+    if identity is None:
+        raise LookupError("the build recorded no host identity (deployment.host_identity)")
+    directory = Path(spool_identity_dir(deployment.root, identity))
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _write_publish_outcome(
+    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
+) -> None:
+    from osprey.agent_record.contract import Drain
+    from osprey.requests import filing
+    from osprey.requests.state import KIND_PUBLISH
+    from osprey.requests.submit import read_listing
+
+    with _outcome_record(deployment) as client:
+        listing = read_listing(client, wait=Drain())
+        found = [
+            request
+            for request in listing.requests
+            if request.kind == KIND_PUBLISH
+            and request.sender == user
+            and request.subject_key == rid
+        ]
+        if len(found) != 1:
+            many = f"{len(found)} Publish requests name" if found else "no Publish request names"
+            _say(f"{many} {user}/{rid}; no request outcome written")
+            return
+        filing.decide(
+            found[0],
+            outcome,
+            reason,
+            # The host has a receiver's rights for every event (D2).
+            caller_is_receiver=True,
+            via=filing.VIA_HOST,
+            target=filing.Target(spool_dir=_host_spool(deployment)),
+        )
+        _say(f"Publish request {found[0].id} is {outcome}")
+
+
+def publish_outcome(
+    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
+) -> None:
+    """Write the review's *outcome* on the Publish request of ``user/rid``. Never raises.
+
+    Only where a confirmed push files a request at all: Requests on and a
+    person behind the login (:func:`osprey.registry.mcp.request_tool_offered`,
+    the predicate the render declares the push's confirm under). The request
+    is the one whose sender is *user* and whose subject key is *rid*; with no
+    such request, or more than one, nothing is written and a line says so. Any
+    failure is reported on stderr and leaves the review's outcome as it is.
+    """
+    try:
+        from osprey.registry.mcp import request_tool_offered
+
+        if not request_tool_offered(deployment.config):
+            return
+        _write_publish_outcome(deployment, user, rid, outcome, reason)
+    except Exception as exc:  # the review never fails on its request
+        _say(f"the Publish request of {user}/{rid} was not updated: {type(exc).__name__}: {exc}")
+
+
 # --- entry point ------------------------------------------------------------------------------------
 
 
@@ -1403,10 +1493,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.verb == "list":
                 return _list(deployment, host_ids)
             if args.verb == "accept":
-                return _accept(deployment, args, host_ids)
-            if args.verb == "reject":
-                return _reject(deployment, args)
-            return _show(deployment, args.target, host_ids)
+                code = _accept(deployment, args, host_ids)
+            elif args.verb == "reject":
+                code = _reject(deployment, args)
+            else:
+                return _show(deployment, args.target, host_ids)
     except Refusal as exc:
         for line in exc.lines:
             _say(line)
@@ -1414,3 +1505,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OSError as exc:
         _say(f"{type(exc).__name__}: {exc}")
         return EXIT_CONTAINER_FAILED
+    if code == EXIT_OK:
+        # After the push lock is released: the review is done and logged.
+        user, rid = _parse_target(args.target)
+        reason = args.reason if args.verb == "reject" else None
+        publish_outcome(deployment, user, rid, OUTCOMES[args.verb], reason)
+    return code

@@ -1097,3 +1097,46 @@ def emit_debug(hook_name, hook_input, tool, status, detail=""):
         return body, tool_use_id, None
 
     return _emit(KIND_DEBUG, hook_input, debug_body)
+
+
+#: The request kind and the fields of its ``filed`` event, restated from
+#: ``osprey.agent_record.contract`` and ``osprey.requests.filing``: a hook
+#: imports nothing from the framework, so it writes the line itself.
+#: ``tests/hooks/test_canopy_push_request.py`` pins the line this writes against
+#: the one ``filing.file`` writes for the same request.
+KIND_REQUEST = "request"
+REQUEST_EVENT_FIELD = "event"
+REQUEST_FILED = "filed"
+REQUEST_SUBJECT_KEY_FIELD = "subject_key"
+
+
+def emit_request_filed(hook_input, kind, title, text, *, origin, facts, subject_key=None):
+    """File one request on the agent record, through this identity's spool.
+
+    The line is the ``filed`` event ``osprey.requests.filing.file`` writes:
+    ``{event, kind, title, text, origin, facts[, subject_key]}``. The sender is
+    the identity whose spool it lands in, so the request id is that identity's
+    record key of the returned entry id. Rules are not checked here: the record
+    stamps the author's standing at ingest and the fold enforces it.
+
+    :returns: The entry's ``entry_id``, or ``None`` when nothing was stored.
+
+    Never raises; a failure is noted in the spool directory's ``.errors``,
+    exactly as :func:`emit_audit` notes one.
+    """
+
+    def request_body(_ts):
+        body = {
+            REQUEST_EVENT_FIELD: REQUEST_FILED,
+            "kind": str(kind),
+            "title": str(title),
+            "text": str(text),
+            "origin": str(origin),
+            "facts": dict(facts),
+        }
+        if subject_key is not None:
+            body[REQUEST_SUBJECT_KEY_FIELD] = str(subject_key)
+        raw = hook_input.get("tool_use_id") if isinstance(hook_input, dict) else None
+        return body, _audit_tool_use_id(raw), None
+
+    return _emit(KIND_REQUEST, hook_input, request_body)

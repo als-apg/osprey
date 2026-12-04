@@ -417,6 +417,13 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             output_path=".claude/hooks/osprey_watchdog_trigger.py",
             description="UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled",
         ),
+        BuildArtifact(
+            canonical_name="hooks/canopy-request",
+            template_path="claude/hooks/osprey_canopy_request.py",
+            output_path=".claude/hooks/osprey_canopy_request.py",
+            description="PostToolUse hook that files the Publish request of a CANOPY push a person confirmed; ships whenever Requests are on",
+            requires=("hooks/hook-log",),
+        ),
         # ── Skills ──────────────────────────────────────────────────
         BuildArtifact(
             canonical_name="skills/session-report",

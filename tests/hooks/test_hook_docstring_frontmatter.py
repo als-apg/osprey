@@ -35,6 +35,7 @@ HOOK_FILES = [
     "osprey_cf_feedback_capture.py",
     "osprey_code_review.py",
     "osprey_edit_guard.py",
+    "osprey_canopy_request.py",
 ]
 
 # Shared libraries that live beside the hooks but are imported by them rather
