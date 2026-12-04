@@ -448,3 +448,33 @@ def test_importing_the_entrypoint_loads_neither_the_server_nor_the_composite() -
     ).stdout.strip()
 
     assert loaded == "[]"
+
+
+def test_the_process_ends_flushed_and_at_once_with_a_thread_still_running(tmp_path: Path) -> None:
+    """The end step flushes, exits 0 and does not run the interpreter's own shutdown.
+
+    The servers' daemon threads are what that shutdown trips over, so the
+    step is shown with one still running and with an ``atexit`` hook that
+    only the interpreter's shutdown would call.
+    """
+    marker = tmp_path / "interpreter-shutdown-ran"
+    probe = (
+        "import atexit, logging, sys, threading, time\n"
+        "from osprey.services.virtual_accelerator import entrypoint\n"
+        f"atexit.register(lambda: open({str(marker)!r}, 'w').close())\n"
+        "threading.Thread(target=lambda: time.sleep(600), daemon=True).start()\n"
+        "logging.basicConfig(stream=sys.stderr, level=logging.INFO)\n"
+        "logging.getLogger('probe').info('logged')\n"
+        "sys.stdout.write('printed, not flushed')\n"
+        "entrypoint._end_process()\n"
+        "sys.stdout.write(' and never this')\n"
+    )
+
+    done = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=False, timeout=60
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "printed, not flushed"
+    assert "logged" in done.stderr
+    assert not marker.exists()

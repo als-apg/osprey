@@ -63,8 +63,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import signal
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -360,5 +362,26 @@ def main() -> None:
     print("virtual accelerator IOC stopped", flush=True)
 
 
+def _end_process() -> None:
+    """Flush what this process wrote, then end it with status 0, at once.
+
+    ``main`` returns with the servers' threads still running: the Channel
+    Access server's loop and the transports' workers are daemon threads, and
+    nothing joins them. Leaving through the interpreter's own shutdown lets
+    it end those threads wherever they are, and one ended inside a server
+    library's native frame aborts the process instead (status 134 for a stop
+    that was served in full). So the process ends here, before that
+    shutdown: the log handlers and the two standard streams are flushed, and
+    the put record needs nothing, as every line of it is one unbuffered
+    write.
+    """
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    os._exit(0)
+
+
 if __name__ == "__main__":
     main()
+    _end_process()
