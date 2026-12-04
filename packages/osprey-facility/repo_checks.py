@@ -67,6 +67,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.kinds.block_problems": "a kind plug-in checks its measurement block",
     "osprey_facility.kinds.member_sorts": "a kind plug-in reads a declaration's member sorts",
     "osprey_facility.kinds.plan_problems": "a kind plug-in checks its measure plan",
+    "osprey_facility.layers.mml.configuration.export_configuration": (
+        "a command or a facility repository's tool forms a whole configuration from a facility"
+    ),
     "osprey_facility.layers.mml.generate.Generated": "returned by generate",
     "osprey_facility.layers.mml.generate.GuardError": (
         "a facility repository's tests expect a guarded value's refusal in this type"
@@ -84,6 +87,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_facility.layers.mml.generate.install_files": (
         "a facility repository's tests hold its installed copy to the shipped install files"
+    ),
+    "osprey_facility.layers.mml.generate.write_files": (
+        "a caller of export_configuration writes the files it formed into a folder"
     ),
     "osprey_facility.layers.mml.record.Credential": (
         "a facility repository's recorders and scan name a masked credential in this type"
