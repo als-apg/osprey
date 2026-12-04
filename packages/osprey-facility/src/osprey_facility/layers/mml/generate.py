@@ -1528,10 +1528,12 @@ def write(generated: Generated, out: str | Path) -> list[Path]:
     return sorted(written)
 
 
-# ── Parts B and C: records value path by value path ──────────────────────────
+# ── Parts B, C and D: records value path by value path ───────────────────────
 
 #: Every part a configuration has, in the order they are written.
-ALL_PARTS = ("A", "B", "C")
+ALL_PARTS = ("A", "B", "C", "D")
+#: The folder of the records of a part that is written as records.
+_FOLDERS = {"B": "files", "C": "tables", "D": "writes"}
 #: The configuration's one manifest.
 CONFIG = "config.json"
 #: The control-room block: the stated values of part A, and their owners.
@@ -1544,9 +1546,20 @@ _INSTALL_FILES = (
     "mml_write_datafile.m",
     "mmlgen_value.m",
 )
+#: The install files a configuration with part D has besides: each by its name
+#: under ``install/`` and its path in the package folder. The install step of such
+#: a configuration is the one of ``writes/``; the step every other configuration
+#: has is beside it, the same bytes, under the name the new step calls.
+_WRITES_FILES = {
+    "mml_generated_install.m": ("writes", "mml_generated_install.m"),
+    "mml_generated_install_base.m": ("mml_generated_install.m",),
+    "mml_generated_writes.m": ("writes", "mml_generated_writes.m"),
+    "mmlgen_load.m": ("writes", "mmlgen_load.m"),
+}
 _HEADERS = {
     "B": "# Written by the part B generator of osprey-facility; do not edit.",
     "C": "# Written by the part C generator of osprey-facility; do not edit.",
+    "D": "# Written by the part D generator of osprey-facility; do not edit.",
     "control-room": "# Written by the control-room block of osprey-facility; do not edit.",
 }
 _RECORD_STEP = re.compile(r"\.([A-Za-z_][A-Za-z0-9_]*)|\((\d+)\)|\{(\d+)\}")
@@ -1745,7 +1758,7 @@ def _device_rows(fact_path: str, values: Sequence[Value]) -> Value | None:
 
 @dataclass(frozen=True)
 class Records:
-    """A generated part B or C: its records by name, each value's owner, what was
+    """A generated part B, C or D: its records by name, each value's owner, what was
     missing."""
 
     part: str
@@ -1757,9 +1770,10 @@ class Records:
         """Every output file of the part by its path in the configuration folder.
 
         Part B: ``files/<copy path>.json`` per data file and ``files/SHA256SUMS``;
-        part C: ``tables/<stem>.json`` per stage file; and ``owners-<part>.csv``.
+        part C: ``tables/<stem>.json`` per stage file; part D:
+        ``writes/<stem>.json`` per write file; and ``owners-<part>.csv``.
         """
-        folder = "files" if self.part == "B" else "tables"
+        folder = _FOLDERS[self.part]
         out = {f"{folder}/{name}.json": record.dumps(v) for name, v in self.records.items()}
         if self.part == "B":
             out["files/SHA256SUMS"] = "".join(
@@ -1786,18 +1800,19 @@ def _split_b(value_path: str) -> tuple[str, list[tuple[str, str | int]]]:
     return copy, [("field", "variables"), ("field", match.group()), ("field", "value"), *rest]
 
 
-def _split_c(value_path: str) -> tuple[str, str]:
-    """The stem and the site of a part C value path ``<stem>.<site>``."""
+def _split_c(value_path: str, part: str = "C") -> tuple[str, str]:
+    """The stem and the site of a part C or D value path ``<stem>.<site>``."""
     stem, dot, site = value_path.partition(".")
     if not dot or not _STEM.match(stem) or not _STEM.match(site):
-        raise GenerateError(f"{value_path}: a part C value path is <stem>.<site>")
+        raise GenerateError(f"{value_path}: a part {part} value path is <stem>.<site>")
     return stem, site
 
 
 def generate_records(
     facility: str | Path, ownership: str | Path, part: str, *, strict: bool = True
 ) -> Records:
-    """Part B (data files) or part C (stage files) from the model.
+    """Part B (data files), part C (stage files) or part D (write files) from the
+    model.
 
     Each row of the table is one value, its owner's fact path the only source of it.
     Its owner status is ``held`` where the fact path names a held typed record of the
@@ -1807,15 +1822,22 @@ def generate_records(
     form of each variable), and every other row's value replaces the value at its
     path, shorter paths first, so each value belongs to the row of the longest path
     that prefixes it. Part C: a value path is ``<stem>.<site>``; each stage file is a
-    1x1 struct of its sites in table order. A ``logic`` row is no value of a
-    generated record: part C leaves its site out, part B refuses it.
+    1x1 struct of its sites in table order. Part D has the value paths and the
+    record form of part C: a write file is a 1x1 struct of the sites of the values
+    its write calls read, in table order. The table states one value per site; the
+    order of the writes and how often a statement runs (once, or once per device)
+    are the code's that reads the sites, so the record carries the sites in the
+    table's order and nothing of either. A fact that one site finds once per device
+    is formed as every fact is (a matrix, a device per row, under a selector;
+    missing where the values differ with none). A ``logic`` row is no value of a
+    generated record: parts C and D leave its site out, part B refuses it.
 
     Raises:
         GenerateError: The table is malformed, names a logic row of part B, or a
             path its record does not hold.
         MissingFact: ``strict`` and the model does not state a value.
     """
-    if part not in ("B", "C"):
+    if part not in _FOLDERS:
         raise GenerateError(f"part {part} is not generated as records")
     model = Model(facility)
     table = read_table(ownership)
@@ -1842,10 +1864,10 @@ def generate_records(
     if missing and strict:
         raise MissingFact(missing)
     records: dict[str, Value] = {}
-    if part == "C":
+    if part != "B":
         sites: dict[str, list[tuple[str, Value]]] = {}
         for row in table:
-            stem, site = _split_c(row.value_path)
+            stem, site = _split_c(row.value_path, part)
             sites.setdefault(stem, [])
             if row.value_path in values:
                 sites[stem].append((site, values[row.value_path]))
@@ -1926,10 +1948,21 @@ def _plain_struct(tree: Mapping[str, Any]) -> Struct:
     )
 
 
-def install_files() -> dict[str, bytes]:
-    """The MATLAB install files of the package, by their path under ``install/``."""
+def install_files(parts: Sequence[str] = ()) -> dict[str, bytes]:
+    """The MATLAB install files of the package, by their path under ``install/``.
+
+    A configuration without part D has the four files of the package folder, byte
+    for byte. One with part D has, besides, the write-file step, the load statement
+    and an install step that runs the step of the other parts and then the
+    write-file step; the step of the other parts is there under a second name, the
+    same bytes from the same package file.
+    """
     folder = _package_files("osprey_facility.layers.mml").joinpath("matlab", "generated")
-    return {f"{INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
+    out = {f"{INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
+    if "D" in parts:
+        for name, path in _WRITES_FILES.items():
+            out[f"{INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
+    return dict(sorted(out.items()))
 
 
 def export(
@@ -1943,9 +1976,10 @@ def export(
 ) -> dict[str, bytes]:
     """Every file of the configuration of the parts ``tables`` names, by path.
 
-    Part A writes :meth:`Generated.files` and the control-room block; parts B and C
-    :meth:`Records.files`. Every configuration has the install files under
-    ``install/`` (copied byte for byte from the package) and ``config.json``, its
+    Part A writes :meth:`Generated.files` and the control-room block; parts B, C
+    and D :meth:`Records.files`. Every configuration has the install files under
+    ``install/`` (:func:`install_files`, copied byte for byte from the package; a
+    configuration without part D has the files it had before) and ``config.json``, its
     one manifest: the parts written, the install folder and step, the path step,
     and the control-room block where part A is written. Generation is strict: a
     missing fact stops it before any file is formed.
@@ -1961,7 +1995,7 @@ def export(
             files.update(control_room(facility, control_room_facts).files())
         else:
             files.update(generate_records(facility, tables[part], part, strict=True).files())
-    files.update(install_files())
+    files.update(install_files(parts))
     manifest: dict[str, Any] = {
         "schema": 1,
         "parts": parts,

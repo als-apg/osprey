@@ -78,6 +78,22 @@ _B_ROWS = [
 _C_ROWS = [
     "first.s1,machine name,ml-only,imported/mml-only/names.csv#path=.AD.Machine/value,,,,",
 ]
+_D_ROWS = [
+    "set.s4c9,channel name,ml-only,imported/mml-only/names.csv#path=.AD.Machine/value,,,,",
+    "set.s4c2,set-up value,generic,simulation/decks/ring.json#elements/1/Length,,,,",
+]
+#: The install files of a configuration without part D, and those part D adds.
+_INSTALL = {
+    "install/mml_generated_install.m",
+    "install/mml_generated_path.m",
+    "install/mml_write_datafile.m",
+    "install/mmlgen_value.m",
+}
+_INSTALL_D = {
+    "install/mml_generated_install_base.m",
+    "install/mml_generated_writes.m",
+    "install/mmlgen_load.m",
+}
 
 
 @pytest.fixture(scope="module")
@@ -105,13 +121,14 @@ def _model(facility: Path, rows: list[str]) -> None:
 
 
 def _records(facility: Path) -> None:
-    """Add the held data file and the tables of parts B and C."""
+    """Add the held data file and the tables of parts B, C and D."""
     held = facility / "held"
     held.mkdir(parents=True, exist_ok=True)
     (held / "one.json").write_bytes(record.dumps(_HELD))
     ownership = facility / "mml-export" / "ownership"
     (ownership / "ring-1-B.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _B_ROWS))
     (ownership / "ring-1-C.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _C_ROWS))
+    (ownership / "ring-1-D.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _D_ROWS))
 
 
 @pytest.fixture
@@ -211,8 +228,8 @@ def test_a_ring_and_mode_with_no_table_exits_non_zero(repo: Path, tmp_path: Path
 
 
 def test_without_part_every_part_is_written(repo: Path, tmp_path: Path) -> None:
-    """With no --part the command writes parts A, B and C, the install files and the
-    manifest naming the three, twice the same bytes."""
+    """With no --part the command writes parts A, B, C and D, the install files and
+    the manifest naming the four, twice the same bytes."""
     _records(_facility(repo))
     first, second = tmp_path / "first", tmp_path / "second"
     one = _export(repo, first, parts=())
@@ -228,12 +245,88 @@ def test_without_part_every_part_is_written(repo: Path, tmp_path: Path) -> None:
 
     files = tree(first)
     assert files == tree(second)
-    assert json.loads(files["config.json"])["parts"] == ["A", "B", "C"]
+    assert json.loads(files["config.json"])["parts"] == ["A", "B", "C", "D"]
     assert {"files/data/one.mat.json", "files/SHA256SUMS", "owners-B.csv"} <= set(files)
     assert {"tables/first.json", "owners-C.csv"} <= set(files)
+    assert {"writes/set.json", "owners-D.csv"} <= set(files)
+    assert {n for n in files if n.startswith("install/")} == _INSTALL | _INSTALL_D
     written = record.loads(files["files/data/one.mat.json"])
     energy = written["variables"]["E"]["value"]
     assert energy == record.numeric(_DECK["properties"]["energy"])
+
+
+def test_part_d_alone_writes_its_records_in_table_order(repo: Path, tmp_path: Path) -> None:
+    """Part D is one record per stem under writes/, a 1x1 struct of the sites in the
+    order of the table's rows, its owners beside it, and the manifest names the part."""
+    _records(_facility(repo))
+    out = tmp_path / "out"
+    result = _export(repo, out, parts=("D",))
+    assert result.exit_code == 0, result.output
+    names = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
+    assert names == {"writes/set.json", "owners-D.csv", "config.json"} | _INSTALL | _INSTALL_D
+    manifest = json.loads((out / "config.json").read_text())
+    assert manifest == {
+        "schema": 1,
+        "parts": ["D"],
+        "install": "install/",
+        "install_step": "install/mml_generated_install.m",
+        "path_step": "install/mml_generated_path.m",
+    }
+    written = record.loads((out / "writes" / "set.json").read_bytes())
+    assert written.fields == ("s4c9", "s4c2")
+    assert written["s4c9"] == record.char("RING")
+    assert written["s4c2"] == record.numeric(0.2)
+    owners = list(csv.DictReader((out / "owners-D.csv").read_text().splitlines()[1:]))
+    assert [(r["value_path"], r["owner"], r["status"]) for r in owners] == [
+        ("set.s4c9", "ml-only", "generated"),
+        ("set.s4c2", "generic", "generated"),
+    ]
+
+
+def test_the_parts_before_part_d_are_written_as_without_it(repo: Path, tmp_path: Path) -> None:
+    """Parts A, B and C alone have the files of a configuration before there was a
+    part D, and the same bytes whether the facility states a part D or not; with
+    part D each of those files but the manifest and the install step is unchanged,
+    and the install step of the three is there under its second name."""
+    _records(_facility(repo))
+    three, four, bare = tmp_path / "three", tmp_path / "four", tmp_path / "bare"
+    assert _export(repo, three, parts=("A", "B", "C")).exit_code == 0
+    assert _export(repo, four, parts=()).exit_code == 0
+    (_facility(repo) / "mml-export" / "ownership" / "ring-1-D.csv").unlink()
+    assert _export(repo, bare, parts=("A", "B", "C")).exit_code == 0
+
+    def tree(folder: Path) -> dict[str, bytes]:
+        return {
+            p.relative_to(folder).as_posix(): p.read_bytes()
+            for p in folder.rglob("*")
+            if p.is_file()
+        }
+
+    before, with_d = tree(three), tree(four)
+    assert before == tree(bare)
+    assert {n for n in before if n.startswith("install/")} == _INSTALL
+    assert {n: before[n] for n in _INSTALL} == gen.install_files()
+    assert not any(n.startswith("writes/") or n == "owners-D.csv" for n in before)
+    assert json.loads(before["config.json"])["parts"] == ["A", "B", "C"]
+    changed = {n for n in before if with_d[n] != before[n]}
+    assert changed == {"config.json", "install/mml_generated_install.m"}
+    assert (
+        with_d["install/mml_generated_install_base.m"] == before["install/mml_generated_install.m"]
+    )
+
+
+def test_a_missing_fact_of_part_d_writes_no_file(repo: Path, tmp_path: Path) -> None:
+    """A value of part D the model does not state stops the command: the value path
+    and the fact path are named, and no file of any part is written."""
+    _records(_facility(repo))
+    absent = "simulation/decks/ring.json#elements/1/Tilt"
+    table = _facility(repo) / "mml-export" / "ownership" / "ring-1-D.csv"
+    table.write_text(table.read_text() + f"set.s7c3,set-up value,generic,{absent},,,,\n")
+    out = tmp_path / "out"
+    result = _export(repo, out, parts=())
+    assert result.exit_code == 1
+    assert "set.s7c3" in result.output and absent in result.output
+    assert not out.exists() or not any(out.iterdir())
 
 
 def test_part_b_alone_writes_its_records_and_no_part_a(repo: Path, tmp_path: Path) -> None:

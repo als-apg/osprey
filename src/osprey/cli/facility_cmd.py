@@ -1189,9 +1189,9 @@ MML_CONTROL_ROOM = "imported/mml-only/control-room.csv"
     "--part",
     "parts",
     multiple=True,
-    type=click.Choice(["A", "B", "C"]),
+    type=click.Choice(["A", "B", "C", "D"]),
     help="A part to write (repeatable; default all): A the state a start-up leaves, "
-    "B the data files, C the stage files.",
+    "B the data files, C the stage files, D the write files.",
 )
 @click.option(
     "--out",
@@ -1212,8 +1212,9 @@ def export_mml(
 
     Part A is the accelerator object, the accelerator data and the lattice a
     Middle Layer start-up leaves; part B the data files it reads; part C the
-    values its functions read at their sites. Each value is formed from the model
-    alone, so the command needs no MATLAB and writes nothing into the facility.
+    values its functions read at their sites; part D the values its write calls
+    read at their sites. Each value is formed from the model alone, so the command
+    needs no MATLAB and writes nothing into the facility.
 
     \b
     It reads, under the machine root:
@@ -1229,6 +1230,8 @@ def export_mml(
          not applied by mml_generated_load.m)
       B  files/<copy path>.json per data file, files/SHA256SUMS, owners-B.csv
       C  tables/<stem>.json per stage file, owners-C.csv
+      D  writes/<stem>.json per write file, owners-D.csv; install/ then holds an
+         install step that also writes the write files, and the load statement
       install/ (the install and path steps) and config.json, the manifest
 
     Two runs on one model write the same bytes. Exits 1 and writes no file when

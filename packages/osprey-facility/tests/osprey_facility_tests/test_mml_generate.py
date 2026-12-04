@@ -1475,6 +1475,85 @@ def test_a_part_c_fact_of_differing_values_is_missing(
         gen.generate_records(records_facility, table, "C")
 
 
+D_TABLE = [
+    ("set.s4c9", "channel name", "generic", "chans.yaml#id=c:PB:X/id"),
+    ("set.s4c2", "set-up value", "ml-only", "vals.csv#path=first.s2c4/value"),
+    ("set.s2c5", "limit", "generic", "guard.csv#site=s3/value"),
+    ("trip.s8c1", "set-up value", "generic", "deck.json#elements/FamName=QF/Length"),
+    ("trip.s9c1", "decision", "logic", ""),
+]
+
+
+def test_part_d_is_one_struct_of_sites_per_stem_in_table_order(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """Each stem's write file is a 1x1 struct of its sites in the order of the
+    table's rows (not sorted: s4c9, s4c2, s2c5), each value formed as a stage
+    file's is; a logic site is left out and listed."""
+    table = _ownership(tmp_path / "d.csv", D_TABLE)
+    result = gen.generate_records(records_facility, table, "D")
+    assert list(result.records) == ["set", "trip"]
+    first, second = result.records["set"], result.records["trip"]
+    assert first.fields == ("s4c9", "s4c2", "s2c5")
+    assert first["s4c9"] == char("c:PB:X")
+    assert first["s4c2"] == numeric([1.0, 2.0])
+    assert first["s2c5"] == numeric(0.1)
+    assert second.fields == ("s8c1",)
+    assert second["s8c1"] == numeric(0.25)
+    assert result.missing == ()
+    statuses = [(o.value_path, o.status) for o in result.owners]
+    assert statuses == [(r[0], "logic" if r[2] == "logic" else "generated") for r in D_TABLE]
+    files = result.files()
+    assert set(files) == {"writes/set.json", "writes/trip.json", "owners-D.csv"}
+    assert record.loads(files["writes/set.json"]) == first
+    assert files["owners-D.csv"].decode().splitlines()[0].startswith("# Written by the part D")
+
+
+def test_parts_c_and_d_form_one_table_alike(records_facility: Path, tmp_path: Path) -> None:
+    """A table read as part D gives the records it gives as part C; the folder and
+    the owners file are what differ."""
+    table = _ownership(tmp_path / "t.csv", C_TABLE)
+    as_c = gen.generate_records(records_facility, table, "C")
+    as_d = gen.generate_records(records_facility, table, "D")
+    assert as_c.records == as_d.records
+    assert set(as_d.files()) == {"writes/first.json", "writes/second.json", "owners-D.csv"}
+
+
+def test_a_part_d_fact_the_model_does_not_state_is_missing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """An absent fact is named with its value path and fact path and stops the
+    part; not strict, its site is left out of the record and nothing stands in."""
+    rows = [*D_TABLE, ("set.s6c3", "set-up value", "generic", "chans.yaml#id=c:XX/unit")]
+    table = _ownership(tmp_path / "d.csv", rows)
+    with pytest.raises(gen.MissingFact) as caught:
+        gen.generate_records(records_facility, table, "D")
+    assert "set.s6c3" in str(caught.value) and "chans.yaml#id=c:XX/unit" in str(caught.value)
+    lenient = gen.generate_records(records_facility, table, "D", strict=False)
+    assert [m.value_path for m in lenient.missing] == ["set.s6c3"]
+    assert lenient.records["set"].fields == ("s4c9", "s4c2", "s2c5")
+    assert {o.value_path: o.status for o in lenient.owners}["set.s6c3"] == "missing"
+
+
+def test_a_part_d_fact_of_differing_values_is_missing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """One site has one value: a fact that several rows state differently, with no
+    selector of devices, is missing."""
+    (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
+    table = _ownership(tmp_path / "d.csv", D_TABLE)
+    with pytest.raises(gen.MissingFact, match="set.s2c5"):
+        gen.generate_records(records_facility, table, "D")
+
+
+def test_a_part_d_value_path_is_a_stem_and_a_site(records_facility: Path, tmp_path: Path) -> None:
+    table = _ownership(tmp_path / "d.csv", [("set", "x", "generic", "chans.yaml#id=c:PB:X/id")])
+    with pytest.raises(gen.GenerateError, match="a part D value path is <stem>.<site>"):
+        gen.generate_records(records_facility, table, "D")
+    with pytest.raises(gen.GenerateError, match="not generated as records"):
+        gen.generate_records(records_facility, table, "A")
+
+
 def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
     """The control-room values form a struct of the parts at their value paths, and
     each has one owner row of status stated."""
@@ -1501,6 +1580,131 @@ def test_the_install_files_are_the_package_files_byte_for_byte() -> None:
     shipped = {p.name: p.read_bytes() for p in folder.iterdir() if p.name.endswith(".m")}
     assert gen.install_files() == {f"install/{n}": data for n, data in shipped.items()}
     assert len(shipped) == 4
+    assert gen.install_files(("A", "B", "C")) == gen.install_files()
+
+
+def test_part_d_adds_install_files_and_changes_none_of_the_package() -> None:
+    """With part D the install step is the one that also writes the write files; the
+    step of the other parts is beside it under a second name, byte for byte the
+    package file every other configuration has; the write-file step and the load
+    statement are new names. The other three files are unchanged."""
+    from importlib.resources import files
+
+    folder = files("osprey_facility.layers.mml").joinpath("matlab", "generated")
+    plain, with_d = gen.install_files(), gen.install_files(("A", "D"))
+    step = "install/mml_generated_install.m"
+    assert set(with_d) - set(plain) == {
+        "install/mml_generated_install_base.m",
+        "install/mml_generated_writes.m",
+        "install/mmlgen_load.m",
+    }
+    assert {n for n in plain if with_d[n] != plain[n]} == {step}
+    assert with_d["install/mml_generated_install_base.m"] == plain[step]
+    assert plain[step] == folder.joinpath("mml_generated_install.m").read_bytes()
+    added = folder.joinpath("writes")
+    assert sorted(p.name for p in added.iterdir() if p.name.endswith(".m")) == [
+        "mml_generated_install.m",
+        "mml_generated_writes.m",
+        "mmlgen_load.m",
+    ]
+    assert with_d[step] == added.joinpath("mml_generated_install.m").read_bytes()
+    for name in ("mml_generated_writes.m", "mmlgen_load.m"):
+        assert with_d[f"install/{name}"] == added.joinpath(name).read_bytes()
+
+
+def _installed(files: dict[str, bytes]) -> list[str]:
+    """What the install step of a configuration must write and return, by the files
+    of the configuration: the copy path of each data-file record, and one file
+    ``mmlgen/mmlgen_<stem>.mat`` per stage-file record and per write-file record."""
+    out = []
+    for name in files:
+        folder, _, rest = name.partition("/")
+        if not rest.endswith(".json"):
+            continue
+        if folder == "files":
+            out.append(rest[: -len(".json")])
+        elif folder in ("tables", "writes"):
+            out.append(f"mmlgen/mmlgen_{rest[: -len('.json')]}.mat")
+    return out
+
+
+def test_the_install_step_of_part_d_returns_stage_and_write_files_together(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """Stated here, run in MATLAB by the install self-test: one call of the install
+    step writes, and returns, a file per record under files/, tables/ and writes/,
+    no stem twice. The step of part D does it in two calls it joins: the step of
+    the other parts, then the write-file step, which is given the first list and
+    refuses a stem in it."""
+    tables = {
+        "B": _ownership(tmp_path / "b.csv", B_TABLE),
+        "C": _ownership(tmp_path / "c.csv", C_TABLE),
+        "D": _ownership(tmp_path / "d.csv", D_TABLE),
+    }
+    files = gen.export(records_facility, tables)
+    expected = _installed(files)
+    assert expected == [
+        "data/pick.mat",
+        "data/ramp.txt",
+        "mmlgen/mmlgen_first.mat",
+        "mmlgen/mmlgen_second.mat",
+        "mmlgen/mmlgen_set.mat",
+        "mmlgen/mmlgen_trip.mat",
+    ]
+    assert len(set(expected)) == len(expected)
+    step = files["install/mml_generated_install.m"].decode()
+    body = [line.strip() for line in step.splitlines() if line.strip() and line[0] != "%"]
+    assert body == [
+        "function written = mml_generated_install(output, target)",
+        "first = mml_generated_install_base(output, target);",
+        "written = [first(:); mml_generated_writes(output, target, first)];",
+        "end",
+    ]
+    writes = files["install/mml_generated_writes.m"].decode()
+    assert "name = ['mmlgen/mmlgen_' stem{1} '.mat'];" in writes
+    assert "if any(strcmp(taken, name))" in writes
+    assert "fullfile(output, 'writes')" in writes and "'tables'" not in writes
+
+
+def test_the_export_with_part_d_names_it_and_leaves_the_other_parts_alone(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    tables = {
+        "B": _ownership(tmp_path / "b.csv", B_TABLE),
+        "C": _ownership(tmp_path / "c.csv", C_TABLE),
+    }
+    before = gen.export(records_facility, tables)
+    after = gen.export(records_facility, {**tables, "D": _ownership(tmp_path / "d.csv", D_TABLE)})
+    assert after == gen.export(
+        records_facility, {**tables, "D": _ownership(tmp_path / "d.csv", D_TABLE)}
+    )
+    manifest = json.loads(after["config.json"])
+    assert manifest["parts"] == ["B", "C", "D"]
+    assert set(manifest) == set(json.loads(before["config.json"]))
+    assert manifest["install_step"] == "install/mml_generated_install.m"
+    assert {n for n in after if n.startswith("install/")} == set(gen.install_files(("D",)))
+    assert {n for n in before if after[n] != before[n]} == {
+        "config.json",
+        "install/mml_generated_install.m",
+    }
+    assert set(after) - set(before) == {
+        "writes/set.json",
+        "writes/trip.json",
+        "owners-D.csv",
+        "install/mml_generated_install_base.m",
+        "install/mml_generated_writes.m",
+        "install/mmlgen_load.m",
+    }
+
+
+def test_a_missing_fact_of_part_d_stops_the_export(records_facility: Path, tmp_path: Path) -> None:
+    rows = [*D_TABLE, ("set.s6c3", "set-up value", "generic", "chans.yaml#id=c:XX/unit")]
+    tables = {
+        "C": _ownership(tmp_path / "c.csv", C_TABLE),
+        "D": _ownership(tmp_path / "d.csv", rows),
+    }
+    with pytest.raises(gen.MissingFact, match="set.s6c3"):
+        gen.export(records_facility, tables)
 
 
 def test_the_export_writes_parts_install_and_manifest_twice_alike(
