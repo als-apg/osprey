@@ -368,9 +368,11 @@ def test_the_panels_row_is_the_union_across_renders(exemplar_lines: list[str]) -
     # The order is declaration order: the host profile's `web_panels` first, in
     # the order it lists them, then whatever the layers add. JUPYTER
     # follows Health because the profile lists `jupyter` after `system-health`,
-    # and CANOPY follows JUPYTER because the profile lists `canopy` next.
+    # and SCREENS (panel `canopy`) follows JUPYTER, listed next.
     panels = line_with(exemplar_lines, "panels")
-    assert "LOGBOOK · CHANNELS · KNOWLEDGE · Health · JUPYTER · CANOPY · EVENTS · BLUESKY" in panels
+    assert (
+        "LOGBOOK · CHANNELS · KNOWLEDGE · Health · JUPYTER · SCREENS · EVENTS · BLUESKY" in panels
+    )
 
 
 def test_the_agent_group_names_servers_and_counts_its_toolkit(
