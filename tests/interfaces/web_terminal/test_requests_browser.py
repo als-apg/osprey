@@ -600,6 +600,96 @@ def test_a_notice_counts_until_opened_and_stops_counting_once_withdrawn(tmp_path
 
 
 # ---------------------------------------------------------------------------
+# A prepared limit change (D35)
+# ---------------------------------------------------------------------------
+
+PREPARED_TITLE = "Raise the SR:HCM1:SP limit"
+PREPARED_URL = "https://github.com/acme/machine/pull/1"
+
+
+def _prepared_seed() -> list[c.Entry]:
+    """alice's waiting Machine data request and the record service's prepared change."""
+    filed_at = datetime.now(UTC).replace(microsecond=0)
+    request_id = c.spool_key(ALICE, "limitreq1")
+    filed = c.Entry(
+        key=request_id,
+        kind=c.KIND_REQUEST,
+        ts=filed_at,
+        identity=ALICE,
+        body={
+            c.REQUEST_EVENT_FIELD: c.REQUEST_FILED,
+            "kind": st.KIND_MACHINE_DATA,
+            "title": PREPARED_TITLE,
+            "text": "for the orbit correction study",
+            "origin": "limits",
+            "facts": {"channel": "SR:HCM1:SP", "attempted_value": 14.0},
+            c.REQUEST_SUBJECT_KEY_FIELD: "SR:HCM1:SP",
+            c.STANDING_FIELD: st.STANDING_PERSON,
+        },
+    )
+    change = c.Entry(
+        key=c.record_service_key("change-limitreq1"),
+        kind=c.KIND_REQUEST,
+        ts=filed_at,
+        identity=c.RECORD_SERVICE_IDENTITY,
+        body={
+            c.REQUEST_EVENT_FIELD: c.REQUEST_CHANGE,
+            c.REQUEST_ID_FIELD: request_id,
+            "prepared": PREPARED_URL,
+            "field": "max_value",
+            "old": 12.0,
+            "new": 14.0,
+        },
+    )
+    return [filed, change]
+
+
+@needs_playwright
+def test_a_prepared_change_offers_open_and_decline_not_accept(tmp_path, chromium_browser):
+    with deployment(tmp_path, (ALICE, CAROL), seed=_prepared_seed()) as (record, urls):
+        alice = open_terminal(chromium_browser, urls[ALICE])
+        open_requests(alice)
+        select(alice, PREPARED_TITLE)
+        mine = alice.locator(f"{DIALOG} .osprey-detail .rq-change")
+        expect(mine).to_contain_text("A change is prepared for the admins to review.")
+        expect(mine.locator("a[data-action='open']")).to_have_attribute("href", PREPARED_URL)
+        expect(action(alice, "withdraw")).to_be_visible()
+
+        carol = open_terminal(chromium_browser, urls[CAROL])
+        open_requests(carol)
+        expect(row(carol, PREPARED_TITLE)).to_contain_text("change prepared", timeout=SETTLE_MS)
+        select(carol, PREPARED_TITLE)
+
+        block = carol.locator(f"{DIALOG} .osprey-detail .rq-change")
+        expect(block).to_contain_text("max_value of SR:HCM1:SP: 12 → 14")
+        expect(block).to_contain_text(
+            "Merge it, then run osprey build and osprey up on the host. The start marks this request live."
+        )
+        open_link = carol.locator(f"{DIALOG} .osprey-detail-foot a[data-action='open']")
+        expect(open_link).to_have_attribute("href", PREPARED_URL)
+        expect(open_link).to_have_attribute("rel", "noopener noreferrer")
+        expect(open_link).to_have_attribute("target", "_blank")
+        expect(action(carol, "accept")).to_have_count(0)
+        expect(action(carol, "live")).to_have_count(0)
+
+        [request] = record.listed(CAROL)
+        status, body = api(
+            carol,
+            "POST",
+            f"/api/terminal/requests/{request['id']}/decision",
+            {"outcome": "accepted", "reason": ""},
+        )
+        assert status == 409 and body["detail"]["reason"] == "change_prepared", body
+
+        reply_field(carol).fill("Raise it in the next limits review")
+        action(carol, "decline").click()
+        expect(state_of(carol)).to_have_text("declined", timeout=SETTLE_MS)
+        standing = record.get(CAROL, request["id"])
+        assert standing["state"] == st.STATE_DECLINED
+        assert standing["reason"] == "Raise it in the next limits review"
+
+
+# ---------------------------------------------------------------------------
 # One case per filing origin
 # ---------------------------------------------------------------------------
 

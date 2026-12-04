@@ -12,7 +12,11 @@ from __future__ import annotations
 import pytest
 
 from osprey.cli.templates.manager import TemplateManager
-from osprey.mcp_server.workspace.tools.request_file import AGENT_KINDS, TOOL_NAME
+from osprey.mcp_server.workspace.tools.request_file import (
+    AGENT_KINDS,
+    ATTEMPTED_VALUE_FACT,
+    TOOL_NAME,
+)
 from osprey.registry.mcp import REQUEST_TOOL_KEY
 
 HEADING = "## What Only a Deployment Admin Can Change"
@@ -47,6 +51,15 @@ def test_every_kind_the_guidance_names_is_one_the_agent_may_file():
     for kind in ("machine_data", "access", "environment", "problem"):
         assert f"`{kind}`" in section
         assert kind in AGENT_KINDS
+
+
+def test_a_limit_request_names_the_channel_and_the_asked_value_as_the_tool_requires():
+    """The rule names the two facts ``request_file`` requires for a limit request."""
+    section = " ".join(
+        _render(**{REQUEST_TOOL_KEY: True}).split(HEADING, 1)[1].split("\n## ", 1)[0].split()
+    )
+    assert "pass the channel as `subject_key`" in section
+    assert f"the fact `{ATTEMPTED_VALUE_FACT}`, a number" in section
 
 
 def test_the_rule_is_unchanged_around_the_guidance():

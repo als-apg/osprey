@@ -29,6 +29,9 @@ export const REQUESTS_PATH = '/api/terminal/requests';
 /** The 409 reason of a decision that lost to an earlier one. */
 export const ALREADY_ANSWERED = 'already_answered';
 
+/** The 409 reason of an accept or a live refused because a change is prepared. */
+export const CHANGE_PREPARED = 'change_prepared';
+
 /**
  * @typedef {object} RequestsFailure
  * @property {false} ok
@@ -183,10 +186,20 @@ function failure(status, reason, message, request) {
  */
 function lineFor(status, reason, detail) {
   if (reason && REASON_LINES[reason]) return REASON_LINES[reason];
+  if (reason === CHANGE_PREPARED && detail && typeof detail.detail === 'string' && detail.detail) {
+    return sentence(detail.detail);
+  }
   if (status === 404) return 'Requests are not available in this terminal.';
   if (status === 503) return REASON_LINES.record_unavailable;
   if (typeof detail === 'string' && detail) return detail;
   return `The request failed (HTTP ${status}).`;
+}
+
+/** @param {string} text one line, with a capital first letter and a full stop */
+function sentence(text) {
+  const line = text.trim();
+  const capital = line.charAt(0).toUpperCase() + line.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
 
 /**
@@ -249,6 +262,19 @@ export const SAY_MINE = 'A reply goes to the deployment admins.';
 export const SAY_NOTICE_RECEIVER = 'Withdraw takes this notice down for every login.';
 export const SAY_NOTICE = 'Notices come from the deployment admins and go to every login.';
 export const SAY_DECLINE_NEEDS_REASON = 'A decline needs a reason. Write it in the reply field.';
+export const SAY_DECLINE_CLOSES_CHANGE = 'Decline closes the prepared change with the reason.';
+
+/** The prepared change's next step, per reader. */
+export const CHANGE_NEXT_RECEIVER =
+  'Merge it, then run osprey build and osprey up on the host. The start marks this request live.';
+export const CHANGE_NEXT_SENDER = 'A change is prepared for the admins to review.';
+export const CHANGE_RETRIED = 'Retried every minute.';
+/** What closing the prepared change found, per `change.closed` value. */
+export const CHANGE_CLOSED_LINES = /** @type {Record<string, string>} */ ({
+  closed: 'The prepared change was closed.',
+  was_closed: 'The prepared change was already closed.',
+  was_merged: 'The prepared change was already merged.',
+});
 
 export const WAITING = 'waiting';
 export const ACCEPTED = 'accepted';
@@ -280,6 +306,20 @@ export function callerMay(request, caller) {
     return { say: SAY_MINE, actions: ['reply'], reply: true };
   }
   if (!isReceiver) return { say: '', actions: [], reply: false };
+  if (changeOpen(request)) {
+    // Merging the change answers the request (D35): no Accept, no Mark live.
+    const open = changeUrl(request) ? ['open'] : [];
+    if (request.state === WAITING) {
+      return {
+        say: SAY_DECLINE_CLOSES_CHANGE,
+        actions: ['reply', 'decline', ...open],
+        reply: true,
+      };
+    }
+    if (request.state === ACCEPTED) {
+      return { say: SAY_ANSWERED, actions: ['reply', ...open], reply: true };
+    }
+  }
   if (request.state === WAITING) {
     return {
       say: ACCEPT_SAYS[request.kind] ?? 'Accept tells the sender it will be done.',
@@ -291,6 +331,61 @@ export function callerMay(request, caller) {
     return { say: SAY_LIVE, actions: ['reply', 'live'], reply: true };
   }
   return { say: SAY_ANSWERED, actions: ['reply'], reply: true };
+}
+
+/**
+ * The request's `change`, or `null` when it has none.
+ *
+ * @param {Record<string, any>} request
+ * @returns {Record<string, any> | null}
+ */
+export function changeOf(request) {
+  const change = request.change;
+  return change && typeof change === 'object' ? change : null;
+}
+
+/**
+ * Whether a pull or merge request is prepared for `request` and not closed.
+ *
+ * @param {Record<string, any>} request
+ */
+export function changeOpen(request) {
+  const change = changeOf(request);
+  return Boolean(change && change.prepared && !change.closed);
+}
+
+/**
+ * The prepared change's URL when it is an `http(s)` URL; `''` otherwise, so no
+ * link is drawn for anything else.
+ *
+ * @param {Record<string, any>} request
+ */
+export function changeUrl(request) {
+  const change = changeOf(request);
+  const url = change && typeof change.prepared === 'string' ? change.prepared.trim() : '';
+  if (!url) return '';
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:' ? url : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What the prepared change edits: `max_value of SR:HCM1:SP: 12 → 14`.
+ *
+ * @param {Record<string, any>} request
+ */
+export function changeWhat(request) {
+  const change = changeOf(request);
+  if (!change) return '';
+  const field = typeof change.field === 'string' && change.field ? change.field : 'limit';
+  const channel =
+    typeof request.subject_key === 'string' && request.subject_key
+      ? ` of ${request.subject_key}`
+      : '';
+  return `${field}${channel}: ${factText(change.old)} → ${factText(change.new)}`;
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -396,9 +491,10 @@ export const ACTION_LABELS = /** @type {Record<string, string>} */ ({
   decline: 'Decline',
   live: 'Mark live',
   withdraw: 'Withdraw',
+  open: 'Open',
 });
 /** The foot actions drawn as the primary button. */
-export const PRIMARY_ACTIONS = new Set(['accept', 'live']);
+export const PRIMARY_ACTIONS = new Set(['accept', 'live', 'open']);
 
 /** @param {string} kind */
 export function kindLabel(kind) {

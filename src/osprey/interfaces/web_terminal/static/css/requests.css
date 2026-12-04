@@ -341,3 +341,10 @@
 .rq-actions {
   justify-content: flex-end;
 }
+
+/* A Machine data request's prepared limit change: the facts' grid; the line
+   saying why none is prepared reads muted. */
+.rq-change-note {
+  color: var(--text-muted);
+  font-size: var(--text-md);
+}

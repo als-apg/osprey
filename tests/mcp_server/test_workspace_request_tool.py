@@ -303,6 +303,89 @@ async def test_input_at_the_bounds_is_filed_whole(monkeypatch, root):
 
 
 # ---------------------------------------------------------------------------
+# A Machine data request about a limit names what a change is prepared from
+# ---------------------------------------------------------------------------
+
+
+def test_the_asked_value_fact_is_named_as_a_refused_write_names_it():
+    from osprey.requests.changes import ATTEMPTED_VALUE_FACT
+    from osprey.requests.origins import offer
+
+    refusal = {
+        "reason": "limits_violation",
+        "violations": [{"channel": "SR:HCM1:SP", "attempted_value": 14.0, "violation_type": "x"}],
+    }
+    offered = offer(refusal, tool=None)
+    assert offered is not None
+    assert tool.ATTEMPTED_VALUE_FACT == ATTEMPTED_VALUE_FACT == "attempted_value"
+    assert tool.ATTEMPTED_VALUE_FACT in offered["facts"]
+
+
+@pytest.mark.parametrize("value", [14, 14.5, -0.25, 0])
+@pytest.mark.asyncio
+async def test_a_limit_request_with_channel_and_number_is_filed(monkeypatch, root, value):
+    _as(monkeypatch, root, ALICE)
+    await _file(
+        title="Raise the SR:HCM1:SP limit",
+        subject_key="SR:HCM1:SP",
+        facts={"channel": "SR:HCM1:SP", "attempted_value": value},
+    )
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["subject_key"] == "SR:HCM1:SP"
+    assert line["body"]["facts"]["attempted_value"] == value
+
+
+@pytest.mark.asyncio
+async def test_a_machine_data_request_with_no_asked_value_is_filed(monkeypatch, root):
+    """Adding a channel to the limits names no value: nothing more is required."""
+    _as(monkeypatch, root, ALICE)
+    await _file(title="Add SR:HCM9:SP to the limits", facts={"channel": "SR:HCM9:SP"})
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["facts"] == {"channel": "SR:HCM9:SP"}
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "field"),
+    [
+        ({"subject_key": "SR:HCM1:SP", "facts": {"attempted_value": "14"}}, "facts"),
+        ({"subject_key": "SR:HCM1:SP", "facts": {"attempted_value": "14.5 A"}}, "facts"),
+        ({"subject_key": "SR:HCM1:SP", "facts": {"attempted_value": True}}, "facts"),
+        ({"subject_key": "SR:HCM1:SP", "facts": {"attempted_value": None}}, "facts"),
+        ({"facts": {"attempted_value": 14}}, "subject_key"),
+        ({"subject_key": "  ", "facts": {"attempted_value": 14}}, "subject_key"),
+    ],
+    ids=["numeric-string", "text", "bool", "null", "no-channel", "blank-channel"],
+)
+@pytest.mark.asyncio
+async def test_a_limit_request_without_a_number_or_a_channel_is_refused(
+    monkeypatch, root, kwargs, field
+):
+    record = _as(monkeypatch, root, ALICE)
+    with pytest.raises(ToolError) as exc:
+        await _file(**kwargs)
+    error = _error(exc)
+    assert error["error_type"] == "invalid_input"
+    assert error["details"]["field"] == field
+    assert record.calls == []
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.asyncio
+async def test_another_kind_keeps_its_facts_as_given(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+    await _file(kind=st.KIND_PROBLEM, title="Odd reading", facts={"attempted_value": "n/a"})
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["facts"] == {"attempted_value": "n/a"}
+
+
+def test_the_description_states_the_fact_name_rule_and_the_limit_facts():
+    doc = tool.request_file.__doc__ or ""
+    assert "lowercase letters, digits and underscores" in doc
+    assert "attempted_value" in doc
+    assert "subject_key" in doc
+
+
+# ---------------------------------------------------------------------------
 # Registration follows the render (D5, D20)
 # ---------------------------------------------------------------------------
 

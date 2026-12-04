@@ -16,6 +16,12 @@ Bounds:
       and a text with length caps, an optional subject key, and facts as a
       short flat list of name and scalar value. Anything larger is refused,
       never cut.
+    * A Machine data request about a value the limits exclude names the
+      channel as ``subject_key`` and the asked value as the fact
+      ``attempted_value``, a finite number: the names a refused write's offer
+      uses (:mod:`osprey.requests.origins`), and what a limit change is
+      prepared from (D31). One without ``attempted_value`` (a channel to add to
+      the limits) is filed as it is.
     * A person confirms every call (D20). The approval hook puts the call's
       whole input to the person and stamps the answer; the tool recomputes the
       digest over the input it received and files nothing unless the stamp for
@@ -52,7 +58,7 @@ from osprey.mcp_server.approval_record import Refusal
 from osprey.mcp_server.errors import make_error
 from osprey.requests import submit
 from osprey.requests.errors import RequestNotWritten, RequestRefused
-from osprey.requests.state import KIND_NOTICE, KINDS
+from osprey.requests.state import KIND_MACHINE_DATA, KIND_NOTICE, KINDS
 
 logger = logging.getLogger("osprey.mcp_server.tools.request_file")
 
@@ -76,6 +82,10 @@ MAX_FACT_NAME = 40
 MAX_FACT_VALUE = 200
 
 _FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+
+#: The fact a Machine data request names the asked value by, as a refused
+#: write's offer spells it (``osprey.requests.origins``).
+ATTEMPTED_VALUE_FACT = "attempted_value"
 
 #: The approved field that binds the call to the input its prompt showed,
 #: and every input field it is computed over (``osprey.registry.mcp``).
@@ -175,6 +185,25 @@ def _checked_facts(facts: Any) -> dict[str, Any]:
     return checked
 
 
+def _checked_machine_data(facts: dict[str, Any], subject_key: str | None) -> None:
+    """A Machine data request with an asked value names it as a number, for one channel."""
+    if ATTEMPTED_VALUE_FACT not in facts:
+        return
+    value = facts[ATTEMPTED_VALUE_FACT]
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        _refuse(
+            f"Fact {ATTEMPTED_VALUE_FACT!r} is not a number.",
+            f"Pass {ATTEMPTED_VALUE_FACT} as a number, not text, e.g. 14.5.",
+            field="facts",
+        )
+    if subject_key is None:
+        _refuse(
+            f"A machine_data request with {ATTEMPTED_VALUE_FACT} names no channel.",
+            "Pass the channel address as subject_key.",
+            field="subject_key",
+        )
+
+
 def _checked_kind(kind: Any) -> str:
     if kind == KIND_NOTICE:
         make_error(
@@ -250,17 +279,26 @@ async def request_file(
     maintainers. The person is shown every field before it is filed. You cannot
     reply to a request, decide one, or post a Notice.
 
+    For machine_data about a value the limits exclude, pass the channel as
+    subject_key and the asked value as the fact ``attempted_value``, a number
+    (not text); an ``attempted_value`` without a subject_key is refused. A
+    machine_data request with no asked value, such as a channel to add to the
+    limits, needs neither.
+
     Args:
         kind: One of publish, access, machine_data, environment, problem, agent.
         title: One line naming what is needed (at most 200 characters).
         text: What you were trying to do and why it needs a person (at most
             4000 characters).
-        facts: At most 12 facts of what you were trying to do, each a short
-            lowercase name and one value (text up to 200 characters, a number,
-            true/false or null). Larger input is refused, never cut.
-        subject_key: What the request is about, when it has one: the channel,
-            for machine_data. A waiting request of the same kind and subject
-            is answered instead of a second one.
+        facts: At most 12 facts of what you were trying to do, each a name
+            and one value (text up to 200 characters, a number, true/false or
+            null). A fact name is lowercase letters, digits and underscores,
+            starting with a letter, at most 40 characters: ``attempted_value``,
+            never ``Attempted Value``. Larger input is refused, never cut.
+        subject_key: What the request is about, when it has one: the channel
+            address, for machine_data. A waiting request of the same kind and
+            subject is answered instead of a second one.
+
         approved_request_sha256: Set by the confirmation prompt; leave it out.
 
     Returns:
@@ -281,6 +319,8 @@ async def request_file(
         subject_key = _checked_text("subject_key", subject_key, MAX_SUBJECT_KEY, required=False)
         subject_key = subject_key or None
     checked_facts = _checked_facts(facts)
+    if kind == KIND_MACHINE_DATA:
+        _checked_machine_data(checked_facts, subject_key)
     refusal = confirmation_refusal(received)
     if refusal is not None:
         make_error(

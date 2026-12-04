@@ -5,8 +5,9 @@
  * request read in full, on the design system's list/detail shell
  * (`/design-system/js/list-detail-dialog.js`). Rows carry the kind, title,
  * sender, age, state and the unread mark; the detail shows the origin line,
- * the facts, a Problem's session context, the thread, the mirror line, and a
- * foot with one sentence and the actions the caller may take.
+ * the facts, a Problem's session context, a Machine data request's prepared
+ * limit change, the mirror line, the thread, and a foot with one sentence and
+ * the actions the caller may take.
  *
  * Load-bearing properties, each easy to undo by accident:
  *
@@ -25,7 +26,8 @@
  *      `requests-form.js` with no row selected; selecting a row closes it. A
  *      send opens the request that landed, or the waiting one it duplicates.
  *
- * Transport lives in `requests-client.js`; this module owns the DOM only.
+ * Transport lives in `requests-client.js`; this module owns the DOM only. The
+ * prepared change's block is drawn by `requests-change.js`.
  */
 
 import { openListDetailDialog } from '/design-system/js/list-detail-dialog.js';
@@ -35,6 +37,7 @@ import { renderState } from '/design-system/js/panel-state.js';
 import {
   ACTION_LABELS,
   ALREADY_ANSWERED,
+  CHANGE_PREPARED,
   EMPTY_DETAIL,
   EMPTY_DETAIL_PERSON,
   NOTICE,
@@ -53,6 +56,7 @@ import {
   stamp,
   when,
 } from './requests-client.js';
+import { changeBlock, changeMark, externalLink, openLink } from './requests-change.js';
 import { SAY_DUPLICATE, createFormSlot, headControls } from './requests-form.js';
 
 /**
@@ -229,6 +233,7 @@ export function openRequestsDialog(options = {}) {
     const parts = [];
     if (request.sender && request.sender !== me()) parts.push(String(request.sender));
     parts.push(kindLabel(request.kind));
+    parts.push(...changeMark(request));
     meta.append(document.createTextNode(parts.join(' · ')));
     return {
       id: request.id,
@@ -302,6 +307,7 @@ export function openRequestsDialog(options = {}) {
 
     body.append(...factsOf(request));
     body.append(...contextOf(request));
+    body.append(...changeBlock(request, { receiver: receiver(), login: me() }));
     const mirror = mirrorLine(request);
     if (mirror) body.append(mirror);
     body.append(section('Thread'), thread(request));
@@ -356,12 +362,7 @@ export function openRequestsDialog(options = {}) {
     const line = div('rq-mirror');
     line.append(buildIcon('link'));
     if (mirror.status === 'ok' && typeof mirror.url === 'string' && mirror.url) {
-      const link = document.createElement('a');
-      link.href = mirror.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = mirror.url;
-      line.append(link);
+      line.append(externalLink(mirror.url, mirror.url));
       if (tracker) line.append(span(`in ${tracker}`, 'rq-mirror-where'));
       return line;
     }
@@ -499,6 +500,10 @@ export function openRequestsDialog(options = {}) {
       row.append(input);
     }
     for (const action of actions) {
+      if (action === 'open') {
+        row.append(openLink(request, PRIMARY_ACTIONS.has(action)));
+        continue;
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = `osprey-btn${PRIMARY_ACTIONS.has(action) ? ' primary' : ''}`;
@@ -557,6 +562,8 @@ export function openRequestsDialog(options = {}) {
       flashes.set(id, alreadyAnswered(result.request));
     } else {
       flashes.set(id, result.message);
+      // A page drawn before the change was prepared: read the request again.
+      if (result.reason === CHANGE_PREPARED) void fetchOne(id);
     }
     redraw(id);
     await reload();

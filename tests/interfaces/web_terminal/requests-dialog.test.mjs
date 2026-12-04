@@ -14,6 +14,7 @@ import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
   ACCEPT_SAYS,
+  SAY_DECLINE_CLOSES_CHANGE,
   SAY_DECLINE_NEEDS_REASON,
   SAY_LIVE,
   SAY_MINE_WAITING,
@@ -581,5 +582,208 @@ describe('writes', () => {
     press(carol, 'live');
     await settle();
     expect(carolClient.live).toHaveBeenCalledWith('r2');
+  });
+});
+
+describe('a prepared limit change', () => {
+  const URL_ = 'https://github.com/acme/machine/pull/1';
+  /** @param {object} over */
+  const change = (over) => ({
+    prepared: null,
+    field: null,
+    old: null,
+    new: null,
+    skipped: null,
+    closed: null,
+    error: null,
+    ...over,
+  });
+  const PREPARED = change({ prepared: URL_, field: 'max_value', old: 12, new: 14 });
+  /** @param {object} over */
+  const machine = (over = {}) =>
+    request({
+      id: 'r1',
+      kind: 'machine_data',
+      sender: 'dave',
+      origin: 'limits',
+      subject_key: 'SR:HCM1:SP',
+      facts: { channel: 'SR:HCM1:SP', attempted_value: 14 },
+      change: PREPARED,
+      ...over,
+    });
+
+  /** @param {any} dialog @returns {HTMLElement} */
+  const block = (dialog) => dialog.api.dialog.querySelector('.osprey-detail .rq-change');
+  /** @param {any} dialog */
+  const facts = (dialog) =>
+    Object.fromEntries(
+      [...block(dialog).querySelectorAll('dt')].map((dt) => [
+        dt.textContent,
+        /** @type {HTMLElement} */ (dt.nextElementSibling).textContent,
+      ])
+    );
+
+  /** @param {object} over */
+  async function asReceiver(over = {}) {
+    const client = fakeClient([listing([machine(over)], { caller_is_receiver: true })]);
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'r1');
+    return { dialog, client };
+  }
+
+  test('a receiver sees the edit and the next step; Open is the primary action', async () => {
+    const { dialog } = await asReceiver();
+    expect(facts(dialog)).toEqual({
+      Edit: 'max_value of SR:HCM1:SP: 12 → 14',
+      Next: 'Merge it, then run osprey build and osprey up on the host. The start marks this request live.',
+    });
+    expect(actions(dialog)).toEqual(['reply', 'decline', 'open']);
+    expect(say(dialog)).toBe(SAY_DECLINE_CLOSES_CHANGE);
+    const link = qs(
+      dialog.api.dialog,
+      '.osprey-detail-foot [data-action="open"]',
+      HTMLAnchorElement
+    );
+    expect(link.getAttribute('href')).toBe(URL_);
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(link.classList.contains('primary')).toBe(true);
+    expect(link.textContent).toBe('Open');
+    // One Open per view: the block does not repeat the foot's.
+    expect(block(dialog).querySelector('a')).toBeNull();
+  });
+
+  test('the sender sees the edit, the next step and Open in the block', async () => {
+    const dialog = await open(fakeClient([listing([machine({ sender: 'alice' })])]));
+    await pick(dialog, 'r1');
+    expect(facts(dialog)).toEqual({
+      Edit: 'max_value of SR:HCM1:SP: 12 → 14',
+      Next: 'A change is prepared for the admins to review.',
+      Review: 'Open',
+    });
+    const link = qs(block(dialog), 'a', HTMLAnchorElement);
+    expect(link.getAttribute('href')).toBe(URL_);
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(actions(dialog)).toEqual(['reply', 'withdraw']);
+  });
+
+  test('a closed change says so and keeps the usual actions', async () => {
+    for (const [closed, line] of [
+      ['closed', 'The prepared change was closed.'],
+      ['was_closed', 'The prepared change was already closed.'],
+      ['was_merged', 'The prepared change was already merged.'],
+    ]) {
+      const { dialog } = await asReceiver({
+        state: 'declined',
+        decided_by: 'carol',
+        decided_at: '2026-12-03T11:30:00Z',
+        reason: 'Not this run.',
+        change: { ...PREPARED, closed },
+      });
+      expect(facts(dialog)).toEqual({
+        Edit: 'max_value of SR:HCM1:SP: 12 → 14',
+        State: line,
+        Review: 'Open',
+      });
+      expect(actions(dialog)).toEqual(['reply']);
+      dialog.close();
+    }
+  });
+
+  test('a skipped request says why and keeps accept', async () => {
+    const { dialog } = await asReceiver({
+      change: change({ skipped: 'SR:HCM1:SP is not in the limits' }),
+    });
+    expect(qs(block(dialog), '.rq-change-note').textContent).toBe(
+      'No change prepared: SR:HCM1:SP is not in the limits'
+    );
+    expect(block(dialog).querySelector('a')).toBeNull();
+    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
+  });
+
+  test('a failure before anything was prepared says it is retried', async () => {
+    const { dialog } = await asReceiver({
+      change: change({ error: 'the repository could not be read' }),
+    });
+    expect(qs(block(dialog), '.rq-change-note').textContent).toBe(
+      'No change prepared yet: the repository could not be read. Retried every minute.'
+    );
+    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
+  });
+
+  test('a failure after the change was prepared is shown beside it', async () => {
+    const { dialog } = await asReceiver({
+      change: { ...PREPARED, error: 'the forge did not answer' },
+    });
+    expect(facts(dialog)['Last attempt']).toBe('the forge did not answer. Retried every minute.');
+  });
+
+  test('no change event draws no block', async () => {
+    const { dialog } = await asReceiver({ change: null });
+    expect(block(dialog)).toBeNull();
+  });
+
+  test('a javascript: URL draws no link anywhere', async () => {
+    for (const sender of ['dave', 'carol']) {
+      const { dialog } = await asReceiver({
+        sender,
+        change: { ...PREPARED, prepared: 'javascript:alert(1)' },
+      });
+      expect(dialog.api.dialog.querySelector('.osprey-detail a')).toBeNull();
+      expect(actions(dialog)).not.toContain('open');
+      expect(actions(dialog)).not.toContain('accept');
+      expect(facts(dialog).Edit).toBe('max_value of SR:HCM1:SP: 12 → 14');
+      dialog.close();
+    }
+  });
+
+  test('the list marks a waiting request whose change is prepared', async () => {
+    const answer = listing(
+      [
+        machine({ id: 'r1' }),
+        machine({ id: 'r2', change: null }),
+        machine({ id: 'r3', change: { ...PREPARED, closed: 'closed' } }),
+      ],
+      { caller_is_receiver: true }
+    );
+    const dialog = await open(fakeClient([answer]), { login: 'carol' });
+    const metas = rows(dialog).map((r) => r.querySelector('.rq-row-meta')?.textContent);
+    expect(metas).toEqual([
+      'waitingdave · Machine data · change prepared',
+      'waitingdave · Machine data',
+      'waitingdave · Machine data',
+    ]);
+  });
+
+  test('a stale page: a refused accept shows the detail and redraws with the change', async () => {
+    const client = fakeClient([
+      listing([machine({ change: null })], { caller_is_receiver: true }),
+      listing([machine()], { caller_is_receiver: true }),
+    ]);
+    client.decide.mockResolvedValue({
+      ok: false,
+      status: 409,
+      reason: 'change_prepared',
+      message: 'This request is answered by merging its prepared change.',
+      request: null,
+    });
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
+    press(dialog, 'accept');
+    await settle();
+    expect(client.decide).toHaveBeenCalledWith('r1', 'accepted', '');
+    expect(say(dialog)).toBe('This request is answered by merging its prepared change.');
+    expect(actions(dialog)).toEqual(['reply', 'decline', 'open']);
+    expect(block(dialog)).not.toBeNull();
+  });
+
+  test('declining with a reason sends the decision', async () => {
+    const { dialog, client } = await asReceiver();
+    type(dialog, 'Not this run.');
+    press(dialog, 'decline');
+    await settle();
+    expect(client.decide).toHaveBeenCalledWith('r1', 'declined', 'Not this run.');
   });
 });

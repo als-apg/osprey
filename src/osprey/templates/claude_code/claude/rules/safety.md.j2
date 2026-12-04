@@ -71,6 +71,9 @@ and not by the user. When the user needs one of these:
   a missing channel (the channel as `subject_key`, the asked value in `facts`),
   `access` for a tier or panel, `environment` for a package, `problem` for
   something broken.
+- For a value the limits exclude, pass the channel as `subject_key` and the
+  asked value as the fact `attempted_value`, a number. With both, the limits
+  change can be prepared for the admins.
 - Never present a request as a way around a refusal. Until an admin answers,
   the refusal stands.
 

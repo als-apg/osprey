@@ -9,7 +9,12 @@
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
+  CHANGE_PREPARED,
   REQUESTS_PATH,
+  callerMay,
+  changeOpen,
+  changeUrl,
+  changeWhat,
   createRequestsClient,
   factLabel,
   stamp,
@@ -115,6 +120,22 @@ describe('requests-client', () => {
     });
   });
 
+  test("a refused accept on a prepared change shows the server's detail", async () => {
+    const detail = {
+      reason: 'change_prepared',
+      detail: 'this request is answered by merging its prepared change',
+      change: { prepared: 'https://github.com/acme/machine/pull/1' },
+    };
+    const client = createRequestsClient({ fetch: answer(409, JSON.stringify({ detail })) });
+    const result = await client.decide('r1', 'accepted', '');
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      reason: CHANGE_PREPARED,
+      message: 'This request is answered by merging its prepared change.',
+    });
+  });
+
   test('nothing throws: a non-JSON error page and a network failure', async () => {
     const html = createRequestsClient({ fetch: answer(502, '<html>Bad gateway</html>') });
     expect(await html.list()).toMatchObject({
@@ -149,5 +170,87 @@ describe('times on the facility clock', () => {
     expect(stamp('2026-12-02T16:30:00Z', now)).toBe('01:30');
     expect(stamp('2026-12-02T14:30:00Z', now)).toBe('Wed 23:30');
     expect(when('2026-11-20T16:00:00Z', now)).toBe('21 Nov');
+  });
+});
+
+describe('a prepared change', () => {
+  const URL_ = 'https://github.com/acme/machine/pull/1';
+  /** @param {object} change @param {object} [over] */
+  const machine = (change, over = {}) => ({
+    id: 'r1',
+    kind: 'machine_data',
+    sender: 'dave',
+    state: 'waiting',
+    subject_key: 'SR:HCM1:SP',
+    change: {
+      prepared: null,
+      field: null,
+      old: null,
+      new: null,
+      skipped: null,
+      closed: null,
+      error: null,
+      ...change,
+    },
+    ...over,
+  });
+  const prepared = { prepared: URL_, field: 'max_value', old: 12, new: 14 };
+  const receiver = { receiver: true, login: 'carol' };
+
+  test('what it edits reads field, channel and both values', () => {
+    expect(changeWhat(machine(prepared))).toBe('max_value of SR:HCM1:SP: 12 → 14');
+    expect(changeWhat(machine({ ...prepared, field: 'min_value', old: -1.5, new: -2 }))).toBe(
+      'min_value of SR:HCM1:SP: -1.5 → -2'
+    );
+  });
+
+  test('only an http(s) URL is a link', () => {
+    expect(changeUrl(machine(prepared))).toBe(URL_);
+    expect(changeUrl(machine({ prepared: 'http://gitlab.local/g/p/-/merge_requests/3' }))).toBe(
+      'http://gitlab.local/g/p/-/merge_requests/3'
+    );
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'not a url', '']) {
+      expect(changeUrl(machine({ prepared: bad }))).toBe('');
+    }
+    expect(changeUrl({ change: null })).toBe('');
+  });
+
+  test('open until closed; none without a prepared change', () => {
+    expect(changeOpen(machine(prepared))).toBe(true);
+    expect(changeOpen(machine({ ...prepared, closed: 'closed' }))).toBe(false);
+    expect(changeOpen(machine({ skipped: 'the channel is not in the limits' }))).toBe(false);
+    expect(changeOpen({ change: null })).toBe(false);
+  });
+
+  test('a receiver on a waiting request gets reply, decline and Open; no accept', () => {
+    expect(callerMay(machine(prepared), receiver).actions).toEqual(['reply', 'decline', 'open']);
+  });
+
+  test('a receiver on an accepted request with the change open gets no Mark live', () => {
+    const accepted = machine(prepared, { state: 'accepted' });
+    expect(callerMay(accepted, receiver).actions).toEqual(['reply', 'open']);
+  });
+
+  test('an unsafe URL drops Open but still offers no accept', () => {
+    const request = machine({ ...prepared, prepared: 'javascript:alert(1)' });
+    expect(callerMay(request, receiver).actions).toEqual(['reply', 'decline']);
+  });
+
+  test('a closed, skipped or failed change keeps the usual actions', () => {
+    for (const change of [
+      { ...prepared, closed: 'was_merged' },
+      { skipped: 'the value lies inside the bounds' },
+      { error: 'the repository could not be read' },
+    ]) {
+      expect(callerMay(machine(change), receiver).actions).toEqual(['reply', 'decline', 'accept']);
+    }
+  });
+
+  test('the sender keeps reply and withdraw', () => {
+    const request = machine(prepared, { sender: 'alice' });
+    expect(callerMay(request, { receiver: false, login: 'alice' }).actions).toEqual([
+      'reply',
+      'withdraw',
+    ]);
   });
 });
