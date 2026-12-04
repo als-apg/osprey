@@ -17,6 +17,12 @@
  *      (D8).
  *   3. THE SERVER ATTACHES THE SENDER. The form sends kind, title, text,
  *      origin, facts, subject key, turn key and the token; never a login.
+ *   4. A PROBLEM IS A FEEDBACK SUBMISSION. The Problem kind offers what the
+ *      Feedback form offered (the text and, when the person ticks it, the
+ *      session context and scrollback) and is sent through the Feedback
+ *      route (`POST /api/feedback`, Local channel). That route writes the one
+ *      `feedback` entry that is both the submission `osprey feedback list`
+ *      shows and the Problem request receivers read; it is never mirrored.
  *
  * Origins call {@link openRequestForm}; the dialog draws the form through
  * {@link renderRequestForm} and sends it through {@link fileRequest} (or its
@@ -25,8 +31,10 @@
 
 import { icon as buildIcon } from '/design-system/js/icons.js';
 
+import { READERS_LINE, sendFeedback } from './feedback-client.js';
 import {
   NOTICE,
+  PROBLEM,
   REQUESTS_PATH,
   exchange,
   factLabel,
@@ -68,6 +76,7 @@ import { activeRequestsDialog, openRequestsDialog } from './requests-dialog.js';
  * @property {string | null} subject_key
  * @property {string | null} turn_key
  * @property {string[]} attached
+ * @property {boolean} contextOn a Problem attaches the session context
  * @property {string} token the client token every send of this form carries
  * @property {boolean} busy a send is in flight
  * @property {string | null} error the last failed send's line
@@ -95,6 +104,57 @@ export const SAY_NO_RECEIVER =
   'The request is recorded for the host operator.';
 export const SAY_NOTICE_GOES = 'Goes to every login. It closes when withdrawn, or after 30 days.';
 export const NOTHING_ATTACHED = 'Nothing else. Your login is attached by the server.';
+
+/** A Problem's foot line: who reads it. */
+export const SAY_PROBLEM = READERS_LINE;
+/** The Problem's session-context switch. */
+export const PROBLEM_CONTEXT_LABEL = 'Session context';
+/** What the session context holds, beside the switch. */
+export const PROBLEM_CONTEXT_HINT = 'Event log, chat history, terminal scrollback.';
+/** Beside the switch when there is no session to attach. */
+export const PROBLEM_NO_SESSION = 'No session yet.';
+/** What every Problem carries besides the text. */
+export const PROBLEM_ALWAYS =
+  'Also sent: your login, the OSPREY version, the preset, the app and your browser.';
+/** A Problem the server recorded as Feedback but not as a request. */
+export const PROBLEM_NOT_A_REQUEST =
+  'Recorded on this deployment as feedback, not as a request. Do not send it again.';
+
+/**
+ * Where a Problem's session context comes from: the live session id and a
+ * scrollback capture. Set once at boot (feedback-boot.js); until then there
+ * is no session and nothing to attach.
+ *
+ * @typedef {object} ProblemContextSource
+ * @property {() => string | null} sessionId
+ * @property {() => string} scrollback
+ */
+
+/** @type {ProblemContextSource} */
+let problemSource = { sessionId: () => null, scrollback: () => '' };
+
+/**
+ * Hand the form the session id and scrollback a Problem attaches.
+ *
+ * @param {Partial<ProblemContextSource>} source
+ * @returns {void}
+ */
+export function setProblemContextSource(source) {
+  problemSource = {
+    sessionId: source.sessionId ?? (() => null),
+    scrollback: source.scrollback ?? (() => ''),
+  };
+}
+
+/** @returns {string | null} the live session id, or null */
+function liveSession() {
+  try {
+    const id = problemSource.sessionId();
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Error lines for a failed send, by the server's `detail.reason`. */
 const SEND_LINES = /** @type {Record<string, string>} */ ({
@@ -141,6 +201,7 @@ export function formState(prefill = {}) {
     subject_key: prefill.subject_key ?? null,
     turn_key: prefill.turn_key ?? null,
     attached: Array.isArray(prefill.attached) ? prefill.attached.map(String) : [],
+    contextOn: false,
     token: newClientToken(),
     busy: false,
     error: null,
@@ -188,6 +249,72 @@ export async function fileRequest(body, deps = {}) {
     answer.reason,
     sendLine(answer.status, answer.reason, answer.detail)
   );
+}
+
+/**
+ * What a Problem sends through the Feedback route.
+ *
+ * @typedef {object} ProblemSend
+ * @property {string} text the title, then the text after a blank line
+ * @property {boolean} contextOn attach the session context and scrollback
+ * @property {string | null} sessionId
+ * @property {string} scrollback empty unless `contextOn`
+ */
+
+/**
+ * The Feedback-route send for a Problem `state`, read at send time: the
+ * session context goes only when ticked and a session exists.
+ *
+ * @param {FormState} state
+ * @returns {ProblemSend}
+ */
+export function problemSend(state) {
+  const title = state.title.trim();
+  const text = state.text.trim();
+  const sessionId = liveSession();
+  const contextOn = state.contextOn && sessionId !== null;
+  let scrollback = '';
+  if (contextOn) {
+    try {
+      scrollback = String(problemSource.scrollback() ?? '');
+    } catch {
+      scrollback = '';
+    }
+  }
+  return { text: text ? `${title}\n\n${text}` : title, contextOn, sessionId, scrollback };
+}
+
+/**
+ * File a Problem through the Feedback route (Local channel): one `feedback`
+ * entry, which is the Problem request. Never throws; resolves with the
+ * Requests client's result shape (`data` is `{request, duplicate}`).
+ *
+ * @param {ProblemSend} problem
+ * @param {{ fetch?: typeof fetch }} [deps]
+ * @returns {Promise<RequestsResult>}
+ */
+export async function fileProblem(problem, deps = {}) {
+  const doFetch = deps.fetch ?? ((input, init) => fetch(input, init));
+  const result = await sendFeedback(
+    {
+      text: problem.text,
+      channel: 'local',
+      metadataOn: true,
+      contextOn: problem.contextOn,
+      sessionId: problem.sessionId,
+    },
+    {
+      fetch: /** @type {any} */ (doFetch),
+      scrollback: problem.contextOn ? problem.scrollback : '',
+    }
+  );
+  if (!result.ok) {
+    const why = result.error ? `: ${result.error}` : '.';
+    return sendFailure(0, null, `The request was not sent${why}`);
+  }
+  if (!result.requestId) return sendFailure(200, 'not_a_request', PROBLEM_NOT_A_REQUEST);
+  const request = result.request ?? { id: result.requestId };
+  return { ok: true, status: 200, data: { request, duplicate: false } };
 }
 
 /**
@@ -376,6 +503,12 @@ function sentWith(state, ctx) {
     }
     wrap.append(list);
   }
+  if (state.kind === PROBLEM) {
+    // A Problem is a Feedback submission: the person picks the context, and
+    // it is never mirrored, so no tracker is named.
+    wrap.append(contextSwitch(state), note(PROBLEM_ALWAYS));
+    return [wrap];
+  }
   for (const text of state.attached) wrap.append(note(text));
   if (names.length === 0 && state.attached.length === 0) wrap.append(note(NOTHING_ATTACHED));
   if (ctx.mirrorTracker) {
@@ -387,12 +520,43 @@ function sentWith(state, ctx) {
 }
 
 /**
+ * The Problem's session-context switch, with what it attaches beside it.
+ * Off by default; disabled while there is no session.
+ *
+ * @param {FormState} state
+ */
+function contextSwitch(state) {
+  const hasSession = liveSession() !== null;
+  const label = document.createElement('label');
+  label.className = 'osprey-switch-label rq-form-context';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.className = 'osprey-switch-input';
+  input.checked = state.contextOn && hasSession;
+  input.disabled = !hasSession;
+  input.addEventListener('change', () => {
+    state.contextOn = input.checked;
+  });
+  const track = document.createElement('span');
+  track.className = 'osprey-switch';
+  track.setAttribute('aria-hidden', 'true');
+  const caption = document.createElement('span');
+  caption.textContent = PROBLEM_CONTEXT_LABEL;
+  label.append(input, track, caption);
+  const row = document.createElement('div');
+  row.className = 'rq-form-context-row';
+  row.append(label, note(hasSession ? PROBLEM_CONTEXT_HINT : PROBLEM_NO_SESSION));
+  return row;
+}
+
+/**
  * @param {FormState} state
  * @param {FormContext} ctx
  */
 function sayFor(state, ctx) {
   if (state.mode === 'notice') return SAY_NOTICE_GOES;
   if (ctx.receiverPosture === 'none') return SAY_NO_RECEIVER;
+  if (state.kind === PROBLEM) return SAY_PROBLEM;
   return SAY_GOES_TO_RECEIVERS;
 }
 
@@ -424,6 +588,11 @@ export function createFormSlot(deps) {
   /** @param {Record<string, any>} body @returns {Promise<RequestsResult>} */
   const file = (body) =>
     typeof deps.client?.file === 'function' ? deps.client.file(body) : fileRequest(body);
+  /** @param {ProblemSend} input @returns {Promise<RequestsResult>} */
+  const problem = (input) =>
+    typeof deps.client?.fileProblem === 'function'
+      ? deps.client.fileProblem(input)
+      : fileProblem(input);
 
   /** @param {RequestPrefill} [prefill] */
   function open(prefill = {}) {
@@ -450,7 +619,10 @@ export function createFormSlot(deps) {
     current.busy = true;
     current.error = null;
     api.refresh();
-    const result = await file(formBody(current));
+    const result =
+      current.kind === PROBLEM && current.mode === 'request'
+        ? await problem(problemSend(current))
+        : await file(formBody(current));
     current.busy = false;
     if (!api.isOpen() || state !== current) return;
     const data = result.ok && result.data && typeof result.data === 'object' ? result.data : null;

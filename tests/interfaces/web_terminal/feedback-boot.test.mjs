@@ -26,6 +26,15 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { initFeedback } from '../../../src/osprey/interfaces/web_terminal/static/js/feedback-boot.js';
+import {
+  initRequests,
+  stopRequests,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-boot.js';
+import {
+  formState,
+  problemSend,
+  setProblemContextSource,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js';
 import { qs } from '../_support/dom.mjs';
 
 // `import.meta.dirname` is a plain string, so it sidesteps happy-dom's
@@ -497,6 +506,61 @@ describe('sidebar Feedback row', () => {
 
     expect(booted.modal.formState().sessionId).toBe(SESSION);
     expect(qs(document, '.feedback-context-check', HTMLInputElement).disabled).toBe(false);
+  });
+});
+
+describe('where Requests are available', () => {
+  afterEach(() => {
+    stopRequests();
+    delete document.documentElement.dataset.requests;
+    setProblemContextSource({});
+  });
+
+  /** A count read answering `status`, switchable between reads. */
+  function countReads() {
+    const reads = { status: 200 };
+    const fetch = vi.fn(async () => ({
+      ok: reads.status === 200,
+      status: reads.status,
+      json: async () => ({ count: 0, newest: null }),
+    }));
+    return { reads, fetch };
+  }
+
+  test('the Feedback row is hidden while Requests answer, and back when they do not', async () => {
+    booted = await boot();
+    const feedback = qs(document, '#panel-feedback-btn');
+    const requests = qs(document, '#panel-requests-btn');
+    expect(feedback.hidden).toBe(false);
+    expect(requests.hidden).toBe(true);
+
+    const { reads, fetch } = countReads();
+    const wired = initRequests({ fetch: /** @type {any} */ (fetch), pollMs: 60_000 });
+    await wired.refresh();
+    expect(feedback.hidden).toBe(true);
+    expect(requests.hidden).toBe(false);
+
+    reads.status = 404;
+    await wired.refresh();
+    expect(feedback.hidden).toBe(false);
+    expect(requests.hidden).toBe(true);
+  });
+
+  test('a page stamped Requests-off keeps the Feedback row', async () => {
+    document.documentElement.dataset.requests = 'off';
+    booted = await boot();
+    initRequests({ pollMs: 60_000 });
+    expect(qs(document, '#panel-feedback-btn').hidden).toBe(false);
+  });
+
+  test("the Requests form's Problem attaches this boot's session and scrollback", async () => {
+    booted = await boot({ terminal: fakeTerm(['$ osprey orm', 'Traceback']) });
+    const state = formState({ kind: 'problem', title: 'ORM panel freezes' });
+    state.contextOn = true;
+    const sent = problemSend(state);
+    expect(sent.sessionId).toBe(SESSION);
+    expect(sent.contextOn).toBe(true);
+    expect(sent.scrollback).toContain('Traceback');
   });
 });
 

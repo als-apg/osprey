@@ -353,6 +353,18 @@ const STEPS = [
     body: () => ['If something is not working as you expect, please let us know.'],
     foot: 'Tip: save it as Local, then paste the record id into your coding-agent session to have it looked at.',
   },
+  // Where Requests are available the Feedback row is hidden and this row
+  // takes its place; only one of the two steps is ever live.
+  {
+    anchor: () => document.querySelector('#panel-requests-btn'),
+    place: 'right',
+    title: 'Something wrong? Tell us',
+    body: () => [
+      strong('Requests'),
+      ' reaches the people who run this deployment. Their answers come back here.',
+    ],
+    foot: 'Something broken: New request → Problem.',
+  },
   {
     anchor: () => document.querySelector('.terminal-card'),
     title: 'Try it',

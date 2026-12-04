@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import {
   initRailUtility,
   onFeedbackClick,
+  setFeedbackRowShown,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/rail-utility.js';
 import { qs } from '../_support/dom.mjs';
 
@@ -344,5 +345,24 @@ describe('onFeedbackClick', () => {
     document.body.innerHTML = '';
 
     expect(() => onFeedbackClick(() => {})()).not.toThrow();
+  });
+});
+
+describe('setFeedbackRowShown', () => {
+  beforeEach(() => {
+    document.body.innerHTML = sidebarMarkup();
+  });
+
+  test('hides and shows the Feedback row', () => {
+    setFeedbackRowShown(false);
+    expect(feedbackButton().hidden).toBe(true);
+    setFeedbackRowShown(true);
+    expect(feedbackButton().hidden).toBe(false);
+  });
+
+  test('no-ops on a page without the sidebar', () => {
+    document.body.innerHTML = '';
+
+    expect(() => setFeedbackRowShown(false)).not.toThrow();
   });
 });

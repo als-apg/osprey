@@ -7,7 +7,8 @@ Anyone using the Web Terminal can report a problem, or ask for something, from
 the terminal itself — no bug tracker account, no separate form. The **Feedback**
 control sits in the footer of the sidebar, next to the **Docs** link, and
 opens a dialog with a text box, a channel picker, and two attachment
-checkboxes.
+checkboxes. Where Requests are on, **New request → Problem** replaces it (see
+below).
 
 Every submission is recorded on the deployment it was sent from, whichever
 channel the sender picks. Facility staff read those records back with
@@ -18,15 +19,23 @@ Who reads a submission
 ----------------------
 
 In a terminal behind a login, with Requests on (:ref:`multi-user-requests`),
-a submission is also a **Problem** request. The people who run the deployment,
-the receivers, read its text and any session context attached to it, in their
-**Requests** dialog. The form says so in one line just before its action button.
-After sending, the form points to the Problem request: **Open in Requests**
-opens the Requests dialog on it, where the sender follows the answer.
+the sidebar shows **Requests** and no **Feedback** row. Report a problem with
+**Requests → New request → Problem** (:doc:`requests`):
+
+- Its **Session context** switch attaches what the session-context checkbox
+  below attaches.
+- Deployment metadata always goes with it.
+- It is the same single record entry a Local send writes, and
+  ``osprey feedback list`` lists it.
+- The people who run the deployment, the receivers, read its text and the
+  attached session context in their **Requests** dialog. The form says so
+  before you send.
+- It is never copied to a tracker.
 
 Without Requests (a terminal with no signed-in person, or
-``requests.enabled`` off), the form shows no such line and no pointer.
-Either way, facility staff read every submission back with the commands below.
+``requests.enabled`` off), the **Feedback** row and dialog described below
+are shown. Either way, facility staff read every submission back with the
+commands below.
 
 Choose a channel
 ----------------

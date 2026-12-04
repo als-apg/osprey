@@ -161,6 +161,16 @@ describe('sendFeedback reports the filed Problem request', () => {
       depsAnswering({ id: 'fb-1', payload: 'x', context_status: null, request_id: null })
     );
     expect(result.requestId).toBeNull();
+    expect(result.request).toBeNull();
+  });
+
+  test('request carries the filed request as the server read it back', async () => {
+    const filed = { id: 'rq-9', kind: 'problem', state: 'waiting' };
+    const result = await sendFeedback(
+      localForm(),
+      depsAnswering({ id: 'fb-1', payload: 'x', request_id: 'rq-9', request: filed })
+    );
+    expect(result.request).toEqual(filed);
   });
 
   test('onRequestFiled hears a filing, and only a filing', async () => {

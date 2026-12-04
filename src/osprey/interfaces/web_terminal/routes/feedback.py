@@ -12,7 +12,10 @@ Two endpoints, one composer:
   entry is also the filing of a Problem request: it carries
   ``request_kind: "problem"`` and is written through the app instance's spool,
   as the request routes write. Nothing else is written, so ``osprey feedback
-  list`` sees one submission either way.
+  list`` sees one submission either way. The Feedback dialog and the Problem
+  kind of the Requests form both send here: a Problem filed from the form is
+  this same entry. A filed Problem is read back, as the request routes read
+  a send back, and the answer carries it.
 * ``POST /api/feedback/bundle`` renders the session context alone for the
   standalone Copy button and writes nothing.
 
@@ -330,6 +333,22 @@ def _write_problem(spool: Path, entry: dict[str, Any], ids: dict[str, Any]) -> s
     return written[0] if written else None
 
 
+def _read_back(request: Request, request_id: str) -> dict[str, Any] | None:
+    """The filed Problem as the record reads it, ``None`` when it did not show in time.
+
+    The entry is already written, so a read-back that does not confirm it is
+    no failure of the send: the answer then names the request by id only.
+    """
+    client = getattr(request.app.state, "record_client", None)
+    if client is None:
+        return None
+    try:
+        return dict(submit.read_back(client, request_id, lambda _data: True))
+    except submit.NotConfirmed:
+        logger.warning("feedback: the Problem request %s did not read back in time", request_id)
+        return None
+
+
 def _metadata(
     request: Request,
     identity: str,
@@ -400,12 +419,14 @@ def _excerpt(text: str) -> str:
 def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
     """Record one feedback submission and return the clipboard payload.
 
-    The response is ``{id, payload, context_status, request_id}``: ``payload``
+    The response is ``{id, payload, context_status, request_id, request}``: ``payload``
     is the finished clipboard string — report text, separator, composed
     context — already capped at 60,000 UTF-8 bytes server-side, so the browser
     writes it verbatim and does no size arithmetic of its own. ``id`` is the
     entry id of the ``feedback`` entry; ``request_id`` is the id of the Problem
-    request the entry files, ``None`` when it files none (:func:`_problem_spool`).
+    request the entry files, ``None`` when it files none (:func:`_problem_spool`);
+    ``request`` is that request as the record reads it back (:func:`_read_back`),
+    ``None`` when it files none or did not read back in time.
 
     Every channel writes an entry. Local *is* the delivery for an air-gapped
     deployment; GitHub and email additionally carry the byte count and SHA-256
@@ -499,6 +520,7 @@ def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
         "payload": payload,
         "context_status": material.context_status,
         "request_id": request_id,
+        "request": _read_back(request, request_id) if request_id is not None else None,
     }
 
 

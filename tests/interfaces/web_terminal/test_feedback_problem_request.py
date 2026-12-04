@@ -140,6 +140,64 @@ def test_a_stamped_entry_appears_as_a_problem_for_a_receiver(
     assert request["state"] == st.STATE_WAITING
 
 
+def test_the_answer_carries_the_filed_problem_as_the_record_reads_it_back(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _app(root, ALICE, monkeypatch, config=_config(tmp_path, True))
+
+    answer = _send(client)
+
+    assert answer["request"]["id"] == answer["request_id"]
+    assert answer["request"]["kind"] == st.KIND_PROBLEM
+    assert answer["request"]["state"] == st.STATE_WAITING
+
+
+def test_a_problem_that_does_not_read_back_in_time_is_still_filed(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = FoldRecord(root, ALICE)
+    client = _app(root, ALICE, monkeypatch, config=_config(tmp_path, True), record=record)
+    record.hidden.add(c.spool_key(ALICE, "pending"))
+    monkeypatch.setattr(module, "_new_entry_id", lambda: "pending")
+
+    answer = _send(client)
+
+    assert answer["request_id"] == c.spool_key(ALICE, "pending")
+    assert answer["request"] is None
+    assert len(_feedback_lines(root, ALICE)) == 1
+
+
+def test_a_problem_from_the_requests_form_is_the_same_single_entry(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Requests form sends a Problem as its title, a blank line and its
+    text, with the context the person ticked: one entry, titled by the title."""
+    client = _app(root, ALICE, monkeypatch, config=_config(tmp_path, True))
+
+    response = client.post(
+        "/api/feedback",
+        json={
+            "text": "ORM panel freezes\n\nIt hangs on open since this morning.",
+            "channel": "local",
+            "include_metadata": True,
+            "include_context": True,
+            "scrollback": "$ osprey orm\nTraceback ...",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    (line,) = _feedback_lines(root, ALICE)
+    assert spool_lines(root / ALICE) == [line]
+    assert line["body"]["include_context"] is True
+    assert line["body"]["scrollback"] == "$ osprey orm\nTraceback ..."
+    (request,) = _receiver_sees(root)
+    assert request["id"] == answer["request_id"] == answer["request"]["id"]
+    assert request["title"] == "ORM panel freezes"
+    assert request["text"] == "ORM panel freezes\n\nIt hangs on open since this morning."
+    assert request["origin"] == st.ORIGIN_FEEDBACK
+
+
 def test_requests_on_by_default_stamps_too(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -198,6 +256,7 @@ def _unstamped(root: Path, login: str, answer: dict[str, Any]) -> None:
     assert line["entry_id"] == answer["id"]
     assert c.FEEDBACK_REQUEST_KIND_FIELD not in line["body"]
     assert answer["request_id"] is None
+    assert answer["request"] is None
     assert _receiver_sees(root) == []
 
 

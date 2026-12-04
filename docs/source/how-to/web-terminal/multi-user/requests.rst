@@ -62,9 +62,9 @@ not a receiver reads only their own requests and the Notices.
 
 The host command reads every request. A named reader
 (:ref:`agent-record-readers`) whose ``kinds`` include ``request`` reads the
-entries as it reads any kind. A Problem filed through Feedback carries the
-session context Feedback attaches, and receivers read it; the Feedback form
-says so before it sends.
+entries as it reads any kind. A Problem filed from the New request form
+carries the session context its sender attached, and receivers read it; the
+form says so before it sends.
 
 Answer from the host
 ====================
@@ -144,8 +144,8 @@ with it (a channel and the attempted value, a panel, a refused tool and its
 reason) and the request's id. When the request is accepted, marked live,
 declined, withdrawn or closed, the outcome is added to the item as a note,
 with who gave it, when and the reason. Thread replies are not posted.
-Problems filed through Feedback and requests a scenario seeded are never
-mirrored. The sender's form names the tracker before sending, and the request
+Problems filed from the New request form or through Feedback, and requests
+a scenario seeded, are never mirrored. The sender's form names the tracker before sending, and the request
 shows the item's link once it is posted.
 
 **Use a private tracker.** An item carries logins and machine facts.

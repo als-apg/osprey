@@ -16,14 +16,22 @@ import { REQUESTS_PATH } from '../../../src/osprey/interfaces/web_terminal/stati
 import {
   FORM_KINDS,
   NOTHING_ATTACHED,
+  PROBLEM_ALWAYS,
+  PROBLEM_CONTEXT_HINT,
+  PROBLEM_NOT_A_REQUEST,
+  PROBLEM_NO_SESSION,
+  SAY_PROBLEM,
   SAY_DUPLICATE,
   SAY_GOES_TO_RECEIVERS,
   SAY_NO_RECEIVER,
   SAY_NOTICE_GOES,
+  fileProblem,
   fileRequest,
   formBody,
   formState,
   openRequestForm,
+  problemSend,
+  setProblemContextSource,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js';
 import {
   activeRequestsDialog,
@@ -94,6 +102,7 @@ function fakeClient(lists, files = []) {
       return ok({ ...answer.requests.find((/** @type {any} */ r) => r.id === id), context: null });
     }),
     file: vi.fn(async () => files[Math.min(sent++, files.length - 1)]),
+    fileProblem: vi.fn(async () => files[Math.min(sent++, files.length - 1)]),
     reply: vi.fn(),
     decide: vi.fn(),
     live: vi.fn(),
@@ -167,6 +176,7 @@ function facts(dialog) {
 }
 
 afterEach(() => {
+  setProblemContextSource({});
   for (const dialog of opened) dialog.close();
   opened = [];
   document.body.replaceChildren();
@@ -524,6 +534,170 @@ describe('fileRequest', () => {
       throw new TypeError('offline');
     });
     const result = await fileRequest({}, { fetch });
+    expect(result).toMatchObject({ ok: false, status: 0 });
+  });
+});
+
+const SESSION = '11111111-2222-3333-4444-555555555555';
+
+/** @param {any} dialog */
+const contextBox = (dialog) => qs(root(dialog), '.rq-form-context input', HTMLInputElement);
+
+/** @param {any} dialog */
+function tickContext(dialog) {
+  const box = contextBox(dialog);
+  box.checked = true;
+  box.dispatchEvent(new Event('change'));
+}
+
+describe('the Problem kind (what the Feedback form offered)', () => {
+  test('offers the session-context switch, names what else goes, and no tracker', async () => {
+    setProblemContextSource({ sessionId: () => SESSION });
+    const dialog = await open(
+      fakeClient([listing([], { mirror_tracker: 'als/osprey-deployment' })]),
+      { form: { kind: 'problem' } }
+    );
+    const box = contextBox(dialog);
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(false);
+    const sent = qs(root(dialog), '.rq-sent').textContent;
+    expect(sent).toContain(PROBLEM_CONTEXT_HINT);
+    expect(sent).toContain(PROBLEM_ALWAYS);
+    expect(sent).not.toContain(NOTHING_ATTACHED);
+    expect(root(dialog).querySelector('.rq-sent-tracker')).toBeNull();
+    expect(say(dialog)).toBe(SAY_PROBLEM);
+  });
+
+  test('with no session the switch is off and says so', async () => {
+    const dialog = await open(fakeClient([listing()]), { form: { kind: 'problem' } });
+    expect(contextBox(dialog).disabled).toBe(true);
+    expect(qs(root(dialog), '.rq-sent').textContent).toContain(PROBLEM_NO_SESSION);
+  });
+
+  test('with nobody to answer the foot says the host operator gets it', async () => {
+    const dialog = await open(fakeClient([listing([], { receiver_posture: 'none' })]), {
+      form: { kind: 'problem' },
+    });
+    expect(say(dialog)).toBe(SAY_NO_RECEIVER);
+  });
+
+  test('a send goes through the Feedback route with the ticked context, then opens the request', async () => {
+    setProblemContextSource({ sessionId: () => SESSION, scrollback: () => '$ osprey orm' });
+    const landed = request({ id: 'sp:alice:fb1', kind: 'problem', origin: 'feedback' });
+    const client = fakeClient(
+      [listing(), listing([landed])],
+      [ok({ request: landed, duplicate: false })]
+    );
+    const dialog = await open(client, { form: {} });
+    qs(root(dialog), '.rq-kind[data-kind="problem"]').click();
+    typeIn(dialog, 'ORM panel freezes', 'It hangs on open.');
+    tickContext(dialog);
+    await send(dialog);
+    expect(client.file).not.toHaveBeenCalled();
+    expect(client.fileProblem).toHaveBeenCalledWith({
+      text: 'ORM panel freezes\n\nIt hangs on open.',
+      contextOn: true,
+      sessionId: SESSION,
+      scrollback: '$ osprey orm',
+    });
+    expect(dialog.api.selected()).toBe('sp:alice:fb1');
+  });
+
+  test('an unticked switch sends no context and no scrollback', () => {
+    const scrollback = vi.fn(() => 'never read');
+    setProblemContextSource({ sessionId: () => SESSION, scrollback });
+    const state = formState({ kind: 'problem', title: 'Broken' });
+    expect(problemSend(state)).toEqual({
+      text: 'Broken',
+      contextOn: false,
+      sessionId: SESSION,
+      scrollback: '',
+    });
+    expect(scrollback).not.toHaveBeenCalled();
+  });
+
+  test('a failed send keeps the typed text and the switch', async () => {
+    setProblemContextSource({ sessionId: () => SESSION });
+    const failed = { ok: false, status: 0, reason: null, message: 'The request was not sent.' };
+    const client = fakeClient([listing()], [failed]);
+    const dialog = await open(client, { form: { kind: 'problem' } });
+    typeIn(dialog, 'ORM panel freezes', 'It hangs.');
+    tickContext(dialog);
+    await send(dialog);
+    expect(say(dialog)).toBe('The request was not sent.');
+    expect(titleField(dialog).value).toBe('ORM panel freezes');
+    expect(textField(dialog).value).toBe('It hangs.');
+    expect(contextBox(dialog).checked).toBe(true);
+  });
+});
+
+describe('fileProblem', () => {
+  /** @param {number} status @param {any} payload */
+  const respond = (status, payload) =>
+    vi.fn(async () => new Response(JSON.stringify(payload), { status }));
+
+  const problem = {
+    text: 'ORM panel freezes\n\nIt hangs.',
+    contextOn: true,
+    sessionId: SESSION,
+    scrollback: '$ osprey orm',
+  };
+
+  test('posts one Local feedback submission with the context and answers the request', async () => {
+    const landed = request({ id: 'sp:alice:fb1', kind: 'problem' });
+    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: landed });
+    const result = await fileProblem(problem, { fetch });
+    expect(result).toEqual({ ok: true, status: 200, data: { request: landed, duplicate: false } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = /** @type {any[]} */ (fetch.mock.calls[0]);
+    expect(String(url).endsWith('/api/feedback')).toBe(true);
+    expect(JSON.parse(init.body)).toEqual({
+      text: 'ORM panel freezes\n\nIt hangs.',
+      channel: 'local',
+      include_metadata: true,
+      include_context: true,
+      session_id: SESSION,
+      scrollback: '$ osprey orm',
+    });
+  });
+
+  test('unticked, neither the session nor the scrollback travels', async () => {
+    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: null });
+    await fileProblem({ ...problem, contextOn: false }, { fetch });
+    const body = JSON.parse(/** @type {any[]} */ (fetch.mock.calls[0])[1].body);
+    expect(body.include_context).toBe(false);
+    expect(body).not.toHaveProperty('session_id');
+    expect(body).not.toHaveProperty('scrollback');
+  });
+
+  test('a request that did not read back in time is named by its id', async () => {
+    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: null });
+    const result = await fileProblem(problem, { fetch });
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: { request: { id: 'sp:alice:fb1' }, duplicate: false },
+    });
+  });
+
+  test('a submission the server did not file as a request says so', async () => {
+    const fetch = respond(200, { id: 'fb1', request_id: null, request: null });
+    const result = await fileProblem(problem, { fetch });
+    expect(result).toMatchObject({ ok: false, message: PROBLEM_NOT_A_REQUEST });
+  });
+
+  test('a refused write is a failure carrying the server line', async () => {
+    const fetch = respond(500, { detail: 'could not record the feedback submission' });
+    const result = await fileProblem(problem, { fetch });
+    expect(result.ok).toBe(false);
+    expect(/** @type {any} */ (result).message).toContain('could not record');
+  });
+
+  test('a network failure resolves, never throws', async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError('offline');
+    });
+    const result = await fileProblem(problem, { fetch });
     expect(result).toMatchObject({ ok: false, status: 0 });
   });
 });

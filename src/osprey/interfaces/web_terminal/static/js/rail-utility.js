@@ -19,6 +19,10 @@
  *     than here, so this module stays importable without dragging the whole
  *     modal in behind it.
  *
+ *   - Whether the Feedback row is shown. Where Requests are available it is
+ *     not: the Problem kind of the Requests form takes its place. The boot
+ *     module decides and calls {@link setFeedbackRowShown}.
+ *
  * Deliberately stateless: every function reads the DOM afresh and the click
  * subscription lives on the button element, so there is no module state to
  * reset between page-level re-inits or between tests.
@@ -89,4 +93,16 @@ export function onFeedbackClick(handler) {
   };
   button.addEventListener('click', listener);
   return () => button.removeEventListener('click', listener);
+}
+
+/**
+ * Show or hide the Feedback row. A page without the row no-ops.
+ *
+ * @param {boolean} shown
+ * @returns {void}
+ */
+export function setFeedbackRowShown(shown) {
+  const button = document.getElementById(FEEDBACK_BUTTON_ID);
+  if (button == null) return;
+  button.hidden = !shown;
 }

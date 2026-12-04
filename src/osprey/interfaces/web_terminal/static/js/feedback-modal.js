@@ -39,7 +39,7 @@ import {
   removeFocusTrap,
 } from '/design-system/js/focus-trap.js';
 
-import { onRequestFiled } from './feedback-client.js';
+import { READERS_LINE, onRequestFiled } from './feedback-client.js';
 import { isOpen as isPaletteOpen } from './palette.js';
 import { onRequestsChange, openRequests, requestsAvailable } from './requests-boot.js';
 
@@ -118,10 +118,10 @@ export const FEEDBACK_DISCLOSURE_PARAGRAPHS = Object.freeze([
  * Who reads a submission, shown when Requests are available
  * (`requestsAvailable()`): a send is then a Problem request that the
  * deployment's receivers read, attached session context included. Without
- * Requests the form shows no such line.
+ * Requests the form shows no such line. Defined beside the transport, which
+ * the Requests form's Problem kind shares.
  */
-export const READERS_LINE =
-  'The people who run this deployment read this text and the session context you attach.';
+export { READERS_LINE };
 
 /** The pointer shown after a send that filed a Problem request. */
 export const REQUEST_POINTER_TEXT = 'Filed as a Problem request.';

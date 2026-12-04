@@ -20,12 +20,21 @@
  * await, and with it both the clipboard write and the popup. Everything the
  * handlers need is therefore resolved at boot (config, metadata) or read
  * synchronously (scrollback, form state).
+ *
+ * WHERE REQUESTS ARE AVAILABLE THE FEEDBACK ROW IS NOT SHOWN. The Problem kind
+ * of the Requests form offers what the Feedback form offers and files through
+ * the same route, so a person signed in to Requests has one door, not two.
+ * The row follows `requestsAvailable()` and its change subscription, the
+ * signal every other Requests offer reads; this module also hands the
+ * Requests form the session id and scrollback it attaches.
  */
 
 import { withPrefix } from './api.js';
 import { copyContext, sendFeedback } from './feedback-client.js';
 import { FeedbackModal } from './feedback-modal.js';
-import { initRailUtility, onFeedbackClick } from './rail-utility.js';
+import { initRailUtility, onFeedbackClick, setFeedbackRowShown } from './rail-utility.js';
+import { onRequestsChange, requestsAvailable } from './requests-boot.js';
+import { setProblemContextSource } from './requests-form.js';
 import { captureScrollback } from './scrollback-capture.js';
 
 /** Deployment config: the docs target and the outbound channels. */
@@ -139,6 +148,13 @@ export function initFeedback(options = {}) {
 
   const modal = createFeedbackModal(config, options);
   onFeedbackClick(() => modal.open());
+  setFeedbackRowShown(!requestsAvailable());
+  onRequestsChange((state) => setFeedbackRowShown(!state.available));
+  const getTerminal = options.getTerminal ?? (() => null);
+  setProblemContextSource({
+    sessionId: options.getSessionId ?? (() => null),
+    scrollback: () => captureScrollback(getTerminal()),
+  });
 
   /** @param {string} path @returns {Promise<any>} null where the read failed */
   const read = (path) =>

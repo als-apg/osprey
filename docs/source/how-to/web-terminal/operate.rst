@@ -59,9 +59,10 @@ The window has a sidebar on the left and two panes:
 - **Sidebar** (left) — the list of everything you can open:
   the :ref:`control-target chip <web-terminal-session-posture>` (which
   machine this deployment writes to, and whether it may), search, the
-  **Sessions** row, the **Apps** and **System** sections, and a footer with **Docs**,
-  **Feedback** (see :doc:`send-feedback`), **Sign out** (multi-user
-  deployments only) and **☰ More**. See
+  **Sessions** row, the **Apps** and **System** sections, and a footer with
+  **Requests** (see :doc:`requests`), **Docs**, **Feedback** (see
+  :doc:`send-feedback`), **Sign out** (multi-user deployments only) and
+  **☰ More**. See
   :ref:`web-terminal-sidebar`.
 - **Agent** (right) — the operator chat, or a real terminal running the OSPREY
   agent when you open one from the pane's session switcher (the session title
@@ -620,9 +621,10 @@ The sidebar is on the left. From top to bottom, it shows:
 
   In each group, the rows are in your order. **+ Add panel** is always the
   last row of **Apps**. See :doc:`panels`.
-- The footer: **Docs**, **Feedback**, **Sign out** and **☰ More**. **Sign
-  out** shows only on a multi-user deployment. See
-  :ref:`web-terminal-sign-out`.
+- The footer: **Requests**, **Docs**, **Feedback**, **Sign out** and
+  **☰ More**. **Requests** shows for a signed-in person where Requests are
+  on; **Feedback** shows only where it does not. **Sign out** shows only on a
+  multi-user deployment. See :ref:`web-terminal-sign-out`.
 
 When the window is short, only the group that holds the session tree
 scrolls. The other groups and the footer always stay on the screen.

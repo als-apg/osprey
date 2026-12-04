@@ -93,6 +93,7 @@ function mountFullShell() {
         </button>
       </div>
       <div class="sidebar-foot">
+        <button id="panel-requests-btn" class="osprey-nav-row" hidden></button>
         <a id="panel-docs-link" class="osprey-nav-row" hidden></a>
         <button id="panel-feedback-btn" class="osprey-nav-row"></button>
         <button id="more-btn" class="osprey-nav-row"></button>
@@ -340,6 +341,19 @@ describe('steps', () => {
     find('#panel-feedback-btn').hidden = true;
 
     expect(walk().map((c) => c.title)).not.toContain('Something wrong? Tell us');
+  });
+
+  // Where Requests are available the Feedback row is hidden and the Requests
+  // row shown: the "tell us" step then points at Requests, once.
+  test('with Requests shown in place of Feedback the step points at Requests', () => {
+    mountFullShell();
+    find('#panel-feedback-btn').hidden = true;
+    find('#panel-requests-btn').hidden = false;
+
+    const cards = walk();
+    expect(cards.map((c) => c.title)).toEqual(ALL_TITLES);
+    const step = cards.find((c) => c.title === 'Something wrong? Tell us');
+    expect(step?.foot).toBe('Something broken: New request → Problem.');
   });
 
   test('a hidden ancestor withdraws the anchor too', () => {

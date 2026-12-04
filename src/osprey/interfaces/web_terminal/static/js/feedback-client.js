@@ -41,6 +41,14 @@ import {
   utf8Length,
 } from './feedback-prefill.js';
 
+/**
+ * Who reads a submission that files a Problem request: the deployment's
+ * receivers, attached session context included. Shown by the Feedback form
+ * while Requests are available, and by the Problem kind of the Requests form.
+ */
+export const READERS_LINE =
+  'The people who run this deployment read this text and the session context you attach.';
+
 /** Endpoint that writes one record and returns the finished clipboard payload. */
 export const FEEDBACK_PATH = '/api/feedback';
 
@@ -173,6 +181,9 @@ const SESSION_TITLE_CHARS = 8;
  * @property {string|null} requestId - server's `request_id`: the Problem
  *   request this send filed, null when it filed none (Requests off, or no
  *   person behind the login)
+ * @property {Record<string, any>|null} request - server's `request`: the
+ *   filed Problem request as the record read it back, null when it filed none
+ *   or the read-back did not confirm it in time
  * @property {string|null} error - technical reason, for the caller's own use
  * @property {FeedbackNotice} notice - the one line to show the user
  */
@@ -296,6 +307,7 @@ export async function sendFeedback(form, deps) {
     needsPaste: link.needsPaste,
     contextStatus,
     requestId,
+    request: readObject(outcome.data, 'request'),
     error: outcome.error,
     notice: emit(
       deps,
@@ -622,6 +634,7 @@ function localResult(deps, data) {
     id,
     contextStatus,
     requestId: readString(data, 'request_id'),
+    request: readObject(data, 'request'),
     notice: emit(deps, recordedNotice(id, contextStatus)),
   };
 }
@@ -708,6 +721,7 @@ function emptyResult() {
     needsPaste: false,
     contextStatus: null,
     requestId: null,
+    request: null,
     error: null,
     notice: { kind: 'error', message: REQUEST_FAILED },
   };
@@ -721,6 +735,16 @@ function emptyResult() {
 function readString(data, key) {
   const value = data[key];
   return typeof value === 'string' && value ? value : null;
+}
+
+/**
+ * @param {Record<string, any>} data
+ * @param {string} key
+ * @returns {Record<string, any>|null}
+ */
+function readObject(data, key) {
+  const value = data[key];
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
 /**

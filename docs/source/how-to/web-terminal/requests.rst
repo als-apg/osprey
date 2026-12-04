@@ -42,6 +42,7 @@ kind, a title, a text, and a list headed **Sent with the request**.
      - You pick
      - Nothing. Pick one of **Publish**, **Access**, **Machine data**,
        **Environment** or **Problem**; each has a one-line hint.
+       **Problem** adds a **Session context** switch.
    * - **Request access** on a tool call the terminal refused
      - Access
      - The refused call. Offered when your tier does not allow the call.
@@ -57,9 +58,6 @@ kind, a title, a text, and a list headed **Sent with the request**.
        answer
      - Agent
      - The answer's text and its tool call.
-   * - **Feedback** in the sidebar footer
-     - Problem
-     - What the Feedback form attaches (:doc:`send-feedback`).
    * - Asking the agent to share a CANOPY screen
      - Publish
      - The screen and what it uses (:doc:`canopy-library`).
@@ -71,6 +69,9 @@ kind, a title, a text, and a list headed **Sent with the request**.
 
 A refusal for any other reason offers no request: a write you were asked to
 approve, a call that can be retried, a scheduled run.
+
+Where Requests are on, the sidebar has no **Feedback** row. **New request →
+Problem** takes its place (:doc:`send-feedback`).
 
 If the same request is already waiting, the form says
 ``This request is already waiting. Nothing new was sent.`` and files nothing.
@@ -84,13 +85,17 @@ Nothing else from your session goes with it. A **Report this answer** request
 carries ``This answer's text and its tool call. Nothing else from the
 conversation is sent.``
 
-A Problem filed through Feedback is the exception: it carries what the Feedback
-form attached, session context included when you ticked it.
+A **Problem** is the exception. It is sent as a Feedback submission, so it
+also carries the OSPREY version, the preset, the app and your browser. With
+**Session context** on, it carries the session's event log, chat history and
+terminal scrollback (:doc:`send-feedback`). The switch is off by default and
+greyed out while there is no session. The form says ``The people who run this
+deployment read this text and the session context you attach.``
 
 In a terminal, only you and the deployment admins read your requests. The
 deployment may also copy each request to a private
 tracker; the form names the tracker before you send, and the request shows the
-item's link once it is posted.
+item's link once it is posted. A Problem is never copied.
 
 What the states mean
 --------------------
@@ -203,7 +208,8 @@ dialog.
       config keys.
 
    :doc:`send-feedback`
-      Report a problem through Feedback, which files a Problem request.
+      What a Problem's session context holds, and Feedback where Requests
+      are off.
 
    :doc:`canopy-library`
       Review a CANOPY screen a user asks to share.

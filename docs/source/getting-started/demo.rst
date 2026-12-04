@@ -487,7 +487,8 @@ on the refusal, **Request a limit change**. It opens the request form with the
 kind **Machine data**, the channel and the refused value already filled in.
 
 **New request** at the top of the dialog opens the same form empty, for
-anything a refusal did not offer:
+anything a refusal did not offer. alice's sidebar has no **Feedback** row:
+**Problem** in this form takes its place and can attach her session context.
 
 .. figure:: /_static/screenshots/requests_form_light.png
    :class: only-light
