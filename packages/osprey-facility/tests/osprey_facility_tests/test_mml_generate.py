@@ -345,7 +345,7 @@ def facility(tmp_path: Path) -> Path:
     return root
 
 
-def _run(root: Path, **kwargs: object) -> gen._Generated:
+def _run(root: Path, **kwargs: object) -> gen.Generated:
     kwargs.setdefault("form", root / "only" / "form.csv")
     return gen.generate(root, root / "own" / "PART-A.csv", **kwargs)
 
@@ -357,11 +357,11 @@ def _field(value: record.Value, path: str) -> record.Value:
     return value
 
 
-def _ao(result: gen._Generated, path: str) -> record.Value:
+def _ao(result: gen.Generated, path: str) -> record.Value:
     return _field(result.parts["AO"], path)
 
 
-def _ad(result: gen._Generated, path: str) -> record.Value:
+def _ad(result: gen.Generated, path: str) -> record.Value:
     return _field(result.parts["AD"], path)
 
 
@@ -497,7 +497,7 @@ def test_a_missing_fact_stops_and_names_the_value_and_the_fact(facility: Path) -
         [".AO.PICK.Monitor.Gain", "calibration", "generic", "held.csv#locator=AO.PICK.Gain/value"]
     ]
     _write_table(facility, rows)
-    with pytest.raises(gen._MissingFact) as caught:
+    with pytest.raises(gen.MissingFact) as caught:
         _run(facility)
     missing = caught.value.missing
     assert [(m.value_path, m.fact_path) for m in missing] == [
@@ -1414,7 +1414,7 @@ def test_a_part_b_fact_the_model_does_not_state_is_missing(
         ("data/pick.mat#Config.UnitsString", "unit", "generic", "chans.yaml#id=c:XX/unit"),
     ]
     table = _ownership(tmp_path / "b.csv", rows)
-    with pytest.raises(gen._MissingFact) as caught:
+    with pytest.raises(gen.MissingFact) as caught:
         gen.generate_records(records_facility, table, "B")
     assert "data/pick.mat#Config.UnitsString" in str(caught.value)
     assert "chans.yaml#id=c:XX/unit" in str(caught.value)
@@ -1494,7 +1494,7 @@ def test_a_part_c_fact_of_differing_values_is_missing(
 ) -> None:
     (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
     table = _ownership(tmp_path / "c.csv", C_TABLE)
-    with pytest.raises(gen._MissingFact, match="first.s3"):
+    with pytest.raises(gen.MissingFact, match="first.s3"):
         gen.generate_records(records_facility, table, "C")
 
 
@@ -1549,7 +1549,7 @@ def test_a_part_d_fact_the_model_does_not_state_is_missing(
     part; not strict, its site is left out of the record and nothing stands in."""
     rows = [*D_TABLE, ("set.s6c3", "set-up value", "generic", "chans.yaml#id=c:XX/unit")]
     table = _ownership(tmp_path / "d.csv", rows)
-    with pytest.raises(gen._MissingFact) as caught:
+    with pytest.raises(gen.MissingFact) as caught:
         gen.generate_records(records_facility, table, "D")
     assert "set.s6c3" in str(caught.value) and "chans.yaml#id=c:XX/unit" in str(caught.value)
     lenient = gen.generate_records(records_facility, table, "D", strict=False)
@@ -1565,7 +1565,7 @@ def test_a_part_d_fact_of_differing_values_is_missing(
     selector of devices, is missing."""
     (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
     table = _ownership(tmp_path / "d.csv", D_TABLE)
-    with pytest.raises(gen._MissingFact, match="set.s2c5"):
+    with pytest.raises(gen.MissingFact, match="set.s2c5"):
         gen.generate_records(records_facility, table, "D")
 
 
@@ -1726,7 +1726,7 @@ def test_a_missing_fact_of_part_d_stops_the_export(records_facility: Path, tmp_p
         "C": _ownership(tmp_path / "c.csv", C_TABLE),
         "D": _ownership(tmp_path / "d.csv", rows),
     }
-    with pytest.raises(gen._MissingFact, match="set.s6c3"):
+    with pytest.raises(gen.MissingFact, match="set.s6c3"):
         gen.export(records_facility, tables)
 
 

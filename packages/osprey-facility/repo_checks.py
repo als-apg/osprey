@@ -67,9 +67,15 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.kinds.block_problems": "a kind plug-in checks its measurement block",
     "osprey_facility.kinds.member_sorts": "a kind plug-in reads a declaration's member sorts",
     "osprey_facility.kinds.plan_problems": "a kind plug-in checks its measure plan",
+    "osprey_facility.layers.mml.generate.Generated": "returned by generate",
     "osprey_facility.layers.mml.generate.GuardError": (
         "a facility repository's tests expect a guarded value's refusal in this type"
     ),
+    "osprey_facility.layers.mml.generate.MissingFact": ("raised by generate and generate_records"),
+    "osprey_facility.layers.mml.generate.Owner": (
+        "returned by generate and generate_records, a row of their ownership table"
+    ),
+    "osprey_facility.layers.mml.generate.Records": "returned by generate_records",
     "osprey_facility.layers.mml.generate.generate": (
         "a facility repository's tests generate the start-up state from its own model"
     ),
@@ -107,9 +113,17 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.layers.mml.record.write": (
         "a facility repository's recorders write a record file"
     ),
+    "osprey_facility.layers.mml.state.Base": (
+        "taken by dumps_chain and returned by delta, a member of Part"
+    ),
     "osprey_facility.layers.mml.state.Omission": (
         "a facility repository's tests name a left-out part in this type"
     ),
+    "osprey_facility.layers.mml.state.Part": "taken by dumps_chain and returned by delta",
+    "osprey_facility.layers.mml.state.Same": (
+        "taken by dumps_chain and returned by delta, a member of Part"
+    ),
+    "osprey_facility.layers.mml.state.State": "returned by loads_state and read_state",
     "osprey_facility.layers.mml.state.delta": (
         "a facility repository's tests write the chain record they expect"
     ),
