@@ -22,6 +22,7 @@
     "dompurify": "3.4.17",
     "dockview-core": "7.0.2",
     "jsdom": "^31.0.0",
-    "prettier": "3.9.10"
+    "prettier": "3.9.10",
+    "@vitest/coverage-v8": "5.1.0"
   }
 }

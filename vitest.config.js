@@ -23,6 +23,11 @@ const dockEngineBundle = fileURLToPath(
 // No test or invocation lowers it.
 const HANG_BOUND_MS = 600_000;
 
+// Sources measured by `--coverage`. Held in a constant so the config keeps a
+// single literal include list (the test-file globs), which
+// tests/deployment/test_ci_workflow_wiring.py reads.
+const COVERAGE_SOURCES = ['src/osprey/**/*.{js,mjs}'];
+
 export default {
   resolve: {
     alias: {
@@ -57,5 +62,12 @@ export default {
       'src/osprey/profiles/presets/apps/*/tests/**/*.test.{js,mjs}',
       'src/osprey/apps/scaffold-app/tests/**/*.test.{js,mjs}',
     ],
+    // Off unless asked for: `npx vitest run --coverage --coverage.reportsDirectory=<dir>`.
+    coverage: {
+      provider: 'v8',
+      include: COVERAGE_SOURCES,
+      exclude: ['**/*.test.{js,mjs}', '**/vendor/**', '**/*.min.js'],
+      reporter: ['text-summary', 'json', 'json-summary'],
+    },
   },
 };
