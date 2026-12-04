@@ -52,7 +52,7 @@ class _Model:
         self.set_values: list[dict[str, Any]] = []
         self.reads: list[list[str]] = []
         self.failure: str | None = None
-        self._faulted: dict[str, Any] = {}
+        self.faulted: dict[str, Any] = {}
 
     def advance(self) -> None:
         self.advanced += 1
@@ -140,9 +140,8 @@ def test_a_step_due_during_a_tick_pass_is_posted_once(posts: list[Any]) -> None:
     _, module = _serving()
     model = _Model(emitted=(EVENT,))
     runner = _runner(module, model)
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, dict(VALUES), 0.0)
+    runner._publish(dict(VALUES), 0.0, written=None, periodic=True)
     runner._timed_pass()
 
     tick, timed = posts
@@ -154,9 +153,8 @@ def test_a_step_due_during_a_tick_pass_is_posted_once(posts: list[Any]) -> None:
 def test_a_tick_pass_posts_a_changed_fast_channel_without_forcing_it(posts: list[Any]) -> None:
     _, module = _serving()
     runner = _runner(module, _Model())
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, {**VALUES, FAST: 5.0}, 0.0)
+    runner._publish({**VALUES, FAST: 5.0}, 0.0, written=None, periodic=True)
 
     assert posts == [({FAST: 5.0}, frozenset())]
     assert runner._served[FAST] == 5.0
@@ -165,10 +163,9 @@ def test_a_tick_pass_posts_a_changed_fast_channel_without_forcing_it(posts: list
 def test_a_tick_pass_posts_only_what_changed_since_it_was_last_posted(posts: list[Any]) -> None:
     _, module = _serving()
     runner = _runner(module, _Model(), fast=(), event=())
-    runner._pass_is_tick = True
 
-    module.ModelRunner._post_outputs(runner, {**VALUES, PASSED: 4.0}, 0.0)
-    module.ModelRunner._post_outputs(runner, {**VALUES, PASSED: 4.0}, 0.0)
+    runner._publish({**VALUES, PASSED: 4.0}, 0.0, written=None, periodic=True)
+    runner._publish({**VALUES, PASSED: 4.0}, 0.0, written=None, periodic=True)
 
     assert posts == [({PASSED: 4.0}, frozenset()), ({}, frozenset())]
 
@@ -322,7 +319,7 @@ def test_a_timed_pass_leaves_a_read_faulted_name_unforced_and_unposted_while_unc
 ) -> None:
     _, module = _serving()
     model = _Model()
-    model._faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
+    model.faulted = {FAST: SimpleNamespace(read=lambda value_type, snapshot: snapshot)}
     runner = _runner(module, model)
 
     runner._timed_pass()

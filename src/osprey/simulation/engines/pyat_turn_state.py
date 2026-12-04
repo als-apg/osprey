@@ -519,6 +519,7 @@ class TurnByTurnModel(PyATLatticeModel):
             jitter=settings.jitter,
             offset=offset,
             pulsed=pulsed,
+            processes=settings.processes,
         )
         charge = float(inputs.get("charge", 0.0))
         stored_current = float(previous.get("stored_current", 0.0))
@@ -554,6 +555,7 @@ class TurnByTurnModel(PyATLatticeModel):
                 else button_gains(
                     element, pickup.buttons, None if level is None else level.buttons
                 ),
+                samples=settings.samples,
             )
         return arrays, reading
 

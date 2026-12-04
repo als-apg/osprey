@@ -67,8 +67,9 @@ The shipped lattice engine is pyAT, built on the facility-agnostic ``lume-pyat``
 package, over the deck your facility tree stages. A render that serves
 ``texture`` alone serves the same channels with no physics behind them: a
 setpoint holds the value written to it and a readback follows its seed. The
-second shipped engine models an injection chain, and any other engine is a
-plug-in; both are covered in :ref:`va-serving-your-own-model`.
+two other shipped engines model an injection chain and a device's state
+ladder, and any other engine is a plug-in; all are covered in
+:ref:`va-serving-your-own-model`.
 
 What channels it serves
 =======================
@@ -359,11 +360,12 @@ standing in for, or of who may alter it, rather than of OSPREY:
    * - Variable
      - What it does
    * - ``VA_POLL_INTERVAL_S``
-     - Seconds between the served model's passes --- how often the IOC
+     - Seconds the IOC pauses between two periodic passes, in which it
        republishes the values it reads out of the composite. Set by
        ``simulation.tick_s`` (default ``1.0``), which ``osprey build`` renders
        into the compose file; a project ``.env`` value is not read. Lower it
-       for a demo that should look live; raise it on a very large namespace.
+       for a demo that should look live. A write is answered without waiting
+       for a periodic pass to finish.
    * - ``VA_FAST_INTERVAL_S``
      - The fast period: seconds between publications of the readings a model
        serves faster than its passes, such as an injection chain's
@@ -797,6 +799,79 @@ outcome:
 A deployment whose sessions span processes serves the simulator from its
 container.
 
+.. _va-state-ladder:
+
+A device state its commands set
+-------------------------------
+
+A power supply or an RF station is switched by commands: a press of *Standby*
+or *On* takes it to that state, and status bits show how far up it is. A
+screen that draws those commands needs something behind them that answers a
+press. The shipped ``ladder`` engine is that: a device whose state is one
+rung of an ordered ladder. Like the injection chain it needs no deck. With
+invented addresses:
+
+.. code-block:: yaml
+
+   - name: SUPPLY
+     engine: ladder
+     settings:
+       ladder:
+         rungs: ["off", standby, ready, run]   # lowest first
+         bits: cumulative
+         start: standby
+     inputs:
+       - {address: PS:MODE, engine: {refused_while: Local}}
+       - {address: PS:PERMIT, engine: {refused_while: 0}}
+     wiring:
+       - address: PS:OFF:CMD
+         engine: {rung: "off", signal: command}
+       - address: PS:STANDBY:CMD
+         engine: {rung: standby, signal: command}
+       - address: PS:STANDBY:ON
+         engine: {rung: standby, signal: state}
+       - address: PS:READY:ON
+         engine: {rung: ready, signal: state}
+       - address: PS:RUN:CMD
+         engine: {rung: run, signal: command}
+       - address: PS:RUN:ON
+         engine: {rung: run, signal: state}
+
+The settings state the ladder:
+
+- ``rungs``: the rungs' names, lowest first. Quote a name YAML reads as true
+  or false, such as ``"off"``.
+- ``bits``: how the state bits follow the rung. Under ``cumulative`` the bit
+  of the rung the device is on and of every rung below reads 1, as on a device
+  that reports *standby reached*, *ready reached*, *running*. Under
+  ``one_of`` only the bit of the rung it is on reads 1.
+- ``start``: the rung the device is on when the simulator boots or is reset.
+  Without it the device starts below the lowest rung, with no bit set.
+
+Each wiring record names its ``rung`` and its ``signal``:
+
+- ``command``: a client write of a non-zero value takes the device to the
+  rung. The channel then reads what was written.
+- ``state``: the rung's bit, 1 or 0.
+
+A rung has one of each at most. One with a command and no state has no bit:
+above, a press of ``PS:OFF:CMD`` clears every bit. One with a state and no
+command is reached only on the way to a higher rung: a press of
+``PS:RUN:CMD`` sets ``PS:READY:ON`` too.
+
+**What refuses a press.** A device ignores its commands while it is under
+local control or a permit is down. Each of the model's ``inputs`` names a
+channel the ladder does not wire (another model's record, or one no model
+wires, which a scenario or a client sets) and, as ``refused_while``, a label
+or a number. While any of them reads that value a press does nothing; the
+command still reads what was written. A value the channel never reads refuses
+nothing.
+
+Only a client's write is a press. A scenario's override of a command, a
+restore and a replayed write put the value back and move nothing, and a
+simulator in process answers a press only when it evolves
+(:ref:`Shots in process <va-in-process-evolve>`).
+
 .. _va-turn-by-turn:
 
 Turn-by-turn data from an injection chain
@@ -916,7 +991,7 @@ that does stops the build. Each wiring record's ``signal``:
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
-``value_type: waveform`` with ``shape: [<trigger_sample + turns>]``, here
+``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``; every other record is a
 plain float.
 
@@ -938,9 +1013,20 @@ plain float.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
+   * - ``samples``
+     - ``trigger_sample + turns``
+     - Samples of every turn array, a whole number of at least
+       ``trigger_sample + turns``. State it where the machine's buffer is
+       longer than the turns worth tracking.
    * - ``particles``
      - ``16``
      - Particles tracked per shot.
+   * - ``processes``
+     - ``1``
+     - Processes a shot's particles are tracked on, a whole number of at
+       least 1. A shot of many particles over many turns keeps one core busy
+       for seconds; on more processes its time falls almost in step. No more
+       are used than there are particles.
    * - ``launch``
      - all ``0``
      - The bunch centroid at injection: ``x``, ``px``, ``y``, ``py``,
@@ -1142,11 +1228,12 @@ engine block states, beside the signal:
   first; ``[1.0]`` by default, a pulse shorter than one revolution. A
   kicker still at 30 % when the bunch returns is ``[1.0, 0.3]``. The turns
   after the last get no kick.
-- ``start``: the value the record holds from the start, in the record's own
-  unit; ``0`` by default. It is the magnet's designed setting and part of the
-  model: the record reads it at boot and after a reset, a write or an active
-  scenario's value replaces it, and ``scale`` makes it the kick as it does a
-  written value.
+- ``start``: the kicker's setting when the ring boots or is reset, in the
+  record's own unit; ``0`` by default. A ring whose injected bunch only
+  passes its first turn with the kicker on needs it: without one every shot
+  is lost from boot. It is the magnet's designed setting and part of the
+  model: a write or an active scenario's value replaces it, and ``scale``
+  makes it the kick as it does a written value.
 
 .. code-block:: yaml
 
@@ -1163,13 +1250,16 @@ holds. A bunch launched off axis with the kicker at the value that puts it on
 axis is the off-axis injection scheme: state the launch in the block and the
 kicker's value as its ``start``, and the ring injects that way from boot. The
 trajectory response matrix is computed with every pulsed magnet at its
-``start``, never at a written value or a scenario's, as it is computed from the
-block's ``launch`` without the offset records. A ring that states no ``start``
-is answered without pulsed kicks.
+``start``, never at a written value or a scenario's, just as it uses the
+block's ``launch`` and ignores the ``offset_*`` records. When no pulsed magnet
+states a ``start``, the response matrix is computed without pulsed kicks.
 
-**The arrays.** Each array holds ``trigger_sample + turns`` samples. The
+**The arrays.** Each array holds ``trigger_sample + turns`` samples, or the
+block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
-turn 1 sits at index ``trigger_sample``. The tracking starts at the injection
+turn 1 sits at index ``trigger_sample``. The samples after the last tracked
+turn are not tracked: they read the beam as that turn left it, the same share
+alive at the same place, each with its own noise. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
@@ -1537,8 +1627,8 @@ refused. A client timeout shorter than the tracking is the client's.
 malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
-for write, an array that is not a waveform of ``trigger_sample + turns``
-samples, any other turn record that is not a float, and an input whose
+for write, an array that is not a waveform of the block's samples, any other
+turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

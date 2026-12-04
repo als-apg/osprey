@@ -32,6 +32,10 @@ A scenario's ``sessions`` block parses through
 steps' server names are the framework's to check
 (:mod:`osprey.registry.scenario_servers`); the build runs that check beside
 these through its ``extra_checks``.
+
+A scenario's ``requests`` block parses through
+:func:`~osprey_facility.scenario_requests.parse_requests`; a malformed block
+stops the build. :data:`REQUEST_KINDS` is the kinds a request may be.
 """
 
 from __future__ import annotations
@@ -49,9 +53,11 @@ from osprey_connectors.relative_time import RelativeTimestamp
 from osprey_connectors.simulation.logbook import ScenarioLogEntry, parse_log_attachments
 from osprey_facility import source_tree
 from osprey_facility.errors import FacilityBuildError, exact_number, quoted_slots
+from osprey_facility.scenario_requests import REQUEST_KINDS, parse_requests
 from osprey_facility.sessions import SessionTurn, parse_sessions
 
 __all__ = [
+    "REQUEST_KINDS",
     "FaultRoster",
     "ScenarioLogEntry",
     "check_scenario_attachments",
@@ -635,6 +641,30 @@ def check_scenario_events(document: Mapping[str, Any]) -> list[FacilityBuildErro
                     detail, remedy = problem
                     errors.append(_error("value-invalid", name, files, f"{where} {detail}", remedy))
     errors.extend(check_scenario_sessions(document))
+    errors.extend(_check_scenario_requests(document))
+    return errors
+
+
+def _check_scenario_requests(document: Mapping[str, Any]) -> list[FacilityBuildError]:
+    """Check every scenario's ``requests`` block: one ``value-invalid`` per malformed block."""
+    errors: list[FacilityBuildError] = []
+    for scenario in document.get("scenarios") or []:
+        if not isinstance(scenario, dict) or scenario.get("requests") is None:
+            continue
+        name = str(scenario.get("name"))
+        files = [source_tree.keyed_file("scenarios", name)]
+        try:
+            parse_requests(scenario["requests"], prefix=f"{files[0]} `requests`")
+        except ValueError as exc:
+            errors.append(
+                _error(
+                    "value-invalid",
+                    name,
+                    files,
+                    str(exc),
+                    f"correct the `requests` block of {files[0]} where the message points",
+                )
+            )
     return errors
 
 

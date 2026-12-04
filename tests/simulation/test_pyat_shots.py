@@ -1316,3 +1316,38 @@ class TestAMonitorsLevel:
 
 def settings_pickups(settings: dict[str, Any]) -> Any:
     return settings["pyat"]["turn_by_turn"]["pickups"]
+
+
+RECORD = 40  # samples of a record longer than TRIGGER + TURNS
+
+
+def _long_ring(demo: dict[str, Any]) -> Any:
+    settings = _settings(demo)
+    settings["pyat"]["turn_by_turn"]["samples"] = RECORD
+    model = engine.build(MODEL, [*demo["wiring"], *_turn_records()], demo["deck"], settings, {})
+    engine.advance(model, 0.0)
+    return model
+
+
+class TestARecordLongerThanTheTrackedTurns:
+    def test_every_array_holds_the_stated_samples(self, demo):
+        model = _long_ring(demo)
+        assert np.asarray(_value(model, X_1)).shape == (RECORD,)
+        _first_shot(model)
+        for name in (X_1, Y_1, SUM_1):
+            assert np.asarray(_value(model, name)).shape == (RECORD,)
+        assert _value(model, TURNS_TRACKED) == TURNS
+
+    def test_the_tracked_turns_read_as_on_a_record_of_their_own_length(self, demo, ring):
+        x, y = _first_shot(ring)
+        long_x, long_y = _first_shot(_long_ring(demo))
+        np.testing.assert_array_equal(long_x[:SAMPLES], x)
+        np.testing.assert_array_equal(long_y[:SAMPLES], y)
+
+    def test_the_samples_after_the_last_tracked_turn_read_the_beam_as_that_turn_left_it(self, demo):
+        model = _long_ring(demo)
+        _first_shot(model)
+        total = np.asarray(_value(model, SUM_1))
+        assert _value(model, TURNS_SURVIVED) == TURNS
+        np.testing.assert_allclose(total[SAMPLES:], total[SAMPLES - 1], rtol=0.05)
+        assert total[SAMPLES - 1] > 10 * abs(total[0]) + 0.1

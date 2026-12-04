@@ -114,6 +114,12 @@
           "agent_record_login_digest": str | None,
                                         # its sha256, the `agent_record_digest_label` label;
                                         #   None (a render outside the deploy path) emits none.
+          "screen_set_mounts": [str, ...],
+                                        # one read-only bind per screen set the deploy config
+                                        #   declares (`web.panels.canopy.screen_sets`), into
+                                        #   this user's screen library; empty when its project
+                                        #   does not show the screen viewer or none is declared.
+                                        #   Built by compose_generator.canopy_screen_set_mounts().
           "extra_mounts": [str, ...],   # resolved by resolve_cards() from the render's
                                         #   `extra_mounts` -> extra per-user `volumes:` lines
                                         #   (compose volume strings, e.g. "/opt/data:/app/data:ro").
@@ -172,6 +178,20 @@
       `<container_project_dir>/var/guarded_run` target, where a guarded run
       keeps its per-target lock. Always set: every terminal runs
       the agent.
+
+    value_sets_source: str, required
+      The deployment's saved-value-set directory on the HOST
+      (`var/canopy_value_sets`), spelled as a compose bind source, and paired
+      with each service's `<container_project_dir>/<value_sets_relpath>`
+      target, where the terminal keeps the sets a screen saves, one directory
+      per control target. Always set: a terminal serves them to its viewer.
+
+    value_sets_relpath: str, required
+      `var/canopy_value_sets`, the target's spelling under each service's
+      `container_project_dir`.
+
+    value_sets_env: str, required
+      The variable that names the mount's target to the entrypoint.
 
     ariel_mirror_gid: str, required (may be "")
       Group id of that host directory, for the same `group_add:` reason as
@@ -1161,6 +1181,9 @@ services:
       {#- The guarded-run mount's target, for the same contract: the lock
          under it is written by the DROPPED user. #}
       - OSPREY_GUARDED_RUN_DIR={{ svc.container_project_dir }}/var/guarded_run
+      {#- The saved-value-set mount's target, for the same contract: a set is
+         stored by the DROPPED user. #}
+      - {{ value_sets_env }}={{ svc.container_project_dir }}/{{ value_sets_relpath }}
       - OSPREY_TERMINAL_LANDING_URL={{ landing_url }}
       - OSPREY_TERMINAL_BIND_HOST={{ bind_host }}
       - OSPREY_TERMINAL_WEB_PORT={{ svc.web }}
@@ -1624,6 +1647,20 @@ services:
       # group-writable, and the entrypoint joins its group
       # (OSPREY_GUARDED_RUN_DIR above).
       - {{ guarded_run_source }}:{{ svc.container_project_dir }}/var/guarded_run
+      # The DEPLOYMENT's saved value sets, read-write: what a screen's save
+      # press keeps, one directory per control target, shared with every
+      # other terminal so a set saved on one console is restored on another.
+      # The deploy provisions it setgid + group-writable, and the entrypoint
+      # joins its group ({{ value_sets_env }} above).
+      - {{ value_sets_source }}:{{ svc.container_project_dir }}/{{ value_sets_relpath }}
+{%- for mount in svc.screen_set_mounts %}
+{%- if loop.first %}
+      # The DEPLOYMENT's declared screen sets, READ-ONLY: screens the host
+      # holds outside the repository, each served as one folder of this
+      # terminal's screen library. The deploy creates a missing directory.
+{%- endif %}
+      - {{ mount }}
+{%- endfor %}
       # The holders' requests for a program's write authorization, READ-ONLY:
       # a program writes them into the deployment's write ledger, and this
       # terminal shows the ones that name its login on the approve card. The

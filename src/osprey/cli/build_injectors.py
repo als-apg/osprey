@@ -734,6 +734,22 @@ def _declare_bundled_host_bindings(
         save_config_document(config_path, config)
 
 
+def _trigger_source_types(triggers_doc: Any) -> list[str]:
+    """The ``source:`` of every trigger in a loaded triggers document.
+
+    Read leniently: a document or an entry of the wrong shape names no source
+    here, and the dispatcher's own loader is what refuses it.
+    """
+    triggers = triggers_doc.get("triggers") if isinstance(triggers_doc, dict) else None
+    if not isinstance(triggers, list):
+        return []
+    return [
+        entry["source"]
+        for entry in triggers
+        if isinstance(entry, dict) and isinstance(entry.get("source"), str)
+    ]
+
+
 def _inject_dispatch(
     dispatch: DispatchConfig, profile_dir: Path, project_path: Path, *, facility_name: str = ""
 ) -> None:
@@ -752,7 +768,9 @@ def _inject_dispatch(
     could not reach each other, the second because the two halves are one
     feature reading one deployment's environment. Neither is authorable on a
     half: profile validation refuses that spelling, because this function
-    rewrites both blocks wholesale. On the host network the addresses
+    rewrites both blocks wholesale. The dispatcher is also handed the variables
+    its triggers' sources read (``host_env`` on a trigger source), which the
+    triggers file settles and the profile does not restate. On the host network the addresses
     the build emits change with it — the dispatcher reaches a worker at
     ``localhost``, not at a compose DNS name — so step 1a also rewrites the
     copied triggers file's ``dispatch_target``, and the worker's per-index port
@@ -777,6 +795,7 @@ def _inject_dispatch(
 
     from osprey.cli.build_profile_presets import resolve_triggers_path
     from osprey.cli.build_profile_schema import DEFAULT_NETWORK_MODE, dispatch_tier_errors
+    from osprey.dispatch.source_registry import source_host_env
 
     # The default is spelled twice on purpose (here and on ``DispatchConfig``):
     # every read site of a build knob says what an omitted knob means, so this
@@ -898,6 +917,13 @@ def _inject_dispatch(
     # config.yml is byte-for-byte what it was before the knob existed, and the
     # templates' macro renders nothing.
     declared_env = [name for name in (dispatch.env or []) if isinstance(name, str)]
+    # What the triggers' own sources read from the environment, which the
+    # dispatcher alone needs handed to it: the workers list the whole env chain
+    # as their `env_file:`, and the dispatcher is handed named variables only.
+    dispatcher_env = list(declared_env)
+    for name in source_host_env(_trigger_source_types(triggers_doc)):
+        if name not in dispatcher_env:
+            dispatcher_env.append(name)
     worker_config: dict[str, Any] = {
         "path": "./services/dispatch_worker",
         "worker_count": dispatch.worker_count,
@@ -907,8 +933,9 @@ def _inject_dispatch(
         "inactivity_sec": dispatch.inactivity_sec,
         "max_turns": dispatch.max_turns,
     }
+    if dispatcher_env:
+        dispatcher_config["env"] = dispatcher_env
     if declared_env:
-        dispatcher_config["env"] = list(declared_env)
         worker_config["env"] = list(declared_env)
     # The tier the workers run, by name: the image it maps to is resolved where
     # every other render's image is, never spelled here. Written only when set,
@@ -2182,8 +2209,8 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
     # <project>-gchat-bridge image on first ``osprey up`` (the template's
     # own ``| default`` supplies that tag). Override with
     # OSPREY_GCHAT_BRIDGE_IMAGE, or set ``services.gchat_bridge.image`` here, to
-    # use a prebuilt/published image. ``mentions`` is written on every build, so
-    # the template always has a value.
+    # use a prebuilt/published image. ``mentions`` and ``progress_card`` are
+    # written on every build, so the template always has a value.
     config.setdefault("services", {})
     config["services"]["gchat_bridge"] = _carry_authored_keys(
         config["services"],
@@ -2192,6 +2219,7 @@ def _inject_gchat_bridge(gchat_bridge: GChatBridgeProfileConfig, project_path: P
             "path": "./services/gchat_bridge",
             "trigger": gchat_bridge.trigger,
             "mentions": gchat_bridge.mentions,
+            "progress_card": gchat_bridge.progress_card,
         },
     )
     deployed = config.get("deployed_services", []) or []
@@ -2684,7 +2712,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     2. Write ``services.server_fleet`` (``path`` and ``port``) and register it in
        ``deployed_services``. An authored port is kept; else the layout's
        ``server_fleet`` slot at this deployment's port base, the port
-       :func:`osprey.server_fleet_connection.fleet_url` resolves.
+       :func:`osprey.server_fleet_connection.fleet_url` resolves. Authored
+       ``mounts`` are kept too: what the deployment's roster sources read.
 
     Its role (it reads the target) is the bundled template's
     (``compose_generator.BUNDLED_SERVICE_ROLES``), which stages its
@@ -2726,6 +2755,8 @@ def _inject_server_fleet(project_path: Path) -> bool:
     if not port:
         port = default_port(SERVER_FLEET_SERVICE, base=resolve_port_base(config))
     block: dict[str, Any] = {"path": f"./services/{SERVER_FLEET_SERVICE}", "port": int(port)}
+    if isinstance(previous, Mapping) and previous.get("mounts"):
+        block["mounts"] = previous["mounts"]
     anchored_put(
         config["services"],
         SERVER_FLEET_SERVICE,

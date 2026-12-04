@@ -99,6 +99,10 @@ One queue, three ways to drive it
 
          POST   /queue/items        add the current draft revision (runs at once
                                     on an armed queue — then needs the launch token)
+         POST   /queue/plans        add one named plan with its arguments, without
+                                    the draft: {plan, args, confirmed} (on an armed
+                                    queue it needs the launch token and
+                                    confirmed: true)
          POST   /queue/start        arm the queue (needs the launch token; may name
                                     the queue it means — expected_plan_queue_uid)
          POST   /queue/stop         stop after the running item, and disarm
@@ -287,6 +291,13 @@ quirks worth knowing:
       The staged arguments are not a valid set for the plan: a required
       parameter is missing or two values contradict each other. Nothing was
       queued. Correct the draft and add the new revision.
+
+   ``confirmation_required``
+      A plan was added by name (``POST /queue/plans``, the route a
+      :ref:`button of an operator screen <canopy-queue-plan>` uses) while the
+      queue was running or set to start by itself, and the request did not
+      say that a person confirmed it. Nothing was queued. Confirm the dialog
+      of the button, or add the plan while the queue waits.
 
    ``plan_registry_unreadable``
       The bridge could not read its plan registry, so it could not check the

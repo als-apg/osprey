@@ -22,8 +22,8 @@ each built from one wiring record by
 never a channel address and the two rosters cannot collide. A monitor readback
 carries ``offset``, ``gain``, ``noise`` and ``polarity`` on its own axis, and a
 monitor carries one ``roll``, on its x-axis readback or its only readback. A
-setpoint on ``PolynomB`` or ``KickAngle`` carries ``cal_factor`` and
-``cal_offset``; a cavity setpoint carries ``cal_offset`` on ``Frequency`` and
+setpoint on ``PolynomB`` or ``KickAngle`` carries ``cal_factor``,
+``cal_offset`` and ``polarity``; a cavity setpoint carries ``cal_offset`` on ``Frequency`` and
 ``TimeLag`` and ``cal_factor`` on ``Voltage``. Each fault is bound to an element attribute no pyAT pass
 method reads (``readout_<field>_<axis>``, ``readout_roll``, and a setpoint's
 :func:`~osprey.simulation.engines.pyat_faults.supply_attribute` pair), so
@@ -309,15 +309,27 @@ def _calibration_faults(
         for field in SUPPLY_FIELDS.get(variable.bindings[0].attribute or "", ()):
             identity = SUPPLY_IDENTITY[field]
             name = _fault_name(variable.name, field)
+            bindings = [
+                ElementBinding(
+                    element_name=variable.bindings[0].element_name,
+                    attribute=supply_attribute(variable.name, field),
+                )
+            ]
+            if field == "polarity":
+                faults.append(
+                    PyATWritableEnumVariable(
+                        name=name,
+                        bindings=bindings,
+                        default_value=seeds.get(name, identity),
+                        options=list(POLARITY_OPTIONS),
+                        default_validation_config=ConfigEnum.ERROR,
+                    )
+                )
+                continue
             faults.append(
                 PyATWritableScalarVariable(
                     name=name,
-                    bindings=[
-                        ElementBinding(
-                            element_name=variable.bindings[0].element_name,
-                            attribute=supply_attribute(variable.name, field),
-                        )
-                    ],
+                    bindings=bindings,
                     default_value=seeds.get(name, identity),
                     value_range=FAULT_BOUNDS.get(field),
                     unit=variable.unit if field == "cal_offset" else None,

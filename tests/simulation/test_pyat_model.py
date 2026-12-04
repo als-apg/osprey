@@ -218,6 +218,7 @@ class TestFaultRoster:
             ("BPM:01:X/noise", -1.0),
             ("BPM:01:X/polarity", 0.5),
             ("HCOR:01:SP/cal_factor", 6.0),
+            ("HCOR:01:SP/polarity", 0.5),
         ],
     )
     def test_a_seed_outside_its_bounds_is_refused(self, name, value):
@@ -248,6 +249,29 @@ class TestFaultRoster:
         kick = model.simulator.element(_named("HCOR", 1)).KickAngle
         assert kick[0] == pytest.approx(2.0 * 5.0e-5, rel=1e-12)
         assert kick[1] == pytest.approx(5.0e-5, rel=1e-12)
+
+    def test_a_kick_or_strength_setpoint_carries_a_polarity(self, model):
+        for address in ("HCOR:01:SP", "VCOR:01:SP", "QF:01:SP"):
+            assert f"{address}/polarity" in model.supported_variables
+        corrector = model.simulator.element("HCOR_01")
+        assert getattr(corrector, supply_attribute("HCOR:01:SP", "polarity")) == 1.0
+
+    def test_a_reversed_supply_delivers_the_opposite_of_what_is_commanded(self, model):
+        model.set({"HCOR:01:SP/polarity": -1.0})
+        model.set({"HCOR:01:SP": 5.0})
+        kick = model.simulator.element(_named("HCOR", 1)).KickAngle
+        assert kick[0] == pytest.approx(-5.0e-5, rel=1e-12)
+
+    def test_a_polarity_stacks_with_the_calibration_error(self, model):
+        model.set({"HCOR:01:SP/polarity": -1.0, "HCOR:01:SP/cal_factor": 1.3})
+        model.set({"HCOR:01:SP/cal_offset": 1.0})
+        model.set({"HCOR:01:SP": 5.0})
+        kick = model.simulator.element(_named("HCOR", 1)).KickAngle
+        assert kick[0] == pytest.approx(-(1.3 * 5.0 + 1.0) * 1.0e-5, rel=1e-12)
+
+    def test_a_calibration_factor_states_no_sign(self):
+        with pytest.raises(ValidationError):
+            build(faults={"HCOR:01:SP/cal_factor": -1.0})
 
     def test_a_trim_calibration_leaves_its_family_supply_alone(self):
         family = {

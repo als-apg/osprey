@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.bluesky_bridge_connection import SECOND_LANE_KEYS
 from osprey.deployment.compose_generator import _inject_project_metadata, service_render_context
 from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.host_binding import BUNDLED_HOST_BINDINGS
@@ -80,10 +81,11 @@ def _render(
     qmd: dict[str, Any] | None = None,
     qmd_deployed: bool = True,
     deployment: dict[str, Any] | None = None,
+    lanes: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     block = row if row is not None else _row()
-    services = {KEY: copy.deepcopy(block)}
-    deployed = [KEY]
+    services = {KEY: copy.deepcopy(block), **copy.deepcopy(lanes or {})}
+    deployed = [KEY, *(lanes or {})]
     if qmd is not None:
         services["qmd"] = copy.deepcopy(qmd)
         deployed += ["qmd"] if qmd_deployed else []
@@ -98,6 +100,7 @@ def _render(
     )
     context = {
         **config,
+        "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
         "service_key": KEY,
         "service": config["services"][KEY],
         "panel_grant": panel_grant or {"credentials": []},
@@ -235,6 +238,51 @@ def test_the_corpus_fact_does_not_mutate_the_shared_config() -> None:
         }
     ]
     assert "corpus_mounts" not in config["services"][KEY], "the input was mutated"
+
+
+#: A first plan lane and a second one, as a two-lane deployment renders them.
+SECOND_LANE = next(iter(SECOND_LANE_KEYS.values()))
+LANES = {"bluesky": {"port": 10480}, SECOND_LANE: {"port": 10481}}
+
+
+def _bridge_urls(svc: dict[str, Any]) -> dict[str, str]:
+    return {k: v for k, v in svc["environment"].items() if k.endswith("_BRIDGE_URL")}
+
+
+def test_an_application_that_drives_a_target_is_handed_each_lanes_bridge() -> None:
+    _, svc = _render(_row(drives_target=True), lanes=LANES)
+
+    assert _bridge_urls(svc) == {
+        "BLUESKY_BRIDGE_URL": "http://bluesky-bridge:10480",
+        f"{SECOND_LANE.upper()}_BRIDGE_URL": (
+            f"http://{SECOND_LANE.replace('_', '-')}-bridge:10481"
+        ),
+    }
+    assert not [name for name in svc["environment"] if name.endswith("_LAUNCH_TOKEN")]
+
+
+def test_a_single_lane_deployment_hands_the_one_bridge() -> None:
+    _, svc = _render(_row(drives_target=True), lanes={"bluesky": LANES["bluesky"]})
+
+    assert _bridge_urls(svc) == {"BLUESKY_BRIDGE_URL": "http://bluesky-bridge:10480"}
+
+
+def test_no_bridge_is_named_where_the_deployment_runs_none() -> None:
+    _, svc = _render(_row(drives_target=True))
+
+    assert _bridge_urls(svc) == {}
+
+
+def test_an_application_that_drives_no_target_is_handed_no_bridge() -> None:
+    _, svc = _render(_row(), lanes=LANES)
+
+    assert _bridge_urls(svc) == {}
+
+
+def test_under_host_networking_no_in_network_bridge_name_is_rendered() -> None:
+    _, svc = _render(_row(drives_target=True, network="host"), lanes=LANES)
+
+    assert _bridge_urls(svc) == {}
 
 
 def test_its_own_spool_directory_is_bound() -> None:

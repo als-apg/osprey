@@ -142,6 +142,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.plan_names.PLAN_NAME_PATTERN": (
         "a fork or tool reads the grammar a Bluesky run's names follow"
     ),
+    "osprey_facility.scenarios.REQUEST_KINDS": (
+        "the framework reads the kinds a scenario's requests may be"
+    ),
     "osprey_facility.schema.Facility": (
         "a fork or tool validates a facility file against the generated model"
     ),

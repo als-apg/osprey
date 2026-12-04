@@ -202,6 +202,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "linkcheck",
         "package",
         "connectors-public-names",
+        "connectors-v1-freeze",
         "facility-public-names",
         "facility-wheel-build",
         "panels-public-names",

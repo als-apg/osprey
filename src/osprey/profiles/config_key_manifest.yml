@@ -149,7 +149,9 @@ keys:
     evidence: 'bool\(config\.get\("prebuilt_images", False\)\)'
     note: >-
       Turns the deploy's image builds off, so it starts containers from the
-      tags already on the host. OSPREY_PREBUILT_IMAGES outranks it.
+      tags already on the host. OSPREY_PREBUILT_IMAGES outranks it. The build
+      writes it as true for a profile whose deploy block is in registry mode
+      and whose config: block does not state it.
     default: false
   compose_up_timeout:
     rendered: false
@@ -173,8 +175,9 @@ keys:
     evidence: 'url = registry_cfg\.get\("url"\)'
     note: >-
       The registry every registry-mode web-terminal image is named under. The
-      refusal for registry mode with no url names both spellings: the
-      profile's deploy.registry.url, or this key in its config: block.
+      build fills it from the profile's deploy.registry.url, or from
+      images.registry, when the config: block does not state it. The refusal
+      for registry mode with no url names all three.
     default: no-fallback
     default_note: >-
       registry-mode web terminals are refused with no url (REGISTRY_MODE_MISSING_URL)
@@ -750,6 +753,13 @@ keys:
       Injected by the build from the profile's `gchat_bridge.mentions`, which is
       the one knob; rendered as GCHAT_MENTIONS.
     default: true
+  services.gchat_bridge.progress_card:
+    rendered: false
+    evidence: 'services\.gchat_bridge\.progress_card is sameas false'
+    note: >-
+      Injected by the build from the profile's `gchat_bridge.progress_card`,
+      which is the one knob; rendered as GCHAT_PROGRESS_CARD.
+    default: true
   services.teams_bridge.image:
     rendered: false
     evidence: 'OSPREY_TEAMS_BRIDGE_IMAGE:-\{\{ services\.teams_bridge\.image'
@@ -1060,6 +1070,7 @@ keys:
     default: derived
     default_note: osprey_images.worker — the server fleet service runs the worker image
   services.server_fleet.network: {rendered: false, evidence: 'set on_host = \(svc\.network \| default\(.bridge., true\)\) == .host.', default: bridge}
+  services.server_fleet.mounts: {rendered: false, evidence: 'for mount in svc\.mounts \| default\(\[\], true\)', default: [], note: "Host paths bound read-only into the server fleet service for its roster sources; a list of {source, target}", path: {exempt: 'already-confined (bound read-only into the fleet container; a source exposing a protected path is refused at deploy)'}}
   services.virtual_accelerator: {evidence: 'set svc = services\[instance_key\]', default: null}
   services.virtual_accelerator.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the VA injector writes ./services/virtual_accelerator", path: protect}
   services.virtual_accelerator.port: {evidence: 'dotted_get\(config, "services\.virtual_accelerator\.port"\) or DEFAULT_VA_PORT', default: derived, default_note: the virtual accelerator's Channel Access default port}
@@ -2033,6 +2044,10 @@ keys:
   # The appliance mounts its retrieval servlet at /retrieval; a reverse proxy in
   # front of it may publish the servlet under another prefix.
   archiver.epics_archiver.retrieval_path: {covered-by: archiver.epics_archiver, rendered: false, default: '/retrieval', path: {exempt: 'not-a-path (URL path)'}}
+  # The appliance's management interface (its own port on a bare appliance)
+  # answers what the retrieval servlet cannot: whether a channel is archived
+  # and which channels the appliance holds. Unset, those answers are unknown.
+  archiver.epics_archiver.management_url: {covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.auth:
     rendered: false
     covered-by: archiver.epics_archiver
@@ -2477,7 +2492,8 @@ keys:
     evidence: '_remove_deny = list\(facility_perms\.get\("remove_deny", \[\]\) or \[\]\)'
     note: >-
       Lifts entries from the deny list; the kill-switch matchers are appended
-      after the filter, so no remove_deny can lift them.
+      after the filter, so no remove_deny can lift them. Lifting Edit selects
+      the framework's edit-guard hook for the render.
     default: []
   claude_code.effort:
     rendered: false
@@ -2670,7 +2686,7 @@ keys:
   channel_directory.display.hidden_properties: {rendered: false, evidence: 'self\._display\.get\("hidden_properties"\)', default: []}
   channel_directory.display.exact_properties: {rendered: false, evidence: 'display\.get\("exact_properties"\)', default: [pvStatus, recordType]}
   channel_directory.display.filter_cap: {rendered: false, evidence: 'self\._display\.get\("filter_cap"\)', default: 5000}
-  channel_directory.display.server_health_suffixes: {rendered: false, evidence: 'self\._display\.get\("server_health_suffixes"\)', default: {heartbeat: HEARTBEAT, uptime: UPTIME}}
+  channel_directory.display.server_health_suffixes: {rendered: false, evidence: 'HEALTH_SUFFIXES_KEY = "server_health_suffixes"', default: {heartbeat: HEARTBEAT, uptime: UPTIME}}
   channel_directory.display.server_health_suffixes.heartbeat: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: HEARTBEAT}
   channel_directory.display.server_health_suffixes.uptime: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: UPTIME}
   channel_directory.display.server_health_suffixes.engineer: {rendered: false, covered-by: channel_directory.display.server_health_suffixes, default: null}
@@ -3831,8 +3847,28 @@ keys:
       CANOPY_HOME_SCREEN. Unset or empty passes nothing, and CANOPY opens its
       first screen; an id the library does not hold is refused by `osprey
       build` and `osprey validate`, and warned about and passed as nothing by
-      the sidecar.
+      the sidecar. An id below the folder of a declared screen set
+      (`web.panels.canopy.screen_sets`) is held to that set's directory, and
+      only warned about on a machine that does not hold the directory.
     default: '""'
+  web.panels.canopy.screen_sets:
+    rendered: false
+    data-map: true
+    evidence: 'SCREEN_SETS_KEY = "web\.panels\.canopy\.screen_sets"'
+    note: >-
+      Screens the host holds outside the repository, as a map from a folder
+      name to a directory (relative to the repository root, or absolute). Each
+      directory is bound read-only at `screens/<folder>/` of the screen
+      library in every web terminal whose project shows the CANOPY panel, so
+      its screens have ids `<folder>/...`. `osprey build` and `osprey
+      validate` hold `home_screen` and the library's `navigation.json` to the
+      committed library and these sets together, refuse a folder name the
+      committed library already holds, and warn instead of refusing where the
+      machine does not hold a set's directory. The start verbs create a
+      missing directory empty. Writing the set is the deployment's own job;
+      the library report does not cover it. Not rendered: no preset has such
+      a set.
+    default: {}
   web.panels.canopy.vole_bytes_max:
     evidence: 'settings\.get\("vole_bytes_max"'
     note: >-
@@ -3840,6 +3876,14 @@ keys:
       passed as CANOPY_VOLE__GLOBAL_BYTES_MAX. A value that is not an integer
       keeps the default.
     default: 268435456
+  web.panels.canopy.max_array_elements:
+    rendered: false
+    evidence: 'settings\.get\("max_array_elements"\)'
+    note: >-
+      The longest waveform, in elements, that CANOPY passes on to a screen,
+      passed as CANOPY_EPICS__MAX_ARRAY_ELEMENTS; a longer one is shown cut to
+      this length. A value that is not a positive integer keeps the default.
+    default: 100000
   web.panels.canopy.theme_file:
     path: protect
     evidence: '_panel_settings\(config\)\.get\("theme_file"\)'
@@ -4378,7 +4422,9 @@ keys:
   modules.web_terminals.image_tag:
     rendered: false
     evidence: 'raw = web_terminals\.get\("image_tag"\)'
-    note: $VAR references are expanded at render time.
+    note: >-
+      $VAR references are expanded at render time. The build fills it from
+      images.tag when the profile's config: block does not state it.
     default: latest
   modules.web_terminals.nginx_image:
     rendered: false

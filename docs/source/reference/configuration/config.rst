@@ -54,9 +54,10 @@ the dotted form; the reason is under "Configuration overrides" in
        ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks. Absent means ``1.0``; every
-       shipped preset sets ``1.0``. A value of ``0`` or less stops the build
-       with a ``profile-invalid`` line naming the key.
+     - Seconds between the simulator's ticks; the served simulator counts a
+       tick from the end of one periodic pass to the start of the next. Absent
+       means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
+       less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
      - The served simulator's fast period: seconds between publications of
        the readings a model serves faster than the tick, such as an
@@ -260,6 +261,17 @@ configured or deployed, so a minimal build shows no empty tiles.
   cannot, and ``skip`` when it has no source on this target.
   ``channel_directory_alarm_feed`` (``--full``) starts the alarm feed, waits up to
   its deadline for catch-up and reports what the feed has read.
+- ``archiver_management`` — appears when the archiver is an EPICS Archiver
+  Appliance and ``management_url`` under ``archiver.settings`` names its
+  management interface (:doc:`/how-to/control-systems/use-connectors`). One row from one
+  request, ``getInstanceMetrics``: ``ok`` while every instance of the
+  appliance reports ``Working``, with each instance's status and how many of
+  its channels it is connected to; ``warning`` when an instance reports another
+  status or the interface does not answer within 5 s, with the reason. The
+  number of disconnected channels is shown and never graded, because a machine
+  that is off disconnects most of them. Whether samples still arrive is a
+  different question, answered by an ``archiver_freshness`` check
+  (:doc:`/how-to/health-and-monitoring/configure-health-checks`).
 - ``reach`` — appears when this render has a client switched on for a shared
   service: hybrid logbook search and the OKF panel (the qmd sidecar), the
   graph MCP server (the graph store), the Logbook panel and ARIEL MCP server
@@ -803,10 +815,24 @@ restart of a terminal.
        its path under ``screens/`` without ``.screen.json``, such as
        ``facility/overview``. Empty opens CANOPY's first screen. ``osprey
        build`` and ``osprey validate`` refuse an id the library does not hold.
+       An id inside a screen set's folder is held to that set's directory.
+   * - ``web.panels.canopy.screen_sets``
+     - ``{}``
+     - Screens the host holds outside the repository: a map from a folder
+       name to a directory, relative to the repository root or absolute. Each
+       directory is served read-only as ``screens/<folder>/`` of the library
+       in every web terminal that shows CANOPY
+       (:ref:`canopy-library-screen-sets`).
    * - ``web.panels.canopy.vole_bytes_max``
      - ``268435456``
      - Ceiling in bytes on the live-value buffers one user's CANOPY keeps in
        memory (256 MiB). A value that is not an integer keeps the default.
+   * - ``web.panels.canopy.max_array_elements``
+     - ``100000``
+     - The longest waveform, in elements, that CANOPY passes on to a screen.
+       A longer one is shown cut to this length, with a note on the value.
+       Raise it where the facility serves longer waveforms. A value that is
+       not a positive integer keeps the default.
    * - ``web.panels.canopy.theme_file``
      - unset
      - A colour theme for the panel. A relative path is read from the project
@@ -1235,8 +1261,12 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
        CSV export. Default ``5000``.
    * - ``channel_directory.display.server_health_suffixes``
      - The name suffix of the channel that holds each health role of a server
-       (``heartbeat``, ``uptime``, ``engineer``). Default
-       ``{heartbeat: HEARTBEAT, uptime: UPTIME}``.
+       (``heartbeat``, ``uptime``, ``engineer``). A channel holds a role when
+       its name ends with the suffix, so a separator such as ``:`` is part of
+       the suffix. Default ``{heartbeat: HEARTBEAT, uptime: UPTIME}``. The
+       roles listed lay over the default: ``{heartbeat: ":HB"}`` changes the
+       heartbeat and keeps ``uptime``. A role set to ``null`` has no suffix,
+       and no channel is looked up for it.
    * - ``channel_directory.display.engineer_property``
      - The directory property that names the engineer of a server. Default
        ``Engineer``.
@@ -1288,6 +1318,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
    * - ``channel_directory.fleet.roster_sources``
      - ``module:attribute`` references to roster sources, read on ``live``
        only. Default none.
+   * - ``services.server_fleet.mounts``
+     - Host paths bound read-only into the fleet service's container, for
+       what its roster sources read: a list of ``{source, target}``, under
+       the rules of an application container's ``mounts``. Default none.
 
 **Reading the alarm feed without write access.** A Kafka broker with no
 access control lets every client that reaches it produce, so opening its port
@@ -1311,7 +1345,8 @@ requirement (:doc:`/how-to/deploy-project/project-image`).
 and which channels show its health. A server that no roster source assigns a
 class has the default class: its liveness channel is the ``heartbeat`` of
 ``channel_directory.display.server_health_suffixes``, judged as a counter, and
-it has no health channel, so it is never degraded. A named class gives
+it has no health channel, so it is never degraded. With ``heartbeat: null``
+there the default class has no liveness channel. A named class gives
 ``liveness`` with a ``kind`` (``counter``: alive when it moves; ``status``:
 alive when it answers) and a list of ``health`` channels, each with a
 ``good`` range ``[low, high]`` where one side may be ``null``. Each channel is
@@ -1365,7 +1400,8 @@ An EPICS facility with ChannelFinder, the Phoebus alarm services and caPutLog:
      display:
        # Shown first on the page of a channel.
        detail_properties: [recordDesc, iocName, hostName]
-       server_health_suffixes: {heartbeat: HEARTBEAT, uptime: UPTIME}
+       # The heartbeat of a server is <name>:HB here; uptime keeps its default.
+       server_health_suffixes: {heartbeat: ":HB"}
      alarm_log:
        type: phoebus_alarm_logger
        settings:
@@ -1625,6 +1661,12 @@ Two things about *when* and *where* this applies are worth having straight:
   filled in by compose at ``osprey up`` time. With neither axis set the render
   is what it always was — ``<project>:local`` and its siblings — so a
   deployment that never heard of them is unaffected.
+
+The web tier's images follow the same two axes: the build fills
+``registry.url`` and ``modules.web_terminals.image_tag`` from the config keys
+wherever the profile leaves them unstated
+(:ref:`deployment-one-registry-one-tag`). The two environment variables do not reach
+them.
 
 The axes never touch an upstream pin. Prefixing ``mongo:7`` with your
 registry would name an image that exists in no registry.

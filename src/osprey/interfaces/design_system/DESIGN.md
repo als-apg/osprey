@@ -591,6 +591,19 @@ pane header (§9); its other lengths are CANOPY's own:
 | `--canopy-host-shadow-dropdown` | per theme | `var(--shadow-dropdown)` |
 | `--canopy-host-z-dropdown` | 100 | `var(--z-dropdown)` |
 
+**Series names**, appended after the bar names, in this order. They are the
+curve colours CANOPY's viewer sends to Trace; Trace starts again at the first
+colour after six curves:
+
+| Host name | Value | Source |
+|---|---|---|
+| `--canopy-host-series-1` | per theme | `var(--chart-series-1)` |
+| `--canopy-host-series-2` | per theme | `var(--chart-series-2)` |
+| `--canopy-host-series-3` | per theme | `var(--chart-series-3)` |
+| `--canopy-host-series-4` | per theme | `var(--chart-series-4)` |
+| `--canopy-host-series-5` | per theme | `var(--chart-series-5)` |
+| `--canopy-host-series-6` | per theme | `var(--chart-series-6)` |
+
 **Versioning.** Additions keep `--canopy-host-contract: 1`. An older CANOPY
 runtime ignores names it does not know; a newer runtime under an older hub
 falls back to its own same-value defaults.

@@ -53,6 +53,15 @@ the build leaves the CANOPY panel out of the deployment
 (:func:`panel_off`) and says so in one line. Set but missing, half-built or
 naming other commits is refused as above.
 
+A payload that carries a built Trace (``trace/index.html``) must send Trace's
+requests to the CANOPY modules beside it: CANOPY serves Trace at
+``{prefix}/trace/``, one directory below them, so the Trace build is given the
+base path ``..`` (``VITE_CANOPY_BASE_PATH``). Vite inlines that value into the
+bundle as the first argument of the connection's ``baseUrl`` getter;
+:func:`_check_trace` reads it there and refuses a payload whose Trace takes any
+other value (``void 0``, unset, sends every archive and live-data request to
+the site root, where it 404s) or whose bundle has no such getter to read.
+
 ``OSPREY_CANOPY_PAYLOAD_CHECK=0`` exits 0 without staging anything, and so
 without the pin check. It is a development switch for building an image with no
 CANOPY payload; a deployment that serves the CANOPY panel leaves it unset.
@@ -62,7 +71,12 @@ deployment's screen library (``web/canopy/library``) against its write-binding
 report with :func:`~osprey.integrations.canopy.library.library_is_fresh`. A
 library whose files changed since the report was written stops the build
 here, with one line per difference and the command that regenerates the
-report; a deployment with no library, or an empty one, passes.
+report; a deployment with no library, or an empty one, passes. The screen sets
+the profile declares (``web.panels.canopy.screen_sets``) reach the step in
+``OSPREY_CANOPY_SCREEN_SETS``, which ``osprey build`` sets for its steps: a
+screen the library's ``navigation.json`` names below a set's folder is held to
+the set's directory, and where this machine has no such directory the step
+says so in one line and passes.
 
 This module imports nothing from CANOPY: it runs under the interpreter that
 runs ``osprey build``, where CANOPY is not installed.
@@ -72,14 +86,24 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from osprey.integrations.canopy import LIBRARY_SUBPATH, PAYLOAD_DIRNAME, PROVEN_COMMITS
+from osprey.integrations.canopy import (
+    LIBRARY_SUBPATH,
+    PAYLOAD_DIRNAME,
+    PROVEN_COMMITS,
+    TRACE_DIRNAME,
+)
 from osprey.integrations.canopy import proven as proven_module
-from osprey.integrations.canopy.library import library_is_fresh
+from osprey.integrations.canopy.library import (
+    ScreenSet,
+    declared_screen_sets,
+    library_is_fresh,
+)
 from osprey_connectors.dotenv import merge_chain
 from osprey_connectors.safety_file import atomic_replace
 
@@ -93,6 +117,10 @@ CHECK_ENV = "OSPREY_CANOPY_PAYLOAD_CHECK"
 #: The stage directory of the render being built, exported by the lifecycle
 #: runner to every step it runs; the swap turns it into ``build/``.
 STAGE_DIR_ENV = "OSPREY_BUILD_STAGE_DIR"
+#: The screen sets the profile being built declares, exported by ``osprey
+#: build`` to every step it runs: the JSON of ``web.panels.canopy.screen_sets``,
+#: folder name to host directory. Unset or empty declares none.
+SCREEN_SETS_ENV = "OSPREY_CANOPY_SCREEN_SETS"
 
 #: The file that makes a directory a payload, and names what it was built from.
 STAGED_FILENAME = "STAGED.json"
@@ -105,6 +133,14 @@ PREVIOUS_DIRNAME = f".{PAYLOAD_DIRNAME}.previous"
 #: that name it.
 SPEC_DIRNAME = "spec"
 SPEC_KEYS = ("spec", "spec-digest")
+
+#: The base path Trace must be built with: the parent directory of its page,
+#: ``{prefix}/``, where CANOPY serves the modules its requests go to.
+TRACE_BASE_PATH = ".."
+#: The connection's ``baseUrl`` getter in Trace's minified bundle; group 1 is
+#: the base path Vite inlined, as a JavaScript expression.
+_TRACE_BASE_GETTER = re.compile(r"get baseUrl\(\)\{return [\w$]+\(([^,()]+),")
+_TRACE_BASE_LITERALS = frozenset(q + TRACE_BASE_PATH + q for q in ("`", '"', "'"))
 
 #: The ``STAGED.json`` key that names each proven distribution's commit, keyed by that key.
 COMMIT_KEYS = {key: distribution for distribution, key in proven_module.STAGED_KEYS.items()}
@@ -200,8 +236,9 @@ def read_payload(source: Path) -> Payload:
     """Check ``source`` is a complete payload and return what staging needs from it.
 
     :raises StageError: the directory is missing, has no readable
-        ``STAGED.json``, was built from commits other than the proven ones, or
-        does not hold exactly one wheel of each package.
+        ``STAGED.json``, was built from commits other than the proven ones,
+        ships a Trace that would send its requests to the site root, or does
+        not hold exactly one wheel of each package.
     """
     if not source.is_dir():
         raise StageError(f"payload directory {source} does not exist; {_HINT}")
@@ -219,6 +256,7 @@ def read_payload(source: Path) -> Payload:
         raise StageError(f"{staged_path} is not a JSON object; {_HINT}")
     has_spec = _check_spec(source, staged_path, parsed)
     _check_proven(staged_path, parsed)
+    _check_trace(source)
 
     wheels = []
     for prefix in WHEEL_PREFIXES:
@@ -279,6 +317,39 @@ def _check_proven(staged_path: Path, parsed: dict) -> None:
         )
 
 
+def _check_trace(source: Path) -> None:
+    """Refuse a payload whose Trace was not built with the base path ``..``.
+
+    A payload without ``trace/index.html`` carries no Trace and passes. The
+    check reads the minified bundle, so a Trace whose bundle no longer has the
+    getter it reads is refused too, rather than passed unread.
+    """
+    trace = source / TRACE_DIRNAME
+    if not (trace / "index.html").is_file():
+        return
+    found = {
+        match.group(1)
+        for script in sorted(trace.rglob("*.js"))
+        for match in _TRACE_BASE_GETTER.finditer(script.read_text(encoding="utf-8"))
+    }
+    rebuild = (
+        f"rebuild it with a scripts/build-payload.sh that builds Trace with "
+        f"VITE_CANOPY_BASE_PATH={TRACE_BASE_PATH}"
+    )
+    if not found:
+        raise StageError(
+            f"payload {source} ships a Trace whose bundle has no canopy connection "
+            f"baseUrl getter, so where it sends its requests cannot be read; {rebuild}"
+        )
+    wrong = sorted(found - _TRACE_BASE_LITERALS)
+    if wrong:
+        raise StageError(
+            f"payload {source} ships a Trace built with the base path {', '.join(wrong)}, "
+            f"not {TRACE_BASE_PATH}: it sends its archive and live-data requests to the "
+            f"site root, where they 404; {rebuild}"
+        )
+
+
 def _remove(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
         shutil.rmtree(path)
@@ -318,14 +389,34 @@ def stage(stage_dir: Path, payload: Payload) -> None:
     _remove(previous)
 
 
-def check_library(repo_root: Path) -> None:
+def screen_sets_env(declared: object) -> str:
+    """What :data:`SCREEN_SETS_ENV` carries for a profile's declaration: its JSON, or nothing."""
+    return json.dumps(declared, sort_keys=True) if isinstance(declared, dict) and declared else ""
+
+
+def _declared_sets(repo_root: Path) -> tuple[ScreenSet, ...]:
+    """The screen sets :data:`SCREEN_SETS_ENV` names; none when it is unset or not a JSON object.
+
+    The build has judged the declaration itself before any step runs, so an
+    entry that is not well-formed is left out here without a word.
+    """
+    try:
+        declared = json.loads(os.environ.get(SCREEN_SETS_ENV, "") or "null")
+    except ValueError:
+        return ()
+    return declared_screen_sets(declared, repo_root, repo_root / LIBRARY_SUBPATH)[0]
+
+
+def check_library(repo_root: Path) -> tuple[str, ...]:
     """Refuse a screen library whose report no longer covers its files.
 
+    :return: What was left unjudged on this machine, one line each.
     :raises StaleLibrary: with every line of the refusal.
     """
-    verdict = library_is_fresh(repo_root / LIBRARY_SUBPATH)
+    verdict = library_is_fresh(repo_root / LIBRARY_SUBPATH, _declared_sets(repo_root))
     if not verdict:
         raise StaleLibrary(verdict.lines)
+    return verdict.notes
 
 
 def run(repo_root: Path, stage_dir: Path | None) -> str:
@@ -342,7 +433,8 @@ def run(repo_root: Path, stage_dir: Path | None) -> str:
     :raises StageError: the named payload is refused, or there is no stage
         directory to stage it into.
     """
-    check_library(repo_root)
+    for note in check_library(repo_root):
+        print(f"canopy library: {note}")
     if staging_skipped(repo_root):
         return f"skipped ({CHECK_ENV}=0)"
 

@@ -34,7 +34,7 @@ the journalled values back without a client write, so a replayed request
 starts no model again; a command's responses alone run on, from the instant
 its entry was journalled at.
 
-**Session writes.** Only :meth:`VAInProcessConnector.write_channel` journals: after
+**Session writes.** Only a write journals, single or in a batch: after
 the limits validator and a successful put it appends ``[seq, address, value,
 t_s]``, ``t_s`` the instant the composite wrote it at
 (:meth:`~osprey_connectors.simulation.composite.Composite.write`), to
@@ -82,6 +82,7 @@ from osprey_connectors.control_system._base import (
     ChannelWriteResult,
     ControlSystemConnector,
     WriteOutcome,
+    _verdict_refusal,
     values_match,
 )
 from osprey_connectors.errors import (
@@ -622,8 +623,10 @@ class VAInProcessConnector(ControlSystemConnector):
                     return address, f"{value!r} is outside [{low}, {high}]"
         return None
 
-    def _append(self, address: str, value: object, t_s: float) -> None:
-        """Append one write the composite took at instant ``t_s``, under the journal's lock."""
+    def _append(self, entries: Sequence[tuple[str, object, float]]) -> None:
+        """Append the writes the composite took, each ``(address, value, t_s)`` with the
+        instant it was taken at, in order, under the journal's lock: one replacement of
+        the file however many writes there are."""
         assert self._journal is not None
         with self._journal.locked():
             document, _text = self._journal.read()
@@ -632,14 +635,16 @@ class VAInProcessConnector(ControlSystemConnector):
             writes: list[object] = []
             if _is_journal(document) and document.get("active_set_sha256") == self._active_sha:
                 writes = list(document["writes"])
-            seq = (seq or 0) + 1
-            writes.append([seq, address, value, t_s])
+            seq = seq or 0
+            for address, value, t_s in entries:
+                seq += 1
+                writes.append([seq, address, value, t_s])
             self._journal.write(
                 {"active_set_sha256": self._active_sha, "seq": seq, "writes": writes}
             )
         self._holds_writes = True
         # A journal another process moved since the last look is replayed on
-        # the next operation, this write with it.
+        # the next operation, these writes with it.
         self._journal_mark = seq if synced else None
         self._journal_seen = None
 
@@ -954,63 +959,151 @@ class VAInProcessConnector(ControlSystemConnector):
         try:
             stored = self._coerce(channel_address, value)
         except Exception as e:
-            logger.warning(f"In-process write failed for {channel_address}: {e}")
-            return ChannelWriteResult(
-                channel_address=channel_address,
-                value_written=value,
-                outcome=WriteOutcome.FAILED,
-                error_message=f"In-process write failed: {e}",
-            )
+            return self._failed(channel_address, value, e)
 
         before = self._subscribed_held()
         try:
-            t_s = self._put(channel_address, stored)
+            t_s = self._put({channel_address: stored})
         except Exception as e:
-            from lume.exceptions import ReadOnlyError
-
-            if isinstance(e, ValueError | ReadOnlyError):
-                return self._refused(
-                    channel_address,
-                    value,
-                    str(e) or f"Write to '{channel_address}' refused by the simulator",
-                )
-            logger.warning(f"In-process write failed for {channel_address}: {e}")
-            return ChannelWriteResult(
-                channel_address=channel_address,
-                value_written=value,
-                outcome=WriteOutcome.FAILED,
-                error_message=f"In-process write failed: {e}",
-            )
-        try:
-            self._append(channel_address, stored, t_s)
-        except OSError as exc:
-            # The composite holds the write; only its survival across
-            # connectors is lost.
-            self._holds_writes = True
-            logger.warning(f"{JOURNAL_NOT_UPDATED}: {exc}")
+            return self._put_verdict(channel_address, value, e)
+        self._journal_writes([(channel_address, stored, t_s)])
         await self._notify(before)
 
         if not confirm:
-            logger.debug(f"In-process write (unconfirmed by policy): {channel_address} = {value}")
-            return ChannelWriteResult(
-                channel_address=channel_address,
-                value_written=value,
-                outcome=WriteOutcome.UNREQUESTED,
-                notes="Confirmation not requested (in process)",
-            )
-
+            return self._unrequested(channel_address, value)
         try:
             observed = await self._confirming_read(channel_address)
         except Exception as e:
-            logger.warning(f"In-process confirming read failed for {channel_address}: {e}")
-            return ChannelWriteResult(
-                channel_address=channel_address,
-                value_written=value,
-                outcome=WriteOutcome.UNCONFIRMED,
-                error_message=f"In-process confirming read failed: {e}",
-                notes=f"Confirming read raised: {e} (in process)",
-            )
+            return self._unconfirmed(channel_address, value, e)
+        return self._compared(channel_address, value, observed)
 
+    @override
+    async def _send_batch(
+        self,
+        # Each value as write_channel takes it: the extension contract leaves it open.
+        batch: list[tuple[str, ContractAny]],
+        timeout: float | None,
+        confirm: bool | None,
+    ) -> list[ChannelWriteResult]:
+        """Send a checked batch at once, with a result per write.
+
+        The composite takes the writes together, so a batch costs one write
+        into the simulator, one journal append, one round of subscriptions and
+        one confirming look, however many channels it names. The write verdict
+        is asked once more immediately before.
+
+        A value its channel cannot hold fails alone and is not sent. When the
+        composite refuses the writes it took together it is as it was before
+        them, and each is then written on its own: a write is refused only
+        when its own value is, and the others land.
+        """
+        refused = self._send_refusal(batch)
+        if refused is not None:
+            return [_verdict_refusal(address, value, refused) for address, value in batch]
+        await asyncio.sleep(self._response_delay)
+
+        results: dict[str, ChannelWriteResult] = {}
+        stored: dict[str, object] = {}
+        for address, value in batch:
+            try:
+                stored[address] = self._coerce(address, value)
+            except Exception as e:
+                results[address] = self._failed(address, value, e)
+        sent = dict(batch)
+
+        before = self._subscribed_held()
+        landed: dict[str, float] = {}
+        try:
+            if stored:
+                landed = dict.fromkeys(stored, self._put(stored))
+        except Exception:
+            for address, value in stored.items():
+                try:
+                    landed[address] = self._put({address: value})
+                except Exception as e:
+                    results[address] = self._put_verdict(address, sent[address], e)
+        if landed:
+            self._journal_writes(
+                [(address, stored[address], landed[address]) for address in landed]
+            )
+            await self._notify(before)
+
+        asked = [
+            address
+            for address in landed
+            if (self._resolve_confirm(address) if confirm is None else confirm)
+        ]
+        for address in landed.keys() - set(asked):
+            results[address] = self._unrequested(address, sent[address])
+        if asked:
+            await asyncio.sleep(self._response_delay)
+            try:
+                self._sync()
+            except Exception as e:
+                results.update(
+                    {address: self._unconfirmed(address, sent[address], e) for address in asked}
+                )
+                asked = []
+        for address in asked:
+            try:
+                observed = self._reading(address, held=True)
+            except Exception as e:
+                results[address] = self._unconfirmed(address, sent[address], e)
+            else:
+                results[address] = self._compared(address, sent[address], observed)
+        return [results[address] for address, _value in batch]
+
+    def _failed(self, address: str, value: object, error: Exception) -> ChannelWriteResult:
+        """The result of a write the simulator did not take, for a reason that is no refusal."""
+        logger.warning(f"In-process write failed for {address}: {error}")
+        return ChannelWriteResult(
+            channel_address=address,
+            value_written=value,
+            outcome=WriteOutcome.FAILED,
+            error_message=f"In-process write failed: {error}",
+        )
+
+    def _put_verdict(self, address: str, value: object, error: Exception) -> ChannelWriteResult:
+        """The result of a write the composite raised on: its refusal, else a failure."""
+        from lume.exceptions import ReadOnlyError
+
+        if isinstance(error, ValueError | ReadOnlyError):
+            return self._refused(
+                address, value, str(error) or f"Write to '{address}' refused by the simulator"
+            )
+        return self._failed(address, value, error)
+
+    def _journal_writes(self, entries: Sequence[tuple[str, object, float]]) -> None:
+        """Journal writes the composite took; a journal that cannot be written is logged."""
+        try:
+            self._append(entries)
+        except OSError as exc:
+            # The composite holds the writes; only their survival across
+            # connectors is lost.
+            self._holds_writes = True
+            logger.warning(f"{JOURNAL_NOT_UPDATED}: {exc}")
+
+    def _unrequested(self, address: str, value: object) -> ChannelWriteResult:
+        logger.debug(f"In-process write (unconfirmed by policy): {address} = {value}")
+        return ChannelWriteResult(
+            channel_address=address,
+            value_written=value,
+            outcome=WriteOutcome.UNREQUESTED,
+            notes="Confirmation not requested (in process)",
+        )
+
+    def _unconfirmed(self, address: str, value: object, error: Exception) -> ChannelWriteResult:
+        logger.warning(f"In-process confirming read failed for {address}: {error}")
+        return ChannelWriteResult(
+            channel_address=address,
+            value_written=value,
+            outcome=WriteOutcome.UNCONFIRMED,
+            error_message=f"In-process confirming read failed: {error}",
+            notes=f"Confirming read raised: {error} (in process)",
+        )
+
+    def _compared(self, address: str, value: object, observed: ChannelValue) -> ChannelWriteResult:
+        """The result of a write whose channel was read back: confirmed, or a mismatch."""
         held: object = observed.value
         outcome = (
             WriteOutcome.CONFIRMED
@@ -1018,11 +1111,9 @@ class VAInProcessConnector(ControlSystemConnector):
             else WriteOutcome.MISMATCH
         )
         if outcome is WriteOutcome.MISMATCH:
-            logger.warning(
-                f"In-process write mismatch: {channel_address} sent {value}, observed {held}"
-            )
+            logger.warning(f"In-process write mismatch: {address} sent {value}, observed {held}")
         return ChannelWriteResult(
-            channel_address=channel_address,
+            channel_address=address,
             value_written=value,
             outcome=outcome,
             observed_value=held,
@@ -1031,12 +1122,15 @@ class VAInProcessConnector(ControlSystemConnector):
             notes=f"Observed {held}, sent {value} (in process)",
         )
 
-    def _put(self, channel_address: str, value: object) -> float:
-        """Write ``value`` into the composite; returns the write's instant.
+    def _put(self, values_by_address: Mapping[str, object]) -> float:
+        """Write channels into the composite together; returns the write's instant.
 
-        Raises whatever the composite raises.
+        Where every write enters the simulator, one channel or a batch. Raises
+        whatever the composite raises, which then holds none of the values.
         """
-        return self._require(channel_address).write({channel_address: value})
+        if self._composite is None:
+            raise ConnectorUnavailableError(NOT_CONNECTED)
+        return self._composite.write(values_by_address)
 
     # -- subscriptions and the tick ------------------------------------------
 

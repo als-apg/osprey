@@ -1436,6 +1436,13 @@ class GChatBridgeProfileConfig:
     template. This default is the one place the build-side default lives.
     """
 
+    progress_card: bool = True
+    """Whether the bridge's ack becomes a card that shows what the run is doing
+    until the answer arrives, rendered as ``GCHAT_PROGRESS_CARD`` in the
+    service's compose template. This default is the one place the build-side
+    default lives.
+    """
+
 
 @dataclass
 class TeamsBridgeProfileConfig:

@@ -1,0 +1,35 @@
+name: Set up uv
+description: >-
+  Put uv on PATH through astral-sh/setup-uv, with the download bounded and
+  retried. setup-uv downloads uv with no time limit, and a composite step
+  cannot carry one, so `fetch_uv.py` fetches the newest uv into the runner's
+  tool cache first: each download is limited in time and made up to three
+  times, and the archive is checked against the checksum the versions manifest
+  states. setup-uv is then given that version, finds it in the tool cache and
+  downloads nothing; the cache, the Python version and PATH stay its work.
+  Requires a checkout, as every local action does.
+
+inputs:
+  enable-cache:
+    description: setup-uv's `enable-cache`.
+    required: false
+    default: auto
+  python-version:
+    description: setup-uv's `python-version`.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch uv into the tool cache
+      id: fetch
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/fetch_uv.py"
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        version: ${{ steps.fetch.outputs.version }}
+        enable-cache: ${{ inputs.enable-cache }}
+        python-version: ${{ inputs.python-version }}

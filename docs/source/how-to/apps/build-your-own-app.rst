@@ -213,7 +213,9 @@ into that login's control target, the machine its chip points at. The backend
 never chooses a machine itself, and the same route answers two operators from
 two machines when their chips differ. Two Channel Access machines are the
 exception: a process has one Channel Access context, so ``build_connector``
-refuses a second until the backend restarts.
+refuses a second until the backend restarts. A backend that must serve both at
+once takes its connectors from a ``ConnectorHostPool``, which runs each
+machine's connector in a process of its own.
 
 **It writes through the connector, under that login.** ``build_connector``
 asks OSPREY for a connector to the target; ``bind_owner`` names whose write it
@@ -221,6 +223,13 @@ is; ``write_channel_checked`` is the write. The connector asks the write
 verdict (tier, switch, session), applies the limits and records the write —
 your code does none of that. A refusal arrives as ``ChannelWriteBlockedError``
 and the backend passes its sentence on.
+
+A backend connects once and then answers for every login, so it has no one
+login's switch to ask when it connects. Where a target states a read gateway
+and a write gateway, its connector takes the write gateway when the
+deployment's tier allows writes to that target, and the read gateway
+otherwise. The choice allows no write: each one is still decided for the login
+it is made under, and a write under no login is refused.
 
 A route that must tell the agent from the operator calls
 ``caller_kind(request.headers)``, which answers ``agent`` or ``panel``. The
@@ -242,7 +251,9 @@ exist, their channels, a model's response to its correctors — comes from the S
 carries no facility knowledge of its own and moves to another facility with the
 deployment. The Bluesky bridges the
 deployment runs for a target come from ``bridges_for_target(target)``: lane
-name to bridge URL, empty when none.
+name to bridge URL, empty when none. A backend container that drives a target
+is handed each lane's address inside the deployment's network, so the URLs
+answer from the container as they do from the host.
 
 A backend that writes its own audit records files them under
 ``audit_surface()``: the app's name, which its tool server's records already

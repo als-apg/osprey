@@ -1683,10 +1683,10 @@
       "type": "object"
     },
     "ModelInput": {
-      "description": "One record another model of the facility wires, read by this model as an input.",
+      "description": "One channel this model reads as an input and does not wire: a record another model of the facility wires, or a channel no model wires.",
       "properties": {
         "address": {
-          "description": "The address another model wires.",
+          "description": "The channel's address.",
           "title": "Address",
           "type": "string"
         },
@@ -1706,6 +1706,21 @@
         "address"
       ],
       "title": "ModelInput",
+      "type": "object"
+    },
+    "Momentary": {
+      "description": "A command that does not hold what is written to it: the written value for `for_s` seconds, then the command's `nominal`.",
+      "properties": {
+        "for_s": {
+          "description": "The seconds the command reads a written value; above 0.",
+          "title": "For S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "for_s"
+      ],
+      "title": "Momentary",
       "type": "object"
     },
     "Noise": {
@@ -2493,6 +2508,20 @@
           "description": "`{<address>: <value>}`, each value of the channel's value_type.",
           "title": "Overrides"
         },
+        "requests": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`[{kind, title, text, sender, when, facts?, origin?, thread?, outcome?}]`, requests and notices people filed before the scenario starts. `kind` is one of `publish`, `access`, `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender` is a login; `facts` maps a name to a scalar; `origin` names where the request was filed from. A `thread` item is `{author, when, text}`; `outcome` is `{state, by, when?, reason?}` with `state` one of `accepted`, `live`, `declined` (which states a `reason`) or `withdrawn`, and a `notice` only ever `withdrawn`. Every `when` is `{days_ago, time}`, as in `logbook`, and none lies before the request's own.",
+          "title": "Requests"
+        },
         "sessions": {
           "anyOf": [
             {
@@ -2648,6 +2677,18 @@
           "description": "The value as a weighted sum of other channels, `{<address>: <coefficient>}`.",
           "title": "Linear"
         },
+        "momentary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Momentary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a command: after each write the simulated channel reads the written value for `for_s` seconds, then its `nominal`."
+        },
         "noise": {
           "anyOf": [
             {
@@ -2669,6 +2710,19 @@
           "default": null,
           "description": "The value at start, of the channel's value_type.",
           "title": "Nominal"
+        },
+        "nominal_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "On a waveform channel, in place of `nominal`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.",
+          "title": "Nominal File"
         },
         "pulse": {
           "anyOf": [
@@ -2752,6 +2806,19 @@
         "element": {
           "title": "Element",
           "type": "string"
+        },
+        "factor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What this element gives of its design at the same setpoint, a number above 0; absent means 1. It is no part of the start value.",
+          "title": "Factor"
         },
         "weight": {
           "anyOf": [

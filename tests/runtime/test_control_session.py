@@ -27,6 +27,7 @@ from osprey.runtime.session import (
     ControlSession,
     SessionEnvironmentError,
     SessionUnservableError,
+    served_target,
 )
 from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.control_system import _base as connector_base
@@ -267,6 +268,7 @@ class TestOpen:
         assert binding.connector_type == types.VIRTUAL_ACCELERATOR
         assert binding.display_name
         assert binding.id == "va@7"
+        assert served_target() == binding.target
         await session.close()
 
     async def test_the_connector_is_built_for_the_target_and_stamped_with_it(self, mock_va):
@@ -405,6 +407,7 @@ class TestFallback:
         assert binding.state == "fallback"
         assert binding.id == "fallback"
         assert (binding.target, binding.generation) == ("va", None)
+        assert served_target() == binding.target
         assert (await session.read("TEST:CHANNEL")).value is not None
         await session.close()
 
@@ -425,6 +428,7 @@ class TestFallback:
             session = await _opened()
 
         assert (session.binding.target, session.binding.state) == ("va", "fallback")
+        assert served_target() == "va"
         await session.close()
 
     @pytest.mark.usefixtures("state_dir")
@@ -436,6 +440,7 @@ class TestFallback:
 
         binding = session.binding
         assert (binding.target, binding.state) == ("live", "fallback")
+        assert served_target() == "live"
         assert binding.connector_type == types.EPICS
         await session.close()
 

@@ -346,6 +346,17 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             requires=("hooks/hook-log",),
         ),
         BuildArtifact(
+            canonical_name="hooks/edit-guard",
+            template_path="claude/hooks/osprey_edit_guard.py",
+            output_path=".claude/hooks/osprey_edit_guard.py",
+            description=(
+                "PreToolUse gate for the Edit tool: refuses the agent's own configuration "
+                "and every path executed code may not write; ships whenever a profile "
+                "lifts Edit from the deny floor"
+            ),
+            requires=("hooks/hook-log",),
+        ),
+        BuildArtifact(
             canonical_name="hooks/code-review",
             template_path="claude/hooks/osprey_code_review.py",
             output_path=".claude/hooks/osprey_code_review.py",

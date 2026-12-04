@@ -20,6 +20,25 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-01
+
+### Added
+
+- Callers can read what used to take a private name through public ones: a
+  connector's `control_target` and `limits_validator`, a limits validator's
+  `database_version`, the simulator composite's `faulted` channel faults, and
+  `control_context.record_path_under()`.
+  `ConnectorFactory.build_control_system_connector()` and
+  `create_control_system_connector()` take `per_type_limits=False` to build a
+  connector with no type stamp, so `connect()` loads the deployment-wide
+  `control_system.limits_checking` posture instead of the type's limits block
+  and its refusals name the deployment-wide keys; the type config, gateways
+  included, is the same either way. A test process can reset the package's
+  process-wide memos with `control_system.clear_long_lived_session_mark()` and
+  `types.reset_second_real_block_warnings()`, and
+  `logger.QUIET_THIRD_PARTY_LOGGERS` names the loggers `configure_logging()`
+  quiets.
+
 ## [2026.11.17] - 2026-11-30
 
 ### Added

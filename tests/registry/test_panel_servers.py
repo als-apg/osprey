@@ -389,3 +389,34 @@ def test_a_panel_without_the_hop_blocks_and_opens_nothing(monkeypatch):
     assert not [t for t in write_tools._registry_side_effect_tools() if "screens" in t]
     assert not [path for _method, path in panel_tier_routes() if path.startswith("/panel/screens")]
     assert CONDITION not in panel_declared_context(lambda _id: True)
+
+
+# ── Session-approvable tools ─────────────────────────────────────────────────
+
+
+def test_a_session_tool_is_carried_to_the_entry_with_its_label():
+    panel = _panel(mcp_session=("delete_screen",), mcp_session_label="screen removals")
+    (sdef,) = derive_panel_servers({PANEL_ID: panel}).values()
+    assert sdef.session_ask == ["delete_screen"]
+    assert sdef.session_ask_label == "screen removals"
+    # Still an ask tool: the side-effect surface and its hook rule are unchanged.
+    assert "delete_screen" in sdef.permissions_ask
+
+
+def test_a_session_tool_outside_the_ask_list_is_refused():
+    with pytest.raises(ValueError, match="mcp_session but not in mcp_ask"):
+        derive_panel_servers(
+            {PANEL_ID: _panel(mcp_session=("read_screen",), mcp_session_label="reads")}
+        )
+
+
+def test_a_tool_that_writes_the_machine_is_never_a_session_tool():
+    with pytest.raises(ValueError, match="never approved for a session"):
+        derive_panel_servers(
+            {PANEL_ID: _panel(mcp_session=("push_screen",), mcp_session_label="pushes")}
+        )
+
+
+def test_a_session_group_needs_its_label():
+    with pytest.raises(ValueError, match="mcp_session_label"):
+        derive_panel_servers({PANEL_ID: _panel(mcp_session=("delete_screen",))})

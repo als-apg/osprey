@@ -147,6 +147,16 @@ The contributor edits code; the skill is mostly absent. Two reminders:
   bullet's text: one or two user-facing sentences, without the leading `- `.
   Never add entries to `CHANGELOG.md` by hand — the release fold owns that
   file. `changelog.d/README.md` has the full rules.
+- **osprey-connectors V1 is frozen.** From osprey-connectors 2026.12.1, the
+  V1 contract release, the public API of `osprey_connectors` stays exactly as
+  released: every public module, name and class member, their signatures and
+  what they do. Do not remove, rename or change any of them, and do not add
+  public API: it waits for the package's `v2/`. A module or name with a
+  `_`-prefixed part in its path is private and free to change. A failing test
+  under `packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1/`
+  means the change breaks V1: fix the change, never the test. The
+  `connectors-v1-freeze` check compares the public API with the
+  `osprey-connectors-v2026.12.1` tag and fails on any departure.
 - Keep the change focused. If the working tree starts to span unrelated
   concerns (e.g., "fix bug X" plus an unrelated refactor), suggest invoking
   the external `commit-organize` skill, if installed, to split it before

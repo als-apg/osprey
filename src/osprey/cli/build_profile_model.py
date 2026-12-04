@@ -106,6 +106,10 @@ DISPATCH_PAIR_SERVICES = ("event_dispatcher", "dispatch_worker")
 network by construction, so ``dispatch.network:`` is their only network knob
 and a per-half ``network:`` is rejected rather than honored."""
 
+SERVER_FLEET_SERVICE = "server_fleet"
+"""Service key of the server fleet service, the one bundled service with a
+``mounts`` axis: its roster sources read the facility's own records."""
+
 SERVICE_AXES = frozenset({"path", "image", "port", "network", "http", "listens", "bind_env", "env"})
 """The generic keys any ``services.<name>`` block may carry, whatever the service.
 ``path``, ``image`` and ``port`` are read off every block by the compose
@@ -1098,6 +1102,30 @@ class BuildProfile:
             else:
                 errors.extend(network_mode_errors(value, key))
 
+        return errors
+
+    def _validate_fleet_mounts(self) -> list[str]:
+        """Return validation errors for ``services.server_fleet.mounts``.
+
+        The server fleet service runs the deployment's roster sources, and a
+        source reads the facility's own records: a file on a share, a boot tree.
+        ``mounts`` binds those host paths into the service's container, read-only,
+        under the rules of an application container's ``mounts``
+        (:func:`mounts_errors`). Every spelling is read: the ``services:`` block,
+        the dotted ``config:`` key, and the block nested under ``config:``.
+        """
+        key = f"services.{SERVER_FLEET_SERVICE}.mounts"
+        errors: list[str] = []
+        for name, value, _key in self._service_axis_declarations("mounts"):
+            if name == SERVER_FLEET_SERVICE:
+                errors.extend(mounts_errors(value, key))
+        if isinstance(self.config, dict):
+            nested: Any = self.config
+            for part in ("services", SERVER_FLEET_SERVICE):
+                nested = nested.get(part) if isinstance(nested, dict) else None
+            for spelled in (nested, self.config.get(f"services.{SERVER_FLEET_SERVICE}")):
+                if isinstance(spelled, dict) and "mounts" in spelled:
+                    errors.extend(mounts_errors(spelled["mounts"], key))
         return errors
 
     def _validate_http_axis(self) -> list[str]:
@@ -2111,6 +2139,7 @@ class BuildProfile:
         errors.extend(self._validate_network_axis())
         errors.extend(self._validate_env_axis())
         errors.extend(self._validate_http_axis())
+        errors.extend(self._validate_fleet_mounts())
         errors.extend(self._validate_bind_axis(profile_dir))
 
         # Validate lifecycle steps

@@ -360,11 +360,31 @@ independently of the control system:
       on a bare appliance; when a proxy in front of the appliance publishes that
       servlet under a different prefix, name the prefix with ``retrieval_path``.
 
+      The retrieval servlet returns samples and nothing else. Whether the
+      appliance archives a channel, whether it still reaches that channel and
+      which channels it holds are answers of its management interface, which
+      listens on a port of its own. Name it with ``management_url``, the
+      ``mgmtURL`` the appliance reports (``http://<host>:17665/mgmt/bpl`` on a
+      bare appliance, or the address a proxy publishes it at). With the key
+      set, ``archiver_read`` can say that an empty channel was never
+      recorded, and the channel directory shows the archive's facts beside each
+      channel and fills its Archive view (:ref:`channel-finder-directory`).
+      Without it OSPREY reads samples as before and reports those facts as
+      unknown. The connector sends ``GET`` requests only, to the routes
+      ``getPVStatus``, ``getAllPVs`` and ``getInstanceMetrics``. ``getAllPVs``
+      returns every channel name in one reply, so its size grows with the
+      appliance; each process of the channel directory keeps the answer for
+      30 s. With the key set, ``osprey health`` also asks the appliance how
+      its instances are doing, in the ``archiver_management`` category
+      (:ref:`config-health`).
+
       ``auth:`` takes ``token_env`` (sent as a bearer token), or ``username``
       and ``password_env`` (sent as HTTP Basic). Each ``*_env`` names an
       environment variable that is read when the connector connects; the
       connector refuses to start while it is unset. The login goes only to the
-      host ``url`` names, never to a host a redirect names. ``tls.ca_bundle`` is
+      host ``url`` names, never to a host a redirect names; the management
+      interface receives it when a proxy serves it under that same host and
+      port, and not otherwise. ``tls.ca_bundle`` is
       an absolute path to the CA file the appliance's certificate is checked
       against; a ``~`` path is refused, because each process would expand it
       against its own home. It replaces the trust store for this appliance. When

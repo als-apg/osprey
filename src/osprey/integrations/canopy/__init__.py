@@ -22,6 +22,10 @@ from osprey.integrations.canopy.proven import PROVEN_COMMITS
 #: The panel id the per-user CANOPY is published under.
 PANEL_ID = "canopy"
 
+#: The audit surface of everything a screen does: its writes, filed by the data
+#: process, and its plan presses, filed by the terminal. Audit readers match on it.
+AUDIT_SURFACE = "canopy"
+
 #: The header carrying the per-launch access credential to the front process.
 ACCESS_HEADER = "X-Canopy-Access"
 
@@ -90,6 +94,9 @@ WRITE_BUDGET_ENV = "OSPREY_CANOPY_WRITE_BUDGET"
 #: inside the render: ``build/canopy_payload`` on a host, the context root in an
 #: image.
 PAYLOAD_DIRNAME = "canopy_payload"
+#: Trace's dist inside a payload; it carries a built Trace when it holds an
+#: ``index.html`` (a payload built ``--no-trace`` holds an empty one).
+TRACE_DIRNAME = "trace"
 
 #: Every name of the archiver block starts with this; the block is rendered for
 #: the data process only, and only when the archive is the bound target's.
@@ -107,6 +114,7 @@ EXPECTED_DATA_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_API_KEYS_FILE",
         "CANOPY_CLOSED_META",
         "CANOPY_VOLE__GLOBAL_BYTES_MAX",
+        "CANOPY_EPICS__MAX_ARRAY_ELEMENTS",
         "OSPREY_CANOPY_RENDERED_FOR",
         "OSPREY_CANOPY_WRITE_BUDGET",
         "CANOPY_THEME_FILE",
@@ -172,6 +180,12 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
     "weight-medium",
     "shadow-dropdown",
     "z-dropdown",
+    "series-1",
+    "series-2",
+    "series-3",
+    "series-4",
+    "series-5",
+    "series-6",
 )
 
 #: The names rendered into the front process's environment.
@@ -235,6 +249,7 @@ CONDITIONAL_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
 
 __all__ = [
     "ACCESS_HEADER",
+    "AUDIT_SURFACE",
     "BACKEND_PATH",
     "CHANNELS_FILE",
     "COLLECTIONS_SUBPATH",
@@ -259,6 +274,7 @@ __all__ = [
     "RENDERED_FOR_ENV",
     "SESSIONS_FILENAME",
     "STATEMENT_FILENAME",
+    "TRACE_DIRNAME",
     "VIEWS_SUBPATH",
     "WRITE_BUDGET_ENV",
 ]

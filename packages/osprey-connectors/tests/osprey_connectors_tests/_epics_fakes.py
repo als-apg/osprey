@@ -424,6 +424,8 @@ class InlineCaLoop:
 
     def __init__(self):
         self.pointed_at: list[dict] = []
+        self.released: list[object] = []
+        self.holders: list[tuple[object, str | None]] = []
         self.reopeners: list = []
 
     async def run(self, coro):
@@ -435,8 +437,12 @@ class InlineCaLoop:
     def call_soon(self, callback, *args):
         callback(*args)
 
-    async def point_at(self, env):
+    def release(self, holder):
+        self.released.append(holder)
+
+    async def point_at(self, env, holder=None, machine=None):
         self.pointed_at.append(dict(env))
+        self.holders.append((holder, machine))
         for key, setting in env.items():
             if setting is None:
                 os.environ.pop(key, None)

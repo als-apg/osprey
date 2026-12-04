@@ -59,6 +59,13 @@ value while a response runs. Only a write fires a response: the start state,
 the active scenarios' writes and a reset fire none, and a reset ends a running
 one. The response is part of the held value, as the gate is.
 
+A command whose seed states ``momentary: {for_s}`` holds a written value for
+``for_s`` seconds after each live write, and its nominal otherwise; a second
+write while the time runs starts it again. Only a write starts the time: the
+start state, the active scenarios' writes and a value put back are held as any
+setpoint's, and a reset ends a running time. The fall-back is part of the held
+value, as a response is, and the readback the write echoed into keeps the echo.
+
 A setpoint whose channel states ``started_by: <command>`` holds a written value
 without echoing it: its readback takes the setpoint's held value when the
 command is written. A batch writing both holds the setpoint first.
@@ -94,6 +101,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         GateRecord,
         LinearTerm,
         ModelEntry,
+        MomentaryRecord,
         NoiseRecord,
         PulseRecord,
         ResolvedCoupling,
@@ -316,6 +324,13 @@ class TextureModel(LUMEModel):
                 self._responders.setdefault(str(record["to"]), []).append(address)
         #: Each command's last firing, in epoch seconds.
         self._fired: dict[str, float] = {}
+        #: Each momentary command's stated seconds, and the instant of its last live write.
+        self._momentary: dict[str, float] = {}
+        for address in owned:
+            momentary: MomentaryRecord | None = (self._seeds.get(address) or {}).get("momentary")
+            if momentary:
+                self._momentary[address] = float(momentary["for_s"])
+        self._pressed: dict[str, float] = {}
 
         self._nominals: dict[str, values.StoredValue] = {
             address: self._nominal(address, unserved_defaults.get(address)) for address in owned
@@ -398,9 +413,10 @@ class TextureModel(LUMEModel):
     def reset(self) -> None:
         """Return every texture-owned channel to its nominal, then apply the active writes.
 
-        Every running response ends.
+        Every running response ends, and every momentary command's time.
         """
         self._fired = {}
+        self._pressed = {}
         self._held = {address: self._nominals[address] for address in self._variables}
         self.write(self._active, at=None)
 
@@ -430,7 +446,8 @@ class TextureModel(LUMEModel):
 
         A ``linear`` channel holds the weighted sum of its inputs' held values;
         an input the model does not hold counts as zero. A ``responds``
-        channel holds its response's value while the response runs, and a
+        channel holds its response's value while the response runs, a
+        ``momentary`` command its nominal once its time has run out, and a
         ``gate`` channel its gated value while any input holds its blocking
         label.
 
@@ -501,9 +518,15 @@ class TextureModel(LUMEModel):
     def _weighted_sum(
         self, address: str, held: Mapping[str, values.StoredValue]
     ) -> values.StoredValue:
-        """``held[address]``, or for a ``linear`` channel the weighted sum of its inputs."""
+        """``held[address]``, or for a ``linear`` channel the weighted sum of its inputs.
+
+        A ``momentary`` command whose time has run out reads its nominal.
+        """
         linear = self._seeds.get(address, {}).get("linear")
         if not linear:
+            pressed = self._pressed.get(address)
+            if pressed is not None and float(self._clock()) - pressed >= self._momentary[address]:
+                return self._nominals[address]
             return held[address]
         return sum(
             coefficient * values._real(self._derived(source, held)) if source in held else 0.0
@@ -751,7 +774,9 @@ class TextureModel(LUMEModel):
         setpoint is held without its echo. Each command written, whichever
         model serves it, moves the readback of every setpoint it starts to the
         setpoint's held value, this write's targets included, and fires its
-        responses at ``at``; with ``at`` ``None`` it fires none. Nothing is
+        responses at ``at``; with ``at`` ``None`` it fires none. A momentary
+        command written at ``at`` reads the value until its stated seconds
+        after it; written with ``at`` ``None`` it holds the value. Nothing is
         held when one value is refused.
 
         Args:
@@ -780,6 +805,12 @@ class TextureModel(LUMEModel):
                 )
         self._held.update(coerced)
         self._held.update(echoes)
+        for name in coerced:
+            if name in self._momentary:
+                if at is None:
+                    self._pressed.pop(name, None)
+                else:
+                    self._pressed[name] = at
         if at is not None:
             self._fired.update(
                 dict.fromkeys((name for name in values_by_name if name in self._responders), at)
@@ -799,10 +830,10 @@ class TextureModel(LUMEModel):
         Raises:
             ValueError: A value is refused for its channel.
         """
-        held, fired = dict(self._held), dict(self._fired)
+        held, fired, pressed = dict(self._held), dict(self._fired), dict(self._pressed)
         try:
             for address, value, t_s in entries:
                 self.write({address: value}, at=t_s)
         except ValueError:
-            self._held, self._fired = held, fired
+            self._held, self._fired, self._pressed = held, fired, pressed
             raise

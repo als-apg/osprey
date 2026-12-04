@@ -125,8 +125,10 @@ export function createApprovalCard(request, hooks) {
   error.hidden = true;
   const deny = button('op-btn', isPlan ? 'Keep planning' : 'Deny');
   const allow = button('op-btn op-btn-primary', isPlan ? 'Approve plan' : 'Allow');
-  const session =
-    request.can_allow_session && !isPlan ? button('op-btn', 'Allow for this session') : null;
+  const sessionText = request.session_allow_label
+    ? `Allow ${request.session_allow_label} for this session`
+    : 'Allow for this session';
+  const session = request.can_allow_session && !isPlan ? button('op-btn', sessionText) : null;
   const actions = elem('div', 'op-card-actions');
   actions.append(deny, ...(session ? [session] : []), allow);
   body.append(error, actions);

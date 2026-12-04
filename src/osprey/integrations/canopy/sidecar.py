@@ -93,6 +93,7 @@ from osprey.integrations.canopy import (
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
     STATEMENT_FILENAME,
+    TRACE_DIRNAME,
     VIEWS_SUBPATH,
     WRITE_BUDGET_ENV,
 )
@@ -179,11 +180,14 @@ WRITE_MODULES = ("hare",)
 #: come from the payload's ``spec/`` when it has one, which FRONT finds beside
 #: the viewer on its own.
 VIEWER_DIRNAME = "viewer"
-TRACE_DIRNAME = "trace"
 IR_MAP_FILENAME = "ir-map.json"
 
 #: ``web.panels.canopy.vole_bytes_max`` when the config does not carry it.
 DEFAULT_VOLE_BYTES_MAX = 268435456
+
+#: ``web.panels.canopy.max_array_elements`` when the config does not carry it:
+#: the longest waveform CANOPY's own settings pass on.
+DEFAULT_MAX_ARRAY_ELEMENTS = 100_000
 
 #: Seconds FRONT's relays keep retrying a refused upstream connect.
 RELAY_CONNECT_RETRY_S = "3"
@@ -236,6 +240,13 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def _panel_settings(config: Mapping[str, Any]) -> Mapping[str, Any]:
     """The ``web.panels.canopy`` block, or an empty one."""
     return _mapping(_mapping(_mapping(config.get("web")).get("panels")).get(PANEL_ID))
+
+
+def _max_array_elements(stated: object) -> int:
+    """The longest waveform to pass on: *stated* when a positive integer, else the default."""
+    if isinstance(stated, int) and not isinstance(stated, bool) and stated > 0:
+        return stated
+    return DEFAULT_MAX_ARRAY_ELEMENTS
 
 
 def scrubbed_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -824,6 +835,7 @@ class CanopySidecar:
             vole_bytes_max = int(settings.get("vole_bytes_max", DEFAULT_VOLE_BYTES_MAX))
         except (TypeError, ValueError):
             vole_bytes_max = DEFAULT_VOLE_BYTES_MAX
+        max_array_elements = _max_array_elements(settings.get("max_array_elements"))
         env.update(
             {
                 "CANOPY_EPICS__BACKEND": BACKEND_PATH,
@@ -831,6 +843,7 @@ class CanopySidecar:
                 "CANOPY_API_KEYS_FILE": str(key_dir / DATA_KEYS_FILENAME),
                 "CANOPY_CLOSED_META": "1",
                 "CANOPY_VOLE__GLOBAL_BYTES_MAX": str(vole_bytes_max),
+                "CANOPY_EPICS__MAX_ARRAY_ELEMENTS": str(max_array_elements),
                 RENDERED_FOR_ENV: rendered_for(record),
                 WRITE_BUDGET_ENV: write_budget_text(budget),
             }

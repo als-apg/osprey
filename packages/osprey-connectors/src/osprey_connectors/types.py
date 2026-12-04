@@ -108,6 +108,7 @@ __all__ = [
     "machine_kind",
     "most_restrictive_limits_posture",
     "published_machine_kind",
+    "reset_second_real_block_warnings",
     "resolve_archiver_settings",
     "resolve_archiver_type",
     "resolve_control_system_type",
@@ -132,6 +133,17 @@ logger = logging.getLogger("osprey_connectors.types")
 #: itself — a deployment has one, and a test that edits a config gets a fresh
 #: line for the shape it edited to.
 _SECOND_REAL_BLOCK_WARNED: set[tuple[str, tuple[str, ...]]] = set()
+
+
+def reset_second_real_block_warnings() -> None:
+    """Forget which config shapes the second-real-block warning was said about.
+
+    The next resolve of any shape says it again. For a process that resolves
+    many configs and must not let one resolve's memo decide whether a later one
+    warns — a test process above all.
+    """
+    _SECOND_REAL_BLOCK_WARNED.clear()
+
 
 # -- Control system connector types (have implementations) --
 EPICS = "epics"

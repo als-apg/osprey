@@ -110,7 +110,8 @@ rebuild discards what a child had pending. Built without it, the default, the
 composite calls none of the four names.
 
 **Inputs.** A model may declare inputs, each an ``{address, engine}`` record
-naming a channel another model produces. The children are ordered so every
+naming a channel another model produces or one no model wires, which the
+texture produces. The children are ordered so every
 producer precedes its consumers, ties in name order, so a view without inputs
 keeps name order and makes no delivery call. A consumer whose engine exports
 ``take_inputs(model, inputs, t_s, *, baseline)`` gets one ``(record, value)``
@@ -139,6 +140,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol, overload
 
 import numpy as np
@@ -1010,6 +1012,15 @@ class Composite(LUMEModel):
     def models(self) -> list[str]:
         """The served physics models, sorted by name."""
         return sorted(self._children)
+
+    @property
+    def faulted(self) -> Mapping[str, ChannelFault]:
+        """The active channel faults by served address, read-only.
+
+        As the composite last applied its scenarios: reading it does not reload
+        them. A fault with a ``read`` changes what its address reads.
+        """
+        return MappingProxyType(self._faulted)
 
     @property
     def active(self) -> list[str]:

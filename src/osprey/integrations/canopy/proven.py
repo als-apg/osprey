@@ -38,8 +38,8 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "2174e4642c6e7a06eb249764b82d89230bd83723",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "4b8183f39d0ff5c1c87a33f50fc438f9fd63e97f",
+    "canopy": "5336ca1a43c511e02916f59d75a32fd28013039a",  # osprey:not-a-port (a sha)
+    "PyDMConverter": "c3a6568c39abf47a8f4ed2ead5e279a96531928d",
 }
 
 #: The Screen-IR version the proven PyDMConverter's schema describes, and the
@@ -55,10 +55,10 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "c1856258c7a619dc7fdbb480ab9fae58b9e4c8e9",
-    "react-trace": "cb9d19b5cb4b4ecab9fe290d059481debf1dfc7c",
-    "canopy-sdk-js": "d07d7f4c23ce52347cca312268b8078cdd87282f",
-    "builder": "7a6c250cdf344016cf09bd65c66e241a12097b08",
+    "canopy-screen-runtime": "173a3fcb3caa6e5fb9aadeed7e7b5f785996a245",
+    "react-trace": "c4f0cd8a7a419d710630b469405f91995f088851",
+    "canopy-sdk-js": "67f341a168dfa46b8fea47b7eef249257f4f1837",
+    "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -78,10 +78,10 @@ MIRRORS: dict[str, str] = {
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.2",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.6",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev325+g2174e4642",
-    "PyDMConverter.version": "1.0.9.dev10+g4b8183f39",
+    "canopy.version": "0.0.2.dev538+g5336ca1a4",
+    "PyDMConverter.version": "1.1.2.dev3+gc3a6568c3",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.

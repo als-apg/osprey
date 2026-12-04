@@ -86,9 +86,15 @@ class TestDefaults:
         assert default.liveness is not None
         assert default.liveness.selector.suffix == ":hb"
 
-    def test_display_suffixes_without_heartbeat_leave_no_liveness_channel(self) -> None:
-        """As ``Facts`` reads them: a mapping naming a role replaces the defaults."""
+    def test_a_display_suffix_for_another_role_keeps_the_default_heartbeat(self) -> None:
+        """As ``Facts`` reads them: the listed roles lay over the defaults."""
         default = _resolve({}, _LIVE, {"server_health_suffixes": {"uptime": ":up"}}).default_class
+
+        assert default.liveness is not None
+        assert default.liveness.selector == ChannelSelector(suffix="HEARTBEAT", role="heartbeat")
+
+    def test_a_null_heartbeat_leaves_no_liveness_channel(self) -> None:
+        default = _resolve({}, _LIVE, {"server_health_suffixes": {"heartbeat": None}}).default_class
 
         assert default.liveness is None
 

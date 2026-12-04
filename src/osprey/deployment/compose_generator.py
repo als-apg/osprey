@@ -48,6 +48,12 @@ from osprey.deployment.control_identity import (
 )
 from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.image_facts import stated_image_platform
+from osprey.deployment.proxy_env import (
+    NETWORK_NAMES_KEY,
+    compose_proxy_override,
+    service_network_names,
+    write_proxy_override,
+)
 from osprey.deployment.qmd_service import (
     ARIEL_CORPUS,
     OKF_CORPUS,
@@ -175,7 +181,8 @@ _LABELS_OVERRIDE_HEADER = f"""\
 # OSPREY's labels for every service the render produced, and the platform of
 # every service compose builds when images.platform states one. Every compose
 # command OSPREY runs passes this file last, so these values win over the
-# templates'.
+# templates'. The x- key lists every name a rendered service answers to on
+# the compose network; a deployment behind a site proxy reaches them directly.
 """
 
 #: Where a project image holds its deployment repo: ``templates/project/
@@ -516,6 +523,26 @@ def rendered_checkout(repo_root):
     return RenderedCheckout(frozenset(repo_ids), project_root or None)
 
 
+def rendered_network_names(repo_root):
+    """Every name a service of the last render answers to on the compose network.
+
+    Read from the labels override, which describes the whole render, so an
+    invocation over one service gets the same list as one over all of them.
+
+    :param repo_root: The deployment repo root.
+    :return: Service keys, container names and network aliases, in render
+        order. Empty when there is no override or it records none.
+    :raises ComposeMergeError: The override itself does not parse.
+    """
+    override_file = labels_override_path(repo_root)
+    if not override_file.is_file():
+        return []
+    recorded = _load_compose_document(override_file).get(NETWORK_NAMES_KEY)
+    if not isinstance(recorded, list):
+        return []
+    return [str(name) for name in recorded]
+
+
 def _invocation_labels_override(root, compose_files):
     """The labels override restricted to the services this invocation defines.
 
@@ -598,6 +625,7 @@ def compose_base_cmd(
             --project-directory <repo-root>
             -f <repo-root>/build/<file> ...
             [-f <repo-root>/build/osprey-labels.override.yml]
+            [-f <repo-root>/build/osprey-proxy.<digest>.override.yml]
             [--env-file <repo-root>/.env.shared --env-file <repo-root>/.env]
 
     ``--project-directory`` is what makes the rest true. Without it compose
@@ -611,7 +639,7 @@ def compose_base_cmd(
     podman-compose::
 
         <runtime> compose [--progress plain]
-            -f <repo-root>/.osprey-compose.yml    (rendered files + labels override)
+            -f <repo-root>/.osprey-compose.yml    (rendered files + the overrides)
             [--env-file <repo-root>/build/.env.merged]
 
     No podman-compose version parses ``--project-directory``, so the pin has to
@@ -648,11 +676,28 @@ def compose_base_cmd(
     stack's own) gets none. A render zone without an override leaves the argv
     exactly as the rest of this docstring describes.
 
+    THE PROXY OVERRIDE
+    ==================
+
+    When the env chain (or this process's environment) gives ``HTTP_PROXY``,
+    ``HTTPS_PROXY`` or ``NO_PROXY`` a value, every invocation carries the site
+    proxy for every service its files define
+    (:mod:`osprey.deployment.proxy_env`): one more ``-f`` after the labels
+    override in the docker shape, part of the same overlay in the podman shape.
+    Each setting with a value is set under both spellings as a reference to the
+    uppercase name, so a service reaches the proxy whether or not it reads the
+    chain, and a container runtime that copies the host's proxy variables in
+    cannot outrank the deployment's. ``NO_PROXY`` is the deployment's own list
+    plus ``localhost``, ``127.0.0.1`` and every name a service of the whole
+    render answers to (:func:`rendered_network_names`), so the list is the same
+    whatever subset an invocation names. A deployment that declares no proxy
+    gets none.
+
     THE BUILD CACHE OVERRIDE
     ========================
 
     When ``OSPREY_BUILD_CACHE_FROM`` or ``OSPREY_BUILD_CACHE_TO`` is set and the
-    runtime is Docker, one more ``-f`` follows the labels override: the
+    runtime is Docker, one more ``-f`` follows the overrides above: the
     ``cache_from`` / ``cache_to`` of every service this invocation's files
     build (:mod:`osprey.deployment.build_cache`). Every invocation carries it,
     because ``up`` builds too when it finds an image missing. The podman shape
@@ -687,10 +732,13 @@ def compose_base_cmd(
     root = Path(repo_root).expanduser().absolute()
     cmd = list(runtime_cmd)
     labels = _invocation_labels_override(root, compose_files)
+    proxy = compose_proxy_override(root, compose_files, network_names=rendered_network_names(root))
     if provider is ComposeProvider.PODMAN_COMPOSE:
-        from osprey.deployment.compose_merge import write_merged_compose
+        from osprey.deployment.compose_merge import merge_compose_documents, write_merged_compose
 
-        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=labels))))
+        overlays = [document for document in (labels, proxy) if document is not None]
+        overlay = merge_compose_documents(overlays) if overlays else None
+        cmd.extend(("-f", str(write_merged_compose(root, compose_files, overlay=overlay))))
     else:
         cmd.extend(("--project-directory", str(root)))
         for compose_file in compose_files:
@@ -698,6 +746,10 @@ def compose_base_cmd(
             cmd.extend(("-f", str(path if path.is_absolute() else root / path)))
         if labels is not None:
             cmd.extend(("-f", str(_labels_override_file(root, labels))))
+        if proxy is not None:
+            from osprey_connectors.workspace import BUILD_DIR_NAME
+
+            cmd.extend(("-f", str(write_proxy_override(root / BUILD_DIR_NAME, proxy))))
         cache = compose_cache_override_file(cmd[0], root, compose_files)
         if cache is not None:
             cmd.extend(("-f", str(cache)))
@@ -2245,10 +2297,14 @@ def write_labels_override(out_base, compose_files, config):
     target = Path(out_base) / LABELS_OVERRIDE_FILENAME
     names: list[str] = []
     built: set[str] = set()
+    network_names: list[str] = []
     for compose_file in compose_files:
         services = _load_compose_document(Path(compose_file)).get("services")
         if isinstance(services, dict):
             names.extend(str(name) for name in services if str(name) not in names)
+            for name in service_network_names(services):
+                if name not in network_names:
+                    network_names.append(name)
             built.update(
                 str(name)
                 for name, body in services.items()
@@ -2259,11 +2315,16 @@ def write_labels_override(out_base, compose_files, config):
         return None
     labels = generated_label_entries(config)
     stated = resolve_image_platform(config)
-    document = {"services": {name: {"labels": dict(labels)} for name in names}}
+    document: dict[str, Any] = {"services": {name: {"labels": dict(labels)} for name in names}}
     if stated:
         for name in names:
             if name in built:
                 document["services"][name]["platform"] = stated
+    # Every name a rendered service answers to, for the proxy bypass list each
+    # invocation hands every container. Recorded here because this file is
+    # the one place that describes the whole render, whatever subset of it an
+    # invocation names.
+    document[NETWORK_NAMES_KEY] = network_names
     target.parent.mkdir(parents=True, exist_ok=True)
     text = _LABELS_OVERRIDE_HEADER + "\n" + _dump_override(document)
     atomic_replace(target, text.encode("utf-8"), mode=_COMPOSE_FILE_MODE, sync="best_effort")
@@ -3899,7 +3960,8 @@ def _refuse_protected_app_mounts(config):
     """Refuse a deployment's ``mounts`` on an application container that expose a protected path.
 
     ``apps.<name>.services.<key>.mounts`` binds host paths read-only into a
-    ``runtime: osprey`` container. Read-only still shows what is there, so a
+    ``runtime: osprey`` container, and ``services.server_fleet.mounts`` into the
+    server fleet service. Read-only still shows what is there, so a
     source that is, is inside or holds a path :func:`_protected_mount` names is
     refused, as it is for an ``image:`` fragment's binds.
 
@@ -3913,7 +3975,11 @@ def _refuse_protected_app_mounts(config):
     for key, block in services.items():
         if not isinstance(block, Mapping) or not block.get("mounts"):
             continue
-        axis = f"apps.{block.get('app', key)}.services.{key}.mounts"
+        axis = (
+            f"apps.{block['app']}.services.{key}.mounts"
+            if block.get("app")
+            else f"services.{key}.mounts"
+        )
         for mount in block["mounts"]:
             source = str(mount["source"])
             words = "a path unknown at render time" if _interpolates(source) else None
@@ -5945,6 +6011,172 @@ def ensure_guarded_run_dirs(repo_root, config, relative_to=None):
     return gid
 
 
+#: The variable naming, to a web terminal's entrypoint, where the saved value
+#: sets of the screen viewer are mounted.
+VALUE_SETS_DIR_ENV_VAR = "OSPREY_CANOPY_VALUE_SETS_DIR"
+
+
+def canopy_value_sets_relpath():
+    """``var/canopy_value_sets``, the saved value sets' root relative to the repo root.
+
+    Spelled from the state-zone name and the store's own directory name, so
+    the directory the deploy provisions and binds is the one
+    :func:`osprey.integrations.canopy.value_sets.value_sets_dir` resolves
+    inside every web terminal.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.integrations.canopy.value_sets import VALUE_SETS_DIR
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{VALUE_SETS_DIR}"
+
+
+def ensure_canopy_value_set_dirs(repo_root, config, relative_to=None):
+    """Provision the saved-value-set directory of every target the deployment has.
+
+    ``var/canopy_value_sets/`` and one ``<target>/`` below it per configured
+    control target, each setgid and group-writable (see
+    :func:`ensure_shared_corpus_dir`): a set a screen saves on one web
+    terminal is the set a restore on another reads, each terminal under its
+    own uid, and the setgid group is what they share. Created here, before
+    compose runs, for the root-owned-mount-source reason every provisioned
+    bind has.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param config: The rendered project config
+    :type config: dict
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/canopy_value_sets/``, or ``None`` when it
+        could not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey_connectors.types import configured_targets
+
+    section = config.get("control_system") if isinstance(config, Mapping) else None
+    root = Path(repo_root) / canopy_value_sets_relpath()
+    provision = {
+        "relative_to": relative_to,
+        "label": "Saved-value-set dir",
+        "noun": "saved-value-set directory",
+        "consequence": "A screen may be unable to save or restore a set of values.",
+    }
+    gid = _ensure_group_shared_dir(root, **provision)
+    for target in configured_targets(section):
+        _ensure_group_shared_dir(root / target, **provision)
+    return gid
+
+
+def configured_canopy_screen_sets(config, repo_root):
+    """The screen sets a deployment's config declares for the screen viewer.
+
+    ``web.panels.canopy.screen_sets`` of the DEPLOY config, read through the
+    one reader the build judges it with
+    (:func:`osprey.integrations.canopy.library.declared_screen_sets`): the
+    sets that are well-formed, in the order written. The build has refused
+    the rest.
+
+    :param config: The parsed deploy config
+    :type config: dict
+    :param repo_root: The deployment repo root a relative directory is read against
+    :type repo_root: str | pathlib.Path
+    :return: The declared sets
+    :rtype: tuple[osprey.integrations.canopy.library.ScreenSet, ...]
+    """
+    from osprey.integrations.canopy import LIBRARY_SUBPATH
+    from osprey.integrations.canopy.library import configured_screen_sets
+
+    return configured_screen_sets(config, repo_root, Path(repo_root) / LIBRARY_SUBPATH)
+
+
+def canopy_screen_set_mounts(config, container_project_dir):
+    """The read-only binds that serve the declared screen sets to one web terminal.
+
+    One compose volume string per set of ``web.panels.canopy.screen_sets``:
+    the host directory, bound at ``screens/<folder>/`` of the screen library
+    below *container_project_dir*, which is where the terminal's CANOPY reads
+    its library (:data:`osprey.integrations.canopy.LIBRARY_SUBPATH`). The
+    viewer then lists the set as one more folder of the library, and a screen
+    of it has the id ``<folder>/<path>``. Reads no filesystem. A directory
+    written with an environment reference is passed on as written, for the
+    compose runtime to read.
+
+    :param config: The parsed deploy config
+    :type config: dict
+    :param container_project_dir: The terminal's in-container project root
+    :type container_project_dir: str
+    :return: Compose volume strings, in the order the sets are written
+    :rtype: list[str]
+    """
+    from osprey.integrations.canopy import LIBRARY_SUBPATH
+    from osprey.integrations.canopy.library import SCREENS_DIRNAME
+
+    screens = PurePosixPath(container_project_dir) / LIBRARY_SUBPATH.as_posix() / SCREENS_DIRNAME
+    return [
+        "{}:{}:ro".format(
+            screen_set.source
+            if screen_set.path is None
+            else repo_relative_mount_source(screen_set.source),
+            (screens / screen_set.name).as_posix(),
+        )
+        for screen_set in configured_canopy_screen_sets(config, ".")
+    ]
+
+
+def ensure_canopy_screen_set_dirs(repo_root, config):
+    """Create the directory of every declared screen set the host does not hold yet.
+
+    Every web terminal that shows the screen viewer binds each set's directory
+    read-only, and a missing bind source either stops the container (podman)
+    or is created root-owned by the daemon (docker), where the facility's own
+    tooling could then not write the set. So the web-terminal deploy creates
+    a missing directory, empty, before compose runs (the start verbs are
+    as-built, so the build is not the place), and warns about a set with no
+    screen in it: the terminals start, the viewer shows an empty folder, and a home
+    screen of that set falls back to the library's first screen. Writing the
+    set is the facility's job and needs no restart. A directory that cannot be
+    created warns and the deploy goes on.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param config: The parsed deploy config
+    :type config: dict
+    :return: The directories of the declared sets, created or found
+    :rtype: list[pathlib.Path]
+    """
+    from osprey.integrations.canopy.library import SCREEN_SETS_KEY, SCREEN_SUFFIX
+
+    found = []
+    for screen_set in configured_canopy_screen_sets(config, repo_root):
+        if screen_set.path is None:
+            continue
+        try:
+            screen_set.path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning(
+                f"Screen set {screen_set.name!r} ({SCREEN_SETS_KEY}): cannot create "
+                f"{screen_set.path}: {exc}. Every web terminal that shows the screen viewer "
+                "binds it and may not start."
+            )
+            continue
+        found.append(screen_set.path)
+        holds_a_screen = any(
+            name.endswith(SCREEN_SUFFIX)
+            for _directory, _subdirs, names in os.walk(screen_set.path)
+            for name in names
+        )
+        if not holds_a_screen:
+            logger.warning(
+                f"Screen set {screen_set.name!r} ({SCREEN_SETS_KEY}): {screen_set.path} holds "
+                "no screen. The viewer shows an empty folder until the set is written there; "
+                "a running terminal sees it without a restart."
+            )
+    return found
+
+
 #: The holders' write-ledger directory under the state zone: where a program's
 #: connector child spends its authorization's steps, and where the holder
 #: writes the requests a person approves. One directory per deployment; a
@@ -6102,6 +6334,10 @@ def _ensure_agent_data_structure(config):
     # The guarded-run directories, bound read-write into every container that
     # runs the agent, whatever the deployment's targets are.
     ensure_guarded_run_dirs(project_root, config, relative_to=project_root)
+
+    # The screen viewer's saved value sets, bound read-write into every web
+    # terminal: a set saved on one console is restored on another.
+    ensure_canopy_value_set_dirs(project_root, config, relative_to=project_root)
 
     # The holders' write ledger and its requests, bound read-only into every
     # web terminal (the requests) and read-write into a program that asks.

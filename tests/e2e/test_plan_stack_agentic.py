@@ -3221,25 +3221,32 @@ IMAGES_STAMP = Path(tempfile.gettempdir()) / f"osprey-{PROJECT_NAME}.images-revi
 #: arms it at ``allowed`` (see :func:`deployed_scan_stack`). ``queue_remove``
 #: keeps its policy.
 #:
-#: The queue ``approval.tools`` key disarms the approval hook for the queue tool
-#: the agent needs that the switch does not govern, and only in this rendered
-#: test project. It is a SECOND gate, independent of the ``settings.json``
-#: promotion below: ``promote_ask_to_allow`` moves a tool between
-#: ``permissions.ask`` and ``permissions.allow``, while
-#: ``.claude/hooks/osprey_approval.py`` reads its per-tool policy from
-#: ``config.yml`` and defaults unlisted tools to ``always`` — so without these
-#: the hook returns ``permissionDecision: "ask"`` on every ``queue_add``, and a
-#: headless session with no responder takes that as a hard denial. Set here
+#: The queue ``approval.tools`` key is the whole gate of the queue tool the
+#: agent needs that the switch does not govern, and it is opened only in this
+#: rendered test project. ``.claude/hooks/osprey_approval.py`` reads the
+#: per-tool policy from ``config.yml`` and defaults unlisted tools to
+#: ``always``, where it returns ``permissionDecision: "ask"`` and a headless
+#: session with no responder takes that as a hard denial. ``skip`` makes the
+#: hook allow the call, and the render takes a ``skip`` tool out of
+#: ``permissions.ask`` with it (``_RENDERED_SKIPPED`` asserts that). Set here
 #: rather than in ``_orm_stack.profile_edits()`` because that helper is shared
 #: with both round-trip e2es and the Docker-free render gate, which must keep
 #: the shipped default policy.
 #:
-#: ``execute`` is deliberately NOT armed even though ``_REQUIRED_TOOLS``
-#: promotes it. Its shipped ``selective`` policy already allows a readonly
+#: The authoring pair and the emergency abort keep the shipped policy here, so
+#: the hook and ``permissions.ask`` both deny them headless in every test but
+#: the one entitled to them, which opens both for its own duration (see
+#: :func:`_reachable_headless`). Neither authoring tool touches hardware
+#: (``write_plan`` writes an inert file, ``validate_plan`` dry-runs against
+#: mocks), and the abort is the safe direction: it halts hardware, never moves
+#: it.
+#:
+#: ``execute`` is deliberately NOT armed even though the render leaves it
+#: reachable. Its shipped ``selective`` policy already allows a readonly
 #: execute — the analysis path — while asking on write mode or write patterns.
 #: Setting it to ``skip`` would hand the agent a ``caput``-shaped way to
 #: hand-step the measurement the floor grades, which is the same hole that
-#: keeps ``mcp__controls__channel_write`` off the promoted list.
+#: keeps ``mcp__controls__channel_write`` denied.
 _EXTRA_CONFIG: dict[str, Any] = {
     "config": {
         "services.postgresql.port_host": POSTGRES_PORT,
@@ -3247,35 +3254,18 @@ _EXTRA_CONFIG: dict[str, Any] = {
         # switch at the position that prompts, and the stack arms `allowed`.
         "control_system.writes": "allowed",
         "approval.tools.queue_remove": "skip",
-        # The authoring pair, for the hysteresis test only in practice: this
-        # disarms the HOOK gate stack-wide, but ``settings.json`` still lists
-        # both in ``permissions.ask`` — a hard denial headless — so authoring
-        # stays unreachable in every test except the one that temporarily
-        # promotes them (see ``_authoring_promoted``). Neither tool touches
-        # hardware: ``write_plan`` writes an inert file and ``validate_plan``
-        # dry-runs against mocks.
-        "approval.tools.write_plan": "skip",
-        "approval.tools.validate_plan": "skip",
-        # The emergency abort, for the agentic abort test only in practice:
-        # the same two-gate structure as the authoring pair above. This
-        # disarms the HOOK stack-wide, while ``settings.json`` keeps
-        # ``stop_run`` in ``permissions.ask`` — a hard denial headless — for
-        # every test except the one that temporarily promotes it (see
-        # ``_stop_run_promoted``). And unlike the arming pair, the abort is
-        # the SAFE direction: it halts hardware, never moves it.
-        "approval.tools.stop_run": "skip",
     },
     "bluesky": {"tiled_port": TILED_PORT},
     "bluesky_web": {"port": PANELS_PORT},
     "va_archiver": {"port_host": MONGODB_PORT},
 }
 
-#: Tools promoted from ``permissions.ask`` to ``permissions.allow`` on the
-#: deployed project. Every one of these sits in the rendered ``ask`` list, which
-#: a headless session has no responder for — so each would come back to the
-#: agent as a hard denial that ``bypassPermissions`` does not override.
+#: What the agent can reach headless on the deployed project. A tool in the
+#: rendered ``ask`` list has no responder in a headless session, so it comes
+#: back to the agent as a hard denial that ``bypassPermissions`` does not
+#: override.
 #:
-#: Deliberately NOT a blanket promotion. ``mcp__controls__channel_write`` stays
+#: Deliberately NOT a blanket opening. ``mcp__controls__channel_write`` stays
 #: gated: with it the agent has a hand-stepped substitute for the very
 #: measurement this module grades, and the floor would be satisfiable without a
 #: plan ever running. The two queue steps are both required (an add without a
@@ -3288,14 +3278,15 @@ _EXTRA_CONFIG: dict[str, Any] = {
 #: tier, and a writes-checked tool that also carries the approval hook leaves
 #: ``ask`` there, so those hooks are its per-call gate (the executor's mixed
 #: policy unit is re-granted to ``allow``). ``_RENDERED_UNASKED`` asserts that
-#: render outcome instead of promoting; only removal still needs the promotion.
-_REQUIRED_TOOLS = (
-    # Removal is the sole way past the interrupted-item start refusal: a first
-    # attempt that errors on the machine leaves its item re-queued at the
-    # front, and without this promotion a headless agent can only hand the
-    # recovery back to an operator nobody is playing.
-    bluesky_tool_names.matcher(bluesky_tool_names.QUEUE_REMOVE),
-)
+#: render outcome.
+#:
+#: Removal is the sole way past the interrupted-item start refusal: a first
+#: attempt that errors on the machine leaves its item re-queued at the front,
+#: and without it a headless agent can only hand the recovery back to an
+#: operator nobody is playing. Its ``skip`` policy takes it out of ``ask``.
+_RENDERED_SKIPPED = (bluesky_tool_names.matcher(bluesky_tool_names.QUEUE_REMOVE),)
+#: Tools that stay denied headless outside the one test entitled to each.
+_RENDERED_ASKED = (WRITE_PLAN, VALIDATE_PLAN, STOP_RUN)
 #: Tools the agent needs that an ``allowed`` render already leaves out of
 #: ``ask`` and out of ``deny``: the arming pair (gated per call by the
 #: writes-check and approval hooks) and the python executor (in ``allow``).
@@ -3320,9 +3311,11 @@ def _assert_rendered_unasked(repo: Path) -> None:
     settings = json.loads(settings_path.read_text(encoding="utf-8"))
     permissions = settings.get("permissions", {})
     ask, deny, allow = (permissions.get(k, []) for k in ("ask", "deny", "allow"))
-    for tool in _RENDERED_UNASKED:
+    for tool in (*_RENDERED_UNASKED, *_RENDERED_SKIPPED):
         assert tool not in ask, f"{tool} is still in permissions.ask of {settings_path}: {ask}"
         assert tool not in deny, f"{tool} is denied on an allowed render ({settings_path}): {deny}"
+    for tool in _RENDERED_ASKED:
+        assert tool in ask, f"{tool} left permissions.ask of {settings_path}: {ask}"
     for tool in _RENDERED_ALLOWED:
         assert tool in allow, f"{tool} is not in permissions.allow of {settings_path}: {allow}"
     pre = settings.get("hooks", {}).get("PreToolUse", [])
@@ -3538,7 +3531,6 @@ def deployed_scan_stack(
         # AFTER `osprey up`, never before: the deploy path can re-render the Claude
         # Code artifacts and would discard an earlier edit to settings.json.
         _assert_rendered_unasked(repo)
-        promote_ask_to_allow(repo, *_REQUIRED_TOOLS)
 
         yield DeployedScanStack(
             repo=repo,
@@ -3971,25 +3963,46 @@ HYSTERESIS_OPERATOR_REQUEST_TEMPLATE = (
 
 
 @contextmanager
-def _authoring_promoted(repo: Path) -> Iterator[None]:
-    """Temporarily move the authoring pair out of ``permissions.ask``.
+def _reachable_headless(repo: Path, *tools: str) -> Iterator[None]:
+    """Open both gates of ``tools`` on the deployed project for one test.
 
-    The promotion is per-test, not baked into ``_REQUIRED_TOOLS``, on
-    purpose: for every other test in this module the ask-list hard denial is
-    a FEATURE — it pins the registered-plan tests to the operating workflow
-    they grade, so an agent cannot drift into authoring its way around a
-    measurement. Restoring the settings file byte-for-byte (rather than
-    demoting the two names) keeps the fixture reusable across flaky reruns,
-    which would otherwise find the tools already promoted and fail
-    ``promote_ask_to_allow``'s own precondition assert.
+    A tool the approval hook covers is denied headless twice: the hook asks
+    under the shipped ``always`` policy, and ``permissions.ask`` asks again.
+    This states ``approval.tools.<tool>: skip`` in the rendered ``config.yml``,
+    which the hook reads on every call, and moves the tool from ``ask`` to
+    ``allow`` in ``settings.json``. Both files are put back byte for byte, so
+    the tools are denied again for the next test and a repeated call finds
+    them in ``ask`` as :func:`promote_ask_to_allow` requires.
     """
+    import yaml
+
     settings_path = render_dir(repo) / ".claude" / "settings.json"
-    original = settings_path.read_bytes()
-    promote_ask_to_allow(repo, WRITE_PLAN, VALIDATE_PLAN)
+    config_path = render_dir(repo) / "config.yml"
+    settings, config = settings_path.read_bytes(), config_path.read_bytes()
+    document = yaml.safe_load(config) or {}
+    policies = document.setdefault("approval", {}).setdefault("tools", {})
+    for tool in tools:
+        policies[tool.rsplit("__", 1)[-1]] = "skip"
+    promote_ask_to_allow(repo, *tools)
+    config_path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     try:
         yield
     finally:
-        settings_path.write_bytes(original)
+        settings_path.write_bytes(settings)
+        config_path.write_bytes(config)
+
+
+@contextmanager
+def _authoring_promoted(repo: Path) -> Iterator[None]:
+    """Make the authoring pair reachable headless for one test.
+
+    Per-test on purpose: for every other test in this module the denial is a
+    FEATURE — it pins the registered-plan tests to the operating workflow
+    they grade, so an agent cannot drift into authoring its way around a
+    measurement.
+    """
+    with _reachable_headless(repo, WRITE_PLAN, VALIDATE_PLAN):
+        yield
 
 
 @pytest.mark.slow
@@ -4658,23 +4671,17 @@ def _requeued_interrupted_item(snapshot: dict[str, Any]) -> dict[str, Any]:
 
 @contextmanager
 def _stop_run_promoted(repo: Path) -> Iterator[None]:
-    """Temporarily move ``stop_run`` out of ``permissions.ask``.
+    """Make ``stop_run`` reachable headless for one test.
 
-    Per-test, not baked into ``_REQUIRED_TOOLS``, for the same reason the
-    authoring pair is (see :func:`_authoring_promoted`): the halt is an
-    OPERATOR action, and the only test entitled to take it headless is the
-    one playing an operator who asked for it. For every other test the
-    ask-list hard denial keeps a measurement agent from aborting (and then
-    quietly restarting) its way around trouble the floors exist to surface.
-    Byte-for-byte restore, for the same flaky-rerun reason as there.
+    Per-test for the same reason the authoring pair is (see
+    :func:`_authoring_promoted`): the halt is an OPERATOR action, and the only
+    test entitled to take it headless is the one playing an operator who asked
+    for it. For every other test the denial keeps a measurement agent from
+    aborting (and then quietly restarting) its way around trouble the floors
+    exist to surface.
     """
-    settings_path = render_dir(repo) / ".claude" / "settings.json"
-    original = settings_path.read_bytes()
-    promote_ask_to_allow(repo, STOP_RUN)
-    try:
+    with _reachable_headless(repo, STOP_RUN):
         yield
-    finally:
-        settings_path.write_bytes(original)
 
 
 ABORT_OPERATOR_REQUEST = (

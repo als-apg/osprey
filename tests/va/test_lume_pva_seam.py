@@ -463,7 +463,7 @@ def _count_physics(observed: _Observed) -> None:
 
 
 def _inject_pass_fault(composite: Any, fault: _PassFault) -> None:
-    """Make the composite's next read after a write raise ``fault.text``, once."""
+    """Make the composite's next read after a ``model.set`` raise ``fault.text``, once."""
     real_get, real_set = composite.get, composite.set
 
     def set_(values: dict[str, Any]) -> None:
@@ -479,6 +479,22 @@ def _inject_pass_fault(composite: Any, fault: _PassFault) -> None:
 
     composite.set = set_
     composite.get = get_
+
+
+def _fault_periodic_passes(runner: Any, fault: _PassFault) -> None:
+    """Make a fault that is not for values alone fail the next periodic pass's read.
+
+    A periodic pass writes nothing, so no ``model.set`` arms the fault for it:
+    its slice does.
+    """
+    periodic_slice = runner._periodic_slice
+
+    def faulted_slice(*args: Any) -> None:
+        if fault.text is not None and not fault.values_only:
+            fault.after_set = True
+        periodic_slice(*args)
+
+    runner._periodic_slice = faulted_slice
 
 
 def _inject_undeliverable_reply(fault: _ReplyFault) -> None:
@@ -501,8 +517,9 @@ def _inject_undeliverable_reply(fault: _ReplyFault) -> None:
 def _instrument(runner: Any, observed: _Observed) -> None:
     """Count the run loop's passes and how many each value-carrying item waited.
 
-    A put's cycle can be held open once its put has completed, until a tick is
-    queued: the place a cycle is in while it records its outcome.
+    A put's cycle can be held open once its put has completed, until a
+    periodic pass is queued: the place a cycle is in while it records its
+    outcome.
     """
     run_cycle = runner._run_cycle
     put = runner.queue.put
@@ -527,7 +544,7 @@ def _instrument(runner: Any, observed: _Observed) -> None:
         if item.get("values"):
             with observed.lock:
                 item["_enqueued_at"] = observed.passes_started
-        if item.get("tick"):
+        if runner._periodic_slice in item.get("jobs", ()):
             observed.tick_queued.set()
         put(item, *args, **kwargs)
 
@@ -608,6 +625,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
             tick_interval_s=spec["tick"],
             health_file=Path(spec["health_file"]),
         )
+        _fault_periodic_passes(runner, fault)
         _instrument(runner, observed)
         started: dict[str, Any] | None = None
         if spec["first_pass_fault"] is not None:
@@ -659,9 +677,11 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         reply_fault.armed = armed
 
     def tick_and_wait() -> None:
-        # The queue is served in order, so a job queued behind the tick runs
-        # only once the tick's whole cycle is over, its recorded outcome too.
-        runner._tick()
+        # A pass already under way read some channels before this call, so
+        # the pass waited for is one started here, to its recorded outcome.
+        while not runner._start_periodic():
+            assert runner._periodic_idle.wait(COMMAND_TIMEOUT_S)
+        assert runner._periodic_idle.wait(COMMAND_TIMEOUT_S)
         _on_loop(runner, lambda: None)
 
     def hold_next_put_cycle() -> None:
@@ -671,7 +691,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
 
     commands: dict[str, Callable[..., Any]] = {
         "config": lambda: json.loads(json.dumps(runner.config)),
-        "tick": runner._tick,
+        "tick": runner._start_periodic,
         "tick_and_wait": tick_and_wait,
         "counts": counts,
         "held": lambda names: _on_loop(runner, lambda: composite.held(names)),

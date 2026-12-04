@@ -85,6 +85,10 @@ exceptions:
      the ``./var/guarded_run`` bind on every per-user container. A guarded run keeps its per-target lock
      there, shared with every other container that runs the agent; nothing
      about it depends on a login.
+  8b. **the saved-value-set emitter and bind** — ``OSPREY_CANOPY_VALUE_SETS_DIR``
+     and the ``./var/canopy_value_sets`` bind on every per-user container. A
+     screen's saved values are kept there per control target and shared by
+     every terminal; nothing about it depends on a login.
   8a. **the write-authorization binds** — ``OSPREY_WRITE_REQUESTS_DIR`` with the
      read-only ``./var/write_ledger/requests`` bind, and
      ``OSPREY_WRITE_LEDGER_VIEW_DIR`` with the read-only ``./var/write_ledger``
@@ -509,6 +513,14 @@ _ALLOWED_COMPOSE_LINES = Counter(
         # Count 2 = alice + bob.
         "      - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run": 2,
         "      - ./var/guarded_run:/app/dls_controls-assistant/var/guarded_run": 2,
+        # The saved-value-set directory, an exception to SC6 of the same kind:
+        # every terminal serves its viewer the sets a screen saved, from the
+        # one directory the deployment shares, so the bind is unconditional.
+        # It carries no account, role or claim. Count 2 = alice + bob.
+        (
+            "      - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets"
+        ): 2,
+        ("      - ./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets"): 2,
         # No new privileges — the ELEVENTH exception to SC6. nginx and every
         # terminal run with it whatever the method, and it carries no account,
         # role or claim. Count 3 = nginx + alice + bob.

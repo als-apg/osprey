@@ -305,6 +305,7 @@ def test_reach(stack: Path, config: dict, served: dict[str, roster.ServedRender]
             config_channel_directory_ca_bundles(cfg)
         ),
         "stop_grace_renders": lambda cfg: config_stop_period(cfg) > 0,
+        "canopy_renders": lambda cfg: roster.config_declares_panel(cfg, "canopy"),
     }
     keyed = {"launch_token_renders", "application_token_renders"}
     assert set(predicates) | keyed == set(grants)

@@ -4447,18 +4447,11 @@ def test_a_pinned_worker_image_builds_nothing_under_either_axis(monkeypatch, axe
 # The lowercase-proxy advisory on the env chain
 # ---------------------------------------------------------------------------
 #
-# Every container in the web-terminal stack is handed HTTP_PROXY / HTTPS_PROXY /
-# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, and
-# nothing else from the chain — neither the login service nor a per-user
-# terminal reads it wholesale — so a value the chain holds only under the
-# lowercase name misses all of them. The advisory names the file and the variable, never the value,
-# and fires wherever that stack is rendered.
-
-
-def _oidc_web_config(**overrides) -> dict:
-    web_terminals = {"enabled": True, "auth": {"method": "oidc"}}
-    web_terminals.update(overrides)
-    return {"modules": {"web_terminals": web_terminals}}
+# Every container the deployment starts is handed HTTP_PROXY / HTTPS_PROXY /
+# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, so a
+# value the chain holds only under the lowercase name misses every container
+# that does not read the chain wholesale. The advisory names the file and the
+# variable, never the value.
 
 
 def _chain_repo(tmp_path: Path, *, shared: str | None = None, local: str | None = None) -> Path:
@@ -4479,7 +4472,7 @@ def test_lowercase_no_proxy_without_an_uppercase_twin_is_named(tmp_path, caplog)
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "no_proxy")]
     message = caplog.text
@@ -4502,7 +4495,7 @@ def test_a_lowercase_name_with_its_uppercase_twin_set_anywhere_in_the_chain_is_f
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "https_proxy" not in caplog.text
@@ -4515,50 +4508,16 @@ def test_the_local_file_is_named_when_it_is_the_one_that_sets_the_lowercase_name
         local="http_proxy=http://b.example.com:8080\n",
     )
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == [
-        (".env", "http_proxy")
-    ]
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == [(".env", "http_proxy")]
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"modules": {"web_terminals": {"enabled": False, "auth": {"method": "oidc"}}}},
-    ],
-    ids=["no-web-terminals", "web-terminals-off"],
-)
-def test_the_advisory_is_scoped_to_a_deployment_that_renders_web_terminals(
-    tmp_path, caplog, config
-):
-    """No web-terminal stack, no three-name passthrough, nothing to warn about."""
+def test_the_advisory_fires_on_every_deployment(tmp_path, caplog):
+    """Every container is handed each proxy setting from its uppercase name
+    only, whether or not the deployment renders web terminals."""
     repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
-
-    assert findings == []
-    assert "https_proxy" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        _oidc_web_config(auth={"method": "password"}),
-        _oidc_web_config(auth={"method": "token"}),
-        _oidc_web_config(auth=None),
-    ],
-    ids=["password", "token", "no-auth-stanza"],
-)
-def test_the_advisory_fires_without_an_oidc_login_service(tmp_path, caplog, config):
-    """The per-user terminals miss the lowercase spelling under every auth
-    method, not only OIDC: the agent inside one reaches the model provider
-    whether or not a login service exists, and the terminal is handed each
-    proxy setting from its uppercase name only."""
-    repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
-
-    with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "HTTPS_PROXY" in caplog.text
@@ -4575,7 +4534,7 @@ def test_a_lowercase_name_beside_an_empty_uppercase_twin_is_named(tmp_path, capl
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "proxy.example.com" not in caplog.text
@@ -4586,7 +4545,7 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
     repo = _chain_repo(tmp_path, shared="no_proxy=\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "no_proxy" not in caplog.text
@@ -4595,7 +4554,7 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
 def test_a_repo_with_no_chain_files_is_silent(tmp_path):
     repo = _chain_repo(tmp_path)
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == []
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == []
 
 
 # ---------------------------------------------------------------------------

@@ -177,7 +177,9 @@ commits' ``packageManager`` names; the builder refuses any other pnpm on
    repository's mirror (``git -C <clone> fetch --tags``) and build again.
 
 4. Set ``OSPREY_CANOPY_PAYLOAD=/srv/canopy/payload`` in the deployment's
-   ``.env``.
+   ``.env``. ``osprey build`` refuses a payload whose Trace would send its
+   requests to the site root instead of to CANOPY, as one from a builder
+   older than ``builder`` does: rebuild it with the pinned builder.
 
 5. Install OSPREY from its clone **editable**, and build and start with
    ``--dev``, so the images carry that checkout rather than a PyPI release:
@@ -203,7 +205,10 @@ screen CANOPY opens first and the channel Trace starts with:
      web.panels.canopy.home_screen: facility/overview
      web.panels.canopy.trace_default_query: pv=SR:DIAG:BPM:03:POSITION:X&range=-1h
 
-``osprey build`` refuses a ``home_screen`` the library does not hold. Every key
+``osprey build`` refuses a ``home_screen`` the library does not hold. Screens
+that a tool on the host generates, and that are too many or change too often
+to commit, are served beside the library as a
+:ref:`screen set <canopy-library-screen-sets>`. Every key
 is in :ref:`the configuration reference <config-web-panels-canopy>`.
 
 Use the panel
@@ -361,6 +366,107 @@ repository documents the dialog in full, in
 ``docs/confirmed-and-staged-writes.md`` at the commit ``--pins`` names for
 ``canopy-screen-runtime``.
 
+.. _canopy-saved-values:
+
+Save and restore a set of values
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A screen can keep the present values of a list of channels under a name and
+write them back later, with the actions ``save_values`` and
+``restore_values`` on two buttons. The saved set lives with the deployment,
+not in the browser: it is still there after the screen is closed, and a set
+saved on one console is the set a restore on another console writes.
+
+.. code-block:: json
+
+   {
+     "id": "save-user",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 20, "width": 120, "height": 32 },
+     "props": {
+       "label": "Save",
+       "actions": [
+         {
+           "type": "save_values",
+           "set": "${DEV}-user",
+           "pvs": ["${DEV}:Gap:Setpoint", "${DEV}:Mode:Setpoint"]
+         }
+       ]
+     }
+   }
+
+- **Save** reads the channels and writes nothing to the machine, so it works
+  whatever the write switch says. A second save under the same name replaces
+  the whole set.
+- **Restore** writes the saved values to the channels its own ``pvs`` list
+  names, and to no other. It always opens the dialog, which shows each
+  channel's present value beside the saved one, and every one of its writes
+  is checked like any write from a screen.
+- **One store per control target.** A set saved while the terminal is on the
+  simulator is not found on the live machine, and the other way round.
+
+The sets are files under ``var/canopy_value_sets/<target>/`` in the
+deployment repository, one per set; ``osprey build`` creates the directory
+and every web terminal mounts it. Anyone who can open the panel can save a
+set, and the agent of a terminal can write these files as well, so read the
+values in the restore dialog before you confirm it.
+
+.. _canopy-queue-plan:
+
+Queue a plan from a button
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some operations are too long for a list of writes on a button: many ordered
+writes, waits, readings that decide the next write. Those are written as a
+plan (:doc:`../bluesky/write-plans`), and a button can put that plan into the
+plan queue with the action ``queue_plan``, so nobody has to open the plan
+panel and fill in the arguments by hand.
+
+.. code-block:: json
+
+   {
+     "id": "user-mode",
+     "type": "regular-button",
+     "geometry": { "x": 20, "y": 70, "width": 160, "height": 32 },
+     "props": {
+       "label": "Load user mode",
+       "confirmText": "The plan sets every supply of ${DEV} to its user value.",
+       "actions": [
+         {
+           "type": "queue_plan",
+           "plan": "load_mode",
+           "args": { "device": "${DEV}", "mode": "user", "steps": 12 }
+         }
+       ]
+     }
+   }
+
+- **The press only queues.** It puts one item into the queue and starts
+  nothing. The plan runs when the queue is started, as a plan added from the
+  plan panel does (:doc:`../bluesky/queue`). The press does not touch the
+  draft that the plan panels share.
+- **It is checked like a write from the same screen.** The button is disabled
+  while the write switch stands at *off*. Where the switch asks before every
+  write, the press opens the dialog, and a press nobody confirmed is refused.
+  So is a press from a screen opened before the control target changed.
+- **A queue that is already running needs a confirmation.** If the queue is
+  running, starting, or set to start by itself, the plan would run straight
+  away. Such a press is accepted only after the dialog was confirmed, whatever
+  the write switch says. Give the button ``"confirmWrites": true`` if it is
+  meant to be used while the queue runs; without it the press is refused with
+  a sentence that says so.
+- **The plan and its arguments are checked by the queue.** An unknown plan
+  name or an argument the plan does not accept is refused with the queue's
+  own sentence, and nothing is queued.
+- **The plan goes to the queue of the control target the terminal is on.** A
+  deployment with one queue for the simulator and one for the live machine
+  queues on the one that matches. Where no queue serves the target, or more
+  than one does, nothing is queued.
+
+Each write the plan makes later is checked when the plan makes it, for the
+person who pressed, like any write of a queued plan. Every press is in the
+audit trail with the surface ``canopy``, whether it was queued or refused.
+
 Make a drawn shape clickable
 ----------------------------
 
@@ -453,7 +559,13 @@ three groups:
   closed**.
 - **Author** --- create, edit or delete a screen in your personal store,
   convert a legacy panel (``.bob``, ``.opi``, ``.edl``, ``.ui``), or ask for a
-  screen to join the library (``request_push``). Each call asks you first.
+  screen to join the library (``request_push``). The first edit to your
+  drafts asks you, and the card offers **Allow draft edits for this session**:
+  one answer for the creating, editing and converting that building a screen
+  takes, until the chat session ends. Deleting a draft and asking for a
+  library review ask on every call. A deployment sets
+  ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
+  ``skip`` to have it never ask.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's
 own write tools and their approval. Your own actions win: if you change the
@@ -475,8 +587,11 @@ Each CANOPY takes about 270 MiB, and one runs for every login whose tier shows
 the panel, whether or not the tab is open. The agent's screenshot tool starts
 a headless browser that adds up to 450 MiB while it is in use.
 ``web.panels.canopy.vole_bytes_max`` caps the live-value buffers of one
-CANOPY. For a wall display that many people watch, use one shared card: ten
-users on one screen are ten sets of subscriptions on the control system.
+CANOPY, and ``web.panels.canopy.max_array_elements`` the longest waveform it
+passes on to a screen: 100,000 elements unless set, and a longer waveform is
+shown cut to that length. For a wall display that many people watch, use one
+shared card: ten users on one screen are ten sets of subscriptions on the
+control system.
 
 .. _canopy-upgrading:
 

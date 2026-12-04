@@ -235,7 +235,7 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.11.16",
+    "osprey-connectors>=2026.12.0",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for
@@ -276,6 +276,9 @@ dev = [
     # environment-file tests; its engine suite needs the package's `service` extra.
     # Versions from the same v-tags as pyaml-cs-osprey, so the floor follows its rule.
     "osprey-optimizer>=2026.6.2",
+    # Reads osprey-connectors' public API from source for the V1 freeze guard
+    # (scripts/check_connectors_v1_freeze.py).
+    "griffelib>=2.1",
     "pytest",
     "setuptools-scm",  # The build backend under hatch-vcs, called directly by the version-parity test
     "pytest-asyncio",
@@ -547,6 +550,7 @@ epics_ca = "osprey.dispatch.sources.epics_ca:EpicsCaSource"
 [project.entry-points."osprey_connectors.simulation.engines"]
 pyat = "osprey.simulation.engines.pyat"
 injection = "osprey.simulation.engines.injection"
+ladder = "osprey.simulation.engines.ladder"
 
 # Resolver exemptions for packages published more recently than the
 # ambient `exclude-newer` window some developer machines set (a rolling
@@ -1334,6 +1338,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
+#   `osprey_facility.seed_files` | framework job: `osprey.facility.views`
 #   `osprey_facility.served` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.sessions` | framework job: `osprey.agent_runner`, `osprey.interfaces.web_terminal`, `osprey.registry`, `osprey.simulation`
 #   `osprey_facility.simulated` | framework job: `osprey.facility.views`
@@ -1352,6 +1357,7 @@ protected_modules = [
     "osprey_facility.knowledge_links",
     "osprey_facility.places",
     "osprey_facility.provenance",
+    "osprey_facility.scenario_requests",
     "osprey_facility.wiring",
     "osprey_facility.layers.mml",
     "osprey_facility.layers.mml.decks",

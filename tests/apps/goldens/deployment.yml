@@ -50,6 +50,7 @@ compose:
       OSPREY_CONFIG: /app/my-facility/build/config.yml
       OSPREY_GUARDED_RUN_DIR: /app/my-facility/var/guarded_run
       OSPREY_CONTROL_CONTEXT_TREE: /osprey/control_tree
+      BLUESKY_BRIDGE_URL: http://bluesky-bridge:10080
       EPICS_CA_NAME_SERVERS: virtual-accelerator:5064
       EPICS_CA_AUTO_ADDR_LIST: 'NO'
       TZ: UTC

@@ -87,7 +87,7 @@ from __future__ import annotations
 
 import copy
 import shutil
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -164,6 +164,7 @@ _SCENARIO_BLOCKS = (
     "archiver",
     "logbook",
     "sessions",
+    "requests",
     "drivers",
     "couple",
     "noise",
@@ -439,15 +440,45 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     return entry
 
 
-def _seeds_document(doc: Mapping[str, Any]) -> dict[str, Any]:
+def _seeds_document(doc: Mapping[str, Any], facility_dir: Path) -> dict[str, Any]:
     # `follows` is decided at build time and carried by a setpoint's `pair` in
-    # variables.json; the runtime reads seeds for values and motion only.
+    # variables.json; the runtime reads seeds for values and motion only. A
+    # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
+    read_numbers: Callable[[Path], list[float]] | None
+    try:
+        from osprey_facility.seed_files import NOMINAL_FILE
+        from osprey_facility.seed_files import read_numbers as _read_numbers
+
+        read_numbers = _read_numbers
+    except ImportError:
+        # An osprey-facility from before `nominal_file`. Its validation passes no
+        # seed that carries the slot; one that reaches here anyway is refused.
+        from osprey_facility.errors import FacilityBuildError
+
+        NOMINAL_FILE = "nominal_file"
+        read_numbers = None
+
     seeds = {}
     for channel in doc.get("channels", []):
         seed = channel.get("simulation")
         if seed is None:
             continue
-        kept = {key: copy.deepcopy(value) for key, value in seed.items() if key != "follows"}
+        kept = {
+            key: copy.deepcopy(value)
+            for key, value in seed.items()
+            if key not in ("follows", NOMINAL_FILE)
+        }
+        if NOMINAL_FILE in seed:
+            if read_numbers is None:
+                raise FacilityBuildError(
+                    "value-invalid",
+                    str(channel["id"]),
+                    [],
+                    "upgrade osprey-facility to a release that reads nominal_file",
+                    record_kind="channel",
+                    detail=f"its seed states {NOMINAL_FILE}, which this osprey-facility cannot read",
+                )
+            kept["nominal"] = read_numbers(facility_dir / str(seed[NOMINAL_FILE]))
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
         if kept:
@@ -639,7 +670,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),
-        SEEDS_FILE: _seeds_document(doc),
+        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir),
         FOLLOWS_FILE: _follows_document(doc),
         SCENARIOS_FILE: _scenarios_document(inputs),
     }
