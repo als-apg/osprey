@@ -34,6 +34,7 @@ from osprey.agent_record import contract as c
 from osprey.agent_record import credentials as creds
 from osprey.agent_record import identities as ids
 from osprey.agent_record.backends.embedded import EmbeddedBackend
+from osprey.requests import changes
 from tests.agent_record.test_identities import _config
 from tests.agent_record.test_otlp_receiver import _decision, _request, _usage
 from tests.agent_record.test_spool_consumer import _line, _sealed
@@ -575,6 +576,68 @@ def test_a_jobs_clock_that_is_not_an_iso_date_is_refused(config, env):
 def test_without_a_jobs_clock_the_jobs_read_the_wall_clock(config, env):
     app = service.create_app(config=config, env=env)
     assert abs(app.state.jobs_clock() - datetime.now(UTC)) < timedelta(minutes=1)
+
+
+# --- The record-service passes -------------------------------------------------------
+
+LIMITS_TOKEN_ENV = "OSPREY_LIMITS_TOKEN"  # a variable name, not a token
+
+
+class _Passes:
+    """Stands in for the limit change pass's loop and records each start."""
+
+    def __init__(self, monkeypatch):
+        self.started: list[tuple] = []
+        self.cancelled = asyncio.Event()
+        monkeypatch.setattr(changes, "run", self.run)
+
+    async def run(self, record, settings, env):
+        self.started.append((record, settings, env))
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            raise
+
+
+def _changes_config(config: dict) -> dict:
+    config["requests"] = {"changes": {"repository": "acme/machine", "token_env": LIMITS_TOKEN_ENV}}
+    return config
+
+
+async def test_the_limit_change_pass_runs_with_repository_and_token(
+    config, env, backend, monkeypatch
+):
+    _Jobs(monkeypatch)
+    passes = _Passes(monkeypatch)
+    env[LIMITS_TOKEN_ENV] = "tok"
+    app = service.create_app(config=_changes_config(config), backend=backend, env=env)
+    async with _serving(app):
+
+        async def started() -> bool:
+            return bool(passes.started)
+
+        await _eventually(started)
+        [(record, settings, environ)] = passes.started
+        assert record is backend
+        assert settings.changes.repository.target == "acme/machine"
+        assert environ[LIMITS_TOKEN_ENV] == "tok"
+    assert passes.cancelled.is_set()
+
+
+@pytest.mark.parametrize("token", [None, ""], ids=["token-unset", "token-empty"])
+async def test_the_limit_change_pass_is_off_without_a_token(
+    config, env, backend, monkeypatch, token
+):
+    jobs = _Jobs(monkeypatch)
+    passes = _Passes(monkeypatch)
+    if token is not None:
+        env[LIMITS_TOKEN_ENV] = token
+    app = service.create_app(config=_changes_config(config), backend=backend, env=env)
+    async with _serving(app) as client:
+        await _eventually(lambda: _jobs_ready(client))
+    assert jobs.exports
+    assert passes.started == []
 
 
 # --- CLI ----------------------------------------------------------------------------

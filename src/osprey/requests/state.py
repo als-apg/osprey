@@ -20,7 +20,8 @@ ignores, and so never shows:
 * a withdrawal of a request by anyone but its sender, and of a Notice by anyone
   who was neither receiver nor host;
 * a reply by anyone who is neither the sender, a receiver nor the host;
-* a ``mirror`` event not written under :data:`RECORD_SERVICE_IDENTITY`.
+* a ``mirror`` or ``change`` event not written under
+  :data:`RECORD_SERVICE_IDENTITY`.
 
 The host has a receiver's rights for every event.
 
@@ -41,6 +42,11 @@ context and the scrollback. The fold reads only its light fields (the stamp,
 ``excerpt`` and ``text``), so a reader may hand it entries without the heavy
 ones.
 
+**Prepared changes (D34).** ``change`` events fold to :attr:`Request.change`:
+the first ``prepared`` and its ``field``, ``old`` and ``new``, the first
+``skipped``, the first ``closed``, and the ``error`` of the last event when that
+event is a failure. They never alter the state or the outcome.
+
 **Read state.** :func:`unread_for` judges a ``seen`` event by its own time: it
 covers everything on the request at or before that time.
 """
@@ -59,6 +65,7 @@ from osprey.agent_record.contract import (
     KIND_REQUEST,
     RECORD_SERVICE_IDENTITY,
     REQUEST_ACCEPTED,
+    REQUEST_CHANGE,
     REQUEST_CLIENT_TOKEN_FIELD,
     REQUEST_DECLINED,
     REQUEST_EVENT_FIELD,
@@ -79,6 +86,10 @@ from osprey.agent_record.contract import (
 )
 
 __all__ = [
+    "CHANGE_CLOSED",
+    "CHANGE_ERROR",
+    "CHANGE_PREPARED",
+    "CHANGE_SKIPPED",
     "KINDS",
     "MIRROR_OPENED",
     "NOTICE_LIFETIME",
@@ -142,6 +153,14 @@ MIRROR_OPENED = "opened"
 MIRROR_OK = "ok"
 MIRROR_FAILED = "failed"
 
+#: The body fields of a ``change`` event, one per event: the pull or merge
+#: request opened (with ``field``, ``old``, ``new``), why the request is not
+#: preparable, what closing it found, and why an attempt failed.
+CHANGE_PREPARED = "prepared"
+CHANGE_SKIPPED = "skipped"
+CHANGE_CLOSED = "closed"
+CHANGE_ERROR = "error"
+
 #: The origin of a Problem filed through Feedback.
 ORIGIN_FEEDBACK = "feedback"
 
@@ -182,6 +201,7 @@ class Request:
     thread: tuple[Message, ...]
     mirror: Mapping[str, Any] | None = field(hash=False)
     seeded: bool
+    change: Mapping[str, Any] | None = field(default=None, hash=False)
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +277,7 @@ def _filing(entry: Entry) -> _Filing | None:
 
 def _authorised(entry: Entry, name: str, filing: _Filing) -> bool:
     """Whether the author of event *name* in *entry* had the right to write it (D2)."""
-    if name == REQUEST_MIRROR:
+    if name in (REQUEST_MIRROR, REQUEST_CHANGE):
         return entry.identity == RECORD_SERVICE_IDENTITY
     standing = _standing(entry)
     is_sender = entry.identity == filing.entry.identity
@@ -303,6 +323,7 @@ def fold(entries: Iterable[Entry], *, now: datetime) -> dict[str, Request]:
             REQUEST_LIVE,
             REQUEST_WITHDRAWN,
             REQUEST_MIRROR,
+            REQUEST_CHANGE,
         ):
             request_id = entry.body.get(REQUEST_ID_FIELD)
             if isinstance(request_id, str) and request_id:
@@ -371,6 +392,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         thread=thread,
         mirror=_mirror([e for n, e in by_arrival if n == REQUEST_MIRROR]),
         seeded=filing.seeded,
+        change=_change([e for n, e in by_arrival if n == REQUEST_CHANGE]),
     )
 
 
@@ -397,6 +419,31 @@ def _mirror(entries: list[Entry]) -> Mapping[str, Any] | None:
         "error": _opt_str(last.get("error")) if status == MIRROR_FAILED else None,
         "noted": noted,
     }
+
+
+def _change(entries: list[Entry]) -> Mapping[str, Any] | None:
+    """``{"prepared", "field", "old", "new", "skipped", "closed", "error"}`` in arrival order."""
+    if not entries:
+        return None
+    change: dict[str, Any] = dict.fromkeys(
+        (CHANGE_PREPARED, "field", "old", "new", CHANGE_SKIPPED, CHANGE_CLOSED, CHANGE_ERROR)
+    )
+    for entry in entries:
+        body = entry.body
+        prepared = _opt_str(body.get(CHANGE_PREPARED))
+        if prepared is not None and change[CHANGE_PREPARED] is None:
+            change[CHANGE_PREPARED] = prepared
+            change["field"] = _opt_str(body.get("field"))
+            change["old"], change["new"] = _number(body.get("old")), _number(body.get("new"))
+        for name in (CHANGE_SKIPPED, CHANGE_CLOSED):
+            if change[name] is None:
+                change[name] = _opt_str(body.get(name))
+    change[CHANGE_ERROR] = _opt_str(entries[-1].body.get(CHANGE_ERROR))
+    return change
+
+
+def _number(value: Any) -> int | float | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 # ---------------------------------------------------------------------------

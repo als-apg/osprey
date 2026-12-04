@@ -116,7 +116,9 @@ start and then daily, in a worker thread so neither start-up nor a read ever
 waits on them. With ``requests.mirror.tracker`` set and its token
 variable non-empty, a fourth task runs the tracker mirror
 (:mod:`osprey.requests.mirror`) on its own short interval, apart from the
-daily jobs; it is the one writer that appends to the backend directly. Shutdown cancels the tasks, waits for a job thread still
+daily jobs. With ``requests.changes`` on and its token variable non-empty,
+another task runs the limit change pass (:mod:`osprey.requests.changes`) the
+same way. These two are the writers that append to the backend directly. Shutdown cancels the tasks, waits for a job thread still
 running, and closes the backend the lifespan opened; an injected backend is
 the caller's to close.
 
@@ -233,7 +235,7 @@ from osprey.agent_record.ingest.otlp import (
 from osprey.agent_record.ingest.spool import SegmentMark, SpoolConsumer, SpoolHealth
 from osprey.agent_record.ingest.tailer import POLL_INTERVAL_S, FileMark, TranscriptTailer
 from osprey.agent_record.reader import ReadAnswer, RecordReader
-from osprey.requests import mirror
+from osprey.requests import changes, mirror
 from osprey.requests.config import requests_settings
 from osprey.utils.bearer import credential_bytes
 
@@ -1191,6 +1193,8 @@ def create_app(
             )
             if mirror.mirror_on(request_settings, environ):
                 tasks.append(asyncio.create_task(mirror.run(record, request_settings, environ)))
+            if changes.changes_on(request_settings, environ):
+                tasks.append(asyncio.create_task(changes.run(record, request_settings, environ)))
 
         def first_pass() -> None:
             runtime.consumer.consume()

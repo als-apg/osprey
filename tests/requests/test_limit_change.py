@@ -303,11 +303,51 @@ def test_non_numeric_value(value):
 )
 def test_malformed_yaml(text):
     assert "not valid YAML" in _refusal(text, "A:B", 5.0)
+    assert prepare_limit_change(text, "A:B", 5.0).file_unusable is True
 
 
 @pytest.mark.parametrize("text", ["", "records: 3\n", "- a\n- b\n", "other: {}\n"])
 def test_no_records_list(text):
     assert "records" in _refusal(text, "A:B", 5.0)
+    assert prepare_limit_change(text, "A:B", 5.0).file_unusable is True
+
+
+ANCHORED = (
+    "records:\n"
+    "- {address: A:B, min_value: 0.0, max_value: &top 1.0}\n"
+    "- {address: C:D, min_value: 0.0, max_value: *top}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "channel", "value"),
+    [
+        (BLOCK, "SR:NOT:LISTED:SP", 5.0),
+        ("records:\n" + "- {address: A:B, min_value: 0.0, max_value: 2.0}\n" * 2, "A:B", 5.0),
+        (BLOCK, "SR:VAC:ION-PUMP:01:VOLTAGE:SP", 5.0),
+        (BLOCK, "SR:MAG:QF:01:CURRENT:SP", 500.0),
+        (BLOCK, "SR:MAG:HCM:01:CURRENT:SP", 1.0),
+        (BLOCK, "SR:MAG:HCM:01:CURRENT:SP", "14"),
+        (BLOCK, "SR:MAG:HCM:01:CURRENT:SP", math.nan),
+        (ANCHORED, "A:B", 5.0),
+        ("records:\n- {address: A:B, min_value: 0.0, max_value: 1.0, colour: red}\n", "A:B", 5.0),
+    ],
+    ids=[
+        "no-record",
+        "listed-twice",
+        "not-writable",
+        "missing-bound",
+        "already-admitted",
+        "not-a-number",
+        "not-finite",
+        "not-in-place",
+        "fails-schema",
+    ],
+)
+def test_a_reason_about_the_record_or_the_value_is_not_the_files(text, channel, value):
+    result = prepare_limit_change(text, channel, value)
+    assert isinstance(result, NotPreparable), result
+    assert result.file_unusable is False
 
 
 def test_schema_validation_of_the_changed_record():

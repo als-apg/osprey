@@ -97,7 +97,7 @@ def event(
     if standing is not None:
         body["standing"] = standing
     body.update(extra)
-    if name == "mirror" and identity == RECORD_SERVICE_IDENTITY:
+    if name in ("mirror", "change") and identity == RECORD_SERVICE_IDENTITY:
         return _entry(
             identity,
             body,
@@ -576,6 +576,98 @@ def test_mirror_notes_an_outcome_once():
         mirror(f, 3, status="ok", posted="declined"),
     )
     assert r.mirror["noted"] == ["declined"]
+
+
+# -- change (D34) ----------------------------------------------------------------
+
+
+def change(f: Entry, minutes: int, **body: Any) -> Entry:
+    return event(f, "change", RECORD_SERVICE_IDENTITY, None, at=at(minutes), **body)
+
+
+NO_CHANGE = {
+    "prepared": None,
+    "field": None,
+    "old": None,
+    "new": None,
+    "skipped": None,
+    "closed": None,
+    "error": None,
+}
+
+
+def test_no_change_event_folds_to_none():
+    assert fold_one(filed(ALICE, "person", kind="machine_data")).change is None
+
+
+def test_a_prepared_change_after_a_failure():
+    f = filed(ALICE, "person", kind="machine_data")
+    r = fold_one(
+        f,
+        change(f, 1, error="cannot reach acme/machine (ConnectError)"),
+        change(f, 2, prepared="https://f/pull/1", field="max_value", old=12.0, new=14),
+    )
+    assert r.change == {
+        **NO_CHANGE,
+        "prepared": "https://f/pull/1",
+        "field": "max_value",
+        "old": 12.0,
+        "new": 14,
+    }
+
+
+def test_the_last_failure_shows_until_an_attempt_succeeds():
+    f = filed(ALICE, "person", kind="machine_data")
+    first = change(f, 1, error="HTTP 502")
+    second = change(f, 2, error="HTTP 401")
+    assert fold_one(f, first, second).change == {**NO_CHANGE, "error": "HTTP 401"}
+
+
+def test_skipped_and_closed_fold_once_and_never_alter_the_state():
+    f = filed(ALICE, "person", kind="machine_data")
+    r = fold_one(
+        f,
+        change(f, 1, prepared="u", field="min_value", old=0, new=-3),
+        event(f, "declined", CAROL, "receiver", at=at(2), reason="no"),
+        change(f, 3, error="HTTP 503"),
+        change(f, 4, closed="closed"),
+        change(f, 5, closed="was_merged"),
+    )
+    assert r.state == "declined" and r.decided_by == CAROL and r.reason == "no"
+    assert r.change["closed"] == "closed"
+    assert r.change["error"] is None
+
+    s = fold_one(f, change(f, 1, skipped="not listed"), change(f, 2, skipped="other"))
+    assert s.state == "waiting"
+    assert s.change == {**NO_CHANGE, "skipped": "not listed"}
+
+
+def test_the_first_prepared_change_stands():
+    f = filed(ALICE, "person", kind="machine_data")
+    r = fold_one(
+        f,
+        change(f, 1, prepared="first", field="max_value", old=1, new=2),
+        change(f, 2, prepared="second", field="min_value", old=0, new=-1),
+    )
+    assert (r.change["prepared"], r.change["field"]) == ("first", "max_value")
+
+
+@pytest.mark.parametrize(
+    ("identity", "standing"),
+    [(CAROL, "receiver"), (ALICE, "person"), ("host", "host")],
+)
+def test_a_change_event_from_anyone_but_the_record_service_is_ignored(identity, standing):
+    f = filed(ALICE, "person", kind="machine_data")
+    forged = event(f, "change", identity, standing, at=at(1), prepared="https://evil/pull/1")
+    r = fold_one(f, forged)
+    assert r.change is None
+    assert r.state == "waiting"
+
+
+def test_change_values_of_the_wrong_type_are_dropped():
+    f = filed(ALICE, "person", kind="machine_data")
+    r = fold_one(f, change(f, 1, prepared="u", field=3, old="12", new=True, closed=7))
+    assert r.change == {**NO_CHANGE, "prepared": "u"}
 
 
 # -- duplicate_of (D10) ------------------------------------------------------------

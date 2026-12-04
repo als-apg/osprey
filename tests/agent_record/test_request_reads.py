@@ -8,8 +8,9 @@ tracker's display name. Pinned: a person reads her own requests and Notices; a
 receiver and the operator read everything; a login whose flag the build took
 away reads only its own requests and Notices after a restart, while the
 answers it gave before still stand; a receiver reads a Problem's context and
-a non-receiver gets no request; a login that reads by source is refused; the
-client calls both reads.
+a non-receiver gets no request; a prepared change is read with its request,
+by exactly the readers of that request; a login that reads by source is
+refused; the client calls both reads.
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ P1 = c.spool_key(ALICE, "fb1")
 B1 = c.spool_key(BOB, "r2")
 N1 = c.spool_key(CAROL, "n1")
 TRACKER = "als-apg/requests"
+PULL = "https://github.com/acme/machine/pull/1"
 
 
 # -- backends and the service ------------------------------------------------------
@@ -161,7 +163,24 @@ def _seed() -> list[c.Entry]:
         "reason": "granted for a week",
         c.STANDING_FIELD: STANDING_RECEIVER,
     }
+    prepared_at = NOW - timedelta(minutes=54)
+    prepared = c.Entry(
+        key=c.record_service_key("change-1"),
+        kind=c.KIND_REQUEST,
+        ts=prepared_at,
+        identity=c.RECORD_SERVICE_IDENTITY,
+        body={
+            c.REQUEST_EVENT_FIELD: c.REQUEST_CHANGE,
+            c.REQUEST_ID_FIELD: B1,
+            "prepared": PULL,
+            "field": "max_value",
+            "old": 12.0,
+            "new": 14.0,
+        },
+        inserted_at=prepared_at,
+    )
     return [
+        prepared,
         _filed(ALICE, "r1", 1, "access", STANDING_PERSON),
         _entry(ALICE, "fb1", c.KIND_FEEDBACK, 2, problem),
         _filed(BOB, "r2", 3, "machine_data", STANDING_PERSON),
@@ -267,6 +286,31 @@ async def test_a_receiver_reads_a_problems_context_and_a_non_receiver_cannot(tmp
     assert context["body"]["context"] == "rendered session context"
     assert context["body"]["scrollback"] == "the scrollback"
     assert bob is None
+
+
+CHANGE = {
+    "prepared": PULL,
+    "field": "max_value",
+    "old": 12.0,
+    "new": 14.0,
+    "skipped": None,
+    "closed": None,
+    "error": None,
+}
+
+
+async def test_a_prepared_change_is_read_with_its_request_and_by_nobody_else(tmp_path, backend):
+    async with _serving(tmp_path, backend) as client:
+        listed = {login: await _list(client, login) for login in (ALICE, BOB, CAROL, "operator")}
+        got = {login: await _get(client, login, B1) for login in (ALICE, BOB, CAROL, "operator")}
+    for login in (BOB, CAROL, "operator"):
+        [request] = [r for r in listed[login]["requests"] if r["id"] == B1]
+        assert request["change"] == CHANGE
+        assert got[login] is not None and got[login]["change"] == CHANGE
+    assert B1 not in _ids(listed[ALICE])
+    assert got[ALICE] is None
+    assert PULL not in json.dumps(listed[ALICE])
+    assert all(r["change"] is None for r in listed[ALICE]["requests"])
 
 
 async def test_request_get_needs_an_id(tmp_path, backend):

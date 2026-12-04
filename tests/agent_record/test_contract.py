@@ -143,6 +143,7 @@ def test_request_body_fields_are_named_once():
     assert c.REQUEST_EVENT_FIELD == "event"
     assert c.REQUEST_EVENTS == (
         "filed", "reply", "accepted", "declined", "live", "withdrawn", "seen", "mirror",
+        "change",
     )  # fmt: skip
     assert len(set(c.REQUEST_EVENTS)) == len(c.REQUEST_EVENTS)
     fields = (

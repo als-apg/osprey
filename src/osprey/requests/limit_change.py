@@ -57,9 +57,17 @@ class LimitChange:
 
 @dataclass(frozen=True)
 class NotPreparable:
-    """Why no change is prepared, in words an operator can read."""
+    """Why no change is prepared, in words an operator can read.
+
+    Attributes:
+        reason: The reason.
+        file_unusable: The reason lies in the file as a whole (not YAML, no
+            list of records), not in the channel's record or the value; the
+            same file refuses every request until it is fixed.
+    """
 
     reason: str
+    file_unusable: bool = False
 
 
 def _load(text: str) -> Any:
@@ -87,11 +95,13 @@ def prepare_limit_change(
     try:
         data = _load(limits_yaml_text)
     except YAMLError as exc:
-        return NotPreparable(f"the limits file is not valid YAML: {_first_line(exc)}")
+        return NotPreparable(
+            f"the limits file is not valid YAML: {_first_line(exc)}", file_unusable=True
+        )
 
     records = data.get("records") if isinstance(data, Mapping) else None
     if not isinstance(records, list):
-        return NotPreparable("the limits file holds no list of records")
+        return NotPreparable("the limits file holds no list of records", file_unusable=True)
 
     matches = [
         (index, record)

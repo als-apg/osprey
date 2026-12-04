@@ -32,8 +32,12 @@ in ``request_id``. A ``filed`` event carries the request's ``kind``,
 send, so a retry finds the request that landed) and ``seeded: true`` (written
 by first-start seeding). ``reply`` carries ``text``; ``accepted`` and
 ``declined`` carry ``reason``; an event the host command writes carries
-``via: "host"``. ``mirror`` events say what the tracker mirror ``posted`` and
-are appended only by the record service, under
+``via: "host"``. ``mirror`` events say what the tracker mirror ``posted``;
+``change`` events say what the limit change pass did: ``prepared`` (the pull or
+merge request URL, with ``field``, ``old`` and ``new``), ``skipped`` (why the
+request is not preparable), ``closed`` (what closing found: ``closed``,
+``was_closed`` or ``was_merged``) or ``error`` (why an attempt failed; it is
+retried). Both are appended only by the record service, under
 :data:`RECORD_SERVICE_IDENTITY`. A feedback entry stamped with
 ``request_kind`` (:data:`FEEDBACK_REQUEST_KIND_FIELD`) is the filing of a
 Problem request; feedback entries without it are never requests. On a
@@ -299,7 +303,8 @@ RUN_KEY_PREFIX = "run"
 RECORD_SERVICE_KEY_PREFIX = "rs"
 
 #: The record service's own identity, the author of every entry it appends to
-#: the backend directly (the tracker mirror's ``mirror`` events). The ``.`` is
+#: the backend directly (the tracker mirror's ``mirror`` events and the limit
+#: change pass's ``change`` events). The ``.`` is
 #: outside the roster's login character set (``^[a-z0-9][a-z0-9_-]*$``), so no
 #: roster entry can be named it; :mod:`osprey.agent_record.identities` refuses
 #: it as a spool directory, an OTLP login and a credential, so no bridge or
@@ -327,6 +332,7 @@ REQUEST_LIVE = "live"
 REQUEST_WITHDRAWN = "withdrawn"
 REQUEST_SEEN = "seen"
 REQUEST_MIRROR = "mirror"
+REQUEST_CHANGE = "change"
 #: Every event a ``request`` entry can carry.
 REQUEST_EVENTS: tuple[str, ...] = (
     REQUEST_FILED,
@@ -337,6 +343,7 @@ REQUEST_EVENTS: tuple[str, ...] = (
     REQUEST_WITHDRAWN,
     REQUEST_SEEN,
     REQUEST_MIRROR,
+    REQUEST_CHANGE,
 )
 #: The body field every event after ``filed`` names its request in: the record
 #: key of the ``filed`` entry (or of the stamped feedback entry).

@@ -597,3 +597,145 @@ def test_two_terminal_apps_in_one_process_keep_their_own_logins(root, config):
     assert carol_record.calls_to("requests_list")
     assert [line["body"]["event"] for line in spool_lines(root / ALICE)] == [c.REQUEST_FILED]
     assert [line["body"]["event"] for line in spool_lines(root / CAROL)] == [c.REQUEST_ACCEPTED]
+
+
+# -- a prepared change (D35) ---------------------------------------------------
+
+
+class ChangeRecord(FoldRecord):
+    """A :class:`FoldRecord` that also folds entries the record service appended."""
+
+    def __init__(self, root: Path, login: str, appended: list[c.Entry]) -> None:
+        super().__init__(root, login, {**STANDINGS, DAVE: st.STANDING_RECEIVER})
+        self.appended = appended
+
+    def entries(self):
+        yield from super().entries()
+        yield from self.appended
+
+
+@pytest.fixture
+def appended() -> list[c.Entry]:
+    return []
+
+
+def _with_change(root: Path, login: str, config: Path, appended: list[c.Entry]) -> TestClient:
+    client, _ = terminal(root, login, config=config, record=ChangeRecord(root, login, appended))
+    return client
+
+
+def _append(appended: list[c.Entry], request_id: str, identity: str, body: dict) -> None:
+    appended.append(
+        c.Entry(
+            key=c.record_service_key(f"e{len(appended)}"),
+            kind=c.KIND_REQUEST,
+            ts=datetime.now(UTC) - timedelta(seconds=30),
+            identity=identity,
+            body={c.REQUEST_EVENT_FIELD: c.REQUEST_CHANGE, c.REQUEST_ID_FIELD: request_id, **body},
+        )
+    )
+
+
+PREPARED = {
+    "prepared": "https://github.com/acme/machine/pull/1",
+    "field": "max_value",
+    "old": 12.0,
+    "new": 14.0,
+}
+
+
+@pytest.fixture
+def prepared(root, config, appended) -> dict[str, Any]:
+    alice = _with_change(root, ALICE, config, appended)
+    request = _filed(alice, kind=st.KIND_MACHINE_DATA, subject_key="SR:HCM1:SP", origin="limits")
+    _append(appended, request["id"], c.RECORD_SERVICE_IDENTITY, PREPARED)
+    return request
+
+
+def test_the_list_and_the_detail_carry_the_change(root, config, appended, prepared):
+    expected = {**PREPARED, "skipped": None, "closed": None, "error": None}
+    for login in (ALICE, CAROL):
+        client = _with_change(root, login, config, appended)
+        [listed] = client.get(BASE).json()["requests"]
+        assert listed["change"] == expected
+        assert client.get(f"{BASE}/{prepared['id']}").json()["change"] == expected
+
+
+def test_a_request_without_a_change_event_carries_none(root, config, filed):
+    carol, _ = terminal(root, CAROL, config=config)
+    assert carol.get(f"{BASE}/{filed['id']}").json()["change"] is None
+
+
+def test_a_change_event_from_a_login_is_not_shown(root, config, appended):
+    alice = _with_change(root, ALICE, config, appended)
+    request = _filed(alice, kind=st.KIND_MACHINE_DATA, subject_key="SR:HCM1:SP", origin="limits")
+    _append(appended, request["id"], CAROL, PREPARED)
+    carol = _with_change(root, CAROL, config, appended)
+    assert carol.get(f"{BASE}/{request['id']}").json()["change"] is None
+    accepted = carol.post(f"{BASE}/{request['id']}/decision", json={"outcome": "accepted"})
+    assert accepted.status_code == 200
+
+
+def test_accepting_a_request_with_a_prepared_change_is_refused(root, config, appended, prepared):
+    carol = _with_change(root, CAROL, config, appended)
+    response = carol.post(f"{BASE}/{prepared['id']}/decision", json={"outcome": "accepted"})
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["reason"] == "change_prepared"
+    assert detail["detail"] == "this request is answered by merging its prepared change"
+    assert detail["change"]["prepared"] == PREPARED["prepared"]
+    assert spool_lines(root / CAROL) == []
+    assert carol.get(f"{BASE}/{prepared['id']}").json()["state"] == st.STATE_WAITING
+
+
+def test_declining_a_request_with_a_prepared_change_is_allowed(root, config, appended, prepared):
+    carol = _with_change(root, CAROL, config, appended)
+    response = carol.post(
+        f"{BASE}/{prepared['id']}/decision",
+        json={"outcome": "declined", "reason": "The old limit protects the supply"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["state"] == st.STATE_DECLINED
+
+
+def test_marking_live_a_request_with_a_prepared_change_is_refused(root, config, appended, prepared):
+    """The host accepted it; a terminal still cannot mark it live."""
+    appended.append(
+        c.Entry(
+            key=c.spool_key("host", "accept-1"),
+            kind=c.KIND_REQUEST,
+            ts=datetime.now(UTC) - timedelta(seconds=20),
+            identity="host",
+            body={
+                c.REQUEST_EVENT_FIELD: c.REQUEST_ACCEPTED,
+                c.REQUEST_ID_FIELD: prepared["id"],
+                c.REQUEST_VIA_FIELD: "host",
+                c.STANDING_FIELD: st.STANDING_HOST,
+            },
+        )
+    )
+    carol = _with_change(root, CAROL, config, appended)
+    assert carol.get(f"{BASE}/{prepared['id']}").json()["state"] == st.STATE_ACCEPTED
+    response = carol.post(f"{BASE}/{prepared['id']}/live")
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason"] == "change_prepared"
+    assert spool_lines(root / CAROL) == []
+
+
+def test_a_skipped_change_leaves_accept_open(root, config, appended):
+    alice = _with_change(root, ALICE, config, appended)
+    request = _filed(alice, kind=st.KIND_MACHINE_DATA, subject_key="SR:HCM1:SP", origin="limits")
+    _append(appended, request["id"], c.RECORD_SERVICE_IDENTITY, {"skipped": "not listed"})
+    carol = _with_change(root, CAROL, config, appended)
+    accepted = carol.post(f"{BASE}/{request['id']}/decision", json={"outcome": "accepted"})
+    assert accepted.status_code == 200
+    assert carol.post(f"{BASE}/{request['id']}/live").status_code == 200
+
+
+def test_a_sender_accepting_a_prepared_request_is_still_not_a_receiver(
+    root, config, appended, prepared
+):
+    alice = _with_change(root, ALICE, config, appended)
+    response = alice.post(f"{BASE}/{prepared['id']}/decision", json={"outcome": "accepted"})
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason"] == "not_receiver"

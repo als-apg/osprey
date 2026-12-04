@@ -44,6 +44,11 @@ Rules these handlers keep, each easy to undo by accident:
   every :data:`COUNT_REFRESH_S`, and each write route has it refreshed at once
   after it lands. A record outage keeps the last count, so the sidebar row
   does not vanish while the record is away.
+* **A prepared change is answered by its merge (D35).** For a request whose
+  ``change`` holds a prepared pull or merge request that is not closed, a
+  receiver's accept and live answer 409 ``change_prepared``
+  (:data:`CHANGE_PREPARED_DETAIL`); decline stays open. The host command is not
+  bound by this.
 * **Sync ``def`` handlers.** Reads wait on the record; the event loop these
   routes share pumps the PTY WebSocket.
 """
@@ -68,6 +73,8 @@ from osprey.requests import filing, submit
 from osprey.requests.config import requests_enabled
 from osprey.requests.errors import RequestNotWritten, RequestRefused
 from osprey.requests.state import (
+    CHANGE_CLOSED,
+    CHANGE_PREPARED,
     KIND_AGENT,
     KIND_NOTICE,
     STATE_ACCEPTED,
@@ -89,6 +96,10 @@ BROWSER_ORIGINS = ("chip", "limits", "interface", "turn", "canopy", "form")
 
 #: The ``facts`` member an Agent request's turn is copied into.
 TURN_FACT = "turn"
+
+#: The refusal of accept and live for a request with a prepared change.
+CHANGE_PREPARED_REASON = "change_prepared"
+CHANGE_PREPARED_DETAIL = "this request is answered by merging its prepared change"
 
 _MAX_TITLE = 200
 _MAX_TEXT = 20_000
@@ -204,13 +215,30 @@ def _read(client: Any, request_id: str, *, wait: Drain | None = None) -> Mapping
     return data
 
 
-def _one(client: Any, request_id: str) -> FoldedRequest:
-    """The request a write answers, read drained, folded; 404 or 503 as :func:`_read`."""
+def _one(client: Any, request_id: str) -> tuple[Mapping[str, Any], FoldedRequest]:
+    """The request a write answers, read drained, as JSON and folded; 404 or 503 as
+    :func:`_read`."""
     data = _read(client, request_id, wait=Drain())
     try:
-        return submit.request_from_json(data)
+        return data, submit.request_from_json(data)
     except ValueError as exc:
         raise _not_found() from exc
+
+
+def _refuse_prepared_change(data: Mapping[str, Any]) -> None:
+    """409 ``change_prepared`` when *data* holds a prepared change that is not closed."""
+    change = data.get("change")
+    if not isinstance(change, Mapping):
+        return
+    if change.get(CHANGE_PREPARED) and not change.get(CHANGE_CLOSED):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": CHANGE_PREPARED_REASON,
+                "detail": CHANGE_PREPARED_DETAIL,
+                "change": dict(change),
+            },
+        )
 
 
 @contextmanager
@@ -370,11 +398,19 @@ def _answer(
     request_id: str,
     write: Callable[[FoldedRequest, submit.Listing, Path], None],
     until: Callable[[Mapping[str, Any]], bool],
+    *,
+    receiver_check: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> Mapping[str, Any]:
-    """Read the caller's standing and the request, write, read back until *until*."""
+    """Read the caller's standing and the request, write, read back until *until*.
+
+    *receiver_check* runs on the request before the write when the caller is
+    a receiver; it refuses by raising.
+    """
     client, listing = _listing(request, wait=Drain())
     spool = _spool(request)
-    folded = _one(client, request_id)
+    data, folded = _one(client, request_id)
+    if receiver_check is not None and listing.caller_is_receiver:
+        receiver_check(data)
     with _answered_as_http():
         write(folded, listing, spool)
         standing = submit.read_back(client, request_id, until)
@@ -412,16 +448,19 @@ def decide(request_id: str, body: DecisionBody, request: Request) -> Mapping[str
     """Accept or decline a waiting request; 409 ``already_answered`` when it lost.
 
     A retry of a decision the caller already won (the first answer timed out
-    before it showed) answers the standing request, 200.
+    before it showed) answers the standing request, 200. Accepting a request
+    with a prepared change is 409 ``change_prepared``.
     """
     client, listing = _listing(request, wait=Drain())
     spool = _spool(request)
-    folded = _one(client, request_id)
+    data, folded = _one(client, request_id)
     if folded.state in (STATE_ACCEPTED, STATE_DECLINED, STATE_LIVE) and listing.caller_is_receiver:
         if folded.decided_by == spool.name and folded.state == body.outcome:
             _after_write(request)
             return _read(client, request_id, wait=Drain())
         raise _already_answered(client, request_id)
+    if body.outcome == STATE_ACCEPTED and listing.caller_is_receiver:
+        _refuse_prepared_change(data)
     with _answered_as_http():
         filing.decide(
             folded,
@@ -451,14 +490,21 @@ def _already_answered(client: Any, request_id: str) -> HTTPException:
 
 @router.post("/{request_id}/live")
 def live(request_id: str, request: Request) -> Mapping[str, Any]:
-    """Say an accepted request is now in effect."""
+    """Say an accepted request is now in effect; 409 ``change_prepared`` for one with a
+    prepared change."""
 
     def write(folded: FoldedRequest, listing: submit.Listing, spool: Path) -> None:
         filing.mark_live(
             folded, caller_is_receiver=listing.caller_is_receiver, target=_target(spool)
         )
 
-    return _answer(request, request_id, write, lambda d: d.get("state") == STATE_LIVE)
+    return _answer(
+        request,
+        request_id,
+        write,
+        lambda d: d.get("state") == STATE_LIVE,
+        receiver_check=_refuse_prepared_change,
+    )
 
 
 @router.post("/{request_id}/withdraw")
@@ -481,7 +527,7 @@ def seen(request_id: str, body: SeenBody, request: Request) -> dict[str, Any]:
     """Record that the caller has read the request up to ``upto``."""
     client, _ = _listing(request, wait=Drain())
     spool = _spool(request)
-    folded = _one(client, request_id)
+    _, folded = _one(client, request_id)
     with _answered_as_http():
         filing.mark_seen(folded, body.upto, target=_target(spool))
     _after_write(request)

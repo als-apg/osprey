@@ -712,6 +712,7 @@ def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, 
         ],
         "mirror": None if request.mirror is None else _jsonable(dict(request.mirror)),
         "seeded": request.seeded,
+        "change": None if request.change is None else _jsonable(dict(request.change)),
         "unread": unread,
     }
 
