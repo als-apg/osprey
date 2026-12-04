@@ -194,7 +194,8 @@ A periodic ring without a closed orbit, as with its RF off or in the middle
 of a load whose settings are stable only together, keeps serving: every write
 lands, the readings that have no value read NaN with the ``udf`` condition,
 and the model's status channel carries the solve's reason until a write
-brings the closed orbit back.
+brings the closed orbit back. A turn-by-turn ring is built to serve in that
+state, so its status stays ``ok`` and only the readings carry the condition.
 
 Model inputs
 ============

@@ -361,7 +361,9 @@ What a plug-in is given and asked for:
   ``undefined(model)``: ``None``, or a reason and the addresses that have no
   value. The composite then serves those addresses with the ``udf``
   condition and the reason on the status channel, and takes every write; an
-  engine without the name has no such state.
+  engine without the name has no such state. A model that serves what it is
+  configured to serve in that state gives ``None`` for the reason: its
+  status stays its own and the addresses carry the condition.
 - **The contract in code.**
   ``osprey_connectors.simulation.engines.EnginePlugin`` names those five
   functions, and ``isinstance(module, EnginePlugin)`` checks a module states

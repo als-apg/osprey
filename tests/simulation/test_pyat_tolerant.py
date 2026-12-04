@@ -186,6 +186,24 @@ class TestTurnByTurnRing:
         model.reset()
         assert model.no_closed_orbit
 
+    def test_it_names_the_readings_with_no_value_and_no_reason(self, demo: dict[str, Any]) -> None:
+        model = _build(demo, _turn_settings(demo))
+        assert engine.undefined(model) is None
+        _set_voltage(model.lattice, 0.0)
+        model.set({CORRECTOR: 0.5})
+        stated = engine.undefined(model)
+        assert stated is not None
+        reason, names = stated
+        # The ring serves what it is asked to serve: nothing for the status to say.
+        assert reason is None
+        assert {MONITOR_X, TUNE_X, CHROM_X, TUNES, BETA_AT_MONITORS} <= names
+        assert CORRECTOR not in names
+        # The same readings a ring with no turn-by-turn settings names, and no other.
+        other = _build(demo, demo["settings"])
+        _set_voltage(other.lattice, 0.0)
+        other.set({CORRECTOR: 0.5})
+        assert names == engine.undefined(other)[1]
+
 
 class TestOtherRing:
     """A ring with no turn-by-turn settings takes the same writes."""

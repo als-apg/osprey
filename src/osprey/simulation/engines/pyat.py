@@ -1327,14 +1327,16 @@ def emitted(model: LUMEModel) -> list[str]:
     return model.emitted() if isinstance(model, TurnByTurnModel) else []
 
 
-def undefined(model: LUMEModel) -> tuple[str, frozenset[str]] | None:
+def undefined(model: LUMEModel) -> tuple[str | None, frozenset[str]] | None:
     """Why the model as it stands has no solve, and the readings with no value meanwhile.
 
     Returns:
         ``None`` while the model's last solve stands. Without a closed orbit,
         what the closed-orbit solve said and the addresses of every monitor
         reading and every readback of the tunes or the chromaticity, each NaN
-        until a write brings the closed orbit back.
+        until a write brings the closed orbit back. A turn-by-turn ring, which
+        is built to serve without a closed orbit, gives ``None`` for the
+        reason: its status stays as it is, and the same readings are named.
     """
     from osprey.simulation.engines.pyat_model import PyATLatticeModel
 

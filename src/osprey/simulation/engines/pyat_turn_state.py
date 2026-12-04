@@ -343,6 +343,19 @@ class TurnByTurnModel(PyATLatticeModel):
         super().reset()
         self.turn_state.reset()
 
+    def undefined(self) -> tuple[str | None, frozenset[str]] | None:
+        """The readings with no value while there is no closed orbit, and no reason.
+
+        A turn-by-turn ring tracks its particle from the launch whatever the
+        lattice does, so a lattice with no closed orbit is a state it is built
+        to serve: the readings of the closed orbit have no value, and the
+        model is doing what its settings ask. It therefore names those
+        readings and gives ``None`` for the reason, which leaves the model's
+        status as it is. No turn-by-turn reading is among the names.
+        """
+        stated = super().undefined()
+        return None if stated is None else (None, stated[1])
+
     # -- the time contract (decisions Arm, CF-6, CF-10, M4, RF) --------------------
 
     def take_inputs(self, inputs: Mapping[str, float], *, baseline: bool) -> None:

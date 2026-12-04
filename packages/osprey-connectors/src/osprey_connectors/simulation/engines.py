@@ -205,7 +205,11 @@ class EnginePlugin(Protocol):
                                             that have no value until a write brings
                                             one back. The model keeps serving: those
                                             readings carry the undefined condition and
-                                            the model's status the reason
+                                            the model's status the reason. A reason
+                                            of ``None`` says the model serves what it
+                                            is configured to serve all the same: the
+                                            readings carry the condition, the status
+                                            stays the model's own
     ``REFUSAL_ERRORS``                      the exceptions meaning "the request is not    no exception is a request refusal
                                             one this engine answers"; stand-in until
                                             lume-base states it

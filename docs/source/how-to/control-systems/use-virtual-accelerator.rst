@@ -676,7 +676,10 @@ What changes:
   with the undefined alarm, and the model's status channel carries the
   reason. The next write that gives the ring a closed orbit clears all
   three. Only a start state with no closed orbit is refused, at the build of
-  a ring that is not turn-by-turn (:ref:`va-turn-by-turn`).
+  a ring that is not turn-by-turn (:ref:`va-turn-by-turn`). A turn-by-turn
+  ring tracks its bunch from the launch with or without a closed orbit, so
+  its status stays ``ok``: only its orbit and optics readings carry the
+  alarm, and its turn-by-turn readings are served as ever.
 - With the RF off on a turn-by-turn ring, a tracked bunch loses the energy
   loss per turn every turn. It moves inwards by the dispersion times the
   relative energy lost, and it is lost where that reaches a declared

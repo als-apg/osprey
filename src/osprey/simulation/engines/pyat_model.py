@@ -670,7 +670,7 @@ class PyATLatticeModel(LUMEPyATModel):
         """
         return bool(getattr(self.simulator, "no_closed_orbit", False))
 
-    def undefined(self) -> tuple[str, frozenset[str]] | None:
+    def undefined(self) -> tuple[str | None, frozenset[str]] | None:
         """Why the lattice as it stands has no solve, and what has no value meanwhile.
 
         Returns:
@@ -679,7 +679,9 @@ class PyATLatticeModel(LUMEPyATModel):
             variables that have no value until a solve finds one again: every
             monitor reading, every optics array, and every readback of the
             tunes or the chromaticity. A setpoint, its readback and a fault
-            keep their values and are not named.
+            keep their values and are not named. A subclass that serves what
+            it is asked to serve without a closed orbit gives ``None`` for the
+            reason and the same names.
         """
         if not self.no_closed_orbit:
             return None

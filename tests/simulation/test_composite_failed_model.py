@@ -464,6 +464,27 @@ def test_a_stub_that_never_built_reads_its_bool_and_enum_as_zero(tmp_path: Path)
 
 
 @pytest.mark.usefixtures("stub_engine")
+def test_readings_named_with_no_reason_are_alarmed_and_the_status_stays_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stated: list[tuple[str | None, frozenset[str]] | None] = [(None, frozenset({"M:RB"}))]
+    monkeypatch.setattr(STUB, "undefined", lambda model: stated[0], raising=False)
+    composite = _composite(_stub_view(tmp_path))
+
+    # No reason: the model serves what it is configured to serve.
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {"M:RB": {"condition": "udf"}}
+    # The same readings with a reason put it on the status.
+    stated[0] = ("no solve for these settings", frozenset({"M:RB"}))
+    assert composite.status("M") == "no solve for these settings"
+    assert composite.output_severity(["M:RB", FLAG]) == {"M:RB": {"condition": "udf"}}
+    # Nothing named: no condition, and the status is the model's own.
+    stated[0] = None
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {}
+
+
+@pytest.mark.usefixtures("stub_engine")
 async def test_a_2kb_non_ascii_engine_text_is_capped_alike_in_the_composite_and_in_process(
     tmp_path: Path,
 ) -> None:

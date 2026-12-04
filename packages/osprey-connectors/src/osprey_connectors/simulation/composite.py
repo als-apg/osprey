@@ -82,7 +82,9 @@ engine's reason (capped as a failed child's is) and
 value with the ``udf`` condition, so a client sees an alarm and not a bare
 NaN. A reading under a channel fault keeps that fault's own condition. The
 first write that brings a solve back ends it: the status is ``ok`` again and
-the readings carry no condition.
+the readings carry no condition. An engine that gives no reason says the
+child serves what it is configured to serve all the same: the readings carry
+the condition and the status stays the child's own.
 
 **Scenarios.** The active set is the ``active_scenarios`` file of the state
 directory, re-read when its modification time changes. A change rebuilds every
@@ -632,11 +634,12 @@ class Composite(LUMEModel):
         child.status = _cap_status(text)
         self._log(child.name, {"event": "failed", "error": text})
 
-    def _undefined(self, child: _Child) -> tuple[str, frozenset[str]] | None:
+    def _undefined(self, child: _Child) -> tuple[str | None, frozenset[str]] | None:
         """What a built child's engine says has no value now: the reason and the readings.
 
         ``None`` for a child that is not built, whose engine states no
-        ``undefined``, or whose solve stands; a raise fails the child.
+        ``undefined``, or whose solve stands; a raise fails the child. The
+        reason is ``None`` when the engine gives none.
         """
         if child.model is None:
             return None
@@ -651,12 +654,21 @@ class Composite(LUMEModel):
         if answer is None:
             return None
         reason, names = answer
-        return str(reason), frozenset(str(name) for name in names)
+        return (
+            None if reason is None else str(reason),
+            frozenset(str(name) for name in names),
+        )
 
     def _status_of(self, child: _Child) -> str:
-        """A child's status: its own, or the engine's reason while it has no solve."""
+        """A child's status: its own, or the engine's reason while it has no solve.
+
+        An engine that names readings with no value and gives no reason leaves
+        the status the child's own.
+        """
         undefined = self._undefined(child)
-        return child.status if undefined is None else _cap_status(undefined[0] or "no solve")
+        if undefined is None or undefined[0] is None:
+            return child.status
+        return _cap_status(undefined[0] or "no solve")
 
     # -- the time contract ---------------------------------------------------
 
