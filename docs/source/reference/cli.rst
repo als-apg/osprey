@@ -914,10 +914,13 @@ Who receives requests, the tracker mirror and the config keys are in
    * - ``list``
      - One line per request, newest filed first: id, kind, state, sender, when
        it was filed (UTC), title, and the marks ``seeded`` (written by a
-       scenario at first start) and ``mirror failed``.
+       scenario at first start), ``mirror failed`` and ``change prepared`` (a
+       waiting request with an open limits change).
      - ``--state``, ``--kind``, ``--json``
    * - ``show ID``
-     - One request with its facts, text and thread.
+     - One request with its facts, text and thread. ``Change`` names the
+       prepared limits change and the bound it moves, why none was prepared,
+       the last failure, or how it was closed.
      - ``--json``
    * - ``reply ID TEXT``
      - Add a message to the request's thread.
@@ -934,11 +937,28 @@ Who receives requests, the tracker mirror and the config keys are in
    * - ``notice TITLE``
      - Post a Notice every person reads; it stays open for 30 days.
      - ``--text``
+   * - ``prepare ID``
+     - For a waiting Machine data request, move the bound of the request's
+       channel that excludes the asked value to that value, in the limits file
+       the deployment builds from (the machine repository's when one is
+       mounted). Prints the change and the git commands that commit it; runs
+       no git.
+     - ``--dry-run`` (print the diff, write nothing)
+   * - ``answered``
+     - Mark accepted (when waiting) and live each Machine data request whose
+       asked value the built limits (after ``osprey build``) now admit, one
+       line per request. ``osprey up`` and ``osprey restart`` run the same
+       check after a detached start.
+     - —
 
 Exit status: ``0`` on success. Non-zero when the repository has no build,
 Requests are off (``requests.enabled: false``), the build records no host
 identity, the agent record does not answer, no request has the id, a rule refused the answer,
-or the answer did not read back from the record.
+or the answer did not read back from the record. ``prepare`` is also non-zero
+when the request is not preparable (not a waiting Machine data request, no
+channel or numeric value, no record with both bounds for the channel, or the
+limits already admit the value) or the record service already prepared its
+change; the file is left as it was.
 
 .. code-block:: bash
 
@@ -951,6 +971,8 @@ or the answer did not read back from the record.
    osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
    osprey requests live sp:alice:3f2a9c1e
    osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
+   osprey requests prepare sp:alice:3f2a9c1e --dry-run
+   osprey requests answered
 
 osprey health
 =============

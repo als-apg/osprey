@@ -17,6 +17,16 @@ and the fold gives the host a receiver's rights for every event. The rule each
 answer needs is checked against the request as just read; a broken rule
 stops the verb non-zero and names the reason, and nothing is written. A write
 counts only once it reads back from the record.
+
+**Limits (D35, D36).** ``prepare`` moves the bound of the deployment's limits
+source file that excludes a Machine data request's asked value
+(:func:`~osprey.requests.limit_change.prepare_limit_change`) and prints the
+commands that commit it; it runs no git. ``answered`` marks accepted and live
+each request the built limits (``data/channel_limits.json`` of the render, the
+limits the stack runs with) now admit
+(:func:`~osprey.requests.answered.admitted_requests`), and
+:func:`answer_after_start` does the same after ``osprey up`` and
+``osprey restart`` without ever failing the start.
 """
 
 from __future__ import annotations
@@ -27,8 +37,9 @@ import os
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import click
 from rich.text import Text
@@ -39,11 +50,20 @@ from osprey.cli.record_access import find_build
 from osprey.cli.repo_resolver import repo_option
 from osprey.cli.styles import Styles, data_table
 from osprey.requests.config import requests_enabled
-from osprey.requests.state import KINDS, MIRROR_FAILED, STATES
+from osprey.requests.state import (
+    CHANGE_CLOSED,
+    CHANGE_ERROR,
+    CHANGE_PREPARED,
+    CHANGE_SKIPPED,
+    KINDS,
+    MIRROR_FAILED,
+    STATE_WAITING,
+    STATES,
+)
 from osprey_connectors.config import load_project_config
 from osprey_facility.errors import FacilityError
 
-__all__ = ["NOTICE_ORIGIN", "requests"]
+__all__ = ["NOTICE_ORIGIN", "answer_after_start", "requests"]
 
 #: The ``origin`` of a Notice posted from the host.
 NOTICE_ORIGIN = "host"
@@ -189,14 +209,43 @@ def _when(raw: Any) -> str:
 
 
 def _marks(item: Mapping[str, Any]) -> str:
-    """The marks a listing row carries: seeded, mirror failed."""
+    """The marks a listing row carries: seeded, mirror failed, change prepared."""
     marks = []
     if item.get("seeded") is True:
         marks.append("seeded")
     mirror = item.get("mirror")
     if isinstance(mirror, Mapping) and mirror.get("status") == MIRROR_FAILED:
         marks.append("mirror failed")
+    change = item.get("change")
+    if (
+        item.get("state") == STATE_WAITING
+        and isinstance(change, Mapping)
+        and change.get(CHANGE_PREPARED)
+        and not change.get(CHANGE_CLOSED)
+    ):
+        marks.append("change prepared")
     return ", ".join(marks)
+
+
+def _change_line(change: Any) -> str | None:
+    """The ``Change`` line of ``show``; ``None`` when the request has no change.
+
+    A closed change shows what closing found, a failed attempt its error, a
+    prepared one its URL and the bound it moves, and a skipped one why.
+    """
+    if not isinstance(change, Mapping):
+        return None
+    url = change.get(CHANGE_PREPARED)
+    if url and change.get(CHANGE_CLOSED):
+        return f"{change[CHANGE_CLOSED]}: {url}"
+    if change.get(CHANGE_ERROR):
+        failed = f"failed: {change[CHANGE_ERROR]}"
+        return f"{failed} ({url})" if url else failed
+    if url:
+        return f"{url} ({change.get('field')}: {change.get('old')} -> {change.get('new')})"
+    if change.get(CHANGE_SKIPPED):
+        return f"not prepared: {change[CHANGE_SKIPPED]}"
+    return None
 
 
 def _short(text: Any, width: int) -> str:
@@ -251,6 +300,9 @@ def _render_request(item: Mapping[str, Any]) -> None:
             lines.append(("Mirror", f"failed: {mirror.get('error') or _UNKNOWN}"))
         elif mirror.get("url"):
             lines.append(("Mirror", str(mirror.get("url"))))
+    change = _change_line(item.get("change"))
+    if change is not None:
+        lines.append(("Change", change))
     if item.get("seeded") is True:
         lines.append(("Seeded", "yes"))
     facts = item.get("facts")
@@ -365,6 +417,9 @@ def requests() -> None:
     'accept', 'decline' and 'live' answer one, under the same rules a
     receiver's terminal follows, and the answer shows in the sender's
     terminal marked as given on the host. 'notice' posts a Notice.
+    'prepare' edits the limits file for a Machine data request; 'answered'
+    marks live every Machine data request the limits now admit, as
+    'osprey up' does after a start.
 
     When no stack and no host session is up, the agent record is started on
     this machine for the verb and stopped again afterwards.
@@ -376,6 +431,8 @@ def requests() -> None:
       $ osprey requests show sp:alice:3f2a9c1e
       $ osprey requests accept sp:alice:3f2a9c1e
       $ osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
+      $ osprey requests prepare sp:alice:3f2a9c1e --dry-run
+      $ osprey requests answered
 
     Run 'osprey requests VERB --help' for the options a single verb takes.
     """
@@ -600,3 +657,378 @@ def notice(repo: Path | None, title: str, text: str) -> None:
             lambda _data: True,
         )
         report(f"Posted Notice {data.get('id')}.")
+
+
+# ---------------------------------------------------------------------------
+# Limits: the source file, prepare, answered, and the step after a start
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _LimitsSource:
+    """The limits file the deployment builds from.
+
+    ``repository`` is the directory of the repository that owns the file:
+    the deployment itself, or the mounted machine repository.
+    """
+
+    path: Path
+    repository: Path
+    mounted: bool
+
+
+def _limits_source(root: Path) -> _LimitsSource:
+    """Where this deployment's ``limits.yaml`` is authored, as ``osprey build`` resolves it.
+
+    With ``machine:`` in the profile the file is the machine root's, and the
+    machine repository owns it: the nearest directory up from the machine
+    root holding a ``.git`` entry, short of the deployment root.
+    """
+    from osprey.cli.facility_cmd import _facility_roots, _main_profile
+    from osprey_facility import source_tree
+
+    roots = _facility_roots(_main_profile(root)[0], root)
+    path = roots.machine / source_tree.path("limits")
+    if not roots.mounted:
+        return _LimitsSource(path=path, repository=root, mounted=False)
+    return _LimitsSource(path=path, repository=_repository_of(roots.machine, root), mounted=True)
+
+
+def _repository_of(machine: Path, root: Path) -> Path:
+    """The machine repository's directory: the first one up from *machine* with ``.git``."""
+    for directory in (machine, *machine.parents):
+        if directory == root:
+            break
+        if (directory / ".git").exists():
+            return directory
+    return machine.parent
+
+
+def _shown_path(path: Path, base: Path) -> str:
+    try:
+        return path.relative_to(base).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _listed_json(listing: Any, request_id: str) -> Mapping[str, Any]:
+    """The listed JSON of *request_id*: it carries ``change``, which the folded request does not."""
+    return next((item for item in _rows(listing) if item.get("id") == request_id), {})
+
+
+def _refuse(summary: str, cause: str | None = None) -> NoReturn:
+    fail(summary, cause)
+    raise click.Abort()
+
+
+@requests.command("prepare")
+@repo_option
+@click.argument("request_id", metavar="ID")
+@click.option("--dry-run", is_flag=True, help="Print the edit as a diff and write nothing.")
+def prepare(repo: Path | None, request_id: str, dry_run: bool) -> None:
+    """Edit the limits file so it admits a Machine data request's value.
+
+    The bound of the request's channel that excludes the asked value moves
+    to that value, in the limits file this deployment builds from. Every
+    other line of the file is kept. Prints the change and the commands that
+    commit it; runs no git. After the commit, 'osprey build' and 'osprey up'
+    mark the request live.
+
+    With a machine repository mounted (machine: in profile.yml), the file is
+    the machine repository's: it is edited there, and the commit belongs in
+    that repository, then the submodule commit in this one.
+
+    Refused when the request is not a waiting Machine data request, names no
+    channel or numeric value, the limits already admit the value, or the
+    record service has already prepared a change for it.
+
+    Examples:
+
+    \b
+      $ osprey requests prepare sp:alice:3f2a9c1e --dry-run
+      $ osprey requests prepare sp:alice:3f2a9c1e
+    """
+    import difflib
+
+    from osprey.requests.changes import asked_value
+    from osprey.requests.config import requests_settings
+    from osprey.requests.limit_change import LimitChange, prepare_limit_change
+    from osprey.requests.state import KIND_MACHINE_DATA
+
+    with _requests_session(repo) as deployment, _record_client(deployment) as client:
+        listing = _listing(client)
+        request = _find(listing, request_id)
+        if request.kind != KIND_MACHINE_DATA:
+            _refuse(
+                f"Request {request.id} is not a Machine data request",
+                f"Its kind is {request.kind}.",
+            )
+        if request.state != STATE_WAITING:
+            _refuse(
+                f"Request {request.id} is {request.state}", "Only a waiting request is prepared."
+            )
+        change = _listed_json(listing, request.id).get("change")
+        prepared = change.get(CHANGE_PREPARED) if isinstance(change, Mapping) else None
+        if prepared and requests_settings(deployment.config).changes.repository is not None:
+            _refuse(f"A change is already prepared for request {request.id}", str(prepared))
+        channel = request.subject_key
+        if not channel:
+            _refuse("Not preparable", "the request names no channel")
+        value = asked_value(request)
+        if value is None:
+            _refuse("Not preparable", "the request carries no numeric asked value")
+
+        source = _limits_source(deployment.root)
+        try:
+            before = source.path.read_text(encoding="utf-8")
+        except OSError as exc:
+            _refuse("The limits file could not be read", f"{source.path}: {exc.strerror or exc}")
+        edit = prepare_limit_change(before, channel, value)
+        if not isinstance(edit, LimitChange):
+            _refuse("Not preparable", edit.reason)
+
+        shown = _shown_path(source.path, source.repository)
+        if dry_run:
+            diff = difflib.unified_diff(
+                before.splitlines(keepends=True),
+                edit.text.splitlines(keepends=True),
+                fromfile=f"a/{shown}",
+                tofile=f"b/{shown}",
+            )
+            for line in diff:
+                report(line.rstrip("\n"))
+            note("Dry run: nothing was written.")
+            return
+
+        source.path.write_text(edit.text, encoding="utf-8")
+        report(f"{edit.field} of {channel}: {edit.old} -> {edit.new}")
+        report(f"file: {source.path}")
+        _commit_epilogue(deployment.root, source, shown, channel, edit, request.id)
+
+
+def _commit_epilogue(
+    root: Path, source: _LimitsSource, shown: str, channel: str, edit: Any, request_id: str
+) -> None:
+    """The commands that commit the edited file and start the deployment from it."""
+    import shlex
+
+    from osprey.requests.changes import commit_message
+
+    repository = shlex.quote(str(source.repository))
+    message = shlex.quote(commit_message(channel, edit))
+    path = shlex.quote(shown)
+    if source.mounted:
+        report(f"the file belongs to the machine repository {source.repository}; commit it there:")
+    else:
+        report("commit it:")
+    report(f"  git -C {repository} diff -- {path}")
+    report(f"  git -C {repository} commit -m {message} -- {path}")
+    if source.mounted:
+        report("push that commit, then commit the new submodule commit in this deployment:")
+        try:
+            mount = shlex.quote(source.repository.relative_to(root).as_posix())
+        except ValueError:
+            report(f"  {source.repository} is outside this deployment; update its pin here")
+        else:
+            deployment = shlex.quote(str(root))
+            bump = shlex.quote(f"Update {source.repository.name}: {commit_message(channel, edit)}")
+            report(f"  git -C {deployment} add -- {mount}")
+            report(f"  git -C {deployment} commit -m {bump} -- {mount}")
+    report("then: osprey build, then osprey up -d")
+    report(f"osprey up marks request {request_id} live once the limits admit {edit.new}")
+
+
+def _answer_one(client: Any, admitted: Any, target: Any) -> str | None:
+    """Mark one admitted request accepted (when waiting) and live; why not, or ``None``."""
+    from osprey.requests import filing
+    from osprey.requests.errors import RequestNotWritten, RequestRefused
+    from osprey.requests.state import STATE_ACCEPTED, STATE_LIVE
+    from osprey.requests.submit import NotConfirmed, read_back, request_from_json
+
+    request = admitted.request
+    try:
+        if request.state == STATE_WAITING:
+            filing.decide(
+                request,
+                STATE_ACCEPTED,
+                f"the limits now admit {admitted.value} on {admitted.channel}",
+                # The host has a receiver's rights for every event (D2).
+                caller_is_receiver=True,
+                via=filing.VIA_HOST,
+                target=target,
+            )
+            data = read_back(client, request.id, _decided)
+            if data.get("state") != STATE_ACCEPTED:
+                return f"it is now {data.get('state')}"
+            request = request_from_json(data)
+        filing.mark_live(request, caller_is_receiver=True, via=filing.VIA_HOST, target=target)
+        read_back(client, request.id, lambda data: data.get("state") == STATE_LIVE)
+    except RequestRefused as exc:
+        return f"refused: {exc.reason}"
+    except RequestNotWritten as exc:
+        return f"not written: {exc}"
+    except NotConfirmed:
+        return "the answer did not show in the agent record in time"
+    return None
+
+
+class _LimitsUnreadable(Exception):
+    """The built limits database is there but could not be read; ``str()`` says why."""
+
+
+def _built_limits(root: Path) -> Mapping[str, Any] | None:
+    """The limits database the stack runs with, by channel; ``None`` when the build wrote none.
+
+    The render's ``data/channel_limits.json``, read by the write limits' own
+    loader, so a request is judged as the next write would be.
+
+    Raises:
+        _LimitsUnreadable: The file is there but is not a limits database.
+    """
+    from osprey.cli.build_injectors import LIMITS_DATABASE_PATH
+    from osprey_connectors.control_system import LIMITS_DATABASE_CONFIG_KEY, LimitsValidator
+    from osprey_connectors.workspace import rendered_config_path
+
+    config_path = rendered_config_path(root)
+    if not (config_path.parent / LIMITS_DATABASE_PATH).is_file():
+        return None
+
+    def lookup(key: str, default: object = None) -> object:
+        # The build's own path, whatever the render's config says about checking.
+        return LIMITS_DATABASE_PATH if key == LIMITS_DATABASE_CONFIG_KEY else default
+
+    loaded, reason = LimitsValidator.load_configured_database(
+        config_lookup=lookup, config_path=str(config_path)
+    )
+    if loaded is None:
+        raise _LimitsUnreadable(reason)
+    return loaded[0]
+
+
+def _answer_admitted(
+    limits: Mapping[str, Any], client: Any, spool: Path, *, say: Callable[[str], None]
+) -> int:
+    """Answer every request *limits* admit; the number answered.
+
+    Each request answered is one line through *say*; each that could not be
+    is one warning, and the others are still answered.
+
+    Raises:
+        RecordUnavailable: The record could not be read.
+    """
+    from osprey.agent_record.contract import Drain
+    from osprey.requests.answered import admitted_requests
+    from osprey.requests.filing import Target
+    from osprey.requests.submit import read_listing
+
+    listing = read_listing(client, wait=Drain())
+    answered = 0
+    for admitted in admitted_requests(limits, listing.requests):
+        why_not = _answer_one(client, admitted, Target(spool_dir=spool))
+        if why_not is not None:
+            warn(f"request {admitted.request.id}: not marked live: {why_not}")
+            continue
+        say(
+            f"request {admitted.request.id}: limits now admit {admitted.value} "
+            f"on {admitted.channel}; marked live"
+        )
+        answered += 1
+    return answered
+
+
+@requests.command("answered")
+@repo_option
+def answered(repo: Path | None) -> None:
+    """Mark live every Machine data request the limits now admit.
+
+    Reads the built limits (data/channel_limits.json, written by 'osprey
+    build'), the limits the stack runs with; an edit to limits.yaml counts
+    once it is built. Each waiting or accepted Machine data request whose
+    asked value lies on or between its channel's min_value and max_value is
+    marked accepted (when waiting) and live, as the host. 'osprey up' and
+    'osprey restart' run the same check after a start.
+
+    Examples:
+
+    \b
+      $ osprey requests answered
+    """
+    from osprey.requests.submit import RecordUnavailable
+
+    with _requests_session(repo) as deployment:
+        try:
+            limits = _built_limits(deployment.root)
+        except _LimitsUnreadable as exc:
+            _refuse("The built limits could not be read", str(exc))
+        if limits is None:
+            note("No request is answered: the build holds no data/channel_limits.json.")
+            return
+        with _record_client(deployment) as client:
+            spool = _host_spool(deployment)
+            try:
+                count = _answer_admitted(limits, client, spool, say=report)
+            except RecordUnavailable as exc:
+                _refuse("The agent record did not answer", str(exc))
+            if not count:
+                note("No request is answered by the limits.")
+
+
+@contextmanager
+def _start_record_client(root: Path, config: Mapping[str, Any]) -> Iterator[Any]:
+    """An operator record client that raises where :func:`_record_client` prints and aborts.
+
+    Waits, bounded, for the stack's record to answer, as every host verb does.
+    """
+    from osprey.agent_record import credentials as creds
+    from osprey.agent_record import identities as ids
+    from osprey.agent_record.client import URL_ENV, RecordClient
+    from osprey.agent_record.host import ensure_host_record
+    from osprey_connectors.workspace import rendered_config_path
+
+    login = ids.login_for(ids.OPERATOR_IDENTITY)
+    token = creds.read_login(root / creds.login_file(login), login)
+    if token is None:
+        raise LookupError("the build holds no operator login")
+    url = (os.environ.get(URL_ENV) or "").strip()
+    if url:
+        yield RecordClient(url, login, token)
+        return
+    with ensure_host_record(root, config, config_path=rendered_config_path(root)) as record:
+        yield RecordClient(record.url, login, token)
+
+
+def answer_after_start(root: Path) -> None:
+    """After a successful start, mark live what the built limits now admit. Never raises.
+
+    Only where Requests are on. The built limits (the render's
+    ``data/channel_limits.json``) are read, never the limits source: they are
+    what the started stack enforces. Prints one line per request answered and
+    nothing when there is none; any failure is one line on stderr naming
+    ``osprey requests answered``, and the start's exit status is unchanged.
+    """
+    try:
+        from osprey.agent_record.identities import host_identity
+        from osprey.deployment.compose_generator import spool_identity_dir
+        from osprey_connectors.workspace import rendered_config_path
+
+        config_path = rendered_config_path(root)
+        if not config_path.is_file():
+            return
+        config = load_project_config(str(config_path))
+        if not requests_enabled(config):
+            return
+        identity = host_identity(config)
+        if identity is None:
+            raise LookupError("the build recorded no host identity")
+        limits = _built_limits(root)
+        if limits is None:
+            return
+        spool = Path(spool_identity_dir(root, identity))
+        spool.mkdir(parents=True, exist_ok=True)
+        with _start_record_client(root, config) as client:
+            _answer_admitted(limits, client, spool, say=report)
+    except Exception as exc:  # the start never fails on its requests
+        warn(
+            f"requests not checked against the limits ({type(exc).__name__}: {exc}); "
+            "run `osprey requests answered`"
+        )

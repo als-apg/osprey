@@ -768,6 +768,12 @@ def up_verb(
         if failed_step is not None:
             _end_on_failed_step(failed_step)
 
+    # The stack is up: the requests its limits now admit are answered. Never
+    # fails the start.
+    from osprey.cli.requests_cmd import answer_after_start
+
+    answer_after_start(repo_root)
+
 
 @click.command("down")
 @repo_option
@@ -1001,6 +1007,12 @@ def restart_verb(
             print_summary_card(repo_root, "running")
         if failed_step is not None:
             _end_on_failed_step(failed_step)
+
+    # As after `up`: the requests the limits now admit are answered. Never
+    # fails the restart.
+    from osprey.cli.requests_cmd import answer_after_start
+
+    answer_after_start(repo_root)
 
 
 @click.command("status")

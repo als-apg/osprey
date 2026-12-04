@@ -178,7 +178,17 @@ def _run(*args: str) -> Any:
 def test_the_group_is_registered_on_osprey() -> None:
     result = CliRunner().invoke(cli, ["requests", "--help"])
     assert result.exit_code == 0, result.output
-    for verb in ("list", "show", "reply", "accept", "decline", "live", "notice"):
+    for verb in (
+        "list",
+        "show",
+        "reply",
+        "accept",
+        "decline",
+        "live",
+        "notice",
+        "prepare",
+        "answered",
+    ):
         assert verb in result.output
 
 
@@ -264,6 +274,43 @@ def test_list_stops_when_the_record_does_not_answer(tmp_path: Path, use_fake) ->
     assert "did not answer" in result.output
 
 
+PR_URL = "https://forge.example/group/limits/pull/7"
+
+
+def _change(**fields: Any) -> dict[str, Any]:
+    change: dict[str, Any] = dict.fromkeys(
+        ("prepared", "field", "old", "new", "skipped", "held_by", "closed", "error")
+    )
+    change.update(fields)
+    return change
+
+
+_PREPARED = {"prepared": PR_URL, "field": "max_value", "old": 10, "new": 14}
+
+
+@pytest.mark.parametrize(
+    ("state", "change", "marked"),
+    [
+        ("waiting", _change(**_PREPARED), True),
+        ("waiting", _change(**_PREPARED, closed="closed"), False),
+        ("accepted", _change(**_PREPARED), False),
+        ("waiting", _change(skipped="the limits already admit 14"), False),
+        ("waiting", None, False),
+    ],
+    ids=["open", "closed", "not-waiting", "skipped", "none"],
+)
+def test_list_marks_a_waiting_request_with_an_open_prepared_change(
+    tmp_path: Path, use_fake, state: str, change: Any, marked: bool
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(_request(kind="machine_data", state=state, change=change)))
+
+    result = _run("list", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert ("change prepared" in result.output) is marked
+
+
 def test_every_verb_refuses_when_requests_are_off(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path, enabled=False)
     client = use_fake(_fake(_request()))
@@ -297,6 +344,47 @@ def test_show_prints_the_request_with_its_thread(tmp_path: Path, use_fake) -> No
     assert f"{HOST} (host)" in result.output
     assert "The test lane." in result.output
     assert "caput" in result.output
+
+
+@pytest.mark.parametrize(
+    ("change", "line"),
+    [
+        (_change(**_PREPARED), f"{PR_URL} (max_value: 10 -> 14)"),
+        (
+            _change(skipped="the limits already admit 14"),
+            "not prepared: the limits already admit 14",
+        ),
+        (_change(error="forge answered 403"), "failed: forge answered 403"),
+        (
+            _change(**_PREPARED, error="forge answered 502"),
+            f"failed: forge answered 502 ({PR_URL})",
+        ),
+        (_change(**_PREPARED, closed="merged"), f"merged: {PR_URL}"),
+    ],
+    ids=["prepared", "skipped", "failed", "close-failed", "closed"],
+)
+def test_show_prints_the_change_line(
+    tmp_path: Path, use_fake, change: dict[str, Any], line: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(_request(kind="machine_data", change=change)))
+
+    result = _run("show", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    (row,) = [r for r in result.output.splitlines() if " Change " in f" {r} "]
+    assert line in row
+
+
+@pytest.mark.parametrize("change", [None, _change()], ids=["absent", "empty"])
+def test_show_prints_no_change_line_without_a_change(tmp_path: Path, use_fake, change: Any) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(_request(change=change)))
+
+    result = _run("show", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert "Change" not in result.output
 
 
 def test_show_json_is_the_record_answer(tmp_path: Path, use_fake) -> None:
@@ -551,3 +639,277 @@ def test_a_host_answer_shows_on_the_senders_request(tmp_path: Path) -> None:
         finally:
             if state_dir.exists():
                 hr.stop_host_process(state_dir, wait_s=10)
+
+
+# ---------------------------------------------------------------------------
+# prepare and answered: the limits source and the built limits
+# ---------------------------------------------------------------------------
+
+CHANNEL = "SR:C01:QF:SP"
+LIMITS = f"""\
+# write limits for the storage ring
+records:
+  - address: {CHANNEL}   # focusing quadrupole
+    min_value: -5
+    max_value: 10
+    max_step: 1
+  - address: SR:C02:QF:SP
+    min_value: 0
+    max_value: 2
+"""
+
+
+def _limits_repo(tmp_path: Path, *, machine: bool = False, **kw: Any) -> tuple[Path, Path]:
+    """A deployment whose profile resolves its facility; the repo and its limits file."""
+    root, _ = _make_repo(tmp_path, **kw)
+    profile = "project_name: reqcli\nextends: hello-world\n"
+    if machine:
+        # A mounted machine repository: a submodule's .git is a file.
+        profile += "machine: vendor/example-machine/facility\n"
+        repository = root / "vendor" / "example-machine"
+        facility = repository / "facility"
+        facility.mkdir(parents=True)
+        (repository / ".git").write_text("gitdir: ../../.git/modules/example-machine\n")
+        (facility / "identity.yaml").write_text("name: example-machine\n", encoding="utf-8")
+    else:
+        facility = root / "facility"
+        facility.mkdir()
+    (root / "profile.yml").write_text(profile, encoding="utf-8")
+    limits = facility / "limits.yaml"
+    limits.write_text(LIMITS, encoding="utf-8")
+    _write_built(root)
+    return root, limits
+
+
+def _write_built(root: Path, *, max_value: float = 10) -> Path:
+    """The build's limits database, as ``osprey build`` writes it from ``LIMITS``."""
+    built = root / "build" / "data" / "channel_limits.json"
+    built.parent.mkdir(parents=True, exist_ok=True)
+    database = {
+        "_version": "4.0",
+        CHANNEL: {"min_value": -5, "max_value": max_value, "writable": True, "confirm": True},
+        "SR:C02:QF:SP": {"min_value": 0, "max_value": 2, "writable": True, "confirm": True},
+    }
+    built.write_text(json.dumps(database), encoding="utf-8")
+    return built
+
+
+def _machine_data(value: Any = 14, **fields: Any) -> dict[str, Any]:
+    data = {
+        "kind": "machine_data",
+        "title": f"Set {CHANNEL} to {value}",
+        "origin": "agent",
+        "facts": {"attempted_value": value},
+        "subject_key": CHANNEL,
+    }
+    data.update(fields)
+    return _request(**data)
+
+
+def test_prepare_moves_the_one_bound_and_prints_the_commit(tmp_path: Path, use_fake) -> None:
+    root, limits = _limits_repo(tmp_path)
+    use_fake(_fake(_machine_data(14)))
+
+    result = _run("prepare", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert limits.read_text(encoding="utf-8") == LIMITS.replace("max_value: 10", "max_value: 14")
+    assert "max_value of SR:C01:QF:SP: 10 -> 14" in result.output
+    assert str(limits) in result.output
+    assert f"git -C {root} commit -m" in result.output
+    assert "-- facility/limits.yaml" in result.output
+    assert "osprey build, then osprey up -d" in result.output
+    assert _host_lines(root) == []
+
+
+def test_prepare_dry_run_prints_the_diff_and_writes_nothing(tmp_path: Path, use_fake) -> None:
+    root, limits = _limits_repo(tmp_path)
+    use_fake(_fake(_machine_data(-7.5)))
+
+    result = _run("prepare", REQUEST_ID, "--dry-run", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert limits.read_text(encoding="utf-8") == LIMITS
+    assert "--- a/facility/limits.yaml" in result.output
+    assert "-    min_value: -5" in result.output
+    assert "+    min_value: -7.5" in result.output
+    assert "nothing was written" in result.output
+    assert "git -C" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"facts": {"attempted_value": 7}}, "already admit"),
+        ({"facts": {"attempted_value": "high"}}, "no numeric asked value"),
+        ({"subject_key": None}, "names no channel"),
+        ({"subject_key": "SR:NOT:LISTED"}, "no record for SR:NOT:LISTED"),
+        ({"state": "accepted"}, "is accepted"),
+        ({"kind": "access"}, "not a Machine data request"),
+    ],
+)
+def test_prepare_refuses_what_is_not_preparable(
+    tmp_path: Path, use_fake, fields: dict[str, Any], reason: str
+) -> None:
+    root, limits = _limits_repo(tmp_path)
+    use_fake(_fake(_machine_data(**fields)))
+
+    result = _run("prepare", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert reason in result.output
+    assert limits.read_text(encoding="utf-8") == LIMITS
+
+
+def test_prepare_refuses_a_request_the_record_service_prepared(tmp_path: Path, use_fake) -> None:
+    url = "https://forge.example/limits/pull/7"
+    root, limits = _limits_repo(tmp_path)
+    config = yaml.safe_load((root / "build" / "config.yml").read_text(encoding="utf-8"))
+    config["requests"]["changes"] = {
+        "repository": "https://forge.example/group/limits",
+        "token_env": "LIMITS_TOKEN",
+    }
+    (root / "build" / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    change = {"prepared": url, "field": "max_value", "old": 10, "new": 14}
+    use_fake(_fake(_machine_data(14, change=change)))
+
+    result = _run("prepare", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "already prepared" in result.output
+    assert url in result.output
+    assert limits.read_text(encoding="utf-8") == LIMITS
+
+
+def test_prepare_edits_a_mounted_machine_in_its_own_repository(tmp_path: Path, use_fake) -> None:
+    root, limits = _limits_repo(tmp_path, machine=True)
+    machine = root / "vendor" / "example-machine"
+    use_fake(_fake(_machine_data(14)))
+
+    result = _run("prepare", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert limits == machine / "facility" / "limits.yaml"
+    assert "max_value: 14" in limits.read_text(encoding="utf-8")
+    assert f"machine repository {machine}" in result.output
+    assert f"git -C {machine} commit -m" in result.output
+    assert "-- facility/limits.yaml" in result.output
+    assert f"git -C {root} add -- vendor/example-machine" in result.output
+    assert f"git -C {root} commit -m" in result.output
+
+
+def test_answered_marks_an_admitted_waiting_request_accepted_then_live(
+    tmp_path: Path, use_fake
+) -> None:
+    root, _ = _limits_repo(tmp_path)
+    answers: dict[str, Any] = {
+        "requests_list": _listing(_machine_data(9)),
+        "request_get": [
+            ClientAnswer(data=_machine_data(9, state="accepted", decided_by=HOST), complete=True),
+            ClientAnswer(data=_machine_data(9, state="live", decided_by=HOST), complete=True),
+        ],
+    }
+    use_fake(FakeRecordClient(answers))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    accepted, live = _host_lines(root)
+    assert accepted["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_ACCEPTED
+    assert accepted["body"][c.REQUEST_VIA_FIELD] == "host"
+    assert live["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
+    assert live["body"][c.REQUEST_VIA_FIELD] == "host"
+    assert f"request {REQUEST_ID}: limits now admit 9 on {CHANNEL}; marked live" in result.output
+
+
+def test_answered_marks_an_accepted_request_live_only(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    accepted = _machine_data(10, state="accepted", decided_by="carol")
+    use_fake(_fake(accepted, after=_machine_data(10, state="live", decided_by="carol")))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    (line,) = _host_lines(root)
+    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
+
+
+def test_answered_leaves_what_the_limits_do_not_admit(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    live = _machine_data(3, id=c.spool_key(ALICE, "e2"), state="live")
+    client = use_fake(_fake(_machine_data(14), live))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(root) == []
+    assert client.calls_to("request_get") == []
+    assert "No request is answered by the limits." in result.output
+
+
+def test_answered_judges_by_the_built_limits_not_the_source(tmp_path: Path, use_fake) -> None:
+    root, limits = _limits_repo(tmp_path)
+    limits.write_text(LIMITS.replace("max_value: 10", "max_value: 14"), encoding="utf-8")
+    client = use_fake(_fake(_machine_data(14)))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(root) == []
+    assert client.calls_to("request_get") == []
+    assert "No request is answered by the limits." in result.output
+
+
+def test_answered_after_a_build_admits_the_value(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    _write_built(root, max_value=14)
+    answers: dict[str, Any] = {
+        "requests_list": _listing(_machine_data(14)),
+        "request_get": [
+            ClientAnswer(data=_machine_data(14, state="accepted", decided_by=HOST), complete=True),
+            ClientAnswer(data=_machine_data(14, state="live", decided_by=HOST), complete=True),
+        ],
+    }
+    use_fake(FakeRecordClient(answers))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert len(_host_lines(root)) == 2
+    assert f"limits now admit 14 on {CHANNEL}; marked live" in result.output
+
+
+def test_answered_without_built_limits_answers_nothing(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    (root / "build" / "data" / "channel_limits.json").unlink()
+    client = use_fake(_fake(_machine_data(9)))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(root) == []
+    assert client.calls_to("requests_list") == []
+    assert "the build holds no data/channel_limits.json" in result.output
+
+
+def test_answered_with_unreadable_built_limits_is_non_zero(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    (root / "build" / "data" / "channel_limits.json").write_text("{not json", encoding="utf-8")
+    use_fake(_fake(_machine_data(9)))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "The built limits could not be read" in result.output
+    assert _host_lines(root) == []
+
+
+def test_answered_with_the_record_down_is_non_zero(tmp_path: Path, use_fake) -> None:
+    root, _ = _limits_repo(tmp_path)
+    use_fake(FakeRecordClient(unavailable="connection refused"))
+
+    result = _run("answered", "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "The agent record did not answer" in result.output
+    assert _host_lines(root) == []
