@@ -6,12 +6,15 @@ function failed = mml_record_selftest(out)
 %   with the MATLAB writer, reads it back with the MATLAB reader and checks
 %   each value: isequaln, then class, shape, field order, -0, NaN payloads,
 %   handle versus name, the integer classes and the empties one by one. It
-%   writes the result of every check to OUT/selftest.txt and the SHA-256 of
-%   each source file the fixture depends on to OUT/sources.sha256. It
-%   returns the number of failed checks and stops with an error when there
-%   is one, so a batch run exits non-zero.
+%   then writes a record of many lists, OUT/many_lists.json, reads it back
+%   and writes it again, and hands the reader each text of a set that is in
+%   another form than the canonical one. It writes the result of every
+%   check and what the reader said to each such text to OUT/selftest.txt,
+%   and the SHA-256 of each source file the fixture depends on to
+%   OUT/sources.sha256. It returns the number of failed checks and stops
+%   with an error when there is one, so a batch run exits non-zero.
 %
-%   The three files are this folder's fixture. test_mml_record_fixture.py
+%   The four files are this folder's fixture. test_mml_record_fixture.py
 %   holds value_set.json byte-equal to the codec's dumps of the same values
 %   and fails "fixture is stale, re-run the self-test" when a listed source
 %   changed. To refresh the fixture, run in a fresh MATLAB
@@ -20,7 +23,7 @@ function failed = mml_record_selftest(out)
 %       addpath('<package>/tests/osprey_facility_tests/fixtures/mml_record')
 %       mml_record_selftest('<output folder>')
 %
-%   and copy the three files here.
+%   and copy the four files here.
 %
 %   Two values of the codec's set cannot exist in MATLAB and are replaced
 %   here and in the Python test alike:
@@ -152,6 +155,28 @@ catch err
         && ~exist(refused, 'file'), err.message);
 end
 
+% A record of many lists reads back equal and writes the same bytes.
+many = many_lists();
+manyFile = fullfile(out, 'many_lists.json');
+mml_record_write(manyFile, many);
+back = mml_record_read(manyFile);
+check('a record of many lists reads back equal', isequaln(many, back));
+check('a record of many lists writes the same bytes', ...
+    strcmp(mml_record_dumps(back), file_text(manyFile)));
+
+% A text in another form stops the reader, and the reader names the line.
+bad = malformed();
+refusals = cell(size(bad, 1), 1);
+for i = 1:size(bad, 1)
+    try
+        mml_record_loads(bad{i, 2});
+        refusals{i} = 'read';
+    catch err
+        refusals{i} = [err.identifier, ' ', err.message];
+    end
+    check(['refused ', bad{i, 1}], ~strcmp(refusals{i}, 'read'), refusals{i});
+end
+
 write_sources(fullfile(out, 'sources.sha256'), here, recordDir);
 failed = sum(~cellfun(@(c) c{1}, results));
 fid = fopen(fullfile(out, 'selftest.txt'), 'w');
@@ -163,6 +188,9 @@ for i = 1:numel(results)
     else
         fprintf(fid, 'FAIL %s: %s\n', results{i}{2}, results{i}{3});
     end
+end
+for i = 1:size(bad, 1)
+    fprintf(fid, 'refusal %s: %s\n', bad{i, 1}, refusals{i});
 end
 fprintf(fid, 'checks: %d\nfailed: %d\n', numel(results), failed);
 fclose(fid);
@@ -250,6 +278,48 @@ add('credential', mml_record_credential('site-01'));
         names{end + 1} = name;
         values{end + 1} = value;
     end
+end
+
+function value = many_lists()
+% A record of many lists: a row of structs, each with a name, a matrix and a
+% cell that holds a text, an integer and an empty cell.
+count = 60;
+value = cell(1, count);
+for n = 1:count
+    value{n} = struct('Name', sprintf('item-%03d', n), 'M', reshape(n + (0:5), 2, 3), ...
+        'Parts', {{sprintf('p%d', n), uint16(n), {}}});
+end
+end
+
+function cases = malformed()
+% Texts the reader refuses, by name: the lines of a text in another form than
+% the canonical one. Most open, hold or close a list out of place.
+cases = {
+    'a list never closed', {'[', ' "a"'}
+    'a nested list never closed', {'{', ' "a": [', '  "x",', '  "y"'}
+    'a list closed by a brace', {'[', ' "a"', '}'}
+    'a list closed above its level', {'{', ' "a": [', '  "x"', '}'}
+    'a list in an object in a list closed above its level', ...
+        {'[', ' {', '  "k": [', '   "x"', ' }', ']'}
+    'an item indented too deep', {'[', '  "a"', ']'}
+    'an item indented too deep after a list', {'[', ' [', '  "a"', ' ],', '   "b"', ']'}
+    'an empty list on two lines', {'[', ']'}
+    'a missing comma in a list of strings', {'[', ' "a"', ' "b"', ']'}
+    'a comma after the last string', {'[', ' "a",', ' "b",', ']'}
+    'a missing comma between two lists', ...
+        {'[', ' [', '  "a"', ' ]', ' [', '  "b"', ' ]', ']'}
+    'a line after the document', {'[', ' "a"', ']', '"x"'}
+    'a comma after the document', {'[', ' "a"', '],'}
+    'an indented first line never closed', {' [', '  "a"', ' ]'}
+    'an indented first line with a deep item', {' [', '  "a"', ']'}
+    'an indented first line closed at the margin', {' [', ' "a"', ']'}
+    'an empty line in a list', {'[', '', ']'}
+    'a string in a list that is not closed', {'[', ' "a', ']'}
+    'a number with a leading zero in a list', {'[', ' 07', ']'}
+    };
+for n = 1:size(cases, 1)
+    cases{n, 2} = [strjoin(cases{n, 2}, newline), newline];
+end
 end
 
 function h = captured_function(k)

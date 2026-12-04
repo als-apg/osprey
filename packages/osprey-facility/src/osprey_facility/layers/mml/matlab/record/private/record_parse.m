@@ -21,6 +21,14 @@ count = numel(lines);
 indent = zeros(1, count);
 content = cell(1, count);
 comma = false(1, count);
+% closer(row) is the first line after ROW that is indented as ROW or less, or 0
+% when there is none: where the container a line opens must close. One pass
+% finds it for every line: PENDING holds the lines not yet closed, each
+% indented more than the one before it, and a line closes every one of them
+% that is indented as it is or more.
+closer = zeros(1, count);
+pending = zeros(1, count);
+depth = 0;
 for row = 1:count
     line = lines{row};
     first = find(line ~= ' ', 1);
@@ -28,6 +36,12 @@ for row = 1:count
         fail(row, 'is empty');
     end
     indent(row) = first - 1;
+    while depth > 0 && indent(pending(depth)) >= indent(row)
+        closer(pending(depth)) = row;
+        depth = depth - 1;
+    end
+    depth = depth + 1;
+    pending(depth) = row;
     if line(end) == ','
         comma(row) = true;
         line = line(1:end - 1);
@@ -99,7 +113,16 @@ end
 
     function [value, next] = list(at, level)
         % The closing line is the first line after AT at this level or above.
-        stop = at + find(indent(at + 1:end) <= level, 1);
+        % A line that opens a list is at its level, so the table states it;
+        % only a first line that is indented is not, and that one is scanned.
+        if indent(at) == level
+            stop = closer(at);
+            if stop == 0
+                stop = [];
+            end
+        else
+            stop = at + find(indent(at + 1:end) <= level, 1);
+        end
         if isempty(stop)
             fail(at, 'opens a list that is never closed');
         end

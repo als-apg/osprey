@@ -246,5 +246,45 @@ pass datetime format and zone
 pass the credential marker
 pass the read value writes the same bytes
 pass an unlisted class is refused
-checks: 246
+pass a record of many lists reads back equal
+pass a record of many lists writes the same bytes
+pass refused a list never closed
+pass refused a nested list never closed
+pass refused a list closed by a brace
+pass refused a list closed above its level
+pass refused a list in an object in a list closed above its level
+pass refused an item indented too deep
+pass refused an item indented too deep after a list
+pass refused an empty list on two lines
+pass refused a missing comma in a list of strings
+pass refused a comma after the last string
+pass refused a missing comma between two lists
+pass refused a line after the document
+pass refused a comma after the document
+pass refused an indented first line never closed
+pass refused an indented first line with a deep item
+pass refused an indented first line closed at the margin
+pass refused an empty line in a list
+pass refused a string in a list that is not closed
+pass refused a number with a leading zero in a list
+refusal a list never closed: mml_record:format line 1 of the record opens a list that is never closed
+refusal a nested list never closed: mml_record:format line 2 of the record opens a list that is never closed
+refusal a list closed by a brace: mml_record:format line 3 of the record should close with "]"
+refusal a list closed above its level: mml_record:format line 4 of the record should close with "]"
+refusal a list in an object in a list closed above its level: mml_record:format line 5 of the record should close with "]"
+refusal an item indented too deep: mml_record:format line 2 of the record is not indented as a list item
+refusal an item indented too deep after a list: mml_record:format line 5 of the record is not indented as a list item
+refusal an empty list on two lines: mml_record:format line 2 of the record closes an empty container, which is written on one line
+refusal a missing comma in a list of strings: mml_record:format line 3 of the record has the separators out of place
+refusal a comma after the last string: mml_record:format line 3 of the record has the separators out of place
+refusal a missing comma between two lists: mml_record:format line 7 of the record has the separators out of place
+refusal a line after the document: mml_record:format line 4 of the record follows the end of the document
+refusal a comma after the document: mml_record:format line 3 of the record ends the document with ","
+refusal an indented first line never closed: mml_record:format line 1 of the record opens a list that is never closed
+refusal an indented first line with a deep item: mml_record:format line 2 of the record is not indented as a list item
+refusal an indented first line closed at the margin: mml_record:format a record is an object with the keys record and value
+refusal an empty line in a list: mml_record:format line 2 of the record is empty
+refusal a string in a list that is not closed: mml_record:format line 2 of the record holds a string that is not closed
+refusal a number with a leading zero in a list: mml_record:format line 2 of the record holds no value of the record
+checks: 267
 failed: 0

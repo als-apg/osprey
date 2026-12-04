@@ -5,12 +5,21 @@
 codec's tests written by the MATLAB writer (``value_set.json``), the result of
 each check the self-test made after reading it back with the MATLAB reader
 (``selftest.txt``), and the SHA-256 of each source file the fixture depends on
-(``sources.sha256``).
+(``sources.sha256``). It also holds a record of many lists the MATLAB writer
+wrote after the MATLAB reader had read it (``many_lists.json``), and, in
+``selftest.txt``, what the reader said to each text of a set that is in
+another form than the canonical one.
 
 These tests hold that fixture without MATLAB:
 
 - ``value_set.json`` is byte-equal to :func:`record.dumps` of the same values,
   built here from the codec tests' :data:`VALUE_SET`, never from the fixture;
+- ``many_lists.json`` is byte-equal to :func:`record.dumps` of the same value,
+  built here, and the self-test read it back equal and wrote it the same, so
+  what the reader makes of a record of many lists is held, whatever way it
+  finds where a list ends;
+- the reader refused each text of the set with the words and the line number
+  stated here;
 - the self-test passed every check, and made each check the plan asks for;
 - the sources the fixture was made from are the sources in this tree, or the
   fixture is stale and the self-test must be run again.
@@ -22,10 +31,19 @@ import hashlib
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from osprey_facility.layers.mml import record
-from osprey_facility.layers.mml.record import Datetime, Sparse, scalar_struct
+from osprey_facility.layers.mml.record import (
+    Cell,
+    Datetime,
+    Numeric,
+    Sparse,
+    char,
+    numeric,
+    scalar_struct,
+)
 from osprey_facility_tests.test_mml_record import VALUE_SET
 
 #: The fixture folder.
@@ -103,6 +121,8 @@ REQUIRED_CHECKS = (
         "the credential marker",
         "the read value writes the same bytes",
         "an unlisted class is refused",
+        "a record of many lists reads back equal",
+        "a record of many lists writes the same bytes",
     ]
     + [
         f"integer class {c}"
@@ -123,7 +143,63 @@ REQUIRED_CHECKS = (
     ]
 )
 
+#: The items of the record of many lists.
+MANY = 60
+
+#: What the reader says to each text in another form, by the text's name in the
+#: self-test: the error's identifier and its message. The line is the one the
+#: reader stops at. The last but three is read as a list by the parser, since
+#: only its first line is out of place, and refused as no record after it.
+_FORMAT = "mml_record:format line {} of the record {}"
+REFUSALS = {
+    "a list never closed": _FORMAT.format(1, "opens a list that is never closed"),
+    "a nested list never closed": _FORMAT.format(2, "opens a list that is never closed"),
+    "a list closed by a brace": _FORMAT.format(3, 'should close with "]"'),
+    "a list closed above its level": _FORMAT.format(4, 'should close with "]"'),
+    "a list in an object in a list closed above its level": _FORMAT.format(
+        5, 'should close with "]"'
+    ),
+    "an item indented too deep": _FORMAT.format(2, "is not indented as a list item"),
+    "an item indented too deep after a list": _FORMAT.format(5, "is not indented as a list item"),
+    "an empty list on two lines": _FORMAT.format(
+        2, "closes an empty container, which is written on one line"
+    ),
+    "a missing comma in a list of strings": _FORMAT.format(3, "has the separators out of place"),
+    "a comma after the last string": _FORMAT.format(3, "has the separators out of place"),
+    "a missing comma between two lists": _FORMAT.format(7, "has the separators out of place"),
+    "a line after the document": _FORMAT.format(4, "follows the end of the document"),
+    "a comma after the document": _FORMAT.format(3, 'ends the document with ","'),
+    "an indented first line never closed": _FORMAT.format(1, "opens a list that is never closed"),
+    "an indented first line with a deep item": _FORMAT.format(2, "is not indented as a list item"),
+    "an indented first line closed at the margin": (
+        "mml_record:format a record is an object with the keys record and value"
+    ),
+    "an empty line in a list": _FORMAT.format(2, "is empty"),
+    "a string in a list that is not closed": _FORMAT.format(2, "holds a string that is not closed"),
+    "a number with a leading zero in a list": _FORMAT.format(2, "holds no value of the record"),
+}
+#: The self-test checks that each of them was refused.
+REQUIRED_CHECKS += [f"refused {name}" for name in REFUSALS]
+
 STALE = "fixture is stale, re-run the self-test"
+
+
+def _many_lists() -> record.Value:
+    """The record of many lists, as the self-test builds it."""
+    items = []
+    for n in range(1, MANY + 1):
+        matrix = [[n, n + 2, n + 4], [n + 1, n + 3, n + 5]]
+        parts = Cell((1, 3), (char(f"p{n}"), Numeric("uint16", (1, 1), (n,)), Cell((0, 0), ())))
+        items.append(
+            scalar_struct(
+                {
+                    "Name": char(f"item-{n:03d}"),
+                    "M": numeric(np.array(matrix, dtype=float)),
+                    "Parts": parts,
+                }
+            )
+        )
+    return Cell((1, MANY), tuple(items))
 
 
 def _expected_values() -> dict[str, record.Value]:
@@ -181,10 +257,24 @@ class TestTheBytes:
             assert type(value) is type(VALUE_SET[name])
             assert value.size == VALUE_SET[name].size
 
+    def test_the_record_of_many_lists_is_the_codecs_bytes(self):
+        """What the writer wrote from the reader's value is dumps() of the value built here."""
+        expected = record.dumps(_many_lists())
+        actual = (FIXTURE / "many_lists.json").read_bytes()
+        if actual != expected:
+            differences = record.compare(_many_lists(), record.loads(actual))
+            shown = "; ".join(f"{d.path}: {d.what}" for d in differences[:10])
+            pytest.fail(f"the record of many lists differs: {shown or 'layout'}")
+
+    def test_the_record_of_many_lists_holds_many_lists(self):
+        text = (FIXTURE / "many_lists.json").read_text(encoding="ascii")
+        opened = sum(line.endswith("[") for line in text.splitlines())
+        assert opened > 10 * MANY
+
     def test_the_fixture_names_no_host_path(self):
         text = "".join(
             (FIXTURE / name).read_text(encoding="ascii")
-            for name in ("value_set.json", "selftest.txt", "sources.sha256")
+            for name in ("value_set.json", "many_lists.json", "selftest.txt", "sources.sha256")
         )
         assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
 
@@ -200,6 +290,16 @@ class TestTheSelfTest:
         passed, _, _ = checks
         missing = [c for c in REQUIRED_CHECKS if c not in passed]
         assert missing == []
+
+    def test_the_reader_refused_each_text_with_its_words_and_line(self, checks):
+        """A change of how the reader finds a list's end changes no refusal."""
+        _, _, keys = checks
+        said = {
+            key[len("refusal ") :]: value
+            for key, value in keys.items()
+            if key.startswith("refusal ")
+        }
+        assert said == REFUSALS
 
     def test_the_report_names_the_matlab_release(self, checks):
         _, _, keys = checks
