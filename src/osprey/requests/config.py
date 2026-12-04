@@ -42,7 +42,7 @@ ENABLED_KEY = "requests.enabled"
 MIRROR_TRACKER_KEY = "requests.mirror.tracker"
 
 #: The name of the environment variable holding the mirror's token.
-MIRROR_TOKEN_ENV_KEY = "requests.mirror.token_env"  # noqa: S105 - a config key, not a secret
+MIRROR_TOKEN_ENV_KEY = "requests.mirror.token_env"  # noqa: S105 -- a config key, not a secret
 
 #: The feature is on in a deployment that does not spell the switch.
 DEFAULT_ENABLED = True
