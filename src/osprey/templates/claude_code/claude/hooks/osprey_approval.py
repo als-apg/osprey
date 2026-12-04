@@ -5,7 +5,7 @@ name: Human Approval Gate
 description: Requires human approval for dangerous operations based on per-tool policy
 summary: Requires human approval for dangerous operations
 event: PreToolUse, PostToolUse, PostToolUseFailure, Stop, StopFailure
-tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
+tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, setup_patch, request_file, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
 safety_layer: 2
 ---
 
@@ -137,6 +137,16 @@ ahead of the write posture and the approval section, and by neither: every call
 is put to a person, bound to the declared digests of its inputs, and the stamp
 names `approver: human`. It is refused, never asked, in a dispatch job and under
 a permission mode in which the harness shows no prompt.
+
+The framework declares one confirm tool of its own there: the agent's request
+filing tool (`mcp__osprey_workspace__request_file`). Its declaration names a
+`builder` instead of a template, because a template can neither list the
+call's facts nor show a long value whole. The prompt lists the kind, title,
+text, subject, one line per fact and the mirror tracker when one is set, with
+no application header, and the call is bound to its whole input, each field
+the agent left out at the tool's default. Input the prompt could not show whole
+is refused before anyone is asked; the tool's caps are derived from the same
+limits, so a call the tool accepts is never refused here.
 
 ## The write switch's position
 
@@ -4297,6 +4307,29 @@ def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
     return "\n".join([*header, "", rendered])
 
 
+#: The ``builder`` of the framework's request filing confirm (see "Application tools").
+_REQUEST_BUILDER = "request"
+
+
+def _request_confirm(entry, kept):
+    """The request filing call's whole input and its prompt, or :class:`_AppRefused`.
+
+    The prompt is the framework's own (no application header): every field the
+    call files, one line per fact, and the mirror tracker the declaration names.
+    """
+    kinds = entry.get("kinds")
+    if not isinstance(kinds, list) or not all(isinstance(k, str) for k in kinds):
+        raise _AppRefused("refused", "the declaration names no request kinds")
+    tracker = entry.get("mirror_tracker")
+    if tracker is not None and not isinstance(tracker, str):
+        raise _AppRefused("refused", "the declaration's mirror tracker is not text")
+    try:
+        request = _prompt_render.request_confirm_input(kept, kinds)
+        return request, _prompt_render.render_request_prompt(request, mirror_tracker=tracker)
+    except _prompt_render.PromptTemplateError as exc:
+        raise _AppRefused("refused", str(exc)) from exc
+
+
 def _app_confirm(hook_input, tool_name, tool_input, entry):
     """Put an application confirm tool's call to a person, or refuse it. Does not return.
 
@@ -4337,9 +4370,16 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
         if not isinstance(bind, dict) or bind.get("state_fields"):
             raise _AppRefused("refused", "the declaration's bind is not a set of input digests")
         kept = _bound_input(tool_input, {})
+        builder = entry.get("builder")
+        reason = None
+        if builder == _REQUEST_BUILDER:
+            kept, reason = _request_confirm(entry, kept)
+        elif builder is not None:
+            raise _AppRefused("refused", f"the declaration names an unknown builder {builder!r}")
         binding: dict = {}
         _bind_input_digests(bind, kept, binding)
-        reason = _app_confirm_prompt(entry, tool_name, kept)
+        if reason is None:
+            reason = _app_confirm_prompt(entry, tool_name, kept)
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4357,7 +4397,7 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
 
     log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
     _emit_ask(
-        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        build_approval_output(str(reason), hook_input, None, _bound_input(kept, binding)),
         hook_input,
         binding,
     )

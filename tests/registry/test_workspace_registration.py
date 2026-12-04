@@ -37,18 +37,44 @@ _TOOLS_DIR = (
 #: is asked for even in a deployment that auto-allows the rest of the package.
 _DELIBERATELY_PROMPTED = {"add_panel_to_rail", "remove_panel_from_rail", "register_panel"}
 
+#: The agent's request filing tool: it files under the person's login, so every
+#: call goes to the person (D20). Registered only where the render offers it.
+_REQUEST_TOOL = "request_file"
+
 
 def _registered_tool_names() -> set[str]:
-    """Short names of every ``@mcp.tool()`` under the workspace tools package."""
+    """Short names of every tool under the workspace tools package.
+
+    A tool registers either by ``@mcp.tool()`` or, when the render gates it, by
+    a ``server.tool(fn, name="...")`` call in its module's ``register()``.
+    """
     names: set[str] = set()
     for path in sorted(_TOOLS_DIR.rglob("*.py")):
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
-                names.add(node.name)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
+                    names.add(node.name)
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "tool"
+            ):
+                for keyword in node.keywords:
+                    if keyword.arg == "name":
+                        names.add(ast.literal_eval(_resolved(tree, keyword.value)))
     return names
+
+
+def _resolved(tree: ast.Module, value: ast.expr) -> ast.expr:
+    """A module-level constant's value node, for ``name=TOOL_NAME``."""
+    if isinstance(value, ast.Name):
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == value.id for target in node.targets
+            ):
+                return node.value
+    return value
 
 
 @pytest.fixture(scope="module")
@@ -76,8 +102,13 @@ def test_no_listed_name_is_a_tool_the_package_does_not_have(sdef, registered) ->
 
 
 def test_the_prompted_set_is_exactly_the_declared_one(sdef) -> None:
-    """``permissions_ask`` holds the rail verbs plus the config editor, nothing else."""
-    assert set(sdef.permissions_ask) == _DELIBERATELY_PROMPTED | {"setup_patch"}
+    """``permissions_ask`` holds the rail verbs, the config editor and the request tool."""
+    assert set(sdef.permissions_ask) == _DELIBERATELY_PROMPTED | {"setup_patch", _REQUEST_TOOL}
+
+
+def test_the_render_gated_registration_is_seen_by_the_scan(registered) -> None:
+    """The request tool registers through ``register()``; the scan must still find it."""
+    assert _REQUEST_TOOL in registered
 
 
 def test_every_prompted_tool_has_its_approval_hook(sdef) -> None:

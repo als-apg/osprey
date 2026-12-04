@@ -440,6 +440,7 @@ class TestTemplateManifest:
         expected_hooks = {
             "hook_config.json",
             "osprey_approval.py",
+            "osprey_canopy_request.py",
             "osprey_cf_feedback_capture.py",
             "osprey_config_drift.py",
             "osprey_control_context.py",

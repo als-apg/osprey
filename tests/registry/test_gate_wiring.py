@@ -633,6 +633,7 @@ _APPROVAL_RULE_TABLE: frozenset[tuple[str, str, str, int]] = frozenset(
         ("osprey_workspace", "pre", "mcp__osprey_workspace__add_panel_to_rail", 5),
         ("osprey_workspace", "pre", "mcp__osprey_workspace__remove_panel_from_rail", 5),
         ("osprey_workspace", "pre", "mcp__osprey_workspace__register_panel", 5),
+        ("osprey_workspace", "pre", "mcp__osprey_workspace__request_file", 5),
         ("ariel", "pre", "mcp__ariel__entry_create", 5),
         ("ariel", "pre", "mcp__ariel__entry_publish", 5),
         ("osprey_facility_knowledge", "pre", "mcp__osprey_facility_knowledge__draft_concept", 5),

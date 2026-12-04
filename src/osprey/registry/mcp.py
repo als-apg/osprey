@@ -173,6 +173,149 @@ class ServerDefinition:
 
 
 # ---------------------------------------------------------------------------
+# The agent's request filing tool
+# ---------------------------------------------------------------------------
+
+#: The ``osprey_workspace`` tool with which the agent files a request.
+REQUEST_TOOL = "request_file"
+#: The ctx key that offers :data:`REQUEST_TOOL` (:func:`request_tool_offered`).
+REQUEST_TOOL_KEY = "request_tool_offered"
+
+
+def request_tool_offered(config: Mapping[str, Any] | None) -> bool:
+    """Whether a render of *config* offers the agent's request filing tool.
+
+    Offered where Requests are on (``requests.enabled``) and a person can be
+    behind the login: the deployment puts a login wall in front of its
+    terminals. Without a wall nobody signs in, so the build knows no person is
+    behind any login (D5). Which login a person is behind is the record's
+    answer, read by the tool on every call; this is only what the build knows.
+    The render (``claude_code.config_derived_context``) and the workspace
+    server read this one predicate, so the two cannot disagree.
+
+    ``modules.web_terminals.enabled`` is deliberately not read: every login
+    render is attached to its deployment, which pins that key to ``False``
+    in the login's own config (it runs no terminal tier of its own), while
+    the wall's ``auth`` stanza is inherited from the deployment. The logins
+    people sign in to are exactly those renders.
+    """
+    from osprey.deployment.web_terminals.roster import as_dict, auth_is_enforced
+    from osprey.requests.config import requests_enabled
+
+    if not isinstance(config, Mapping) or not requests_enabled(config):
+        return False
+    web_terminals = as_dict(as_dict(config.get("modules")).get("web_terminals"))
+    return auth_is_enforced(web_terminals)
+
+
+#: The filing tool's full name, as the approval hook and the ask stamp name it.
+REQUEST_TOOL_FULL_NAME = f"mcp__osprey_workspace__{REQUEST_TOOL}"
+#: The approved field that binds a filing call to the input its prompt showed.
+REQUEST_CONFIRM_FIELD = "approved_request_sha256"
+#: Every input field of the filing tool; the confirmation is bound to all of them.
+REQUEST_CONFIRM_OVER: tuple[str, ...] = ("kind", "title", "text", "subject_key", "facts")
+#: The prompt builder the approval hook runs for the filing tool's confirm.
+REQUEST_CONFIRM_BUILDER = "request"
+
+
+def request_tool_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The framework's confirm declaration for the filing tool, keyed by its full name.
+
+    Empty where the render does not offer the tool (:func:`request_tool_offered`).
+    The render writes it into ``hook_config.json``'s ``app_confirms`` beside the
+    applications' own, so the approval hook puts every call to a person,
+    whatever the approval section, a session allow rule or a per-tool skip says,
+    and refuses it in a dispatch job or a session that shows no prompt (D20).
+    The declaration names the hook's request prompt builder rather than a
+    template, binds the call to its whole input, lists the kinds the agent may
+    file, and names the mirror tracker when one is set.
+    """
+    if not request_tool_offered(config):
+        return {}
+    from osprey.requests.config import requests_settings
+    from osprey.requests.state import KIND_NOTICE, KINDS
+
+    return {
+        REQUEST_TOOL_FULL_NAME: {
+            "app": "osprey",
+            "builder": REQUEST_CONFIRM_BUILDER,
+            "kinds": [kind for kind in KINDS if kind != KIND_NOTICE],
+            "mirror_tracker": requests_settings(config).mirror_tracker,
+            "bind": {
+                "input_digests": [
+                    {"field": REQUEST_CONFIRM_FIELD, "over": list(REQUEST_CONFIRM_OVER)}
+                ]
+            },
+            "errors": {
+                "refused": "Shorten or correct the request and call request_file again.",
+                "unreachable": "Tell the person the request was not filed.",
+            },
+        }
+    }
+
+
+# ---------------------------------------------------------------------------
+# A CANOPY share files its Publish request (D21)
+# ---------------------------------------------------------------------------
+
+#: The CANOPY tool with which the agent asks for a panel to be shared, by the
+#: full name the approval hook and the hook step name it. The tool is upstream
+#: and unchanged; only the framework's declaration and hook step are added.
+CANOPY_PUSH_TOOL_FULL_NAME = "mcp__canopy__request_push"
+
+#: The prompt of the push's confirm, over the call's input. The tool takes the
+#: panel (``id``), the library directory (``target_dir``) and a note for the
+#: reviewer; the template names all three.
+_CANOPY_PUSH_PROMPT = (
+    "Share the panel {{ input.id }} with every login.\n"
+    'Library directory: {{ input.target_dir | default("(not given)") }}\n'
+    'Note for the reviewer: {{ input.note | default("(none)") }}\n'
+    "\n"
+    "An administrator reviews the panel before it reaches the library. A Publish "
+    "request is filed for you, and you can follow it under Requests."
+)
+
+
+def _template_literal(text: str) -> str:
+    """*text* made safe as literal prompt-template text: no brace survives."""
+    return text.replace("{", "(").replace("}", ")")
+
+
+def canopy_push_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The framework's confirm declaration for CANOPY's push tool, keyed by its full name.
+
+    Present exactly where the filing tool's is (:func:`request_tool_offered`):
+    Requests on and a person behind the login, so a confirmed push can file
+    its Publish request (D21). The approval hook then puts every push to a
+    person, whatever a session allow rule or a per-tool skip says, and refuses
+    it in a dispatch job or a session that shows no prompt. The prompt names
+    the panel and, when one is set, the mirror tracker the request is posted
+    to. No input digest is bound: CANOPY reads no ``approved_*`` field, and
+    the call runs with exactly the input the prompt showed.
+    """
+    if not request_tool_offered(config):
+        return {}
+    from osprey.requests.config import requests_settings
+
+    prompt = _CANOPY_PUSH_PROMPT
+    tracker = requests_settings(config).mirror_tracker
+    if tracker:
+        prompt += f"\nThe request is also posted to {_template_literal(tracker)}."
+    return {
+        CANOPY_PUSH_TOOL_FULL_NAME: {
+            "app": "canopy",
+            "prompt": prompt,
+            "mirror_tracker": tracker,
+            "bind": {},
+            "errors": {
+                "refused": "Tell the person the panel was not shared, and why.",
+                "unreachable": "Tell the person the panel was not shared.",
+            },
+        }
+    }
+
+
+# ---------------------------------------------------------------------------
 # Hook helpers (reduce repetition in FRAMEWORK_SERVERS)
 # ---------------------------------------------------------------------------
 
@@ -492,15 +635,26 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # uses: the approval hook and the SDK's disallow engine match tool
         # names exactly, so an alternation group would gate nothing — and it is
         # the only shape check_config_keys.py's matcher extractor can read.
+        # request_file files a request for the person in the session, under
+        # their login: an acting tool, so plan mode and the headless floor
+        # refuse it, and every call goes to the person (D20). The server
+        # registers it only where request_tool_offered() holds; its ask row
+        # and hook rule render either way, so no floor depends on the key.
         permissions_ask=[
             "setup_patch",
             "add_panel_to_rail",
             "remove_panel_from_rail",
             "register_panel",
+            REQUEST_TOOL,
         ],
+        optional_tools={REQUEST_TOOL: OptionalTool(REQUEST_TOOL_KEY)},
         hooks_pre=[
             HookRule(
                 matcher="mcp__osprey_workspace__setup_patch",
+                hooks=[_APPROVAL],
+            ),
+            HookRule(
+                matcher=f"mcp__osprey_workspace__{REQUEST_TOOL}",
                 hooks=[_APPROVAL],
             ),
             HookRule(

@@ -108,6 +108,9 @@ ERROR_CLASS_MAP = {
     # The bridge could not read its plan registry; the next add can succeed.
     "plan_registry_unreadable": "Connection",
     "abort_pause_timeout": "Connection",
+    # A filed request did not show in the record within the read-back bound:
+    # it may still appear, so the agent tells the person it is not confirmed.
+    "not_confirmed": "Connection",
     # The health checker's own worker is wedged; the report will come back.
     "health_suppressed": "Connection",
     # The ARIEL statement ran past its deadline, like timeout_error.
@@ -169,6 +172,8 @@ ERROR_CLASS_MAP = {
     "popped_out": "Validation",
     # The reviewer refused this code: revise it and resubmit.
     "review_blocked": "Validation",
+    # A request whose input is out of bounds: shorten it, nothing is cut.
+    "invalid_input": "Validation",
     # ---- Data: a lookup that missed. Report what was asked for and that
     # nothing was found; suggest refining.
     "not_found": "Data",
@@ -232,6 +237,11 @@ ERROR_CLASS_MAP = {
     # A run outside this conversation's shortened answers: the read is scoped
     # to them, and no other route to the record is the fix.
     "not_permitted": "Safety",
+    # Requests: no person is behind this login, no person confirmed the call,
+    # or a request rule refused it. Tell the person it was not filed.
+    "not_a_person": "Safety",
+    "not_confirmed_by_person": "Safety",
+    "refused": "Safety",
     # ---- Internal: an OSPREY-side fault an operator has to fix — missing
     # config, missing dependency, a bridge or gallery that answered with an
     # error of its own. Report verbatim; name the service from the envelope.
@@ -254,6 +264,8 @@ ERROR_CLASS_MAP = {
     # optimizer_conflict or validation_error instead.
     "optimizer_error": "Internal",
     "phoebus_error": "Internal",
+    # The spool did not store a request: nothing was filed.
+    "not_written": "Internal",
     "phoebus_open_failed": "Internal",
     "gallery_error": "Internal",
     # Bluesky bridge refusals that need an operator.

@@ -305,6 +305,9 @@ never names it.
 - ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened (dispatched runs only).
 - ``provenance_locator`` -- Return the telemetry coordinates (session id, service name, time
   window) that locate this session in the agent record, for a filed issue to carry.
+- ``request_file`` -- File a request for a person on the deployment's side (access, machine
+  data, an environment change, a problem). The person confirms every call. Registered only
+  where Requests are on and a person can be behind the login.
 
 **Setup / Diagnostics:**
 

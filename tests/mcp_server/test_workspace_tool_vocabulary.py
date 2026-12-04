@@ -19,8 +19,10 @@ import pytest
 
 @pytest.fixture(scope="module")
 def workspace_tools() -> dict:
-    """Every tool registered on the workspace MCP server, keyed by name."""
-    from osprey.mcp_server.workspace.server import mcp
+    """Every tool the workspace MCP server registers on some render, keyed by name."""
+    from fastmcp import FastMCP
+
+    from osprey.mcp_server.workspace.server import mcp, register_request_tool
     from osprey.mcp_server.workspace.tools import (  # noqa: F401  (import = register)
         archiver_downsample,
         artifact_export,
@@ -41,7 +43,13 @@ def workspace_tools() -> dict:
         submit_response,
     )
 
-    return {t.name: t for t in asyncio.run(mcp.list_tools())}
+    tools = {t.name: t for t in asyncio.run(mcp.list_tools())}
+    # request_file is registered only on a render that offers it; offer it here.
+    probe = FastMCP("probe")
+    walled = {"enabled": True, "auth": {"method": "password"}}
+    assert register_request_tool(probe, {"modules": {"web_terminals": walled}})
+    tools.update({t.name: t for t in asyncio.run(probe.list_tools())})
+    return tools
 
 
 def test_no_tool_uses_the_data_prefix(workspace_tools):

@@ -454,6 +454,12 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
     )
     from osprey.facility.views.facts import hook_measurement, read_facts
     from osprey.mcp_server.http import phoebus_bridge_default
+    from osprey.registry.mcp import (
+        REQUEST_TOOL_KEY,
+        canopy_push_confirm,
+        request_tool_confirm,
+        request_tool_offered,
+    )
     from osprey_connectors.types import connector_transport
     from osprey_connectors.workspace import agent_data_base_dir
 
@@ -569,6 +575,10 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # resolve_servers reads it to withhold the tool, and the logbook
         # templates read it to leave the tool and its SQL guidance out.
         "ariel_sql_tool": ariel_sql_tool,
+        # Whether the workspace server offers the agent's request filing tool:
+        # Requests on and a login wall in front of the terminals (D5, D20).
+        # The server reads the same predicate from the rendered config.
+        REQUEST_TOOL_KEY: request_tool_offered(config),
         # The ARIEL read tools the demo CLAUDE.md tells the main
         # agent never to call itself, from the static registry entry (never
         # create_server(), which has start-up side effects).
@@ -642,7 +652,13 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         "app_approvals": _app_approvals(config),
         # Each application confirm tool's declaration, keyed the same way: the
         # tools the approval hook puts to a person on every call.
-        "app_confirms": _app_declarations(config, "confirm"),
+        # The framework adds its own: the agent's request filing tool (D20)
+        # and CANOPY's push, whose confirmed call files a Publish request (D21).
+        "app_confirms": {
+            **_app_declarations(config, "confirm"),
+            **request_tool_confirm(config),
+            **canopy_push_confirm(config),
+        },
         "app_error_types": _app_error_types(config),
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
@@ -2069,6 +2085,61 @@ def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, lis
 _APPROVAL_OUTCOME_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py"'
 
 
+#: The hook step that files a confirmed CANOPY push's Publish request (D21),
+#: its rendered path and the ctx key that says whether this render carries it.
+CANOPY_REQUEST_SCRIPT = "osprey_canopy_request.py"
+_CANOPY_REQUEST_OUTPUT = f".claude/hooks/{CANOPY_REQUEST_SCRIPT}"
+CANOPY_REQUEST_CTX_KEY = "canopy_request_step"
+
+
+def canopy_request_step_on(ctx: Mapping[str, Any]) -> bool:
+    """Whether the render wires the CANOPY push's Publish request step.
+
+    Both halves of D21 have to be there: the framework's confirm declaration
+    for the push (present only where Requests are on, see
+    :func:`osprey.registry.mcp.canopy_push_confirm`), and a wired server whose
+    approval hook gates the push, so the declaration is what puts the call to
+    a person. Without either, nothing would stand behind "a person confirmed
+    it", and the step is neither wired nor shipped.
+
+    Args:
+        ctx: The render context, after ``wired_servers`` is set.
+    """
+    from osprey.registry.mcp import CANOPY_PUSH_TOOL_FULL_NAME
+
+    confirms = ctx.get("app_confirms")
+    if not isinstance(confirms, Mapping) or CANOPY_PUSH_TOOL_FULL_NAME not in confirms:
+        return False
+    for server in ctx.get("wired_servers") or []:
+        if not server.get("enabled"):
+            continue
+        for rule in server.get("hooks_pre") or []:
+            if rule.get("matcher") != CANOPY_PUSH_TOOL_FULL_NAME:
+                continue
+            if any(
+                _hook_name_of_command(hook.get("command", "")) == "approval"
+                for hook in rule.get("hooks") or []
+            ):
+                return True
+    return False
+
+
+def canopy_request_rule() -> dict:
+    """The ``PostToolUse`` rule that runs the Publish request step after a push."""
+    from osprey.registry.mcp import CANOPY_PUSH_TOOL_FULL_NAME
+
+    return {
+        "matcher": CANOPY_PUSH_TOOL_FULL_NAME,
+        "hooks": [
+            {
+                "type": "command",
+                "command": f'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{CANOPY_REQUEST_SCRIPT}"',
+                "timeout": 5,
+            }
+        ],
+    }
+
+
 def _approval_outcome_rules(wired_servers: Iterable[dict]) -> list[dict]:
     """One ``PostToolUse`` / ``PostToolUseFailure`` rule per approval matcher.
 
@@ -3037,6 +3108,11 @@ def create_claude_code_integration(
     ctx["wired_servers"] = _servers_with_selected_hooks(ctx)
     _extend_execute_approval_budget(ctx["wired_servers"], ctx.get("code_review_deadline_s"))
     ctx["approval_outcome_hooks"] = _approval_outcome_rules(ctx["wired_servers"])
+    # The CANOPY push's Publish request step (D21): wired, and its script
+    # shipped, exactly where the push is confirmed by a person.
+    ctx[CANOPY_REQUEST_CTX_KEY] = canopy_request_step_on(ctx)
+    if ctx[CANOPY_REQUEST_CTX_KEY]:
+        ctx["framework_post_hooks"] = [*ctx["framework_post_hooks"], canopy_request_rule()]
 
     # Build-time safety lint: refuse to render a profile in which any
     # write-capable built-in (WRITE_CAPABLE_BUILTINS) is neither hard-denied nor
@@ -3156,7 +3232,14 @@ def create_claude_code_integration(
                 # and the edit guard also leave a render with no manifest
                 # filter, which would otherwise copy them with nothing to serve.
                 selected = ctx.get("selected_hooks") or []
-                if (
+                if dst_rel == _CANOPY_REQUEST_OUTPUT:
+                    # Shipped with its rule and only with it, manifest or not:
+                    # the confirm declaration decides, not the hook selection.
+                    if not ctx.get(CANOPY_REQUEST_CTX_KEY):
+                        if dst_file.exists():
+                            dst_file.unlink()
+                        continue
+                elif (
                     (allowed_outputs is not None and dst_rel not in allowed_outputs)
                     or (
                         dst_rel == _WATCHDOG_TRIGGER_OUTPUT
@@ -3357,6 +3440,11 @@ def regenerate_claude_code(
         claude_code_files = sorted(allowed_outputs)
     else:
         claude_code_files = manifest_mod.get_tracked_files(preset, project_dir)
+    # The CANOPY push's Publish request step follows the confirm declaration,
+    # not the manifest's hook selection, so the manifest never names it: track
+    # it here, or a regen would report the file it ships as new.
+    if _CANOPY_REQUEST_OUTPUT not in claude_code_files:
+        claude_code_files.append(_CANOPY_REQUEST_OUTPUT)
     agents_dir = project_dir / ".claude" / "agents"
     if agents_dir.exists():
         for agent_file in agents_dir.iterdir():

@@ -60,5 +60,35 @@ def create_server() -> FastMCP:
             submit_response,
         )
 
+    register_request_tool(mcp, _rendered_config())
+
     logger.info("Workspace MCP server initialised with all tools registered")
     return mcp
+
+
+def _rendered_config() -> dict:
+    """The rendered config this server runs under (empty when it cannot be read)."""
+    from osprey_connectors.workspace import load_osprey_config
+
+    return load_osprey_config()
+
+
+def register_request_tool(server: FastMCP, config: dict | None) -> bool:
+    """Register the agent's request filing tool where the render offers it.
+
+    The predicate is the one the render's permission rows follow
+    (:func:`osprey.registry.mcp.request_tool_offered`), so a render where
+    Requests are off, or where no person can be behind the login, serves no
+    such tool.
+
+    Returns:
+        Whether the tool was registered.
+    """
+    from osprey.registry.mcp import request_tool_offered
+
+    if not request_tool_offered(config):
+        return False
+    from osprey.mcp_server.workspace.tools import request_file
+
+    request_file.register(server)
+    return True

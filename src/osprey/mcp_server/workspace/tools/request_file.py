@@ -1,0 +1,345 @@
+"""MCP tool: request_file.
+
+Files a request for the person in this session: something the agent could not
+do itself and a person on the deployment's side has to (access, machine data,
+an environment change, a problem it hit). It files exactly one thing; it cannot
+reply to a request, decide one or post a Notice.
+
+Bounds:
+    * Registered only where the render offers it
+      (:func:`osprey.registry.mcp.request_tool_offered`): Requests are on and
+      the build knows a person can be behind the login.
+    * Standing comes from the record (D5). The record's ``requests_list`` for
+      this login is read first, and a login it says no person is behind files
+      nothing.
+    * The input is bounded so that a prompt can show all of it (D20): a title
+      and a text with length caps, an optional subject key, and facts as a
+      short flat list of name and scalar value. Anything larger is refused,
+      never cut.
+    * A person confirms every call (D20). The approval hook puts the call's
+      whole input to the person and stamps the answer; the tool recomputes the
+      digest over the input it received and files nothing unless the stamp for
+      this call names a person and that digest (:func:`confirmation_refusal`).
+      The caps below are the hook prompt's limits over the widest escape
+      (``osprey_prompt_render.REQUEST_INPUT_CAPS``), so a call within them is
+      shown whole.
+    * The request is filed through :func:`osprey.requests.submit.submit`, under
+      this process's acting identity (its spool), with origin ``agent``; a
+      waiting request of the same kind and subject key is answered instead of
+      a second filing.
+
+Contract:
+    * Returns JSON ``{request_id, kind, title, state, duplicate}`` once the
+      record shows the request.
+    * A request that does not show in the record within the read-back bound is
+      an error the agent must relay: the person is told it was not confirmed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import os
+import re
+from typing import Any
+
+from fastmcp.exceptions import ToolError
+
+from osprey.agent_record.client import RecordClient
+from osprey.mcp_server.approval_record import Refusal
+from osprey.mcp_server.errors import make_error
+from osprey.requests import submit
+from osprey.requests.errors import RequestNotWritten, RequestRefused
+from osprey.requests.state import KIND_NOTICE, KINDS
+
+logger = logging.getLogger("osprey.mcp_server.tools.request_file")
+
+#: The registered name of the tool.
+TOOL_NAME = "request_file"
+
+#: The origin every request this tool files carries.
+ORIGIN_AGENT = "agent"
+
+#: The kinds the agent may file: every kind but a Notice, which a receiver posts.
+AGENT_KINDS: tuple[str, ...] = tuple(kind for kind in KINDS if kind != KIND_NOTICE)
+
+#: The input caps, restated from the approval prompt's ``REQUEST_INPUT_CAPS``
+#: (a hook script this package cannot import);
+#: ``tests/hooks/test_request_tool_confirmation.py`` pins them equal.
+MAX_TITLE = 200
+MAX_TEXT = 4_000
+MAX_SUBJECT_KEY = 200
+MAX_FACTS = 12
+MAX_FACT_NAME = 40
+MAX_FACT_VALUE = 200
+
+_FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+
+#: The approved field that binds the call to the input its prompt showed,
+#: and every input field it is computed over (``osprey.registry.mcp``).
+CONFIRM_FIELD = "approved_request_sha256"
+CONFIRM_OVER: tuple[str, ...] = ("kind", "title", "text", "subject_key", "facts")
+
+_RELAY = "Tell the person the request was not filed, and why."
+
+
+def record_client() -> RecordClient:
+    """The record client this process's environment configures, resolved per call."""
+    return RecordClient.from_env(os.environ)
+
+
+def spool_dir():
+    """The acting identity's spool: the login the request is filed for."""
+    from osprey.agent_record.writer import spool_dir as acting_spool
+
+    return acting_spool()
+
+
+# ---------------------------------------------------------------------------
+# Input bounds
+# ---------------------------------------------------------------------------
+
+
+def _refuse(message: str, suggestion: str, **details: Any) -> None:
+    make_error("invalid_input", message, [suggestion], details=details or None)
+
+
+def _checked_text(name: str, value: Any, cap: int, *, required: bool) -> str:
+    if not isinstance(value, str):
+        _refuse(f"{name} must be text.", f"Pass {name} as a string.", field=name)
+    value = value.strip()
+    if required and not value:
+        _refuse(f"{name} is empty.", f"Give the request a {name}.", field=name)
+    if len(value) > cap:
+        _refuse(
+            f"{name} is {len(value)} characters; at most {cap} are allowed.",
+            f"Shorten {name} to {cap} characters or fewer; nothing is cut for you.",
+            field=name,
+            limit=cap,
+        )
+    return str(value)
+
+
+def _checked_facts(facts: Any) -> dict[str, Any]:
+    if facts is None:
+        return {}
+    if not isinstance(facts, dict):
+        _refuse("facts must be a flat mapping of name to value.", "Pass facts as an object.")
+    if len(facts) > MAX_FACTS:
+        _refuse(
+            f"{len(facts)} facts; at most {MAX_FACTS} are allowed.",
+            f"Keep the {MAX_FACTS} facts that matter most.",
+            field="facts",
+            limit=MAX_FACTS,
+        )
+    checked: dict[str, Any] = {}
+    for name, value in facts.items():
+        if not isinstance(name, str) or len(name) > MAX_FACT_NAME or not _FACT_NAME.match(name):
+            _refuse(
+                f"Fact name {name!r} is not a short lowercase name.",
+                f"Name facts with lowercase letters, digits and underscores, "
+                f"at most {MAX_FACT_NAME} characters.",
+                field="facts",
+            )
+        if value is None or isinstance(value, bool):
+            pass
+        elif isinstance(value, int):
+            if len(str(value)) > MAX_FACT_VALUE:
+                _refuse(
+                    f"Fact {name!r} is longer than {MAX_FACT_VALUE} characters.",
+                    "Pass a shorter number, or put the detail in the text.",
+                    field="facts",
+                    limit=MAX_FACT_VALUE,
+                )
+        elif isinstance(value, float):
+            if not math.isfinite(value):
+                _refuse(f"Fact {name!r} is not a finite number.", "Pass a finite number.")
+        elif isinstance(value, str):
+            if len(value) > MAX_FACT_VALUE:
+                _refuse(
+                    f"Fact {name!r} is {len(value)} characters; at most "
+                    f"{MAX_FACT_VALUE} are allowed.",
+                    "Shorten the value, or put the detail in the text.",
+                    field="facts",
+                    limit=MAX_FACT_VALUE,
+                )
+        else:
+            _refuse(
+                f"Fact {name!r} is not a single value.",
+                "Facts are flat: each value is text, a number, true/false or null.",
+                field="facts",
+            )
+        checked[name] = value
+    return checked
+
+
+def _checked_kind(kind: Any) -> str:
+    if kind == KIND_NOTICE:
+        make_error(
+            "not_permitted",
+            "The agent cannot post a Notice; a receiver posts Notices.",
+            [f"File one of: {', '.join(AGENT_KINDS)}."],
+        )
+    if kind not in AGENT_KINDS:
+        _refuse(
+            f"Unknown kind {kind!r}.",
+            f"Use one of: {', '.join(AGENT_KINDS)}.",
+            field="kind",
+        )
+    return str(kind)
+
+
+# ---------------------------------------------------------------------------
+# The tool
+# ---------------------------------------------------------------------------
+
+
+def confirmation_refusal(arguments: dict[str, Any]) -> Refusal | None:
+    """Why the call with *arguments* is not confirmed by a person, or ``None``.
+
+    The digest is computed over the input exactly as received, before any
+    check or trim, so it equals the one the prompt was bound to only when the
+    call files what the person was shown.
+    """
+    from osprey.apps.sdk import input_digest
+    from osprey.mcp_server.approval_record import require_confirm_record
+    from osprey.registry.mcp import REQUEST_TOOL_FULL_NAME
+
+    try:
+        digest = input_digest(arguments, CONFIRM_OVER)
+    except (TypeError, ValueError):
+        digest = ""
+    return require_confirm_record(REQUEST_TOOL_FULL_NAME, {CONFIRM_FIELD: digest})
+
+
+def _file(
+    kind: str,
+    title: str,
+    text: str,
+    facts: dict[str, Any],
+    subject_key: str | None,
+) -> submit.Sent:
+    """The send sequence, blocking: the login's standing is read before anything is filed."""
+    return submit.submit(
+        record_client(),
+        spool_dir=spool_dir(),
+        kind=kind,
+        title=title,
+        text=text,
+        origin=ORIGIN_AGENT,
+        facts=facts,
+        subject_key=subject_key,
+    )
+
+
+async def request_file(
+    kind: str,
+    title: str,
+    text: str = "",
+    facts: dict[str, str | int | float | bool | None] | None = None,
+    subject_key: str | None = None,
+    approved_request_sha256: str | None = None,
+) -> str:
+    """File a request for the person in this session.
+
+    Use it when something must be done by a person on the deployment's side and
+    you cannot do it yourself: access to a system, a channel's machine data, an
+    environment change, a problem you hit, or anything else for the agent's
+    maintainers. The person is shown every field before it is filed. You cannot
+    reply to a request, decide one, or post a Notice.
+
+    Args:
+        kind: One of publish, access, machine_data, environment, problem, agent.
+        title: One line naming what is needed (at most 200 characters).
+        text: What you were trying to do and why it needs a person (at most
+            4000 characters).
+        facts: At most 12 facts of what you were trying to do, each a short
+            lowercase name and one value (text up to 200 characters, a number,
+            true/false or null). Larger input is refused, never cut.
+        subject_key: What the request is about, when it has one: the channel,
+            for machine_data. A waiting request of the same kind and subject
+            is answered instead of a second one.
+        approved_request_sha256: Set by the confirmation prompt; leave it out.
+
+    Returns:
+        JSON with request_id, kind, title, state and duplicate.
+    """
+    received = {
+        "kind": kind,
+        "title": title,
+        "text": text,
+        "subject_key": subject_key,
+        "facts": facts,
+    }
+    del approved_request_sha256  # the stamp, not the call, holds what was confirmed
+    kind = _checked_kind(kind)
+    title = _checked_text("title", title, MAX_TITLE, required=True)
+    text = _checked_text("text", text, MAX_TEXT, required=False)
+    if subject_key is not None:
+        subject_key = _checked_text("subject_key", subject_key, MAX_SUBJECT_KEY, required=False)
+        subject_key = subject_key or None
+    checked_facts = _checked_facts(facts)
+    refusal = confirmation_refusal(received)
+    if refusal is not None:
+        make_error(
+            "not_confirmed_by_person",
+            f"The request was not filed: {refusal.message}",
+            [
+                "Call request_file again so the person is asked; a request is filed "
+                "only after they confirm it.",
+            ],
+            details={"reason": refusal.error_type},
+        )
+
+    try:
+        sent = await asyncio.to_thread(_file, kind, title, text, checked_facts, subject_key)
+    except ToolError:
+        raise
+    except submit.NotAPerson:
+        make_error(
+            "not_a_person",
+            "No person is signed in behind this login, so there is nobody to file a request for.",
+            ["Say that requests can only be filed from a person's own terminal."],
+        )
+    except submit.RecordUnavailable as exc:
+        make_error(
+            "record_unavailable",
+            f"The record cannot be reached, so the request was not filed ({exc}).",
+            [_RELAY, "It can be filed again once the record answers."],
+        )
+    except RequestRefused as exc:
+        make_error("refused", f"The request was refused: {exc}.", [_RELAY])
+    except RequestNotWritten as exc:
+        make_error("not_written", f"The request was not written ({exc}).", [_RELAY])
+    except submit.NotConfirmed as exc:
+        make_error(
+            "not_confirmed",
+            f"The request was written but did not show in the record, so it is not "
+            f"confirmed as filed (id {exc.request_id}).",
+            [
+                "Tell the person the request is not confirmed: it may still appear in "
+                "their Requests, or they can file it themselves.",
+            ],
+            details={"request_id": exc.request_id},
+        )
+    except Exception as exc:
+        logger.exception("request_file failed")
+        make_error("internal_error", f"Failed to file the request: {exc}", [_RELAY])
+
+    request = sent.request
+    return json.dumps(
+        {
+            "request_id": request.get("id"),
+            "kind": request.get("kind"),
+            "title": request.get("title"),
+            "state": request.get("state"),
+            "duplicate": sent.duplicate,
+        }
+    )
+
+
+def register(server: Any) -> None:
+    """Add ``request_file`` to *server*; nothing else is touched."""
+    server.tool(request_file, name=TOOL_NAME)
