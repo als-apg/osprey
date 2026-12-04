@@ -1448,16 +1448,17 @@ The operator screens drawn from the built facility are written by
    Group for the writers of another program's configuration from the facility
    description; the one writer is ``mml``.
 
-``osprey facility export mml --ring TEXT --mode TEXT --out DIRECTORY [--part <A|B|C>]... [--repo DIRECTORY]``
+``osprey facility export mml --ring TEXT --mode TEXT --out DIRECTORY [--part <A|B|C|D>]... [--repo DIRECTORY]``
    Write a configuration in the mml format into ``DIRECTORY``, which is
    created when absent. Every value is formed from the model alone: the
    command needs no MATLAB and writes nothing into the facility. ``--ring``
    and ``--mode`` name the ownership table read under the machine root,
    ``mml-export/ownership/<ring>-<mode>-<part>.csv``, which states the owner
    and the fact of each value. ``--part`` names a part to write and may be
-   repeated; without it all three are written: ``A``, the state a start-up
-   leaves, ``B``, the data files it reads, and ``C``, the values its functions
-   read at their sites. ``config.json`` in ``DIRECTORY`` is the manifest of
+   repeated; without it all four are written: ``A``, the state a start-up
+   leaves, ``B``, the data files it reads, ``C``, the values its functions
+   read at their sites, and ``D``, the files of the hardware set-up writes.
+   ``config.json`` in ``DIRECTORY`` is the manifest of
    what was written, and each part comes with a table of its values' owners.
    Two runs on one model write the same bytes. The command writes no file and
    exits 1 when the model does not state a value (each value path and its
