@@ -4,9 +4,9 @@
  * A panel can be enabled and still have nothing behind it: the hub's proxy
  * answers 404 for any panel whose backend URL it never published. That URL is
  * the only input to availability, and the page holds it as `PanelState.url`.
- * The shell's own readers of a panel's routes (the sidebar's artifact lists and
- * health dot) follow it through this module, so they run exactly while the
- * panel is served and never ask a route that cannot answer.
+ * The shell's own readers of a panel's routes (the sidebar's artifact lists)
+ * follow it through this module, so they run exactly while the panel is served
+ * and never ask a route that cannot answer.
  *
  * `served` is a projection of `PanelState.url`, written only by
  * panel-lifecycle.js's publishPanelUrl. This module is a leaf so a reader can

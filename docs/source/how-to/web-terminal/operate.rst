@@ -250,15 +250,20 @@ The chip shows which machine the agent writes to and whether it may. It sits
 in the sidebar and answers, at a glance, the question every write depends on:
 *if the agent writes now, which machine does it land on, and may it?*
 
-It is one row: an icon with the machine's dot, the machine's name, the write
-state, a dot for the health of the deployment's services, and an arrow. It
-reads like this::
+It is one row: an icon for the machine, the machine's name, the write state
+with the machine's dot before it, and an arrow. It reads like this::
 
-   ⌖ Rehearsal  writes asked  •  ⇕
+   ⌖ Rehearsal  • asked  ⇕
 
 Put the pointer on the chip to see the same facts as one sentence, for
-example *Control system: Rehearsal, writes asked*. Put the pointer on the small
-health dot to see the health of the services.
+example *Control system: Rehearsal, writes asked*.
+
+When programs wait for your approval (see
+:ref:`web-terminal-approve-program`), a number on the corner of the icon
+shows how many. The row gets a second line, for example *2 write requests
+waiting · Review*, and an accent outline. The number stays on the icon when
+the sidebar shows icons only. With no request, the row has no number and no
+second line.
 
 The first part names the machine this deployment stands on, by what it **is**:
 
@@ -342,14 +347,21 @@ A program that writes with nobody at a prompt, such as an optimizer run, asks
 for a **write authorization**: these channels, inside these ranges, this many
 writes, until this time. To approve a request that names your login:
 
-#. Click the chip. The request appears in the popover under **Programs**, with
-   **Review**.
+#. Open the review dialog. Use one of these:
 
-#. Click **Review**.
+   - Click the second line of the chip, *N write requests waiting · Review*.
+   - Click the number on the chip's icon.
+   - Click the chip, then click **Review** beside the request under
+     **Programs**.
 
-   While the current values are read, the request line says
-   *reading values…* in place of **Review**; a machine that does not answer
-   within a few seconds leaves them *not read*. The card then shows:
+   A panel can also open the dialog on a request that its program made.
+
+#. Select the request in the list on the left. Each request shows its label,
+   its number of channels and writes, and the time until it expires.
+
+   The right side shows the selected request. While the current values are
+   read, it says *Reading current values*. A machine that does not answer
+   within a few seconds leaves them *not read*. The request then shows:
 
    - every channel with the range asked for, the limits-database bound it sits
      inside, and its current value;
@@ -359,7 +371,10 @@ writes, until this time. To approve a request that names your login:
      and the run's label;
    - that a write the limits refuse still costs its step.
 
-#. Click **Approve** to issue the authorization.
+   The bottom of the dialog says in one sentence what an approval lets the
+   program do.
+
+#. Click **Approve** to issue the authorization, or **Decline** to refuse it.
 
    Approving is the confirmation for every write the run makes inside it,
    even when your tier is *asked*: the program's writes are not prompted one
@@ -368,9 +383,23 @@ writes, until this time. To approve a request that names your login:
    total, when it ends (the time left; hover for the exact time) and
    **Revoke**.
 
+   Declining removes the request from the list. The program stops its wait at
+   once with ``auth_revoked`` (*Declined by* your login), and does not wait
+   until the request expires. A declined request cannot be approved later;
+   the program must ask again.
+
+   After an answer to the last waiting request, the dialog closes and a short
+   notice at the control-target row names the answer. While other requests
+   wait, the dialog stays open and no request is selected. The right side
+   tells you what occurred. To answer the next request, select it in the
+   list. This also occurs when the selected request leaves the list before
+   you answer it.
+
+#. Press Escape or click **Close** to close the dialog without an answer.
+
 What can go wrong:
 
-- **Approve** is refused, with the reason on the card, when any of these
+- **Approve** is refused, with the reason in the dialog, when any of these
   holds:
 
   - your tier is ``never`` or cannot be read;
@@ -386,6 +415,10 @@ What can go wrong:
   switch off *allowed* ends it.
 - **Revoke** on an authorization that had already ended says
   *Already stopped*.
+- **Decline** is refused only for a request that already has an answer, that
+  names another login, or that names a machine that this deployment does not
+  configure. Your tier and the locks do not refuse it: a decline allows no
+  write.
 
 An authorization ends when its steps are used, at its expiry, when the
 program stops renewing its lease, or at a stop. One whose steps are used or

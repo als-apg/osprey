@@ -69,6 +69,19 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/sidebar-artifacts
   teardownSidebarArtifacts: vi.fn(),
 }));
 
+/** The review dialog's message listener, as app.js installs it: its panel-frame test. */
+const review = vi.hoisted(() => ({
+  /** @type {((source: MessageEventSource|null) => boolean)|null} */
+  isPanelFrame: null,
+}));
+
+vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/write-request-review.js', () => ({
+  openWriteRequestReview: vi.fn(),
+  listenForReviewMessages: (/** @type {(source: any) => boolean} */ fn) => {
+    review.isPanelFrame = fn;
+  },
+}));
+
 import { initIframePasteBridge } from '../../../src/osprey/interfaces/web_terminal/static/js/app.js';
 import { emitChat } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-events.js';
 
@@ -175,5 +188,31 @@ describe('initIframePasteBridge: what it refuses', () => {
     post({ type: 'osprey-something-else', text: ADDRESSES });
 
     expect(term.paste).not.toHaveBeenCalled();
+  });
+});
+
+describe('initIframePasteBridge: who may open the write-request review', () => {
+  /** @param {string|null} panelId @returns {HTMLIFrameElement} */
+  function frame(panelId) {
+    const iframe = document.createElement('iframe');
+    iframe.className = 'panel-iframe';
+    if (panelId) iframe.dataset.panelId = panelId;
+    document.body.append(iframe);
+    return iframe;
+  }
+
+  test('a panel frame the hub embeds, found by its window', () => {
+    const isPanelFrame = /** @type {(source: any) => boolean} */ (review.isPanelFrame);
+    expect(isPanelFrame(frame('optimizer').contentWindow)).toBe(true);
+  });
+
+  test('not this window, no window, nor a frame that is no panel', () => {
+    const isPanelFrame = /** @type {(source: any) => boolean} */ (review.isPanelFrame);
+    const stray = document.createElement('iframe');
+    document.body.append(stray);
+    expect(isPanelFrame(window)).toBe(false);
+    expect(isPanelFrame(null)).toBe(false);
+    expect(isPanelFrame(stray.contentWindow)).toBe(false);
+    expect(isPanelFrame(frame(null).contentWindow)).toBe(false);
   });
 });
