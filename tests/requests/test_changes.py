@@ -263,6 +263,7 @@ def test_a_preparable_request_gets_one_branch_commit_and_request(record, stub, f
         "old": 12.0,
         "new": 14.0,
         "skipped": None,
+        "held_by": None,
         "closed": None,
         "error": None,
     }
@@ -348,13 +349,62 @@ def test_a_second_request_for_the_same_channel_opens_no_second_change(record, st
     assert _pass(record, stub, forge) == 2
     assert len(stub.repo.requests) == 1
     assert _request(record, r1).change["prepared"] == stub.repo.requests[0]["url"]
-    skipped = _request(record, r2).change["skipped"]
-    assert f"already prepared by request {r1}" in skipped and CHANNEL in skipped
+    change = _request(record, r2).change
+    assert f"already prepared by request {r1}" in change["skipped"] and CHANNEL in change["skipped"]
+    assert change["held_by"] == r1
 
     r3 = _file(record, "r3", sender=BOB, minutes=2, value=16.0)
     assert _pass(record, stub, forge) == 1
     assert "already prepared" in _request(record, r3).change["skipped"]
     assert len(stub.repo.requests) == 1
+    assert _pass(record, stub, forge) == 0  # held still: the skips stand
+
+
+@pytest.mark.parametrize("release", ["declined", "withdrawn", "live"])
+def test_a_request_skipped_for_a_held_channel_is_prepared_once_the_holder_lets_go(
+    record, stub, forge, release
+):
+    r1 = _file(record, "r1")
+    r2 = _file(record, "r2", sender=BOB, minutes=1, value=15.0)
+    r3 = _file(record, "r3", sender=BOB, minutes=2, value=16.0)
+    assert _pass(record, stub, forge) == 3
+    if release == "declined":
+        _answer(record, r1, c.REQUEST_DECLINED, "d1", 5, reason="not this week")
+    elif release == "withdrawn":
+        _withdraw(record, r1)
+    else:
+        _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+        _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+
+    # r1's change is closed; r2, the earlier of the two, takes the channel; r3 waits on r2.
+    assert _pass(record, stub, forge) == 3
+    assert _request(record, r1).change["closed"] == "closed"
+    change = _request(record, r2).change
+    assert change["prepared"] == stub.repo.requests[1]["url"]
+    assert (change["field"], change["new"]) == ("max_value", 15.0)
+    assert _request(record, r3).change["held_by"] == r2
+    assert f"already prepared by request {r2}" in _request(record, r3).change["skipped"]
+    assert len(stub.repo.requests) == 2
+    assert _pass(record, stub, forge) == 0
+
+
+def test_a_skip_for_a_held_channel_reports_the_new_reason_when_retried(record, stub, forge):
+    """The holder's change was merged: the retried request is admitted already."""
+    r1 = _file(record, "r1")
+    r2 = _file(record, "r2", sender=BOB, minutes=1, value=13.0)
+    _pass(record, stub, forge)
+    stub.repo.branches["main"] = stub.repo.commit(
+        {PATH: LIMITS.replace("max_value: 12.0 ", "max_value: 14.0 ")}
+    )
+    stub.repo.requests[0]["state"] = "merged"
+    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    assert _pass(record, stub, forge) == 2
+    assert _request(record, r1).change["closed"] == "was_merged"
+    change = _request(record, r2).change
+    assert "already admit" in change["skipped"] and change["held_by"] is None
+    assert change["prepared"] is None
+    assert _pass(record, stub, forge) == 0
 
 
 def test_a_channel_is_free_again_once_its_change_is_closed(record, stub, forge):
@@ -538,6 +588,32 @@ def test_a_failed_close_is_recorded_and_retried(record, stub, forge):
     assert _pass(record, stub, forge) == 1
     change = _request(record, r1).change
     assert change["closed"] == "closed" and change["error"] is None
+
+
+def test_a_live_request_closes_its_open_change(record, stub, forge):
+    r1 = _file(record)
+    _pass(record, stub, forge)
+    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    assert _pass(record, stub, forge) == 1
+    assert stub.repo.requests[0]["state"] == "closed"
+    [note] = _notes(stub)
+    assert "is live" in note and "deployed limits admit" in note
+    assert _request(record, r1).change["closed"] == "closed"
+    assert _pass(record, stub, forge) == 0
+    assert len(_notes(stub)) == 1
+
+
+def test_a_live_request_whose_change_was_merged_records_the_merge(record, stub, forge):
+    r1 = _file(record)
+    _pass(record, stub, forge)
+    stub.repo.requests[0]["state"] = "merged"
+    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    assert _pass(record, stub, forge) == 1
+    assert _request(record, r1).change["closed"] == "was_merged"
+    assert _notes(stub) == []
+    assert _pass(record, stub, forge) == 0
 
 
 def test_an_accepted_request_keeps_its_change_open(record, stub, forge):

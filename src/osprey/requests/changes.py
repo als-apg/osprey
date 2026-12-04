@@ -21,7 +21,9 @@ A limits file that is missing or cannot be read as a limits file is the
 repository's fault, not the request's: it is recorded as a failure and
 retried.
 A second request for a channel whose change another waiting or accepted
-request holds open is not preparable either. Seeded requests are left alone, as the mirror leaves them.
+request holds open is skipped with ``held_by`` naming that request, and
+tried again once that request no longer holds it. Every other skip stands.
+Seeded requests are left alone, as the mirror leaves them.
 
 **What a pass writes.** One ``change`` event per outcome, appended to the
 backend directly under :data:`~osprey.agent_record.contract.RECORD_SERVICE_IDENTITY`
@@ -29,9 +31,11 @@ with a :func:`~osprey.agent_record.contract.record_service_key`:
 
 * ``{prepared: url, field, old, new}`` after branch ``requests/r-<hash>``, one
   commit and the pull or merge request;
-* ``{skipped: reason}`` once, for a request that is not preparable;
+* ``{skipped: reason}`` once, for a request that is not preparable, with
+  ``held_by: <request id>`` when another request holds the channel;
 * ``{closed: closed | was_closed | was_merged}`` once, after a request with a
-  prepared change was declined or withdrawn;
+  prepared change was declined, withdrawn or went live (a merged change
+  reports ``was_merged``);
 * ``{error: reason}`` when an attempt failed, unless it repeats the last
   failure recorded on the request. The attempt is retried on the next pass.
 
@@ -73,11 +77,13 @@ from osprey.requests.mirror import _request_entries
 from osprey.requests.state import (
     CHANGE_CLOSED,
     CHANGE_ERROR,
+    CHANGE_HELD_BY,
     CHANGE_PREPARED,
     CHANGE_SKIPPED,
     KIND_MACHINE_DATA,
     STATE_ACCEPTED,
     STATE_DECLINED,
+    STATE_LIVE,
     STATE_WAITING,
     STATE_WITHDRAWN,
     Request,
@@ -90,8 +96,10 @@ __all__ = [
     "ATTEMPTED_VALUE_FACT",
     "CHANGES_INTERVAL_S",
     "Forge",
+    "asked_value",
     "branch_for",
     "changes_on",
+    "commit_message",
     "run",
     "run_pass",
 ]
@@ -173,8 +181,9 @@ def run_pass(
         requests = sorted(
             (r for r in folded if r.kind == KIND_MACHINE_DATA), key=lambda r: (r.filed_at, r.id)
         )
+        holders = {r.id for r in requests if _holds_channel(r)}
         to_close = [r for r in requests if _to_close(r)]
-        to_prepare = [r for r in requests if _to_prepare(r)]
+        to_prepare = [r for r in requests if _to_prepare(r, holders)]
         if not to_close and not to_prepare:
             return 0
         forge = forge_factory(repository, token)
@@ -225,20 +234,22 @@ def _change(request: Request) -> Mapping[str, Any]:
     return request.change or {}
 
 
-def _to_prepare(request: Request) -> bool:
+def _to_prepare(request: Request, holders: set[str]) -> bool:
+    """Whether *request* waits for a change: none tried yet, or its holder let go."""
     change = _change(request)
-    return (
-        request.state == STATE_WAITING
-        and not request.seeded
-        and not change.get(CHANGE_PREPARED)
-        and not change.get(CHANGE_SKIPPED)
-    )
+    if request.state != STATE_WAITING or request.seeded or change.get(CHANGE_PREPARED):
+        return False
+    if not change.get(CHANGE_SKIPPED):
+        return True
+    held_by = change.get(CHANGE_HELD_BY)
+    return held_by is not None and held_by not in holders
 
 
 def _to_close(request: Request) -> bool:
+    """Whether *request* is final and its prepared change is not closed yet."""
     change = _change(request)
     return (
-        request.state in (STATE_DECLINED, STATE_WITHDRAWN)
+        request.state not in (STATE_WAITING, STATE_ACCEPTED)
         and bool(change.get(CHANGE_PREPARED))
         and not change.get(CHANGE_CLOSED)
     )
@@ -254,7 +265,7 @@ def _holds_channel(request: Request) -> bool:
     )
 
 
-def _asked_value(request: Request) -> int | float | None:
+def asked_value(request: Request) -> int | float | None:
     """The request's ``attempted_value`` as a number, or ``None`` when it is none."""
     value = request.facts.get(ATTEMPTED_VALUE_FACT)
     if isinstance(value, bool):
@@ -300,13 +311,15 @@ class _Preparation:
         channel = request.subject_key
         if not channel:
             return self._skip(request, "the request names no channel")
-        value = _asked_value(request)
+        value = asked_value(request)
         if value is None:
             return self._skip(request, "the request carries no numeric asked value")
         holder = self._taken.get(channel)
         if holder is not None and holder != request.id:
             return self._skip(
-                request, f"a change for {channel} is already prepared by request {holder}"
+                request,
+                f"a change for {channel} is already prepared by request {holder}",
+                held_by=holder,
             )
         try:
             base = self._limits()
@@ -316,7 +329,7 @@ class _Preparation:
                     return _failed(self._record, request, edit.reason, self._now)
                 return self._skip(request, edit.reason)
             branch = branch_for(request.id)
-            self._forge.commit_file(branch, base, edit.text, _commit_message(channel, edit))
+            self._forge.commit_file(branch, base, edit.text, commit_message(channel, edit))
             url = self._forge.open_change(branch, _title(channel, edit), _body(request, edit))
         except Exception as exc:  # every failure is recorded and retried, never raised
             return _failed(self._record, request, _reason(exc), self._now)
@@ -341,9 +354,12 @@ class _Preparation:
                 raise
         return self._base
 
-    def _skip(self, request: Request, reason: str) -> int:
+    def _skip(self, request: Request, reason: str, held_by: str | None = None) -> int:
         logger.info("no limit change prepared for request %s: %s", request.id, reason)
-        _append(self._record, request, self._now, {CHANGE_SKIPPED: reason})
+        fields: dict[str, Any] = {CHANGE_SKIPPED: reason}
+        if held_by is not None:
+            fields[CHANGE_HELD_BY] = held_by
+        _append(self._record, request, self._now, fields)
         return 1
 
 
@@ -353,7 +369,7 @@ class _Preparation:
 
 
 def _close_one(record: RecordBackend, forge: Forge, request: Request, now: datetime) -> int:
-    """Close the change of a declined or withdrawn *request*; the number of events appended."""
+    """Close the change of a final *request*; the number of events appended."""
     url = str(_change(request)[CHANGE_PREPARED])
     try:
         found = forge.close_change(url, _close_note(request))
@@ -366,6 +382,10 @@ def _close_one(record: RecordBackend, forge: Forge, request: Request, now: datet
 def _close_note(request: Request) -> str:
     if request.state == STATE_WITHDRAWN:
         return f"Closed: request {request.id} was withdrawn by the sender."
+    if request.state == STATE_LIVE:
+        return f"Closed: request {request.id} is live: the deployed limits admit the asked value."
+    if request.state != STATE_DECLINED:
+        return f"Closed: request {request.id} is {request.state}."
     who = f" by {request.decided_by}" if request.decided_by else ""
     note = f"Closed: request {request.id} was declined{who}."
     if request.reason:
@@ -417,7 +437,7 @@ def _append(record: RecordBackend, request: Request, now: datetime, fields: dict
 # ---------------------------------------------------------------------------
 
 
-def _commit_message(channel: str, edit: LimitChange) -> str:
+def commit_message(channel: str, edit: LimitChange) -> str:
     return f"Set {edit.field} of {channel} to {edit.new} (was {edit.old})"
 
 

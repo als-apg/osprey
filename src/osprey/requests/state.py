@@ -88,6 +88,7 @@ from osprey.agent_record.contract import (
 __all__ = [
     "CHANGE_CLOSED",
     "CHANGE_ERROR",
+    "CHANGE_HELD_BY",
     "CHANGE_PREPARED",
     "CHANGE_SKIPPED",
     "KINDS",
@@ -155,9 +156,12 @@ MIRROR_FAILED = "failed"
 
 #: The body fields of a ``change`` event, one per event: the pull or merge
 #: request opened (with ``field``, ``old``, ``new``), why the request is not
-#: preparable, what closing it found, and why an attempt failed.
+#: preparable, what closing it found, and why an attempt failed. A skip
+#: because another request holds the channel's change also names that
+#: request in ``held_by``.
 CHANGE_PREPARED = "prepared"
 CHANGE_SKIPPED = "skipped"
+CHANGE_HELD_BY = "held_by"
 CHANGE_CLOSED = "closed"
 CHANGE_ERROR = "error"
 
@@ -422,11 +426,24 @@ def _mirror(entries: list[Entry]) -> Mapping[str, Any] | None:
 
 
 def _change(entries: list[Entry]) -> Mapping[str, Any] | None:
-    """``{"prepared", "field", "old", "new", "skipped", "closed", "error"}`` in arrival order."""
+    """``{"prepared", "field", "old", "new", "skipped", "held_by", "closed", "error"}``.
+
+    The first ``prepared`` and the first ``closed`` stand; ``skipped`` and
+    ``held_by`` are the last skip's, ``error`` the last event's.
+    """
     if not entries:
         return None
     change: dict[str, Any] = dict.fromkeys(
-        (CHANGE_PREPARED, "field", "old", "new", CHANGE_SKIPPED, CHANGE_CLOSED, CHANGE_ERROR)
+        (
+            CHANGE_PREPARED,
+            "field",
+            "old",
+            "new",
+            CHANGE_SKIPPED,
+            CHANGE_HELD_BY,
+            CHANGE_CLOSED,
+            CHANGE_ERROR,
+        )
     )
     for entry in entries:
         body = entry.body
@@ -435,9 +452,12 @@ def _change(entries: list[Entry]) -> Mapping[str, Any] | None:
             change[CHANGE_PREPARED] = prepared
             change["field"] = _opt_str(body.get("field"))
             change["old"], change["new"] = _number(body.get("old")), _number(body.get("new"))
-        for name in (CHANGE_SKIPPED, CHANGE_CLOSED):
-            if change[name] is None:
-                change[name] = _opt_str(body.get(name))
+        skipped = _opt_str(body.get(CHANGE_SKIPPED))
+        if skipped is not None:
+            change[CHANGE_SKIPPED] = skipped
+            change[CHANGE_HELD_BY] = _opt_str(body.get(CHANGE_HELD_BY))
+        if change[CHANGE_CLOSED] is None:
+            change[CHANGE_CLOSED] = _opt_str(body.get(CHANGE_CLOSED))
     change[CHANGE_ERROR] = _opt_str(entries[-1].body.get(CHANGE_ERROR))
     return change
 

@@ -294,6 +294,7 @@ CHANGE = {
     "old": 12.0,
     "new": 14.0,
     "skipped": None,
+    "held_by": None,
     "closed": None,
     "error": None,
 }

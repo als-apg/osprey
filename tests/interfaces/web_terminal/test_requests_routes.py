@@ -653,7 +653,7 @@ def prepared(root, config, appended) -> dict[str, Any]:
 
 
 def test_the_list_and_the_detail_carry_the_change(root, config, appended, prepared):
-    expected = {**PREPARED, "skipped": None, "closed": None, "error": None}
+    expected = {**PREPARED, "skipped": None, "held_by": None, "closed": None, "error": None}
     for login in (ALICE, CAROL):
         client = _with_change(root, login, config, appended)
         [listed] = client.get(BASE).json()["requests"]

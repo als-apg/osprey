@@ -35,7 +35,8 @@ by first-start seeding). ``reply`` carries ``text``; ``accepted`` and
 ``via: "host"``. ``mirror`` events say what the tracker mirror ``posted``;
 ``change`` events say what the limit change pass did: ``prepared`` (the pull or
 merge request URL, with ``field``, ``old`` and ``new``), ``skipped`` (why the
-request is not preparable), ``closed`` (what closing found: ``closed``,
+request is not preparable, with ``held_by`` naming the request that holds the
+channel's change when that is why),``closed`` (what closing found: ``closed``,
 ``was_closed`` or ``was_merged``) or ``error`` (why an attempt failed; it is
 retried). Both are appended only by the record service, under
 :data:`RECORD_SERVICE_IDENTITY`. A feedback entry stamped with

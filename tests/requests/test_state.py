@@ -591,6 +591,7 @@ NO_CHANGE = {
     "old": None,
     "new": None,
     "skipped": None,
+    "held_by": None,
     "closed": None,
     "error": None,
 }
@@ -637,9 +638,20 @@ def test_skipped_and_closed_fold_once_and_never_alter_the_state():
     assert r.change["closed"] == "closed"
     assert r.change["error"] is None
 
-    s = fold_one(f, change(f, 1, skipped="not listed"), change(f, 2, skipped="other"))
+
+def test_the_last_skip_stands_with_its_holder():
+    """A skip for a held channel is retried; the retry's skip replaces it."""
+    f = filed(ALICE, "person", kind="machine_data")
+    held = change(f, 1, skipped="already prepared by request r1", held_by="r1")
+    s = fold_one(f, held)
     assert s.state == "waiting"
-    assert s.change == {**NO_CHANGE, "skipped": "not listed"}
+    assert s.change == {**NO_CHANGE, "skipped": "already prepared by request r1", "held_by": "r1"}
+
+    t = fold_one(f, held, change(f, 2, skipped="the limits already admit 13.0"))
+    assert t.change == {**NO_CHANGE, "skipped": "the limits already admit 13.0"}
+
+    u = fold_one(f, held, change(f, 2, prepared="u", field="max_value", old=12, new=15))
+    assert (u.change["prepared"], u.change["held_by"]) == ("u", "r1")
 
 
 def test_the_first_prepared_change_stands():
