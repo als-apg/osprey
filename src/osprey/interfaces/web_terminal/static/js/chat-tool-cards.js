@@ -123,8 +123,14 @@ export function refusalLine(outcome) {
 /** The offer's label on a refusal that offers Access. */
 export const REQUEST_ACCESS_LABEL = 'Request access';
 
-/** The offer's label on a write the limits database refused. */
+/** The offer's label on a write to a channel the limits database does not hold. */
 export const REQUEST_CHANNEL_LABEL = 'Request this channel';
+
+/** The offer's label on a write the limits hold the channel for and refused. */
+export const REQUEST_LIMIT_LABEL = 'Request a limit change';
+
+/** The violation type of a write to a channel the limits database does not hold. */
+const UNLISTED = 'UNLISTED_CHANNEL';
 
 /** What the offer says beside its button, per offered kind. */
 export const OFFER_WHY_CHANNEL =
@@ -185,7 +191,11 @@ function requestOffer(member) {
   const button = elem(
     'button',
     'osprey-btn primary sm',
-    machineData ? REQUEST_CHANNEL_LABEL : REQUEST_ACCESS_LABEL
+    !machineData
+      ? REQUEST_ACCESS_LABEL
+      : facts.violation_type === UNLISTED
+        ? REQUEST_CHANNEL_LABEL
+        : REQUEST_LIMIT_LABEL
   );
   button.setAttribute('type', 'button');
   button.addEventListener('click', (e) => {

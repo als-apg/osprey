@@ -38,10 +38,7 @@
      deep rose on the light backgrounds, a bright one on the dark. Both hold at
      least 6:1 against the terminal background and 5.3:1 against the elevated
      surface. */
-  --op-think: light-dark(
-    #b5206b,
-    #f27ab8
-  ); /* hygiene-allow-color: thinking's pink has no fleet token; one value per colour scheme */
+  --op-think: light-dark(#b5206b, #f27ab8); /* hygiene-allow-color: thinking's pink has no fleet token; one value per colour scheme */
   /* The gutter every action row's glyph sits in; the turn's timeline runs through its middle. */
   --op-gutter: 25px;
   display: flex;
@@ -54,7 +51,7 @@
   position: relative;
 }
 
-html[data-agent-surface='terminal'] #operator-container {
+html[data-agent-surface="terminal"] #operator-container {
   display: none;
 }
 
@@ -227,11 +224,7 @@ html[data-agent-surface='terminal'] #operator-container {
   padding: var(--space-4) var(--space-4) var(--space-3);
   /* Messages fade out over the last 20px as they scroll down to the composer:
      a soft edge in place of a rule, in the theme's own background. */
-  mask-image: linear-gradient(
-    to bottom,
-    #000 calc(100% - 20px),
-    transparent
-  ); /* hygiene-allow-color: a mask reads only alpha, not a colour */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent); /* hygiene-allow-color: a mask reads only alpha, not a colour */
 }
 
 .op-messages > * {
@@ -516,11 +509,11 @@ html[data-agent-surface='terminal'] #operator-container {
   --op-row-live: var(--color-accent);
 }
 
-.op-row[data-kind='thinking'] {
+.op-row[data-kind="thinking"] {
   --op-row-live: var(--op-think);
 }
 
-.op-row[data-kind='agent'] {
+.op-row[data-kind="agent"] {
   --op-row-live: var(--color-accent-secondary);
 }
 
@@ -544,12 +537,12 @@ html[data-agent-surface='terminal'] #operator-container {
   height: 16px;
 }
 
-.op-row[data-state='running'] > .op-row-head .op-row-glyph,
-.op-row[data-state='background'] > .op-row-head .op-row-glyph {
+.op-row[data-state="running"] > .op-row-head .op-row-glyph,
+.op-row[data-state="background"] > .op-row-head .op-row-glyph {
   color: var(--op-row-live);
 }
 
-.op-row[data-state='error'] > .op-row-head .op-row-glyph {
+.op-row[data-state="error"] > .op-row-head .op-row-glyph {
   color: var(--color-error);
 }
 
@@ -636,11 +629,11 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-muted);
 }
 
-.op-row[data-state='done'] > .op-row-head .op-row-status {
+.op-row[data-state="done"] > .op-row-head .op-row-status {
   color: var(--color-success);
 }
 
-.op-row[data-state='error'] > .op-row-head .op-row-status {
+.op-row[data-state="error"] > .op-row-head .op-row-status {
   color: var(--color-error);
 }
 
@@ -821,12 +814,12 @@ html[data-agent-surface='terminal'] #operator-container {
 /* A control-system write reads heavier than a read: the glyph's stroke and
    the verb both gain weight, and the row keeps the operator's answer in view
    (it never folds into a run). */
-.op-row[data-kind='control-write'] > .op-row-head .op-row-label {
+.op-row[data-kind="control-write"] > .op-row-head .op-row-label {
   font-weight: var(--weight-semibold);
   color: var(--text-primary);
 }
 
-.op-row[data-kind='control-write'] > .op-row-head .op-row-glyph .op-icon {
+.op-row[data-kind="control-write"] > .op-row-head .op-row-glyph .op-icon {
   stroke-width: 2.5;
 }
 
@@ -846,18 +839,18 @@ html[data-agent-surface='terminal'] #operator-container {
   white-space: nowrap;
 }
 
-.op-tool-decision[data-decision='allowed'] {
+.op-tool-decision[data-decision="allowed"] {
   background: var(--success-tint-08);
   color: var(--color-success);
 }
 
-.op-tool-decision[data-decision='session'] {
+.op-tool-decision[data-decision="session"] {
   background: var(--accent-tint-10);
   color: var(--color-accent-light);
 }
 
-.op-tool-decision[data-decision='denied'],
-.op-tool-decision[data-decision='expired'] {
+.op-tool-decision[data-decision="denied"],
+.op-tool-decision[data-decision="expired"] {
   background: var(--error-tint-08);
   color: var(--color-error);
 }
@@ -907,15 +900,15 @@ html[data-agent-surface='terminal'] #operator-container {
 }
 
 /* A failed call's Result: the box takes the error colour, not just its text. */
-.op-tool-result[data-state='error'] {
+.op-tool-result[data-state="error"] {
   border-color: color-mix(in srgb, var(--color-error) 45%, var(--border-default));
 }
 
-.op-tool-result[data-state='error'] > .op-tool-section-head {
+.op-tool-result[data-state="error"] > .op-tool-section-head {
   border-bottom-color: color-mix(in srgb, var(--color-error) 30%, var(--border-default));
 }
 
-.op-tool-result[data-state='error'] .op-tool-label {
+.op-tool-result[data-state="error"] .op-tool-label {
   color: var(--color-error);
 }
 
@@ -1048,7 +1041,7 @@ html[data-agent-surface='terminal'] #operator-container {
   white-space: nowrap;
 }
 
-.op-row[data-state='stopped'] > .op-row-head .op-row-status {
+.op-row[data-state="stopped"] > .op-row-head .op-row-status {
   color: var(--text-muted);
 }
 
@@ -1126,11 +1119,11 @@ html[data-agent-surface='terminal'] #operator-container {
   height: 16px;
 }
 
-.op-taskbar[data-state='running'] .op-taskbar-icon {
+.op-taskbar[data-state="running"] .op-taskbar-icon {
   color: var(--color-accent);
 }
 
-.op-taskbar[data-state='done'] .op-taskbar-icon {
+.op-taskbar[data-state="done"] .op-taskbar-icon {
   color: var(--color-success);
 }
 
@@ -1172,7 +1165,7 @@ html[data-agent-surface='terminal'] #operator-container {
   transition: width var(--wt-transition-fast);
 }
 
-.op-taskbar[data-state='done'] .op-taskbar-fill {
+.op-taskbar[data-state="done"] .op-taskbar-fill {
   background: var(--color-success);
 }
 
@@ -1229,15 +1222,15 @@ html[data-agent-surface='terminal'] #operator-container {
   height: 16px;
 }
 
-.op-taskbar-item[data-status='in_progress'] .op-taskbar-glyph {
+.op-taskbar-item[data-status="in_progress"] .op-taskbar-glyph {
   color: var(--op-row-live);
 }
 
-.op-taskbar-item[data-status='in_progress'] .op-taskbar-glyph .op-icon {
+.op-taskbar-item[data-status="in_progress"] .op-taskbar-glyph .op-icon {
   animation: op-breathe 1.8s ease-in-out infinite; /* hygiene-allow-scale: breathing cadence, slower than any transition token */
 }
 
-.op-taskbar-item[data-status='completed'] .op-taskbar-glyph {
+.op-taskbar-item[data-status="completed"] .op-taskbar-glyph {
   color: var(--color-success);
 }
 
@@ -1246,11 +1239,11 @@ html[data-agent-surface='terminal'] #operator-container {
   overflow-wrap: anywhere;
 }
 
-.op-taskbar-item[data-status='in_progress'] .op-taskbar-text {
+.op-taskbar-item[data-status="in_progress"] .op-taskbar-text {
   font-weight: var(--weight-medium);
 }
 
-.op-taskbar-item[data-status='completed'] .op-taskbar-text {
+.op-taskbar-item[data-status="completed"] .op-taskbar-text {
   color: var(--text-muted);
   text-decoration: line-through;
 }
@@ -1270,18 +1263,18 @@ html[data-agent-surface='terminal'] #operator-container {
   outline: none;
 }
 
-.op-card[data-state='pending'],
-.op-card[data-state='sending'] {
+.op-card[data-state="pending"],
+.op-card[data-state="sending"] {
   border-color: var(--border-accent);
   box-shadow: var(--shadow-dropdown);
 }
 
 /* Resolved, a card is a line in the log rather than a box. */
-.op-card[data-state='allowed'],
-.op-card[data-state='denied'],
-.op-card[data-state='cancelled'],
-.op-card[data-state='answered'],
-.op-card[data-state='skipped'] {
+.op-card[data-state="allowed"],
+.op-card[data-state="denied"],
+.op-card[data-state="cancelled"],
+.op-card[data-state="answered"],
+.op-card[data-state="skipped"] {
   padding: 2px 0;
   background: transparent;
   border-color: transparent;
@@ -1339,13 +1332,13 @@ html[data-agent-surface='terminal'] #operator-container {
   opacity: 0.6;
 }
 
-.op-card-target[data-target-kind='real'] {
+.op-card-target[data-target-kind="real"] {
   color: var(--color-error);
   background: color-mix(in srgb, var(--color-error) 15%, transparent);
   border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
 }
 
-.op-card-target:is([data-target-kind='rehearsal'], [data-target-kind='simulator']) {
+.op-card-target:is([data-target-kind="rehearsal"], [data-target-kind="simulator"]) {
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 15%, transparent);
   border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);
@@ -1449,12 +1442,12 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-muted);
 }
 
-.op-card[data-state='allowed'] .op-card-line .op-icon,
-.op-card[data-state='answered'] .op-card-line .op-icon {
+.op-card[data-state="allowed"] .op-card-line .op-icon,
+.op-card[data-state="answered"] .op-card-line .op-icon {
   color: var(--color-success);
 }
 
-.op-card[data-state='denied'] .op-card-line .op-icon {
+.op-card[data-state="denied"] .op-card-line .op-icon {
   color: var(--color-error);
 }
 
@@ -1495,7 +1488,7 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-muted);
 }
 
-.op-card[data-state='answered'] .op-qtrace-status {
+.op-card[data-state="answered"] .op-qtrace-status {
   color: var(--color-success);
 }
 
@@ -1503,7 +1496,7 @@ html[data-agent-surface='terminal'] #operator-container {
   transition: transform var(--wt-transition-fast);
 }
 
-.op-qtrace-head[aria-expanded='true'] .op-qtrace-chevron {
+.op-qtrace-head[aria-expanded="true"] .op-qtrace-chevron {
   transform: rotate(90deg);
 }
 
@@ -1539,7 +1532,7 @@ html[data-agent-surface='terminal'] #operator-container {
   overflow-wrap: anywhere;
 }
 
-.op-qtrace-a[data-empty='true'] {
+.op-qtrace-a[data-empty="true"] {
   font-weight: var(--weight-regular);
   color: var(--text-muted);
 }
@@ -1569,7 +1562,7 @@ html[data-agent-surface='terminal'] #operator-container {
   border-radius: var(--radius-xs);
 }
 
-.op-artifact-link[data-missing='true'] {
+.op-artifact-link[data-missing="true"] {
   color: var(--text-muted);
   text-decoration-style: solid;
   text-decoration-line: line-through;
@@ -1668,9 +1661,7 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--wt-transition-fast),
-    border-color var(--wt-transition-fast);
+  transition: background var(--wt-transition-fast), border-color var(--wt-transition-fast);
 }
 
 .op-option:hover:not(:disabled) {
@@ -1680,8 +1671,8 @@ html[data-agent-surface='terminal'] #operator-container {
 /* A chosen row. The Other row has no radio role, because its text field is the
    control: it shows its choice from data-checked, the way the other rows show
    aria-checked. */
-.op-option[aria-checked='true'],
-.op-option-other[data-checked='true'] {
+.op-option[aria-checked="true"],
+.op-option-other[data-checked="true"] {
   background: var(--accent-tint-08);
   border-color: var(--color-accent);
 }
@@ -1708,8 +1699,8 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-muted);
 }
 
-.op-option[aria-checked='true'] .op-option-key,
-.op-option-other[data-checked='true'] .op-option-key {
+.op-option[aria-checked="true"] .op-option-key,
+.op-option-other[data-checked="true"] .op-option-key {
   border-color: var(--border-accent);
   color: var(--color-accent-light);
 }
@@ -1729,18 +1720,18 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--color-on-accent);
 }
 
-.op-option[role='checkbox'] .op-option-mark,
-.op-option-other[data-multi='true'] .op-option-mark {
+.op-option[role="checkbox"] .op-option-mark,
+.op-option-other[data-multi="true"] .op-option-mark {
   border-radius: var(--radius-xs);
 }
 
-.op-option[aria-checked='true'] .op-option-mark,
-.op-option-other[data-checked='true'] .op-option-mark {
+.op-option[aria-checked="true"] .op-option-mark,
+.op-option-other[data-checked="true"] .op-option-mark {
   background: var(--color-accent);
   border-color: var(--color-accent);
 }
 
-.op-option[role='radio'][aria-checked='true'] .op-option-mark {
+.op-option[role="radio"][aria-checked="true"] .op-option-mark {
   box-shadow: inset 0 0 0 3px var(--bg-panel);
 }
 
@@ -2002,7 +1993,7 @@ html[data-agent-surface='terminal'] #operator-container {
   height: 12px;
 }
 
-.op-loader[data-mode='compacting'] .op-loader-compact {
+.op-loader[data-mode="compacting"] .op-loader-compact {
   display: flex;
 }
 
@@ -2052,9 +2043,7 @@ html[data-agent-surface='terminal'] #operator-container {
   background: var(--bg-panel);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-2xl);
-  transition:
-    border-color var(--wt-transition-fast),
-    box-shadow var(--wt-transition-fast);
+  transition: border-color var(--wt-transition-fast), box-shadow var(--wt-transition-fast);
 }
 
 /* Keyboard focus in the box, or a file dragged over it. */
@@ -2113,9 +2102,7 @@ html[data-agent-surface='terminal'] #operator-container {
   font-size: var(--text-md);
   color: var(--text-secondary);
   cursor: pointer;
-  transition:
-    color var(--wt-transition-fast),
-    border-color var(--wt-transition-fast),
+  transition: color var(--wt-transition-fast), border-color var(--wt-transition-fast),
     background var(--wt-transition-fast);
 }
 
@@ -2268,7 +2255,7 @@ html[data-agent-surface='terminal'] #operator-container {
   height: 12px;
 }
 
-.op-slash-kind[data-kind='skill'] {
+.op-slash-kind[data-kind="skill"] {
   color: var(--text-secondary);
 }
 
@@ -2280,7 +2267,7 @@ html[data-agent-surface='terminal'] #operator-container {
   .op-loader-bird path,
   .op-loader-bird.flying,
   .op-loader-compact i,
-  .op-taskbar-item[data-status='in_progress'] .op-taskbar-glyph .op-icon {
+  .op-taskbar-item[data-status="in_progress"] .op-taskbar-glyph .op-icon {
     animation: none;
   }
 
@@ -2312,9 +2299,7 @@ html[data-agent-surface='terminal'] #operator-container {
   border-radius: var(--radius-xs);
   padding: 2px 8px;
   cursor: pointer;
-  transition:
-    color var(--wt-transition-fast),
-    border-color var(--wt-transition-fast),
+  transition: color var(--wt-transition-fast), border-color var(--wt-transition-fast),
     background var(--wt-transition-fast);
   margin-left: auto;
 }
@@ -2343,7 +2328,7 @@ html[data-agent-surface='terminal'] #operator-container {
   font-size: var(--text-sm);
 }
 
-.op-queued[data-state='failed'] {
+.op-queued[data-state="failed"] {
   border-color: var(--error-tint-25);
   background: var(--error-tint-08);
 }
@@ -2358,7 +2343,7 @@ html[data-agent-surface='terminal'] #operator-container {
   color: var(--text-muted);
 }
 
-.op-queued[data-state='failed'] .op-queued-label {
+.op-queued[data-state="failed"] .op-queued-label {
   color: var(--color-error);
 }
 
@@ -2446,9 +2431,7 @@ html[data-agent-surface='terminal'] #operator-container {
   border-radius: var(--radius-full);
   cursor: pointer;
   opacity: 0;
-  transition:
-    opacity var(--wt-transition-fast),
-    color var(--wt-transition-fast);
+  transition: opacity var(--wt-transition-fast), color var(--wt-transition-fast);
 }
 
 .op-entry:hover .op-reply-copy,
@@ -2478,7 +2461,7 @@ html[data-agent-surface='terminal'] #operator-container {
    card's .terminal-header is the terminal surface's copy of it. In the dock the
    Agent tile adopts whichever bar the surface uses (dock-tab.js) and the other
    stays behind, so this hides the header wherever it is left in the card. */
-html:not([data-agent-surface='terminal']) .terminal-card > .terminal-header {
+html:not([data-agent-surface="terminal"]) .terminal-card > .terminal-header {
   display: none;
 }
 
@@ -2576,7 +2559,7 @@ html:not([data-agent-surface='terminal']) .terminal-card > .terminal-header {
 }
 
 .op-context-model[aria-haspopup]:not(:disabled):hover,
-.op-context-model[aria-expanded='true'] {
+.op-context-model[aria-expanded="true"] {
   color: var(--text-primary);
   text-decoration: underline;
 }
@@ -2589,11 +2572,11 @@ html:not([data-agent-surface='terminal']) .terminal-card > .terminal-header {
 
 /* From the warning level up the bar and the figure take the warning colour; the
    hint says what to do about it. */
-.op-context[data-level='warn'] .op-context-fill {
+.op-context[data-level="warn"] .op-context-fill {
   background: var(--color-warning);
 }
 
-.op-context[data-level='warn'] .op-context-label {
+.op-context[data-level="warn"] .op-context-label {
   color: var(--color-warning);
 }
 
@@ -2651,12 +2634,12 @@ html:not([data-agent-surface='terminal']) .terminal-card > .terminal-header {
   white-space: nowrap;
 }
 
-.op-attach-chip[data-state='error'] {
+.op-attach-chip[data-state="error"] {
   border-color: var(--error-tint-25);
   background: var(--error-tint-08);
 }
 
-.op-attach-chip[data-state='error'] .op-attach-chip-meta {
+.op-attach-chip[data-state="error"] .op-attach-chip-meta {
   color: var(--color-error);
   white-space: normal;
   overflow-wrap: anywhere;

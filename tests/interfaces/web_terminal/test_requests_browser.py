@@ -623,7 +623,7 @@ def _file_from_chip(page: Page, _record: Record, title: str) -> None:
 
 
 def _file_from_limits(page: Page, _record: Record, title: str) -> None:
-    refused_write_offer(page, LIMITS_PROMPT, "Request this channel").click()
+    refused_write_offer(page, LIMITS_PROMPT, "Request a limit change").click()
     send_form(page, title)
 
 

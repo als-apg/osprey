@@ -45,9 +45,10 @@ kind, a title, a text, and a list headed **Sent with the request**.
    * - **Request access** on a tool call the terminal refused
      - Access
      - The refused call. Offered when your tier does not allow the call.
-   * - **Request this channel** on a write the limits refused
+   * - **Request a limit change** on a write the limits refused
      - Machine data
-     - The channel and the value you asked for.
+     - The channel and the value you asked for. On a channel the limits do
+       not hold, the button reads **Request this channel**.
    * - **Request a change** beside a safety switch or a code-review setting
        that only a deployment admin can change
      - Environment

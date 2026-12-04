@@ -32,8 +32,13 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js'
   openRequestForm: form.openRequestForm,
 }));
 
-const { refusalLine, REQUEST_ACCESS_LABEL, REQUEST_CHANNEL_LABEL, OFFER_WHY_CHANNEL } =
-  await import('../../../src/osprey/interfaces/web_terminal/static/js/chat-tool-cards.js');
+const {
+  refusalLine,
+  REQUEST_ACCESS_LABEL,
+  REQUEST_CHANNEL_LABEL,
+  REQUEST_LIMIT_LABEL,
+  OFFER_WHY_CHANNEL,
+} = await import('../../../src/osprey/interfaces/web_terminal/static/js/chat-tool-cards.js');
 const { createChatRenderer } =
   await import('../../../src/osprey/interfaces/web_terminal/static/js/chat-render.js');
 
@@ -55,7 +60,7 @@ const ACCESS_REQUEST = Object.freeze({
 
 const MACHINE_DATA_REQUEST = Object.freeze({
   kind: 'machine_data',
-  facts: { channel: 'SR01C:HCM2:SP', attempted_value: 1.5, violation_type: 'NOT_LISTED' },
+  facts: { channel: 'SR01C:HCM2:SP', attempted_value: 1.5, violation_type: 'UNLISTED_CHANNEL' },
   subject_key: 'SR01C:HCM2:SP',
 });
 
@@ -169,6 +174,17 @@ describe('a Machine data offer', () => {
     expect(prefill.subject_key).toBe('SR01C:HCM2:SP');
     expect(prefill.origin).toBe('limits');
     expect(prefill.title).toContain('SR01C:HCM2:SP');
+  });
+
+  test('a value outside the limits of a channel they hold offers a limit change', () => {
+    const outside = {
+      ...MACHINE_DATA_REQUEST,
+      facts: { ...MACHINE_DATA_REQUEST.facts, violation_type: 'MAX_EXCEEDED' },
+    };
+    const line = /** @type {HTMLElement} */ (
+      refusalLine(refused('w1', 'limits_violation', LIMITS, outside))
+    );
+    expect(line.querySelector('button')?.textContent).toBe(REQUEST_LIMIT_LABEL);
   });
 
   test('the prefill is a copy: editing it does not change what the next click sends', () => {

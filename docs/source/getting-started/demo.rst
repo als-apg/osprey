@@ -397,6 +397,11 @@ requests; ``alice`` and ``bob`` file them. On the first start the
 ``demo-history`` scenario seeds a week of requests, so both lists already hold
 some.
 
+To watch two people at once, open the second one in a private window or in
+another browser. A browser allows six connections to one address, and each
+open terminal holds at least four, so a second terminal in the same window
+group waits for the first.
+
 **See what is waiting, as carol.** Open ``http://127.0.0.1:10000``, click
 carol's card and sign in with the password ``carol``. The **Requests** row in
 the sidebar footer counts what waits for her:
@@ -478,7 +483,7 @@ Click **File request**. The request is now in carol's **Waiting** list, and
 her count rises without a reload.
 
 A write the limits refuse when it is sent carries the same offer as a button
-on the refusal, **Request this channel**. It opens the request form with the
+on the refusal, **Request a limit change**. It opens the request form with the
 kind **Machine data**, the channel and the refused value already filled in.
 
 **New request** at the top of the dialog opens the same form empty, for
