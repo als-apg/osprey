@@ -70,6 +70,15 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.plan_names.PLAN_NAME_PATTERN": (
         "a fork or tool reads the grammar a Bluesky run's names follow"
     ),
+    "osprey_facility.scenario_requests.OUTCOME_STATES": (
+        "a fork or tool reads the outcomes a scenario may give a request"
+    ),
+    "osprey_facility.scenario_requests.RequestMessage": (
+        "the type of a ScenarioRequest's thread messages, read through ScenarioRequest"
+    ),
+    "osprey_facility.scenario_requests.RequestOutcome": (
+        "the type of a ScenarioRequest's outcome, read through ScenarioRequest"
+    ),
     "osprey_facility.scenarios.REQUEST_KINDS": (
         "the framework reads the kinds a scenario's requests may be"
     ),

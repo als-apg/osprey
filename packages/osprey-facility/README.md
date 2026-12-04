@@ -82,6 +82,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled` |
+| `osprey_facility.scenario_requests` | framework job: `osprey.requests.seeding` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
 | `osprey_facility.seed_files` | framework job: `osprey.facility.views` |
