@@ -239,3 +239,100 @@ def test_the_image_copy_with_nothing_staged_adds_no_canopy(tmp_path: Path) -> No
     _stage_canopy_into_image(stage_dir, image)
 
     assert _canopy_entries(image) == []
+
+
+# --------------------------------------------------------------------------- #
+# The project environment a host ``osprey web`` runs CANOPY from
+# --------------------------------------------------------------------------- #
+
+
+def test_a_staged_build_installs_the_wheels_into_the_project_venv(
+    materialized: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The host venv installs the staged pair in its one resolve.
+
+    The record and the image's install line do not name them: the image
+    installs the same pair from its context root.
+    """
+    from osprey.cli import build_cmd
+
+    repo = tmp_path / "demo"
+    shutil.copytree(materialized, repo, symlinks=True)
+    monkeypatch.delenv(CHECK_ENV, raising=False)
+    monkeypatch.setenv(PAYLOAD_ENV, str(make_payload(tmp_path / "payload")))
+    monkeypatch.setattr("osprey.cli.build_environment.source_lock_constraints", lambda spec: None)
+    seen: list[tuple[list[str], list[str]]] = []
+
+    def fake_venv(_project_path: Path, plan) -> None:
+        installed = [dep for dep in plan.install_deps or [] if dep.endswith(".whl")]
+        assert all(Path(dep).is_file() for dep in installed), "installed while still staged"
+        seen.append(([Path(dep).name for dep in installed], plan.extra_deps))
+
+    monkeypatch.setattr(build_cmd, "_create_project_venv", fake_venv)
+
+    result = CliRunner().invoke(build, ["--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    ((installed, recorded),) = seen
+    assert installed == sorted([CANOPY_WHEEL, PYDM_WHEEL])
+    assert not [dep for dep in recorded if _is_canopy(dep.split("/")[-1])]
+
+
+def test_a_build_with_nothing_staged_installs_no_canopy_wheel(
+    materialized: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.cli import build_cmd
+
+    repo = tmp_path / "demo"
+    shutil.copytree(materialized, repo, symlinks=True)
+    monkeypatch.delenv(PAYLOAD_ENV, raising=False)
+    monkeypatch.setattr("osprey.cli.build_environment.source_lock_constraints", lambda spec: None)
+    seen: list[list[str]] = []
+    monkeypatch.setattr(
+        build_cmd,
+        "_create_project_venv",
+        lambda project_path, plan: seen.append(list(plan.install_deps or plan.extra_deps)),
+    )
+
+    result = CliRunner().invoke(build, ["--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    (installed,) = seen
+    assert not [dep for dep in installed if dep.endswith(".whl")]
+
+
+def test_the_staged_wheels_join_the_one_install_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from osprey.cli.build_environment import _create_project_venv, _plan_project_venv
+    from osprey.cli.build_profile import BuildProfile, EnvironmentConfig
+    from tests._scoped_stdlib import scoped
+
+    monkeypatch.setenv("UV", "/opt/bin/uv")
+    wheels = [tmp_path / CANOPY_WHEEL, tmp_path / PYDM_WHEEL]
+    profile = BuildProfile(
+        name="test",
+        dependencies=["numpy>=1.24"],
+        osprey_install="osprey-framework==2026.10.1",
+        environment=EnvironmentConfig(),
+    )
+    plan = _plan_project_venv(profile, (), install=True, staged_wheels=wheels)
+    calls: list[list[str]] = []
+
+    def run(cmd: list[str], **_kw) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    scoped(monkeypatch, "osprey.cli.build_environment", "subprocess", run=run)
+    project = tmp_path / "build"
+    project.mkdir()
+    _create_project_venv(project, plan)
+
+    (install,) = [cmd for cmd in calls if "install" in cmd]
+    assert plan.osprey_spec in install and "numpy>=1.24" in install
+    assert all(str(wheel) in install for wheel in wheels)
+    assert plan.extra_deps == ["numpy>=1.24"]
+    record = (project / "pyproject.toml").read_text(encoding="utf-8")
+    assert "canopy" not in record.casefold()
