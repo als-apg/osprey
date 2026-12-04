@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 03, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 04, 2026"/>
   </head>
   
   
@@ -776,7 +776,9 @@ reports that no tag is reachable from a pin, fetch the tags from that
 repository’s mirror (<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">-C</span> <span class="pre">&lt;clone&gt;</span> <span class="pre">fetch</span> <span class="pre">--tags</span></code>) and build again.</p>
 </li>
 <li><p>Set <code class="docutils literal notranslate"><span class="pre">OSPREY_CANOPY_PAYLOAD=/srv/canopy/payload</span></code> in the deployment’s
-<code class="docutils literal notranslate"><span class="pre">.env</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">.env</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses a payload whose Trace would send its
+requests to the site root instead of to CANOPY, as one from a builder
+older than <code class="docutils literal notranslate"><span class="pre">builder</span></code> does: rebuild it with the pinned builder.</p></li>
 <li><p>Install OSPREY from its clone <strong>editable</strong>, and build and start with
 <code class="docutils literal notranslate"><span class="pre">--dev</span></code>, so the images carry that checkout rather than a PyPI release:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>&lt;osprey-clone&gt;
