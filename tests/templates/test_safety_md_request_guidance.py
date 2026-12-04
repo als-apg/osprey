@@ -29,7 +29,7 @@ def test_the_guidance_is_rendered_where_the_tool_is_offered():
     section = rule.split(HEADING, 1)[1].split("\n## ", 1)[0]
     assert f"`{TOOL_NAME}`" in section
     # The block is seen before a write is tried as often as after one.
-    assert "Do not attempt the write" in section
+    assert "No refused write is needed first" in section
     # Filing waits for the person; a request is never a route around a refusal.
     assert "only after the user says yes" in section
     assert "the refusal stands" in section
