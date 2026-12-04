@@ -219,6 +219,48 @@ def test_list_reads_feedback_entries_after_a_drain_of_every_spool(fake) -> None:
     assert "2026-10-25 08:00" in result.output
 
 
+def _listing_with(fake, *, stamped: bool) -> str:
+    extra = {"request_kind": "problem"} if stamped else {}
+    fake["client"] = FakeRecordClient(
+        {
+            "entries": ClientAnswer(
+                data=[_item("a", "alice", "the panel froze", "2026-10-25T08:00:00+00:00", **extra)],
+                complete=True,
+            )
+        }
+    )
+    result = CliRunner().invoke(feedback, ["list", "--repo", str(fake["root"])])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_a_submission_filed_as_a_problem_lists_exactly_as_plain_feedback(fake) -> None:
+    """A Feedback send that is also a Problem request is one entry, one row."""
+    assert _listing_with(fake, stamped=True) == _listing_with(fake, stamped=False)
+
+
+def test_a_submission_filed_as_a_problem_exports_as_its_one_entry(fake, tmp_path: Path) -> None:
+    """Export is the entry, with nothing beside it: the stamp is a field of that entry."""
+    item = _item("a", "alice", "the panel froze", "2026-10-25T08:00:00+00:00")
+    stamped = _item(
+        "a", "alice", "the panel froze", "2026-10-25T08:00:00+00:00", request_kind="problem"
+    )
+    exports = []
+    for data in (item, stamped):
+        fake["client"] = FakeRecordClient({"entries": ClientAnswer(data=[data], complete=True)})
+        out = tmp_path / f"export-{len(exports)}.json"
+        result = CliRunner().invoke(
+            feedback, ["export", "--repo", str(fake["root"]), "--output", str(out)]
+        )
+        assert result.exit_code == 0, result.output
+        (exported,) = json.loads(out.read_text(encoding="utf-8"))
+        exports.append(exported)
+
+    plain, problem = exports
+    assert problem.pop("request_kind") == "problem"
+    assert problem == plain
+
+
 def test_list_says_so_when_nothing_was_sent(fake) -> None:
     result = CliRunner().invoke(feedback, ["list", "--repo", str(fake["root"])])
 

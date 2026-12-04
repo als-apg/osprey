@@ -170,6 +170,9 @@ const SESSION_TITLE_CHARS = 8;
  * @property {boolean} needsPaste - the draft opened in POINTER mode and the
  *   full report was put on the clipboard for the operator to paste
  * @property {string|null} contextStatus - server's `context_status`, if any
+ * @property {string|null} requestId - server's `request_id`: the Problem
+ *   request this send filed, null when it filed none (Requests off, or no
+ *   person behind the login)
  * @property {string|null} error - technical reason, for the caller's own use
  * @property {FeedbackNotice} notice - the one line to show the user
  */
@@ -186,6 +189,44 @@ const SESSION_TITLE_CHARS = 8;
  * @property {(payload: string) => void} [showSelectableText] - last copy rung
  * @property {(notice: FeedbackNotice) => void} [onNotice]
  */
+
+/** @type {Set<(requestId: string) => void>} */
+const requestListeners = new Set();
+
+/**
+ * Be told when a send filed a Problem request, with its id.
+ *
+ * The dialog owns the DOM and the caller renders only the notice text, so the
+ * pointer to the filed request reaches the dialog this way rather than through
+ * the notice. Called after the send settles, never for a send that filed none.
+ *
+ * @param {(requestId: string) => void} listener
+ * @returns {() => void} unsubscribe
+ */
+export function onRequestFiled(listener) {
+  requestListeners.add(listener);
+  return () => {
+    requestListeners.delete(listener);
+  };
+}
+
+/**
+ * Announce a filed Problem request to every listener. A listener that throws
+ * does not cost the caller its result.
+ *
+ * @param {string|null} requestId
+ * @returns {void}
+ */
+function announceFiled(requestId) {
+  if (requestId === null) return;
+  for (const listener of [...requestListeners]) {
+    try {
+      listener(requestId);
+    } catch (err) {
+      console.error('Feedback request listener failed:', err);
+    }
+  }
+}
 
 /**
  * Send the user's feedback over the selected channel.
@@ -205,7 +246,9 @@ export async function sendFeedback(form, deps) {
 
   if (channel === 'local') {
     try {
-      return localResult(deps, await request);
+      const result = localResult(deps, await request);
+      announceFiled(result.requestId);
+      return result;
     } catch (err) {
       const message = messageOf(err);
       return { ...emptyResult(), error: message, notice: emit(deps, { kind: 'error', message }) };
@@ -243,19 +286,24 @@ export async function sendFeedback(form, deps) {
   const [copied, outcome] = await Promise.all([copying, settle(request)]);
   const id = readString(outcome.data, 'id');
   const contextStatus = readString(outcome.data, 'context_status');
-  return {
+  const requestId = readString(outcome.data, 'request_id');
+  /** @type {FeedbackResult} */
+  const result = {
     ok: outcome.ok,
     id,
     copied,
     opened,
     needsPaste: link.needsPaste,
     contextStatus,
+    requestId,
     error: outcome.error,
     notice: emit(
       deps,
       outboundNotice(outcome.ok, id, contextStatus, copied, channel, link.needsPaste)
     ),
   };
+  announceFiled(requestId);
+  return result;
 }
 
 /**
@@ -573,6 +621,7 @@ function localResult(deps, data) {
     ok: true,
     id,
     contextStatus,
+    requestId: readString(data, 'request_id'),
     notice: emit(deps, recordedNotice(id, contextStatus)),
   };
 }
@@ -658,6 +707,7 @@ function emptyResult() {
     opened: false,
     needsPaste: false,
     contextStatus: null,
+    requestId: null,
     error: null,
     notice: { kind: 'error', message: REQUEST_FAILED },
   };

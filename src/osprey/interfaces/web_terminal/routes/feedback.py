@@ -8,6 +8,11 @@ Two endpoints, one composer:
   which is what makes ``osprey feedback list`` the complete submission history.
   The entry carries the header, the text, the context and scrollback the user
   chose, and the keys of the session's entries in place of excerpts of them.
+  When Requests are on and the record says a person is behind the login, the
+  entry is also the filing of a Problem request: it carries
+  ``request_kind: "problem"`` and is written through the app instance's spool,
+  as the request routes write. Nothing else is written, so ``osprey feedback
+  list`` sees one submission either way.
 * ``POST /api/feedback/bundle`` renders the session context alone for the
   standalone Copy button and writes nothing.
 
@@ -32,6 +37,7 @@ import logging
 import os
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -39,7 +45,12 @@ from pydantic import BaseModel, Field
 
 from osprey.agent_record import writer as record_writer
 from osprey.agent_record.client import RecordClient
-from osprey.agent_record.contract import KIND_FEEDBACK
+from osprey.agent_record.contract import (
+    FEEDBACK_REQUEST_KIND_FIELD,
+    KIND_FEEDBACK,
+    SpoolLine,
+    spool_key,
+)
 from osprey.interfaces.web_terminal import transcript_map
 from osprey.interfaces.web_terminal.feedback_composer import (
     assemble_payload,
@@ -50,6 +61,9 @@ from osprey.interfaces.web_terminal.feedback_composer import (
     validate_session_id,
 )
 from osprey.interfaces.web_terminal.feedback_destination import osprey_version
+from osprey.interfaces.web_terminal.routes.requests import requests_offered
+from osprey.requests import submit
+from osprey.requests.state import KIND_PROBLEM
 from osprey_connectors.identity import acting_identity
 
 router = APIRouter()
@@ -275,6 +289,47 @@ def _new_entry_id() -> str:
     return uuid.uuid4().hex
 
 
+def _problem_spool(request: Request) -> Path | None:
+    """The spool a Problem filing is written to, or ``None`` when this send files none.
+
+    A send files a Problem only when ``requests.enabled`` is on in this app's
+    render and the record says a person is behind the caller (D5: the record,
+    not the terminal, knows). Every other case, including a record that does
+    not answer, is plain feedback: the submission is still delivered, it is
+    just not a request.
+    """
+    if not requests_offered(request.app):
+        return None
+    client = getattr(request.app.state, "record_client", None)
+    spool = getattr(request.app.state, "request_spool_dir", None)
+    if client is None or spool is None:
+        return None
+    try:
+        listing = submit.read_listing(client)
+    except submit.RecordUnavailable as exc:
+        logger.warning("feedback: the record did not answer the caller's standing: %s", exc)
+        return None
+    return Path(spool) if listing.caller_is_person else None
+
+
+def _write_problem(spool: Path, entry: dict[str, Any], ids: dict[str, Any]) -> str | None:
+    """Write the stamped entry as one line in *spool*; its entry id, ``None`` if not stored.
+
+    The off switch is honoured here: ``write_batch`` does not consult it.
+    """
+    if record_writer.record_off():
+        return None
+    line = SpoolLine(
+        entry_id=ids["entry_id"],
+        kind=KIND_FEEDBACK,
+        ts=ids["ts"].isoformat(),
+        body=entry,
+        session_id=ids.get("session_id"),
+    )
+    written = record_writer.write_batch(spool, [line])
+    return written[0] if written else None
+
+
 def _metadata(
     request: Request,
     identity: str,
@@ -345,11 +400,12 @@ def _excerpt(text: str) -> str:
 def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
     """Record one feedback submission and return the clipboard payload.
 
-    The response is ``{id, payload, context_status}``: ``payload`` is the
-    finished clipboard string — report text, separator, composed context —
-    already capped at 60,000 UTF-8 bytes server-side, so the browser writes it
-    verbatim and does no size arithmetic of its own. ``id`` is the entry id of
-    the ``feedback`` entry.
+    The response is ``{id, payload, context_status, request_id}``: ``payload``
+    is the finished clipboard string — report text, separator, composed
+    context — already capped at 60,000 UTF-8 bytes server-side, so the browser
+    writes it verbatim and does no size arithmetic of its own. ``id`` is the
+    entry id of the ``feedback`` entry; ``request_id`` is the id of the Problem
+    request the entry files, ``None`` when it files none (:func:`_problem_spool`).
 
     Every channel writes an entry. Local *is* the delivery for an air-gapped
     deployment; GitHub and email additionally carry the byte count and SHA-256
@@ -414,6 +470,9 @@ def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
     entry["context"] = record_context
     entry["scrollback"] = scrollback
     entry["refs"] = list(material.refs)
+    problem_spool = _problem_spool(request)
+    if problem_spool is not None:
+        entry[FEEDBACK_REQUEST_KIND_FIELD] = KIND_PROBLEM
 
     # Filed under the session its context was read from, so the entry sits in
     # that session's timeline beside the steps it references.
@@ -422,7 +481,11 @@ def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
         ids["session_id"] = transcript_id or session_id
     # The id is allocated here, not by the writer: a truncated payload names
     # it, and `bundle_sha256` above digests those exact bytes.
-    if record_writer.write(KIND_FEEDBACK, entry, **ids) is None:
+    if problem_spool is not None:
+        written = _write_problem(problem_spool, entry, ids)
+    else:
+        written = record_writer.write(KIND_FEEDBACK, entry, **ids)
+    if written is None:
         logger.warning("feedback: the feedback entry %s was not written to the spool", entry_id)
         raise HTTPException(
             status_code=500,
@@ -430,7 +493,13 @@ def submit_feedback(request: Request, body: FeedbackRequest) -> dict[str, Any]:
             "did not take the entry (see the record's health)",
         )
 
-    return {"id": entry_id, "payload": payload, "context_status": material.context_status}
+    request_id = spool_key(problem_spool.name, entry_id) if problem_spool is not None else None
+    return {
+        "id": entry_id,
+        "payload": payload,
+        "context_status": material.context_status,
+        "request_id": request_id,
+    }
 
 
 @router.post("/api/feedback/bundle")

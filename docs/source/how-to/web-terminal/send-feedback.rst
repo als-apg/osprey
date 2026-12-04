@@ -14,6 +14,20 @@ channel the sender picks. Facility staff read those records back with
 ``osprey feedback list`` and ``osprey feedback export`` — see
 :ref:`feedback-retrieval` below.
 
+Who reads a submission
+----------------------
+
+In a terminal behind a login, with Requests on (:ref:`multi-user-requests`),
+a submission is also a **Problem** request. The people who run the deployment,
+the receivers, read its text and any session context attached to it, in their
+**Requests** dialog. The form says so in one line just before its action button.
+After sending, the form points to the Problem request: **Open in Requests**
+opens the Requests dialog on it, where the sender follows the answer.
+
+Without Requests (a terminal with no signed-in person, or
+``requests.enabled`` off), the form shows no such line and no pointer.
+Either way, facility staff read every submission back with the commands below.
+
 Choose a channel
 ----------------
 
@@ -136,9 +150,9 @@ rather than a report.
 Read the feedback a deployment collected
 ----------------------------------------
 
-Feedback is stored where the sender's own data lives, not in a central inbox.
-Two verbs read it back, both run from the deployment repository (or with
-``--repo DIRECTORY`` naming another one):
+Every submission is one ``feedback`` entry in the deployment's agent record,
+beside the session it was sent from. Two verbs read it back, both run from the
+deployment repository (or with ``--repo DIRECTORY`` naming another one):
 
 .. code-block:: bash
 
@@ -147,79 +161,32 @@ Two verbs read it back, both run from the deployment repository (or with
    osprey feedback export > feedback.json      # same document, redirected
 
 ``list`` prints one row per submission: the record id, who sent it, when (UTC),
-which channel it went out on, and the start of the message. It reads submission
-headers only, so it stays quick on a large store. A deployment nobody has
-written to yet prints one sentence rather than an empty table.
+which channel it went out on, and the start of the message. A deployment
+nobody has written to yet prints one sentence rather than an empty table.
 
-``export`` writes the whole record — who sent it, when, from which session and
-which version of the application, how it went out, where it was truncated — and
-the captured session alongside it, as one JSON array with one object per
-submission. Records are written as they are read, so a large store never has to
-fit in memory. With ``--output``, the file holds the export and everything else
-stays on the terminal. Without it, stdout carries the JSON document and nothing
-else, and errors and the closing summary go to standard error.
+``export`` writes each whole entry — who sent it, when, from which session and
+which version of the application, how it went out, where it was truncated —
+with the session steps it references resolved alongside it, as one JSON array
+with one object per submission. With ``--output``, the file holds the export
+and everything else stays on the terminal. Without it, stdout carries the JSON
+document and nothing else, and errors and the closing summary go to standard
+error.
 
-On a multi-user deployment, ``osprey feedback`` reads each person's
-workspace volume through a container, so **the deployment's container runtime
-has to be running**. A single-user deployment is read straight off disk.
+Both verbs read with the deployment's operator login, which sees every user's
+entries, so one command covers the whole deployment. They wait for pending
+submissions to reach the record first, so a report sent a moment ago is in the
+answer. When the record answers before every pending submission is in, the
+command says so; run it again for the rest.
 
-.. warning::
-
-   On a multi-user deployment, never give ``agent_data.base_dir`` a
-   ``~``-relative path: ``osprey feedback`` cannot see what is written there.
-   Use a path relative to the deployment repo, or an absolute one.
-
-   The feedback still gets written, but into a volume these commands do not
-   mount.
-
-The multi-user reader never consults ``agent_data.base_dir``: it mounts each
-person's workspace volume and reads a fixed path inside it. With a
-``~``-relative value, ``osprey feedback list`` exits ``0`` reporting that no
-feedback has been sent. Nothing detects that case, so do not read an empty
-listing as proof that nobody has written in.
-
-The single-user reader resolves the store through that key, so relocating it
-relocates the store and the reader together, and it refuses a ``~``-relative value loudly
-with that explanation.
-
-.. dropdown:: Where the records live
-   :icon: database
-
-   The two deployment shapes are read in two different ways, and the command
-   picks the right one for you. What decides is whether the deployment has a
-   web-terminal roster: a non-empty ``modules.web_terminals.users`` list.
-
-   **Multi-user deployment.** Each person on the roster has their own web
-   terminal and their own workspace volume, and their feedback stays in it.
-   Reading the deployment's feedback starts a short-lived, read-only container
-   on each person's workspace in turn and reads the store through it. **The
-   deployment's container runtime has to be running**. With it stopped, the
-   command fails loudly instead of reporting a deployment with no feedback in
-   it.
-
-   A workspace that cannot be read is named on screen, and the rest of the
-   deployment is still listed or exported, so one broken volume never hides
-   everybody else's reports. The export's closing summary distinguishes a
-   workspace that contributed nothing from one that was only partly readable.
-   If *nothing at all* could be read, the command stops rather than printing
-   "no feedback".
-
-   A roster user's workspace volume is created when their web terminal
-   container first starts. A repository that has been built but never brought
-   up with ``osprey up`` therefore has no volumes to read. Every user then reads
-   as unreadable, and the command stops with that rather than reporting an
-   empty deployment.
-
-   **Single-user deployment.** There is one store, on this machine, under the
-   deployment's own agent-data directory, and it is read straight off disk: no
-   container, nothing to start first. This is also the shape a development
-   setup has.
+The record does not have to be running. With the stack up, or another host
+command holding the record, the command reads that one. With nothing running,
+it starts the agent record on this machine for the read and stops it again
+afterwards.
 
 Exit status is ``0`` when the read succeeded, including a deployment that has
 collected no feedback. It is non-zero when the repository has no build, when
-every workspace failed to read, and when an export stopped part-way. A part-way
-export still parses: it holds what was read, and the summary says how much that
-was.
+the agent record cannot be reached or started, and when an export stopped
+part-way.
 
 Point the channels at your facility
 -----------------------------------
@@ -247,9 +214,8 @@ channel is always available and needs no configuration at all.
    :ref:`config-web`
       The full ``web`` settings table.
 
-   :doc:`multi-user/index`
-      Per-user web terminals and the roster that decides how feedback is stored
-      and read.
+   :doc:`multi-user/requests`
+      How receivers read and answer the Problem requests Feedback files.
 
    :doc:`/reference/cli`
       ``osprey feedback list`` and ``osprey feedback export`` with every option.
