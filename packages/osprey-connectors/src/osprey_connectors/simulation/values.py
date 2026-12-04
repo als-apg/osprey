@@ -42,7 +42,7 @@ DEFAULT_BOOL_OPTIONS = ("FALSE", "TRUE")
 _WAVEFORM = "waveform"
 #: The bytes of text a ``string`` channel without ``shape`` holds: a string
 #: record or field holds 40, the last of them the terminator.
-SHORT_TEXT_BYTES = 39
+_SHORT_TEXT_BYTES = 39
 
 #: A channel value in its stored representation.
 StoredValue: TypeAlias = float | int | str | list[float]
@@ -52,12 +52,10 @@ __all__ = [
     "DEFAULT_VALUE_TYPE",
     "GATED_TYPES",
     "LABELLED_TYPES",
-    "SHORT_TEXT_BYTES",
     "StoredValue",
     "channel_labels",
     "coerce",
     "is_waveform",
-    "text_bytes",
     "zero",
 ]
 
@@ -118,7 +116,7 @@ def channel_labels(channel: ChannelRecord | Mapping[str, Sequence[str] | None]) 
     return list(channel.get("options") or DEFAULT_BOOL_OPTIONS)
 
 
-def text_bytes(shape: Sequence[int] | None) -> int:
+def _text_bytes(shape: Sequence[int] | None) -> int:
     """The bytes of text a ``string`` channel holds.
 
     A ``string`` channel is short text, as a string record or field is. One
@@ -129,13 +127,13 @@ def text_bytes(shape: Sequence[int] | None) -> int:
         shape: The channel's ``shape``, or ``None`` for short text.
 
     Returns:
-        :data:`SHORT_TEXT_BYTES`, or one less than the stated length.
+        39 for short text, or one less than the stated length.
 
     Raises:
         ValueError: ``shape`` is not one int above 0.
     """
     if shape is None:
-        return SHORT_TEXT_BYTES
+        return _SHORT_TEXT_BYTES
     if len(shape) != 1 or type(shape[0]) is not int or shape[0] <= 0:
         raise ValueError("value_type string takes shape as one int above 0 (its length)")
     return shape[0] - 1
@@ -246,7 +244,7 @@ def coerce(
     if value_type == "string":
         if not isinstance(value, str):
             raise _refuse(value, value_type, "expected a str")
-        held, limit = len(value.encode()), text_bytes(shape)
+        held, limit = len(value.encode()), _text_bytes(shape)
         if held > limit:
             # A text that does not fit is refused whole; no part of it is held.
             kind = "a short text" if shape is None else f"a text of shape {list(shape)}"

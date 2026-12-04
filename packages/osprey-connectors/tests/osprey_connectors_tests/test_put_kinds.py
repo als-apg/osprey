@@ -23,7 +23,6 @@ import pytest
 from lume.exceptions import ReadOnlyError
 
 from osprey_connectors.simulation.composite import Composite, WriteRefusedError
-from osprey_connectors.simulation.values import SHORT_TEXT_BYTES
 from osprey_connectors.simulation.view import SCHEMAS
 
 RECORD = "ZZPK:M:SP"
@@ -43,6 +42,9 @@ WAVE = "ZZPK:M:WAVE"
 LABELS = ["IDLE", "RUN", "FAULT"]
 WAVE_SIZE = 6
 LONG_SIZE = 120
+#: The bytes of text a short channel holds, stated here and not read from the
+#: code under test: a string record or field holds 40, the last the terminator.
+SHORT_TEXT_BYTES = 39
 #: The longest text a short channel holds, and the shortest it refuses.
 FITS_SHORT = "s" * SHORT_TEXT_BYTES
 OVER_SHORT = "s" * (SHORT_TEXT_BYTES + 1)
