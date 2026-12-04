@@ -241,6 +241,18 @@ keys:
       Unset in the presets: every build records the account that ran it.
     default: derived
     default_note: the account that ran `osprey build`
+  deployment.request_standing:
+    rendered: false
+    data-map: true
+    evidence: 'REQUEST_STANDING_KEY = "request_standing"'
+    note: >-
+      Per terminal login, whether a person is behind it and whether that person
+      receives requests: `{login: {person: bool, request_receiver: bool}}`. The
+      build derives it from the roster and each login's tier render
+      (`stage_request_standing`) and writes it into the deployment's render and
+      its image copy, which the record service loads; no preset spells it.
+    default: derived
+    default_note: computed by the build from modules.web_terminals and the renders; never spelled
   # The build writes the profile's enabled watchdogs from the top-level
   # `watchdogs:` block into this key, each saying `enabled: true`, and writes no
   # key when none is enabled. Names are the deployment's own, so the map's leaves
@@ -296,6 +308,35 @@ keys:
   code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
   code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
   code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  # ── Requests ────────────────────────────────────────────────────────
+  # Read by osprey.requests.config.requests_settings, the one reader of all
+  # three. No preset spells them: the feature is on by default, and the mirror
+  # tracker is a facility's own choice, so the demo names none.
+  requests.enabled:
+    rendered: false
+    evidence: 'ENABLED_KEY = "requests\.enabled"'
+    note: >-
+      The one switch for the feature. A value that is not true or false is
+      logged and read as the default.
+    default: true
+  requests.mirror.tracker:
+    rendered: false
+    evidence: 'MIRROR_TRACKER_KEY = "requests\.mirror\.tracker"'
+    note: >-
+      Where the record service mirrors requests: a GitHub repository spelled
+      owner/name or a GitLab project's http(s) URL. Unset, nothing is mirrored
+      and no outbound call is made; a malformed value is logged and read as
+      unset. Not the Feedback tracker (web.feedback.*): the mirror carries
+      logins and machine facts.
+    default: null
+  requests.mirror.token_env:
+    rendered: false
+    evidence: 'MIRROR_TOKEN_ENV_KEY = "requests\.mirror\.token_env"'
+    note: >-
+      The name of the environment variable, in the environment of whoever
+      starts the stack, that holds the mirror tracker's token. The value is
+      never written into config.
+    default: null
   deployment.port_base:
     rendered: false
     evidence: 'deployment\.get\("port_base"\)'
@@ -5252,19 +5293,21 @@ governed_sets:
   claims:
     # Each claim is a shared login composed over render_contexts.host, measured
     # from the render a build of `tiers/<name>.yml` writes. The workspace server
-    # runs in every shared login, so setup_patch and the three panel-rail verbs
-    # are governed in each; setup_patch is also on every shared render's deny list.
+    # runs in every shared login, so setup_patch, the three panel-rail verbs and
+    # request_file are governed in each; setup_patch is also on every shared
+    # render's deny list.
     logbook:
       preset: src/osprey/profiles/presets/tiers/logbook.yml
       comment_claim: "Creating a logbook entry is this agent's only write of any kind, and it is approval-gated like every other write. Publishing is the half that reaches the facility's logbook, so it is gated too."
       exhaustive: true
       tools: [entry_create, entry_publish, setup_patch, add_panel_to_rail,
-              remove_panel_from_rail, register_panel]
+              remove_panel_from_rail, register_panel, request_file]
     channel-finder:
       preset: src/osprey/profiles/presets/tiers/channel-finder.yml
       comment_claim: "It cannot read a channel's value, move hardware, run Python, or search the logbook."
       exhaustive: true
-      tools: [setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel]
+      tools: [setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel,
+              request_file]
   reference_counts:
     note: >-
       Not exhaustive claims in any shipped comment — recorded so a future
@@ -5282,8 +5325,13 @@ governed_sets:
       add_panel_to_rail, remove_panel_from_rail and register_panel joined every
       set when the workspace server gave the panel-rail verbs the same approval
       hook: the rail is what the next operator sees, so changing it asks first.
-    demo: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, setup_patch, stop_run, validate_plan, write_plan]
-    hello-world: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, execute, execute_file, pyaml_measure, register_panel, remove_panel_from_rail, setup_patch]
+      request_file joined every set when the workspace server gave the agent's
+      request filing tool the same approval hook: it files under the person's
+      login, so every call asks. Its rows render whatever the render offers;
+      the server registers the tool only where Requests are on behind a login
+      wall.
+    demo: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, request_file, setup_patch, stop_run, validate_plan, write_plan]
+    hello-world: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, execute, execute_file, pyaml_measure, register_panel, remove_panel_from_rail, request_file, setup_patch]
   draft_concept_note: >-
     draft_concept is approval-governed in demo and hello-world
     (osprey_facility_knowledge is enabled by default and carries the hook) but

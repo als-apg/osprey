@@ -626,7 +626,10 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
     distinct document is caught here instead of leaving a hole in the fixture.
     A ``build/services/*`` copy is compared with ``control_system.login_tiers``
     removed: that map is staged into the shared containers only, and is frozen
-    on its own (:func:`collect_login_tiers`). The copy of a container on the
+    on its own (:func:`collect_login_tiers`), and with the captures less
+    ``deployment.request_standing``, which the build writes into the root render
+    and its image copy only
+    (:func:`osprey.deployment.compose_generator.without_request_standing`). The copy of a container on the
     compose network that drives the target is compared with the captures
     readdressed as the build readdresses it
     (:func:`osprey.deployment.compose_generator.in_network_gateways`), and only
@@ -648,6 +651,7 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
         answers_for_logins,
         in_network_gateways,
         with_shared_container_tier,
+        without_request_standing,
     )
 
     build = project / "build"
@@ -670,6 +674,7 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
                 candidates = [
                     with_shared_container_tier(captured, login_tiers) for captured in candidates
                 ]
+            candidates = [without_request_standing(captured) for captured in candidates]
         document = mask_document(document)
         relative = str(path.relative_to(build))
         if any(document == captured for captured in candidates):

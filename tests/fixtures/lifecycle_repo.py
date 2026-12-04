@@ -226,6 +226,7 @@ hooks:
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
   # Available — uncomment to enable:
+  # - canopy-request  # PostToolUse hook that files the Publish request of a CANOPY push a person confirmed; ships whenever Requests are on
   # - code-review  # PreToolUse review of the code cells an agent writes with NotebookEdit, under the code_review config section
   # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled

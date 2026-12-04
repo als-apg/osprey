@@ -364,6 +364,39 @@ def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
     )
 
 
+#: The demo roster's request standing, ``login -> (person, request_receiver)``:
+#: the people behind the login wall, of whom only ``carol``'s tier opens a
+#: deployment-editing door, and the app cards, which are nobody.
+_DEMO_REQUEST_STANDING: dict[str, tuple[bool, bool]] = {
+    "alice": (True, False),
+    "bob": (True, False),
+    "carol": (True, True),
+    "channel-finder": (False, False),
+    "knowledge": (False, False),
+    "logbook": (False, False),
+}
+
+
+def _request_standing_deltas() -> tuple[Delta, ...]:
+    """The ``deployment.request_standing`` map the build writes into the demo root.
+
+    Written into the root render (and its image copy) only, never into a tier
+    render, so the root alone gains it.
+
+    Returns:
+        One delta per login and flag.
+    """
+    return tuple(
+        Delta(
+            document="root",
+            path=f"deployment.request_standing.{login}.{field}",
+            live=value,
+        )
+        for login, flags in _DEMO_REQUEST_STANDING.items()
+        for field, value in zip(("person", "request_receiver"), flags, strict=True)
+    )
+
+
 #: Every leaf each cell is allowed to differ from its frozen fixture by, keyed by
 #: the cell directory as ``cells.json`` spells it. A cell absent from this
 #: mapping must equal its fixture exactly. See the module docstring for how to
@@ -380,6 +413,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
+            *_request_standing_deltas(),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },
