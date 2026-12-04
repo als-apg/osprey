@@ -59,13 +59,15 @@ const VIEWS = /** @type {const} */ ([
 
 /**
  * What the screen shows, from the screen and the state. A job picked in the
- * runs list shows its stored run once the service has one.
+ * runs list shows its stored run once the service has one. The menu of a
+ * stored run (run-menu.js) reads the run on the stage from it, so a
+ * comparison it starts has this view's key.
  *
  * @param {State} state
  * @param {Screen} screen
  * @returns {Source}
  */
-function outcomeSource(state, screen) {
+export function outcomeSource(state, screen) {
   if (screen.id !== 'result') {
     const job = screen.job;
     const config = screen.config;

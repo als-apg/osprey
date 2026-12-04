@@ -199,6 +199,18 @@ describe('the runs offered for a comparison', () => {
     ).not.toContain(NEWER.run_id);
   });
 
+  test('a run removed from the history is not offered, also while the removed runs are shown', () => {
+    for (const show of [false, true]) {
+      const hidden = /** @type {StoreEvent[]} */ ([
+        { type: 'hidden/read', ids: [OLDER.run_id], version: 0 },
+        { type: 'hidden/show', show },
+      ]).reduce(reduce, state);
+      const ids = compareCandidates(hidden, shown).map((r) => r.run_id);
+      expect(ids).not.toContain(OLDER.run_id);
+      expect(ids).toContain(NEWER.run_id);
+    }
+  });
+
   test('each run is named as the runs list names it: its day heading and its start', () => {
     expect(runName(NEWER, NOW)).toBe('Today 09:15');
     expect(runName(SHOWN, NOW)).toBe('Yesterday 14:12');

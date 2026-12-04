@@ -30,6 +30,8 @@
 <link rel="stylesheet" href="css/outcome-view.css">
 <link rel="stylesheet" href="css/compare-runs.css">
 <link rel="stylesheet" href="css/history-view.css">
+<!-- The tools of the history of runs: the foot of the runs list, its dialog. -->
+<link rel="stylesheet" href="css/history-tools.css">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Optimizer</title>
 <script type="module">
@@ -79,6 +81,8 @@
         </div>
       </div>
       <div class="opt-side-list" id="runs-list"></div>
+      <!-- The removed runs and Clear history (history-tools.js). -->
+      <div class="osprey-panel-sidebar-foot" id="runs-foot" hidden></div>
     </aside>
     <div class="osprey-splitter" id="runs-handle" role="separator" aria-orientation="vertical"
          tabindex="0" aria-label="Resize the runs list"></div>

@@ -364,6 +364,61 @@ describe('pastRuns', () => {
   });
 });
 
+describe('the runs removed from the history', () => {
+  const REMOVED = RESULTS[1].run_id;
+  /** @type {StoreEvent[]} */
+  const HIDDEN = [...LISTS, { type: 'hidden/read', ids: [REMOVED], version: 0 }];
+  /** @param {import('../../../src/osprey/interfaces/optimizer_web/panels/optimizer/runs-list.js').RunsModel} model */
+  const pastKeys = (model) => model.past.flatMap((g) => g.rows).map((r) => r.key);
+
+  test('leave the runs list and the past runs, and the count', () => {
+    const state = run(HIDDEN);
+    expect(pastRuns(state).map((r) => r.run_id)).not.toContain(REMOVED);
+    const model = runsModel(state, NOW);
+    expect(pastKeys(model)).not.toContain(`run:${REMOVED}`);
+    expect(model).toMatchObject({ total: 2, shown: 2, note: null });
+  });
+
+  test('shown again, they are listed in their place, marked "removed" and flagged', () => {
+    const model = runsModel(run([...HIDDEN, { type: 'hidden/show', show: true }]), NOW);
+    const rows = model.past.flatMap((g) => g.rows);
+    expect(rows.map((r) => r.key)).toEqual(
+      [RESULTS[1], RESULTS[0], RESULTS[2]].map((r) => `run:${r.run_id}`)
+    );
+    expect(rows[0]).toMatchObject({ removed: true, chip: { label: 'removed' } });
+    expect(rows.slice(1).every((r) => !r.removed && r.chip === null)).toBe(true);
+    expect(model.total).toBe(3);
+  });
+
+  test('the filter works on the runs that are listed', () => {
+    const state = run([...HIDDEN, { type: 'filter', text: 'charge' }]);
+    expect(pastRuns(state).map((r) => r.run_id)).toEqual([RESULTS[0].run_id]);
+  });
+
+  test('every stored run removed: no "No stored run yet"; the foot says how many', () => {
+    const ids = RESULTS.map((r) => r.run_id);
+    const model = runsModel(run([...LISTS, { type: 'hidden/read', ids, version: 0 }]), NOW);
+    expect(model).toMatchObject({ total: 0, past: [], note: null });
+  });
+
+  test('the job of now stays, even when its stored run is on the list', () => {
+    const job = runningJob({ job_id: RESULTS[1].job_id, status: 'completed' });
+    const model = runsModel(run([...HIDDEN, { type: 'poll/job', job, at: 1 }]), NOW);
+    expect(model.now.map((r) => r.key)).toEqual([`job:${RESULTS[1].job_id}`]);
+    expect(pastKeys(model)).not.toContain(`run:${REMOVED}`);
+  });
+
+  test('an open job stays listed, whatever the list of removed runs names', () => {
+    const open = { job_id: RESULTS[0].job_id, status: 'paused', created_at: null };
+    const state = run([
+      ...LISTS,
+      { type: 'jobs', list: [open], error: null },
+      { type: 'hidden/read', ids: [RESULTS[0].run_id], version: 0 },
+    ]);
+    expect(runsModel(state, NOW).open.map((r) => r.key)).toEqual([`job:${RESULTS[0].job_id}`]);
+  });
+});
+
 describe('createRunsList', () => {
   function mount() {
     const host = document.createElement('div');
@@ -446,5 +501,27 @@ describe('createRunsList', () => {
     expect(host.querySelector(`[data-row="run:${RESULTS[0].run_id}"]`)).toBeNull();
     expect(host.querySelector(`[data-row="run:${RESULTS[1].run_id}"]`)).toBe(kept);
     expect(row.isConnected).toBe(true);
+  });
+
+  test('a stored run has a "more" button beside its row; a removed run shown is dimmed, the row kept', () => {
+    const { host, list } = mount();
+    const id = RESULTS[1].run_id;
+    const state = run([...LISTS, { type: 'hidden/read', ids: [id], version: 0 }]);
+    list.update(reduce(state, { type: 'hidden/show', show: true }));
+    const row = /** @type {HTMLElement} */ (host.querySelector(`[data-row="run:${id}"]`));
+    const wrap = /** @type {HTMLElement} */ (row.parentElement);
+    expect(wrap.dataset.run).toBe(id);
+    const more = /** @type {HTMLElement} */ (wrap.querySelector('.opt-run-more'));
+    expect(more.getAttribute('aria-label')).toBe('Actions for this run');
+    expect(row.contains(more)).toBe(false);
+    expect(wrap.classList.contains('is-removed')).toBe(true);
+    expect(row.textContent).toContain('removed');
+    // Put back: the same row, no longer dimmed.
+    list.update({ ...state, hidden: { ...state.hidden, ids: [], show: true } });
+    expect(host.querySelector(`[data-row="run:${id}"]`)).toBe(row);
+    expect(wrap.classList.contains('is-removed')).toBe(false);
+    // A job row has no menu button.
+    list.update(reduce(state, { type: 'poll/job', job: runningJob({ job_id: 'j1' }), at: 1 }));
+    expect(host.querySelector('[data-row="job:j1"]')?.parentElement).toBe(host);
   });
 });

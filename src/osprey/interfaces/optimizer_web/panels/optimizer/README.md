@@ -7,7 +7,7 @@ This folder holds the OPTIMIZER panel. The panel is plain ES modules. It has no 
 The panel has a toolbar and these areas:
 
 - The toolbar names the control target and the environment of the screen. It holds the status chip, the history toggle and one primary action slot.
-- The runs list (left, 260 px) shows the job of now, the other open jobs and the stored runs.
+- The runs list (left, 260 px) shows the job of now, the other open jobs and the stored runs. Each stored run has a menu. The foot of the list counts the runs removed from the history and holds "Clear history…".
 - The stage (middle) shows the screen.
 - The inspector (right, 340 px) shows the details and the decision of the screen.
 
@@ -18,14 +18,14 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | Module | Content |
 |---|---|
 | `index.html`, `manifest.json`, `css/` | The page, the panel manifest and the style sheets. The sidecar serves them as static files. |
-| `panel.js` | Start-up and wiring. It builds the store, the reads, the actions, the shell, the runs list and the view host. It holds the view table `VIEWS`. It draws nothing. |
+| `panel.js` | Start-up and wiring. It builds the store, the reads, the actions, the shell, the runs list with its foot and the menus of its stored runs, and the view host. It holds the view table `VIEWS`. It draws nothing. |
 | `store.js` | The one state object, `reduce(state, event)`, `deriveScreen(state)`, `presentScreen(state)`, `currentScreen(state)`, `runJob(state)`, `createStore()`. |
 | `run-model.js` | Pure run figures: evaluations done and planned, the best feasible evaluation so far, the value before the run, the change, the time left. |
 | `sync.js` | The reads: the poll tick, an active job beside a newer draft, the runs list, the machine connection, the catalogue (environments and model files). Reads become store events. |
 | `actions.js` | What the operator can do, and the reads a view asks for. Every write goes to `relay/...`. |
 | `words.js` | The words for what the service names: methods, end actions, what a stop leaves, when a run may write, how a job ended, the status of each screen, directions, a change, and an instant on the facility clock. See [Shared words](#shared-words). |
 | `shell.js` | The toolbar, the status chip and its popover, the zones, the drawer. Pure helpers: `chipFor`, `chipDetails`, `inspectorFrame`, `TARGETS`. |
-| `runs-list.js` | The runs list. Pure helpers: `runsModel`, `pastRuns` (the stored runs, newest first, filtered; the history table uses it too), `runTime` (the start of a stored run, read as written), `dayLabel` (Today and Yesterday on the facility calendar, else the date in the locale of the viewer, from `formatFacilityTime`), `objectiveLabel`, `environmentLabel`. |
+| `runs-list.js` | The runs list. Pure helpers: `runsModel`, `storedRuns` (the stored runs that the history lists, newest first: not the run of now, and not a removed run unless the removed runs show), `pastRuns` (`storedRuns` under the filter; the history table uses it too), `runTime` (the start of a stored run, read as written), `dayLabel` (Today and Yesterday on the facility calendar, else the date in the locale of the viewer, from `formatFacilityTime`), `objectiveLabel`, `environmentLabel`. `moreButton` is the "more" button of a stored run's row. |
 | `view-host.js` | The view contract (types) and the host that mounts one view at a time. |
 | `knob-bar.js` | The knob bar and the knob name. Use them in every view that shows a knob. With the `zoom` option, the track shows only the part of the range where the window, the marks and the history are, when that part is small. Then the end labels are the values that the track shows, a break marks each cut end, and a line and the text alternative give the full range. Every view that shows a knob bar sets `zoom`. |
 | `knob-zoom.js` | The part of a knob's range that a knob bar shows, as pure data: the rule (`zoomRange`, `shownRange`) and the memory of a view (`createZoomMemory`). The memory keeps the part while the values stay in it. It widens the part when a value comes near a cut end. It does not narrow the part during one run or one set-up. |
@@ -37,7 +37,10 @@ Up to 1040 px, the runs list is an overlay and the inspector is a drawer. An edg
 | `objective-chart.js`, `evaluations-table.js` | The objective chart (each evaluation, best so far, the value before the run, and a second run behind it for a comparison) and the evaluations as a table. |
 | `outcome-view.js`, `outcome-inspector.js`, `outcome-knobs.js`, `outcome-model.js` | An ended run and a stored run (`completed`, `failed`, `cancelled`, `result`): the view, its inspector, its knobs, and how it ended as pure data. |
 | `compare-runs.js` | "Compare with…" under the objective chart of an ended run: the other ended runs of the same environment and objective, the second run on the chart, and the sentence that compares the two bests. |
-| `history-view.js` | The table of stored runs (`history`). |
+| `history-view.js` | The table of stored runs (`history`). Each row has the menu of a stored run. |
+| `hidden-runs.js`, `run-actions.js` | The stored runs that this account removed from the history (`state.hidden` and the reducer of its events), and the actions on stored runs. See [The history of runs](#the-history-of-runs). |
+| `run-menu.js` | The menu of a stored run, in the runs list and in the table of stored runs: Open, Run again, Compare with the run on the stage, Copy run id, Download data, Remove from history (or Put back in history). |
+| `history-tools.js` | The foot of the runs list: the line of the removed runs (Show, Hide, Put all back), the note of a failed action, and "Clear history…" with its dialog (`clearChoices`). The table of stored runs shows the line and the note too. |
 | `api-client.js`, `poller.js` | The sidecar client and the poll cadence. |
 | `approval-model.js`, `approval-env.js`, `draft-model.js` | The rules of the draft, the review and Start; the review's own read of the draft's environment; the form of a draft as pure data. Do not restate their rules. |
 | `hyperscript.js` | `h()`, `replaceChildren()`, `fmt()`. Build every node with `h()`. Do not use `innerHTML`. |
@@ -97,6 +100,7 @@ Rules:
 | `saveNote` | `{ jobId, tone, text, moved }`: the message of the last save, and the knobs whose search window the service moved on save (`movedKnobs` of `draft-model.js`). |
 | `draftKeep` | `{ jobId, savedAt, seenAt, gone }`: what the panel knows about how long the service keeps the current draft (`draft-keep.js`). `gone` is the last read of a draft that the service no longer keeps. |
 | `filter` | The runs list filter. |
+| `hidden` | `{ ids, show, pending, note, version }`: the stored runs that this account removed from the history, whether they show, a change in progress, the note of the last action on stored runs that failed, and the number of changes answered (a read that started before a change is ignored). See hidden-runs.js. |
 
 `Screen` (from `deriveScreen`) has: `id`, `loading`, `job`, `config` (the stored config of that job, when read), `subject` (`{ environment, target }` for the toolbar), `gate` and `shown` (review screens), `controls`, `cancelling`, `authorization` (run screens), `figures` (run, outcome and result screens) and `past` (result screen).
 
@@ -125,8 +129,34 @@ Rules:
 | `loadEnvironment(name)` | Reads the details and presets into `state.envs`. An entry that was read is kept; an entry that failed is read again. |
 | `read(kind, environment, target, names)` | Reads `variables` or `observables` into `state.readings`. |
 | `initialBounds(environment, target, preset)` | Returns the initial search windows of the service (not stored). |
-| `loadResult(runId)` | Reads a stored run, and its job while the service still holds it, into `state.past`. It reads again while that job has not ended. |
+| `loadResult(runId)` | Reads a stored run, and its job while the service still holds it, into `state.past`. It reads again while that job has not ended. A second call during a read waits for that read. |
 | `refresh()` | Runs the poll at once. |
+| `removeRuns(runIds)`, `putBackRuns(runIds)` | Puts the stored runs on the list of this account (`POST relay/hidden-runs` with `hide`), or takes them off it (`show`). One change at a time. The answer is the list after the change. A refusal changes nothing, and its reason goes to `state.hidden.note`. When the run on the stage leaves the list, the stage shows the present. Gives `{ ok, error }`. |
+| `setShowRemoved(show)` | Shows the removed runs again (dimmed and marked "removed"), or leaves them out. |
+| `readRun(runId)` | The details of a stored run: from `state.past`, else read as `loadResult` reads them. Gives `{ details, error }`. |
+| `runAgainFrom(runId)` | `runAgain` with the stored config of a stored run, read first when the store does not hold it. A run that cannot be read, or that has no stored settings, gives a note. |
+| `noteRuns(text)` | Sets the note of a failed action on stored runs, or removes it (`null`). |
+
+## The history of runs
+
+The optimizer service keeps every stored run and has no delete. "Remove from history" does not delete a run. The sidecar keeps a list of removed runs for each account: the owner that the auth gate found. All sessions that name no account share one list.
+
+| Route | What it does |
+|---|---|
+| `GET relay/hidden-runs` | Gives `{"hidden": ["<environment>/<timestamp>", ...]}`, sorted. With no state directory or no file: `{"hidden": []}`. |
+| `POST relay/hidden-runs` | Body `{"hide": [...], "show": [...]}`. Each key is optional. Adds the `hide` ids, removes the `show` ids, and gives the list after the change. A bad body or id gives 422 with a `detail`. With no state directory that the sidecar can write: 503 with a `detail`. |
+
+Rules:
+
+- A removed run stays on the service, and the tools of the agent still read it. The panel leaves it out of the runs list, the table of stored runs and the runs to compare with (`storedRuns`, `compareCandidates`).
+- The job of now and the open jobs have rows of their own. A removed stored run never removes them, and "Clear history…" never includes their stored runs.
+- The panel reads the list together with `GET results` (sync.js). A read that fails keeps the last list. A read that started before a change answered is ignored.
+- "Show" at the foot of the runs list shows the removed runs again, dimmed and marked "removed". They open as usual. Show is off at start, and the panel does not keep it.
+- The words are "Remove from history" and "Put back". Never "Delete".
+- Remove needs no confirmation: Put back undoes it. "Clear history…" asks first in a dialog, and sends one change with all the runs of the choice.
+- "Clear history…" offers all the stored runs, the runs that the filter shows (only while the filter is in use; then it is the first choice), and the runs known to have failed or stopped. A stored run has no status. The panel knows how a run ended only from its job (`GET jobs/{id}`, kept for about one hour after the end), read when the run was opened, or from the current or the active job. The dialog says when it does not know the ending of some runs. When it knows the ending of no run, it does not offer that choice.
+- A right click, the menu key, Shift+F10 and the "more" button of the row open the menu of a stored run. It is the context menu of the design system. Shift with a right click gives the menu of the browser.
+- A failed action on a stored run (a refused change, a run that cannot be read, a clipboard that refuses) shows a note at the foot of the runs list and above the table of stored runs.
 
 ## Shared words
 
@@ -231,7 +261,7 @@ Rules:
 - A size that has no design-system token is a custom property that starts with `--opt-`. Define it once, in the `:root` block at the top of `css/shell.css`, and use it by name. A media or container query cannot read a custom property, so its condition keeps a raw width.
 - Use the `osprey-*` primitives of the design system. Do not restyle them.
 - The class prefix of this panel is `opt-`.
-- Current files: `shell.css`, `runs-list.css`, `knob-bar.css`, `facts-strip.css`, `empty-view.css`, `config-sections.css`, `draft-stage.css`, `setup-view.css`, `review-view.css`, `objective-chart.css`, `run-page.css`, `outcome-view.css`, `compare-runs.css`, `history-view.css`.
+- Current files: `shell.css`, `runs-list.css`, `knob-bar.css`, `facts-strip.css`, `empty-view.css`, `config-sections.css`, `draft-stage.css`, `setup-view.css`, `review-view.css`, `objective-chart.css`, `run-page.css`, `outcome-view.css`, `compare-runs.css`, `history-view.css`, `history-tools.css`.
 - Shared helpers in `shell.css`, for every view: `opt-stage-scroll` (a scrolling column in the stage), `opt-stage-fill` (a block that fills the stage), `opt-note` (a plain muted sentence), `opt-flush` (no side padding, for example on an `osprey-section-label`). Do not define them again in a view sheet.
 
 ## What the service supplies
@@ -259,6 +289,7 @@ A view shows only what the service supplies. This list tells what each element c
 | Who declined or stopped the writes, and an expiry | `write_authorization.reason` and `.detail`, read by `authorizationEnd()` of `words.js` | A decline and a stop both have the reason `auth_revoked`. The detail tells which: `Declined by <login>.` or `Stopped by <login>.`. A stop can come with other words, and then the panel does not name a person. `auth_expired` is an expiry. The outcome shows these words in place of the service error. |
 | Who started a run, agent or person | Not supplied | The session owner (`relay/session`) is known before Start only. |
 | Stored run list (`GET results`) | `run_id`, `environment`, `timestamp`, `objective_name`, `has_model`, `job_id` | No status, no target, no figures, no owner. The service lists a run from its start: the past runs leave out the run of now and a current job that has not ended (`pastRuns`). |
+| Removed from history | `GET relay/hidden-runs`: the list of the sidecar, for each account | Not a field of the service. The service deletes no stored run. |
 | Stored run (`GET results/{env}/{ts}`) | `config`, `best_point`, `initial_point`, `data_records` | `best_point` and `data_records` can be empty. No status. |
 | Status of a stored run | `GET jobs/{job_id}` | The service keeps an ended job for about one hour. After that the status is unknown. |
 | Change per stored run in the list | Not supplied | It needs one stored-run read per row. Show it on the selected run only. |

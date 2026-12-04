@@ -13,7 +13,9 @@
  * approval readbacks are re-read in the rhythm approval-env.js sets.
  *
  * `GET jobs` and `GET results` are read every {@link LIST_MS} and whenever the
- * current job's status changes (a run that ends adds a stored run).
+ * current job's status changes (a run that ends adds a stored run). The list
+ * of the stored runs this account removed from its history
+ * (`relay/hidden-runs`, hidden-runs.js) is read with them.
  *
  * @module sync
  */
@@ -21,6 +23,7 @@
 import { seg } from './api-client.js';
 import { approvalEnvKey } from './approval-model.js';
 import { fetchApprovalEnv, readApprovalReadbacks } from './approval-env.js';
+import { hiddenIds } from './hidden-runs.js';
 import { isActive } from './poller.js';
 import { deriveScreen, runJob } from './store.js';
 
@@ -149,10 +152,22 @@ export function createSync({ api, store, now = Date.now }) {
     dispatch({ type: 'approvalEnv/readbacks', key: store.state.approvalEnv.key, readbacks });
   }
 
-  /** `GET jobs` and `GET results`; a failed read keeps the last list and names the error. */
+  /**
+   * `GET jobs`, `GET results` and the removed runs. A failed read keeps the
+   * last list; the lists of the service also name the error.
+   */
   async function refreshLists() {
     listsAt = now();
-    const [jobs, results] = await Promise.all([api.jobs(), api.results()]);
+    // A change of the removed runs answered after this read began says more.
+    const version = store.state.hidden.version;
+    const [jobs, results, hidden] = await Promise.all([
+      api.jobs(),
+      api.results(),
+      api.hiddenRuns(),
+    ]);
+    // Before the runs, so a removed run is never drawn for a moment.
+    const ids = hidden.ok ? hiddenIds(hidden.data) : null;
+    if (ids) dispatch({ type: 'hidden/read', ids, version });
     const { openJobs, results: stored } = store.state;
     dispatch({
       type: 'jobs',

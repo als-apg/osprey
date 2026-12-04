@@ -8,13 +8,30 @@
  * and the job that made it: the table shows those and nothing more. Status
  * and figures need one read per run, so they show on the run's own screen.
  *
+ * A run removed from the history (hidden-runs.js) is left out, unless the
+ * removed runs are shown: then its row is dimmed and marked "removed". Each
+ * row has the menu of a stored run (run-menu.js): a right click, the menu key
+ * or its "more" button opens it. Above the table, the line of the removed
+ * runs and the note of a failed action (history-tools.js) repeat those of the
+ * runs list.
+ *
  * @module history-view
  */
 
 import { renderState } from '/design-system/js/panel-state.js';
 import { icon } from '/design-system/js/icons.js';
+import { noteLine, removedLine, removedRuns } from './history-tools.js';
 import { h, replaceChildren } from './hyperscript.js';
-import { dayLabel, environmentLabel, objectiveLabel, pastRuns, runTime } from './runs-list.js';
+import { wireRunMenu } from './run-menu.js';
+import {
+  dayLabel,
+  environmentLabel,
+  moreButton,
+  objectiveLabel,
+  pastRuns,
+  runTime,
+  storedRuns,
+} from './runs-list.js';
 
 /**
  * @typedef {import('./store.js').State} State
@@ -27,7 +44,10 @@ import { dayLabel, environmentLabel, objectiveLabel, pastRuns, runTime } from '.
  *   environment: string,
  *   model: boolean,
  *   job: string|null,
+ *   removed: boolean,
  * }} HistoryRow
+ * `removed`: a run removed from the history, listed while the removed runs
+ * are shown.
  */
 
 /**
@@ -38,6 +58,7 @@ import { dayLabel, environmentLabel, objectiveLabel, pastRuns, runTime } from '.
  * @returns {HistoryRow[]}
  */
 export function historyRows(state, now) {
+  const hidden = new Set(state.hidden.ids);
   return pastRuns(state).map((r) => {
     const when = runTime(r.timestamp);
     const objective = objectiveLabel(state, r.environment, r.objective_name);
@@ -50,6 +71,7 @@ export function historyRows(state, now) {
       environment: environmentLabel(state, r.environment),
       model: !!r.has_model,
       job: r.job_id || null,
+      removed: hidden.has(r.run_id),
     };
   });
 }
@@ -73,22 +95,27 @@ export function mountHistoryView(ctx) {
     onClick: () => actions.newRun(),
   });
   let drawn = '';
+  /** @type {State|null} */
+  let latest = null;
+  wireRunMenu({ host, actions, state: () => /** @type {State} */ (latest) });
 
   /** @param {string} runId */
   const open = (runId) => actions.select({ kind: 'run', runId });
 
   /** @param {HistoryRow} r */
   function row(r) {
+    const name = `${r.objective || r.environment}, ${r.day} ${r.clock}`.trim();
     return h(
       'tr',
       {
-        class: 'is-click',
+        class: r.removed ? 'is-click is-removed' : 'is-click',
         tabindex: '0',
         'data-run': r.runId,
-        'aria-label': `${r.objective || r.environment}, ${r.day} ${r.clock}`.trim(),
+        'aria-label': r.removed ? `${name}, removed from the history` : name,
         onclick: () => open(r.runId),
         onkeydown: (/** @type {KeyboardEvent} */ e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
+          // A key on the row's "more" button is the button's.
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
           e.preventDefault();
           open(r.runId);
         },
@@ -105,6 +132,12 @@ export function mountHistoryView(ctx) {
         h('span', { class: 'opt-hist-main', text: r.objective || '' }),
         r.objectiveRaw
           ? h('span', { class: 'opt-hist-sub opt-hist-mono', text: r.objectiveRaw })
+          : null,
+        r.removed
+          ? h('span', {
+              class: 'osprey-chip osprey-chip--skipped opt-hist-removed',
+              text: 'removed',
+            })
           : null
       ),
       h('td', { text: r.environment }),
@@ -113,21 +146,25 @@ export function mountHistoryView(ctx) {
         class: 'opt-hist-opt opt-hist-mono',
         title: r.job || '',
         text: r.job ? r.job.slice(0, 8) : '',
-      })
+      }),
+      h('td', { class: 'opt-hist-act' }, moreButton())
     );
   }
 
   return {
     update(state) {
-      const all = state.results.list || [];
+      latest = state;
+      const all = storedRuns(state);
       const rows = historyRows(state, Date.now());
       const filter = state.filter.trim();
+      const { ids, show, pending, note } = state.hidden;
       const key = JSON.stringify([
         rows,
         filter,
         all.length,
         state.results.error,
         !state.results.list,
+        [ids, show, pending, note],
       ]);
       if (key === drawn) return;
       drawn = key;
@@ -157,6 +194,8 @@ export function mountHistoryView(ctx) {
             })
           : null
       );
+      const tools = h('div', { class: 'opt-hist-tools' }, head, removedLine(state, actions), clear);
+      const notice = noteLine(state, actions);
       const fill = h('div', { class: 'opt-stage-fill' });
       if (state.results.error && !all.length) {
         renderState(fill, {
@@ -169,6 +208,15 @@ export function mountHistoryView(ctx) {
       if (!state.results.list) {
         renderState(fill, { loading: true, message: 'Reading past runs' });
         return replaceChildren(host, head, fill);
+      }
+      if (!all.length && removedRuns(state).length) {
+        renderState(fill, {
+          icon: 'history',
+          message: 'Every stored run is removed from the history',
+          detail: 'Their data stays on the optimizer service.',
+          action: { label: 'Show the removed runs', onClick: () => actions.setShowRemoved(true) },
+        });
+        return replaceChildren(host, tools, notice, fill);
       }
       if (!all.length) {
         renderState(fill, {
@@ -184,11 +232,12 @@ export function mountHistoryView(ctx) {
           message: 'No past run matches the filter',
           detail: '',
         });
-        return replaceChildren(host, h('div', { class: 'opt-hist-tools' }, head, clear), fill);
+        return replaceChildren(host, tools, notice, fill);
       }
       replaceChildren(
         host,
-        h('div', { class: 'opt-hist-tools' }, head, clear),
+        tools,
+        notice,
         state.results.error
           ? h(
               'div',
@@ -215,7 +264,8 @@ export function mountHistoryView(ctx) {
                 h('th', { scope: 'col', text: 'Objective' }),
                 h('th', { scope: 'col', text: 'Environment' }),
                 h('th', { scope: 'col', class: 'opt-hist-opt', text: 'Model' }),
-                h('th', { scope: 'col', class: 'opt-hist-opt', text: 'Job' })
+                h('th', { scope: 'col', class: 'opt-hist-opt', text: 'Job' }),
+                h('th', { scope: 'col', class: 'opt-hist-act', 'aria-label': 'Actions' })
               )
             ),
             h('tbody', null, ...rows.map(row))

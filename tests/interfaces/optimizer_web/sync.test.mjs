@@ -89,6 +89,9 @@ function service() {
     environments: [{ name: 'injector' }],
     /** @type {any[]|null} */
     models: [],
+    /** The stored runs the account removed from its history (`relay/hidden-runs`). */
+    /** @type {string[]} */
+    hidden: [],
     /** A read (`path?query`) answered with this refusal instead. */
     /** @type {Record<string, ApiResult>} */
     refuse: {},
@@ -106,6 +109,7 @@ function service() {
     if (path === 'jobs/current') return answer({ job_id: world.current });
     if (path === 'jobs') return answer(world.openJobs);
     if (path === 'results') return answer(world.results);
+    if (path === 'relay/hidden-runs') return answer({ hidden: world.hidden });
     if (path === 'environments') return answer(world.environments);
     if (path === 'models') return answer(world.models);
     const job = path.match(/^jobs\/([^/]+)(\/config)?$/);
@@ -143,7 +147,12 @@ function service() {
     if (world.held[path]) await world.held[path];
     return world.refuse[read] ?? route(path, query);
   }
-  const api = /** @type {any} */ ({ get, jobs: () => get('jobs'), results: () => get('results') });
+  const api = /** @type {any} */ ({
+    get,
+    jobs: () => get('jobs'),
+    results: () => get('results'),
+    hiddenRuns: () => get('relay/hidden-runs'),
+  });
   return { world, reads, api };
 }
 
@@ -207,6 +216,7 @@ describe('one tick', () => {
       'jobs',
       'jobs',
       'results',
+      'relay/hidden-runs',
       'environments/injector/status?target=va',
     ]);
     expect(state().job).toEqual({ job_id: 'j1', status: 'created' });
@@ -546,6 +556,42 @@ describe('the runs list', () => {
     await sync.refreshLists();
     expect(state().results).toEqual({ list: [run], error: 'results unavailable' });
     expect(state().openJobs).toEqual({ list: [open], error: 'bad gateway' });
+  });
+
+  test('the removed runs are read with the stored runs; a failed or odd read keeps the last list', async () => {
+    const { world, reads, sync, state } = syncOver();
+    world.hidden = ['injector/a'];
+    await sync.refreshLists();
+    expect(reads).toContain('relay/hidden-runs');
+    expect(state().hidden.ids).toEqual(['injector/a']);
+
+    world.refuse['relay/hidden-runs'] = refusal(503, 'no state directory');
+    world.hidden = [];
+    await sync.refreshLists();
+    expect(state().hidden.ids).toEqual(['injector/a']);
+
+    world.refuse['relay/hidden-runs'] = answer({ hidden: 'injector/a' });
+    await sync.refreshLists();
+    expect(state().hidden.ids).toEqual(['injector/a']);
+  });
+
+  test('a read of the removed runs sent before a change answered does not undo the change', async () => {
+    const { world, sync, store, state } = syncOver();
+    world.hidden = [];
+    const late = deferred();
+    world.held['relay/hidden-runs'] = late.promise;
+    const reading = sync.refreshLists();
+    // A change lands while the read is on its way, with the list before the change.
+    store.dispatch({ type: 'hidden/sent' });
+    store.dispatch({ type: 'hidden/answered', ids: ['injector/b'], error: null });
+    late.open();
+    await reading;
+    expect(state().hidden.ids).toEqual(['injector/b']);
+    // The next read is believed again.
+    delete world.held['relay/hidden-runs'];
+    world.hidden = ['injector/c'];
+    await sync.refreshLists();
+    expect(state().hidden.ids).toEqual(['injector/c']);
   });
 });
 

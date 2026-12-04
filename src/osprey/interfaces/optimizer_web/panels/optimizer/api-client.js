@@ -9,7 +9,9 @@
  *
  * Reads go to the sidecar's read proxy (`environments/...`, `jobs/...`);
  * writes go to `relay/...`, where the sidecar adds the owner and launch token
- * server-side — this module never sends either.
+ * server-side — this module never sends either. The list of the stored runs an
+ * account removed from its history is the sidecar's own (`relay/hidden-runs`):
+ * the optimizer service keeps every stored run.
  *
  * Every call resolves (never rejects) to an {@link ApiResult}: a refusal's
  * `detail` is the service's own sentence, relayed verbatim.
@@ -198,6 +200,19 @@ export function createApi({ prefix, fetchImpl }) {
     jobs: () => request('GET', 'jobs'),
     /** `GET results`: one `ResultInfo` per stored run. */
     results: () => request('GET', 'results'),
+    /** `GET relay/hidden-runs`: the stored runs this account removed from its history. */
+    hiddenRuns: () => request('GET', 'relay/hidden-runs'),
+    /**
+     * `POST relay/hidden-runs`: put the runs `hide` on the list of this
+     * account and take the runs `show` off it; the answer is the list after
+     * the change (`{ hidden }`). A list left empty is not sent.
+     *
+     * @param {{ hide?: readonly string[], show?: readonly string[] }} change
+     */
+    setHiddenRuns: ({ hide = [], show = [] }) =>
+      request('POST', 'relay/hidden-runs', {
+        body: { ...(hide.length ? { hide } : {}), ...(show.length ? { show } : {}) },
+      }),
     /**
      * `GET results/{env}/{timestamp}`: one stored run (`HistoricalRunDetails`).
      *

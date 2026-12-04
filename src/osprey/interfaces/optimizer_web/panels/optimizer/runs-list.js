@@ -16,6 +16,12 @@
  * an open job was made is an instant, shown on the facility clock. Today and
  * yesterday are the facility's.
  *
+ * A stored run removed from the history (hidden-runs.js) is left out, unless
+ * the removed runs are shown: then its row is dimmed and marked "removed". A
+ * stored run's row has a menu (run-menu.js), opened by a right click, the
+ * menu key or its "more" button; the foot of the list (history-tools.js)
+ * counts the removed runs.
+ *
  * @module runs-list
  */
 
@@ -46,7 +52,10 @@ import { SCREEN_STATUS, endedDot, endingOf, instantText } from './words.js';
  *   time: string|null,
  *   selected: boolean,
  *   selection: Selection,
+ *   removed?: boolean,
  * }} Row
+ * `removed`: a stored run removed from the history, listed while the removed
+ * runs are shown (hidden-runs.js).
  * @typedef {{
  *   now: Row[],
  *   open: Row[],
@@ -67,6 +76,39 @@ import { SCREEN_STATUS, endedDot, endingOf, instantText } from './words.js';
 function screenChip(id) {
   const status = SCREEN_STATUS[id];
   return status ? { tone: status.tone, label: status.short } : null;
+}
+
+/**
+ * The mark of a stored run removed from the history, while the removed runs
+ * are shown: a word, not a colour alone.
+ *
+ * @type {RowChip}
+ */
+const REMOVED_CHIP = Object.freeze({ tone: 'skipped', label: 'removed' });
+
+/** The accessible name of a stored run's menu and of its "more" button. */
+export const RUN_MENU_LABEL = 'Actions for this run';
+
+/**
+ * The "more" button of a stored run's row. It opens the run's menu: run-menu.js
+ * listens for it on the list (`wireRunMenu`).
+ *
+ * @returns {HTMLElement}
+ */
+export function moreButton() {
+  const label = RUN_MENU_LABEL;
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'osprey-mini opt-run-more',
+      'aria-label': label,
+      title: label,
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+    },
+    icon('more')
+  );
 }
 
 /**
@@ -254,22 +296,34 @@ function nowRows(state) {
 }
 
 /**
- * The stored runs (`GET results` entries) the runs list shows: newest first,
- * narrowed by `state.filter` (objective, environment, start time or job id,
- * by display name or identifier). The history table uses the same list.
+ * The stored runs (`GET results` entries) the history lists, newest first:
+ * not the run of now nor a current job that has not ended (the service lists
+ * their results directory from the start), and not a run removed from the
+ * history unless the removed runs are shown (hidden-runs.js).
+ *
+ * @param {State} state
+ * @returns {any[]}
+ */
+export function storedRuns(state) {
+  const live = [runJob(state), state.job]
+    .filter((j) => j && !TERMINAL_STATUSES.includes(j.status))
+    .map((j) => j.job_id);
+  const hidden = new Set(state.hidden.show ? [] : state.hidden.ids);
+  return [...(state.results.list || [])]
+    .filter((r) => (!r.job_id || !live.includes(r.job_id)) && !hidden.has(r.run_id))
+    .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+}
+
+/**
+ * The stored runs the runs list shows (`storedRuns`), narrowed by
+ * `state.filter` (objective, environment, start time or job id, by display
+ * name or identifier). The history table uses the same list.
  *
  * @param {State} state
  * @returns {any[]}
  */
 export function pastRuns(state) {
-  // The run of now and a current job that has not ended are not past runs,
-  // although the service lists their results directory from the start.
-  const live = [runJob(state), state.job]
-    .filter((j) => j && !TERMINAL_STATUSES.includes(j.status))
-    .map((j) => j.job_id);
-  const all = [...(state.results.list || [])]
-    .filter((r) => !r.job_id || !live.includes(r.job_id))
-    .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  const all = storedRuns(state);
   const query = state.filter.trim().toLowerCase();
   if (!query) return all;
   return all.filter((r) =>
@@ -312,8 +366,9 @@ export function runsModel(state, now) {
       selected: selection.kind === 'job' && selection.jobId === j.job_id,
       selection: /** @type {Selection} */ ({ kind: 'job', jobId: j.job_id }),
     }));
-  const total = (state.results.list || []).length;
+  const total = storedRuns(state).length;
   const shownRuns = pastRuns(state);
+  const hidden = new Set(state.hidden.ids);
   /** @type {{ label: string, rows: Row[] }[]} */
   const past = [];
   for (const r of shownRuns) {
@@ -323,23 +378,27 @@ export function runsModel(state, now) {
     const label = when ? dayLabel(when.day, now) : 'Undated';
     if (past[past.length - 1]?.label !== label) past.push({ label, rows: [] });
     const ending = endingOf(state.past[r.run_id]?.job?.status);
+    const removed = hidden.has(r.run_id);
     past[past.length - 1].rows.push({
       key: `run:${r.run_id}`,
       title: title || envLabel,
       meta: envLabel,
       icon: null,
-      chip: null,
+      chip: removed ? REMOVED_CHIP : null,
       dot: ending ? endedDot(ending) : null,
       aside: null,
       time: when?.clock ?? null,
       selected: selection.kind === 'run' && selection.runId === r.run_id,
       selection: { kind: 'run', runId: r.run_id },
+      removed,
     });
   }
+  // Every stored run removed: the foot of the list says how many, and Show.
+  const allRemoved = !total && (state.results.list || []).some((r) => hidden.has(r.run_id));
   let note = null;
   if (state.results.error) note = `Past runs could not be read: ${state.results.error}`;
   else if (!state.results.list) note = 'Reading past runs';
-  else if (!total) note = 'No stored run yet.';
+  else if (!total) note = allRemoved ? null : 'No stored run yet.';
   else if (!shownRuns.length) note = 'No past run matches.';
   /** @type {Record<string, string>} */
   const unknown = { null: 'Reading the optimizer', false: 'The optimizer could not be read.' };
@@ -397,7 +456,8 @@ function keepPart(part, key, parent, before, build, patch) {
  *
  * @param {Row} row
  * @param {(selection: Selection) => void} onSelect
- * @returns {{ el: HTMLElement, set: (row: Row) => void }}
+ * @returns {{ el: HTMLElement, node: HTMLElement, set: (row: Row) => void }}  `node`
+ *   is what the list holds: the row, or a stored run's row with its "more" button
  */
 function rowButton(row, onSelect) {
   let current = row;
@@ -416,6 +476,11 @@ function rowButton(row, onSelect) {
     head,
     meta
   );
+  // A stored run's row has a menu. Its "more" button sits beside the row, not
+  // in it, so the row keeps its own name and its click.
+  const runId = row.selection.kind === 'run' ? row.selection.runId : null;
+  const node =
+    runId === null ? el : h('div', { class: 'opt-run-wrap', 'data-run': runId }, el, moreButton());
   /** @type {Record<'icon'|'dot'|'chip'|'aside'|'time', Part>} */
   const parts = {
     icon: { node: null, key: null },
@@ -431,6 +496,7 @@ function rowButton(row, onSelect) {
     setAttr(el, 'aria-selected', next.selected ? 'true' : 'false');
     setText(title, next.title);
     setText(sub, next.meta);
+    if (node !== el) node.classList.toggle('is-removed', !!next.removed);
     // Parts after others first, so each finds the node it goes before.
     keepPart(
       parts.chip,
@@ -480,7 +546,7 @@ function rowButton(row, onSelect) {
     );
   }
   set(row);
-  return { el, set };
+  return { el, node, set };
 }
 
 /**
@@ -511,7 +577,7 @@ function unique(taken, key) {
  */
 export function createRunsList({ host, actions, onPicked = () => {}, now = Date.now }) {
   let drawn = '';
-  /** @type {Map<string, { el: HTMLElement, set: (row: Row) => void }>} */
+  /** @type {Map<string, { el: HTMLElement, node: HTMLElement, set: (row: Row) => void }>} */
   let rows = new Map();
   /** @type {Map<string, HTMLElement>} */
   let others = new Map();
@@ -546,7 +612,7 @@ export function createRunsList({ host, actions, onPicked = () => {}, now = Date.
         held?.set(row);
         const kept = held || rowButton(row, select);
         nextRows.set(k, kept);
-        nodes.push(kept.el);
+        nodes.push(kept.node);
       };
       /** @param {string} what  what the node shows @param {() => HTMLElement} build */
       const addOther = (what, build) => {

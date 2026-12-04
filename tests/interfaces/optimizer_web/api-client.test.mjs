@@ -184,6 +184,28 @@ describe('the list and result reads', () => {
     ]);
   });
 
+  test('hiddenRuns() reads the list of removed runs under relay/; setHiddenRuns() posts the change', async () => {
+    const { api, urls, inits } = recording();
+    await api.hiddenRuns();
+    await api.setHiddenRuns({ hide: ['env/a', 'env/b'] });
+    await api.setHiddenRuns({ show: ['env/a'] });
+    await api.setHiddenRuns({ hide: ['env/c'], show: [] });
+    expect(urls()).toEqual([
+      '/panel/optimizer/relay/hidden-runs',
+      '/panel/optimizer/relay/hidden-runs',
+      '/panel/optimizer/relay/hidden-runs',
+      '/panel/optimizer/relay/hidden-runs',
+    ]);
+    expect(inits().map((init) => init.method)).toEqual(['GET', 'POST', 'POST', 'POST']);
+    // An empty list is not sent: the sidecar reads an absent key as no change.
+    expect(inits().map((init) => init.body && JSON.parse(init.body))).toEqual([
+      undefined,
+      { hide: ['env/a', 'env/b'] },
+      { show: ['env/a'] },
+      { hide: ['env/c'] },
+    ]);
+  });
+
   test.each([
     ['env/2026-11-16_21-15-04', 'results/env/2026-11-16_21-15-04'],
     ['a/b/c', 'results/a%2Fb/c'],

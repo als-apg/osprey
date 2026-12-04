@@ -45,6 +45,7 @@ import {
   keepForgetGone,
   keepInit,
 } from './draft-keep.js';
+import { hiddenInit, reduceHidden } from './hidden-runs.js';
 import { jobFigures, noArrivals, recordArrivals, resultFigures } from './run-model.js';
 import { isActive } from './poller.js';
 import { endingOf } from './words.js';
@@ -147,6 +148,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   saveNote: SaveNote|null,
  *   draftKeep: import('./draft-keep.js').DraftKeep,
  *   filter: string,
+ *   hidden: import('./hidden-runs.js').Hidden,
  * }} State
  *
  * @typedef {{ type: 'poll/failed', error: string|null }
@@ -187,7 +189,8 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   | { type: 'start/answered', job?: any, conflict?: boolean, error?: string|null }
  *   | { type: 'control/arm', armed: boolean }
  *   | { type: 'control/sent', action: string }
- *   | { type: 'control/answered', job?: any, error?: string|null }} StoreEvent
+ *   | { type: 'control/answered', job?: any, error?: string|null }
+ *   | import('./hidden-runs.js').HiddenEvent} StoreEvent
  */
 
 /** @returns {Listing} */
@@ -223,6 +226,7 @@ export function initialState() {
     saveNote: null,
     draftKeep: keepInit(),
     filter: '',
+    hidden: hiddenInit(),
   };
 }
 
@@ -526,7 +530,7 @@ export function reduce(state, event) {
         control: { pending: null, error: event.error ?? null, cancelArmed: false },
       };
     default:
-      return state;
+      return reduceHidden(state, event);
   }
 }
 

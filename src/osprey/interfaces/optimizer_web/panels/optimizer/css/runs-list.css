@@ -70,3 +70,41 @@
 .opt-run-chip {
   flex: none;
 }
+
+/* A stored run's row with its "more" button (run-menu.js). The button sits
+   over the right end of the row's first line, which keeps room for it. It
+   shows on hover and on keyboard focus, and always on a touch screen. */
+.opt-run-wrap {
+  position: relative;
+}
+
+.opt-run-wrap > .opt-run > .opt-run-line:first-child {
+  padding-right: var(--space-5);
+}
+
+.opt-run-wrap > .opt-run-more {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--duration-fast);
+}
+
+.opt-run-wrap:hover > .opt-run-more,
+.opt-run-wrap:focus-within > .opt-run-more,
+.opt-run-wrap > .opt-run-more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .opt-run-wrap > .opt-run-more {
+    opacity: 1;
+  }
+}
+
+/* A run removed from the history, listed while the removed runs are shown:
+   dimmed, and its chip says "removed". */
+.opt-run-wrap.is-removed .opt-run-title,
+.opt-run-wrap.is-removed .opt-run-aside {
+  color: var(--text-muted);
+}

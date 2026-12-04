@@ -1,11 +1,12 @@
 // @ts-check
 /**
  * OPTIMIZER panel entry: builds the store, the reads (sync.js), the actions,
- * the frame (shell.js), the runs list and the view host, wires them to each
- * other, and starts the poll. It draws nothing itself.
+ * the frame (shell.js), the runs list with its foot and the menus of its
+ * stored runs, and the view host, wires them to each other, and starts the
+ * poll. It draws nothing itself.
  *
- * After every store change the frame, the runs list and the view of the
- * screen are drawn from the same state and the same derived screen, so no
+ * After every store change the frame, the runs list, its foot and the view of
+ * the screen are drawn from the same state and the same derived screen, so no
  * zone can show a different moment than another.
  *
  * Nothing restores by itself: a cancelled or failed run holds the machine
@@ -20,11 +21,13 @@ import { initTooltips } from '/design-system/js/tooltip.js';
 import { createActions } from './actions.js';
 import { createApi } from './api-client.js';
 import { mountEmptyView } from './empty-view.js';
+import { createHistoryFoot } from './history-tools.js';
 import { mountHistoryView } from './history-view.js';
 import { mountOutcomeView } from './outcome-view.js';
 import { createPoller } from './poller.js';
 import { mountReviewView } from './review-view.js';
 import { mountRunPage } from './run-page.js';
+import { wireRunMenu } from './run-menu.js';
 import { createRunsList } from './runs-list.js';
 import { mountSetupView } from './setup-view.js';
 import { createShell } from './shell.js';
@@ -85,11 +88,26 @@ export function createPanel({
   const poller = createPoller({ tick: sync.tick, setTimer, clearTimer });
   const actions = createActions({ api, store, refresh: () => poller.now(), now });
   const shell = createShell({ actions, doc });
+  const listHost = /** @type {HTMLElement} */ (doc.getElementById('runs-list'));
   const list = createRunsList({
-    host: /** @type {HTMLElement} */ (doc.getElementById('runs-list')),
+    host: listHost,
     actions,
     onPicked: () => shell.closeOverlay(),
     now,
+  });
+  // A stored run's menu: Open does what a click on its row does.
+  wireRunMenu({
+    host: listHost,
+    actions,
+    state: () => store.state,
+    open: (runId) => {
+      actions.select({ kind: 'run', runId });
+      shell.closeOverlay();
+    },
+  });
+  const foot = createHistoryFoot({
+    host: /** @type {HTMLElement} */ (doc.getElementById('runs-foot')),
+    actions,
   });
   const host = createViewHost({
     views,
@@ -125,6 +143,7 @@ export function createPanel({
         const screen = deriveScreen(state);
         shell.update(state, screen);
         list.update(state);
+        foot.update(state);
         host.update(state, screen);
       } while (again);
     } finally {

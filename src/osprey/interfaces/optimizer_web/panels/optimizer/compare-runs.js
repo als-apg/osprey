@@ -58,7 +58,8 @@ function sameDirection(a, b) {
  * itself. A run whose job is still open (the current or the active job, or
  * one `GET jobs` lists) or whose job the service reports under way has not
  * ended. A run whose direction the panel has read is offered only when it is
- * the direction of the run on screen.
+ * the direction of the run on screen. A run removed from the history
+ * (hidden-runs.js) is not offered, even while the removed runs are shown.
  *
  * @param {State} state
  * @param {RunOnScreen} run
@@ -70,8 +71,10 @@ export function compareCandidates(state, run) {
   const open = [state.job, state.activeJob, ...(state.openJobs.list || [])]
     .filter((j) => j?.job_id && !TERMINAL_STATUSES.includes(j.status))
     .map((j) => j.job_id);
+  const hidden = new Set(state.hidden.ids);
   return (state.results.list || [])
     .filter((r) => {
+      if (hidden.has(r.run_id)) return false;
       if (r.environment !== environment || r.objective_name !== objective) return false;
       if (r.run_id === run.runId || (run.jobId && r.job_id === run.jobId)) return false;
       if (r.job_id && open.includes(r.job_id)) return false;

@@ -1,7 +1,8 @@
 /*
  * OPTIMIZER panel: the table of stored runs (history-view.js). A row opens
- * the run. Tokens and the `--opt-` sizes of shell.css only. In a narrow tile
- * the optional columns go.
+ * the run; its last cell holds the "more" button of its menu (run-menu.js).
+ * Tokens and the `--opt-` sizes of shell.css only. In a narrow tile the
+ * optional columns go.
  */
 
 .opt-hist-tools {
@@ -88,6 +89,41 @@
   min-height: var(--opt-hist-pick-min-h);
   flex: 1 1 auto;
   display: flex;
+}
+
+/* The cell of the "more" button: as narrow as the button. It shows on hover
+   and on keyboard focus, and always on a touch screen. */
+.opt-hist-table .opt-hist-act {
+  width: 1px;
+  padding: 0 var(--space-1);
+  text-align: right;
+}
+
+.opt-hist-act .opt-run-more {
+  opacity: 0;
+  transition: opacity var(--duration-fast);
+}
+
+.opt-hist-table tr:hover .opt-run-more,
+.opt-hist-table tr:focus-within .opt-run-more,
+.opt-hist-act .opt-run-more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .opt-hist-act .opt-run-more {
+    opacity: 1;
+  }
+}
+
+/* A run removed from the history, listed while the removed runs are shown:
+   dimmed, and a chip says "removed". */
+.opt-hist-table tr.is-removed .opt-hist-main {
+  color: var(--text-muted);
+}
+
+.opt-hist-removed {
+  margin-top: var(--space-1);
 }
 
 @container panel (max-width: 1040px) {

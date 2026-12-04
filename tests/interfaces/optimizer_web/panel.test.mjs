@@ -7,8 +7,9 @@
  * enabled, a refusal is shown and not sent again, Pause, Resume and the
  * two-step Cancel reach the relay for the job shown, a readback refresh
  * redraws the review and keeps its Start, a run started elsewhere is adopted,
- * an active run stays "now" beside a newer draft, and every write goes
- * through `relay/`. What the reads fetch, and when, is tested in sync.test.mjs.
+ * an active run stays "now" beside a newer draft, a stored run is removed from
+ * the history and put back from its menu, and every write goes through
+ * `relay/`. What the reads fetch, and when, is tested in sync.test.mjs.
  */
 
 import { readFileSync } from 'node:fs';
@@ -58,6 +59,12 @@ function sidecar() {
     results: [],
     /** @type {Record<string, any>} */
     stored: {},
+    /** The stored runs the account removed from its history (`relay/hidden-runs`). */
+    /** @type {string[]} */
+    hidden: [],
+    /** What `POST relay/hidden-runs` answers instead of the change, when set. */
+    /** @type {{ status: number, body: any }|null} */
+    hiddenReply: null,
   };
   /** @type {{ method: string, url: string }[]} */
   const calls = [];
@@ -112,6 +119,15 @@ function sidecar() {
       return reply(answer.body, answer.status);
     }
     if (method === 'GET' && path === '/relay/session' && world.session) return reply(world.session);
+    if (path === '/relay/hidden-runs' && method === 'GET') return reply({ hidden: world.hidden });
+    if (path === '/relay/hidden-runs' && method === 'POST') {
+      if (world.hiddenReply) return reply(world.hiddenReply.body, world.hiddenReply.status);
+      const change = JSON.parse(String(init?.body));
+      const next = new Set([...world.hidden, ...(change.hide || [])]);
+      for (const id of change.show || []) next.delete(id);
+      world.hidden = [...next].sort();
+      return reply({ hidden: world.hidden });
+    }
     if (method === 'POST' && path === '/relay/optimizations') {
       const sent = JSON.parse(String(init?.body));
       world.created = sent;
@@ -690,6 +706,89 @@ describe('the runs list', () => {
     expect(facts.status).toBeUndefined();
     expect(screenId()).toBe('result');
     expect($('#target-slot')?.textContent).toBe('Simulator');
+  });
+});
+
+describe('removing a stored run from the history', () => {
+  const A = 'injector/2026-11-16_21-15-04';
+  const B = 'injector/2026-11-15_09-00-00';
+  /** @param {string} runId */
+  const info = (runId) => ({
+    run_id: runId,
+    environment: 'injector',
+    timestamp: runId.split('/')[1],
+    objective_name: 'charge',
+    has_model: false,
+    job_id: `job-${runId}`,
+  });
+  /** @param {string} runId */
+  const rowOf = (runId) => $(`#runs-list [data-row="run:${runId}"]`);
+  /** @param {string} runId */
+  const rightClick = (runId) =>
+    rowOf(runId)?.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })
+    );
+  /** @param {string} label */
+  const item = (label) =>
+    /** @type {HTMLElement|undefined} */ (
+      Array.from(document.querySelectorAll('.osprey-context-menu [role="menuitem"]')).find(
+        (n) => n.textContent === label
+      )
+    );
+
+  async function bootWithRuns() {
+    const stub = sidecar();
+    stub.world.current = null;
+    stub.world.results = [info(A), info(B)];
+    const booted = await bootPanel({ stub, waitStart: false });
+    await vi.waitFor(() => expect(rowOf(A)).not.toBeNull());
+    return booted;
+  }
+
+  test('right click, Remove from history: the row goes and the foot counts it; Show, Put back', async () => {
+    const { calls, world } = await bootWithRuns();
+    rightClick(A);
+    item('Remove from history')?.click();
+    await vi.waitFor(() => expect(rowOf(A)).toBeNull());
+    expect(world.hidden).toEqual([A]);
+    expect(rowOf(B)).not.toBeNull();
+    expect($('#runs-foot')?.hidden).toBe(false);
+    expect($('#runs-foot [data-part="removed"]')?.textContent).toContain('1 removed');
+
+    button('#runs-foot [data-tool="show"]')?.click();
+    await vi.waitFor(() => expect(rowOf(A)).not.toBeNull());
+    expect(rowOf(A)?.parentElement?.classList.contains('is-removed')).toBe(true);
+    expect(rowOf(A)?.textContent).toContain('removed');
+
+    rightClick(A);
+    item('Put back in history')?.click();
+    await vi.waitFor(() => expect($('#runs-foot [data-part="removed"]')).toBeNull());
+    expect(world.hidden).toEqual([]);
+    expect(rowOf(A)?.parentElement?.classList.contains('is-removed')).toBe(false);
+    expect(posts(calls)).toEqual(['/relay/hidden-runs', '/relay/hidden-runs']);
+  });
+
+  test('a refused removal keeps the row and says why at the foot of the list', async () => {
+    const { world } = await bootWithRuns();
+    const detail = 'No state directory is set: removed runs cannot be kept.';
+    world.hiddenReply = { status: 503, body: { detail } };
+    rightClick(A);
+    item('Remove from history')?.click();
+    await vi.waitFor(() =>
+      expect($('#runs-foot [data-note="runs"]')?.textContent).toContain(detail)
+    );
+    expect(rowOf(A)).not.toBeNull();
+    expect($('#runs-foot [data-part="removed"]')).toBeNull();
+  });
+
+  test('removing the run on the stage brings the stage back to now', async () => {
+    const { world } = await bootWithRuns();
+    world.stored[A] = { config: storedConfig(), best_point: {}, data_records: [] };
+    rowOf(A)?.click();
+    await vi.waitFor(() => expect(screenId()).toBe('result'));
+    rightClick(A);
+    item('Remove from history')?.click();
+    await vi.waitFor(() => expect(screenId()).toBe('empty'));
   });
 });
 

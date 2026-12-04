@@ -1,9 +1,12 @@
 /**
  * Tests for the table of stored runs (history-view.js): the rows it shows
- * under the runs list's filter, newest first, and the run a row opens.
+ * under the runs list's filter, newest first, the run a row opens, the runs
+ * removed from the history, and the menu of a row.
  */
 
-import { describe, test, expect, vi } from 'vitest';
+import { afterEach, describe, test, expect, vi } from 'vitest';
+
+import { closeContextMenu } from '/design-system/js/context-menu.js';
 
 import { envDetails } from './_fixtures.mjs';
 import {
@@ -40,7 +43,14 @@ function context() {
   const stage = document.createElement('section');
   const inspector = document.createElement('aside');
   const setPrimary = vi.fn();
-  const actions = { select: vi.fn(), setFilter: vi.fn(), newRun: vi.fn() };
+  const actions = {
+    select: vi.fn(),
+    setFilter: vi.fn(),
+    newRun: vi.fn(),
+    setShowRemoved: vi.fn(),
+    putBackRuns: vi.fn(async () => ({ ok: true, error: null })),
+    noteRuns: vi.fn(),
+  };
   const ctx = /** @type {any} */ ({
     stage,
     inspector,
@@ -134,8 +144,19 @@ describe('the table of stored runs', () => {
 
   test('shows no column the stored-run list does not supply', () => {
     const rows = historyRows(at([{ type: 'results', list: RESULTS, error: null }]).state, 0);
+    // `removed` is the panel's own: the list of runs this account removed.
     expect(Object.keys(rows[0]).sort()).toEqual(
-      ['clock', 'day', 'environment', 'job', 'model', 'objective', 'objectiveRaw', 'runId'].sort()
+      [
+        'clock',
+        'day',
+        'environment',
+        'job',
+        'model',
+        'objective',
+        'objectiveRaw',
+        'removed',
+        'runId',
+      ].sort()
     );
   });
 
@@ -158,5 +179,109 @@ describe('the table of stored runs', () => {
     const table = stage.querySelector('table');
     view.update({ ...state }, { ...screen });
     expect(stage.querySelector('table')).toBe(table);
+  });
+});
+
+describe('the runs removed from the history', () => {
+  const REMOVED = RESULTS[1].run_id;
+  /** @type {StoreEvent[]} */
+  const HIDDEN = [
+    { type: 'results', list: RESULTS, error: null },
+    { type: 'hidden/read', ids: [REMOVED], version: 0 },
+  ];
+
+  test('are left out, and the count says how many runs the table lists', () => {
+    const { stage } = show(HIDDEN);
+    expect(rowIds(stage)).not.toContain(REMOVED);
+    expect(rowIds(stage)).toHaveLength(2);
+    expect(stage.querySelector('.opt-hist-head')?.textContent).toContain('2 runs');
+    expect(stage.querySelector('[data-part="removed"]')?.textContent).toContain('1 removed');
+  });
+
+  test('shown again, they are dimmed and marked in words; Hide and Put all back are offered', () => {
+    const { stage, actions } = show([...HIDDEN, { type: 'hidden/show', show: true }]);
+    const row = /** @type {HTMLElement} */ (stage.querySelector(`tr[data-run="${REMOVED}"]`));
+    expect(row.classList.contains('is-removed')).toBe(true);
+    expect(row.textContent).toContain('removed');
+    expect(row.getAttribute('aria-label')).toContain('removed from the history');
+    /** @type {HTMLElement} */ (stage.querySelector('[data-tool="show"]')).click();
+    expect(actions.setShowRemoved).toHaveBeenCalledWith(false);
+    /** @type {HTMLElement} */ (stage.querySelector('[data-tool="put-back"]')).click();
+    expect(actions.putBackRuns).toHaveBeenCalledWith([REMOVED]);
+  });
+
+  test('with every run removed, the table says so and offers to show them', () => {
+    const ids = RESULTS.map((r) => r.run_id);
+    const { stage, actions } = show([
+      { type: 'results', list: RESULTS, error: null },
+      { type: 'hidden/read', ids, version: 0 },
+    ]);
+    expect(stage.textContent).toContain('Every stored run is removed from the history');
+    expect(stage.textContent).not.toContain('No stored run yet');
+    /** @type {HTMLElement} */ (stage.querySelector('.osprey-state .osprey-btn')).click();
+    expect(actions.setShowRemoved).toHaveBeenCalledWith(true);
+  });
+
+  test('the note of a failed action shows above the table and can be dismissed', () => {
+    const { stage, actions } = show([
+      { type: 'results', list: RESULTS, error: null },
+      { type: 'hidden/note', text: 'Not removed from the history: no state directory' },
+    ]);
+    const note = stage.querySelector('[data-note="runs"]');
+    expect(note?.getAttribute('role')).toBe('alert');
+    expect(note?.textContent).toContain('no state directory');
+    /** @type {HTMLElement} */ (
+      stage.querySelector('[data-note="runs"] [data-tool="dismiss"]')
+    ).click();
+    expect(actions.noteRuns).toHaveBeenCalledWith(null);
+  });
+});
+
+describe('the menu of a row', () => {
+  afterEach(() => closeContextMenu());
+
+  /** The labels of the open menu's items. */
+  const menuLabels = () =>
+    Array.from(document.querySelectorAll('.osprey-context-menu [role="menuitem"]')).map(
+      (n) => n.textContent
+    );
+
+  test('a right click on a row opens the menu of its run, and keeps the row from opening', () => {
+    const { stage, actions } = show([{ type: 'results', list: RESULTS, error: null }]);
+    const row = /** @type {HTMLElement} */ (stage.querySelector('tbody tr'));
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    row.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.querySelector('.osprey-context-menu')?.getAttribute('aria-label')).toBe(
+      'Actions for this run'
+    );
+    expect(menuLabels()).toContain('Remove from history');
+    expect(actions.select).not.toHaveBeenCalled();
+  });
+
+  test("the row's more button opens the menu and does not open the run, by click or by key", () => {
+    const { stage, actions } = show([{ type: 'results', list: RESULTS, error: null }]);
+    const more = /** @type {HTMLButtonElement} */ (stage.querySelector('tbody tr .opt-run-more'));
+    expect(more.getAttribute('aria-label')).toBe('Actions for this run');
+    more.click();
+    expect(document.querySelector('.osprey-context-menu')).not.toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(actions.select).not.toHaveBeenCalled();
+    // The row keeps its own name: the button is not part of it.
+    expect(more.closest('tr')?.getAttribute('aria-label')).not.toContain('Actions');
+  });
+
+  test('the menu key on a focused row opens the menu under it', () => {
+    const { stage } = show([{ type: 'results', list: RESULTS, error: null }]);
+    const row = /** @type {HTMLElement} */ (stage.querySelector('tbody tr'));
+    const key = new KeyboardEvent('keydown', {
+      key: 'ContextMenu',
+      bubbles: true,
+      cancelable: true,
+    });
+    row.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(menuLabels()[0]).toBe('Open');
   });
 });

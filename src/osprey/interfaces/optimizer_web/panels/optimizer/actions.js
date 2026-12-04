@@ -27,6 +27,7 @@ import { TERMINAL_STATUSES, isDraftChangedConflict, runControls } from './approv
 import { approvalGateFor } from './approval-env.js';
 import { movedKnobs, savedMessage } from './draft-model.js';
 import { HISTORY_DAYS, historyEntries, historyKey } from './knob-history.js';
+import { createRunActions } from './run-actions.js';
 import { readingKey, runJob } from './store.js';
 import { readCatalog } from './sync.js';
 
@@ -87,6 +88,9 @@ export function createActions({ api, store, refresh, now = Date.now }) {
   const comparing = createLatestRequest();
   /** A "run again" whose draft is being made: a second press sends nothing. */
   let again = false;
+  /** The reads of stored runs in flight, so a second ask waits for the first. */
+  /** @type {Map<string, Promise<void>>} */
+  const reading = new Map();
 
   /** Read the environments and the model files again; one read at a time. */
   function loadCatalog() {
@@ -153,16 +157,30 @@ export function createActions({ api, store, refresh, now = Date.now }) {
 
   /**
    * Load the stored run `runId` and, while the service still holds it, the
-   * job that made it (its status).
+   * job that made it (its status). A second ask while a read is in flight
+   * waits for that read.
    *
    * @param {string} runId
+   * @returns {Promise<void>}
    */
   async function loadResult(runId) {
     const held = store.state.past[runId];
     // Read again while the run's job has not ended (or could not be read).
     const ended = TERMINAL_STATUSES.includes(held?.job?.status);
-    if (held && (held.loading || (held.details && ended))) return;
+    if (held?.loading) return reading.get(runId);
+    if (held?.details && ended) return;
     dispatch({ type: 'past/loading', runId });
+    const read = readResult(runId);
+    reading.set(runId, read);
+    try {
+      await read;
+    } finally {
+      reading.delete(runId);
+    }
+  }
+
+  /** @param {string} runId */
+  async function readResult(runId) {
     const info = (store.state.results.list || []).find((r) => r.run_id === runId);
     const [details, job] = await Promise.all([
       api.result(runId),
@@ -177,7 +195,7 @@ export function createActions({ api, store, refresh, now = Date.now }) {
     });
   }
 
-  return {
+  const actions = {
     /**
      * Look at the present job, the past runs, a stored run or another job.
      * A stored run is loaded when it is first selected.
@@ -479,6 +497,9 @@ export function createActions({ api, store, refresh, now = Date.now }) {
     /** Read the service now (the poll's next tick, at once). */
     refresh,
   };
+  // What the operator can do with a stored run besides opening it (run-actions.js).
+  const { runAgain, select } = actions;
+  return { ...actions, ...createRunActions({ api, store, loadResult, runAgain, select }) };
 }
 
 /** @typedef {ReturnType<typeof createActions>} Actions */
