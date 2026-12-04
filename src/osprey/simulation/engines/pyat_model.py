@@ -2,8 +2,8 @@
 
 Everything generic about serving a pyAT lattice through the LUME contract --
 owning one persistent lattice, atomic multi-variable writes, one solve per
-batch, rollback on a lost closed orbit (unless the model is tolerant, below),
-retained inputs and cached outputs --
+batch, rollback of a write the lattice cannot take (a lost closed orbit is not
+one, below), retained inputs and cached outputs --
 belongs to :class:`~lume_pyat.model.LUMEPyATModel` and is inherited. What
 :class:`PyATLatticeModel` adds is read off the channel variables it is handed,
 each built from one wiring record by
@@ -48,15 +48,16 @@ for that setpoint: a family supply and a trim on one of its magnets, or the
 two planes of one corrector, are each miscalibrated alone, and a fault on one
 never rescales what another delivers.
 
-**A tolerant model keeps a lost closed orbit as a state.** A ``periodic``
-model built with ``tolerant`` -- a turn-by-turn ring, whose particle is
-tracked from its launch whatever the lattice does -- is solved by
+**A periodic model keeps a lost closed orbit as a state.** A supply takes its
+set point whatever the beam does, so every ``periodic`` model is solved by
 :class:`~osprey.simulation.engines.pyat_tolerant.TolerantPeriodicSimulator`:
-a write that leaves the lattice without a closed orbit (the RF off, say)
-commits, every monitor reading, optics array and chromaticity reads NaN, and
+a write that leaves the lattice without a closed orbit (the RF off, or one
+step of a load whose settings are stable only together) commits, every
+monitor reading, optics array and chromaticity reads NaN, and
 :attr:`PyATLatticeModel.no_closed_orbit` is true until a later solve finds a
-closed orbit again. Any other ``periodic`` model refuses that write and rolls
-it back; a ``single_pass`` model refuses a lost particle either way.
+closed orbit again. :meth:`PyATLatticeModel.undefined` names the reason and
+the variables that have no value while it lasts. A ``single_pass`` model
+refuses a lost particle and rolls the write back.
 
 **Optics are read-only arrays, computed on read.** ``tunes`` (the fractional
 tunes: the two transverse ones, and the synchrotron tune third on a deck with
@@ -542,7 +543,6 @@ class PyATLatticeModel(LUMEPyATModel):
         element_misalignments: Mapping[str, Mapping[str, float]] | None = None,
         solve: str = PERIODIC,
         twiss_in: Mapping[str, np.ndarray] | None = None,
-        tolerant: bool = False,
         sum_buttons: Mapping[str, int] | None = None,
     ) -> None:
         """Adopt the wired variables, declare their faults, and solve once.
@@ -565,10 +565,6 @@ class PyATLatticeModel(LUMEPyATModel):
                 tracks one pass through a line from ``twiss_in``.
             twiss_in: pyAT's initial conditions, as ``prepare`` normalises
                 them; read by a ``single_pass`` model only.
-            tolerant: A ``periodic`` model keeps a lattice with no closed
-                orbit as a state (:attr:`no_closed_orbit`) instead of
-                refusing the write that leads to it; ignored by a
-                ``single_pass`` model.
             sum_buttons: Monitor element -> the button count of its pickup,
                 for every turn-by-turn monitor that states one. Such a
                 monitor's sum record carries one gain fault per button.
@@ -584,8 +580,9 @@ class PyATLatticeModel(LUMEPyATModel):
             UnknownElementError: a variable binds an element the lattice does
                 not have.
             OrbitSolveError: the lattice as handed over, with its
-                misalignments, has no stable closed orbit and the model is
-                not tolerant, or loses the single-pass particle.
+                misalignments, loses the single-pass particle. A periodic
+                lattice with no closed orbit is built in that state
+                (:attr:`no_closed_orbit`).
         """
         if solve not in SOLVES:
             raise ValueError(f"solve is {solve!r}; use {' or '.join(SOLVES)}")
@@ -637,10 +634,8 @@ class PyATLatticeModel(LUMEPyATModel):
                 twiss_in=twiss_in,  # type: ignore[arg-type]
                 element_misalignments=misalignments,
             )
-        elif tolerant:
-            simulator = TolerantPeriodicSimulator(lattice, element_misalignments=misalignments)
         else:
-            simulator = PyATSimulator(lattice, element_misalignments=misalignments)
+            simulator = TolerantPeriodicSimulator(lattice, element_misalignments=misalignments)
         super().__init__(simulator=simulator, action_variables=variables)
 
         #: The variables this model declares that no channel addresses: the
@@ -680,12 +675,41 @@ class PyATLatticeModel(LUMEPyATModel):
     def no_closed_orbit(self) -> bool:
         """Whether the lattice as it stands has no closed orbit.
 
-        Only a tolerant ``periodic`` model can be in that state; every other
-        model refuses the write that would lead to it. While it holds, every
+        Only a ``periodic`` model can be in that state; a ``single_pass``
+        model refuses the write that loses its particle. While it holds, every
         monitor reading, the optics arrays and the chromaticity are NaN. It
         ends with the first solve that finds a closed orbit.
         """
         return bool(getattr(self.simulator, "no_closed_orbit", False))
+
+    def undefined(self) -> tuple[str | None, frozenset[str]] | None:
+        """Why the lattice as it stands has no solve, and what has no value meanwhile.
+
+        Returns:
+            ``None`` while the last solve stands. Without a closed orbit, what
+            the closed-orbit solve said when it failed and the names of the
+            variables that have no value until a solve finds one again: every
+            monitor reading, every optics array, and every readback of the
+            tunes or the chromaticity. A setpoint, its readback and a fault
+            keep their values and are not named. A subclass that serves what
+            it is asked to serve without a closed orbit gives ``None`` for the
+            reason and the same names.
+        """
+        if not self.no_closed_orbit:
+            return None
+        names = {
+            name
+            for name, variable in self.supported_variables.items()
+            if isinstance(variable, MonitorVariable)
+        }
+        names.update(self._optics_names)
+        names.update(
+            name
+            for name, readback in self._readbacks.items()
+            if isinstance(readback, ArrayReadbackVariable) or readback.source in PLANE_OPTICS
+        )
+        reason = getattr(self.simulator.last_solution, "reason", "") or "no closed orbit"
+        return reason, frozenset(names)
 
     def _set(self, values: dict[str, Any]) -> None:
         """Apply a batch atomically, its faults before its channel variables.

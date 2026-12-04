@@ -66,11 +66,16 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.kinds` | kind plug-in |
 | `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled` |
 | `osprey_facility.layers.list` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.layers.mml.configuration` | fork/tool |
 | `osprey_facility.layers.mml.family` | framework job: `osprey.services.channel_finder` |
+| `osprey_facility.layers.mml.generate` | fork/tool |
 | `osprey_facility.layers.mml.importer` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.layers.mml.lattice` | fork/tool |
 | `osprey_facility.layers.mml.mapping` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled` |
+| `osprey_facility.layers.mml.record` | fork/tool |
 | `osprey_facility.layers.mml.response_check` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.layers.mml.state` | fork/tool |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |

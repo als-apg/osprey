@@ -73,6 +73,19 @@ output its last good value or its type's zero, and
 leaves a child as it was. A failed child is rebuilt on :meth:`Composite.reset`
 and on a change of the active scenarios.
 
+**A child with no solve.** A built child whose engine states ``undefined``
+may hold a state that has no solve: a write took it there and the child kept
+it, as a supply keeps its set point whatever the beam does. It is not failed
+and takes every further write. While the state lasts its status is the
+engine's reason (capped as a failed child's is) and
+:meth:`Composite.output_severity` names each reading the engine says has no
+value with the ``udf`` condition, so a client sees an alarm and not a bare
+NaN. A reading under a channel fault keeps that fault's own condition. The
+first write that brings a solve back ends it: the status is ``ok`` again and
+the readings carry no condition. An engine that gives no reason says the
+child serves what it is configured to serve all the same: the readings carry
+the condition and the status stays the child's own.
+
 **Scenarios.** The active set is the ``active_scenarios`` file of the state
 directory, re-read when its modification time changes. A change rebuilds every
 physics child with the active scenarios' writes and fault seeds as its start
@@ -623,6 +636,42 @@ class Composite(LUMEModel):
         child.status = _cap_status(text)
         self._log(child.name, {"event": "failed", "error": text})
 
+    def _undefined(self, child: _Child) -> tuple[str | None, frozenset[str]] | None:
+        """What a built child's engine says has no value now: the reason and the readings.
+
+        ``None`` for a child that is not built, whose engine states no
+        ``undefined``, or whose solve stands; a raise fails the child. The
+        reason is ``None`` when the engine gives none.
+        """
+        if child.model is None:
+            return None
+        stated = getattr(child.engine, "undefined", None)
+        if not callable(stated):
+            return None
+        try:
+            answer = stated(child.model)
+        except Exception as exc:
+            self._fail(child, exc)
+            return None
+        if answer is None:
+            return None
+        reason, names = answer
+        return (
+            None if reason is None else str(reason),
+            frozenset(str(name) for name in names),
+        )
+
+    def _status_of(self, child: _Child) -> str:
+        """A child's status: its own, or the engine's reason while it has no solve.
+
+        An engine that names readings with no value and gives no reason leaves
+        the status the child's own.
+        """
+        undefined = self._undefined(child)
+        if undefined is None or undefined[0] is None:
+            return child.status
+        return _cap_status(undefined[0] or "no solve")
+
     # -- the time contract ---------------------------------------------------
 
     def _time_function(self, child: _Child, name: str) -> _TimeFunction | None:
@@ -1053,7 +1102,7 @@ class Composite(LUMEModel):
         physics: dict[str, list[str]] = {}
         for name in names:
             if name in self._status:
-                statuses[name] = self._children[self._status[name]].status
+                statuses[name] = self._status_of(self._children[self._status[name]])
             elif name in self._server_health:
                 statuses[name] = self._server_health_value(self._server_health[name])
             elif self._owner[name] == TEXTURE_OWNER:
@@ -1331,10 +1380,14 @@ class Composite(LUMEModel):
         Returns:
             ``{name: {"condition": "udf"}}`` for each name a failed child
             owns, else ``{name: {"condition": <condition>}}`` for each name
-            whose channel fault reports one; any other name is absent.
+            whose channel fault reports one, else ``{name: {"condition":
+            "udf"}}`` for each reading a built child's engine says has no
+            value as the child stands and no channel fault holds; any other
+            name is absent.
         """
         self._refresh()
         severities: dict[str, dict[str, str]] = {}
+        without_value: dict[str, frozenset[str]] = {}
         for name in names:
             own = self._record_of.get(name, name)
             child = self._children.get(self._owner.get(own, TEXTURE_OWNER))
@@ -1342,10 +1395,20 @@ class Composite(LUMEModel):
                 severities[name] = {"condition": _UDF}
             elif own in self._fault_severity:
                 severities[name] = {"condition": self._fault_severity[own]}
+            elif child is not None and own not in self._faulted:
+                if child.name not in without_value:
+                    undefined = self._undefined(child)
+                    without_value[child.name] = frozenset() if undefined is None else undefined[1]
+                # A child the engine's own answer failed has no model any more.
+                if child.model is None or own in without_value[child.name]:
+                    severities[name] = {"condition": _UDF}
         return severities
 
     def status(self, model: str) -> str:
-        """A served physics model's status: ``ok`` or its engine's capped error text.
+        """A served physics model's status: ``ok`` or its engine's capped text.
+
+        The text is a failed model's error, or a built model's reason while
+        it holds a state with no solve.
 
         Raises:
             ValueError: ``model`` is not a served physics model; the message
@@ -1354,7 +1417,7 @@ class Composite(LUMEModel):
         if model not in self._children:
             raise ValueError(f"model {model!r} is not served; served: {self.models}")
         self._refresh()
-        return self._children[model].status
+        return self._status_of(self._children[model])
 
     @override
     def set(self, values_by_name: Mapping[str, object]) -> None:

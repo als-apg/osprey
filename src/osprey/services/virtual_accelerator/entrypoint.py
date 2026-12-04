@@ -40,6 +40,15 @@ Environment:
 ``VA_MODEL_WRITE_TOKEN``
     The secret a model RPC write must present. Unset refuses every model
     write.
+``VA_PUT_RECORD``
+    A file every Channel Access put is recorded in, on its arrival and again
+    with its verdict
+    (:mod:`~osprey.services.virtual_accelerator.serving.put_record`). Unset,
+    the default, records nothing and prints nothing more. A file that cannot
+    be opened refuses the boot.
+``VA_PUT_RECORD_MARKER``
+    The address whose puts set the marker state the put record carries; read
+    only when ``VA_PUT_RECORD`` is set.
 
 Health:
 
@@ -55,8 +64,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import signal
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -196,6 +207,32 @@ def _resolve_model_write_token() -> str | None:
     return raw if raw.strip() else None
 
 
+def _open_put_record() -> Any:
+    """Open the put record ``VA_PUT_RECORD`` names; ``None`` when unset or empty.
+
+    Raises:
+        SystemExit: The file cannot be opened for appending.
+    """
+    raw = os.environ.get("VA_PUT_RECORD", "").strip()
+    if not raw:
+        return None
+    from osprey.services.virtual_accelerator.serving.put_record import PutRecord
+
+    marker = os.environ.get("VA_PUT_RECORD_MARKER", "").strip() or None
+    try:
+        record = PutRecord(raw, marker=marker)
+    except OSError as exc:
+        raise SystemExit(
+            f"FATAL: VA_PUT_RECORD={raw!r} cannot be opened for appending: {exc}. "
+            f"Name a file in a writable directory, or unset it to record no put."
+        ) from None
+    print(
+        f"Put record: {record.path}" + (f" (marker {marker})" if marker else ""),
+        flush=True,
+    )
+    return record
+
+
 def _open_view(path: Path) -> SimulatorView:
     """Open the simulator view at ``path`` and read the documents this process serves.
 
@@ -261,6 +298,7 @@ def main() -> None:
     model_write_token = _resolve_model_write_token()
     view = _open_view(view_dir())
     served_models = view.served()
+    put_record = _open_put_record()
 
     print(f"Instance: {instance}", flush=True)
     print(f"Serving the simulator view at {view.path}", flush=True)
@@ -301,6 +339,7 @@ def main() -> None:
         fast_interval_s=fast_interval_s,
         instance=instance,
         health_file=HEALTH_FILE,
+        put_record=put_record,
     )
 
     # The first publishing pass runs here, on the thread that runs the loop,
@@ -324,5 +363,26 @@ def main() -> None:
     print("virtual accelerator IOC stopped", flush=True)
 
 
+def _end_process() -> None:
+    """Flush what this process wrote, then end it with status 0, at once.
+
+    ``main`` returns with the servers' threads still running: the Channel
+    Access server's loop and the transports' workers are daemon threads, and
+    nothing joins them. Leaving through the interpreter's own shutdown lets
+    it end those threads wherever they are, and one ended inside a server
+    library's native frame aborts the process instead (status 134 for a stop
+    that was served in full). So the process ends here, before that
+    shutdown: the log handlers and the two standard streams are flushed, and
+    the put record needs nothing, as every line of it is one unbuffered
+    write.
+    """
+    logging.shutdown()
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    os._exit(0)
+
+
 if __name__ == "__main__":
     main()
+    _end_process()

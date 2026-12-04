@@ -545,7 +545,12 @@ classes:
         range: integer
         multivalued: true
         list_elements_ordered: true
-        description: The dimensions of a waveform channel.
+        description: >-
+          The dimensions of a waveform channel. On a string channel, one int:
+          the channel holds long text and is served as a character array of
+          that length, the last element the terminator. A string channel
+          without it holds short text, at most 39 bytes, as a string record
+          or field does.
       precision:
         range: integer
         description: The decimals a display shows, 0 to 17; only on a float channel.
