@@ -276,6 +276,7 @@ def test_a_text_health_address_is_a_ca_string_and_the_rest_keep_their_spec(
         made = object.__new__(cls)
         made.pvdb = {}
         made.ca_pvs = {}
+        made.providers = {}
         made.supports_ca = True
         made.supports_pva = False
         made._pv_meta = {}
@@ -313,6 +314,7 @@ def test_a_text_channel_is_served_in_the_form_the_view_states() -> None:
     made = object.__new__(ModelRunner)
     made.pvdb = {}
     made.ca_pvs = {}
+    made.providers = {}
     made.supports_ca = True
     made.supports_pva = False
     made._pv_meta = {}
@@ -320,7 +322,9 @@ def test_a_text_channel_is_served_in_the_form_the_view_states() -> None:
     made._server_health = frozenset()
     made._view = SimpleNamespace(channel=lambda name: SimpleNamespace(shape=shapes[name]))
     plain = object.__new__(Runner)
-    plain.__dict__.update({**made.__dict__, "pvdb": {}, "ca_pvs": {}, "pv_handlers": {}})
+    plain.__dict__.update(
+        {**made.__dict__, "pvdb": {}, "ca_pvs": {}, "providers": {}, "pv_handlers": {}}
+    )
 
     for address in (*shapes, "T:NOT:IN:THE:VIEW"):
         var = StrVariable(name=address, default_value="", read_only=False)
