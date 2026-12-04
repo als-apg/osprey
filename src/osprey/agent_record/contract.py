@@ -8,16 +8,40 @@ re-attributed after append. Keys are deterministic per source and start with
 the trusted source identity (:func:`transcript_key`, :func:`otel_key`,
 :func:`spool_key`), so restarts, resumed sessions and transcript rewrites never
 produce a second copy and no sender can collide with another sender's keys. The
-two run keys (:func:`run_key`) are the one exception: a run's accept and
+two run keys (:func:`run_key`) are one exception: a run's accept and
 terminal entries are keyed by the run, so the startup sweep and the real
-outcome share one terminal key and the first write wins.
+outcome share one terminal key and the first write wins. The other is an entry
+the record service appends itself, under its reserved identity
+(:data:`RECORD_SERVICE_IDENTITY`, :func:`record_service_key`).
 
 **Kinds.** :data:`KINDS` is the only list of kinds. Every ingest route accepts
-a fixed subset (:data:`ROUTE_KINDS`), and two kinds are further restricted to
-one class of source (:data:`SOURCE_CLASS_KINDS`): ``run`` only from dispatch
-identities, ``bridge_turn`` only from bridge identities. A kind a source may not
-send is refused at ingest (:func:`kind_allowed`), and a refused spool line
-still counts as consumed.
+a fixed subset (:data:`ROUTE_KINDS`), and three kinds are further restricted
+to some classes of source (:data:`SOURCE_CLASS_KINDS`): ``run`` only from
+dispatch identities, ``bridge_turn`` only from bridge identities, ``request``
+only from terminal logins and the host identity. A kind a source may not send
+is refused at ingest (:func:`kind_allowed`), and a refused spool line still
+counts as consumed.
+
+**Requests.** A request is the fold of appended ``request`` entries, an event
+log; nothing is updated. Body field ``event`` (:data:`REQUEST_EVENT_FIELD`)
+names one of :data:`REQUEST_EVENTS`. The request id is the record key of its
+``filed`` entry, which holds the writing identity; every later event names it
+in ``request_id``. A ``filed`` event carries the request's ``kind``,
+``title``, ``text``, ``origin`` and ``facts``, and may carry ``subject_key``
+(what a duplicate is judged by), ``client_token`` (the browser's token for one
+send, so a retry finds the request that landed) and ``seeded: true`` (written
+by first-start seeding). ``reply`` carries ``text``; ``accepted`` and
+``declined`` carry ``reason``; an event the host command writes carries
+``via: "host"``. ``mirror`` events say what the tracker mirror ``posted`` and
+are appended only by the record service, under
+:data:`RECORD_SERVICE_IDENTITY`. A feedback entry stamped with
+``request_kind`` (:data:`FEEDBACK_REQUEST_KIND_FIELD`) is the filing of a
+Problem request; feedback entries without it are never requests. On a
+``request`` entry and a stamped feedback entry, ``standing``
+(:data:`STANDING_FIELD`) is set only by the record service when the entry
+arrives, from the grant of the identity whose spool held it; a value a spool
+line carries in that field is discarded. ``request`` entries keep the ordinary
+spool key (:func:`spool_key`).
 
 **Chunks.** A body larger than a backend's single-entry limit is split into
 ordered chunks that share the key and differ in ``chunk.index``
@@ -77,6 +101,9 @@ KIND_BRIDGE_TURN = "bridge_turn"
 KIND_FEEDBACK = "feedback"
 KIND_DEBUG = "debug"
 KIND_API_CALL = "api_call"
+#: One event of a request between a terminal user and the people who run the
+#: deployment (see **Requests** above).
+KIND_REQUEST = "request"
 
 #: The kind registry — the only list of kinds. Reader scopes, named-reader
 #: configuration and the history page all read it.
@@ -96,6 +123,7 @@ KINDS: tuple[str, ...] = (
     KIND_FEEDBACK,
     KIND_DEBUG,
     KIND_API_CALL,
+    KIND_REQUEST,
 )
 _KIND_SET = frozenset(KINDS)
 
@@ -132,7 +160,15 @@ ROUTE_KINDS: Mapping[str, frozenset[str]] = {
     ),
     ROUTE_OTLP: frozenset({KIND_DECISION, KIND_USAGE, KIND_ERROR}),
     ROUTE_SPOOL: frozenset(
-        {KIND_AUDIT, KIND_RUN, KIND_BRIDGE_TURN, KIND_FEEDBACK, KIND_DEBUG, KIND_API_CALL}
+        {
+            KIND_AUDIT,
+            KIND_RUN,
+            KIND_BRIDGE_TURN,
+            KIND_FEEDBACK,
+            KIND_DEBUG,
+            KIND_API_CALL,
+            KIND_REQUEST,
+        }
     ),
 }
 
@@ -167,6 +203,7 @@ SOURCE_CLASSES = frozenset(
 SOURCE_CLASS_KINDS: Mapping[str, frozenset[str]] = {
     KIND_RUN: frozenset({SOURCE_DISPATCH}),
     KIND_BRIDGE_TURN: frozenset({SOURCE_BRIDGE}),
+    KIND_REQUEST: frozenset({SOURCE_TERMINAL, SOURCE_HOST}),
 }
 
 #: The source classes whose spool may carry the entries of their own
@@ -258,6 +295,16 @@ TRANSCRIPT_KEY_PREFIX = "cc"
 OTEL_KEY_PREFIX = "otel"
 SPOOL_KEY_PREFIX = "sp"
 RUN_KEY_PREFIX = "run"
+#: The prefix of an entry the record service appends itself (:func:`record_service_key`).
+RECORD_SERVICE_KEY_PREFIX = "rs"
+
+#: The record service's own identity, the author of every entry it appends to
+#: the backend directly (the tracker mirror's ``mirror`` events). The ``.`` is
+#: outside the roster's login character set (``^[a-z0-9][a-z0-9_-]*$``), so no
+#: roster entry can be named it; :mod:`osprey.agent_record.identities` refuses
+#: it as a spool directory, an OTLP login and a credential, so no bridge or
+#: service can send under it either.
+RECORD_SERVICE_IDENTITY = "record.service"
 
 RUN_ACCEPT = "accept"
 RUN_TERMINAL = "terminal"
@@ -269,6 +316,48 @@ RUN_PHASE_FIELD = "phase"
 RUN_SESSION_FIELD = "session_id"
 #: The body field an audit entry names its surface in.
 SURFACE_FIELD = "surface"
+
+#: The body field of a ``request`` entry that names its event.
+REQUEST_EVENT_FIELD = "event"
+REQUEST_FILED = "filed"
+REQUEST_REPLY = "reply"
+REQUEST_ACCEPTED = "accepted"
+REQUEST_DECLINED = "declined"
+REQUEST_LIVE = "live"
+REQUEST_WITHDRAWN = "withdrawn"
+REQUEST_SEEN = "seen"
+REQUEST_MIRROR = "mirror"
+#: Every event a ``request`` entry can carry.
+REQUEST_EVENTS: tuple[str, ...] = (
+    REQUEST_FILED,
+    REQUEST_REPLY,
+    REQUEST_ACCEPTED,
+    REQUEST_DECLINED,
+    REQUEST_LIVE,
+    REQUEST_WITHDRAWN,
+    REQUEST_SEEN,
+    REQUEST_MIRROR,
+)
+#: The body field every event after ``filed`` names its request in: the record
+#: key of the ``filed`` entry (or of the stamped feedback entry).
+REQUEST_ID_FIELD = "request_id"
+#: The ``filed`` body field holding the browser's token for one send.
+REQUEST_CLIENT_TOKEN_FIELD = "client_token"  # noqa: S105 -- names a body field, holds no secret
+#: The ``filed`` body field a duplicate is judged by, with sender and kind.
+REQUEST_SUBJECT_KEY_FIELD = "subject_key"
+#: The ``filed`` body field that marks a request first-start seeding wrote.
+REQUEST_SEEDED_FIELD = "seeded"
+#: The body field naming the surface an event was written through (``"host"``).
+REQUEST_VIA_FIELD = "via"
+#: The ``mirror`` body field saying what the tracker mirror posted.
+REQUEST_POSTED_FIELD = "posted"
+#: The feedback body field that makes a feedback entry the filing of a Problem request.
+FEEDBACK_REQUEST_KIND_FIELD = "request_kind"
+#: The field of a ``request`` entry and of a stamped feedback entry that only the
+#: record service sets, when the entry arrives: the writer's standing then
+#: (``person``, ``receiver``, ``host``), absent for none. A spool line's own
+#: value is discarded.
+STANDING_FIELD = "standing"
 
 #: The OTLP attribute that restarts with every CLI process and so never
 #: identifies an event's content.
@@ -363,6 +452,21 @@ def spool_key(identity: str, entry_id: str) -> str:
     """``sp:<identity>:<entry_id>``."""
     return ":".join(
         (SPOOL_KEY_PREFIX, check_identity(identity), _check_token(entry_id, "entry_id"))
+    )
+
+
+def record_service_key(entry_id: str) -> str:
+    """``rs:<RECORD_SERVICE_IDENTITY>:<entry_id>``: an entry the record service appends itself.
+
+    No spool line can produce it: spool keys start with ``sp`` and no spool
+    directory may be named :data:`RECORD_SERVICE_IDENTITY`.
+    """
+    return ":".join(
+        (
+            RECORD_SERVICE_KEY_PREFIX,
+            RECORD_SERVICE_IDENTITY,
+            _check_token(entry_id, "entry_id"),
+        )
     )
 
 
@@ -1058,8 +1162,9 @@ class RecordBackend(StateStore, Protocol):
 
     ``append`` checks ``(key, chunk.index)`` before it inserts, so a duplicate
     is never stored and is counted, across arrival days as well as within
-    them. ``delete_arrived_before`` drops whole arrival days (``inserted_at``)
-    and is called only for days the archive manifest records as exported.
+    them. ``delete_arrived_before`` drops the entries of whole arrival days
+    (``inserted_at``) except those whose key is in *spare*, and is called only
+    for days the archive manifest records as exported.
     Every method raises :class:`RecordBackendError` on failure.
     """
 
@@ -1067,7 +1172,7 @@ class RecordBackend(StateStore, Protocol):
 
     def select(self, scope_filter: ScopeFilter, query: Query) -> list[Entry]: ...
 
-    def delete_arrived_before(self, day: date) -> int: ...
+    def delete_arrived_before(self, day: date, spare: Iterable[str] = ()) -> int: ...
 
     def export_parquet(self, arrival_day: date, dest: Path) -> int: ...
 
@@ -1130,6 +1235,48 @@ def spool_state_name(identity: str, segment: str, inode: int) -> str:
 def refused_state_name(identity: str, entry_id: str) -> str:
     """``refused:<identity>:<entry_id>`` — a spool line consumed but not stored."""
     return f"{REFUSED_STATE_PREFIX}:{check_identity(identity)}:{_check_token(entry_id, 'entry_id')}"
+
+
+#: The state retention keeps: ``{"before": "<ISO day>", "at": ...}``, the
+#: cutoff of its last removal. Every arrival day before it is past retention:
+#: exported, and removed except the entries of requests it spared (D9).
+RETENTION_STATE = "retention"
+#: The field of :data:`RETENTION_STATE` holding the cutoff day.
+RETENTION_BEFORE_FIELD = "before"
+
+
+def retained_before(state: StateStore) -> date | None:
+    """The cutoff of retention's last removal; ``None`` when it never removed a day.
+
+    An unreadable value counts as none.
+
+    Raises:
+        RecordBackendError: If the state store fails.
+    """
+    value = state.get_state(RETENTION_STATE)
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value[RETENTION_BEFORE_FIELD])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def oldest_whole_day(oldest: date | None, state: StateStore) -> date | None:
+    """The oldest arrival day the record holds whole, given its *oldest* arrival day.
+
+    A day before retention's cutoff holds only the entries of requests
+    retention spared, so it counts neither for the transcript tailer's floor
+    nor for the export's start: a request waiting for months does not bring
+    the days around it back. ``None`` when the record holds no entry.
+
+    Raises:
+        RecordBackendError: If the state store fails.
+    """
+    if oldest is None:
+        return None
+    cutoff = retained_before(state)
+    return oldest if cutoff is None else max(oldest, cutoff)
 
 
 def _non_negative_int(value: Any, what: str) -> int:

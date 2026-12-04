@@ -102,10 +102,11 @@ def test_package_init_re_exports_nothing():
 # --- kinds and the allow-list ----------------------------------------------
 
 
-def test_kind_registry_is_the_fifteen_kinds_in_order():
+def test_kind_registry_is_the_sixteen_kinds_in_order():
     assert c.KINDS == (
         "prompt", "answer", "thinking", "tool_call", "tool_result", "subagent", "usage",
         "error", "decision", "audit", "run", "bridge_turn", "feedback", "debug", "api_call",
+        "request",
     )  # fmt: skip
 
 
@@ -124,6 +125,40 @@ def test_run_only_from_dispatch_and_bridge_turn_only_from_bridges():
     for cls in c.SOURCE_CLASSES - {c.SOURCE_BRIDGE}:
         assert not c.kind_allowed("bridge_turn", route=spool, source_class=cls)
     assert c.kind_allowed("audit", route=spool, source_class=c.SOURCE_SIDECAR)
+
+
+def test_request_only_on_the_spool_from_terminals_and_the_host():
+    spool = c.ROUTE_SPOOL
+    allowed = {c.SOURCE_TERMINAL, c.SOURCE_HOST}
+    for cls in allowed:
+        assert c.kind_allowed(c.KIND_REQUEST, route=spool, source_class=cls)
+    for cls in c.SOURCE_CLASSES - allowed:
+        assert not c.kind_allowed(c.KIND_REQUEST, route=spool, source_class=cls)
+    for route in c.ROUTES - {spool}:
+        for cls in allowed:
+            assert not c.kind_allowed(c.KIND_REQUEST, route=route, source_class=cls)
+
+
+def test_request_body_fields_are_named_once():
+    assert c.REQUEST_EVENT_FIELD == "event"
+    assert c.REQUEST_EVENTS == (
+        "filed", "reply", "accepted", "declined", "live", "withdrawn", "seen", "mirror",
+    )  # fmt: skip
+    assert len(set(c.REQUEST_EVENTS)) == len(c.REQUEST_EVENTS)
+    fields = (
+        c.REQUEST_ID_FIELD,
+        c.REQUEST_CLIENT_TOKEN_FIELD,
+        c.REQUEST_SUBJECT_KEY_FIELD,
+        c.REQUEST_SEEDED_FIELD,
+        c.REQUEST_VIA_FIELD,
+        c.REQUEST_POSTED_FIELD,
+        c.FEEDBACK_REQUEST_KIND_FIELD,
+        c.STANDING_FIELD,
+    )
+    assert fields == (
+        "request_id", "client_token", "subject_key", "seeded", "via", "posted",
+        "request_kind", "standing",
+    )  # fmt: skip
 
 
 def test_a_kind_outside_its_route_is_refused():
@@ -179,6 +214,43 @@ def test_spool_and_run_keys():
     assert c.run_key("r1", "terminal") == "run:r1:terminal"
     with pytest.raises(ValueError):
         c.run_key("r1", "midway")
+
+
+def test_record_service_key_names_the_reserved_identity():
+    key = c.record_service_key("m-1")
+    assert key == f"rs:{c.RECORD_SERVICE_IDENTITY}:m-1"
+    assert key.split(":")[1] == c.RECORD_SERVICE_IDENTITY
+    assert not key.startswith(f"{c.SPOOL_KEY_PREFIX}:")
+    with pytest.raises(ValueError):
+        c.record_service_key("a:b")
+
+
+def test_the_record_service_identity_is_a_source_identity_no_login_can_spell():
+    from osprey.deployment.web_terminals.roster import USERNAME_CHARSET_RE
+
+    assert c.check_identity(c.RECORD_SERVICE_IDENTITY) == c.RECORD_SERVICE_IDENTITY
+    assert c.is_token(c.RECORD_SERVICE_IDENTITY)
+    assert not USERNAME_CHARSET_RE.fullmatch(c.RECORD_SERVICE_IDENTITY)
+
+
+def test_no_spool_directory_or_otlp_login_may_be_the_record_service():
+    from osprey.agent_record import identities
+
+    with pytest.raises(ValueError, match="reserved"):
+        identities.spool_source_identity({}, c.RECORD_SERVICE_IDENTITY)
+    with pytest.raises(ValueError, match="reserved"):
+        identities.login_source_identity({}, c.RECORD_SERVICE_IDENTITY)
+    assert identities.spool_source_identity({}, "alice") == "alice"
+
+
+def test_no_credential_may_be_the_record_service():
+    from osprey.agent_record import identities
+
+    table = identities.credential_table({"deployment": {"host_identity": "ops"}})
+    assert c.RECORD_SERVICE_IDENTITY not in table
+    assert all(g.identity != c.RECORD_SERVICE_IDENTITY for g in table.values())
+    with pytest.raises(ValueError, match="reserved"):
+        identities.credential_table({"deployment": {"host_identity": c.RECORD_SERVICE_IDENTITY}})
 
 
 @pytest.mark.parametrize("identity", ["", "a:b", "a/b", " a", "a b", "..", "a$b"])
@@ -507,6 +579,17 @@ def test_run_lines_are_keyed_by_run_and_phase():
     for bad in (_line(kind="run", body={"phase": "accept"}), _line(kind="run", run_id="r1")):
         with pytest.raises(c.SpoolLineInvalid):
             c.spool_entry_key(c.parse_spool_line(bad), "dispatch-worker-1", receiver_owned=False)
+
+
+def test_a_request_line_keeps_the_ordinary_spool_key():
+    body = {"event": "filed", "kind": "access", "title": "t", "text": "x"}
+    line = c.parse_spool_line(_line(kind="request", body=body))
+    assert c.spool_entry_key(line, "alice", receiver_owned=False) == "sp:alice:e1"
+    entry = c.entry_from_spool_line(
+        line, identity="alice", receiver_owned=False, on_behalf_of_trusted=False
+    )
+    assert entry.key == c.spool_key("alice", "e1")
+    assert entry.kind == c.KIND_REQUEST
 
 
 def test_entry_from_spool_line_drops_untrusted_on_behalf_of_and_bad_tokens():
