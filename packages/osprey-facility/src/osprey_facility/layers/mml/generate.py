@@ -187,7 +187,15 @@ import yaml
 from osprey_facility.errors import FacilityError
 from osprey_facility.layers.mml import record
 from osprey_facility.layers.mml.mapping import LAYER_DIR
-from osprey_facility.layers.mml.record import Cell, Char, Handle, Numeric, Struct, Value
+from osprey_facility.layers.mml.record import (
+    Cell,
+    Char,
+    Credential,
+    Handle,
+    Numeric,
+    Struct,
+    Value,
+)
 from osprey_facility.layers.mml.rows import ROWS_FILE
 
 __all__ = [
@@ -325,7 +333,9 @@ LatticeHook = Callable[["Model", tuple[Row, ...]], Lattice]
 
 def _split_steps(text: str) -> list[str]:
     """The steps of a fact path's key part, split at ``/`` outside brackets."""
-    steps, depth, current = [], 0, []
+    steps: list[str] = []
+    current: list[str] = []
+    depth = 0
     for char in text:
         if char in "[{":
             depth += 1
@@ -379,7 +389,7 @@ class Model:
         self._files: dict[str, Any] = {}
         self._indexes: dict[tuple[int, str], dict[str, list[int]]] = {}
         self._kept: list[list[Any]] = []
-        self._rows: dict[str, dict[str, tuple[int, ...]]] | None = None
+        self._rows: dict[str, dict[str, tuple[str, tuple[int, ...]]]] | None = None
 
     def load(self, file: str) -> Any:
         """The document of a facility file, or ``None`` when the file is not there."""
@@ -667,6 +677,18 @@ class _Unstated(Exception):
     """A value the model does not state; the message says why."""
 
 
+def _extent(value: Value) -> tuple[int, ...]:
+    """A value's size.
+
+    Raises:
+        _Unstated: The value is the marker of a masked credential, which
+            stands for a value the record does not hold and so has no size.
+    """
+    if isinstance(value, Credential):
+        raise _Unstated("the value is a masked credential, which has no size")
+    return value.size
+
+
 class _Blank:
     """A row with no value: a blank text it selects by, or a fact stated as null."""
 
@@ -857,7 +879,7 @@ class _Former:
         if not row.fact_path:
             raise _Unstated("the table names no fact path")
         value = self._in_unit(row, self._fact(row))
-        if 0 in value.size and row.value_path in self.form.empty:
+        if 0 in _extent(value) and row.value_path in self.form.empty:
             return self.form.empty[row.value_path]  # an empty value, in the form's class and size
         return self._shaped(row, value)
 
@@ -871,7 +893,7 @@ class _Former:
         Any other value is missing: the model states it in another form.
         """
         shape = self.form.shape.get(row.value_path)
-        if shape is None or 0 in value.size:
+        if shape is None or 0 in _extent(value):
             return value
         parts = row.value_path.split(".")
         device_list = ".".join(parts[:3]) + ".DeviceList"
@@ -880,12 +902,12 @@ class _Former:
         if device_list not in self.rows:
             raise _Unstated(f"the form states it {shape}, and the table owns no {device_list}")
         try:
-            devices = self.value(device_list).size[0]
+            devices = _extent(self.value(device_list))[0]
         except _Unstated as exc:
             raise _Unstated(
                 f"its family's device list {device_list} is not stated ({exc})"
             ) from exc
-        size = value.size
+        size = _extent(value)
         row_of_devices = (
             isinstance(value, Numeric) and len(size) == 2 and size[0] == 1 and size[1] == devices
         )
@@ -1119,9 +1141,10 @@ class _Former:
                 raise _Unstated("the fact names the devices, not a value of them")
         else:
             name = steps[filters[-1]].partition("=")[0]
-            placed = self._served_devices(records, family, name, members)
-            if placed is None:
+            served = self._served_devices(records, family, name, members)
+            if served is None:
                 return None
+            placed = served
         entries: list[_Entry] = []
         for device, item in placed:
             if isinstance(item, _Blank):
@@ -1134,7 +1157,7 @@ class _Former:
                 raise _Unstated(f"the fact names {len(found)} values for device {device}")
             entries.append(self._entry(row, found, device))
         value = self._combine(row, [d for d, _ in placed], entries)
-        if value.size[0] == len(placed):
+        if _extent(value)[0] == len(placed):
             self.devices[row.value_path] = tuple(d for d, _ in placed)
         return value
 
@@ -1244,9 +1267,10 @@ class _Former:
 
     def _elements(self, file: str) -> list[dict[str, Any]] | None:
         document = self.model.load(file)
-        if not isinstance(document, dict) or not isinstance(document.get("elements"), list):
+        if not isinstance(document, dict):
             return None
-        return document["elements"]
+        elements = document.get("elements")
+        return elements if isinstance(elements, list) else None
 
     def _deck_places(self, row: Row) -> Value | None:
         """The places, from 1, of the deck elements a fact keeps, one row per device.
@@ -1279,7 +1303,7 @@ class _Former:
                 device_list = self.value(lists[0])
             except _Unstated as exc:
                 raise _Unstated(f"its device list {lists[0]} is not stated ({exc})") from exc
-            count = device_list.size[0]
+            count = _extent(device_list)[0]
         if not count or len(places) % count:
             raise _Unstated(f"{len(places)} elements do not share out over {count} devices")
         width = len(places) // count
@@ -1650,7 +1674,8 @@ def _record_file(model: Model, file: str) -> Value | None:
                         f"{file}: the record does not decode: {exc.message}"
                     ) from exc
         model._files[key] = found
-    return model._files[key]
+    held: Value | None = model._files[key]
+    return held
 
 
 def _node(value: Any) -> Value | None:
@@ -1737,14 +1762,16 @@ def _device_rows(fact_path: str, values: Sequence[Value]) -> Value | None:
     every value is a real double row of one length."""
     if "=[" not in fact_path:
         return None
-    if not all(
-        isinstance(v, Numeric) and v.cls == "double" and v.imag is None and v.size[0] == 1
+    rows = [
+        v
         for v in values
-    ):
+        if isinstance(v, Numeric) and v.cls == "double" and v.imag is None and v.size[0] == 1
+    ]
+    if len(rows) != len(values):
         return None
-    if len({v.size for v in values}) != 1:
+    if len({v.size for v in rows}) != 1:
         return None
-    return record.numeric([list(v.to_numpy().ravel()) for v in values])  # type: ignore[union-attr]
+    return record.numeric([list(v.to_numpy().ravel()) for v in rows])
 
 
 @dataclass(frozen=True)

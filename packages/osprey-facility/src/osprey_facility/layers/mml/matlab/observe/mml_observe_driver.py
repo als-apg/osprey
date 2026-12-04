@@ -176,13 +176,16 @@ def kill_lingering(proc: subprocess.Popen) -> None:
 
 def feed(proc: subprocess.Popen, lines: list[str]) -> None:
     """Write the composed lines, then the hit line for as long as MATLAB reads."""
+    stdin = proc.stdin
+    if stdin is None:
+        raise RuntimeError("the session was started with no pipe to write its lines to")
     try:
         for line in lines:
-            proc.stdin.write(line + "\n")
-        proc.stdin.flush()
+            stdin.write(line + "\n")
+        stdin.flush()
         while proc.poll() is None:
-            proc.stdin.write(HIT_LINE + "\n")
-            proc.stdin.flush()
+            stdin.write(HIT_LINE + "\n")
+            stdin.flush()
     except (BrokenPipeError, OSError, ValueError):
         pass
 
