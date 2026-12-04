@@ -404,11 +404,18 @@ export function openRequestsDialog(options = {}) {
           : request.state === 'withdrawn'
             ? 'withdrew it'
             : 'accepted';
-      const reason = request.reason ? ` · ${request.reason}` : '';
       items.push({
         at: request.decided_at,
-        node: event(`${request.decided_by} ${verb}${reason}`, request.decided_at),
+        node: event(`${request.decided_by} ${verb}`, request.decided_at),
       });
+      // The reason is the answer the sender reads: a message from the decider,
+      // not a clause of the event line.
+      if (typeof request.reason === 'string' && request.reason.trim()) {
+        items.push({
+          at: request.decided_at,
+          node: message(request.decided_by, request.decided_at, request.reason, mine),
+        });
+      }
     }
     if (request.state === 'live' && request.closed_at) {
       items.push({ at: request.closed_at, node: event('marked live', request.closed_at) });

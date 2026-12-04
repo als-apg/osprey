@@ -492,9 +492,10 @@ def test_a_decline_needs_a_reason_and_the_reason_reaches_the_sender(tmp_path, ch
         open_requests(alice)
         select(alice, "Write the RF setpoint")
         expect(state_of(alice)).to_have_text("declined")
-        expect(alice.locator(f"{DIALOG} .rq-thread .rq-ev").last).to_contain_text(
-            "carol declined · RF writes stay with the RF group"
-        )
+        expect(alice.locator(f"{DIALOG} .rq-thread .rq-ev").last).to_contain_text("carol declined")
+        answer = alice.locator(f"{DIALOG} .rq-thread .rq-msg").last
+        expect(answer.locator(".rq-msg-who")).to_contain_text("carol")
+        expect(answer.locator(".rq-msg-text")).to_have_text("RF writes stay with the RF group")
 
 
 @needs_playwright

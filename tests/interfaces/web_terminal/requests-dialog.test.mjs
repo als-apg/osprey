@@ -529,7 +529,11 @@ describe('writes', () => {
     expect(say(dialog)).toBe('Already answered: frank declined it first.');
     expect(actions(dialog)).toEqual(['reply']);
     expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('declined');
-    expect(qs(dialog.api.dialog, '.rq-thread').textContent).toContain('frank declined · Not now.');
+    const decided = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-ev')].at(-1);
+    expect(decided?.textContent).toContain('frank declined');
+    const answer = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-msg')].at(-1);
+    expect(answer?.querySelector('.rq-msg-who')?.textContent).toContain('frank');
+    expect(answer?.querySelector('.rq-msg-text')?.textContent).toBe('Not now.');
     expect(client.list).toHaveBeenCalledTimes(2);
   });
 
