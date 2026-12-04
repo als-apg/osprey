@@ -851,7 +851,7 @@ def _answer_one(client: Any, admitted: Any, target: Any) -> str | None:
             filing.decide(
                 request,
                 STATE_ACCEPTED,
-                f"the limits now admit {admitted.value} on {admitted.channel}",
+                f"The limits now admit {admitted.value} on {admitted.channel}.",
                 # The host has a receiver's rights for every event (D2).
                 caller_is_receiver=True,
                 via=filing.VIA_HOST,
