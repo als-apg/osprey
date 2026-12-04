@@ -207,6 +207,16 @@ dependencies = [
     # range is the 1.x line of the locked opentelemetry-api/sdk, so the proto
     # messages and the SDK stay one release.
     "opentelemetry-proto>=1.44.0,<2",
+    # Not a dependency of ours: fastapi brings it. 1.46.0 (2026-12-04) makes
+    # every argument of opentelemetry._logs.get_logger after the name
+    # keyword-only, and fastapi 0.165.1 (telemetry/_asgi.py) passes three by
+    # position, so every request of a FastAPI app with logs on ends in
+    # "TypeError: get_logger() takes 1 positional argument but 3 ... were
+    # given". The lock holds an older release; this keeps an install that
+    # resolves fresh off the one that breaks. Lift it when a fastapi release
+    # calls get_logger by keyword, or a later opentelemetry-api takes the
+    # positional call again.
+    "opentelemetry-api!=1.46.0",
     # Cross-version TypedDict/NotRequired — pydantic v2.12 rejects typing.TypedDict on py<3.12.
     "typing_extensions>=4.16.0",
     # The facility file validates through a pydantic model generated from its
