@@ -704,9 +704,13 @@ status says whether the bunch could not be set up or an unexpected error was
 raised, and the cause is logged. Its
 outputs refresh <code class="docutils literal notranslate"><span class="pre">event</span></code> and its settings <code class="docutils literal notranslate"><span class="pre">pass</span></code>. Tracking runs inside the
 advance and holds the serving loop for its length, a read answering from the
-last post meanwhile. Such a ring without a closed orbit, as with its RF
-off, keeps serving with its orbit readings NaN, where any other periodic ring
-refuses the write. Wiring a ring is in <a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>.</p>
+last post meanwhile. Wiring a ring is in <a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>.</p>
+<p>A periodic ring without a closed orbit, as with its RF off or in the middle
+of a load whose settings are stable only together, keeps serving: every write
+lands, the readings that have no value read NaN with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition,
+and the model’s status channel carries the solve’s reason until a write
+brings the closed orbit back. A turn-by-turn ring is built to serve in that
+state, so its status stays <code class="docutils literal notranslate"><span class="pre">ok</span></code> and only the readings carry the condition.</p>
 </section>
 <section id="model-inputs">
 <h2>Model inputs<a class="headerlink" href="#model-inputs" title="Link to this heading">#</a></h2>

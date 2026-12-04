@@ -473,6 +473,9 @@
 <span class="n">DEFAULT_BOOL_OPTIONS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;FALSE&quot;</span><span class="p">,</span> <span class="s2">&quot;TRUE&quot;</span><span class="p">)</span>
 <span class="c1">#: The value type of a channel that carries a flat ``list[float]`` trace.</span>
 <span class="n">_WAVEFORM</span> <span class="o">=</span> <span class="s2">&quot;waveform&quot;</span>
+<span class="c1">#: The bytes of text a ``string`` channel without ``shape`` holds: a string</span>
+<span class="c1">#: record or field holds 40, the last of them the terminator.</span>
+<span class="n">_SHORT_TEXT_BYTES</span> <span class="o">=</span> <span class="mi">39</span>
 
 <span class="c1">#: A channel value in its stored representation.</span>
 <span class="n">StoredValue</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>
@@ -556,6 +559,29 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_text_bytes</span><span class="p">(</span><span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The bytes of text a ``string`` channel holds.</span>
+
+<span class="sd">    A ``string`` channel is short text, as a string record or field is. One</span>
+<span class="sd">    that states ``shape`` is long text: a character array of that many</span>
+<span class="sd">    elements, the last of them the terminator.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        shape: The channel&#39;s ``shape``, or ``None`` for short text.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        39 for short text, or one less than the stated length.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: ``shape`` is not one int above 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">shape</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">_SHORT_TEXT_BYTES</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="nb">type</span><span class="p">(</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">int</span> <span class="ow">or</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;value_type string takes shape as one int above 0 (its length)&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_size</span><span class="p">(</span><span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">shape</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;value_type waveform needs shape (a list of positive ints)&quot;</span><span class="p">)</span>
@@ -634,7 +660,9 @@
 <span class="sd">        value_type: One of :data:`_VALUE_TYPES`; ``None`` means ``float``.</span>
 <span class="sd">        options: The labels of a ``bool`` or ``enum`` channel; a ``bool``</span>
 <span class="sd">            without options uses :data:`DEFAULT_BOOL_OPTIONS`.</span>
-<span class="sd">        shape: The dimensions of a ``waveform`` channel.</span>
+<span class="sd">        shape: The dimensions of a ``waveform`` channel, or the length of a</span>
+<span class="sd">            long-text ``string`` channel; a ``string`` channel without it</span>
+<span class="sd">            is short text.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The coerced value in its stored representation.</span>
@@ -659,9 +687,16 @@
     <span class="k">if</span> <span class="n">value_type</span> <span class="ow">in</span> <span class="n">LABELLED_TYPES</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">_coerce_label</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">value_type</span><span class="p">,</span> <span class="n">_labels</span><span class="p">(</span><span class="n">value_type</span><span class="p">,</span> <span class="n">options</span><span class="p">))</span>
     <span class="k">if</span> <span class="n">value_type</span> <span class="o">==</span> <span class="s2">&quot;string&quot;</span><span class="p">:</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">value</span>
-        <span class="k">raise</span> <span class="n">_refuse</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">value_type</span><span class="p">,</span> <span class="s2">&quot;expected a str&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">_refuse</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">value_type</span><span class="p">,</span> <span class="s2">&quot;expected a str&quot;</span><span class="p">)</span>
+        <span class="n">held</span><span class="p">,</span> <span class="n">limit</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">encode</span><span class="p">()),</span> <span class="n">_text_bytes</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">held</span> <span class="o">&gt;</span> <span class="n">limit</span><span class="p">:</span>
+            <span class="c1"># A text that does not fit is refused whole; no part of it is held.</span>
+            <span class="n">kind</span> <span class="o">=</span> <span class="s2">&quot;a short text&quot;</span> <span class="k">if</span> <span class="n">shape</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;a text of shape </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="k">raise</span> <span class="n">_refuse</span><span class="p">(</span>
+                <span class="n">value</span><span class="p">,</span> <span class="n">value_type</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;expected at most </span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2"> bytes for </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">held</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">value</span>
     <span class="k">if</span> <span class="n">value_type</span> <span class="o">==</span> <span class="s2">&quot;waveform&quot;</span><span class="p">:</span>
         <span class="n">size</span> <span class="o">=</span> <span class="n">_size</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>

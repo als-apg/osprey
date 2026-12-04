@@ -1188,9 +1188,15 @@ radiating ring. Tracked motion is damped. The radiation is the mean energy
 loss, without quantum excitation: a tracked bunch does not grow to an
 equilibrium size.</p></li>
 <li><p>A voltage below the energy loss per turn leaves no closed orbit. A ring
-refuses the write that takes it there and keeps its last value; a
-turn-by-turn ring (<a class="reference internal" href="#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>) accepts it and its orbit
-readings read NaN.</p></li>
+takes the write that brings it there, as a supply takes its set point: the
+setting reads what was written, the orbit and optics readings read NaN
+with the undefined alarm, and the model’s status channel carries the
+reason. The next write that gives the ring a closed orbit clears all
+three. Only a start state with no closed orbit is refused, at the build of
+a ring that is not turn-by-turn (<a class="reference internal" href="#va-turn-by-turn"><span class="std std-ref">Turn-by-turn data from an injection chain</span></a>). A turn-by-turn
+ring tracks its bunch from the launch with or without a closed orbit, so
+its status stays <code class="docutils literal notranslate"><span class="pre">ok</span></code>: only its orbit and optics readings carry the
+alarm, and its turn-by-turn readings are served as ever.</p></li>
 <li><p>With the RF off on a turn-by-turn ring, a tracked bunch loses the energy
 loss per turn every turn. It moves inwards by the dispersion times the
 relative energy lost, and it is lost where that reaches a declared

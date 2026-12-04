@@ -531,6 +531,7 @@
     <span class="s2">&quot;scenario_stops&quot;</span><span class="p">,</span>
     <span class="s2">&quot;served_settings&quot;</span><span class="p">,</span>
     <span class="s2">&quot;take_inputs&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;undefined&quot;</span><span class="p">,</span>
     <span class="s2">&quot;REFUSAL_ERRORS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SOLVE_ERRORS&quot;</span><span class="p">,</span>
 <span class="p">)</span>
@@ -636,6 +637,17 @@
 <span class="sd">                                            and the</span>
 <span class="sd">                                            value the producer&#39;s current plain value;</span>
 <span class="sd">                                            ``baseline=True`` marks a starting point</span>
+<span class="sd">    ``undefined(model)``                    ``None`` while the built model&#39;s solve        a built model&#39;s readings always have a</span>
+<span class="sd">                                            stands; else ``(reason, addresses)``: why     value</span>
+<span class="sd">                                            it has none as it stands, and the readings</span>
+<span class="sd">                                            that have no value until a write brings</span>
+<span class="sd">                                            one back. The model keeps serving: those</span>
+<span class="sd">                                            readings carry the undefined condition and</span>
+<span class="sd">                                            the model&#39;s status the reason. A reason</span>
+<span class="sd">                                            of ``None`` says the model serves what it</span>
+<span class="sd">                                            is configured to serve all the same: the</span>
+<span class="sd">                                            readings carry the condition, the status</span>
+<span class="sd">                                            stays the model&#39;s own</span>
 <span class="sd">    ``REFUSAL_ERRORS``                      the exceptions meaning &quot;the request is not    no exception is a request refusal</span>
 <span class="sd">                                            one this engine answers&quot;; stand-in until</span>
 <span class="sd">                                            lume-base states it</span>

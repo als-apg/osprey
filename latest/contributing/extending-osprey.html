@@ -772,6 +772,14 @@ record claims, so a plug-in parses no channel names.</p></li>
 Its <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code> channel carries the text the module’s
 optional <code class="docutils literal notranslate"><span class="pre">error_text(exc)</span></code> gives, else the exception’s own text. The
 rest of the namespace is still served.</p></li>
+<li><p><strong>Report a state with no solve.</strong> A built model whose present settings
+give some readings no value states it through the optional
+<code class="docutils literal notranslate"><span class="pre">undefined(model)</span></code>: <code class="docutils literal notranslate"><span class="pre">None</span></code>, or a reason and the addresses that have no
+value. The composite then serves those addresses with the <code class="docutils literal notranslate"><span class="pre">udf</span></code>
+condition and the reason on the status channel, and takes every write; an
+engine without the name has no such state. A model that serves what it is
+configured to serve in that state gives <code class="docutils literal notranslate"><span class="pre">None</span></code> for the reason: its
+status stays its own and the addresses carry the condition.</p></li>
 <li><p><strong>The contract in code.</strong>
 <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.EnginePlugin</span></code> names those five
 functions, and <code class="docutils literal notranslate"><span class="pre">isinstance(module,</span> <span class="pre">EnginePlugin)</span></code> checks a module states

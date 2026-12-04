@@ -506,6 +506,19 @@
 <span class="sd">leaves a child as it was. A failed child is rebuilt on :meth:`Composite.reset`</span>
 <span class="sd">and on a change of the active scenarios.</span>
 
+<span class="sd">**A child with no solve.** A built child whose engine states ``undefined``</span>
+<span class="sd">may hold a state that has no solve: a write took it there and the child kept</span>
+<span class="sd">it, as a supply keeps its set point whatever the beam does. It is not failed</span>
+<span class="sd">and takes every further write. While the state lasts its status is the</span>
+<span class="sd">engine&#39;s reason (capped as a failed child&#39;s is) and</span>
+<span class="sd">:meth:`Composite.output_severity` names each reading the engine says has no</span>
+<span class="sd">value with the ``udf`` condition, so a client sees an alarm and not a bare</span>
+<span class="sd">NaN. A reading under a channel fault keeps that fault&#39;s own condition. The</span>
+<span class="sd">first write that brings a solve back ends it: the status is ``ok`` again and</span>
+<span class="sd">the readings carry no condition. An engine that gives no reason says the</span>
+<span class="sd">child serves what it is configured to serve all the same: the readings carry</span>
+<span class="sd">the condition and the status stays the child&#39;s own.</span>
+
 <span class="sd">**Scenarios.** The active set is the ``active_scenarios`` file of the state</span>
 <span class="sd">directory, re-read when its modification time changes. A change rebuilds every</span>
 <span class="sd">physics child with the active scenarios&#39; writes and fault seeds as its start</span>
@@ -1070,6 +1083,42 @@
         <span class="n">child</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">_cap_status</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_log</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;event&quot;</span><span class="p">:</span> <span class="s2">&quot;failed&quot;</span><span class="p">,</span> <span class="s2">&quot;error&quot;</span><span class="p">:</span> <span class="n">text</span><span class="p">})</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_undefined</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">_Child</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;What a built child&#39;s engine says has no value now: the reason and the readings.</span>
+
+<span class="sd">        ``None`` for a child that is not built, whose engine states no</span>
+<span class="sd">        ``undefined``, or whose solve stands; a raise fails the child. The</span>
+<span class="sd">        reason is ``None`` when the engine gives none.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">child</span><span class="o">.</span><span class="n">model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">stated</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">engine</span><span class="p">,</span> <span class="s2">&quot;undefined&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="n">stated</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">answer</span> <span class="o">=</span> <span class="n">stated</span><span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">model</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_fail</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">answer</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">reason</span><span class="p">,</span> <span class="n">names</span> <span class="o">=</span> <span class="n">answer</span>
+        <span class="k">return</span> <span class="p">(</span>
+            <span class="kc">None</span> <span class="k">if</span> <span class="n">reason</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">reason</span><span class="p">),</span>
+            <span class="nb">frozenset</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">),</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_status_of</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">_Child</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A child&#39;s status: its own, or the engine&#39;s reason while it has no solve.</span>
+
+<span class="sd">        An engine that names readings with no value and gives no reason leaves</span>
+<span class="sd">        the status the child&#39;s own.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">undefined</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_undefined</span><span class="p">(</span><span class="n">child</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">undefined</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">undefined</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">child</span><span class="o">.</span><span class="n">status</span>
+        <span class="k">return</span> <span class="n">_cap_status</span><span class="p">(</span><span class="n">undefined</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">or</span> <span class="s2">&quot;no solve&quot;</span><span class="p">)</span>
+
     <span class="c1"># -- the time contract ---------------------------------------------------</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_time_function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">child</span><span class="p">:</span> <span class="n">_Child</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_TimeFunction</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
@@ -1524,7 +1573,7 @@
         <span class="n">physics</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_status</span><span class="p">:</span>
-                <span class="n">statuses</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_status</span><span class="p">[</span><span class="n">name</span><span class="p">]]</span><span class="o">.</span><span class="n">status</span>
+                <span class="n">statuses</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_status_of</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_status</span><span class="p">[</span><span class="n">name</span><span class="p">]])</span>
             <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server_health</span><span class="p">:</span>
                 <span class="n">statuses</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_server_health_value</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_server_health</span><span class="p">[</span><span class="n">name</span><span class="p">])</span>
             <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">_owner</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">==</span> <span class="n">TEXTURE_OWNER</span><span class="p">:</span>
@@ -1813,10 +1862,14 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            ``{name: {&quot;condition&quot;: &quot;udf&quot;}}`` for each name a failed child</span>
 <span class="sd">            owns, else ``{name: {&quot;condition&quot;: &lt;condition&gt;}}`` for each name</span>
-<span class="sd">            whose channel fault reports one; any other name is absent.</span>
+<span class="sd">            whose channel fault reports one, else ``{name: {&quot;condition&quot;:</span>
+<span class="sd">            &quot;udf&quot;}}`` for each reading a built child&#39;s engine says has no</span>
+<span class="sd">            value as the child stands and no channel fault holds; any other</span>
+<span class="sd">            name is absent.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
         <span class="n">severities</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">without_value</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
             <span class="n">own</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
             <span class="n">child</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_owner</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">own</span><span class="p">,</span> <span class="n">TEXTURE_OWNER</span><span class="p">))</span>
@@ -1824,13 +1877,23 @@
                 <span class="n">severities</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;condition&quot;</span><span class="p">:</span> <span class="n">_UDF</span><span class="p">}</span>
             <span class="k">elif</span> <span class="n">own</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fault_severity</span><span class="p">:</span>
                 <span class="n">severities</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;condition&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fault_severity</span><span class="p">[</span><span class="n">own</span><span class="p">]}</span>
+            <span class="k">elif</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">own</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">child</span><span class="o">.</span><span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">without_value</span><span class="p">:</span>
+                    <span class="n">undefined</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_undefined</span><span class="p">(</span><span class="n">child</span><span class="p">)</span>
+                    <span class="n">without_value</span><span class="p">[</span><span class="n">child</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">()</span> <span class="k">if</span> <span class="n">undefined</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">undefined</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+                <span class="c1"># A child the engine&#39;s own answer failed has no model any more.</span>
+                <span class="k">if</span> <span class="n">child</span><span class="o">.</span><span class="n">model</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">own</span> <span class="ow">in</span> <span class="n">without_value</span><span class="p">[</span><span class="n">child</span><span class="o">.</span><span class="n">name</span><span class="p">]:</span>
+                    <span class="n">severities</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;condition&quot;</span><span class="p">:</span> <span class="n">_UDF</span><span class="p">}</span>
         <span class="k">return</span> <span class="n">severities</span></div>
 
 
 <div class="viewcode-block" id="Composite.status">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.status">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">status</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status: ``ok`` or its engine&#39;s capped error text.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A served physics model&#39;s status: ``ok`` or its engine&#39;s capped text.</span>
+
+<span class="sd">        The text is a failed model&#39;s error, or a built model&#39;s reason while</span>
+<span class="sd">        it holds a state with no solve.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: ``model`` is not a served physics model; the message</span>
@@ -1839,7 +1902,7 @@
         <span class="k">if</span> <span class="n">model</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;model </span><span class="si">{</span><span class="n">model</span><span class="si">!r}</span><span class="s2"> is not served; served: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">models</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">[</span><span class="n">model</span><span class="p">]</span><span class="o">.</span><span class="n">status</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_status_of</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="p">[</span><span class="n">model</span><span class="p">])</span></div>
 
 
 <div class="viewcode-block" id="Composite.set">
