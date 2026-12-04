@@ -3,8 +3,8 @@
 An e2e lane reads live values off the simulator, so the scenarios a stack
 starts in are part of what its assertions stand on. The preset's default set
 is a product decision that moves on its own; ``demo-history`` in particular
-replays a whole fabricated past into the archiver and the logbook, which no
-lane asserts against. So every site that runs ``osprey init --preset
+replays a whole fabricated past into the archiver and the logbook, and seeds
+the roster's requests, none of which a lane asserts against. So every site that runs ``osprey init --preset
 demo`` and then ``up`` states the start set itself, through
 :func:`tests.e2e.profile_edits.e2e_scenario_pin` -- the preset's own default
 minus ``demo-history``, read off the preset file rather than copied here.

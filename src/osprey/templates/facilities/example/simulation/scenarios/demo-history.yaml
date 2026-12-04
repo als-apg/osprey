@@ -4,7 +4,9 @@ description: 'A short history of agent sessions for a fresh deployment to look b
   18 mA of the 500 mA stored beam in one step, and the next top-off cycle refills it; an operator
   investigates it with the agent. Two days ago a horizontal orbit drift in sector 3 leads to an approved HCM13 nudge, sent to
   the rehearsal stand-in. Three days ago an operator tabulates the orbit and, after a /clear, saves
-  orbit statistics and lays out the workspace.'
+  orbit statistics and lays out the workspace. Alice and Bob have requests with Carol, the
+  deployment admin: some waiting, one accepted, one live, one declined, one filed by the agent for
+  Alice, and a Notice from Carol.'
 archiver:
 - channel: SR:VAC:GAUGE:SR07:PRESSURE:RB
   events:
@@ -394,3 +396,125 @@ sessions:
               - artifacts
         result: 'Layout applied: ariel | artifacts.'
       - answer: Done. The logbook is on the left and the artifacts on the right.
+requests:
+- kind: machine_data
+  title: Widen the HCM01 limit to 14 A
+  text: The aperture study this week needs HCM01 at 14 A, and its limit stops writes above 12 A.
+    HCM02 and HCM03 stay inside their limits.
+  sender: alice
+  when:
+    days_ago: 1
+    time: 09:40:00
+  origin: limits
+  facts:
+    channel: SR:MAG:HCM:01:CURRENT:SP
+    attempted_value: 14.0
+    violation_type: MAX_EXCEEDED
+  thread:
+  - author: carol
+    when:
+      days_ago: 1
+      time: '10:05:00'
+    text: For how long, and does the magnet group agree to 14 A?
+  - author: alice
+    when:
+      days_ago: 1
+      time: '10:20:00'
+    text: The two study shifts this week only. The magnet group rates HCM01 for 15 A.
+- kind: access
+  title: Bluesky panel for login bob
+  text: I follow the orbit response measurements from the control room this week and need to see
+    the plan queue. Reading it is enough.
+  sender: bob
+  when:
+    days_ago: 1
+    time: '16:10:00'
+  origin: interface
+  facts:
+    panel: bluesky
+    login: bob
+    tier: readonly
+- kind: problem
+  title: Archiver panel shows no stored current before last week
+  text: The archiver panel draws nothing for the stored current further back than a week. The same
+    window has data in the archiver web viewer.
+  sender: bob
+  when:
+    days_ago: 2
+    time: '11:30:00'
+  origin: feedback
+  facts:
+    panel: archiver
+    channel: SR:DIAG:DCCT:01:CURRENT:RB
+- kind: environment
+  title: Python package lmfit in the executor
+  text: The lifetime fit in this session needs lmfit, and the python executor does not have it.
+  sender: alice
+  when:
+    days_ago: 3
+    time: '16:45:00'
+  origin: agent
+  facts:
+    package: lmfit
+    error: "ModuleNotFoundError: No module named 'lmfit'"
+  thread:
+  - author: carol
+    when:
+      days_ago: 2
+      time: 08:30:00
+    text: It goes into the next terminal rebuild.
+  outcome:
+    state: accepted
+    by: carol
+    when:
+      days_ago: 2
+      time: 08:31:00
+- kind: publish
+  title: 'Panel: Injection efficiency'
+  text: A panel with the injection efficiency per shot and its running mean, for every login.
+  sender: alice
+  when:
+    days_ago: 4
+    time: '14:00:00'
+  origin: turn
+  facts:
+    panel: injection-efficiency
+    files: 3
+    validator: PANEL OK
+    channels_read: 14
+    channels_written: 0
+  outcome:
+    state: live
+    by: carol
+    when:
+      days_ago: 3
+      time: 09:15:00
+- kind: access
+  title: Write tier allowed on the storage ring
+  text: For the sector 3 orbit work I would like to write to the storage ring without asking each
+    time.
+  sender: alice
+  when:
+    days_ago: 5
+    time: '15:40:00'
+  origin: interface
+  facts:
+    target: storage ring
+    tier_now: asked
+    asked: allowed
+  outcome:
+    state: declined
+    by: carol
+    when:
+      days_ago: 5
+      time: '16:15:00'
+    reason: Allowed is for scheduled machine studies only. Ask the shift lead for a write
+      authorization for the study.
+- kind: notice
+  title: Terminal rebuild at 07:00 on the next maintenance day
+  text: All sessions restart. Running Bluesky plans are not affected. The new image has lmfit in
+    the python executor.
+  sender: carol
+  when:
+    days_ago: 1
+    time: '17:30:00'

@@ -23,6 +23,12 @@ Pinned, all through the hub's and the gallery's HTTP APIs:
   through a hub restart and later ``apply_scenarios`` calls unchanged, with one
   copy of everything;
 - the record ingests the transcripts plainly: fed twice, it does not grow.
+
+The same scenario carries the requests of the Requests mockup: alice and bob to
+carol, across the kinds, with one Notice from carol and one filed by the agent.
+Pinned: the block validates, every channel it names is one the facility has,
+the preset activates it by default, and a first start with carol receiving
+seeds every one of them into the states the scenario states.
 """
 
 from __future__ import annotations
@@ -418,3 +424,143 @@ def test_demo_history_ledger_names_every_seeded_key_once(deployment):
     assert dep.ledger_rows() == rows
     assert len(rows) == len(set(rows)) == 4
     assert session_meta.ledger_state_dir() == dep.state_dir
+
+
+# ---------------------------------------------------------------------------
+# The requests of the mockup
+# ---------------------------------------------------------------------------
+
+DEMO_HISTORY = (
+    Path(__file__).resolve().parents[3]
+    / "src/osprey/templates/facilities/example/simulation/scenarios/demo-history.yaml"
+)
+PRESET = Path(__file__).resolve().parents[3] / "src/osprey/profiles/presets/demo.yml"
+
+#: The deployment admin of the preset's roster: the one receiver.
+RECEIVER = "carol"
+
+
+def _authored_requests() -> list[dict[str, Any]]:
+    return yaml.safe_load(DEMO_HISTORY.read_text())["requests"]
+
+
+def _request_standing() -> dict[str, Any]:
+    """What a build stamps for the preset's roster: everyone a person, carol receiving."""
+    return {
+        user["name"]: {"person": True, "request_receiver": user["name"] == RECEIVER}
+        for user in _preset_web_terminals()["users"]
+    }
+
+
+def test_demo_preset_activates_demo_history_by_default():
+    preset = yaml.safe_load(PRESET.read_text())
+    assert "demo-history" in preset["config"]["simulation.default_scenarios"]
+
+
+def test_demo_history_requests_validate_and_reach_the_view(built_view, tmp_path):  # noqa: F811
+    """The build checked the block (``built_view`` builds the example); the view carries it."""
+    from osprey.simulation.apply import view_scenarios
+    from osprey_facility.scenario_requests import parse_requests
+
+    shutil.copytree(built_view, tmp_path / "data" / "simulator")
+    raw = (view_scenarios(tmp_path) or {})["demo-history"]["requests"]
+    assert raw == _authored_requests()
+    requests = parse_requests(raw, prefix="demo-history.requests")
+
+    roster = {u["name"] for u in _preset_web_terminals()["users"]}
+    assert {"alice", "bob", RECEIVER} <= roster
+    filed = [r for r in requests if r.kind != "notice"]
+    notices = [r for r in requests if r.kind == "notice"]
+    # From alice and bob to carol; one Notice, from carol.
+    assert {r.sender for r in filed} == {"alice", "bob"}
+    assert [n.sender for n in notices] == [RECEIVER]
+    assert all(r.outcome.by == RECEIVER for r in filed if r.outcome is not None)
+    for r in requests:
+        assert {r.sender, *(m.author for m in r.thread)} <= roster
+    # Across the kinds a person files.
+    assert {r.kind for r in filed} == {
+        "machine_data",
+        "access",
+        "problem",
+        "environment",
+        "publish",
+    }
+    # Some waiting, one accepted, one live, one declined with a reason.
+    states = [r.outcome.state if r.outcome else "waiting" for r in filed]
+    assert states.count("waiting") >= 2
+    for state in ("accepted", "live", "declined"):
+        assert states.count(state) == 1, state
+    (declined,) = [r for r in filed if r.outcome and r.outcome.state == "declined"]
+    assert declined.outcome.reason
+    # One filed by the agent, for alice.
+    (by_agent,) = [r for r in requests if r.origin == "agent"]
+    assert by_agent.sender == "alice"
+
+
+def test_demo_history_requests_name_only_channels_the_facility_has(built_view):  # noqa: F811
+    from osprey_connectors.simulation.view import SimulatorView
+
+    channels = SimulatorView.open(built_view).document("variables.json")["channels"]
+    known = {str(entry["address"]) for entry in channels}
+    named = {
+        str(value)
+        for request in _authored_requests()
+        for value in (request.get("facts") or {}).values()
+        if isinstance(value, str) and value.count(":") >= 3
+    }
+    assert named, "the requests name no channel"
+    assert named <= known, sorted(named - known)
+
+
+def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monkeypatch):  # noqa: F811
+    """With carol receiving, a first start seeds each request whole, none skipped."""
+    from osprey.agent_record import contract as c
+    from osprey.deployment.compose_generator import spool_identity_dir
+    from osprey.requests import state as st
+
+    monkeypatch.delenv(c.RECORD_OFF_ENV, raising=False)
+    project = tmp_path / "project"
+    project.mkdir()
+    shutil.copytree(built_view, project / "data" / "simulator")
+    config = _config()
+    config["deployment"]["request_standing"] = _request_standing()
+    (project / "config.yml").write_text(yaml.safe_dump(config))
+    assert activate_default_scenarios(config, project) == ("nominal", *DEFAULTS)
+
+    standing = {
+        login: st.STANDING_RECEIVER if login == RECEIVER else st.STANDING_PERSON
+        for login in _request_standing()
+    }
+    root = spool_identity_dir(project, OPERATOR).parent
+    entries = []
+    for directory in sorted(p for p in root.iterdir() if p.is_dir()):
+        for path in sorted(directory.iterdir()):
+            if path.suffix not in (c.OPEN_SUFFIX, c.SEALED_SUFFIX):
+                continue
+            for raw in path.read_text().splitlines():
+                line = json.loads(raw)
+                ts = datetime.fromisoformat(line["ts"])
+                entries.append(
+                    c.Entry(
+                        key=c.spool_key(directory.name, line["entry_id"]),
+                        kind=line["kind"],
+                        ts=ts,
+                        identity=directory.name,
+                        body={**line["body"], c.STANDING_FIELD: standing[directory.name]},
+                        inserted_at=ts,
+                    )
+                )
+    folded = {r.title: r for r in st.fold(entries, now=datetime.now(UTC)).values()}
+
+    authored = _authored_requests()
+    assert sorted(folded) == sorted(r["title"] for r in authored)
+    for request in authored:
+        got = folded[request["title"]]
+        outcome = request.get("outcome")
+        assert got.state == (outcome["state"] if outcome else st.STATE_WAITING), got.title
+        assert got.sender == request["sender"]
+        assert got.kind == request["kind"]
+        assert len(got.thread) == len(request.get("thread") or [])
+        assert got.seeded
+        if outcome and outcome["state"] == st.STATE_DECLINED:
+            assert got.reason == outcome["reason"]

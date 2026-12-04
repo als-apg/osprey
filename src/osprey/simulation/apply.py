@@ -478,7 +478,9 @@ def activate_default_scenarios(
     and the deployment's profile names the one it should start in. That set is
     activated exactly as ``osprey sim apply`` would, anchor included, but without
     seeding: the deploy seeds the archive and the logbook in their
-    own stages, each of which reads the set written here. Once any set has been
+    own stages, each of which reads the set written here. On the history target
+    it writes what only a first start writes: the set's session history and,
+    when Requests are on, its requests. Once any set has been
     activated on the target -- by this, or by ``osprey sim apply`` naming any
     set at all -- its state file exists and this does nothing again.
 
@@ -520,6 +522,7 @@ def activate_default_scenarios(
     )
     if target == HISTORY_TARGET:
         _seed_scenario_sessions(config, project_dir, result.active)
+        _seed_scenario_requests(config, project_dir, result.active)
     return result.active
 
 
@@ -561,6 +564,34 @@ def _seed_scenario_sessions(config: dict, project_dir: Path, active: Sequence[st
         write_scenario_sessions(config, project_dir, active, anchor)
     except Exception as e:
         logger.warning(f"Scenario sessions not seeded: {type(e).__name__}: {e}")
+
+
+def _seed_scenario_requests(config: dict, project_dir: Path, active: Sequence[str]) -> None:
+    """Seed the requests of a freshly activated set (D19); never raise.
+
+    Only on the history target's first activation, and only when Requests are
+    on: :func:`osprey.requests.seeding.seed_scenario_requests` decides that and
+    writes each request on the clock of the anchor just persisted. ``osprey sim
+    apply`` never reaches here, so it neither adds nor removes a seeded request.
+    """
+    try:
+        from osprey.requests.config import requests_enabled
+
+        if not requests_enabled(config):
+            return
+        scenarios = view_scenarios(project_dir) or {}
+        if not any((scenarios.get(name) or {}).get("requests") for name in active):
+            return
+        _, epoch = _active_state(config, project_dir)
+        if epoch is None:
+            logger.warning("Scenario requests not seeded: the scenario state records no anchor")
+            return
+        from osprey.requests.seeding import seed_scenario_requests
+
+        anchor = datetime.fromtimestamp(epoch, UTC).astimezone(get_facility_timezone())
+        seed_scenario_requests(config, project_dir, active, anchor)
+    except Exception as e:
+        logger.warning(f"Scenario requests not seeded: {type(e).__name__}: {e}")
 
 
 def history_identities(config: Mapping[str, Any]) -> list[str]:
