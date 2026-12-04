@@ -1,13 +1,20 @@
 /* OSPREY Web Terminal — runtime safety switches in the Settings drawer's Safety tab
  *
  * The row is shared: the Review tab shows code review's switch with it, so a
- * switch looks and moves the same wherever it appears. */
+ * switch looks and moves the same wherever it appears.
+ *
+ * Where a row says the deployment admin sets a switch, it also offers a
+ * request for the move (`adminRequestOffer`, shared with the Review tab). The
+ * offer shows only while Requests are available, and its click opens the form
+ * synchronously: no `await` sits before `openRequestForm()`. */
 
 import { formatFacilityTime } from '/design-system/js/facility-time.js';
 
 import { apiRequest, fetchJSON } from './api.js';
 import { postChatNotice } from './chat-events.js';
 import { dismissConfirm, isConfirmUp, showConfirm } from './posture-confirm.js';
+import { onRequestsChange, requestsAvailable } from './requests-boot.js';
+import { openRequestForm } from './requests-form.js';
 import { showUndoNotice } from './undo-notice.js';
 
 /**
@@ -26,6 +33,12 @@ export const SAFETY_SWITCH_FRAME = 'safety_switch';
 
 /** Beside a toggle the tier may not move. */
 export const ADMIN_LOCK_TEXT = '🔒 Set by your deployment admin';
+
+/** The label of a request offer beside a sentence naming the deployment admin. */
+export const ADMIN_REQUEST_LABEL = 'Request a change';
+
+/** The origin every terminal-sentence offer files with. */
+export const INTERFACE_ORIGIN = 'interface';
 
 /** How long the "turned off" notice stays up. */
 const NOTICE_MS = 8000;
@@ -161,10 +174,79 @@ export function switchRow(sw, canChange, refresh = refreshSafetySwitches) {
     const lock = document.createElement('span');
     lock.textContent = ADMIN_LOCK_TEXT;
     right.appendChild(lock);
+    text.appendChild(adminRequestOffer(switchPrefill(sw)));
   }
   right.appendChild(toggleLabel);
   bar.append(text, right);
   return bar;
+}
+
+/**
+ * What a request to move *sw* is about: the move this tier cannot make.
+ * @param {SafetySwitch} sw
+ * @returns {import('./requests-form.js').RequestPrefill}
+ */
+export function switchPrefill(sw) {
+  const asked = sw.on ? 'off' : 'on';
+  return {
+    kind: 'environment',
+    title: sw.on ? `Turn ${sw.label} off` : `Turn ${sw.label} back on`,
+    facts: { safety_feature: sw.label, asked },
+    subject_key: `safety_switch:${sw.name}:${asked}`,
+  };
+}
+
+/** Every admin-request offer drawn and still on the page. */
+const offers = new Set();
+
+/** @type {(() => void) | null} */
+let unsubscribe = null;
+
+/** Show or hide every offer as Requests are or are not available. */
+function syncOffers() {
+  const available = requestsAvailable();
+  for (const offer of offers) {
+    if (!offer.isConnected && offer.dataset.seen === '1') {
+      offers.delete(offer);
+      continue;
+    }
+    if (offer.isConnected) offer.dataset.seen = '1';
+    offer.hidden = !available;
+  }
+  if (offers.size === 0 && unsubscribe) {
+    unsubscribe();
+    unsubscribe = null;
+  }
+}
+
+/**
+ * The request offer beside a sentence that names the deployment admin as the
+ * one who changes something. Hidden while Requests are unavailable; a click
+ * opens the filing form prefilled, with origin `interface`.
+ * @param {import('./requests-form.js').RequestPrefill} prefill
+ * @returns {HTMLElement}
+ */
+export function adminRequestOffer(prefill) {
+  const offer = document.createElement('div');
+  offer.className = 'admin-request-offer';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'osprey-btn sm';
+  button.textContent = ADMIN_REQUEST_LABEL;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!requestsAvailable()) return;
+    openRequestForm({
+      ...prefill,
+      facts: prefill.facts ? structuredClone(prefill.facts) : {},
+      origin: INTERFACE_ORIGIN,
+    });
+  });
+  offer.appendChild(button);
+  offer.hidden = !requestsAvailable();
+  offers.add(offer);
+  if (!unsubscribe) unsubscribe = onRequestsChange(syncOffers);
+  return offer;
 }
 
 /**
@@ -258,4 +340,7 @@ async function post(sw, on) {
 export function _resetSafetySwitchesForTest() {
   lastSeen.clear();
   section = null;
+  offers.clear();
+  if (unsubscribe) unsubscribe();
+  unsubscribe = null;
 }

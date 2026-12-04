@@ -11,7 +11,7 @@
  */
 
 import { fetchJSON } from './api.js';
-import { ADMIN_LOCK_TEXT, switchRow } from './safety-switches.js';
+import { ADMIN_LOCK_TEXT, adminRequestOffer, switchRow } from './safety-switches.js';
 
 /** Drawer-tab id of the Review tab (index.html: the tab button + panel). */
 export const REVIEW_TAB_ID = 'tab-review';
@@ -158,8 +158,48 @@ function bar(data) {
   toggleLabel.append(input, slider);
   right.appendChild(toggleLabel);
 
+  if (!data.can_change) text.appendChild(adminRequestOffer(sectionPrefill(data)));
   el.append(text, right);
   return el;
+}
+
+/**
+ * What a request about the section is for, where the bar says the deployment
+ * admin sets it: review turned on or off, or a section a review can read.
+ * @param {CodeReviewState} data
+ * @returns {import('./requests-form.js').RequestPrefill}
+ */
+export function sectionPrefill(data) {
+  const facts = { setting: 'code_review', state: stateText(data.enabled) };
+  if (data.enabled === null) {
+    return {
+      kind: 'environment',
+      title: 'Fix the code review section',
+      facts,
+      subject_key: 'code_review:section',
+    };
+  }
+  const asked = data.enabled ? 'off' : 'on';
+  return {
+    kind: 'environment',
+    title: `Turn code review ${asked}`,
+    facts,
+    subject_key: `code_review:${asked}`,
+  };
+}
+
+/**
+ * What a request to change the reviewer's rules is for.
+ * @param {CodeReviewState} data
+ * @returns {import('./requests-form.js').RequestPrefill}
+ */
+export function rulesPrefill(data) {
+  return {
+    kind: 'environment',
+    title: 'Change the code review rules',
+    facts: data.prompt ? { rules_file: data.prompt } : {},
+    subject_key: 'code_review:rules',
+  };
 }
 
 /**
@@ -216,6 +256,7 @@ function rulesBlock(data) {
   }
   blocks.push(box);
   blocks.push(textEl('p', 'code-review-foot', footText(data)));
+  if (!data.can_change) blocks.push(adminRequestOffer(rulesPrefill(data)));
   return blocks;
 }
 
