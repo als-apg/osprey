@@ -21,9 +21,10 @@ function mml_observe_arm(config)
 %   breakpoint is armed at its file and line. On any mismatch it writes
 %   end.json with status 'refused' and the reason, and the session ends
 %   (exit status 6). The MATLAB root and the session folder ($MML_SESSION)
-%   are roots too, with tokens <matlabroot> and <session>.
+%   are roots too, with tokens <matlabroot> and <session>. The roots are
+%   set by MML_OBSERVE_ROOTS, and replace any set before.
 %
-%   See also MML_OBSERVE_ENTRY, MML_OBSERVE_HIT.
+%   See also MML_OBSERVE_ENTRY, MML_OBSERVE_HIT, MML_OBSERVE_ROOTS.
 
 st = dbstatus('-completenames');
 dbclear('if', 'caught error');
@@ -36,7 +37,7 @@ S.out = expand(config.out);
 if ~isfolder(fullfile(S.out, 'hits'))
     mkdir(fullfile(S.out, 'hits'));
 end
-S.roots = roots_of(config);
+S.roots = mml_observe_roots(config);
 S.mask = mask_table(config.mask);
 S.hits = 0;
 remove(S.armed, keys(S.armed));
@@ -86,36 +87,6 @@ names = regexp(out, '\$\{(\w+)\}', 'tokens');
 for k = 1:numel(names)
     out = strrep(out, ['${' names{k}{1} '}'], getenv(names{k}{1}));
 end
-end
-
-function r = roots_of(config)
-p = @(x) regexprep(strrep(x, '\', '/'), '/+$', '');
-r = struct('path', p(config.copy), 'class', 'copy', 'token', '<copy>');
-r(end + 1) = struct('path', p(config.harness), 'class', 'harness', 'token', '<harness>');
-r(end + 1) = struct('path', p(matlabroot), 'class', 'matlabroot', 'token', '<matlabroot>');
-if ~isempty(getenv('MML_SESSION'))
-    r(end + 1) = struct('path', p(getenv('MML_SESSION')), 'class', 'session', 'token', '<session>');
-end
-tokened = r;
-stubs = config.stubs;
-if ischar(stubs)
-    stubs = {stubs};
-end
-for k = 1:numel(stubs)
-    s = p(stubs{k});
-    token = s;
-    best = 0;
-    for j = 1:numel(tokened)
-        q = tokened(j).path;
-        if numel(q) > best && strncmp(s, [q '/'], numel(q) + 1)
-            best = numel(q);
-            token = [tokened(j).token s(numel(q) + 1:end)];
-        end
-    end
-    r(end + 1) = struct('path', s, 'class', 'stubs', 'token', token); %#ok<AGROW>
-end
-[~, order] = sort(cellfun(@numel, {r.path}), 'descend');
-r = r(order);
 end
 
 function m = mask_table(path)

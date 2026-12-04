@@ -42,6 +42,12 @@ The first session parses every shipped .m file and runs none of them
 (``mml_syntax_check``): OUT/syntax/driver.json and OUT/syntax.log. If a file
 does not parse, the other sessions are not started and the self-test fails
 with that one check.
+
+The last session, ``roots``, does not arm the observer: it runs through the
+wrapper alone (``-batch``), and its entry arms the stand-ins with the roots
+in their configuration. OUT/roots/ receives what the stand-ins wrote
+(stubs/) and the session's result (session.json); OUT/roots.log its output.
+Its sites are held to the root-token form by the fixture test.
 """
 
 from __future__ import annotations
@@ -65,6 +71,11 @@ CHECK = MATLAB / "check"
 
 #: The time limit of the syntax session, in seconds.
 SYNTAX_LIMIT = 900
+
+#: The case with no observer: its entry function and its time limit in seconds.
+ROOTS_CASE = "roots"
+ROOTS_ENTRY = "stb_roots"
+ROOTS_LIMIT = 900
 
 #: Case -> (entry function, record point (file, line), time limit in seconds).
 CASES = {
@@ -143,6 +154,37 @@ def config(harness: Path, session: Path, case: str) -> dict:
         "mask": str(FIXTURE / "mask.json"),
         "time_limit": limit,
     }
+
+
+def roots_statement(harness: Path) -> str:
+    """What MATLAB runs in the session with no observer.
+
+    No driver, no breakpoint and no observer arm: the stand-ins are armed
+    with the roots in their own configuration, by the entry function.
+    """
+    copy = FIXTURE / "copy"
+    paths = [OBSERVE, RECORD, STUBS, copy / "machine", copy / "generic", copy / "generic" / "link"]
+    lines = [f"addpath({quote(str(p))});" for p in paths]
+    lines.append(f"{ROOTS_ENTRY}({quote(str(harness))}, {quote(str(copy))});")
+    return " ".join(lines)
+
+
+def roots_session(harness: Path, wrapper: str, name: str, log: Path) -> dict:
+    """Run the session with no observer through the wrapper; its exit and whether it timed out."""
+    command = [wrapper, "run", "--session", name, "--", "-batch", roots_statement(harness)]
+    with log.open("w") as out:
+        try:
+            done = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                timeout=ROOTS_LIMIT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"exit": None, "time_limit": float(ROOTS_LIMIT), "timed_out": True}
+    return {"exit": done.returncode, "time_limit": float(ROOTS_LIMIT), "timed_out": False}
 
 
 def syntax_config(harness: Path) -> dict:
@@ -250,6 +292,21 @@ def main() -> int:
             checks.append((f"the {case} session ran to its end", ended and not stopped))
         else:
             checks.append(("the shadow check stopped its session", stopped and not ended))
+    if cases:
+        # Last: the session that does not arm the observer.
+        name = f"stubs-selftest-{stamp}-{ROOTS_CASE}"
+        target = out / ROOTS_CASE
+        target.mkdir()
+        result = roots_session(harness, args.wrapper, name, out / f"{ROOTS_CASE}.log")
+        (target / "session.json").write_text(json.dumps(result, indent=1, sort_keys=True) + "\n")
+        written = sessions / name / "out" / "stubs"
+        if written.is_dir():
+            shutil.copytree(written, target / "stubs")
+        checks.append((f"the {ROOTS_CASE} session ends by itself", not result["timed_out"]))
+        checks.append((f"the {ROOTS_CASE} session exits 0", result["exit"] == 0))
+        wrote = (target / "stubs/writes/0001.json").is_file()
+        stopped = (target / "stubs/stop.json").is_file()
+        checks.append((f"the {ROOTS_CASE} session wrote its records", wrote and not stopped))
     rows = []
     for file in sources():
         digest = hashlib.sha256(file.read_bytes()).hexdigest()

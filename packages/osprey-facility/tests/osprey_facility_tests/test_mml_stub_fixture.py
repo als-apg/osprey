@@ -525,6 +525,36 @@ class TestTheConfiguration:
         text = arm.removeprefix("mml_stub_arm('").removesuffix("')").replace("''", "'")
         assert json.loads(text) == module.stub_config()
 
+    def test_the_session_with_no_observer_arms_none(self):
+        module = selftest_module()
+        statement = module.roots_statement(Path("/h"))
+        assert "mml_observe_arm" not in statement and "dbstop" not in statement
+        assert statement.endswith(f"stb_roots('/h', '{FIXTURE / 'copy'}');")
+        assert f"addpath('{PACKAGE / OBSERVE_DIR}');" in statement
+        assert f"addpath('{PACKAGE / STUBS_DIR}');" in statement
+
+    def test_the_session_with_no_observer_states_its_roots_to_the_stand_ins(self):
+        entry = (FIXTURE / "copy/machine/stb_roots.m").read_text(encoding="utf-8")
+        assert "config.roots = struct('copy', copy, 'harness', harness);" in entry
+        assert "mml_observe" not in entry
+
+    def test_the_roots_are_made_by_one_piece_of_code(self):
+        """The observer's arm and the stand-ins' arm hand their roots to one
+        function, so a site has one form with and without the observer."""
+        matlab = (PACKAGE / STUBS_DIR).parent
+        makers = [
+            f.name
+            for f in sorted(matlab.rglob("*.m"))
+            if "'token', '<copy>'" in f.read_text(encoding="utf-8")
+        ]
+        assert makers == ["mml_observe_roots.m"]
+        for arm in ("observe/mml_observe_arm.m", "stubs/mml_stub_arm.m"):
+            code = [
+                line.split("%", 1)[0]
+                for line in (matlab / arm).read_text(encoding="utf-8").splitlines()
+            ]
+            assert "mml_observe_roots(" in "\n".join(code), arm
+
     def test_the_stand_ins_name_nothing_of_the_facility(self):
         config = selftest_module().stub_config()
         names = [i["name"] for i in config["link"] + config["prompts"]]

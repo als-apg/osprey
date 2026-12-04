@@ -3,7 +3,7 @@ function mml_stub_arm(config)
 %
 %   MML_STUB_ARM(CONFIG) starts the stand-ins of a recorded session. It runs
 %   inside the session's entry, after MML_OBSERVE_ARM, before the code under
-%   observation. CONFIG is a JSON text, the path of a JSON file, or the
+%   observation. A session that does not arm the observer states roots. CONFIG is a JSON text, the path of a JSON file, or the
 %   struct either decodes to. Every name of the facility is in it:
 %
 %     folder         the stand-in folder: one file per stubbed name is
@@ -49,10 +49,19 @@ function mml_stub_arm(config)
 %                    of a channel of field READ of an AO family returns the
 %                    value last written to the channel of field FROM of the
 %                    same family and device
+%     roots          for a session that does not arm the observer only:
+%                    {copy, harness}, the copy root and the harness root.
+%                    The arm sets them as the roots a site is written from
+%                    (MML_OBSERVE_ROOTS), with this layer's folder and the
+%                    stand-in folder as the stub folders, so a recorded
+%                    site has the form it has in an observed session
+%                    ('<copy>/m/f.m:12'). Without it, and without the
+%                    observer, a site is a whole path. With the observer
+%                    armed it is an error: the observer's roots are set
 %     exit           true: a stop ends MATLAB (exit status 8 shadowed,
 %                    9 broken); false: it raises mml_stub:stopped
 %
-%   ${NAME} in folder, out, mask and library is replaced by the environment
+%   ${NAME} in folder, out, mask, library and the roots is replaced by the environment
 %   variable NAME. Each stand-in is a function file named after the stubbed
 %   name that hands its call to MML_STUB_LINK or MML_STUB_PROMPT; the file
 %   of a recorded name hands it to MML_STUB_RECORD. The arm then
@@ -78,7 +87,7 @@ function mml_stub_arm(config)
 %   in a global or the root object's application data.
 %
 %   See also MML_STUB_PLACE, MML_STUB_LINK, MML_STUB_PROMPT, MML_STUB_ENTRY,
-%   MML_STUB_READINGS, MML_OBSERVE_ARM.
+%   MML_STUB_READINGS, MML_OBSERVE_ARM, MML_OBSERVE_ROOTS.
 
 quiet = stubs_quiet();
 restore = onCleanup(@() stubs_quiet(quiet));
@@ -93,6 +102,20 @@ S.config = config;
 S.out = expand(config.out);
 S.folder = regexprep(strrep(expand(config.folder), '\', '/'), '/+$', '');
 S.own = strrep(fileparts(mfilename('fullpath')), '\', '/');
+given = option(config, 'roots');
+if ~isempty(given)
+    [~, armed] = mml_observe_roots();
+    if armed
+        error('mml_stub:config', ...
+            'roots is for a session that does not arm the observer; the observer''s roots are set');
+    end
+    if ~isstruct(given) || ~isfield(given, 'copy') || ~isfield(given, 'harness') ...
+            || isempty(given.copy) || isempty(given.harness)
+        error('mml_stub:config', 'roots states copy and harness');
+    end
+    mml_observe_roots(struct('copy', expand(char(given.copy)), ...
+        'harness', expand(char(given.harness)), 'stubs', {{S.own, S.folder}}));
+end
 S.link = kinds(option(config, 'link'), 'link');
 S.prompt = kinds(option(config, 'prompts'), 'prompts');
 both = intersect(keys(S.link), keys(S.prompt));
