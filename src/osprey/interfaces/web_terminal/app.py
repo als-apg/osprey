@@ -77,6 +77,7 @@ from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from osprey.interfaces.web_terminal.routes.chat_attachments import sweep_uploads_at_startup
 from osprey.interfaces.web_terminal.routes.proxy import application_panels, panel_withheld
+from osprey.interfaces.web_terminal.routes.requests import requests_offered, run_count_refresher
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
@@ -254,6 +255,7 @@ SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
         "/static/css/drawer.css",
         "/static/css/palette.css",
         "/static/css/feedback-modal.css",
+        "/static/css/requests.css",
         "/static/css/watchdog-alert.css",
         "/static/css/sessions.css",
         "/static/css/settings.css",
@@ -1507,6 +1509,30 @@ def _detect_turn_hook(app: FastAPI) -> None:
         )
 
 
+def _request_seams() -> tuple[Any, Path | None]:
+    """The record client and the spool directory the request routes use.
+
+    Never raises: an unconfigured client answers every read unavailable, and a
+    spool that cannot be resolved is ``None``, which the routes answer 503 for.
+
+    Both come from this process's environment (the record's settings, the
+    acting identity, ``$OSPREY_SPOOL_DIR``), so the lifespan serves one login
+    per process. The routes read only ``app.state``; a host that runs several
+    logins in one process sets ``app.state.record_client`` and
+    ``app.state.request_spool_dir`` per app itself.
+    """
+    from osprey.agent_record import writer as record_writer
+    from osprey.agent_record.client import RecordClient
+
+    client = RecordClient.from_env(os.environ)
+    try:
+        spool: Path | None = record_writer.spool_dir()
+    except Exception:
+        logger.warning("No spool for request writes; the request routes answer 503 for writes")
+        spool = None
+    return client, spool
+
+
 def _start_watchdogs(app: FastAPI, view: TerminalConfigView) -> None:
     """Resolve, once, whether this build runs watchdogs, and where their holds live.
 
@@ -1734,6 +1760,10 @@ def _create_lifespan(
         # user badge / logout control is rendered.
         app.state.terminal_user = os.environ.get("OSPREY_TERMINAL_USER", "").strip()
         app.state.landing_url = os.environ.get("OSPREY_TERMINAL_LANDING_URL", "").strip()
+        # This instance's record login and spool, read once: the request routes
+        # read and write through them, never through the process environment,
+        # so several terminal apps can run in one process under different logins.
+        app.state.record_client, app.state.request_spool_dir = _request_seams()
         # A hub serves one identity: its per-operator session stores are filed
         # under the acting identity, so a terminal user that differs from it
         # would read and write another operator's sessions. Refused here, then
@@ -2414,6 +2444,11 @@ def _create_lifespan(
         # such stall with its length.
         loop_watch_task = asyncio.create_task(watch_loop_delay("web terminal"))
 
+        # ── Request count (D11) ──
+        # The sidebar's Requests count is answered from memory; this task keeps
+        # it fresh so a change made in another terminal shows within seconds.
+        request_count_task = asyncio.create_task(run_count_refresher(app))
+
         # ── Control-context ownership ──
         # This login keeps one control context, and it has one writer: the
         # web terminal whenever there is one, a controls server otherwise. The
@@ -2445,7 +2480,7 @@ def _create_lifespan(
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
 
-        for background in (reaper_task, loop_watch_task):
+        for background in (reaper_task, loop_watch_task, request_count_task):
             background.cancel()
             with suppress(asyncio.CancelledError):
                 await background
@@ -2629,6 +2664,10 @@ def create_app(
                 "control_target_available": bool(
                     getattr(request.app.state, "control_target_picker_available", True)
                 ),
+                # Whether Requests are here at all (requests.enabled, a
+                # configured record); the template stamps the off state on
+                # <html> so requests-boot.js never polls the count.
+                "requests_offered": requests_offered(request.app),
                 # The documentation root the tile ⋯ Help row opens a panel's
                 # page under (panel-help.js). "" when web.docs_url is blank,
                 # and the template then leaves the attribute out.
