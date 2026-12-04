@@ -26,9 +26,10 @@ services:
     restart: unless-stopped
     # Its own credential files at the repo root and nothing else: the verifier
     # of every login and the set of secrets ingest scrubs, plus its store
-    # account when the record lives in ClickHouse and the tracker mirror's
-    # token when requests are mirrored. `osprey build` and `osprey up` write
-    # them before compose reads them. No credential file is mounted.
+    # account when the record lives in ClickHouse, the tracker mirror's token
+    # when requests are mirrored and the limits repository's token when limit
+    # changes are prepared. `osprey build` and `osprey up` write them before
+    # compose reads them. No credential file is mounted.
     env_file:
       - .env.agent-record.service
     environment:

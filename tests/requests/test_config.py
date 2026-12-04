@@ -1,10 +1,13 @@
 """The ``requests:`` config keys and the one helper that reads them.
 
-Three keys, all optional: ``requests.enabled`` (on unless spelled off),
+Six keys, all optional: ``requests.enabled`` (on unless spelled off),
 ``requests.mirror.tracker`` (no default; a GitHub ``owner/name`` repository or a
-GitLab project URL) and ``requests.mirror.token_env``. The manifest pins them so
-the config-key guard and ``osprey config --defaults`` see the same facts the
-helper applies, and the demo preset names no mirror tracker.
+GitLab project URL), ``requests.mirror.token_env``, and for prepared limit
+changes ``requests.changes.repository`` (the tracker's two forms, no default),
+``requests.changes.token_env`` and ``requests.changes.limits_path`` (default
+``facility/limits.yaml``). The manifest pins them so the config-key guard and
+``osprey config --defaults`` see the same facts the helper applies, and the
+demo preset names neither a mirror tracker nor a limits repository.
 """
 
 from __future__ import annotations
@@ -37,6 +40,9 @@ def _manifest_keys() -> dict:
         ("requests.enabled", True),
         ("requests.mirror.tracker", None),
         ("requests.mirror.token_env", None),
+        ("requests.changes.repository", None),
+        ("requests.changes.token_env", None),
+        ("requests.changes.limits_path", "facility/limits.yaml"),
     ],
 )
 def test_manifest_pins_each_key_with_its_default(key: str, default: object) -> None:
@@ -46,7 +52,15 @@ def test_manifest_pins_each_key_with_its_default(key: str, default: object) -> N
 
 
 @pytest.mark.parametrize(
-    "key", ["requests.enabled", "requests.mirror.tracker", "requests.mirror.token_env"]
+    "key",
+    [
+        "requests.enabled",
+        "requests.mirror.tracker",
+        "requests.mirror.token_env",
+        "requests.changes.repository",
+        "requests.changes.token_env",
+        "requests.changes.limits_path",
+    ],
 )
 def test_manifest_evidence_anchors_on_this_helper(key: str) -> None:
     """Each key's evidence names this module's reader, so it dies with the reader."""
@@ -60,6 +74,9 @@ def test_manifest_defaults_match_the_helper() -> None:
     assert keys["requests.enabled"]["default"] is settings.enabled
     assert keys["requests.mirror.tracker"]["default"] is settings.mirror_tracker
     assert keys["requests.mirror.token_env"]["default"] is settings.token_env
+    assert keys["requests.changes.repository"]["default"] is settings.changes.repository
+    assert keys["requests.changes.token_env"]["default"] is settings.changes.token_env
+    assert keys["requests.changes.limits_path"]["default"] == settings.changes.limits_path
 
 
 def test_demo_preset_names_no_mirror_tracker() -> None:
@@ -70,6 +87,9 @@ def test_demo_preset_names_no_mirror_tracker() -> None:
     mirror = ((config.get("requests") or {}).get("mirror")) or {}
     assert "tracker" not in mirror
     assert rc.requests_settings(config).mirror is None
+    assert "changes" not in (config.get("requests") or {})
+    assert not any(key.startswith("requests.changes") for key in config)
+    assert rc.requests_settings(config).changes.on is False
 
 
 # -- defaults -------------------------------------------------------------------
@@ -82,6 +102,11 @@ def test_defaults_when_nothing_is_spelled(config: object) -> None:
     assert settings.mirror is None
     assert settings.mirror_tracker is None
     assert settings.token_env is None
+    assert settings.changes == rc.ChangesSettings()
+    assert settings.changes.repository is None
+    assert settings.changes.token_env is None
+    assert settings.changes.limits_path == "facility/limits.yaml"
+    assert settings.changes.on is False
     assert rc.requests_enabled(config) is True
 
 
@@ -182,3 +207,118 @@ def test_switch_off_keeps_the_mirror_facts() -> None:
     )
     assert settings.enabled is False
     assert settings.mirror_tracker == "als-apg/requests"
+
+
+# -- requests.changes -------------------------------------------------------------
+
+
+def _changes(**block: object) -> rc.ChangesSettings:
+    return rc.requests_settings({"requests": {"changes": block}}).changes
+
+
+def test_changes_on_with_a_github_repository_and_a_token_variable() -> None:
+    changes = _changes(repository=" facility/machine ", token_env="LIMITS_TOKEN")
+    assert changes.repository == rc.MirrorTracker(kind="github", target="facility/machine")
+    assert changes.token_env == "LIMITS_TOKEN"
+    assert changes.limits_path == "facility/limits.yaml"
+    assert changes.on is True
+
+
+def test_changes_on_with_a_self_hosted_gitlab_project() -> None:
+    changes = _changes(
+        repository="https://git.example.org/ops/machine/",
+        token_env="LIMITS_TOKEN",
+        limits_path="config/limits.yaml",
+    )
+    assert changes.repository == rc.MirrorTracker(
+        kind="gitlab", target="https://git.example.org/ops/machine"
+    )
+    assert changes.limits_path == "config/limits.yaml"
+    assert changes.on is True
+
+
+@pytest.mark.parametrize(
+    ("block", "missing"),
+    [
+        ({"repository": "facility/machine"}, "requests.changes.token_env"),
+        ({"token_env": "LIMITS_TOKEN"}, "requests.changes.repository"),
+    ],
+)
+def test_one_key_without_the_other_is_off_and_names_the_missing_key(
+    block: dict, missing: str, caplog
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        changes = _changes(**block)
+    assert changes.on is False
+    assert f"and {missing} is not" in caplog.text
+
+
+def test_changes_keys_are_independent_of_the_mirror() -> None:
+    settings = rc.requests_settings(
+        {"requests": {"mirror": {"tracker": "als-apg/requests", "token_env": "MIRROR_TOKEN"}}}
+    )
+    assert settings.mirror is not None
+    assert settings.changes.on is False
+
+
+@pytest.mark.parametrize("repository", ["just-a-name", "a/b/c", "ftp://git.example.org/x/y", 42])
+def test_malformed_repository_reads_as_unset(repository: object, caplog) -> None:
+    with caplog.at_level(logging.WARNING):
+        changes = _changes(repository=repository, token_env="LIMITS_TOKEN")
+    assert changes.repository is None
+    assert changes.on is False
+    assert "requests.changes.repository" in caplog.text
+
+
+@pytest.mark.parametrize("token_env", ["", "1TOKEN", "MY-TOKEN", 7])
+def test_malformed_changes_token_env_reads_as_unset(token_env: object, caplog) -> None:
+    with caplog.at_level(logging.WARNING):
+        changes = _changes(repository="facility/machine", token_env=token_env)
+    assert changes.token_env is None
+    assert changes.on is False
+    assert "requests.changes.token_env" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "limits_path",
+    [
+        "/etc/limits.yaml",
+        "../limits.yaml",
+        "facility/../../limits.yaml",
+        "facility/./limits.yaml",
+        "facility//limits.yaml",
+        "facility/",
+        "C:/limits.yaml",
+        "facility\\limits.yaml",
+        42,
+    ],
+)
+def test_a_limits_path_outside_the_repository_turns_changes_off(
+    limits_path: object, caplog
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        changes = _changes(
+            repository="facility/machine", token_env="LIMITS_TOKEN", limits_path=limits_path
+        )
+    assert changes.limits_path is None
+    assert changes.on is False
+    assert "requests.changes.limits_path" in caplog.text
+
+
+@pytest.mark.parametrize("limits_path", [None, "", "  "])
+def test_an_unspelled_limits_path_is_the_default(limits_path: object) -> None:
+    assert _changes(limits_path=limits_path).limits_path == "facility/limits.yaml"
+
+
+def test_changes_token_env_is_a_name_never_a_value(monkeypatch) -> None:
+    monkeypatch.setenv("LIMITS_TOKEN", "secret-value")
+    changes = _changes(repository="facility/machine", token_env="LIMITS_TOKEN")
+    assert changes.token_env == "LIMITS_TOKEN"
+    assert "secret-value" not in repr(changes)
+
+
+def test_changes_block_that_is_not_a_mapping_reads_as_off(caplog) -> None:
+    with caplog.at_level(logging.WARNING):
+        settings = rc.requests_settings({"requests": {"changes": "facility/machine"}})
+    assert settings.changes == rc.ChangesSettings()
+    assert "requests.changes" in caplog.text

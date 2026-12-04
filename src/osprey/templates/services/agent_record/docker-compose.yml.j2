@@ -37,9 +37,10 @@ services:
     restart: unless-stopped
     # Its own credential files at the repo root and nothing else: the verifier
     # of every login and the set of secrets ingest scrubs, plus its store
-    # account when the record lives in ClickHouse and the tracker mirror's
-    # token when requests are mirrored. `osprey build` and `osprey up` write
-    # them before compose reads them. No credential file is mounted.
+    # account when the record lives in ClickHouse, the tracker mirror's token
+    # when requests are mirrored and the limits repository's token when limit
+    # changes are prepared. `osprey build` and `osprey up` write them before
+    # compose reads them. No credential file is mounted.
     env_file:
 {%- for env_file in rec.env_files %}
       - {{ env_file }}
@@ -60,10 +61,10 @@ services:
       OSPREY_AGENT_RECORD_CLICKHOUSE_URL: {{ rec.clickhouse.url }}
 {%- endif %}
       TZ: {{ (system | default({}, true)).timezone | default("UTC", true) }}
-{%- if rec.mirror %}
-{%- for entry in rec.mirror.ca_env %}
+{%- if rec.outbound %}
+{%- for entry in rec.outbound.ca_env %}
 {%- if loop.first %}
-      # The deployment's CA bundles, for the mirror's calls to {{ rec.mirror.tracker }};
+      # The deployment's CA bundles, for the calls to {{ rec.outbound.targets | join(", ") }};
       # each file is mounted read-only at the same path below.
 {%- endif %}
       {{ entry.name }}: {{ entry.path | replace("$", "$$") | tojson }}
@@ -85,8 +86,8 @@ services:
 {%- for root in rec.volume_roots %}
       - {{ root.volume }}:{{ rec.transcripts_dir }}/{{ root.root }}:ro
 {%- endfor %}
-{%- if rec.mirror %}
-{{- ca.mounts(rec.mirror.ca_bundles) }}
+{%- if rec.outbound %}
+{{- ca.mounts(rec.outbound.ca_bundles) }}
 {%- endif %}
     networks:
       - osprey-network

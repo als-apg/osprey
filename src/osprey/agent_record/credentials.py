@@ -25,6 +25,11 @@ and never rewritten:
                                            from the starting shell; agent-
                                            record's ``env_file`` (while
                                            ``requests.mirror.tracker`` is set)
+``.env.agent-record.changes-token``        the limits repository's token,
+                                           copied the same way; agent-
+                                           record's ``env_file`` (while
+                                           ``requests.changes.repository`` is
+                                           set)
 =========================================  ====================================
 
 Each login file holds :data:`LOGIN_ENV` ``=<login>:<token>``; a reader's key
@@ -36,13 +41,16 @@ base64 of one ``<login>:<sha256 hex of the token>`` line per login, and
 Base64 keeps a ``$``, a quote or a newline in a secret out of compose's
 ``env_file`` parsing.
 
-The mirror token file is the one file here whose value is not minted. While
+The two token files are the files here whose value is not minted. While
 ``requests.mirror.tracker`` is set, ``osprey up`` copies the value of the
 variable ``requests.mirror.token_env`` names, from the environment of the
-person who starts the stack, into it under that same variable name. Only
-agent-record lists it, and its digest recreates agent-record when the token
-changes. Start refuses while the variable is set in a shared environment file
-(:func:`mirror_token_problems`): dispatch workers and terminals receive those.
+person who starts the stack, into the mirror token file under that same
+variable name; ``requests.changes.repository`` and
+``requests.changes.token_env`` do the same for the changes token file. Only
+agent-record lists them, and its digest recreates agent-record when a token
+changes. Start refuses while such a variable is set in a shared environment
+file (:func:`outbound_token_problems`): dispatch workers and terminals receive
+those.
 
 The ``.env.agent-record.`` prefix is this module's alone.
 
@@ -75,7 +83,7 @@ import json
 import os
 import secrets
 import stat
-from collections.abc import Iterable, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -95,6 +103,7 @@ __all__ = [
     "HISTORY_GATE_ENV",
     "HISTORY_GATE_FILE",
     "LOGIN_ENV",
+    "CHANGES_TOKEN_FILE",
     "MIRROR_TOKEN_FILE",
     "LOGIN_FILE_PREFIX",
     "READER_FILE_PREFIX",
@@ -116,9 +125,10 @@ __all__ = [
     "is_credential_file",
     "login_digests",
     "login_file",
+    "changes_token",
     "mirror_token",
-    "mirror_token_problems",
-    "mirror_token_source",
+    "outbound_token_env",
+    "outbound_token_problems",
     "owner_files",
     "read_env_value",
     "read_login",
@@ -136,6 +146,7 @@ CLICKHOUSE_FILE = f"{CREDENTIAL_PREFIX}clickhouse"
 CLICKHOUSE_ADMIN_FILE = f"{CREDENTIAL_PREFIX}clickhouse-admin"
 HISTORY_GATE_FILE = f"{CREDENTIAL_PREFIX}history-gate"
 MIRROR_TOKEN_FILE = f"{CREDENTIAL_PREFIX}mirror-token"
+CHANGES_TOKEN_FILE = f"{CREDENTIAL_PREFIX}changes-token"
 
 #: The variable a login or reader file carries: ``<login>:<token>``.
 LOGIN_ENV = "OSPREY_AGENT_RECORD_LOGIN"
@@ -200,6 +211,9 @@ class AgentRecordCredentialReport:
             names, when a tracker is set and the starting environment holds
             no value for it (or names none): the mirror stays off. ``None``
             otherwise.
+        changes_token_missing: The same for ``requests.changes.token_env``
+            while ``requests.changes.repository`` is set: no limit change is
+            prepared.
     """
 
     minted: list[str] = field(default_factory=list)
@@ -208,6 +222,7 @@ class AgentRecordCredentialReport:
     withdrawn: list[tuple[str, str]] = field(default_factory=list)
     service_changed: bool = False
     mirror_token_missing: str | None = None
+    changes_token_missing: str | None = None
 
 
 # --- names ---------------------------------------------------------------------
@@ -341,15 +356,53 @@ def _remove(path: Path) -> bool:
     return True
 
 
-# --- the mirror token ---------------------------------------------------------------
+# --- the outbound tokens -------------------------------------------------------------
 
 
-def _mirror_settings(config: Mapping[str, Any] | None) -> tuple[bool, str | None]:
-    """Whether a mirror tracker is set, and the token variable's name."""
+@dataclass(frozen=True)
+class _OutboundToken:
+    """One token agent-record calls a forge with, and the file it travels in.
+
+    Attributes:
+        file: The credential file at the repo root.
+        key: The config key naming the token's variable.
+        target_key: The config key naming where the token is used; while it is
+            set, the file exists and agent-record lists it.
+        what: The token as a message names it.
+        read: The pair ``(target set, variable name)`` from the requests settings.
+    """
+
+    file: str
+    key: str
+    target_key: str
+    what: str
+    read: Callable[[Any], tuple[bool, str | None]]
+
+
+_MIRROR_TOKEN = _OutboundToken(
+    file=MIRROR_TOKEN_FILE,
+    key="requests.mirror.token_env",
+    target_key="requests.mirror.tracker",
+    what="the mirror token",
+    read=lambda settings: (settings.mirror is not None, settings.token_env),
+)
+_CHANGES_TOKEN = _OutboundToken(
+    file=CHANGES_TOKEN_FILE,
+    key="requests.changes.token_env",
+    target_key="requests.changes.repository",
+    what="the limits repository's token",
+    read=lambda settings: (settings.changes.repository is not None, settings.changes.token_env),
+)
+_OUTBOUND_TOKENS: tuple[_OutboundToken, ...] = (_MIRROR_TOKEN, _CHANGES_TOKEN)
+
+
+def _token_settings(
+    slot: _OutboundToken, config: Mapping[str, Any] | None
+) -> tuple[bool, str | None]:
+    """Whether *slot*'s target is set, and its token variable's name."""
     from osprey.requests.config import requests_settings
 
-    settings = requests_settings(config)
-    return settings.mirror is not None, settings.token_env
+    return slot.read(requests_settings(config))
 
 
 def _shared_env_files(repo_root: Path) -> list[Path]:
@@ -364,19 +417,21 @@ def _shared_env_files(repo_root: Path) -> list[Path]:
     return files
 
 
-def mirror_token_source(repo_root: Path | str, config: Mapping[str, Any] | None) -> list[str]:
-    """The shared environment files that set the mirror's token variable, by name.
+def _token_sources(
+    slot: _OutboundToken, repo_root: Path, config: Mapping[str, Any] | None
+) -> list[str]:
+    """The shared environment files that set *slot*'s variable, by name.
 
-    Empty when no tracker is set, no variable is named, or no shared file sets
-    it. A shared file is one every dispatch worker or terminal is handed.
+    Empty when its target is unset, no variable is named, or no shared file
+    sets it. A shared file is one every dispatch worker or terminal is handed.
     """
     from osprey_connectors.dotenv import parse_dotenv_file
 
-    tracker, name = _mirror_settings(config)
-    if not tracker or not name:
+    target, name = _token_settings(slot, config)
+    if not target or not name:
         return []
     found: list[str] = []
-    for path in _shared_env_files(Path(repo_root)):
+    for path in _shared_env_files(repo_root):
         try:
             values = parse_dotenv_file(path)
         except (OSError, UnicodeDecodeError):
@@ -386,31 +441,36 @@ def mirror_token_source(repo_root: Path | str, config: Mapping[str, Any] | None)
     return found
 
 
-def _write_mirror_token(
+def _write_token(
+    slot: _OutboundToken,
     root: Path,
     config: Mapping[str, Any] | None,
     environ: Mapping[str, str] | None,
     report: AgentRecordCredentialReport,
-) -> None:
-    """Keep the mirror token file in step with the tracker key and *environ*.
+) -> str | None:
+    """Keep *slot*'s token file in step with its keys and *environ*.
 
-    No tracker: the file is removed. A tracker and *environ* holding a
+    Target unset: the file is removed. A target and *environ* holding a
     non-empty value for the named variable, which no shared file sets: the
     value is written. Otherwise the file is left as it is (a token an earlier
     start copied stays), and created empty when absent so the ``env_file``
     agent-record lists always exists. With *environ* ``None`` (a build)
     nothing but that is done.
+
+    Returns:
+        The variable's name (``""`` when none is named) when a start found no
+        token for a set target and the file holds none; ``None`` otherwise.
     """
-    path = root / MIRROR_TOKEN_FILE
-    tracker, name = _mirror_settings(config)
-    if not tracker:
+    path = root / slot.file
+    target, name = _token_settings(slot, config)
+    if not target:
         if _remove(path):
-            report.purged.append(MIRROR_TOKEN_FILE)
-        return
+            report.purged.append(slot.file)
+        return None
     value = (environ.get(name) or "").strip() if environ is not None and name else ""
     if "\n" in value or "\r" in value:
         value = ""
-    if value and name and not mirror_token_source(root, config):
+    if value and name and not _token_sources(slot, root, config):
         content = _env_lines([(name, value)])
         with contextlib.suppress(OSError, UnicodeDecodeError):
             if (
@@ -418,21 +478,49 @@ def _write_mirror_token(
                 and not path.is_symlink()
                 and path.read_text(encoding="utf-8") == content
             ):
-                return
+                return None
         atomic_replace(path, content.encode("utf-8"), mode=_FILE_MODE, sync="best_effort")
-        return
+        return None
     if environ is not None and (not name or read_env_value(path, name) is None):
-        report.mirror_token_missing = name or ""
+        missing: str | None = name or ""
+    else:
+        missing = None
     if _create(path, ""):
-        report.minted.append(MIRROR_TOKEN_FILE)
+        report.minted.append(slot.file)
+    return missing
+
+
+def _held_token(
+    slot: _OutboundToken, repo_root: Path | str, config: Mapping[str, Any] | None
+) -> str | None:
+    target, name = _token_settings(slot, config)
+    if not target or not name:
+        return None
+    return read_env_value(Path(repo_root) / slot.file, name)
 
 
 def mirror_token(repo_root: Path | str, config: Mapping[str, Any] | None) -> str | None:
     """The token the mirror token file holds, or ``None``."""
-    tracker, name = _mirror_settings(config)
-    if not tracker or not name:
-        return None
-    return read_env_value(Path(repo_root) / MIRROR_TOKEN_FILE, name)
+    return _held_token(_MIRROR_TOKEN, repo_root, config)
+
+
+def changes_token(repo_root: Path | str, config: Mapping[str, Any] | None) -> str | None:
+    """The token the limits repository's token file holds, or ``None``."""
+    return _held_token(_CHANGES_TOKEN, repo_root, config)
+
+
+def outbound_token_env(repo_root: Path | str, config: Mapping[str, Any] | None) -> dict[str, str]:
+    """Each outbound token a start copied, under the variable its key names.
+
+    What agent-record's token files hand the container, for a record process
+    started on the host instead.
+    """
+    env: dict[str, str] = {}
+    for slot in _OUTBOUND_TOKENS:
+        name = _token_settings(slot, config)[1]
+        if name and (value := _held_token(slot, repo_root, config)) is not None:
+            env[name] = value
+    return env
 
 
 def _suffixes(root: Path, prefix: str) -> list[str]:
@@ -562,8 +650,7 @@ def _write_service_file(
             if (password := read_env_value(root / name, key)) is not None:
                 found.add(password)
     found |= _env_secrets(root)
-    if (token := mirror_token(root, config)) is not None:
-        found.add(token)
+    found |= set(outbound_token_env(root, config).values())
     # Longest first, so a value that holds another is scrubbed whole; then by
     # value, so the same set always renders the same bytes.
     ordered = sorted(found, key=lambda value: (-len(value), value))
@@ -582,7 +669,7 @@ def ensure_agent_record_credentials(
     *,
     reader_keys: bool,
     today: datetime.date | None = None,
-    mirror_environ: Mapping[str, str] | None = None,
+    token_environ: Mapping[str, str] | None = None,
 ) -> AgentRecordCredentialReport:
     """Bring the agent record's credential files at *repo_root* in step with *config*.
 
@@ -603,11 +690,13 @@ def ensure_agent_record_credentials(
       (:func:`~osprey.agent_record.config.history_page_deployed`); removed
       otherwise.
     * The mirror token file while ``requests.mirror.tracker`` is set: the
-      value *mirror_environ* holds for the variable
+      value *token_environ* holds for the variable
       ``requests.mirror.token_env`` names, unless a shared environment file
-      sets it too; created empty when there is none. Removed otherwise.
+      sets it too; created empty when there is none. Removed otherwise. The
+      changes token file likewise, with ``requests.changes.repository`` and
+      ``requests.changes.token_env``.
     * The service file, always: the verifier of every login and key on disk
-      and the secret set, the mirror token included.
+      and the secret set, both tokens included.
 
     Args:
         repo_root: The deployment repo root, where the files live.
@@ -616,8 +705,8 @@ def ensure_agent_record_credentials(
             build does not, so a build never produces a key nobody was told
             about.
         today: The date a withdrawn key is filed under. Defaults to today's.
-        mirror_environ: The environment of the person starting the stack,
-            read for the mirror token. ``osprey up`` passes it; a build does
+        token_environ: The environment of the person starting the stack,
+            read for the two tokens. ``osprey up`` passes it; a build does
             not, so a build never copies a token.
 
     Returns:
@@ -673,7 +762,8 @@ def ensure_agent_record_credentials(
                 report.minted.append(reader_file(name))
                 report.reader_keys.append(name)
 
-    _write_mirror_token(root, config, mirror_environ, report)
+    report.mirror_token_missing = _write_token(_MIRROR_TOKEN, root, config, token_environ, report)
+    report.changes_token_missing = _write_token(_CHANGES_TOKEN, root, config, token_environ, report)
     report.service_changed = _write_service_file(root, grants, clickhouse, config)
     return report
 
@@ -684,7 +774,7 @@ def ensure_agent_record_credentials(
 def owner_files(config: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
     """Which credential files each compose service is handed, by service name.
 
-    agent-record (and the mirror token file while a tracker is set) and its
+    agent-record (and each token file while its target is set) and its
     ClickHouse store, the history front (its login file and the gate file)
     and the proxy (the gate file), always: a label
     interpolated from an unset variable reads as a document change. Then the
@@ -697,8 +787,7 @@ def owner_files(config: Mapping[str, Any] | None) -> dict[str, tuple[str, ...]]:
     record_files = [SERVICE_FILE]
     if uses_clickhouse(config):
         record_files.append(CLICKHOUSE_FILE)
-    if _mirror_settings(config)[0]:
-        record_files.append(MIRROR_TOKEN_FILE)
+    record_files.extend(slot.file for slot in _OUTBOUND_TOKENS if _token_settings(slot, config)[0])
     owners: dict[str, tuple[str, ...]] = {
         RECORD_SERVICE: tuple(record_files),
         CLICKHOUSE_SERVICE: (CLICKHOUSE_ADMIN_FILE,),
@@ -781,6 +870,7 @@ _HOLDS: Mapping[str, str] = {
     CLICKHOUSE_ADMIN_FILE: "the agent record ClickHouse store's administrator password",
     HISTORY_GATE_FILE: "the secret the history page is gated on",
     MIRROR_TOKEN_FILE: "the token the agent record mirrors requests to the tracker with",
+    CHANGES_TOKEN_FILE: "the token the agent record prepares limit changes in the repository with",
 }
 
 
@@ -820,9 +910,9 @@ def credential_file_problems(
     """Credential files a start cannot go on without, or cannot trust.
 
     Asked of the files a container is handed whole: the history gate file
-    while the history page is deployed, and the mirror token file while a
-    tracker is set, which also must not be set in a shared environment file
-    (:func:`mirror_token_problems`). Pure: reads names and modes, writes
+    while the history page is deployed, and each token file while its target
+    is set, whose variable also must not be set in a shared environment file
+    (:func:`outbound_token_problems`). Pure: reads names and modes, writes
     nothing. Asked after :func:`ensure_agent_record_credentials` has run, so a
     missing file here is one that could not be minted, and a file with the
     wrong mode is one somebody else wrote.
@@ -833,9 +923,8 @@ def credential_file_problems(
     """
     root = Path(repo_root)
     names = [HISTORY_GATE_FILE] if history_page_deployed(config) else []
-    if _mirror_settings(config)[0]:
-        names.append(MIRROR_TOKEN_FILE)
-    problems: list[tuple[str, str]] = mirror_token_problems(root, config)
+    names.extend(slot.file for slot in _OUTBOUND_TOKENS if _token_settings(slot, config)[0])
+    problems: list[tuple[str, str]] = outbound_token_problems(root, config)
     for name in names:
         try:
             status = (root / name).lstat()
@@ -867,25 +956,30 @@ def credential_file_problems(
     return problems
 
 
-def mirror_token_problems(
+def outbound_token_problems(
     repo_root: Path | str, config: Mapping[str, Any] | None
 ) -> list[tuple[str, str]]:
-    """A refusal for each shared environment file that sets the mirror's token variable.
+    """A refusal for each shared environment file that sets a token's variable.
 
-    Dispatch workers and terminals are handed those files, and the token is
-    the record service's alone. Pure, like :func:`credential_file_problems`.
+    Dispatch workers and terminals are handed those files, and the mirror
+    token and the limits repository's token are the record service's alone.
+    Pure, like :func:`credential_file_problems`.
     """
-    name = _mirror_settings(config)[1]
-    return [
-        (
-            f"{source} sets {name}, the variable requests.mirror.token_env names: every "
-            "dispatch worker and terminal is handed that file, and the mirror token is "
-            "agent-record's alone",
-            f"Remove {name} from {source} and export it in the shell that runs `osprey up`; "
-            f"the start copies it into {MIRROR_TOKEN_FILE}, which only agent-record reads",
+    root = Path(repo_root)
+    problems: list[tuple[str, str]] = []
+    for slot in _OUTBOUND_TOKENS:
+        name = _token_settings(slot, config)[1]
+        problems.extend(
+            (
+                f"{source} sets {name}, the variable {slot.key} names: every dispatch "
+                f"worker and terminal is handed that file, and {slot.what} is "
+                "agent-record's alone",
+                f"Remove {name} from {source} and export it in the shell that runs `osprey up`; "
+                f"the start copies it into {slot.file}, which only agent-record reads",
+            )
+            for source in _token_sources(slot, root, config)
         )
-        for source in mirror_token_source(repo_root, config)
-    ]
+    return problems
 
 
 # --- host launches -------------------------------------------------------------------

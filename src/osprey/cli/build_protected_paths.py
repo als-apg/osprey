@@ -308,6 +308,9 @@ EXEMPT_CONFIG_KEYS: Final[Mapping[str, str]] = {
     "modules.web_terminals.tls.key": "other-container-filesystem",
     "web.panels.<name>.path": "not-a-path (URL path)",
     "archiver.epics_archiver.retrieval_path": "not-a-path (URL path)",
+    "requests.changes.limits_path": (
+        "not-a-path (a file inside the remote repository, reached through the forge)"
+    ),
     "apps.<name>.approval.<name>.state_path": "not-a-path (URL path)",
     "ariel.enhancement_modules.image_caption.prompt_template": "not-a-path (template text)",
     "ariel.enhancement_modules.semantic_processor.prompt_template": "not-a-path (template text)",

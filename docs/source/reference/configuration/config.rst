@@ -1474,6 +1474,18 @@ server process, so a change lands after ``osprey build`` and a restart.
   variable, in the shell that runs ``osprey up``, that holds the tracker's
   token. The token is never written into config. The mirror is off until the
   tracker and a token are both set.
+- ``requests.changes.repository`` (unset) — the repository holding the
+  facility's limits file, in the tracker's two forms. With it set, the record
+  service prepares a limit change for a Machine data request on a branch and
+  opens a pull or merge request; it never writes to the default branch. Unset,
+  nothing is prepared and no outbound call is made.
+- ``requests.changes.token_env`` (unset) — the name of the environment
+  variable, in the shell that runs ``osprey up``, that holds the repository's
+  token. Prepared changes are off until the repository and a token are both
+  set; one without the other is logged naming the missing key.
+- ``requests.changes.limits_path`` (``facility/limits.yaml``) — the limits
+  file's path inside the repository. An absolute path or one with a ``..``
+  part is logged and turns prepared changes off.
 
 No preset spells these keys. Set them in the profile's ``config:`` block in the
 dotted form. Who receives requests, the host command and what the mirror posts

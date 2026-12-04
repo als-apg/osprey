@@ -21,6 +21,10 @@ path; the proxy variables reach it through the invocation's proxy override.
 **Nothing is rendered when the tracker is unset.**
 
 The host-local record process gets the token from the same file.
+
+**The limits repository's token travels the same way.** With
+``requests.changes.repository`` set, the variable ``requests.changes.token_env``
+names is copied into ``.env.agent-record.changes-token`` under the same rules.
 """
 
 from __future__ import annotations
@@ -87,7 +91,7 @@ def _record(config: dict[str, Any]) -> dict[str, Any]:
 def _start(tmp_path: Path, config: dict[str, Any], environ: dict[str, str] | None = None):
     environ = {TOKEN_ENV: TOKEN} if environ is None else environ
     return creds.ensure_agent_record_credentials(
-        tmp_path, config, reader_keys=True, mirror_environ=environ
+        tmp_path, config, reader_keys=True, token_environ=environ
     )
 
 
@@ -241,9 +245,9 @@ def test_the_proxy_reaches_the_record_service(tmp_path: Path) -> None:
 
 
 def test_the_tracker_reaches_the_record_service_context(tmp_path: Path) -> None:
-    mirror = _resolve_agent_record_render_context(_config(tmp_path))["mirror"]
+    outbound = _resolve_agent_record_render_context(_config(tmp_path))["outbound"]
 
-    assert mirror["tracker"] == "als-apg/requests"
+    assert outbound["targets"] == ["als-apg/requests"]
 
 
 # ── Tracker unset ────────────────────────────────────────────────────────────
@@ -255,7 +259,7 @@ def test_nothing_is_rendered_when_the_tracker_is_unset(tmp_path: Path) -> None:
     (tmp_path / ".env.shared").write_text(f"SSL_CERT_FILE={bundle}\n", encoding="utf-8")
     config = _config(tmp_path, tracker=False)
 
-    assert _resolve_agent_record_render_context(config)["mirror"] is None
+    assert _resolve_agent_record_render_context(config)["outbound"] is None
     service = _record(config)
     assert service["env_file"] == [creds.SERVICE_FILE]
     assert "SSL_CERT_FILE" not in service["environment"]
@@ -305,3 +309,185 @@ def test_the_host_local_record_gets_no_token_when_the_tracker_is_unset(
     creds.ensure_agent_record_credentials(tmp_path, config, reader_keys=False)
 
     assert TOKEN_ENV not in _child_env(tmp_path, config)
+
+
+# ── The limits repository's token ───────────────────────────────────────────
+
+CHANGES_ENV = "OSPREY_TEST_CHANGES_TOKEN"
+CHANGES_TOKEN = "changes-token-0123456789"
+CHANGES = {"repository": "https://git.example.org/ops/machine", "token_env": CHANGES_ENV}
+
+
+def _changes_config(tmp_path: Path, *, tracker: bool = False) -> dict[str, Any]:
+    config = _config(tmp_path, tracker=tracker)
+    config.setdefault("requests", {})["changes"] = dict(CHANGES)
+    return config
+
+
+def _start_changes(tmp_path: Path, config: dict[str, Any], environ: dict[str, str] | None = None):
+    environ = {CHANGES_ENV: CHANGES_TOKEN, TOKEN_ENV: TOKEN} if environ is None else environ
+    return creds.ensure_agent_record_credentials(
+        tmp_path, config, reader_keys=True, token_environ=environ
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_changes_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(CHANGES_ENV, raising=False)
+
+
+def test_start_copies_the_changes_token_into_an_owner_only_file(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path)
+    report = _start_changes(tmp_path, config)
+
+    path = tmp_path / creds.CHANGES_TOKEN_FILE
+    assert path.read_text(encoding="utf-8") == f"{CHANGES_ENV}={CHANGES_TOKEN}\n"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert creds.changes_token(tmp_path, config) == CHANGES_TOKEN
+    assert report.changes_token_missing is None
+    assert creds.credential_file_problems(tmp_path, config) == []
+    # No mirror is set, so no mirror token file is written.
+    assert not (tmp_path / creds.MIRROR_TOKEN_FILE).exists()
+
+
+def test_the_record_service_alone_lists_the_changes_token_file(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path, tracker=True)
+    owners = creds.owner_files(config)
+
+    holders = [service for service, files in owners.items() if creds.CHANGES_TOKEN_FILE in files]
+    assert holders == [creds.RECORD_SERVICE]
+    assert _record(config)["env_file"] == [
+        creds.SERVICE_FILE,
+        creds.MIRROR_TOKEN_FILE,
+        creds.CHANGES_TOKEN_FILE,
+    ]
+
+
+def test_dispatch_workers_and_terminals_cannot_receive_the_changes_token(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path)
+    _start_changes(tmp_path, config)
+
+    dispatch = _render(config, DISPATCH_TEMPLATE)
+    terminals = "\n".join(render_web_terminals(copy.deepcopy(config)).values())
+    for text in (dispatch, terminals, _render(config)):
+        assert CHANGES_ENV not in text
+        assert CHANGES_TOKEN not in text
+    for text in (dispatch, terminals):
+        assert creds.CHANGES_TOKEN_FILE not in text
+
+
+def test_the_recreate_digest_and_the_secret_set_cover_the_changes_token(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path)
+    name = creds.digest_env_name(creds.RECORD_SERVICE)
+
+    _start_changes(tmp_path, config)
+    before = creds.digest_env(tmp_path, config)[name]
+    _start_changes(tmp_path, config, {CHANGES_ENV: CHANGES_TOKEN + "-rotated"})
+
+    assert creds.digest_env(tmp_path, config)[name] != before
+    value = creds.read_env_value(tmp_path / creds.SERVICE_FILE, creds.SECRETS_ENV)
+    assert value is not None
+    assert CHANGES_TOKEN + "-rotated" in creds.decode_secret_set(value)
+
+
+@pytest.mark.parametrize("shared", [".env", ".env.shared", ".env.users"])
+def test_start_refuses_the_changes_token_in_a_shared_environment_file(
+    tmp_path: Path, shared: str
+) -> None:
+    config = _changes_config(tmp_path)
+    (tmp_path / shared).write_text(f"{CHANGES_ENV}={CHANGES_TOKEN}\n", encoding="utf-8")
+
+    _start_changes(tmp_path, config)
+
+    assert creds.changes_token(tmp_path, config) is None
+    problems = creds.credential_file_problems(tmp_path, config)
+    assert len(problems) == 1
+    problem, remedy = problems[0]
+    assert shared in problem
+    assert CHANGES_ENV in problem
+    assert "requests.changes.token_env" in problem
+    assert creds.CHANGES_TOKEN_FILE in remedy
+    assert CHANGES_TOKEN not in problem + remedy
+
+
+def test_a_start_without_the_changes_variable_says_so(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path)
+
+    report = _start_changes(tmp_path, config, {})
+
+    assert report.changes_token_missing == CHANGES_ENV
+    assert report.mirror_token_missing is None
+    assert (tmp_path / creds.CHANGES_TOKEN_FILE).read_text(encoding="utf-8") == ""
+
+
+def test_a_repository_without_a_token_variable_names_the_missing_key(tmp_path: Path) -> None:
+    config = _config(tmp_path, tracker=False)
+    config["requests"] = {"changes": {"repository": "facility/machine"}}
+
+    report = _start_changes(tmp_path, config)
+
+    # An empty name: the start says requests.changes.token_env is unset.
+    assert report.changes_token_missing == ""
+
+
+def test_nothing_is_written_or_rendered_when_the_repository_is_unset(tmp_path: Path) -> None:
+    _start_changes(tmp_path, _changes_config(tmp_path))
+    config = _config(tmp_path, tracker=False)
+    config["requests"] = {"changes": {"token_env": CHANGES_ENV}}
+
+    report = _start_changes(tmp_path, config)
+
+    assert not (tmp_path / creds.CHANGES_TOKEN_FILE).exists()
+    assert creds.CHANGES_TOKEN_FILE in report.purged
+    assert report.changes_token_missing is None
+    assert _resolve_agent_record_render_context(config)["outbound"] is None
+    assert _record(config)["env_file"] == [creds.SERVICE_FILE]
+
+
+def test_the_chains_ca_bundles_reach_the_record_service_for_the_repository(
+    tmp_path: Path,
+) -> None:
+    bundle = tmp_path / "site-ca.pem"
+    bundle.write_text("-----BEGIN CERTIFICATE-----\n", encoding="utf-8")
+    (tmp_path / ".env.shared").write_text(f"SSL_CERT_FILE={bundle}\n", encoding="utf-8")
+    config = _changes_config(tmp_path, tracker=True)
+
+    outbound = _resolve_agent_record_render_context(config)["outbound"]
+    service = _record(config)
+
+    assert outbound["targets"] == ["als-apg/requests", "git.example.org/ops/machine"]
+    assert service["environment"]["SSL_CERT_FILE"] == str(bundle)
+
+
+def test_the_host_local_record_gets_both_tokens_from_their_files(tmp_path: Path) -> None:
+    config = _changes_config(tmp_path, tracker=True)
+    _start_changes(tmp_path, config)
+
+    env = _child_env(tmp_path, config)
+    assert env[CHANGES_ENV] == CHANGES_TOKEN
+    assert env[TOKEN_ENV] == TOKEN
+
+
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ({"repository": "facility/machine", "token_env": CHANGES_ENV}, CHANGES_ENV),
+        ({"repository": "facility/machine"}, "(requests.changes.token_env is unset)"),
+    ],
+)
+def test_start_warns_when_no_changes_token_reaches_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict[str, str], named: str
+) -> None:
+    from osprey.deployment import container_lifecycle
+
+    warned: list[str] = []
+    monkeypatch.setattr(container_lifecycle, "_warn_fact", warned.append)
+    config = _config(tmp_path, tracker=False)
+    config["requests"] = {"changes": dict(changes)}
+
+    container_lifecycle._ensure_agent_record_credentials(config, tmp_path)
+
+    assert warned == [
+        f"limit changes are not prepared: no token in {named} in this shell; "
+        "export it and run `osprey up` again"
+    ]

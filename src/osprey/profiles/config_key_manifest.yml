@@ -310,8 +310,9 @@ keys:
   code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
   # ── Requests ────────────────────────────────────────────────────────
   # Read by osprey.requests.config.requests_settings, the one reader of all
-  # three. No preset spells them: the feature is on by default, and the mirror
-  # tracker is a facility's own choice, so the demo names none.
+  # of them. No preset spells them: the feature is on by default, and the
+  # mirror tracker and the limits repository are a facility's own choice, so
+  # the demo names neither.
   requests.enabled:
     rendered: false
     evidence: 'ENABLED_KEY = "requests\.enabled"'
@@ -337,6 +338,32 @@ keys:
       starts the stack, that holds the mirror tracker's token. The value is
       never written into config.
     default: null
+  requests.changes.repository:
+    rendered: false
+    evidence: 'CHANGES_REPOSITORY_KEY = "requests\.changes\.repository"'
+    note: >-
+      The repository holding the facility's limits file, where the record
+      service prepares a limit change on a branch: a GitHub repository spelled
+      owner/name or a GitLab project's http(s) URL. Unset, no change is
+      prepared and no outbound call is made; a malformed value is logged and
+      read as unset. Prepared changes need requests.changes.token_env too.
+    default: null
+  requests.changes.token_env:
+    rendered: false
+    evidence: 'CHANGES_TOKEN_ENV_KEY = "requests\.changes\.token_env"'
+    note: >-
+      The name of the environment variable, in the environment of whoever
+      starts the stack, that holds the limits repository's token. The value
+      is never written into config.
+    default: null
+  requests.changes.limits_path:
+    rendered: false
+    evidence: 'CHANGES_LIMITS_PATH_KEY = "requests\.changes\.limits_path"'
+    note: >-
+      The limits file's path inside requests.changes.repository. An absolute
+      path or one with a .. part is logged and turns prepared changes off.
+    default: facility/limits.yaml
+    path: {exempt: 'not-a-path (a file inside the remote repository, reached through the forge)'}
   deployment.port_base:
     rendered: false
     evidence: 'deployment\.get\("port_base"\)'

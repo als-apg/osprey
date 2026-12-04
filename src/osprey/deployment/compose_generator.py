@@ -1674,7 +1674,8 @@ def _resolve_agent_record_render_context(config):
         ``archive_dir``, ``transcripts_dir``,
         ``volume_roots`` (``volume``, ``root``), ``terminal_volumes`` (the
         volumes this slice re-declares) and ``clickhouse`` (see
-        :func:`_resolve_agent_record_clickhouse_context`)
+        :func:`_resolve_agent_record_clickhouse_context`) and ``outbound``
+        (see :func:`_resolve_agent_record_outbound_context`)
     :rtype: dict
     """
     from osprey.agent_record import credentials as creds
@@ -1709,7 +1710,7 @@ def _resolve_agent_record_render_context(config):
         "volume_roots": volume_roots,
         "terminal_volumes": terminal_volumes,
         "clickhouse": _resolve_agent_record_clickhouse_context(config),
-        "mirror": _resolve_agent_record_mirror_context(config),
+        "outbound": _resolve_agent_record_outbound_context(config),
     }
 
 
@@ -1718,10 +1719,11 @@ def _resolve_agent_record_render_context(config):
 AGENT_RECORD_CA_ENV_NAMES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
 
 
-def _resolve_agent_record_mirror_context(config):
-    """What agent-record needs for its first outbound call: the tracker mirror.
+def _resolve_agent_record_outbound_context(config):
+    """What agent-record needs for its outbound calls: the tracker mirror and the limits repository.
 
-    ``None`` unless ``requests.mirror.tracker`` is set. The token file joins
+    ``None`` unless ``requests.mirror.tracker`` or
+    ``requests.changes.repository`` is set. Each token file joins
     agent-record's ``env_files`` through
     :func:`~osprey.agent_record.credentials.owner_files`; the proxy variables
     reach it, as every service, through the invocation's proxy override
@@ -1730,18 +1732,24 @@ def _resolve_agent_record_mirror_context(config):
     :data:`AGENT_RECORD_CA_ENV_NAMES` the env chain sets to a file on this
     host, handed over under its name and bind-mounted read-only at the same
     path. A path naming no file is left out: the image's own bundle is then
-    used, where a missing one would stop the tracker client at construction.
+    used, where a missing one would stop a forge client at construction.
 
     :param config: Configuration dictionary
     :type config: dict
-    :return: ``tracker`` (its display name), ``ca_env`` (``name``, ``path``)
-        and ``ca_bundles`` (the host paths, in mount order), or ``None``
+    :return: ``targets`` (the display name of each one set), ``ca_env``
+        (``name``, ``path``) and ``ca_bundles`` (the host paths, in mount
+        order), or ``None``
     :rtype: dict | None
     """
     from osprey.requests.config import requests_settings
 
     settings = requests_settings(config or {})
-    if settings.mirror is None:
+    targets = [
+        target.display_name
+        for target in (settings.mirror, settings.changes.repository)
+        if target is not None
+    ]
+    if not targets:
         return None
     try:
         chain = dotenv.merge_chain(resolve_repo_root(config or {}))
@@ -1753,7 +1761,7 @@ def _resolve_agent_record_mirror_context(config):
         if chain.get(name) and os.path.isfile(chain[name])
     ]
     return {
-        "tracker": settings.mirror_tracker,
+        "targets": list(dict.fromkeys(targets)),
         "ca_env": ca_env,
         "ca_bundles": list(dict.fromkeys(entry["path"] for entry in ca_env)),
     }
