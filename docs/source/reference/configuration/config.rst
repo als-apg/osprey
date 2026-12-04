@@ -772,8 +772,9 @@ watcher that can go blind without saying so.
 ``web.panels.canopy`` — the CANOPY panel
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The CANOPY tab is a built-in panel that each web terminal serves from two
-processes of its own, one CANOPY per user (:doc:`/how-to/web-terminal/canopy`).
+The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
+two processes of its own, one CANOPY per user
+(:doc:`/how-to/web-terminal/canopy`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
