@@ -13,6 +13,11 @@ service's answers through verbatim; the service decides what a request may do.
 The relay adds the two things only this process can: the owner the auth gate
 matched, and the launch token on start and resume.
 
+The one state the sidecar keeps of its own is, per account, the stored runs
+removed from the panel's history of runs (``hidden_runs``), in a file in its
+``OSPREY_STATE_DIR``. The service has no delete: those runs stay there, and
+only the panel's history leaves them out.
+
 Panel mounts: ``panels/optimizer`` -> ``/optimizer``.
 """
 
@@ -30,7 +35,7 @@ from fastapi import FastAPI
 
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._media_types import PinnedTypeStaticFiles
-from osprey.interfaces.optimizer_web import knob_history, read_proxy, relay
+from osprey.interfaces.optimizer_web import hidden_runs, knob_history, read_proxy, relay
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, optimizer_url
 
 _PANELS_ROOT = Path(__file__).parent / "panels"
@@ -115,6 +120,7 @@ def health() -> dict:
 
 app.include_router(read_proxy.router)
 app.include_router(relay.router)
+app.include_router(hidden_runs.router)
 app.include_router(knob_history.router)
 
 
