@@ -94,6 +94,9 @@ WRITE_BUDGET_ENV = "OSPREY_CANOPY_WRITE_BUDGET"
 #: inside the render: ``build/canopy_payload`` on a host, the context root in an
 #: image.
 PAYLOAD_DIRNAME = "canopy_payload"
+#: Trace's dist inside a payload; it carries a built Trace when it holds an
+#: ``index.html`` (a payload built ``--no-trace`` holds an empty one).
+TRACE_DIRNAME = "trace"
 
 #: Every name of the archiver block starts with this; the block is rendered for
 #: the data process only, and only when the archive is the bound target's.
@@ -271,6 +274,7 @@ __all__ = [
     "RENDERED_FOR_ENV",
     "SESSIONS_FILENAME",
     "STATEMENT_FILENAME",
+    "TRACE_DIRNAME",
     "VIEWS_SUBPATH",
     "WRITE_BUDGET_ENV",
 ]
