@@ -78,6 +78,10 @@ class Stub:
     repo: Repo = field(default_factory=Repo)
     status: int | None = None
     delay_s: float = 0.0
+    #: A branch create that finds the branch made meanwhile, holding this
+    #: text in the limits file, and answers with ``race_status``.
+    race: str | None = None
+    race_status: int = 422
     seen: list[tuple[str, str, Any]] = field(default_factory=list)
 
     @property
@@ -104,6 +108,14 @@ def _b64(text: str) -> str:
     return "\n".join(raw[i : i + 60] for i in range(0, len(raw), 60))
 
 
+def _lose_race(state: Stub, branch: str, start: str) -> tuple[int, Any] | None:
+    if state.race is None:
+        return None
+    files = dict(state.repo.commits[start], **{PATH: state.race})
+    state.repo.branches[branch] = state.repo.commit(files)
+    return state.race_status, {"message": "branch exists"}
+
+
 def _route_github(state: Stub, method: str, path: str, query: dict, body: Any) -> tuple[int, Any]:
     repo = state.repo
     if not path.startswith(GITHUB_REPO):
@@ -118,6 +130,9 @@ def _route_github(state: Stub, method: str, path: str, query: dict, body: Any) -
         return 200, {"ref": f"refs/heads/{name}", "object": {"sha": repo.branches[name]}}
     if method == "POST" and rest == "/git/refs":
         name = body["ref"].removeprefix("refs/heads/")
+        lost = _lose_race(state, name, body["sha"])
+        if lost is not None:
+            return lost
         if name in repo.branches:
             return 422, {"message": "Reference already exists"}
         repo.branches[name] = body["sha"]
@@ -205,6 +220,9 @@ def _route_gitlab(state: Stub, method: str, path: str, query: dict, body: Any) -
         branch = body["branch"]
         start = body.get("start_sha")
         if start is not None:
+            lost = _lose_race(state, branch, start)
+            if lost is not None:
+                return lost
             if branch in repo.branches:
                 return 400, {"message": f"A branch called '{branch}' already exists"}
             files = dict(repo.commits[start])
@@ -442,6 +460,48 @@ def test_a_branch_left_without_its_commit_gets_it(stub: Stub, forge: str) -> Non
     assert len(stub.writes) == 1
     if forge == "gitlab":
         assert "start_sha" not in stub.writes[0][2]
+
+
+RACE_STATUSES = [("github", 409), ("github", 422), ("gitlab", 400), ("gitlab", 409)]
+
+
+@pytest.mark.parametrize(("forge", "status"), RACE_STATUSES)
+def test_a_branch_made_meanwhile_with_the_edit_is_kept(stub: Stub, forge: str, status: int) -> None:
+    """A refused create is answered by reading the branch, not by the status."""
+    stub.race, stub.race_status = EDITED, status
+    with _client(stub, forge) as client:
+        assert _prepare(client) is False
+        tip = stub.repo.branches[BRANCH]
+        stub.race = None
+        assert _prepare(client) is False
+    assert stub.repo.resolve(BRANCH)[PATH] == EDITED
+    assert stub.repo.branches[BRANCH] == tip
+    assert not any("force" in (body or {}) for _, _, body in stub.writes)
+
+
+@pytest.mark.parametrize(("forge", "status"), RACE_STATUSES)
+def test_a_branch_made_meanwhile_without_the_edit_gets_it(
+    stub: Stub, forge: str, status: int
+) -> None:
+    stub.race, stub.race_status = ORIGINAL, status
+    with _client(stub, forge) as client:
+        assert _prepare(client) is True
+    assert stub.repo.resolve(BRANCH)[PATH] == EDITED
+    assert stub.repo.resolve("main")[PATH] == ORIGINAL
+    if forge == "gitlab":
+        assert "start_sha" not in stub.writes[-1][2]
+
+
+@pytest.mark.parametrize(("forge", "status"), RACE_STATUSES)
+def test_a_branch_made_meanwhile_with_other_content_is_refused(
+    stub: Stub, forge: str, status: int
+) -> None:
+    stub.race, stub.race_status = "something else\n", status
+    with _client(stub, forge) as client, pytest.raises(ForgeError) as info:
+        _prepare(client)
+    assert "exists" in info.value.reason
+    _assert_clean(info.value)
+    assert stub.repo.resolve(BRANCH)[PATH] == "something else\n"
 
 
 @pytest.mark.parametrize("forge", FORGES)

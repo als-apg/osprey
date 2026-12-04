@@ -303,7 +303,10 @@ class ForgeClient(ForgeConnection):
 
         A *branch* that already holds *text* in the file is left as it is.
         One whose file is still *base*'s gets the commit (a branch made by an
-        earlier attempt whose commit did not land).
+        earlier attempt whose commit did not land). Whether the branch exists
+        is read before anything is written, never inferred from a refusal; a
+        create the forge refuses because the branch appeared meanwhile is
+        answered by reading it again.
 
         Returns:
             Whether a commit was made.
@@ -314,22 +317,55 @@ class ForgeClient(ForgeConnection):
                 refused or did not answer.
         """
         self._refuse_default(branch, base)
-        current: str | None = base.blob
-        last_commit = base.last_commit
-        start: str | None = base.commit
         if self._tip(branch) is not None:
-            found = self._file(base.path, branch)
-            if found is not None and found[0] == text:
-                return False
-            if found is None or found[1] != base.blob:
-                raise ForgeError(f"branch {branch} exists with other changes to {base.path}")
-            current, last_commit, start = found[1], found[2], None
-        elif not self.gitlab:
-            self._call(
-                "POST",
-                f"{self._github_repo()}/git/refs",
-                payload={"ref": f"refs/heads/{branch}", "sha": base.commit},
-            )
+            return self._commit_onto(branch, base, text, message)
+        try:
+            if not self.gitlab:
+                self._call(
+                    "POST",
+                    f"{self._github_repo()}/git/refs",
+                    payload={"ref": f"refs/heads/{branch}", "sha": base.commit},
+                )
+            else:
+                self._write(branch, base, text, message, base.blob, base.last_commit, base.commit)
+                return True
+        except ForgeError:
+            # Which status a forge gives for a branch that already exists is
+            # not documented; the branch itself is read instead.
+            if not self._appeared(branch):
+                raise
+            return self._commit_onto(branch, base, text, message)
+        self._write(branch, base, text, message, base.blob, base.last_commit, None)
+        return True
+
+    def _appeared(self, branch: str) -> bool:
+        """Whether *branch* exists after a refused create; a failed read counts as no."""
+        try:
+            return self._tip(branch) is not None
+        except ForgeError:
+            return False
+
+    def _commit_onto(self, branch: str, base: FileAtTip, text: str, message: str) -> bool:
+        """Finish an existing *branch*: nothing when it holds *text*, a commit when it is *base*'s."""
+        found = self._file(base.path, branch)
+        if found is not None and found[0] == text:
+            return False
+        if found is None or found[1] != base.blob:
+            raise ForgeError(f"branch {branch} exists with other changes to {base.path}")
+        self._write(branch, base, text, message, found[1], found[2], None)
+        return True
+
+    def _write(
+        self,
+        branch: str,
+        base: FileAtTip,
+        text: str,
+        message: str,
+        current: str,
+        last_commit: str | None,
+        start: str | None,
+    ) -> None:
+        """One commit on *branch* setting *base*'s file to *text*; *start* creates the branch."""
         if self.gitlab:
             action: dict[str, Any] = {
                 "action": "update",
@@ -357,7 +393,6 @@ class ForgeClient(ForgeConnection):
                     "branch": branch,
                 },
             )
-        return True
 
     def open_change(self, branch: str, title: str, body: str) -> str:
         """Open a pull or merge request from *branch* to the default branch and return its URL.
