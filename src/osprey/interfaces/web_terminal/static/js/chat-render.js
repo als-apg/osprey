@@ -76,7 +76,10 @@ const TIMED_FRAMES = new Set(['text', 'delta', 'thinking', 'tool_use', 'tool_res
  * `tool_name` and `tool_name_raw` (`tool_use`; the raw name, prefix intact, is
  * the preferred phrase key), `message` (`error`), `is_error`, `refusal` (a
  * `tool_result` the hooks refused: `{reason, phrase}`, else null), and `decision` (a
- * replayed `tool_result`: `allowed` or `denied`, when its call has one).
+ * replayed `tool_result`: `allowed` or `denied`, when its call has one), and
+ * `turn_key` (a finished `text` or `tool_use` block, live and replayed: the
+ * record's opaque key for it, stamped on the agent entry so the turn can be
+ * reported).
  *
  * @typedef {{ type: string, [key: string]: any }} ChatEvent
  */
@@ -253,10 +256,12 @@ export function createChatRenderer(container, options = {}) {
         agents.set(id, agent);
         chips.set(id, agent);
       }
+      t.stamp(event.turn_key);
       return;
     }
     const chip = t.tool(event);
     if (id) chips.set(id, chip);
+    t.stamp(event.turn_key);
   }
 
   /**
@@ -484,7 +489,9 @@ export function createChatRenderer(container, options = {}) {
           break;
         }
         streamingText = true;
-        ensureTurn().text(event.content ?? '');
+        const t = ensureTurn();
+        t.text(event.content ?? '');
+        t.stamp(event.turn_key);
         break;
       }
       case 'delta': {

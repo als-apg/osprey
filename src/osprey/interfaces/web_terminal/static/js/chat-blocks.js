@@ -307,6 +307,27 @@ export function createAgentEntry() {
 }
 
 /**
+ * Put the record's key for a turn on its agent entry. The key is opaque: the
+ * server computes it, and the entry hands it back when the turn is reported.
+ * The latest keyed block of the entry wins, so the key names its last answer.
+ * @param {HTMLElement} entry
+ * @param {unknown} key
+ */
+export function stampTurnKey(entry, key) {
+  if (typeof key === 'string' && key) entry.dataset.turnKey = key;
+}
+
+/**
+ * The record's key for the turn an agent entry draws, or null when no
+ * finished block of it carried one.
+ * @param {Element} entry
+ * @returns {string | null}
+ */
+export function entryTurnKey(entry) {
+  return /** @type {HTMLElement} */ (entry).dataset?.turnKey || null;
+}
+
+/**
  * A markdown block of the agent's reply. The shared `osprey-md-rendered` class
  * is what the link handling and the markdown styles key on.
  * @returns {HTMLElement}

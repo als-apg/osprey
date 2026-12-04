@@ -10,6 +10,12 @@
  * it is given. The turn's rows are placed and folded into runs by
  * chat-tool-runs.js.
  *
+ * A refused call whose remedy is a deployment admin carries the request the
+ * server offers for it (`refusal.request`); its refusal line keeps the phrase
+ * as written and offers that request beside it. The offer shows only while
+ * Requests are available (requests-boot.js), and its click opens the filing
+ * form synchronously, with no await before it.
+ *
  * @module chat-tool-cards
  */
 
@@ -26,13 +32,22 @@ import {
   toolKey,
   toolLabel,
 } from './chat-tool-vocab.js';
+import { onRequestsChange, requestsAvailable } from './requests-boot.js';
+import { openRequestForm } from './requests-form.js';
 
 /** @typedef {import('./chat-dom.js').WireEvent} WireEvent */
 
 /**
+ * The request the server offers for a refusal: its kind, the facts the refusal
+ * supplies and the subject a duplicate is judged by. Null offers nothing.
+ * @typedef {{ kind: string, facts: Record<string, any>, subject_key: string | null }} RequestOffer
+ */
+
+/**
  * What a refused write's result frame carries: the closed reason and the
- * phrase, which says who can lift the refusal (C-FRAME; set only on an error).
- * @typedef {{ reason: string, phrase: string }} Refusal
+ * phrase, which says who can lift the refusal (C-FRAME; set only on an error),
+ * and the request it offers, if any.
+ * @typedef {{ reason: string, phrase: string, request?: RequestOffer | null }} Refusal
  */
 
 /**
@@ -100,7 +115,101 @@ export function refusalLine(outcome) {
   const line = elem('p', 'op-tool-refusal', phrase);
   line.dataset.reason = String(refusal.reason ?? '');
   line.setAttribute('role', 'note');
+  const offer = requestOffer(refusal.request);
+  if (offer) line.append(offer);
   return line;
+}
+
+/** The offer's label on a refusal that offers Access. */
+export const REQUEST_ACCESS_LABEL = 'Request access';
+
+/** The offer's label on a write the limits database refused. */
+export const REQUEST_CHANNEL_LABEL = 'Request this channel';
+
+/** What the offer says beside its button, per offered kind. */
+export const OFFER_WHY_CHANNEL =
+  "A deployment admin can change the channel's limits. The request carries the channel and the asked value.";
+export const OFFER_WHY_ACCESS =
+  'A deployment admin can grant it. The request carries the refused call.';
+
+/** Every offer drawn and still on the page; shown while Requests are available. */
+const offers = new Set();
+
+/** @type {(() => void) | null} */
+let unsubscribe = null;
+
+/** Show or hide every offer on the page as Requests are or are not available. */
+function syncOffers() {
+  const available = requestsAvailable();
+  for (const offer of offers) {
+    if (!offer.isConnected && offer.dataset.seen === '1') {
+      offers.delete(offer);
+      continue;
+    }
+    if (offer.isConnected) offer.dataset.seen = '1';
+    offer.hidden = !available;
+  }
+  if (offers.size === 0 && unsubscribe) {
+    unsubscribe();
+    unsubscribe = null;
+  }
+}
+
+/**
+ * What the form says the request is about, for a request the server offered.
+ * @param {RequestOffer} request
+ * @returns {string}
+ */
+function offerTitle(request) {
+  const facts = request.facts;
+  if (request.kind === 'machine_data' && facts.channel != null) {
+    return `Limits for ${facts.channel}`;
+  }
+  if (request.kind === 'access' && facts.tool) return `Access to ${facts.tool}`;
+  return '';
+}
+
+/**
+ * The offer a refusal line carries, or null when the refusal offers nothing.
+ * Hidden while Requests are unavailable; a click opens the filing form
+ * prefilled with the offered kind, facts and subject key.
+ * @param {unknown} member - the refusal's `request` member
+ * @returns {HTMLElement | null}
+ */
+function requestOffer(member) {
+  if (!member || typeof member !== 'object') return null;
+  const request = /** @type {RequestOffer} */ (member);
+  if (typeof request.kind !== 'string' || !request.kind) return null;
+  const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
+  const machineData = request.kind === 'machine_data';
+  const button = elem(
+    'button',
+    'osprey-btn primary sm',
+    machineData ? REQUEST_CHANNEL_LABEL : REQUEST_ACCESS_LABEL
+  );
+  button.setAttribute('type', 'button');
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!requestsAvailable()) return;
+    openRequestForm({
+      kind: request.kind,
+      title: offerTitle({ ...request, facts }),
+      facts: structuredClone(facts),
+      subject_key: request.subject_key ?? null,
+      origin: machineData ? 'limits' : 'chip',
+    });
+  });
+  const offer = elem('span', 'op-tool-refusal-offer');
+  const why = elem(
+    'span',
+    'op-tool-refusal-why',
+    machineData ? OFFER_WHY_CHANNEL : OFFER_WHY_ACCESS
+  );
+  offer.append(' ', why, button);
+  offer.hidden = !requestsAvailable();
+  offers.add(offer);
+  if (!unsubscribe) unsubscribe = onRequestsChange(syncOffers);
+  return offer;
 }
 
 /** What a row's decision badge says. */

@@ -16,6 +16,7 @@
 import {
   createAgentEntry,
   createTextBlock,
+  stampTurnKey,
   createThinkingBlock,
   createTurnFooter,
 } from './chat-blocks.js';
@@ -36,6 +37,7 @@ import { createTurnActions } from './chat-tool-runs.js';
  * @property {(chunk: string, piece?: boolean, timing?: { since?: number, durationMs?: number | null }) => void} think - reasoning, whole or streamed; *timing* says when it began (live) or how long it took (replay)
  * @property {(event: WireEvent) => ToolChip} tool - a tool call's row
  * @property {(event: WireEvent) => AgentChip} agent - a subagent call's row
+ * @property {(key: unknown) => void} stamp - the record's key of a finished block of the turn
  * @property {(node: Node) => void} place - close every open block, then append
  * @property {(node: Node) => void} append - append without closing the open text
  * @property {() => void} closeText
@@ -181,6 +183,9 @@ export function createTurn({ renderText, onThinkingEnd }) {
       closeText();
       closeThinking();
       return actions.addAgent(event, renderText);
+    },
+    stamp(key) {
+      stampTurnKey(entry, key);
     },
     place(node) {
       close();

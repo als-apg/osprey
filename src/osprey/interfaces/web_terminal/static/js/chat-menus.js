@@ -4,7 +4,9 @@
  * Three places, registered with the shell's place dispatcher (place-menu.js):
  *
  *   a message  — a user or assistant entry: Copy (its rendered text) and
- *                Quote in prompt (a Markdown quote at the composer's caret).
+ *                Quote in prompt (a Markdown quote at the composer's caret);
+ *                on a finished agent turn, Report this answer (an Agent
+ *                request naming the turn), while Requests are available.
  *   a run      — the row of a script run (an `execute` call): the run's rows
  *                from artifact-verbs.js, the ones its sidebar row offers.
  *   the log    — the space between messages: Scroll to latest, Export
@@ -26,6 +28,9 @@
 import { registerPlace } from './place-menu.js';
 import { heldRun } from './sidebar-artifact-listing.js';
 import { runMenuItems } from './artifact-verbs.js';
+import { entryTurnKey } from './chat-blocks.js';
+import { requestsAvailable } from './requests-boot.js';
+import { openRequestForm } from './requests-form.js';
 
 /** @typedef {import('/design-system/js/context-menu.js').MenuItem} MenuItem */
 
@@ -37,6 +42,20 @@ const RUN_ROW = '.op-tool[data-tool="execute"][data-call-id]';
 
 /** Targets inside a run row where the browser keeps its own menu. */
 const RUN_DECLINE = 'a, input, select, textarea, pre, code, .op-card';
+
+/** What "Sent with the request" says an answer report carries. */
+export const REPORT_ATTACHED =
+  "This answer's text and its tool call. Nothing else from the conversation is sent.";
+
+/**
+ * The form prefill that reports the agent turn `turnKey` names. The server
+ * reads the turn from the record and attaches it; the browser sends the key only.
+ * @param {string} turnKey
+ * @returns {import('./requests-form.js').RequestPrefill}
+ */
+export function reportPrefill(turnKey) {
+  return { kind: 'agent', origin: 'turn', turn_key: turnKey, attached: [REPORT_ATTACHED] };
+}
 
 /** Targets inside which the browser keeps its own menu. */
 const DECLINE =
@@ -175,7 +194,7 @@ export function installChatMenus({ messages, textarea, scrollToBottom, onNewSess
     build: (el, event) => {
       if (declines(el, event)) return [];
       const text = messageText(el);
-      return /** @type {MenuItem[]} */ ([
+      const items = /** @type {MenuItem[]} */ ([
         { label: 'Copy', disabled: !text, run: () => void copyText(text) },
         {
           label: 'Quote in prompt',
@@ -183,6 +202,14 @@ export function installChatMenus({ messages, textarea, scrollToBottom, onNewSess
           run: () => quoteInto(textarea, text),
         },
       ]);
+      const turnKey = el.classList.contains('assistant') ? entryTurnKey(el) : null;
+      if (turnKey && requestsAvailable()) {
+        items.push(
+          { divider: true },
+          { label: 'Report this answer', run: () => void openRequestForm(reportPrefill(turnKey)) }
+        );
+      }
+      return items;
     },
   });
 
