@@ -215,6 +215,21 @@ REFUSING: dict[str, list[list[str]]] = {
     "facility import relations": [
         ["facility", "import", "relations", "{export}", "--layer", "cables", "--repo", "{repo}"]
     ],
+    "facility export mml": [
+        [
+            "facility",
+            "export",
+            "mml",
+            "--ring",
+            "ring",
+            "--mode",
+            "mode",
+            "--out",
+            "{out}",
+            "--repo",
+            "{repo}",
+        ]
+    ],
     "scaffold ci": [["scaffold", "ci", "--force", "--repo", "{repo}"]],
     "scaffold systemd": [["scaffold", "systemd", "--force", "--repo", "{repo}"]],
     "scaffold tiers": [["scaffold", "tiers", "--force", "--repo", "{repo}"]],
