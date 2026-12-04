@@ -14,6 +14,7 @@ import io
 import json
 import shutil
 import struct
+import sys
 from pathlib import Path
 
 import pytest
@@ -725,20 +726,42 @@ def test_write_puts_the_files_into_the_folder(facility: Path, tmp_path: Path) ->
         assert path.read_bytes() == result.files()[path.name]
 
 
+#: The audit events of a child process being started.
+_CHILD_EVENTS = frozenset(
+    {
+        "subprocess.Popen",
+        "os.fork",
+        "os.forkpty",
+        "os.posix_spawn",
+        "os.spawn",
+        "os.exec",
+        "os.system",
+    }
+)
+
+
 def test_the_generator_changes_nothing_in_the_model_and_runs_no_program(
     facility: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = {p: p.read_bytes() for p in facility.rglob("*") if p.is_file()}
     monkeypatch.setenv("PATH", "")
 
-    def no_program(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the generator started a program")
+    started: list[str] = []
+    watching = [True]
 
-    import subprocess
+    def record_child(event: str, _args: tuple[object, ...]) -> None:
+        if watching[0] and event in _CHILD_EVENTS:
+            started.append(event)
 
-    monkeypatch.setattr(subprocess, "run", no_program)
-    monkeypatch.setattr(subprocess, "Popen", no_program)
-    _run(facility)
+    # The interpreter's audit events name every way a child starts, and reach
+    # no other test: nothing of the standard library is replaced. A hook
+    # cannot be removed; this one records nothing once the run is over.
+    sys.addaudithook(record_child)
+    try:
+        _run(facility)
+    finally:
+        watching[0] = False
+    assert started == [], "the generator started a program"
     after = {p: p.read_bytes() for p in facility.rglob("*") if p.is_file()}
     assert after == before
 
