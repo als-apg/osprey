@@ -687,6 +687,7 @@ def _child_env(
 ) -> dict[str, str]:
     from osprey.agent_record import service
     from osprey.deployment.compose_generator import agent_record_host_projects_dir
+    from osprey.requests.config import requests_settings
     from osprey.utils.workspace import RECORD_DIR_RELPATH, SPOOL_DIR_RELPATH
 
     verifier, secrets = _service_secrets(repo_root)
@@ -707,6 +708,13 @@ def _child_env(
             service.HOST_PROJECTS_ENV: str(host_projects),
         }
     )
+    # The mirror's token, as the stack's agent-record gets it: from the file
+    # the last start copied it into. The person's own environment, inherited
+    # above, still answers when no start has written one.
+    token_env = requests_settings(config).token_env
+    token = creds.mirror_token(repo_root, config)
+    if token_env and token is not None:
+        env[token_env] = token
     return env
 
 

@@ -6,6 +6,7 @@
       PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_defaults_golden.py
 -#}
 {%- import "services/_env_axis.j2" as hostenv -%}
+{%- import "services/_ca_bundles.j2" as ca -%}
 # agent-record: the one writer of this deployment's agent record. It ingests
 # what every source appends to the spool, tails the Claude Code transcripts of
 # every terminal and dispatch worker, and answers the record's read API. The
@@ -36,9 +37,9 @@ services:
     restart: unless-stopped
     # Its own credential files at the repo root and nothing else: the verifier
     # of every login and the set of secrets ingest scrubs, plus its store
-    # account when the record lives in ClickHouse. `osprey build` and
-    # `osprey up` write them before compose reads them. No credential file is
-    # mounted.
+    # account when the record lives in ClickHouse and the tracker mirror's
+    # token when requests are mirrored. `osprey build` and `osprey up` write
+    # them before compose reads them. No credential file is mounted.
     env_file:
 {%- for env_file in rec.env_files %}
       - {{ env_file }}
@@ -59,6 +60,15 @@ services:
       OSPREY_AGENT_RECORD_CLICKHOUSE_URL: {{ rec.clickhouse.url }}
 {%- endif %}
       TZ: {{ (system | default({}, true)).timezone | default("UTC", true) }}
+{%- if rec.mirror %}
+{%- for entry in rec.mirror.ca_env %}
+{%- if loop.first %}
+      # The deployment's CA bundles, for the mirror's calls to {{ rec.mirror.tracker }};
+      # each file is mounted read-only at the same path below.
+{%- endif %}
+      {{ entry.name }}: {{ entry.path | replace("$", "$$") | tojson }}
+{%- endfor %}
+{%- endif %}
 {{- hostenv.passthrough(svc) }}
     # Published on loopback only: readers on this host and the web tier reach
     # the read API there; nothing else may.
@@ -75,6 +85,9 @@ services:
 {%- for root in rec.volume_roots %}
       - {{ root.volume }}:{{ rec.transcripts_dir }}/{{ root.root }}:ro
 {%- endfor %}
+{%- if rec.mirror %}
+{{- ca.mounts(rec.mirror.ca_bundles) }}
+{%- endif %}
     networks:
       - osprey-network
     healthcheck:

@@ -6098,9 +6098,19 @@ def _ensure_agent_record_credentials(config: dict, repo_root: Path | str) -> Non
     )
 
     try:
-        report = ensure_agent_record_credentials(repo_root, config, reader_keys=True)
+        # The mirror's token is read from the environment of the person who
+        # starts the stack, and copied into a file only agent-record lists.
+        report = ensure_agent_record_credentials(
+            repo_root, config, reader_keys=True, mirror_environ=os.environ
+        )
     except ValueError as exc:
         raise RuntimeError(str(exc)) from exc
+    if report.mirror_token_missing is not None:
+        named = report.mirror_token_missing or "(requests.mirror.token_env is unset)"
+        _warn_fact(
+            f"requests are not mirrored: no token in {named} in this shell; "
+            "export it and run `osprey up` again"
+        )
     for name, set_aside in report.withdrawn:
         _report_fact(f"record reader {name}: withdrawn, key file set aside → {set_aside}")
     for name in report.reader_keys:

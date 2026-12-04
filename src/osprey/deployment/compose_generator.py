@@ -1709,6 +1709,53 @@ def _resolve_agent_record_render_context(config):
         "volume_roots": volume_roots,
         "terminal_volumes": terminal_volumes,
         "clickhouse": _resolve_agent_record_clickhouse_context(config),
+        "mirror": _resolve_agent_record_mirror_context(config),
+    }
+
+
+#: The env-chain variables naming a CA bundle the record service's tracker
+#: client reads: Python's ssl module and requests.
+AGENT_RECORD_CA_ENV_NAMES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
+
+
+def _resolve_agent_record_mirror_context(config):
+    """What agent-record needs for its first outbound call: the tracker mirror.
+
+    ``None`` unless ``requests.mirror.tracker`` is set. The token file joins
+    agent-record's ``env_files`` through
+    :func:`~osprey.agent_record.credentials.owner_files`; the proxy variables
+    reach it, as every service, through the invocation's proxy override
+    (:func:`osprey.deployment.proxy_env.compose_proxy_override`). What this
+    adds is the deployment's CA bundles: each of
+    :data:`AGENT_RECORD_CA_ENV_NAMES` the env chain sets to a file on this
+    host, handed over under its name and bind-mounted read-only at the same
+    path. A path naming no file is left out: the image's own bundle is then
+    used, where a missing one would stop the tracker client at construction.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :return: ``tracker`` (its display name), ``ca_env`` (``name``, ``path``)
+        and ``ca_bundles`` (the host paths, in mount order), or ``None``
+    :rtype: dict | None
+    """
+    from osprey.requests.config import requests_settings
+
+    settings = requests_settings(config or {})
+    if settings.mirror is None:
+        return None
+    try:
+        chain = dotenv.merge_chain(resolve_repo_root(config or {}))
+    except (OSError, UnicodeDecodeError):
+        chain = {}
+    ca_env = [
+        {"name": name, "path": chain[name]}
+        for name in AGENT_RECORD_CA_ENV_NAMES
+        if chain.get(name) and os.path.isfile(chain[name])
+    ]
+    return {
+        "tracker": settings.mirror_tracker,
+        "ca_env": ca_env,
+        "ca_bundles": list(dict.fromkeys(entry["path"] for entry in ca_env)),
     }
 
 
@@ -2711,6 +2758,53 @@ def _rewrite_staged_config(out_dir, transform):
         document = yaml_loader.safe_load(f) or {}
     with open(staged_path, "w", encoding="utf-8") as f:
         yaml_loader.safe_dump(transform(document), f, default_flow_style=False, sort_keys=False)
+
+
+def without_request_standing(document):
+    """A copy of config *document* without ``deployment.request_standing``.
+
+    The build writes that map into the deployment's render and its image copy,
+    the configs the record service loads, and into no service's staged copy. A
+    redeploy stages its copies from a render that already carries it, so the
+    staging takes it out again. A ``deployment`` left empty is dropped with it.
+
+    :param document: A parsed ``config.yml``.
+    :type document: dict
+    :rtype: dict
+    """
+    from osprey.agent_record.identities import REQUEST_STANDING_KEY
+
+    staged = dict(document) if isinstance(document, dict) else {}
+    deployment = staged.get("deployment")
+    if not isinstance(deployment, dict) or REQUEST_STANDING_KEY not in deployment:
+        return staged
+    remainder = {key: value for key, value in deployment.items() if key != REQUEST_STANDING_KEY}
+    if remainder:
+        staged["deployment"] = remainder
+    else:
+        staged.pop("deployment")
+    return staged
+
+
+def _unstage_request_standing(out_dir):
+    """Take ``deployment.request_standing`` out of the ``config.yml`` staged into *out_dir*.
+
+    Only a staged copy that carries the map is rewritten; any other, and a
+    context with no staged file, is left byte for byte as it is.
+
+    :param out_dir: The service's output directory.
+    :type out_dir: str
+    """
+    from osprey.agent_record.identities import REQUEST_STANDING_KEY
+
+    staged_path = os.path.join(out_dir, "config.yml")
+    if not os.path.isfile(staged_path):
+        return
+    with open(staged_path, encoding="utf-8") as f:
+        document = yaml_loader.safe_load(f) or {}
+    deployment = document.get("deployment") if isinstance(document, dict) else None
+    if isinstance(deployment, dict) and REQUEST_STANDING_KEY in deployment:
+        _rewrite_staged_config(out_dir, without_request_standing)
 
 
 #: The deployed machines a bridged container that drives the target reaches by
@@ -7282,6 +7376,7 @@ def setup_build_dir(
         # the login→tier map whichever of them wrote it.
         _stage_login_tiers(config, source_dir, out_dir, login_tiers, service_key=service_key)
         _stage_in_network_gateways(config, source_dir, out_dir, service_key=service_key)
+        _unstage_request_standing(out_dir)
 
     return compose_filepath
 
