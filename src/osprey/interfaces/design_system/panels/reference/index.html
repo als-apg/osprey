@@ -84,6 +84,10 @@
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .master-detail-demo { position: relative; display: flex; height: 560px; }
   .edge-demo { display: flex; height: 220px; }
+  .list-detail-demo .osprey-list-detail {
+    --osprey-list-detail-width: 100%;
+    --osprey-list-detail-height: 520px;
+  }
   .edge-demo .osprey-card { flex: 1 1 auto; }
 
   .metric {
@@ -385,6 +389,56 @@
     </div>
   </section>
 
+  <section class="osprey-card" id="list-detail-dialog">
+    <header class="osprey-card-head"><span class="osprey-card-title">List/detail dialog</span>
+      <span class="osprey-card-sub">list-detail-dialog.js · the frame drawn in place; Open shows it as a modal</span>
+      <button class="osprey-btn sm" type="button" id="demo-list-detail-open">Open</button></header>
+    <div class="list-detail-demo">
+      <div class="osprey-list-detail" role="group" aria-labelledby="demo-ld-title">
+        <div class="osprey-list-detail-head">
+          <h2 class="osprey-list-detail-title" id="demo-ld-title">Messages</h2>
+          <div class="osprey-list-detail-sub">2 unread · sent to the operators</div>
+          <div class="osprey-list-detail-actions"><button class="osprey-btn primary sm" type="button">New</button></div>
+          <button class="osprey-btn sm" type="button">Close</button>
+        </div>
+        <div class="osprey-list-detail-body">
+          <div class="osprey-list-detail-list">
+            <div class="osprey-list-detail-rows" role="listbox" aria-label="Messages">
+              <div class="osprey-list-head" role="presentation">Open · 2</div>
+              <div class="osprey-list-row multiline unread" role="option" aria-selected="false" tabindex="0" data-icon="message">
+                <div class="osprey-list-line"><span class="osprey-list-title">Read access to the logbook</span><time>09:12</time></div>
+                <div class="osprey-list-meta">waiting · access</div>
+              </div>
+              <div class="osprey-list-row multiline" role="option" aria-selected="true" tabindex="-1" data-icon="wrench">
+                <div class="osprey-list-line"><span class="osprey-list-title">Raise the corrector limit</span><time>Tue</time></div>
+                <div class="osprey-list-meta">waiting · limits</div>
+              </div>
+              <div class="osprey-list-head" role="presentation">Closed</div>
+              <div class="osprey-list-meta" role="presentation">None.</div>
+            </div>
+          </div>
+          <section class="osprey-detail">
+            <div class="osprey-detail-head">
+              <span class="osprey-detail-title">Raise the corrector limit</span>
+              <span class="osprey-detail-desc">from an operator · Tue 14:02</span>
+            </div>
+            <div class="osprey-detail-body">
+              <div class="osprey-detail-section">
+                <span class="osprey-kicker">Why</span>
+                <p>The orbit correction needs more than the present limit allows.</p>
+              </div>
+            </div>
+            <div class="osprey-detail-foot">
+              <span class="osprey-pending-line" role="status">1 pending</span>
+              <button class="osprey-btn" type="button">Decline</button>
+              <button class="osprey-btn primary" type="button">Accept</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="edge-demo" id="edge-tab">
     <section class="osprey-card">
       <header class="osprey-card-head"><span class="osprey-card-title">Edge tab</span></header>
@@ -410,6 +464,7 @@
   import { wireDisclosures } from '/design-system/js/components/disclosure.js';
   import { wireSegmented } from '/design-system/js/components/segmented.js';
   import '/design-system/js/components/osprey-machine-map.js';
+  import { openListDetailDialog } from '/design-system/js/list-detail-dialog.js';
   import { markPageReady } from '/design-system/js/page-ready.js';
 
   document.querySelectorAll('[data-demo-seg]').forEach((seg) => wireSegmented(seg, () => {}));
@@ -453,6 +508,40 @@
     document.getElementById('demo-sector').textContent = `Sector ${event.detail.region}`;
   });
   render(1);
+  // The list/detail dialog: icons for the drawn rows, and Open for the live one.
+  document.querySelectorAll('.list-detail-demo [data-icon]').forEach((row) => {
+    row.querySelector('.osprey-list-line')?.prepend(icon(row.dataset.icon));
+  });
+  const demoMessages = [
+    { id: 'm1', icon: 'message', title: 'Read access to the logbook', time: '09:12', meta: 'waiting · access', unread: true },
+    { id: 'm2', icon: 'wrench', title: 'Raise the corrector limit', time: 'Tue', meta: 'waiting · limits' },
+    { id: 'm3', icon: 'users', title: 'Add a login for a visitor', time: 'Mon', meta: 'answered · access' },
+  ];
+  document.getElementById('demo-list-detail-open').addEventListener('click', () => {
+    openListDetailDialog({
+      title: 'Messages',
+      subtitle: 'sent to the operators',
+      emptyDetail: { icon: 'message', message: 'Select a message to read it.' },
+      renderDetail: (id, { head, body, foot }, api) => {
+        const message = demoMessages.find((m) => m.id === id);
+        head.innerHTML = '<span class="osprey-detail-title"></span><span class="osprey-detail-desc"></span>';
+        head.firstElementChild.textContent = message.title;
+        head.lastElementChild.textContent = message.meta;
+        body.innerHTML = '<div class="osprey-detail-section"><span class="osprey-kicker">Why</span><p>A sample body.</p></div>';
+        const edit = document.createElement('button');
+        edit.className = 'osprey-btn';
+        edit.type = 'button';
+        edit.textContent = 'Edit';
+        edit.addEventListener('click', () => api.setPending('1 pending'));
+        foot.append(edit);
+        api.setUnread(id, false);
+      },
+    }).setItems([
+      { label: 'Open · 2', items: demoMessages.slice(0, 2) },
+      { label: 'Closed', items: demoMessages.slice(2) },
+    ]);
+  });
+
   // The markup declares the mark pending; the specimens are drawn, so the page can be driven.
   markPageReady();
 </script>

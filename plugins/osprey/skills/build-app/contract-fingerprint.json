@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-828-g23fdd124bf",
+  "reviewed_against": "2026.11.1-949-g878a7bda99",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "fe6a5f5f0dbe35893cb49c5badcff7c4b8233504d4d8d2dd6e205edc7c323c4f",
@@ -23,7 +23,7 @@
     "interfaces/design_system/panels/validator.py": "3dae45d6178802849d741e7c8a452a68b5c97c6d7257b32c5896bfdfc0b05506",
     "interfaces/design_system/panels/page_ready.py": "c1bcd312a0ff7403a75c73a8f60add70825d6067c89b6a76db69fa93458ed084",
     "bluesky_tool_names.py": "b8273dc28937bf02ce8b3d113993cccceee30603a21ac244eec28f0a7ecb8ee0",
-    "interfaces/design_system/static/css/primitives.css": "bc33e961c2b5c52e25b27d2bf03d48f3c73534cdbeb0ff526e6f4b574a2b77ef",
+    "interfaces/design_system/static/css/primitives.css": "e42808486ff1d935d5219fd591a93651ad6ef4629380077ee2a9e70f6b1cb08a",
     "apps/sdk/testing/__init__.py": "9ff665f654bdae7af959631c7aaa991b74116e84357184a4d9c1763423911c92",
     "interfaces/design_system/static/js/page-ready.js": "0e0d8dc51d0b2573cd3cff98cc78e93fa809aa463263ff7be4a7a32c66f19a94",
     "interfaces/web_terminal/static/js/panel-iframe-sync.js": "3bdbe2bbb5eb24413d0cc7935479beb0b559b9e94afb2d5689fad968dedea0d0",

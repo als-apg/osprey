@@ -484,6 +484,7 @@ The JS modules (ES modules unless noted; each has a `.test.mjs` in
 | `loading.js` | `loadingBar({label, edge})`, `setLoadingProgress(bar, fraction \| null)`, `loadingState({text, bar, compact})`, `LOADING_MARK_PATH` | Builds the loading bar and the loading state of the row above. A bar with a `label` is a `progressbar`; without one it is decoration beside text that says the same. `setLoadingProgress` makes a bar fill, and `null` returns it to the sweep. The caller places the state and owns its live region. |
 | `info-popover.js` | `openInfoPopover(anchor, {title, text, rows: [{label, value, copy}]})` → `{close}` | One body-level info popover per page on `popover.js` (`below-end`, `role=dialog`). Rows are a definition list; `copy: true` adds a Copy button (`clipboard.js`) that shows a check mark for a moment. A second open on the same anchor closes it. |
 | `content-strip.js` | `createContentStrip(host, {groups: [{id, items: [{id, icon, title, detail, mode, pressed}]}], onAction, label})` → `{show, hide, setPressed, destroy}` | Renders the strip into `host` (made `position: relative` when it is static). `show()` makes it visible for about 3 s. A mode toggles `aria-pressed`, one per group, and calls `onAction(id, pressed)`; an action calls `onAction(id)`. A mode marked `pressed` is its group's default, and that group is a radio set. While a mode other than the default is pressed, the strip stays visible. `setPressed` follows the content without a callback. |
+| `list-detail-dialog.js` | `openListDetailDialog({title, subtitle, listLabel, opener, renderActions, renderListHead, renderDetail, renderNone, emptyList, emptyDetail, onSelect, beforeClose, onClose})` → `{root, dialog, setItems, setListState, select, selected, setUnread, setDetailState, setPending, setSubtitle, refresh, close, isOpen}` | The list/detail dialog of §13 on `document.body`; it knows nothing about its items. `setItems` takes rows `{id, title, icon, time, meta, unread}` or groups `{label, items, empty}` (a group's list head over its rows); a list with no rows shows `emptyList`, and the selection is kept while its row is there. The list is one tab stop (roving tabindex); a click, ArrowUp, ArrowDown, Home and End select and the detail follows the selection. `renderDetail(id, {head, body, foot}, api)` fills the detail; with nothing selected it shows `renderNone` or `emptyDetail`, and an empty head or foot is hidden. `setListState` and `setDetailState` put a `panel-state.js` state (loading, error) in a pane; the list starts loading. `setPending(text)` puts the `.osprey-pending-line` first in the foot, and a new selection clears it. Focus moves in on open (the list's tab stop, else the frame), Tab wraps (`focus-trap.js`), Escape closes on a capture-phase `document` listener (ahead of bubble-phase Escapes), as do Close and a press on the scrim; `beforeClose` returning false keeps it open. Focus returns to `opener` (default: what had focus at open) when it is still in the page. |
 
 ## 10. Embedding: how a panel page follows the hub
 
@@ -897,6 +898,24 @@ at the top) and an `.osprey-panel-sidebar-foot` (selection actions and an
 `.osprey-detail-body` of `.osprey-detail-section`s, and an
 `.osprey-detail-foot` whose `.osprey-pending-line` counts the unapplied edits
 before its buttons.
+
+### List/detail dialog [List/detail dialog]
+
+The modal form of master-detail, built by `list-detail-dialog.js` (§9): an
+`.osprey-dialog-scrim` (`--z-modal`) holding an `.osprey-list-detail` frame,
+980 × 640 px at most (`--osprey-list-detail-width`,
+`--osprey-list-detail-height`). Its `.osprey-list-detail-head` carries the
+`.osprey-list-detail-title`, a `.osprey-list-detail-sub` second line, the
+`.osprey-list-detail-actions` and Close. Under it the
+`.osprey-list-detail-body` sets the `.osprey-list-detail-list` (a 290 px well,
+`--osprey-list-detail-list-width`, with an optional
+`.osprey-panel-sidebar-head` of filters over the `.osprey-list-detail-rows`
+listbox) beside an `.osprey-detail` with its head, body, foot and pending
+line. Rows are `.osprey-list-row.multiline` under `.osprey-list-head`s: an
+`.osprey-list-line` (icon, `.osprey-list-title`, `time`) over an
+`.osprey-list-meta` line; `.osprey-list-row.unread` bolds the title behind an
+accent dot. Loading, empty and error are the `.osprey-state` of
+`panel-state.js`, in either pane.
 
 ### Step list [Step list]
 

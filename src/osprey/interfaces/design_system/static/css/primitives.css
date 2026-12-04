@@ -797,6 +797,8 @@ button.osprey-search {
 .osprey-crumb[hidden],
 .osprey-crumb-sep[hidden],
 .osprey-search[hidden],
+.osprey-detail-head[hidden],
+.osprey-detail-foot[hidden],
 .osprey-count[hidden] {
   display: none;
 }
@@ -2149,6 +2151,143 @@ select.osprey-field-input {
   color: var(--color-warning);
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* List/detail dialog (`list-detail-dialog.js`): a modal frame over a
+   `.osprey-dialog-scrim`. The frame is a head (title, a second line, the
+   caller's actions and Close) over a body of two panes: the list
+   (`.osprey-list-detail-list`, an optional `.osprey-panel-sidebar-head` over
+   the `.osprey-list-detail-rows` listbox of `.osprey-list-row.multiline`
+   rows under `.osprey-list-head`s) and an `.osprey-detail`. A row's first
+   line is an `.osprey-list-line` (icon, title, time), its second an
+   `.osprey-list-meta`; `.unread` bolds the title behind an accent dot. */
+.osprey-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay-black-70);
+}
+
+.osprey-list-detail {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(var(--osprey-list-detail-width, 980px), calc(100vw - 48px));
+  height: min(var(--osprey-list-detail-height, 640px), calc(100vh - 64px));
+  overflow: hidden;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-dialog);
+}
+
+.osprey-list-detail:focus {
+  outline: none;
+}
+
+.osprey-list-detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--surface-hairline);
+}
+
+.osprey-list-detail-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.osprey-list-detail-sub {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.osprey-list-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.osprey-list-detail-body {
+  display: grid;
+  grid-template-columns: var(--osprey-list-detail-list-width, 290px) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.osprey-list-detail-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface-well);
+  border-right: 1px solid var(--surface-hairline);
+}
+
+.osprey-list-detail-list > .osprey-panel-sidebar-head {
+  background: inherit;
+}
+
+.osprey-list-detail-rows {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2);
+}
+
+.osprey-list-detail-rows > .osprey-list-row {
+  cursor: pointer;
+}
+
+.osprey-list-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.osprey-list-line > time {
+  margin-left: auto;
+}
+
+.osprey-list-meta {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.osprey-list-detail-rows > .osprey-list-meta {
+  padding: 2px var(--space-2);
+}
+
+.osprey-list-row.unread .osprey-list-title {
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+}
+
+.osprey-list-row.unread .osprey-list-title::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  vertical-align: 1px;
 }
 
 /* Step list: aligned action rows, each index · include switch · name and
