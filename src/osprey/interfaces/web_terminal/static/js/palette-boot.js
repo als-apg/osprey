@@ -49,6 +49,7 @@ import { getTheme, modeOf, toggleTheme } from '/design-system/js/theme-manager.j
 import { hintFor, matcherFor } from './key-bindings.js';
 import { pickAppearance } from './more-menu.js';
 import { isFeedbackModalOpen } from './feedback-modal.js';
+import { isRequestsDialogOpen, openRequests, requestsAvailable } from './requests-boot.js';
 import {
   ARTIFACTS_BASE,
   SESSION_LIST_PATH,
@@ -230,6 +231,15 @@ function buildPaletteDeps() {
   ]) {
     actions.push({ label: `Appearance: ${label}`, run: () => pickAppearance(want) });
   }
+  // Requests: offered only while the count read says they are available here.
+  if (requestsAvailable()) {
+    actions.push({
+      label: 'Open Requests',
+      run: () => {
+        openRequests({ opener: document.getElementById('panel-requests-btn') });
+      },
+    });
+  }
   // On-demand tour entry — works regardless of the web.tour invite policy.
   actions.push({ label: 'Take the tour', run: () => startTour() });
   // It opens on the session the card is on when picked.
@@ -352,6 +362,8 @@ export function initCommandPalette() {
       // is its territory (e.g. a text field inside it), not the palette's. Bail
       // without preventDefault/stopPropagation so nothing here is consumed.
       if (isFeedbackModalOpen()) return;
+      // The same for the Requests dialog: its fields own the chord while open.
+      if (isRequestsDialogOpen()) return;
 
       // macOS: Cmd+K from anywhere in the top document. Elsewhere Ctrl+K, but
       // only OUTSIDE the terminal — inside, Ctrl+K stays readline kill-line.

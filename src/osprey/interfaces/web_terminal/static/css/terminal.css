@@ -2693,3 +2693,35 @@ html[data-sidebar="collapsed"][data-boot="loading"] .sidebar-sections::before {
     animation: none;
   }
 }
+
+/* A refusal's request offer: one sentence and the button, on a line of its own
+   under the refusal phrase (chat-tool-cards.js). */
+.op-tool-refusal-offer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.op-tool-refusal-offer[hidden] {
+  display: none;
+}
+
+.op-tool-refusal-why {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.op-tool-refusal-offer .osprey-btn {
+  flex: none;
+}
+
+/* The Requests count asks for attention: the accent fill, as the primary button. */
+.sidebar #panel-requests-badge {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}

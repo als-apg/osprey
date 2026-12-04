@@ -41,8 +41,9 @@ const primitivesCss = readFileSync(
   'utf8'
 );
 
-/** The three footer controls, top to bottom, with their visible names. */
+/** The footer controls, top to bottom, with their visible names. */
 const FOOTER_CONTROLS = [
+  ['#panel-requests-btn', 'Requests'],
   ['#panel-docs-link', 'Docs'],
   ['#panel-feedback-btn', 'Feedback'],
   ['#more-btn', 'More'],
@@ -122,12 +123,13 @@ describe('sidebar footer markup', () => {
     expect(footer.querySelector('.panel-rail-button')).toBeNull();
   });
 
-  test('holds Docs, Feedback, Sign out and More, in that order', () => {
+  test('holds Requests, Docs, Feedback, Sign out and More, in that order', () => {
     const footer = parseFooter();
 
     // The raw template still carries the Jinja-gated Sign out row; a render
-    // without a signed-in user drops it and the other three keep their order.
+    // without a signed-in user drops it and the others keep their order.
     expect(Array.from(footer.children, (child) => child.id)).toEqual([
+      'panel-requests-btn',
       'panel-docs-link',
       'panel-feedback-btn',
       'logout-btn',
@@ -155,6 +157,22 @@ describe('sidebar footer markup', () => {
     // send an air-gapped control room to an unreachable public site.
     expect(link.hasAttribute('href')).toBe(false);
     expect(link.hasAttribute('hidden')).toBe(true);
+  });
+
+  test('ships the Requests row hidden, with a dialog popup and an empty badge', () => {
+    // requests-boot.js shows it only while the count read answers: a terminal
+    // without a signed-in person, or with Requests off, never shows it.
+    const button = qs(parseFooter(), '#panel-requests-btn', HTMLButtonElement);
+
+    expect(button.getAttribute('type')).toBe('button');
+    expect(button.hasAttribute('hidden')).toBe(true);
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button.getAttribute('aria-label')).toBe('Requests');
+    expect(qs(button, '.osprey-nav-icon').getAttribute('aria-hidden')).toBe('true');
+    const badge = qs(button, '#panel-requests-badge');
+    expect(badge.classList.contains('osprey-nav-badge')).toBe(true);
+    expect(badge.hasAttribute('hidden')).toBe(true);
+    expect(badge.textContent).toBe('');
   });
 
   test('exposes a Feedback button with an accessible name', () => {

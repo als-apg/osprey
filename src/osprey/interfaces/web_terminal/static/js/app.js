@@ -52,6 +52,7 @@ import { initControlTargetChip } from './control-target-chip.js';
 import { insertPrompt } from './first-contact.js';
 import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
+import { initRequests } from './requests-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
 import { initSidebarTarget } from './sidebar-target.js';
 import {
@@ -192,6 +193,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   initSurfaceFollowUps();
   initControlSystemBlock();
   initFeedbackDialog();
+  // The sidebar foot's Requests row and its count; it never throws.
+  initRequests();
   initDrawerTriggerHighlight();
   initSettings();
   initMemoryGallery();

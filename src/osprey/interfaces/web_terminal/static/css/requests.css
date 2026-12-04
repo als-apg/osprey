@@ -1,0 +1,341 @@
+/* Requests dialog — the request-specific parts inside the list/detail shell.
+ *
+ * The frame, rows, selection and unread mark are the design system's
+ * (`.osprey-list-detail`, primitives.css); this file draws only what a request
+ * adds: the state chip, the meta line, the facts, a Problem's session
+ * context, the mirror line, the thread and the foot's sentence and reply.
+ * Every value is a design-system token (tests/interfaces/design_system/
+ * test_hygiene.py); light and dark come from [data-theme] on <html>.
+ */
+
+.rq-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rq-state {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-full);
+  border: 1px solid currentColor;
+  color: var(--text-muted);
+}
+
+.rq-state[data-s='waiting'] {
+  color: var(--color-warning);
+}
+
+.rq-state[data-s='accepted'] {
+  color: var(--color-accent);
+}
+
+.rq-state[data-s='live'] {
+  color: var(--color-success);
+}
+
+.rq-detail-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-semibold);
+}
+
+.rq-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.rq-section {
+  margin-top: var(--space-4);
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.rq-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 130px) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-md);
+}
+
+.rq-facts dt {
+  color: var(--text-secondary);
+}
+
+.rq-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.rq-context {
+  margin: 0 0 var(--space-2);
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-default);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--surface-well);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.rq-mirror {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-md);
+}
+
+.rq-mirror a {
+  color: var(--color-accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.rq-mirror .osprey-ic {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+}
+
+.rq-mirror-where {
+  color: var(--text-secondary);
+}
+
+.rq-mirror.failed {
+  color: var(--color-warning);
+}
+
+.rq-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rq-ev {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.rq-ev::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--border-default);
+}
+
+.rq-msg {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--surface-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  font-size: var(--text-md);
+}
+
+.rq-msg.mine {
+  border-color: transparent;
+  background: var(--surface-selected);
+}
+
+.rq-msg-who {
+  margin-bottom: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.rq-msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The foot: the sentence on its own line, the reply and buttons below. */
+.rq-say {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.rq-say.flash {
+  color: var(--color-warning);
+}
+
+.rq-actions {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rq-reply {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h);
+  box-sizing: border-box;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-well);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.rq-reply:focus {
+  outline: 2px solid var(--surface-focus);
+  border-color: var(--color-accent);
+}
+
+/* The filing form (requests-form.js), drawn in the detail pane. */
+.rq-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rq-kinds {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.rq-kind {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 86px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
+  cursor: pointer;
+}
+
+.rq-kind:hover {
+  background: var(--accent-tint-06);
+}
+
+.rq-kind:focus-visible {
+  outline: 2px solid var(--surface-focus);
+}
+
+.rq-kind[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--accent-tint-10);
+}
+
+.rq-kind b {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.rq-kind span {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: var(--leading-snug);
+}
+
+.rq-kind .osprey-ic {
+  width: 14px;
+  height: 14px;
+}
+
+.rq-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.rq-field input,
+.rq-field textarea {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface-well);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.rq-field input:focus,
+.rq-field textarea:focus {
+  outline: 2px solid var(--surface-focus);
+  border-color: var(--color-accent);
+}
+
+.rq-field textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
+.rq-sent .rq-section {
+  margin-top: 0;
+}
+
+.rq-sent-note {
+  margin: var(--space-2) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+}
+
+.rq-form-actions {
+  justify-content: flex-end;
+}
+
+/* A request's foot wraps: the sentence on its own line, the reply field and
+   buttons full width below it (the shell's foot is one row by default). */
+.osprey-detail-foot:has(.rq-reply) {
+  flex-wrap: wrap;
+}
+
+/* The kind is a label, not a status: no status dot. */
+.rq-kind-chip::before {
+  display: none;
+}
+
+/* A Notice reads as its text. */
+.rq-notice-text {
+  display: block;
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rq-meta + .rq-facts {
+  margin-top: var(--space-4);
+}
+
+.rq-actions {
+  justify-content: flex-end;
+}

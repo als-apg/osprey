@@ -1,0 +1,153 @@
+/**
+ * Unit tests for the Requests transport (`requests-client.js`): the request
+ * routes, the failure frames, and the times and fact names the dialog shows.
+ *
+ * happy-dom environment (vitest.config.js):
+ *   npx vitest run tests/interfaces/web_terminal/requests-client.test.mjs
+ */
+
+import { test, expect, describe, afterEach, vi } from 'vitest';
+
+import {
+  REQUESTS_PATH,
+  createRequestsClient,
+  factLabel,
+  stamp,
+  when,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
+
+afterEach(() => {
+  document.documentElement.removeAttribute('data-facility-timezone');
+});
+
+describe('times', () => {
+  // Local wall-clock dates, so the cases hold in every time zone.
+  const now = new Date(2026, 11, 3, 12, 0);
+  const at = (/** @type {number[]} */ ...p) =>
+    new Date(p[0], p[1], p[2], p[3] ?? 0, p[4] ?? 0).toISOString();
+
+  test('a row: the clock today, the weekday this week, else day and month', () => {
+    expect(when(at(2026, 11, 3, 9, 12), now)).toBe('09:12');
+    expect(when(at(2026, 11, 3, 0, 5), now)).toBe('00:05');
+    expect(when(at(2026, 11, 1, 16, 20), now)).toBe('Tue');
+    expect(when(at(2026, 10, 27, 8, 0), now)).toBe('Fri');
+    expect(when(at(2026, 10, 24, 15, 40), now)).toBe('24 Nov');
+    expect(when(at(2025, 10, 24, 15, 40), now)).toBe('24 Nov 2025');
+    expect(when(null, now)).toBe('');
+    expect(when('not a time', now)).toBe('');
+  });
+
+  test('a thread line: the clock, after the day when it is not today', () => {
+    expect(stamp(at(2026, 11, 3, 9, 12), now)).toBe('09:12');
+    expect(stamp(at(2026, 11, 1, 16, 20), now)).toBe('Tue 16:20');
+    expect(stamp(at(2026, 10, 24, 15, 40), now)).toBe('24 Nov 15:40');
+    expect(stamp(undefined, now)).toBe('');
+  });
+
+  test('a fact name reads as words', () => {
+    expect(factLabel('attempted_value')).toBe('Attempted value');
+    expect(factLabel('channel')).toBe('Channel');
+    expect(factLabel('Panel')).toBe('Panel');
+  });
+});
+
+describe('requests-client', () => {
+  /**
+   * @param {number} status @param {string} body
+   * @returns {any}
+   */
+  const answer = (status, body) =>
+    vi.fn(
+      async () => new Response(body, { status, headers: { 'Content-Type': 'application/json' } })
+    );
+
+  test('reads the list and posts writes to the request routes', async () => {
+    const fetch = answer(200, JSON.stringify({ requests: [] }));
+    const client = createRequestsClient({ fetch });
+    expect(await client.list()).toEqual({ ok: true, status: 200, data: { requests: [] } });
+    expect(fetch.mock.calls[0][0]).toBe(REQUESTS_PATH);
+    await client.decide('sp:alice:e1', 'declined', 'Not now.');
+    const [url, init] = fetch.mock.calls[1];
+    expect(url).toBe(`${REQUESTS_PATH}/sp%3Aalice%3Ae1/decision`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ outcome: 'declined', reason: 'Not now.' });
+    await client.seen('r1', 'r1');
+    expect(fetch.mock.calls[2][0]).toBe(`${REQUESTS_PATH}/r1/seen`);
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ upto: 'r1' });
+    await client.reply('r1', 'hi');
+    await client.live('r1');
+    await client.withdraw('r1');
+    await client.get('r1');
+    expect(fetch.mock.calls.slice(3).map((/** @type {any} */ c) => c[0])).toEqual([
+      `${REQUESTS_PATH}/r1/reply`,
+      `${REQUESTS_PATH}/r1/live`,
+      `${REQUESTS_PATH}/r1/withdraw`,
+      `${REQUESTS_PATH}/r1`,
+    ]);
+  });
+
+  test('a lost decision carries the standing request', async () => {
+    const standing = { id: 'r1', state: 'accepted', decided_by: 'frank' };
+    const client = createRequestsClient({
+      fetch: answer(
+        409,
+        JSON.stringify({ detail: { reason: 'already_answered', request: standing } })
+      ),
+    });
+    const result = await client.decide('r1', 'accepted', '');
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      reason: 'already_answered',
+      request: standing,
+    });
+  });
+
+  test('a refusal reason becomes one line', async () => {
+    const client = createRequestsClient({
+      fetch: answer(409, JSON.stringify({ detail: { reason: 'reason_required', detail: '' } })),
+    });
+    const result = await client.decide('r1', 'declined', '');
+    expect(result).toMatchObject({
+      ok: false,
+      reason: 'reason_required',
+      message: 'A decline needs a reason.',
+    });
+  });
+
+  test('nothing throws: a non-JSON error page and a network failure', async () => {
+    const html = createRequestsClient({ fetch: answer(502, '<html>Bad gateway</html>') });
+    expect(await html.list()).toMatchObject({
+      ok: false,
+      status: 502,
+      reason: null,
+      request: null,
+    });
+    const down = createRequestsClient({
+      fetch: vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    });
+    expect(await down.list()).toMatchObject({ ok: false, status: 0 });
+    const gone = createRequestsClient({
+      fetch: answer(404, JSON.stringify({ detail: 'Not Found' })),
+    });
+    expect(await gone.list()).toMatchObject({
+      ok: false,
+      status: 404,
+      message: 'Requests are not available in this terminal.',
+    });
+  });
+});
+
+describe('times on the facility clock', () => {
+  test('a stamped zone decides the clock and the day, not the viewer', () => {
+    document.documentElement.setAttribute('data-facility-timezone', 'Asia/Tokyo');
+    // 12:00 UTC is 21:00 in Tokyo; 16:30 UTC the same day is 01:30 the next day there.
+    const now = new Date('2026-12-03T12:00:00Z');
+    expect(when('2026-12-03T11:00:00Z', now)).toBe('20:00');
+    expect(stamp('2026-12-02T16:30:00Z', now)).toBe('01:30');
+    expect(stamp('2026-12-02T14:30:00Z', now)).toBe('Wed 23:30');
+    expect(when('2026-11-20T16:00:00Z', now)).toBe('21 Nov');
+  });
+});

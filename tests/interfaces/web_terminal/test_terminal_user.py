@@ -80,6 +80,11 @@ class TestMoreMenuIdentity:
         assert body.count('id="logout-btn"') == 1
         foot = body.index('class="sidebar-foot"')
         assert foot < body.index('id="logout-btn"') < body.index('id="more-btn"')
+        # The Requests row leads the footer, hidden until its count read
+        # answers (requests-boot.js).
+        requests = re.search(r'<button[^>]*id="panel-requests-btn"[^>]*>', body)
+        assert requests is not None and requests.group(0).rstrip(">").endswith("hidden")
+        assert foot < requests.start() < body.index('id="panel-feedback-btn"')
         assert body.index('id="logout-btn"') < body.index('id="more-menu"')
         assert 'data-landing-url="https://facility.example/portal"' in body
         # With sign-out available, the OSPREY mark opens the same dialog.
@@ -97,6 +102,10 @@ class TestMoreMenuIdentity:
         assert 'class="more-menu-user"' not in body
         assert 'id="logout-btn"' not in body
         assert 'id="more-settings"' in body
+        # No person behind the terminal: the Requests row ships hidden and the
+        # count read's 404 keeps it so.
+        requests = re.search(r'<button[^>]*id="panel-requests-btn"[^>]*>', body)
+        assert requests is not None and requests.group(0).rstrip(">").endswith("hidden")
         # The OSPREY mark stays a plain home link.
         brand = re.search(r'<a class="sidebar-brand"[^>]*>', body)
         assert brand is not None and "aria-haspopup" not in brand.group(0)
