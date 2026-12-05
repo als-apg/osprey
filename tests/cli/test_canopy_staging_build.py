@@ -11,6 +11,7 @@ at its own root. The sidecar finds the payload from every rendered config.
 from __future__ import annotations
 
 import shutil
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -334,5 +335,8 @@ def test_the_staged_wheels_join_the_one_install_command(
     assert plan.osprey_spec in install and "numpy>=1.24" in install
     assert all(str(wheel) in install for wheel in wheels)
     assert plan.extra_deps == ["numpy>=1.24"]
-    record = (project / "pyproject.toml").read_text(encoding="utf-8")
-    assert "canopy" not in record.casefold()
+    # The record's comments name the interpreter's path, which may hold any word:
+    # what it declares is read, never its text.
+    record = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    assert record["project"]["dependencies"] == [plan.osprey_spec, "numpy>=1.24"]
+    assert "canopy" not in repr(record).casefold()
