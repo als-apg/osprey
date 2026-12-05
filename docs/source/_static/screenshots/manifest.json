@@ -45,34 +45,39 @@
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
   "requests_answer": {
-    "captured_utc": "2026-12-05T01:26:02.740544+00:00",
+    "captured_utc": "2026-12-05T20:26:36.123879+00:00",
     "kind": "static",
-    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
   },
-  "requests_answered": {
-    "captured_utc": "2026-12-05T01:25:23.222313+00:00",
+  "requests_closed": {
+    "captured_utc": "2026-12-05T20:27:29.094558+00:00",
     "kind": "static",
-    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
-  },
-  "requests_change": {
-    "captured_utc": "2026-12-05T01:27:55.446676+00:00",
-    "kind": "static",
-    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
   },
   "requests_dialog": {
-    "captured_utc": "2026-12-03T23:44:36.913727+00:00",
+    "captured_utc": "2026-12-05T20:25:25.529495+00:00",
     "kind": "static",
-    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
   },
-  "requests_form": {
-    "captured_utc": "2026-12-03T23:45:19.863995+00:00",
+  "requests_draft": {
+    "captured_utc": "2026-12-05T20:28:37.509880+00:00",
     "kind": "static",
-    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
+  },
+  "requests_form_attach": {
+    "captured_utc": "2026-12-05T20:26:00.156881+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
   },
   "requests_row": {
-    "captured_utc": "2026-12-03T23:43:50.010132+00:00",
+    "captured_utc": "2026-12-05T20:24:49.872008+00:00",
     "kind": "static",
-    "osprey_version": "2026.11.1.post949+g878a7bda9.d20261203"
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
+  },
+  "requests_session": {
+    "captured_utc": "2026-12-05T20:28:02.879046+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post996+g202adf304.d20261205"
   },
   "retrieval_map": {
     "captured_utc": "2026-11-11T16:53:48.719524+00:00",

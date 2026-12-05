@@ -75,7 +75,7 @@ A user asks the agent to share a screen. The agent's ``request_push`` files a
 it needs, where it should go, and a note. Nothing is published yet. The user
 gets a request id and passes it to you. Where Requests are on
 (:ref:`multi-user-requests`), the share also files a Publish request that
-waits in your Requests list.
+stays open in your Requests list until this review closes it.
 
 You review it on the host, from inside the deployment, as the user who owns
 ``web/canopy/library``. Do not use ``sudo``: under Docker, put that user in the
@@ -125,14 +125,26 @@ If you do not agree, reject it with a reason the user can act on:
    python -m osprey.integrations.canopy.push reject bob/0123456789abcdef \
        --reviewer carol --reason "writes SR:RF:PHASE:SP without a confirmation"
 
-Both decisions are logged in ``var/canopy/push-log.jsonl``. Each also answers
-the Publish request the share filed: ``accept`` accepts it, ``reject``
-declines it with your reason, and a line such as
-``Publish request sp:bob:3f2a9c1e is accepted`` names it.
-A request already accepted in the terminal keeps that answer. If the request
-was declined in the terminal or withdrawn by its sender, ``accept`` refuses the
-push, names who answered, and adds nothing; reject the push to close it. Mark
-the request live once the rebuilt deployment serves the screen.
+Both decisions are logged in ``var/canopy/push-log.jsonl``. Each also closes
+the Publish request the share filed: ``accept`` closes it ``library_added``,
+``reject`` closes it ``library_rejected`` with your reason, and a line such as
+``Publish request sp:bob:3f2a9c1e is closed: library_added`` names it.
+
+If the Publish request is already closed, ``accept`` refuses the push, adds
+nothing to the library and exits 65. The refusal names how the request
+closed:
+
+.. code-block:: text
+
+   push: Not accepted: request sp:bob:3f2a9c1e was declined by carol.
+   push: Reason: Use the shared orbit screen instead
+   push: Nothing was added to the library.
+   push: The push stays pending; reject bob/0123456789abcdef to close it.
+
+A request its sender withdrew reads ``was withdrawn by its sender.``, and one
+closed any other way names its cause. A **Decline** in the terminal never
+touches the push itself, so reject the push to close it.
+
 From another directory, put ``--repo ~/my-assistant`` before the verb.
 
 .. note::

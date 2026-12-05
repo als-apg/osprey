@@ -10,8 +10,8 @@ opens a dialog with a text box, a channel picker, and two attachment
 checkboxes. Where Requests are on, **New request → Problem** replaces it (see
 below).
 
-Every submission is recorded on the deployment it was sent from, whichever
-channel the sender picks. Facility staff read those records back with
+Every Feedback submission is recorded on the deployment it was sent from,
+whichever channel the sender picks. Facility staff read those records back with
 ``osprey feedback list`` and ``osprey feedback export`` — see
 :ref:`feedback-retrieval` below.
 
@@ -22,20 +22,19 @@ In a terminal behind a login, with Requests on (:ref:`multi-user-requests`),
 the sidebar shows **Requests** and no **Feedback** row. Report a problem with
 **Requests → New request → Problem** (:doc:`requests`):
 
-- Its **Session context** switch attaches what the session-context checkbox
-  below attaches.
-- Deployment metadata always goes with it.
-- It is the same single record entry a Local send writes, and
-  ``osprey feedback list`` lists it.
-- The people who run the deployment, the receivers, read its text and the
-  attached session context in their **Requests** dialog. The form says so
-  before you send.
-- It is never copied to a tracker.
+- A Problem is a request like any other. It lives in the **Requests**
+  dialog, not in the Feedback records, and ``osprey feedback list`` does not
+  list it.
+- Its **Attach this session** switch lets the deployment admins read the
+  session you filed from, up to the filing, in their **Requests** dialog.
+  Nothing is copied.
+- Filing posts nothing to an issue tracker. An admin may turn the Problem
+  into a tracker issue later; the session is never posted.
 
 Without Requests (a terminal with no signed-in person, or
 ``requests.enabled`` off), the **Feedback** row and dialog described below
-are shown. Either way, facility staff read every submission back with the
-commands below.
+are shown, and facility staff read every submission back with the commands
+below.
 
 Choose a channel
 ----------------
@@ -223,8 +222,8 @@ channel is always available and needs no configuration at all.
    :ref:`config-web`
       The full ``web`` settings table.
 
-   :doc:`multi-user/requests`
-      How receivers read and answer the Problem requests Feedback files.
+   :doc:`requests`
+      File a Problem where Requests are on.
 
    :doc:`/reference/cli`
       ``osprey feedback list`` and ``osprey feedback export`` with every option.

@@ -142,28 +142,37 @@ class DocShot:
 
 
 # The Requests recipes' hub page: ``?click=`` names, in order, the selectors
-# ``docs.screenshots.pages.drive_page`` clicks once each is shown; it marks the
-# page with DRIVEN when it is done.
+# ``docs.screenshots.pages.drive_page`` clicks once each is shown, and
+# ``?show=`` the element it then scrolls into view; it marks the page with
+# DRIVEN when it is done.
 DRIVEN = "html[data-docshot-driven]"
 
 
-def _clicks(*selectors: str) -> str:
-    """The hub page that clicks *selectors* in order (``/?docshot`` with none)."""
-    if not selectors:
-        return "/?docshot"
-    return "/?" + "&".join(f"click={quote(sel, safe='')}" for sel in selectors)
+def _clicks(*selectors: str, show: str | None = None) -> str:
+    """The hub page that clicks *selectors* in order, then scrolls *show* into view.
+
+    ``/?docshot`` with neither.
+    """
+    params = [f"click={quote(sel, safe='')}" for sel in selectors]
+    if show is not None:
+        params.append(f"show={quote(show, safe='')}")
+    return "/?" + "&".join(params) if params else "/?docshot"
 
 
 REQUESTS_ROW = "#panel-requests-btn"
 REQUESTS_FIRST = '.osprey-list-detail [role="option"]'
 REQUESTS_NEW = 'button[data-do="new-request"]'
 REQUESTS_DETAIL = ".osprey-list-detail .osprey-detail"
-# alice's Machine data request for HCM02, which only the change hub files
-# (docs.screenshots.pages.CHANGE_ENTRY_ID), and her declined Access request,
-# seeded by the demo scenario under a stable id
-# (osprey.requests.seeding.seeded_entry_id).
-REQUESTS_HCM02 = '[role="option"][data-id="sp:alice:d0c5c4a2e0f14e6b9a7c3b2f1e0d9c8b"]'
-REQUESTS_DECLINED = '[role="option"][data-id="sp:alice:d3a0a319c20f5cda981144578bb62256"]'
+REQUESTS_DRAFT = ".osprey-list-detail .osprey-detail .rq-draft"
+# Requests by their stable ids: alice's open Machine data request for HCM01
+# with carol's question and her reply, and her Access request carol closed
+# with a note, both seeded by the demo scenario
+# (osprey.requests.seeding.seeded_entry_id, positions 0 and 5), and alice's
+# Problem with its session attached, which only the problem hub files
+# (docs.screenshots.pages.PROBLEM_ENTRY_ID).
+REQUESTS_HCM01 = '[role="option"][data-id="sp:alice:085dd6794773534f97216cc53c3f4742"]'
+REQUESTS_CLOSED = '[role="option"][data-id="sp:alice:d3a0a319c20f5cda981144578bb62256"]'
+REQUESTS_PROBLEM = '[role="option"][data-id="sp:alice:5e1d0c2b9a8f4e7d6c5b4a39281706f5"]'
 
 # ---------------------------------------------------------------------------
 # The registry. Phase-2 recipe tasks append their DocShots here.
@@ -291,7 +300,7 @@ REGISTRY: list[DocShot] = [
         themes=("light", "dark"),
         viewport=(1280, 800),
     ),
-    # carol's Requests dialog, the newest waiting request open.
+    # carol's Requests dialog: Open, Closed and Notices, the first open request shown.
     DocShot(
         name="requests_dialog",
         environment="hermetic_hub",
@@ -304,60 +313,80 @@ REGISTRY: list[DocShot] = [
         themes=("light", "dark"),
         viewport=(1280, 800),
     ),
-    # alice's New request form.
+    # alice's New request form, Attach this session on.
     DocShot(
-        name="requests_form",
+        name="requests_form_attach",
         environment="hermetic_hub",
         kind="static",
         hub="docs.screenshots.pages:requests_person_hub",
         path=_clicks(REQUESTS_ROW, REQUESTS_NEW),
-        wait_selector=f"{DRIVEN} .osprey-list-detail .rq-form",
+        wait_selector=f"{DRIVEN} .osprey-list-detail .rq-form .rq-form-attach-row",
         capture_mode="element",
         element_selector=".osprey-list-detail",
         themes=("light", "dark"),
         viewport=(1280, 800),
     ),
-    # The answer side of one request, the detail pane alone. carol's view of
-    # bob's waiting Access request: Reply, Decline, Accept and what Accept does.
+    # The detail pane alone, alice's open request for HCM01 as its sender sees
+    # it: what closes it, carol's question and her reply, a reply field and Withdraw.
     DocShot(
         name="requests_answer",
         environment="hermetic_hub",
         kind="static",
-        hub="docs.screenshots.pages:requests_receiver_hub",
-        path=_clicks(REQUESTS_ROW, REQUESTS_FIRST),
+        hub="docs.screenshots.pages:requests_person_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_HCM01),
         wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-detail-title",
         capture_mode="element",
         element_selector=REQUESTS_DETAIL,
         themes=("light", "dark"),
         viewport=(1280, 900),
     ),
-    # carol's view of alice's Machine data request for HCM02 with a prepared
-    # limit change:
-    # the Limit change section, Open, Reply and Decline.
+    # alice's Access request carol closed: the closed chip and the line saying
+    # how it closed, no reply field.
     DocShot(
-        name="requests_change",
-        environment="hermetic_hub",
-        kind="static",
-        hub="docs.screenshots.pages:requests_change_receiver_hub",
-        path=_clicks(REQUESTS_ROW, REQUESTS_HCM02),
-        wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-change",
-        capture_mode="element",
-        element_selector=REQUESTS_DETAIL,
-        themes=("light", "dark"),
-        viewport=(1280, 900),
-    ),
-    # alice's view of her declined Access request, the reason in its thread.
-    DocShot(
-        name="requests_answered",
+        name="requests_closed",
         environment="hermetic_hub",
         kind="static",
         hub="docs.screenshots.pages:requests_person_hub",
-        path=_clicks(REQUESTS_ROW, REQUESTS_DECLINED),
+        path=_clicks(REQUESTS_ROW, REQUESTS_CLOSED),
         wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-detail-title",
         capture_mode="element",
         element_selector=REQUESTS_DETAIL,
         themes=("light", "dark"),
         viewport=(1280, 900),
+    ),
+    # carol's view of alice's Problem: the Attached session section, its turns
+    # read once the detail is open.
+    DocShot(
+        name="requests_session",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_problem_receiver_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_PROBLEM),
+        wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-session .rq-turn-text >> nth=-1",
+        capture_mode="element",
+        element_selector=REQUESTS_DETAIL,
+        themes=("light", "dark"),
+        viewport=(1280, 1100),
+    ),
+    # The issue carol drafted from alice's Problem (a stub completion), waiting
+    # for Confirm, scrolled to: its title, text and labels, Confirm, Draft again
+    # and Discard.
+    DocShot(
+        name="requests_draft",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_problem_receiver_hub",
+        path=_clicks(
+            REQUESTS_ROW,
+            REQUESTS_PROBLEM,
+            f"{REQUESTS_DRAFT} button[data-draft='draft']",
+            show=f"{REQUESTS_DRAFT} button[data-draft='confirm']",
+        ),
+        wait_selector=f"{DRIVEN} {REQUESTS_DRAFT} button[data-draft='confirm']",
+        capture_mode="element",
+        element_selector=REQUESTS_DETAIL,
+        themes=("light", "dark"),
+        viewport=(1280, 1100),
     ),
     # The lattice app's panel, served by its own backend over the example
     # facility's storage ring: pyAT computes the optics before the capture

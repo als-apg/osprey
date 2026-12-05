@@ -16,8 +16,9 @@ The context managers here are ``hermetic_hub`` recipes: :func:`activity_hub`,
 the web terminal with one recorded session behind its Activity page, and
 :func:`requests_receiver_hub` / :func:`requests_person_hub`, carol's and
 alice's terminals over one record holding the demo's seeded requests, and
-:func:`requests_change_receiver_hub`, carol's terminal over the same record
-and alice's refused write to HCM02 with a prepared limit change.
+:func:`requests_problem_receiver_hub`, carol's terminal over the same record
+and alice's Problem with its session attached, on a deployment naming a
+tracker, drafting through a stub completion.
 """
 
 from __future__ import annotations
@@ -431,6 +432,11 @@ REQUESTS_RECEIVER = "carol"
 #: A demo login who files requests and reads their answers.
 REQUESTS_PERSON = "alice"
 
+#: The host identity the screenshots' deployment records, the person who runs
+#: its host. A build stamps the OS account it ran under, which would put whoever
+#: captured the screenshots in the picture.
+REQUESTS_HOST = "dave"
+
 #: The facility scenario whose ``requests`` a demo deployment seeds on first start.
 _REQUESTS_SCENARIO = "demo-history"
 _REQUESTS_SCENARIO_FILE = (
@@ -438,22 +444,33 @@ _REQUESTS_SCENARIO_FILE = (
     / "src/osprey/templates/facilities/example/simulation/scenarios/demo-history.yaml"
 )
 
-#: Query parameter of the hub page naming, in order, the selectors clicked after
-#: boot (see :data:`_DRIVE_SCRIPT`), and the attribute set once they are clicked.
+#: Query parameters of the hub page: ``click`` names, in order, the selectors
+#: clicked after boot, and ``show`` the one element scrolled into view once it
+#: is shown after them (see :data:`_DRIVE_SCRIPT`); the attribute is set when
+#: both are done.
 DRIVE_PARAM = "click"
+SHOW_PARAM = "show"
 DRIVEN_SELECTOR = "html[data-docshot-driven]"
 
 # Injected into the hub page's <head>: dismiss the first-run tour (as
 # ``capture_hub_view`` does), then click each ``?click=`` selector in order, each
-# once it is shown, the way a person opens the Requests row and its form.
+# once it is shown, the way a person opens the Requests row and its form; then
+# scroll the ``?show=`` element, once shown, to the bottom of its scroll area,
+# the way a person scrolls down to what they are about to press.
 _DRIVE_SCRIPT = (
     "<script>(function () {"
     "try { localStorage.setItem('osprey-tour-dismissed-v2', '1'); } catch (e) {}"
-    f"var steps = new URLSearchParams(location.search).getAll('{DRIVE_PARAM}').filter(Boolean);"
+    "var query = new URLSearchParams(location.search);"
+    f"var steps = query.getAll('{DRIVE_PARAM}').filter(Boolean);"
+    f"var show = query.get('{SHOW_PARAM}');"
     "function shown(sel) { var el = document.querySelector(sel);"
     " return el && !el.hidden && el.getClientRects().length ? el : null; }"
-    "function step(i) { if (i >= steps.length) {"
-    " document.documentElement.setAttribute('data-docshot-driven', ''); return; }"
+    "function done() { document.documentElement.setAttribute('data-docshot-driven', ''); }"
+    "function reveal() { if (!show) { done(); return; }"
+    " var el = shown(show);"
+    " if (!el) { setTimeout(reveal, 100); return; }"
+    " el.scrollIntoView({ block: 'end' }); setTimeout(done, 300); }"
+    "function step(i) { if (i >= steps.length) { reveal(); return; }"
     " var el = shown(steps[i]);"
     " if (!el) { setTimeout(function () { step(i); }, 100); return; }"
     " el.click(); setTimeout(function () { step(i + 1); }, 300); }"
@@ -516,94 +533,125 @@ def _scenario_requests(_project_dir: Path) -> dict[str, Any]:
     return {_REQUESTS_SCENARIO: {"requests": raw["requests"]}}
 
 
-#: The Machine data request :func:`requests_change_receiver_hub` adds to the
-#: demo's: alice's refused write to HCM02, filed as a refused write files it
-#: (not seeded, so it names its channel), under a fixed entry id.
-_CHANGE_CHANNEL = "SR:MAG:HCM:02:CURRENT:SP"
-CHANGE_ENTRY_ID = "d0c5c4a2e0f14e6b9a7c3b2f1e0d9c8b"
-#: Where the prepared change reads as opened; no forge is called.
-_CHANGE_URL = "https://git.example-facility.org/controls/deployment/-/merge_requests/42"
-_LIMITS_FILE = (
-    Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example/limits.yaml"
+#: The Problem :func:`requests_problem_receiver_hub` adds to the demo's: alice's
+#: report filed from the Requests form with her session attached, under a fixed
+#: entry id, the deployment naming a tracker so carol can draft an issue.
+PROBLEM_ENTRY_ID = "5e1d0c2b9a8f4e7d6c5b4a39281706f5"
+_PROBLEM_SESSION = "7c2e9a40-0000-4000-8000-000000000002"
+_PROBLEM_TITLE = "BPM 5 reads 0.4 mm high in x since this morning"
+_PROBLEM_TEXT = (
+    "BPM 5 reads 0.4 mm high in x since the injection at 08:00. Its neighbours "
+    "BPM 4 and BPM 6 do not move, so it looks like the monitor, not the orbit."
 )
+#: The attached session, oldest first: what carol reads under Attached session.
+_PROBLEM_TURNS = (
+    ("user", "BPM 5 reads high in x. Is it the orbit or the monitor?"),
+    (
+        "assistant",
+        "BPM 5 reads +0.41 mm in x; BPM 4 reads +0.02 mm and BPM 6 reads -0.01 mm. "
+        "No corrector changed since 08:00. A local bump that large would move its "
+        "neighbours, so the monitor is the likelier cause.",
+    ),
+)
+#: The deployment's tracker, so the dialog offers Draft; nothing is posted to it.
+_TRACKER_URL = "https://git.example-facility.org/controls/requests"
+_TRACKER_TOKEN_ENV = "REQUESTS_TRACKER_TOKEN"  # noqa: S105 -- a variable name, not a secret
+#: What the stub completion drafts from alice's Problem (D21: the completion is
+#: read from ``app.state``, so no provider is called).
+_DRAFTED = {
+    "title": "BPM 5 x reading offset by 0.4 mm since 08:00",
+    "body": (
+        "BPM 5 reads +0.41 mm in x since the injection at 08:00. BPM 4 and BPM 6 "
+        "do not move and no corrector changed, so the monitor is the likely cause.\n\n"
+        "Reported by alice from the terminal, session attached."
+    ),
+    "labels": ["diagnostics", "bpm"],
+    "duplicate_of": None,
+}
 
 
-class _LimitsForge:
-    """The forge the limit change pass talks to, holding the example facility's limits file.
+class _Tracker:
+    """The tracker the record service builds (its injectable factory): finds nothing, posts nowhere."""
 
-    Reads return the file as a default branch's tip; a commit and an opened
-    change succeed and name :data:`_CHANGE_URL`.
-    """
+    def __call__(self, _tracker: Any, _token: str) -> _Tracker:
+        return self
 
-    def read_file(self, path: str) -> Any:
-        from osprey.requests.forge import FileAtTip
+    def search(self, _text: str, _limit: int = 5) -> list[dict[str, str]]:
+        return []
 
-        text = _LIMITS_FILE.read_text(encoding="utf-8")
-        return FileAtTip(
-            path=path, text=text, default_branch="main", commit="0" * 40, blob="0" * 40
-        )
-
-    def commit_file(self, *_: Any) -> bool:
-        return True
-
-    def open_change(self, *_: Any) -> str:
-        return _CHANGE_URL
+    def open_item(self, *_: Any) -> str:
+        raise RuntimeError("the screenshot hub posts no issue")
 
     def close(self) -> None:
         return None
 
 
-def _file_limit_request(root: Path) -> str:
-    """File alice's refused write to HCM02 into her spool; the request id."""
+async def _draft_completion(_system: str, _user: str) -> str:
+    """The draft's completion on the receiving terminal: always :data:`_DRAFTED`."""
+    return json.dumps(_DRAFTED)
+
+
+def _with_host(config: Mapping[str, Any]) -> dict[str, Any]:
+    """*config* recording :data:`REQUESTS_HOST` as its host identity."""
+    import copy
+
+    pinned = copy.deepcopy(dict(config))
+    pinned["deployment"] = {**dict(pinned.get("deployment") or {}), "host_identity": REQUESTS_HOST}
+    return pinned
+
+
+def _with_tracker(config: Mapping[str, Any]) -> dict[str, Any]:
+    """*config* naming :data:`_TRACKER_URL` and the variable holding its token."""
+    import copy
+
+    tracked = copy.deepcopy(dict(config))
+    block = dict(tracked.get("requests") or {})
+    block["tracker"] = {"url": _TRACKER_URL, "token_env": _TRACKER_TOKEN_ENV}
+    tracked["requests"] = block
+    return tracked
+
+
+def _file_problem(root: Path, backend: Any) -> str:
+    """Append alice's session to *backend* and file her Problem with it attached; its id."""
     from datetime import timedelta
 
+    from osprey.agent_record import contract as c
     from osprey.requests import filing
-    from osprey.requests.state import KIND_MACHINE_DATA
+    from osprey.requests.state import KIND_PROBLEM
 
+    filed_at = datetime.now().astimezone() - timedelta(hours=1)
+    start = filed_at - timedelta(minutes=len(_PROBLEM_TURNS) + 1)
+    backend.append(
+        [
+            c.Entry(
+                key=f"cc:{REQUESTS_PERSON}:{_PROBLEM_SESSION}:u{n}:0",
+                kind=c.KIND_PROMPT if role == "user" else c.KIND_ANSWER,
+                ts=start + timedelta(minutes=n),
+                identity=REQUESTS_PERSON,
+                body={"text": text},
+                session_id=_PROBLEM_SESSION,
+            )
+            for n, (role, text) in enumerate(_PROBLEM_TURNS)
+        ]
+    )
     return filing.file(
-        KIND_MACHINE_DATA,
-        "Widen the HCM02 limit to 14 A",
-        "The aperture study needs HCM02 at 14 A as well; its limit stops writes above 12 A.",
-        origin="limits",
-        facts={
-            "channel": _CHANGE_CHANNEL,
-            "attempted_value": 14.0,
-            "violation_type": "MAX_EXCEEDED",
-        },
-        subject_key=_CHANGE_CHANNEL,
+        KIND_PROBLEM,
+        _PROBLEM_TITLE,
+        _PROBLEM_TEXT,
+        origin="form",
+        facts={},
+        session_id=_PROBLEM_SESSION,
         target=filing.Target(
             spool_dir=root / "var" / "spool" / REQUESTS_PERSON,
-            ts=datetime.now().astimezone() - timedelta(hours=2),
-            entry_id=CHANGE_ENTRY_ID,
+            ts=filed_at,
+            entry_id=PROBLEM_ENTRY_ID,
         ),
     )
 
 
-def _prepare_change(backend: Any, request_id: str) -> None:
-    """Prepare the limit change of request *request_id*, as the pass does.
-
-    The pass's own preparation (:mod:`osprey.requests.changes`) runs against
-    :class:`_LimitsForge`, so the edit, the title and the ``change`` event are
-    the product's.
-    """
-    from osprey.requests import changes
-    from osprey.requests.mirror import _request_entries
-    from osprey.requests.state import fold
-
-    now = datetime.now().astimezone()
-    request = fold(_request_entries(backend), now=now).get(request_id)
-    if request is None:
-        raise RuntimeError(f"the record holds no request {request_id}")
-    preparation = changes._Preparation(
-        backend, _LimitsForge(), "facility/limits.yaml", [request], now
-    )
-    if preparation.prepare(request) != 1:
-        raise RuntimeError("the limit change pass appended no change")
-
-
 @contextmanager
 def requests_record(
-    root: Path, config: Mapping[str, Any], *, prepared: bool = False
+    root: Path, config: Mapping[str, Any], *, problem: bool = False
 ) -> Iterator[str]:
     """The agent-record service of *config*, seeded as a demo's first start seeds it.
 
@@ -611,9 +659,10 @@ def requests_record(
     ``<root>/var/spool``; the seeding is the product's own
     (:func:`osprey.requests.seeding.seed_scenario_requests`) over the demo
     scenario's ``requests``, so the requests, threads and answers are the ones
-    a fresh demo stack shows. With *prepared*, the Machine data request also
-    holds a prepared limit change (:func:`_prepare_change`). Yields the
-    service URL once every login's list reads back whole.
+    a fresh demo stack shows. With *problem*, *config* names a tracker whose
+    client is a stub (:class:`_Tracker`), and alice's Problem with its session
+    attached is filed too (:func:`_file_problem`). Yields the service URL once
+    every login's list reads back whole.
     """
     from osprey.agent_record import contract as c
     from osprey.agent_record import credentials as creds
@@ -638,6 +687,11 @@ def requests_record(
         service.TRANSCRIPTS_DIR_ENV: str(record_dir / "transcripts"),
         service.ARCHIVE_DIR_ENV: str(record_dir / "archive"),
     }
+    extra: dict[str, Any] = {}
+    if problem:
+        config = _with_tracker(config)
+        env[_TRACKER_TOKEN_ENV] = "docshot-tracker-token-0123456789"
+        extra["tracker_factory"] = _Tracker()
     with mock.patch.dict(os.environ):
         os.environ.pop(c.RECORD_OFF_ENV, None)
         with mock.patch("osprey.simulation.apply.view_scenarios", _scenario_requests):
@@ -650,44 +704,51 @@ def requests_record(
             )
         if not seeded:
             raise RuntimeError("the demo scenario seeded no requests")
-        change_request = _file_limit_request(root) if prepared else None
         with EmbeddedBackend(record_dir / "record.duckdb") as backend:
-            app = service.create_app(config=dict(config), backend=backend, env=env)
+            if problem:
+                _file_problem(root, backend)
+            app = service.create_app(config=dict(config), backend=backend, env=env, **extra)
             with run_app_server(app) as url:
                 for login in ids.terminal_identities(config):
                     answer = RecordClient(url, login, _token(login)).requests_list(wait=c.Drain())
                     if not answer.available:
                         raise RuntimeError(f"the record answered no list for {login}")
-                if change_request is not None:
-                    _prepare_change(backend, change_request)
                 yield url
 
 
 @contextmanager
-def requests_hub(login: str, *, prepared: bool = False) -> Iterator[HermeticHub]:
+def requests_hub(login: str, *, problem: bool = False) -> Iterator[HermeticHub]:
     """*login*'s web terminal of the demo build, over a record holding its requests.
 
     The hub is served under ``/u/<login>`` as a deployment serves it, so the
     page names the login, and is given *login*'s record client and spool after
     start-up as a host running several logins in one process gives them
-    (``_request_seams``). Its page carries :func:`drive_page`'s clicks.
+    (``_request_seams``). With *problem* the record also holds alice's Problem
+    (:func:`requests_record`) and the terminal drafts with
+    :func:`_draft_completion`. Its page carries :func:`drive_page`'s clicks.
     """
     from docs.screenshots.contact_sheet import hermetic_hub
 
     from osprey.agent_record.client import RecordClient
-    from osprey.interfaces.web_terminal.routes.requests import count_keeper
+    from osprey.interfaces.web_terminal.routes.requests import (
+        DRAFT_COMPLETION_STATE,
+        count_keeper,
+    )
 
-    config = demo_web_tier().config
-    if not config:
+    built = demo_web_tier().config
+    if not built:
         raise RuntimeError("the demo build wrote no config")
+    config = _with_host(built)
     root = Path(tempfile.mkdtemp(prefix="osprey-docshot-requests-")).resolve()
     try:
         with (
-            requests_record(root, config, prepared=prepared) as url,
+            requests_record(root, config, problem=problem) as url,
             hermetic_hub(url_prefix=f"/u/{login}", wrap=drive_page) as hub,
         ):
             hub.app.state.record_client = RecordClient(url, login, _token(login))
             hub.app.state.request_spool_dir = root / "var" / "spool" / login
+            if problem:
+                setattr(hub.app.state, DRAFT_COMPLETION_STATE, _draft_completion)
             count_keeper(hub.app).poke()
             yield hub
     finally:
@@ -703,13 +764,13 @@ def requests_receiver_hub() -> Iterator[HermeticHub]:
 
 @contextmanager
 def requests_person_hub() -> Iterator[HermeticHub]:
-    """alice's terminal: her requests, waiting, answered and live."""
+    """alice's terminal: her requests, open and closed."""
     with requests_hub(REQUESTS_PERSON) as hub:
         yield hub
 
 
 @contextmanager
-def requests_change_receiver_hub() -> Iterator[HermeticHub]:
-    """carol's terminal, alice's Machine data request for HCM02 holding a prepared limit change."""
-    with requests_hub(REQUESTS_RECEIVER, prepared=True) as hub:
+def requests_problem_receiver_hub() -> Iterator[HermeticHub]:
+    """carol's terminal, alice's Problem with its session attached and a tracker to draft for."""
+    with requests_hub(REQUESTS_RECEIVER, problem=True) as hub:
         yield hub

@@ -53,8 +53,9 @@ Three subjects have pages of their own:
       :link-type: doc
       :shadow: md
 
-      Who receives the requests people file, what each answer does, the host
-      command, and the tracker and limits repository.
+      Who receives the requests people file, what closes each one, the
+      attached session, the host command, tracker drafts and prepared limit
+      changes.
 
 Single-user is the front door
 =============================

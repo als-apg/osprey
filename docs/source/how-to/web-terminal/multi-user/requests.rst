@@ -6,11 +6,17 @@ Receive and Answer Requests
 
 A person in a signed-in web terminal files a **request** when they need
 something only the people who run the deployment can change: a channel's
-limits, a published panel, a tier, a Python package, an agent answer that was
-wrong. The logins that may edit the deployment, the **receivers**, see it in
-their terminal and answer it. This page is for the people who run the
-deployment: who receives, the host command, the config keys, the tracker
-mirror, prepared limit changes and how long the record keeps a request.
+limits, write access, a published panel, a Python package, a fix for
+something broken. The logins that may edit the deployment, the
+**receivers**, see it in their terminal and answer it. This page is for the
+people who run the deployment: who receives, what closes a request, the
+attached session, the host command, the config keys, tracker drafts,
+prepared limit changes and how long the record keeps a request.
+
+A request is a thread with two states, ``open`` and ``closed``. A closed
+thread says in one line how it closed and who or what closed it. Where the
+deployment can see the change it asked for, a start or the CANOPY host review
+closes it. Where it cannot, a receiver closes it with a note.
 
 Requests are on in every deployment whose terminals sit behind a login, until
 ``requests.enabled`` turns them off. A
@@ -39,7 +45,7 @@ The rules at the edges:
   deployment can answer from a terminal, and records the request anyway. Answer
   it with the host command. The same holds when every editing login has its
   tier decided at sign-in.
-- **No receiver signed in.** The request waits.
+- **No receiver signed in.** The request stays open.
 - **A shared card** has no person behind it. It shows no Requests row, and
   nothing it writes counts as a request.
 
@@ -62,9 +68,9 @@ not a receiver reads only their own requests and the Notices.
 
 The host command reads every request. A named reader
 (:ref:`agent-record-readers`) whose ``kinds`` include ``request`` reads the
-entries as it reads any kind. A Problem filed from the New request form
-carries the session context its sender attached, and receivers read it; the
-form says so before it sends.
+entries as it reads any kind. The session a sender attached is read only
+through its request, by the sender and the receivers
+(:ref:`multi-user-requests-session`).
 
 .. _multi-user-requests-answers:
 
@@ -72,218 +78,251 @@ What each answer does
 =====================
 
 An answer, in a terminal or from ``osprey requests``, writes one entry to the
-agent record and changes the request's state. Nothing else in the deployment
-changes. Two things reach outside OSPREY, both posted by the record service
-within a minute: the tracker mirror, when ``requests.mirror.*`` is set
-(:ref:`multi-user-requests-mirror`), and the prepared limit change, when
-``requests.changes.*`` is set (:ref:`multi-user-requests-changes`).
+agent record. Nothing else in the deployment changes. Two things reach outside
+OSPREY, both posted by the record service within a minute: a tracker issue a
+receiver drafted and confirmed, when ``requests.tracker.*`` is set
+(:ref:`multi-user-requests-draft`), and a prepared limit change, when
+``requests.changes.*`` is set (:ref:`multi-user-requests-changes`). Filing a
+request posts nothing to the tracker.
 
 .. raw:: html
 
    <div class="osprey-diagram">
-   <svg viewBox="0 0 960 518" role="img" aria-labelledby="rq-answers-title rq-answers-desc">
+   <svg viewBox="0 0 960 560" role="img" aria-labelledby="rq-answers-title rq-answers-desc">
      <title id="rq-answers-title">What each answer to a request does</title>
-     <desc id="rq-answers-desc">Five lanes: the sender's terminal, the agent record, the receiver's terminal or the host command, and, only when configured, a tracker and a limits repository. Filing makes the request waiting; with a tracker the record service opens an issue, and for a Machine data value outside the limits with a limits repository it opens a pull or merge request. A reply joins the thread and reaches nothing outside OSPREY. Accept makes the request accepted and adds a note to the issue. The admin then edits the deployment, runs osprey build and osprey up. Mark live makes it live, adds a note and closes a pull or merge request that is still open. Instead of an acceptance, a decline with a reason or a withdrawal by the sender closes the request, adds a note and closes the pull or merge request.</desc>
+     <desc id="rq-answers-desc">Six lanes: the sender's terminal, the agent record, the receiver's terminal or the host command, the deployment's start and CANOPY host review, and, only when configured, a tracker and a limits repository. Filing opens the thread; for a Machine data request from a refused limit, with a limits repository, the record service opens a pull or merge request. A reply joins the thread and reaches nothing outside OSPREY. A receiver's confirmed draft is posted as a tracker issue by the record service. The first close stands: a start that lifts the refusal closes the thread lifted and notes an open pull or merge request; the CANOPY host review closes a Publish request added to the library or rejected; a receiver declines a checked thread with a reason, or closes any other thread with a note; the sender withdraws it. A decline or withdrawal closes an open pull or merge request with a note.</desc>
      <defs>
        <marker id="rq-answers-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
          <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
        </marker>
      </defs>
 
-     <line class="ll" x1="200" y1="56" x2="200" y2="472"/>
-     <line class="ll" x1="370" y1="56" x2="370" y2="472"/>
-     <line class="ll" x1="540" y1="56" x2="540" y2="472"/>
-     <line class="ll" x1="720" y1="56" x2="720" y2="472"/>
-     <line class="ll" x1="880" y1="56" x2="880" y2="472"/>
+     <line class="ll" x1="195" y1="56" x2="195" y2="502"/>
+     <line class="ll" x1="335" y1="56" x2="335" y2="502"/>
+     <line class="ll" x1="475" y1="56" x2="475" y2="502"/>
+     <line class="ll" x1="615" y1="56" x2="615" y2="502"/>
+     <line class="ll" x1="760" y1="56" x2="760" y2="502"/>
+     <line class="ll" x1="890" y1="56" x2="890" y2="502"/>
 
-     <rect class="nb" x="130" y="16" width="140" height="40" rx="6"/>
-     <text class="tn" x="200" y="34" text-anchor="middle">sender's terminal</text>
-     <text class="ts" x="200" y="48" text-anchor="middle">files, withdraws</text>
-     <rect class="nb-foc" x="300" y="16" width="140" height="40" rx="6"/>
-     <text class="tn" x="370" y="34" text-anchor="middle">agent record</text>
-     <text class="ts" x="370" y="48" text-anchor="middle">the request's state</text>
-     <rect class="nb" x="470" y="16" width="140" height="40" rx="6"/>
-     <text class="tn" x="540" y="34" text-anchor="middle">receiver's terminal</text>
-     <text class="ts" x="540" y="48" text-anchor="middle">or osprey requests</text>
-     <rect class="nb-ext" x="655" y="16" width="130" height="40" rx="6" style="stroke-dasharray: 4 3"/>
-     <text class="tn" x="720" y="34" text-anchor="middle">tracker</text>
-     <text class="ts" x="720" y="48" text-anchor="middle">requests.mirror.*</text>
-     <rect class="nb-ext" x="815" y="16" width="130" height="40" rx="6" style="stroke-dasharray: 4 3"/>
-     <text class="tn" x="880" y="34" text-anchor="middle">limits repository</text>
-     <text class="ts" x="880" y="48" text-anchor="middle">requests.changes.*</text>
+     <rect class="nb" x="132" y="16" width="126" height="40" rx="6"/>
+     <text class="tn" x="195" y="34" text-anchor="middle">sender's terminal</text>
+     <text class="ts" x="195" y="48" text-anchor="middle">files, withdraws</text>
+     <rect class="nb-foc" x="272" y="16" width="126" height="40" rx="6"/>
+     <text class="tn" x="335" y="34" text-anchor="middle">agent record</text>
+     <text class="ts" x="335" y="48" text-anchor="middle">the thread</text>
+     <rect class="nb" x="412" y="16" width="126" height="40" rx="6"/>
+     <text class="tn" x="475" y="34" text-anchor="middle">receiver</text>
+     <text class="ts" x="475" y="48" text-anchor="middle">or osprey requests</text>
+     <rect class="nb" x="552" y="16" width="126" height="40" rx="6"/>
+     <text class="tn" x="615" y="34" text-anchor="middle">deployment</text>
+     <text class="ts" x="615" y="48" text-anchor="middle">start, host review</text>
+     <rect class="nb-ext" x="700" y="16" width="120" height="40" rx="6" style="stroke-dasharray: 4 3"/>
+     <text class="tn" x="760" y="34" text-anchor="middle">tracker</text>
+     <text class="ts" x="760" y="48" text-anchor="middle">requests.tracker.*</text>
+     <rect class="nb-ext" x="830" y="16" width="120" height="40" rx="6" style="stroke-dasharray: 4 3"/>
+     <text class="tn" x="890" y="34" text-anchor="middle">limits repository</text>
+     <text class="ts" x="890" y="48" text-anchor="middle">requests.changes.*</text>
 
      <!-- file -->
      <text class="tn" x="20" y="101">File</text>
-     <line class="e" x1="200" y1="97" x2="326" y2="97" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="265" y="91" text-anchor="middle">files it</text>
-     <rect class="nb-foc" x="328" y="82" width="84" height="30" rx="5"/>
-     <text class="tn" x="370" y="101" text-anchor="middle">waiting</text>
-     <line class="e e-dash" x1="412" y1="90" x2="718" y2="90" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="630" y="85" text-anchor="middle">issue opened</text>
-     <line class="e e-dash" x1="412" y1="105" x2="878" y2="105" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="800" y="100" text-anchor="middle">Machine data: PR/MR</text>
+     <line class="e" x1="195" y1="97" x2="291" y2="97" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="243" y="91" text-anchor="middle">files it</text>
+     <rect class="nb-foc" x="293" y="82" width="84" height="30" rx="5"/>
+     <text class="tn" x="335" y="101" text-anchor="middle">open</text>
+     <line class="e e-dash" x1="377" y1="97" x2="888" y2="97" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="825" y="91" text-anchor="middle">limit refusal: PR/MR</text>
 
      <!-- reply -->
-     <text class="tn" x="20" y="154">Reply</text>
-     <line class="e" x1="200" y1="150" x2="326" y2="150" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="265" y="144" text-anchor="middle">reply</text>
-     <line class="e" x1="540" y1="150" x2="414" y2="150" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="477" y="144" text-anchor="middle">reply</text>
-     <rect class="nb-in" x="328" y="136" width="84" height="28" rx="5"/>
-     <text class="tn" x="370" y="154" text-anchor="middle">thread</text>
-     <text class="ta" x="800" y="153" text-anchor="middle">nothing outside OSPREY</text>
+     <text class="tn" x="20" y="151">Reply</text>
+     <line class="e" x1="195" y1="147" x2="291" y2="147" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="243" y="141" text-anchor="middle">reply</text>
+     <line class="e" x1="475" y1="147" x2="379" y2="147" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="427" y="141" text-anchor="middle">reply</text>
+     <rect class="nb-in" x="293" y="133" width="84" height="28" rx="5"/>
+     <text class="tn" x="335" y="151" text-anchor="middle">thread</text>
+     <text class="ta" x="760" y="151" text-anchor="middle">nothing outside OSPREY</text>
 
-     <!-- accept -->
-     <text class="tn" x="20" y="209">Accept</text>
-     <line class="e" x1="540" y1="195" x2="414" y2="195" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="477" y="190" text-anchor="middle">accept</text>
-     <rect class="nb" x="328" y="185" width="84" height="40" rx="5"/>
-     <text class="tn" x="370" y="209" text-anchor="middle">accepted</text>
-     <line class="e e-dash" x1="412" y1="209" x2="718" y2="209" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="630" y="204" text-anchor="middle">note</text>
+     <!-- draft -->
+     <text class="tn" x="20" y="201">Draft, Confirm</text>
+     <line class="e" x1="475" y1="197" x2="379" y2="197" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="427" y="191" text-anchor="middle">confirm</text>
+     <rect class="nb-in" x="293" y="183" width="84" height="28" rx="5"/>
+     <text class="tn" x="335" y="201" text-anchor="middle">issue</text>
+     <line class="e e-dash" x1="377" y1="197" x2="758" y2="197" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="690" y="191" text-anchor="middle">issue posted</text>
 
-     <!-- the admin's change -->
-     <text class="tn" x="20" y="262">Admin's change</text>
-     <rect class="nb-st" x="462" y="244" width="156" height="28" rx="5"/>
-     <text class="ts" x="540" y="261" text-anchor="middle">edit · osprey build · up</text>
+     <line class="divider" x1="20" y1="232" x2="940" y2="232"/>
+     <rect class="mask" x="16" y="219" width="196" height="11"/>
+     <text class="te" x="20" y="227">CLOSING: THE FIRST CLOSE STANDS</text>
 
-     <!-- mark live -->
-     <text class="tn" x="20" y="316">Mark live</text>
-     <line class="e" x1="540" y1="302" x2="414" y2="302" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="477" y="297" text-anchor="middle">mark live</text>
-     <rect class="nb-st" x="328" y="292" width="84" height="40" rx="5"/>
-     <text class="tn" x="370" y="316" text-anchor="middle">live</text>
-     <line class="e e-dash" x1="412" y1="316" x2="718" y2="316" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="630" y="311" text-anchor="middle">note</text>
-     <line class="e e-dash" x1="412" y1="328" x2="878" y2="328" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="800" y="324" text-anchor="middle">closed if open</text>
+     <!-- lifted by a start -->
+     <text class="tn" x="20" y="276">Start</text>
+     <line class="e" x1="615" y1="272" x2="379" y2="272" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="545" y="266" text-anchor="middle">refusal lifted</text>
+     <rect class="nb-st" x="293" y="257" width="84" height="30" rx="5"/>
+     <text class="tn" x="335" y="276" text-anchor="middle">lifted</text>
+     <line class="e e-dash" x1="377" y1="281" x2="888" y2="281" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="825" y="276" text-anchor="middle">note, if still open</text>
 
-     <line class="divider" x1="20" y1="350" x2="940" y2="350"/>
-     <rect class="mask" x="16" y="337" width="104" height="11"/>
-     <text class="te" x="20" y="345">INSTEAD OF ACCEPT</text>
+     <!-- canopy host review -->
+     <text class="tn" x="20" y="326">Host review</text>
+     <line class="e" x1="615" y1="322" x2="379" y2="322" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="545" y="316" text-anchor="middle">accept, reject</text>
+     <rect class="nb-st" x="293" y="305" width="84" height="36" rx="5"/>
+     <text class="tn" x="335" y="320" text-anchor="middle">library</text>
+     <text class="ts" x="335" y="334" text-anchor="middle">added, rejected</text>
 
      <!-- decline -->
-     <text class="tn" x="20" y="394">Decline</text>
-     <line class="e" x1="540" y1="380" x2="414" y2="380" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="477" y="375" text-anchor="middle">decline, reason</text>
-     <rect class="nb-st" x="328" y="370" width="84" height="40" rx="5"/>
-     <text class="tn" x="370" y="394" text-anchor="middle">declined</text>
-     <line class="e e-dash" x1="412" y1="394" x2="718" y2="394" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="630" y="389" text-anchor="middle">note, reason</text>
-     <line class="e e-dash" x1="412" y1="406" x2="878" y2="406" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="800" y="402" text-anchor="middle">closed, note</text>
+     <text class="tn" x="20" y="376">Decline</text>
+     <line class="e" x1="475" y1="372" x2="379" y2="372" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="427" y="366" text-anchor="middle">reason</text>
+     <rect class="nb-st" x="293" y="357" width="84" height="30" rx="5"/>
+     <text class="tn" x="335" y="376" text-anchor="middle">declined</text>
+     <line class="e e-dash" x1="377" y1="381" x2="888" y2="381" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="825" y="376" text-anchor="middle">closed, note</text>
+
+     <!-- close -->
+     <text class="tn" x="20" y="426">Close</text>
+     <line class="e" x1="475" y1="422" x2="379" y2="422" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="427" y="416" text-anchor="middle">note</text>
+     <rect class="nb-st" x="293" y="407" width="84" height="30" rx="5"/>
+     <text class="tn" x="335" y="426" text-anchor="middle">closed</text>
+     <text class="ta" x="545" y="426" text-anchor="middle">nothing checks it</text>
 
      <!-- withdraw -->
-     <text class="tn" x="20" y="449">Withdraw</text>
-     <line class="e" x1="200" y1="445" x2="326" y2="445" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="265" y="439" text-anchor="middle">withdraw</text>
-     <rect class="nb-st" x="328" y="431" width="84" height="28" rx="5"/>
-     <text class="tn" x="370" y="449" text-anchor="middle">withdrawn</text>
-     <line class="e e-dash" x1="412" y1="438" x2="718" y2="438" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="630" y="433" text-anchor="middle">note</text>
-     <line class="e e-dash" x1="412" y1="452" x2="878" y2="452" marker-end="url(#rq-answers-arr)"/>
-     <text class="ta" x="800" y="448" text-anchor="middle">closed, note</text>
+     <text class="tn" x="20" y="476">Withdraw</text>
+     <line class="e" x1="195" y1="472" x2="291" y2="472" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="243" y="466" text-anchor="middle">withdraw</text>
+     <rect class="nb-st" x="293" y="457" width="84" height="30" rx="5"/>
+     <text class="tn" x="335" y="476" text-anchor="middle">withdrawn</text>
+     <line class="e e-dash" x1="377" y1="481" x2="888" y2="481" marker-end="url(#rq-answers-arr)"/>
+     <text class="ta" x="825" y="476" text-anchor="middle">closed, note</text>
 
-     <line class="e e-dash" x1="20" y1="492" x2="52" y2="492"/>
-     <text class="ts" x="60" y="495">only with that lane configured; the record service posts within a minute</text>
-     <text class="ts" x="60" y="509">PR/MR: a pull or merge request, for a Machine data value the limits exclude</text>
+     <line class="e e-dash" x1="20" y1="522" x2="52" y2="522"/>
+     <text class="ts" x="60" y="525">only with that lane configured; the record service posts within a minute</text>
+     <text class="ts" x="60" y="539">PR/MR: a pull or merge request on the limits file, for a Machine data request the limits refused</text>
+     <text class="ts" x="60" y="553">a closed thread takes no reply and no other close</text>
    </svg>
    </div>
 
-In a receiver's terminal, a waiting request offers **Reply**, **Decline** and
-**Accept**, and its foot says what **Accept** tells the sender:
+A reply joins the thread and goes nowhere else. Replies are taken while the
+thread is open; a closed thread is read-only, and its sender files a new
+request instead. Among closes the first to arrive stands, and a later one
+answers ``closed``.
+
+In a receiver's terminal, an open request offers **Reply** and one closing
+answer, with a line that says what closes it:
+
+- **Decline**, with a reason, on a thread a start or the CANOPY host review
+  checks. It says the deployment will not make the change.
+- **Close**, with a note, on a thread nothing checks. The note says what was
+  done, or why nothing will be.
+- **Draft with agent**, when a tracker is configured and the thread has no
+  issue yet (:ref:`multi-user-requests-draft`).
+
+The sender may **Reply** and **Withdraw** while the thread is open.
 
 .. figure:: /_static/screenshots/requests_answer_light.png
    :class: only-light
    :figclass: only-light
-   :alt: bob's waiting Access request for the Bluesky panel as carol sees
-         it: its facts and text, the sentence "Accept tells the sender it will
-         be granted. The roster edit and the rebuild are yours.", a reply
-         field, and Reply, Decline and Accept
+   :alt: bob's open Access request from a refused write as carol sees it:
+         its facts and text, the line saying a start closes it once bob's
+         roster tier writes, a reply field, and Reply, Decline and Draft
+         with agent
    :width: 100%
 
-   carol's view of bob's waiting Access request.
+   carol's view of bob's open Access request.
    Captured with OSPREY |captured_requests_answer|.
 
 .. figure:: /_static/screenshots/requests_answer_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: bob's waiting Access request for the Bluesky panel as carol sees
-         it: its facts and text, the sentence "Accept tells the sender it will
-         be granted. The roster edit and the rebuild are yours.", a reply
-         field, and Reply, Decline and Accept
+   :alt: bob's open Access request from a refused write as carol sees it:
+         its facts and text, the line saying a start closes it once bob's
+         roster tier writes, a reply field, and Reply, Decline and Draft
+         with agent
    :width: 100%
 
-   carol's view of bob's waiting Access request.
+   carol's view of bob's open Access request.
    Captured with OSPREY |captured_requests_answer|.
 
-Each kind
----------
+A closed thread shows its cause in one line, for example ``closed by carol:
+lmfit is in the python executor from the next terminal rebuild``, and offers
+no answer:
 
-A reply joins the thread and goes nowhere else. A decline needs a reason. The
-rest depends on the kind:
+.. figure:: /_static/screenshots/requests_closed_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: alice's closed Environment request for lmfit: the line naming
+         carol and her note, the thread, and no reply field
+   :width: 100%
+
+   A closed thread. Captured with OSPREY |captured_requests_closed|.
+
+.. figure:: /_static/screenshots/requests_closed_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: alice's closed Environment request for lmfit: the line naming
+         carol and her note, the thread, and no reply field
+   :width: 100%
+
+   A closed thread. Captured with OSPREY |captured_requests_closed|.
+
+.. _multi-user-requests-closing:
+
+What closes each kind
+---------------------
+
+What can close a thread on its own is decided by the facts it was filed
+with, not by who filed it:
 
 .. list-table::
    :header-rows: 1
-   :widths: 15 20 27 18 20
+   :widths: 30 42 28
 
-   * - Kind
-     - Accept means
-     - What the admin then does
-     - What marks it live
-     - Outside OSPREY
-   * - Publish
-     - The screen will be shared.
-     - From a CANOPY share: review the push on the host and accept it there
-       (:doc:`/how-to/web-terminal/canopy-library`), commit the library,
-       ``osprey build``, ``osprey up``. A Publish request filed from the form
-       or by the agent carries no screens; add them by hand.
-     - **Mark live**, after the rebuild.
-     - Tracker issue and notes. No pull or merge request.
-   * - Access
-     - The access will be granted.
-     - Edit the roster or the tier file, ``osprey build``, ``osprey up``.
-     - **Mark live**.
-     - Tracker issue and notes.
+   * - Kind, filed from
+     - What closes it
+     - A receiver's answer
    * - Machine data: a write the limits refused for a bound, an unlisted
-       channel or a read-only one
-     - The value will be admitted. While a prepared change is open the
-       terminal offers no **Accept**: merging it is the answer.
-     - Merge the prepared change (a value outside the bounds), or edit the
-       limits file, for example with ``osprey requests prepare ID``, and
-       commit; then ``osprey build`` and ``osprey up -d``.
-     - The start, once the built limits admit the value
-       (:ref:`multi-user-requests-live-at-start`).
-     - Tracker issue and notes. A pull or merge request on the limits
-       repository, closed with a note on decline, withdraw or live.
-   * - Machine data: anything else, for example a refused step size
-     - The data will be added.
-     - Edit the facility data, ``osprey build``, ``osprey up``.
-     - **Mark live**.
-     - Tracker issue and notes.
-   * - Environment
-     - The package or setting will be added.
-     - Edit the profile, ``osprey build``, ``osprey up``.
-     - **Mark live**.
-     - Tracker issue and notes.
-   * - Problem
-     - The problem is confirmed and being worked on.
-     - Nothing in OSPREY. Fix it where it is.
-     - **Mark live**: the problem is fixed.
-     - One filed from the form is a Feedback record with the session context
-       its sender attached, and is never copied to the tracker. One the agent
-       filed is mirrored.
-   * - Agent
-     - The answer is confirmed wrong and being looked at.
-     - Nothing in OSPREY. Fix the cause.
-     - **Mark live**: the cause is fixed.
-     - Tracker issue, with the answer's text and tool call, and notes.
+       channel or a read-only one, naming the channel and the asked value
+     - A start whose built limits admit the value on the channel: closed
+       ``lifted`` (:ref:`multi-user-requests-start`). With a limits
+       repository the record service also opens a pull or merge request at
+       filing (:ref:`multi-user-requests-changes`).
+     - **Decline**, with a reason.
+   * - Machine data: anything else, for example a refused step size, a value
+       the limits admitted, or no asked value
+     - Nothing. A receiver closes it with a note.
+     - **Close**, with a note.
+   * - Access: a write refused because the sender's tier never writes
+     - A start whose built roster gives the sender a tier that writes: closed
+       ``lifted``. When the sender leaves the roster or their tier is decided
+       at sign-in, the start marks it ``stale`` with the reason; from then
+       on nothing checks it.
+     - **Decline**, with a reason; **Close**, with a note, once it is stale.
+   * - Access: anything else, for example a tier asked for from the
+       Interface panel, a read-only run or an unknown owner
+     - Nothing. A receiver closes it with a note.
+     - **Close**, with a note.
+   * - Publish: a CANOPY share
+     - The CANOPY host review: ``canopy.push accept`` closes it
+       ``library_added``, ``canopy.push reject`` closes it
+       ``library_rejected`` with the reason.
+     - **Decline**, with a reason.
+   * - Publish: the form or the agent, with no push behind it
+     - Nothing. A receiver closes it with a note.
+     - **Close**, with a note.
+   * - Environment, Problem, Agent
+     - Nothing. A receiver closes it with a note.
+     - **Close**, with a note.
    * - Notice
-     - No **Accept**, **Decline** or **Mark live**.
-     - —
-     - Nothing. A receiver or ``osprey requests withdraw ID`` withdraws it;
-       it closes 30 days after it was posted.
-     - Tracker issue; a note when it is withdrawn or closed.
+     - A receiver or ``osprey requests withdraw ID`` withdraws it. It
+       closes ``expired`` 30 days after it was posted.
+     - **Withdraw**. A Notice takes no reply, decline or close.
+
+Every kind except a Notice may get one tracker issue
+(:ref:`multi-user-requests-draft`). A request a scenario seeded is never
+checked: a receiver or the host closes it with a note.
 
 A Machine data request for a value outside the limits, with a limits
 repository and without one:
@@ -293,7 +332,7 @@ repository and without one:
    <div class="osprey-diagram">
    <svg viewBox="0 0 960 285" role="img" aria-labelledby="rq-limits-title rq-limits-desc">
      <title id="rq-limits-title">A Machine data request for a value outside the limits</title>
-     <desc id="rq-limits-desc">With a limits repository: the request is filed from a refused write and waits; within a minute the record service opens a pull or merge request; the receiver opens it, reviews and merges it on the forge; the host pulls, runs osprey build and osprey up -d; the start marks the request live. A decline or a withdrawal instead closes the pull or merge request with a note. Without a repository: osprey requests prepare edits the limits file, the admin commits it, runs osprey build and osprey up -d, and the start marks the request live.</desc>
+     <desc id="rq-limits-desc">With a limits repository: the request is filed from a refused write and is open; within a minute the record service opens a pull or merge request; the receiver opens it, reviews and merges it on the forge; the host pulls and runs osprey up -d --build; the start finds the built limits admit the value and closes the request lifted. A decline or a withdrawal instead closes the request and the pull or merge request, with a note. Without a repository: osprey requests prepare edits the limits file, the admin commits it, runs osprey up -d --build, and the start closes the request lifted.</desc>
      <defs>
        <marker id="rq-limits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
          <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -310,7 +349,8 @@ repository and without one:
 
      <rect class="nb-foc" x="20" y="36" width="164" height="56" rx="6"/>
      <text class="tn" x="102" y="58" text-anchor="middle">request filed</text>
-     <text class="ts" x="102" y="74" text-anchor="middle">from a refused write</text>
+     <text class="ts" x="102" y="74" text-anchor="middle">from a refused write,</text>
+     <text class="ts" x="102" y="85" text-anchor="middle">open</text>
      <rect class="nb" x="209" y="36" width="164" height="56" rx="6"/>
      <text class="tn" x="291" y="58" text-anchor="middle">PR/MR opened</text>
      <text class="ts" x="291" y="74" text-anchor="middle">by the record service,</text>
@@ -321,11 +361,12 @@ repository and without one:
      <text class="ts" x="480" y="85" text-anchor="middle">merge on the forge</text>
      <rect class="nb" x="587" y="36" width="164" height="56" rx="6"/>
      <text class="tn" x="669" y="58" text-anchor="middle">build and start</text>
-     <text class="ts" x="669" y="74" text-anchor="middle">pull, osprey build,</text>
-     <text class="ts" x="669" y="85" text-anchor="middle">osprey up -d</text>
+     <text class="ts" x="669" y="74" text-anchor="middle">pull, then</text>
+     <text class="ts" x="669" y="85" text-anchor="middle">osprey up -d --build</text>
      <rect class="nb-st" x="776" y="36" width="164" height="56" rx="6"/>
-     <text class="tn" x="858" y="58" text-anchor="middle">live</text>
-     <text class="ts" x="858" y="74" text-anchor="middle">marked by the start</text>
+     <text class="tn" x="858" y="58" text-anchor="middle">closed: lifted</text>
+     <text class="ts" x="858" y="74" text-anchor="middle">by the start: the built</text>
+     <text class="ts" x="858" y="85" text-anchor="middle">limits admit the value</text>
      <rect class="nb-st" x="209" y="128" width="164" height="44" rx="6"/>
      <text class="tn" x="291" y="147" text-anchor="middle">decline or withdraw</text>
      <text class="ts" x="291" y="162" text-anchor="middle">PR/MR closed, with a note</text>
@@ -339,7 +380,7 @@ repository and without one:
 
      <rect class="nb-foc" x="20" y="216" width="164" height="56" rx="6"/>
      <text class="tn" x="102" y="238" text-anchor="middle">request filed</text>
-     <text class="ts" x="102" y="254" text-anchor="middle">waiting</text>
+     <text class="ts" x="102" y="254" text-anchor="middle">open</text>
      <rect class="nb" x="209" y="216" width="164" height="56" rx="6"/>
      <text class="tn" x="291" y="238" text-anchor="middle">prepare</text>
      <text class="ts" x="291" y="254" text-anchor="middle">osprey requests prepare</text>
@@ -350,25 +391,24 @@ repository and without one:
      <text class="ts" x="480" y="265" text-anchor="middle">prepare prints</text>
      <rect class="nb" x="587" y="216" width="164" height="56" rx="6"/>
      <text class="tn" x="669" y="238" text-anchor="middle">build and start</text>
-     <text class="ts" x="669" y="254" text-anchor="middle">osprey build,</text>
-     <text class="ts" x="669" y="265" text-anchor="middle">osprey up -d</text>
+     <text class="ts" x="669" y="254" text-anchor="middle">osprey up -d --build</text>
      <rect class="nb-st" x="776" y="216" width="164" height="56" rx="6"/>
-     <text class="tn" x="858" y="238" text-anchor="middle">live</text>
-     <text class="ts" x="858" y="254" text-anchor="middle">marked by the start</text>
+     <text class="tn" x="858" y="238" text-anchor="middle">closed: lifted</text>
+     <text class="ts" x="858" y="254" text-anchor="middle">by the start</text>
    </svg>
    </div>
 
-Either way the start that runs with limits admitting the value marks the
-request live; the forge itself answers nothing (:ref:`multi-user-requests-changes`).
+Either way the start that runs with limits admitting the value closes the
+request; the forge itself answers nothing (:ref:`multi-user-requests-changes`).
 
 A Publish request from a CANOPY share, answered on the host:
 
 .. raw:: html
 
    <div class="osprey-diagram">
-   <svg viewBox="0 0 960 196" role="img" aria-labelledby="rq-publish-title rq-publish-desc">
+   <svg viewBox="0 0 960 214" role="img" aria-labelledby="rq-publish-title rq-publish-desc">
      <title id="rq-publish-title">A Publish request from a CANOPY share</title>
-     <desc id="rq-publish-desc">A user asks the agent to share a screen and confirms. That files two records: a CANOPY push request with the screens in the user's data, and a waiting Publish request in the Requests list. On the host the admin runs canopy.push show to review, then canopy.push accept, which writes the screens into the library and accepts the Publish request. The admin commits the library and rebuilds, then marks the request live. Instead of accepting, canopy.push reject declines the Publish request with the reason.</desc>
+     <desc id="rq-publish-desc">A user asks the agent to share a screen and confirms. That files two records: a CANOPY push request with the screens in the user's data, and an open Publish request in the Requests list. On the host the admin runs canopy.push show to review, then canopy.push accept, which writes the screens into the library and closes the Publish request as added to the library. The admin commits the library and runs osprey up -d --build. Instead of accepting, canopy.push reject closes the Publish request as rejected, with the reason. When the Publish request was already declined or withdrawn in a terminal, canopy.push accept is refused and adds nothing.</desc>
      <defs>
        <marker id="rq-publish-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
          <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -383,6 +423,8 @@ A Publish request from a CANOPY share, answered on the host:
      <line class="e" x1="784" y1="70" x2="798" y2="70" marker-end="url(#rq-publish-arr)"/>
      <line class="e" x1="402" y1="100" x2="402" y2="136" marker-end="url(#rq-publish-arr)"/>
      <text class="ta" x="410" y="122">instead of accept</text>
+     <line class="e" x1="558" y1="100" x2="558" y2="136" marker-end="url(#rq-publish-arr)"/>
+     <text class="ta" x="566" y="122">request already closed</text>
 
      <rect class="nb" x="20" y="40" width="140" height="60" rx="6"/>
      <text class="tn" x="90" y="62" text-anchor="middle">share</text>
@@ -391,33 +433,133 @@ A Publish request from a CANOPY share, answered on the host:
      <rect class="nb-foc" x="176" y="40" width="140" height="60" rx="6"/>
      <text class="tn" x="246" y="62" text-anchor="middle">two records</text>
      <text class="ts" x="246" y="78" text-anchor="middle">push request: screens</text>
-     <text class="ts" x="246" y="90" text-anchor="middle">Publish request: waiting</text>
+     <text class="ts" x="246" y="90" text-anchor="middle">Publish request: open</text>
      <rect class="nb" x="332" y="40" width="140" height="60" rx="6"/>
      <text class="tn" x="402" y="62" text-anchor="middle">review</text>
      <text class="ts" x="402" y="78" text-anchor="middle">canopy.push show,</text>
      <text class="ts" x="402" y="90" text-anchor="middle">on the host</text>
      <rect class="nb" x="488" y="40" width="140" height="60" rx="6"/>
      <text class="tn" x="558" y="62" text-anchor="middle">accept</text>
-     <text class="ts" x="558" y="78" text-anchor="middle">canopy.push accept:</text>
-     <text class="ts" x="558" y="90" text-anchor="middle">library + accepted</text>
-     <rect class="nb" x="644" y="40" width="140" height="60" rx="6"/>
-     <text class="tn" x="714" y="62" text-anchor="middle">rebuild</text>
-     <text class="ts" x="714" y="78" text-anchor="middle">commit the library,</text>
-     <text class="ts" x="714" y="90" text-anchor="middle">osprey build, up</text>
-     <rect class="nb-st" x="800" y="40" width="140" height="60" rx="6"/>
-     <text class="tn" x="870" y="62" text-anchor="middle">live</text>
-     <text class="ts" x="870" y="78" text-anchor="middle">Mark live, in the</text>
-     <text class="ts" x="870" y="90" text-anchor="middle">terminal or host</text>
-     <rect class="nb-st" x="332" y="138" width="296" height="44" rx="6"/>
-     <text class="tn" x="480" y="157" text-anchor="middle">reject</text>
-     <text class="ts" x="480" y="172" text-anchor="middle">canopy.push reject: request declined, reason</text>
+     <text class="ts" x="558" y="78" text-anchor="middle">canopy.push accept</text>
+     <text class="ts" x="558" y="90" text-anchor="middle">writes the library</text>
+     <rect class="nb-st" x="644" y="40" width="140" height="60" rx="6"/>
+     <text class="tn" x="714" y="62" text-anchor="middle">closed</text>
+     <text class="ts" x="714" y="78" text-anchor="middle">library_added,</text>
+     <text class="ts" x="714" y="90" text-anchor="middle">by the host review</text>
+     <rect class="nb" x="800" y="40" width="140" height="60" rx="6"/>
+     <text class="tn" x="870" y="62" text-anchor="middle">rebuild</text>
+     <text class="ts" x="870" y="78" text-anchor="middle">commit the library,</text>
+     <text class="ts" x="870" y="90" text-anchor="middle">osprey up -d --build</text>
+     <rect class="nb-st" x="332" y="138" width="140" height="60" rx="6"/>
+     <text class="tn" x="402" y="160" text-anchor="middle">reject</text>
+     <text class="ts" x="402" y="176" text-anchor="middle">closed library_rejected,</text>
+     <text class="ts" x="402" y="188" text-anchor="middle">with the reason</text>
+     <rect class="nb-st" x="488" y="138" width="296" height="60" rx="6"/>
+     <text class="tn" x="636" y="160" text-anchor="middle">accept refused</text>
+     <text class="ts" x="636" y="176" text-anchor="middle">declined or withdrawn in a terminal:</text>
+     <text class="ts" x="636" y="188" text-anchor="middle">nothing added; reject the push to close it</text>
    </svg>
    </div>
 
-Answer a share on the host: ``canopy.push accept`` and ``canopy.push reject``
-answer its Publish request. An answer in the terminal does not touch the
-pending push. After a decline or a withdrawal there, reject the push on the
-host too, or it can still be accepted into the library.
+``canopy.push accept`` and ``canopy.push reject`` close the share's Publish
+request. A **Decline** in the terminal does not touch the pending push, and
+neither does the sender's **Withdraw**. ``canopy.push accept`` refuses a push
+whose Publish request is already closed, names who closed it and adds nothing
+to the library; reject the push on the host to close it
+(:doc:`/how-to/web-terminal/canopy-library`).
+
+.. _multi-user-requests-session:
+
+The attached session
+====================
+
+The New request form carries a switch, **Attach this session
+(recommended)**, on by default, for every kind except a Notice. Under it the
+form says ``Admins can read this session up to now.`` Every filing from the
+form has it, including the ones a refusal, the safety switch, a code review
+or **Report this answer** opens.
+
+Attaching copies nothing. The request names the session it was filed from,
+and the record answers it to the request's sender and receivers in the
+request's dialog, under **Attached session**: the sender's prompts and the
+agent's answers in that session, stamped at or before the filing, the newest
+200 turns, with a count of the tool calls in the same window. What the sender
+typed after filing is not part of it. A login that is neither the sender nor
+a receiver reads no session through the request, and a login that stops
+being a receiver stops reading it.
+
+.. figure:: /_static/screenshots/requests_session_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: An open request as carol sees it, with its Attached session: the
+         sender's prompts and the agent's answers up to the filing, and the
+         line "Admins can read this session up to the filing."
+   :width: 100%
+
+   The attached session, as a receiver reads it.
+   Captured with OSPREY |captured_requests_session|.
+
+.. figure:: /_static/screenshots/requests_session_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: An open request as carol sees it, with its Attached session: the
+         sender's prompts and the agent's answers up to the filing, and the
+         line "Admins can read this session up to the filing."
+   :width: 100%
+
+   The attached session, as a receiver reads it.
+   Captured with OSPREY |captured_requests_session|.
+
+Only the form attaches, because only the form shows that line. A request the
+agent filed with its ``request_file`` tool, and the Publish request a CANOPY
+share files, carry no session. ``osprey requests list`` marks a request with
+a session ``session``, and ``osprey requests show`` prints ``Session:
+attached; receivers can read it up to the filing``.
+
+.. _multi-user-requests-start:
+
+Close at start
+==============
+
+A start closes the threads whose refusal the build has lifted. After a
+detached ``osprey up`` or an ``osprey restart`` succeeds, the host reads what
+``osprey build`` wrote, never the source files: the built limits,
+``data/channel_limits.json`` in ``build/``, and the built roster tiers. Each
+open thread a start checks (:ref:`multi-user-requests-closing`) is judged
+against them:
+
+- **Machine data** closes ``lifted`` once the built limits list the channel
+  as writable and no bound excludes the asked value. A channel still missing
+  from the built limits leaves the thread open: an unlisted channel is
+  missing until its change is built.
+- **Access** closes ``lifted`` once the sender's built tier writes. It is
+  marked ``stale`` when the sender is off the roster or their tier is decided
+  at sign-in. A stale thread is not checked again, and a receiver closes it
+  with a note.
+
+Each thread closed or marked prints one line, for example
+``request sp:alice:3f2a9c1e: limits admit 14.0 on SR:MAG:HCM:02:CURRENT:SP;
+closed lifted``. The close is the host's.
+
+An edit answers nothing until it is built, so make the change, then run:
+
+.. code-block:: bash
+
+   osprey up -d --build
+
+or ``osprey build`` followed by ``osprey up -d``. How the limits file came to
+admit the value does not matter: a merged prepared change
+(:ref:`multi-user-requests-changes`), ``osprey requests prepare``, or a hand
+edit. ``osprey build`` writes the built limits from ``facility/limits.yaml``,
+or from the mounted machine repository's
+(:doc:`/how-to/describe-your-facility`).
+
+An attached ``osprey up`` hands the terminal to the containers and never
+returns, so it closes nothing. ``osprey requests answered`` runs the same
+step on demand against the current build, and prints ``No request is closed
+by this build.`` when nothing changed. A failure after a start prints one
+warning naming ``osprey requests answered`` and does not fail the start. A
+request a scenario seeded is never closed by a start.
 
 Answer from the host
 ====================
@@ -427,51 +569,29 @@ Answer from the host
 
 .. code-block:: bash
 
-   osprey requests list --state waiting
+   osprey requests list --state open
    osprey requests show sp:alice:3f2a9c1e
    osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
+   osprey requests close sp:bob:91d0e2aa --note "Panel added to the shared set"
    osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
 
-The host has a receiver's rights. Its answers follow a receiver's rules in the
-terminal: a decline needs a reason, ``live`` follows an acceptance, a Notice
-is not answered (``notice_not_answered``), and when two answers meet the
-first one stands. One
-difference: the host may accept and mark live a request whose prepared limit
-change is still open (:ref:`multi-user-requests-changes`). The sender sees the
-answer marked as given on the host.
+The host has a receiver's rights and follows a receiver's rules: ``decline``
+needs a reason and a thread a start or the CANOPY host review checks
+(``not_checkable`` otherwise); ``close`` needs a note and a thread nothing
+checks, or one marked stale (``checkable`` otherwise); a closed thread takes
+no answer (``closed``); a Notice takes none but a withdrawal
+(``notice_not_answered``). When two closes meet, the first one stands, and
+the verb says so. The sender sees the answer marked as given on the host.
+
+``show`` prints how a closed thread closed, or what closes an open one:
+``a start that lifts the refusal: osprey up -d --build, or osprey requests
+answered after a build``, ``the CANOPY host review: accept adds it to the
+library, reject closes it``, or ``nothing closes this on its own; a receiver
+closes it with a note``.
 
 ``osprey requests withdraw ID`` takes down an open Notice, for example in a
 deployment with no receiver who could withdraw it from a terminal. It refuses
 a person's request: its sender withdraws it.
-
-Accepting a request changes nothing in the deployment
-(:ref:`multi-user-requests-answers`). Make the change with the usual tools,
-rebuild, then mark the request live.
-
-.. _multi-user-requests-live-at-start:
-
-A Machine data request goes live at start
------------------------------------------
-
-After a detached ``osprey up`` or an ``osprey restart`` succeeds, the host
-reads the built limits, ``data/channel_limits.json`` in ``build/``: the limits
-the started stack enforces. Each waiting or accepted Machine data request
-whose asked value now lies on or between its channel's ``min_value`` and
-``max_value`` is marked accepted, if it still waits, and live. That covers a
-request filed from a write the limits refused for a bound, an unlisted
-channel or a read-only one, and one filed without a refusal. A request filed
-from a refused step size is answered by hand. The answers are
-the host's. Each prints one line naming the request, the value and the
-channel.
-
-``osprey build`` writes the built limits from ``facility/limits.yaml``, or
-from the mounted machine repository's (:doc:`/how-to/describe-your-facility`).
-How that file came to admit the value does not matter: a merged prepared
-change (:ref:`multi-user-requests-changes`), ``osprey requests prepare``, or a
-hand edit. An edit answers nothing until it is built. A request a scenario
-seeded is not answered. A failure prints one warning naming
-``osprey requests answered`` and does not fail the start.
-``osprey requests answered`` runs the same check on demand.
 
 .. _multi-user-requests-config:
 
@@ -493,20 +613,22 @@ spells them.
      - The one switch. ``false`` removes the Requests row and the agent's
        filing tool, and the host command refuses to run. A value that is not ``true`` or ``false`` is
        logged and read as ``true``.
-   * - ``requests.mirror.tracker``
+   * - ``requests.tracker.url``
      - unset
-     - The tracker each request is copied to: a GitHub repository spelled
-       ``owner/name``, or a GitLab project's ``https://`` URL (gitlab.com or
-       self-hosted). Unset, nothing is mirrored and no outbound call is made.
-       A malformed value is logged and read as unset.
-   * - ``requests.mirror.token_env``
+     - The facility's tracker: where a receiver's confirmed draft is posted
+       as an issue and where possible duplicates are searched. A GitHub
+       repository spelled ``owner/name``, or a GitLab project's ``https://``
+       URL (gitlab.com or self-hosted). Unset, **Draft with agent** is not
+       offered and no outbound call is made. A malformed value is logged and
+       read as unset.
+   * - ``requests.tracker.token_env``
      - unset
      - The name of the environment variable that holds the tracker's token.
        The token itself is never written into config.
    * - ``requests.changes.repository``
      - unset
      - The repository that holds the limits file, in the same two forms as
-       ``requests.mirror.tracker``. Unset, no limit change is prepared and no
+       ``requests.tracker.url``. Unset, no limit change is prepared and no
        outbound call is made. A malformed value is logged and read as unset.
    * - ``requests.changes.token_env``
      - unset
@@ -523,80 +645,121 @@ spells them.
 
    # profile.yml, under config:
    config:
-     requests.mirror.tracker: https://git.example-facility.org/controls/requests
-     requests.mirror.token_env: REQUESTS_TRACKER_TOKEN
+     requests.tracker.url: https://git.example-facility.org/controls/requests
+     requests.tracker.token_env: REQUESTS_TRACKER_TOKEN
      requests.changes.repository: https://git.example-facility.org/controls/deployment
      requests.changes.token_env: LIMITS_REPOSITORY_TOKEN
 
-The mirror is not the Feedback tracker (``web.feedback.*``): see
+The requests tracker is not the Feedback tracker (``web.feedback.*``): see
 :ref:`feedback-trackers`.
 
-.. _multi-user-requests-mirror:
+.. _multi-user-requests-draft:
 
-Mirror requests to a tracker
-============================
+Draft a tracker issue
+=====================
 
-The mirror is a one-way copy. The agent record stays the only place a request
-lives; a comment or a close on the tracker does not reach OSPREY.
+With a tracker configured, a receiver can turn an open thread into an issue
+on it with **Draft with agent**. The thread stays the record: the issue is a
+copy a receiver wrote and confirmed, and a comment or a close on the tracker
+does not reach OSPREY.
 
-**What is posted.** Each new request opens one item, titled
-``[<kind>] <title>``. Its body holds the request's text, its kind, the
-sender's login, when it was filed, where it was filed from, every fact sent
-with it (a channel and the attempted value, a panel, a refused tool and its
-reason) and the request's id. When the request is accepted, marked live,
-declined, withdrawn or closed, the outcome is added to the item as a note,
-with who gave it, when and the reason. The mirror notes the state it finds
-once a minute, so an acceptance and a live within the same minute post one
-note. Thread replies are not posted.
-Problems filed from the New request form or through Feedback, and requests
-a scenario seeded, are never mirrored. The sender's form names the tracker before sending, and the request
-shows the item's link once it is posted.
+**Draft.** The receiver may type instructions for the draft, then asks for
+it. The terminal sends one completion, with no tools, to the model logbook
+composition uses (``logbook.composition.provider``, else the agent's
+provider). It carries:
 
-**Use a private tracker.** An item carries logins and machine facts.
+- the request: kind, title, sender, when it was filed, its text and facts;
+- the thread's replies;
+- the attached session, when there is one, cut to its newest 24,000
+  characters, with a line saying when older turns were left out;
+- up to five tracker items the record service found like it, by title, state
+  and link;
+- the receiver's instructions.
 
-**Turn it on.** Set both keys above, export the token under the variable's
-name (``REQUESTS_TRACKER_TOKEN`` in the example) in the shell that runs
-``osprey up``, and run ``osprey up``. It copies the token into
-``.env.agent-record.mirror-token`` at the repo root, mode 0600, which only the
-agent-record service reads. With the tracker set and no token in the shell,
-``osprey up`` warns ``requests are not mirrored: no token in
-REQUESTS_TRACKER_TOKEN in this shell; export it and run `osprey up` again``
-and starts without the mirror. Start refuses while a file every terminal or
-dispatch worker reads (the env chain or ``.env.users``) sets the variable.
+The model is told the session is context only and not to quote or link it.
+It answers a title, a body, labels, and, when one of the listed items reports
+the same thing, that item's link. A link the search did not return is
+dropped. A failure, an answer that is not a draft, or no answer within 120
+seconds shows one line in the dialog, and nothing is posted.
 
-The record service posts once a minute. It uses the deployment's proxy and CA
-bundle variables.
+**Confirm.** The dialog shows the draft for editing, with **Confirm**,
+**Draft again** and **Discard**. Only **Confirm** sends anything: it records
+the title, body and labels the receiver confirmed, and the record service
+posts that as an issue within a minute. Nothing else is posted: no session,
+no transcript, no request text the receiver did not keep in the body, no link
+into the deployment. The thread then shows the issue's link, who confirmed
+it and when, and **Draft with agent** is no longer offered.
 
-**A failed post.** A tracker that refuses or cannot be reached never fails the
-request: it is recorded and answered as usual, and the post is retried on the
-next pass. ``osprey requests list`` marks the request ``mirror failed``, and
-``osprey requests show`` prints the reason on its ``Mirror`` line, for
-example
-``failed: git.example-facility.org/controls/requests refused the token (HTTP 401)``. The reason never holds the
-token or the tracker's response. A failure that repeats the last one is not
-recorded again.
+.. figure:: /_static/screenshots/requests_draft_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: The draft in carol's Requests dialog: an instructions field, the
+         proposed title, body and labels for editing, the possible
+         duplicates, and Confirm, Draft again and Discard
+   :width: 100%
+
+   A tracker draft before it is confirmed.
+   Captured with OSPREY |captured_requests_draft|.
+
+.. figure:: /_static/screenshots/requests_draft_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: The draft in carol's Requests dialog: an instructions field, the
+         proposed title, body and labels for editing, the possible
+         duplicates, and Confirm, Draft again and Discard
+   :width: 100%
+
+   A tracker draft before it is confirmed.
+   Captured with OSPREY |captured_requests_draft|.
+
+**Use a private tracker.** An issue carries what the receiver confirmed,
+which can name logins and machine facts.
+
+**Turn it on.** Set ``requests.tracker.url`` and
+``requests.tracker.token_env`` (:ref:`multi-user-requests-config`), export
+the token under the variable's name (``REQUESTS_TRACKER_TOKEN`` in the
+example) in the shell that runs ``osprey up``, and run ``osprey up``. It
+copies the token into ``.env.agent-record.tracker-token`` at the repo root,
+mode 0600, which only the agent-record service reads. With the tracker set
+and no token in the shell, ``osprey up`` warns ``drafts are not posted to the
+tracker: no token in REQUESTS_TRACKER_TOKEN in this shell; export it and run
+`osprey up` again`` and starts without **Draft with agent**. Start refuses
+while a file every terminal or dispatch worker reads (the env chain or
+``.env.users``) sets the variable. The record service searches and posts with
+the deployment's proxy and CA bundle variables.
+
+**A failed post.** A tracker that cannot be reached, or answers a server
+error, 408 or 429, is retried on the next pass; the thread shows the reason.
+Any other refusal, for example a token the tracker rejects, is final: the
+thread shows the reason and offers **Draft with agent** again. ``osprey
+requests show`` prints the issue's link, or the reason on its ``Issue``
+line; ``osprey requests list`` marks a thread with an issue ``issue``. The
+reason never holds the token or the tracker's response.
 
 .. _multi-user-requests-changes:
 
 Prepared limit changes
 ======================
 
-With ``requests.changes`` set, the record service turns a Machine data request
-for a value the limits exclude into a pull request (GitHub) or merge request
-(GitLab) on the repository that holds the limits file. The change moves one
-bound of the channel's record to the asked value. A receiver reviews and
-merges it, and the next start marks the request live.
+With ``requests.changes`` set, the record service turns a Machine data
+request for a value the limits refused into a pull request (GitHub) or merge
+request (GitLab) on the repository that holds the limits file. The change
+moves one bound of the channel's record to the asked value. A receiver
+reviews and merges it, and the next start that follows a build closes the
+request ``lifted``.
 
-**What is prepared.** A new Machine data request that names a channel and
-carries a numeric asked value. **Request a limit change** on a refused write
-fills in both, and the agent's ``request_file`` tool requires both for such a
-request. The record service reads the limits file at the tip of the
-repository's default branch. The request is preparable when the file holds
-one record for the channel, the record states both ``min_value`` and
-``max_value`` and does not say ``writable: false``, and the asked value lies
-above ``max_value`` or below ``min_value``. The bound on that side moves to
-the asked value. Every other line of the file is kept as it was, comments
-included, and the changed record must pass the facility schema.
+**What is prepared.** A new Machine data request a start checks: it names a
+channel and a numeric asked value, and the limits refused that value at
+filing. **Request a limit change** on a refused write fills in all three,
+and the agent's ``request_file`` tool and the New request form check the
+value against the built limits when the request is filed. The record service
+reads the limits file at the tip of the repository's default branch. The
+request is preparable when the file holds one record for the channel, the
+record states both ``min_value`` and ``max_value`` and does not say
+``writable: false``, and the asked value lies above ``max_value`` or below
+``min_value``. The bound on that side moves to the asked value. Every other
+line of the file is kept as it was, comments included, and the changed
+record must pass the facility schema.
 
 The service commits the file to branch ``requests/r-<hash>``, one commit, and
 opens a pull or merge request from it to the default branch, titled for
@@ -607,20 +770,18 @@ the request's title and text.
 **What is not prepared.** The request records the reason and is answered
 like any other request. These reasons are final:
 
-- no channel or no numeric asked value, for example a channel to add to the
-  limits;
 - a channel the limits file does not list, lists twice, or marks
   ``writable: false``;
 - a record without both bounds;
-- a value the limits already admit.
+- a value the limits file already admits.
 
-One reason is not final: another waiting or accepted request already holds a
-prepared change for the channel. The reason names that request. Once it is
-declined, withdrawn or live, the waiting request is tried again against the
-limits file as it then stands.
+One reason is not final: another open request already holds a prepared
+change for the channel. The reason names that request. Once it closes, the
+other request is tried again against the limits file as it then stands.
 
-Access, Publish, Environment, Agent and Problem requests have no prepared
-change. A request a scenario seeded is left alone and records nothing.
+A request a start does not check has no prepared change, and neither do
+Access, Publish, Environment, Agent and Problem requests. A request a
+scenario seeded is left alone and records nothing.
 
 **Turn it on.** Set ``requests.changes.repository`` and
 ``requests.changes.token_env`` (:ref:`multi-user-requests-config`). Name the
@@ -647,54 +808,28 @@ only reviewed merges reach it.
 
 **What the receiver does.** The request shows the edit, for example
 ``max_value of SR:MAG:HCM:02:CURRENT:SP: 12 → 14``, offers **Open**,
-**Reply** and **Decline**, and reads ``Merge it, then run osprey build and
-osprey up -d on the host. The start marks this request live.`` A terminal refuses **Accept** and **Mark live** on
-it while the change is open (HTTP 409, ``change_prepared``); the host command
-does not. To answer it:
+**Reply** and **Decline**, and reads ``Merge it, then run osprey up -d
+--build on the host. The start closes this request.`` To answer it:
 
 1. Review and merge the pull or merge request on the forge.
 2. Bring the merge into the checkout the deployment builds from. With a
    mounted machine repository, pull it there and commit the new submodule
    commit in the deployment.
-3. Run ``osprey build`` and ``osprey up -d``. The start marks the request
-   live (:ref:`multi-user-requests-live-at-start`).
+3. Run ``osprey up -d --build``. The start closes the request ``lifted``
+   (:ref:`multi-user-requests-start`).
 
-.. figure:: /_static/screenshots/requests_change_light.png
-   :class: only-light
-   :figclass: only-light
-   :alt: alice's Machine data request for HCM02 as carol sees it: the
-         channel, the attempted value 14, a Limit change section with the
-         edit max_value 12 to 14 and the next step, and Reply, Decline and
-         Open
-   :width: 100%
-
-   carol's view of a Machine data request with a prepared limit change.
-   Captured with OSPREY |captured_requests_change|.
-
-.. figure:: /_static/screenshots/requests_change_dark.png
-   :class: only-dark
-   :figclass: only-dark
-   :alt: alice's Machine data request for HCM02 as carol sees it: the
-         channel, the attempted value 14, a Limit change section with the
-         edit max_value 12 to 14 and the next step, and Reply, Decline and
-         Open
-   :width: 100%
-
-   carol's view of a Machine data request with a prepared limit change.
-   Captured with OSPREY |captured_requests_change|.
-
-**When the request closes.** When a receiver declines the request, its
-sender withdraws it, or it goes live, the record service closes a pull or
-merge request that is still open, with a note naming the request. A decline's
-note adds who declined it and the reason; a live request's note says the
-deployed limits admit the asked value when the start marked it live, and
-names who marked it when a person did. The branch stays. A pull request that
-was already closed or merged is left as it is, and the request records which.
+**When the request closes.** When the thread closes, the record service
+closes a pull or merge request that is still open, with one note naming the
+request and the cause: ``declined: <reason>``, ``withdrawn by its sender``,
+or ``closed: <note>``. After a start closed it ``lifted``, the note is ``the
+built limits admit <value>``, posted only when the pull or merge request is
+still open. The branch stays. A pull request that was already closed or
+merged is left as it is, and the request records which.
 
 **The forge does not reach OSPREY.** A merge, a close or a comment on the
-forge changes nothing on the request. What answers it is the built limits the
+forge changes nothing on the request. What closes it is the built limits the
 deployment starts with. A pull request closed on the forge leaves the request
-waiting; decline it in OSPREY.
+open; decline it in OSPREY.
 
 **A failed preparation.** A forge that refuses or cannot be reached never
 fails the request. The reason is recorded on the request, and the attempt is
@@ -703,8 +838,8 @@ again. A limits file that is missing at the default branch's tip, or cannot
 be read as a limits file, is recorded the same way and retried until the file
 is fixed. The reason never holds the token or the forge's response.
 
-**On the host.** ``osprey requests list`` marks a waiting request with an
-open change ``change prepared``. ``osprey requests show`` prints a ``Change``
+**On the host.** ``osprey requests list`` marks an open request with an open
+change ``change prepared``. ``osprey requests show`` prints a ``Change``
 line: the pull request's URL with the bound it moves, ``not prepared:`` with
 the reason, ``failed:`` with the last failure, or, once closed, what closing
 found. The terminal shows the same under **Limit change**.
@@ -713,31 +848,29 @@ found. The terminal shows the same under **Limit change**.
 to the limits file in the working tree, the machine repository's when one is
 mounted, and prints the git commands that commit it. It runs no git.
 ``--dry-run`` prints the edit as a diff and writes nothing. Commit the file,
-then run ``osprey build`` and ``osprey up -d``:
+then build and start:
 
 .. code-block:: bash
 
    osprey requests prepare sp:alice:3f2a9c1e
    git commit -m "Set max_value of SR:MAG:HCM:02:CURRENT:SP to 14.0 (was 12.0)" -- facility/limits.yaml
-   osprey build
-   osprey up -d
+   osprey up -d --build
 
-``prepare`` refuses a request that is not a waiting Machine data request,
+``prepare`` refuses a request that is not an open Machine data request,
 names no channel or numeric value, asks for a value the limits already admit,
-or, with ``requests.changes.repository`` set, already has a prepared change
+or already has a change the record service prepared
 (:ref:`cli-osprey-requests`). A hand edit of the limits file, built and
-started, answers the request the same way.
+started, closes the request the same way.
 
 How long a request is kept
 ==========================
 
 The record removes entries past ``agent_record.retention_days``
 (:ref:`agent-record-retention`), but a request is kept as a whole: its entries
-stay while it is waiting or accepted, however old they are, and leave together
-once it closed more than ``retention_days`` ago. A request closes when it is
-declined, withdrawn or marked live, and a Notice when it is withdrawn or 30
-days after it was posted. A Problem's session context stays as long as its
-request. The archive keeps every day as before.
+stay while it is open, however old they are, and leave together once it
+closed more than ``retention_days`` ago. The attached session's entries up to
+the filing stay as long as the request does. The archive keeps every day as
+before.
 
 The agent files only after the person confirms
 ==============================================
@@ -757,10 +890,11 @@ the record ignores anything the line says about it.
 Seed requests in a scenario
 ===========================
 
-A facility scenario can carry requests people filed before it starts, in any
-state and with their threads (``requests`` in :doc:`/reference/configuration/scenario-files`).
+A facility scenario can carry requests people filed before it starts, open or
+closed and with their threads (``requests`` in :doc:`/reference/configuration/scenario-files`).
 On a deployment's first start the default scenarios' requests are written as
 if each person had sent them. A later ``osprey up`` and ``osprey sim apply``
-add none. The demo facility's ``demo-history`` scenario seeds waiting and
-answered requests from ``alice`` and ``bob`` into ``carol``'s list. A seeded
-request is marked ``seeded`` in ``osprey requests list``.
+add none. The demo facility's ``demo-history`` scenario seeds open and
+closed requests from ``alice`` and ``bob`` into ``carol``'s list. A seeded
+request is marked ``seeded`` in ``osprey requests list``. No start and no
+host review checks it: a receiver or the host closes it with a note.

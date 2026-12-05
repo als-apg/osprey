@@ -587,34 +587,41 @@ add up to.
 
 - **Who writes them.** Only terminal logins and the host identity; the
   record refuses a ``request`` entry from any other source. The entry's
-  ``event`` field is one of ``filed``, ``reply``, ``accepted``, ``declined``,
-  ``live``, ``withdrawn``, ``seen``, ``mirror`` and ``change``. An answer the
-  host command wrote carries ``via: "host"``. A ``mirror`` entry, saying what
-  the tracker mirror posted, is written by the record service itself and by
-  nothing else. So is a ``change`` entry, saying what the record service did
-  with a Machine data request's limit change
+  ``event`` field is one of ``filed``, ``reply``, ``closed``, ``seen``,
+  ``stale``, ``issue``, ``posted`` and ``change``. A request is open until its
+  first valid ``closed`` entry, which carries the ``cause`` (``declined``,
+  ``closed``, ``withdrawn``, ``lifted``, ``library_added`` or
+  ``library_rejected``) and the reason or note; nothing reopens it. A
+  ``filed`` entry may name the session its sender attached. ``stale`` is
+  written by the host when a start can no longer check the request, with the
+  reason. ``issue`` is a receiver's confirmed tracker draft: its title, body
+  and labels. An entry the host command wrote carries ``via: "host"``. A
+  ``posted`` entry, saying what posting an ``issue`` to the tracker gave (the
+  issue's URL, or the error and whether it is retried), is written by the
+  record service itself and by nothing else. So is a ``change`` entry, saying
+  what the record service did with a Machine data request's limit change
   (:ref:`multi-user-requests-changes`): ``prepared`` (the pull or merge
   request's URL, with ``field``, ``old`` and ``new``), ``skipped`` (why it is
   not preparable, with ``held_by`` naming the request that holds the
   channel's change when that is the reason; such a request is tried again and
   the latest skip is the one shown), ``closed`` (``closed``, ``was_closed`` or
-  ``was_merged``, after a decline, a withdrawal or the request going live) or
-  ``error`` (why an attempt failed; it is retried). A ``mirror`` or ``change`` entry from any other author is never
-  shown, and neither changes a request's state. A Problem filed through Feedback is the Feedback entry, marked
-  with its ``request_kind``.
+  ``was_merged``, after the request closed) or ``error`` (why an attempt
+  failed; it is retried). A ``posted`` or ``change`` entry from any other
+  author is never shown, and neither changes a request's state.
 - **Who may answer.** When an entry arrives the record stamps it with its
   author's standing (person, receiver, host or none) from the deployment's
   config; a standing the entry itself claims is discarded. An answer whose
   author had no right to give it stays in the record and is never shown.
 - **Who reads them.** A terminal login reads the requests it sent and the
-  Notices; a receiver and the host read every request. A named reader whose ``kinds`` include ``request`` reads the
-  entries as it reads any kind. A Problem's session context is returned only
-  to a login that may read that request.
-- **How long they stay.** A request's entries are kept while it is waiting or
-  accepted, however old, and leave together once it closed more than
-  ``agent_record.retention_days`` ago. A Problem's Feedback entry, with its
-  session context, stays as long. The archive copies them by arrival day like
-  any entry.
+  Notices; a receiver and the host read every request. A named reader whose
+  ``kinds`` include ``request`` reads the entries as it reads any kind. The
+  session a sender attached is returned, up to the moment of filing and only
+  the sender's own entries, only to a login that may read that request.
+- **How long they stay.** A request's entries are kept while it is open,
+  however old, and leave together once it closed more than
+  ``agent_record.retention_days`` ago. The attached session's entries up to
+  the moment of filing stay as long. The archive copies them by arrival day
+  like any entry.
 
 .. _audit-trail-payloads:
 

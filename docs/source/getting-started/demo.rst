@@ -402,61 +402,66 @@ another browser. A browser allows six connections to one address, and each
 open terminal holds at least four, so a second terminal in the same window
 group waits for the first.
 
-**See what is waiting, as carol.** Open ``http://127.0.0.1:10000``, click
+**See what is open, as carol.** Open ``http://127.0.0.1:10000``, click
 carol's card and sign in with the password ``carol``. The **Requests** row in
-the sidebar footer counts what waits for her:
+the sidebar footer counts what is new for her:
 
 .. figure:: /_static/screenshots/requests_row_light.png
    :class: only-light
    :figclass: only-light
-   :alt: The Requests row in the sidebar footer, its badge showing 3
+   :alt: The Requests row in the sidebar footer, with its badge
    :width: 220px
 
-   carol's Requests row: three requests wait for her. Captured with OSPREY
+   carol's Requests row and its count. Captured with OSPREY
    |captured_requests_row|.
 
 .. figure:: /_static/screenshots/requests_row_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: The Requests row in the sidebar footer, its badge showing 3
+   :alt: The Requests row in the sidebar footer, with its badge
    :width: 220px
 
-   carol's Requests row: three requests wait for her. Captured with OSPREY
+   carol's Requests row and its count. Captured with OSPREY
    |captured_requests_row|.
 
 Click **Requests**. carol's list holds every request in the deployment, under
-**Waiting**, **Answered** and **Notices**. Select a waiting request to read
-it, and answer it with **Reply**, **Decline** or **Accept**. A decline needs a
-reason in the reply field.
+**Open**, **Closed** and **Notices**. Select an open request to read it: its
+facts, its thread, and one line saying what closes it. The seeded requests
+say nothing closes them on their own, so carol answers each with **Reply**,
+or with **Close** and a note saying what was done. A request a start or the
+CANOPY host review checks offers **Decline**, with a reason, in place of
+**Close**. The demo names no tracker, so **Draft with agent** is not offered
+(:ref:`multi-user-requests-draft`).
 
 .. figure:: /_static/screenshots/requests_dialog_light.png
    :class: only-light
    :figclass: only-light
-   :alt: The Requests dialog as carol sees it: three waiting requests, three
-         answered ones and a notice on the left; bob's Access request for the
-         Bluesky panel open on the right, with Reply, Decline and Accept
+   :alt: The Requests dialog as carol sees it: open requests, closed ones
+         and a notice on the left; an open request on the right with its
+         facts, the line saying what closes it, and its answers
    :width: 100%
 
-   carol's Requests dialog, bob's waiting Access request open. Captured with
+   carol's Requests dialog, an open request selected. Captured with
    OSPREY |captured_requests_dialog|.
 
 .. figure:: /_static/screenshots/requests_dialog_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: The Requests dialog as carol sees it: three waiting requests, three
-         answered ones and a notice on the left; bob's Access request for the
-         Bluesky panel open on the right, with Reply, Decline and Accept
+   :alt: The Requests dialog as carol sees it: open requests, closed ones
+         and a notice on the left; an open request on the right with its
+         facts, the line saying what closes it, and its answers
    :width: 100%
 
-   carol's Requests dialog, bob's waiting Access request open. Captured with
+   carol's Requests dialog, an open request selected. Captured with
    OSPREY |captured_requests_dialog|.
 
-**See an answer, as alice.** Click **Sign out** in the sidebar footer, then
-click alice's card and sign in with the password ``alice``. alice's list holds
-the requests she filed and the open notices. Under **Answered**, *Write tier
-allowed on the storage ring* was declined, and carol's reason shows with it,
-and *Panel: Injection efficiency* is live. An answer carol gives later raises
-alice's count without a reload.
+**See how a request closed, as alice.** Click **Sign out** in the sidebar
+footer, then click alice's card and sign in with the password ``alice``.
+alice's list holds the requests she filed and the open notices. Under
+**Closed**, *Write tier allowed on the storage ring* was closed by carol, and
+carol's note shows with it, and *Panel: Injection efficiency* was added to the
+library in the host review. An answer carol gives later raises alice's count
+without a reload.
 
 **File one for a value the limits exclude.** Still as alice, first arm her
 writes: a write switch starts *off* on every machine. Click the
@@ -479,8 +484,9 @@ Answer:
    You: Yes, file the request. I need 14 A for an orbit bump study on Friday.
 
 The terminal shows the whole request under **File this request for you?**.
-Click **File request**. The request is now in carol's **Waiting** list, and
-her count rises without a reload.
+Click **File request**. The request is now open in carol's list, and her
+count rises without a reload. The limits refused 14 A, so the request says a
+start closes it once the built limits admit the value.
 
 A write the limits refuse when it is sent carries the same offer as a button
 on the refusal, **Request a limit change**. It opens the request form with the
@@ -488,56 +494,60 @@ kind **Machine data**, the channel and the refused value already filled in.
 
 **New request** at the top of the dialog opens the same form empty, for
 anything a refusal did not offer. alice's sidebar has no **Feedback** row:
-**Problem** in this form takes its place and can attach her session context.
+**Problem** in this form takes its place. **Attach this session** is on, and
+the line under it says the admins can then read this session up to now.
 
-.. figure:: /_static/screenshots/requests_form_light.png
+.. figure:: /_static/screenshots/requests_form_attach_light.png
    :class: only-light
    :figclass: only-light
    :alt: The New request form as alice sees it: five kinds (Publish, Access,
          Machine data, Environment, Problem), a one-line field, a Why field,
-         what is sent with the request, and Send request
+         the Attach this session switch on, with the line "Admins can read
+         this session up to now.", and the send button
    :width: 100%
 
-   alice's New request form. Captured with OSPREY |captured_requests_form|.
+   alice's New request form. Captured with OSPREY
+   |captured_requests_form_attach|.
 
-.. figure:: /_static/screenshots/requests_form_dark.png
+.. figure:: /_static/screenshots/requests_form_attach_dark.png
    :class: only-dark
    :figclass: only-dark
    :alt: The New request form as alice sees it: five kinds (Publish, Access,
          Machine data, Environment, Problem), a one-line field, a Why field,
-         what is sent with the request, and Send request
+         the Attach this session switch on, with the line "Admins can read
+         this session up to now.", and the send button
    :width: 100%
 
-   alice's New request form. Captured with OSPREY |captured_requests_form|.
+   alice's New request form. Captured with OSPREY
+   |captured_requests_form_attach|.
 
-**Answer it on the host.** The demo names no limits repository, so no limit
+**Close it with a start.** The demo names no limits repository, so no limit
 change is prepared for alice's request (:ref:`multi-user-requests-changes`).
-Answer it from the deploy host instead. In the repository's directory,
+Edit the limits on the deploy host instead. In the repository's directory,
 find the request's id and edit the limits file for it:
 
 .. code-block:: bash
 
-   osprey requests list --state waiting
+   osprey requests list --state open
    osprey requests prepare <id>
 
 ``prepare`` moves the ``max_value`` of ``SR:MAG:HCM:02:CURRENT:SP`` from 12.0
 to 14.0 in ``facility/limits.yaml`` and prints the commands that commit it.
 ``osprey init`` made the repository with a first commit, so commit the edit,
-build and start:
+then build and start:
 
 .. code-block:: bash
 
    git commit -m "Set max_value of SR:MAG:HCM:02:CURRENT:SP to 14.0 (was 12.0)" -- facility/limits.yaml
-   osprey build
-   osprey up -d
+   osprey up -d --build
 
-The start prints a line saying the request is marked live. In alice's
-terminal the request moves to **Answered** as live, given on the host, and her
-count rises. The limits now admit 14 A on HCM02.
+After the start, one line names the request, the value and the channel, and
+ends ``closed lifted``. In alice's terminal the request moves to **Closed**,
+lifted by a start, and her count rises. The limits now admit 14 A on HCM02.
 
 :doc:`../how-to/web-terminal/requests` covers what a request sends and every
-place one is filed from. :ref:`multi-user-requests` covers who receives them
-and how to set that up.
+place one is filed from. :ref:`multi-user-requests` covers who receives them,
+what closes each one and how to set that up.
 
 Step 8: Tune the Assistant and Go to Production
 ------------------------------------------------

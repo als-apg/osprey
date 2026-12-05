@@ -14,7 +14,7 @@ diagnostic suite (``health:``), the browser UI's documentation and feedback
 settings (``web:``), the artifact gallery's
 extension types (``artifact_server:``), the Python sandbox's run ceiling
 (``python_executor:``), where screenshots are written (``screen_capture:``),
-requests and their tracker mirror (``requests:``), the
+requests and the tracker drafts are posted to (``requests:``), the
 links from an answer to a
 logbook entry (``ariel.entry_url_template``), the login the agent's SQL tool
 uses on a logbook database you run yourself (``ariel.database.readonly_uri``),
@@ -1449,31 +1449,32 @@ server process, so a change lands after ``osprey build`` and a restart.
 
 .. _config-requests:
 
-``requests:`` — requests and their tracker mirror
--------------------------------------------------
+``requests:`` — requests and their tracker
+------------------------------------------
 
 .. code-block:: yaml
 
    # build/config.yml
    requests:
      enabled: true
-     mirror:
-       tracker: https://git.example-facility.org/controls/requests
+     tracker:
+       url: https://git.example-facility.org/controls/requests
        token_env: REQUESTS_TRACKER_TOKEN
 
 - ``requests.enabled`` (default ``true``) — the one switch for the requests
   people file from signed-in web terminals. A value that is not ``true`` or
   ``false`` is logged and read as ``true``.
-- ``requests.mirror.tracker`` (unset) — the tracker each request and its
-  outcome are copied to: a GitHub repository spelled ``owner/name``, or a
-  GitLab project's ``http(s)`` URL. Unset, nothing is mirrored and no outbound
-  call is made; a malformed value is logged and read as unset. It is not the
-  Feedback tracker (:ref:`feedback-trackers`): an item carries logins and
-  machine facts, so name a private tracker.
-- ``requests.mirror.token_env`` (unset) — the name of the environment
+- ``requests.tracker.url`` (unset) — the facility's tracker: where a
+  receiver's confirmed draft is posted as an issue, and where duplicates of a
+  request are searched. A GitHub repository spelled ``owner/name``, or a
+  GitLab project's ``http(s)`` URL. Unset, nothing is posted or searched and
+  no outbound call is made; a malformed value is logged and read as unset. It
+  is not the Feedback tracker (:ref:`feedback-trackers`): an issue can carry
+  logins and machine facts, so name a private tracker.
+- ``requests.tracker.token_env`` (unset) — the name of the environment
   variable, in the shell that runs ``osprey up``, that holds the tracker's
-  token. The token is never written into config. The mirror is off until the
-  tracker and a token are both set.
+  token. The token is never written into config. Nothing is posted or
+  searched until the tracker and a token are both set.
 - ``requests.changes.repository`` (unset) — the repository holding the
   facility's limits file, in the tracker's two forms. With it set, the record
   service prepares a limit change for a Machine data request on a branch and
@@ -1488,7 +1489,7 @@ server process, so a change lands after ``osprey build`` and a restart.
   part is logged and turns prepared changes off.
 
 No preset spells these keys. Set them in the profile's ``config:`` block in the
-dotted form. Who receives requests, the host command and what the mirror posts
+dotted form. Who receives requests, the host command and what is posted to the tracker
 are in :doc:`/how-to/web-terminal/multi-user/requests`.
 
 .. _config-deployment:

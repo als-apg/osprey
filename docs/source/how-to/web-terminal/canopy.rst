@@ -561,7 +561,9 @@ three groups:
   drafts asks you, and the card offers **Allow draft edits for this session**:
   one answer for the creating, editing and converting that building a screen
   takes, until the chat session ends. Deleting a draft and asking for a
-  library review ask on every call. A deployment sets
+  library review ask on every call. Where Requests are on, asking for a
+  library review also files a Publish request, which the host review closes
+  (:ref:`multi-user-requests`). A deployment sets
   ``approval.tools.<tool>: always`` to have a draft tool ask every time, or
   ``skip`` to have it never ask.
 

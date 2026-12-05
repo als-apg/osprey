@@ -888,23 +888,25 @@ each submission carries.
 osprey requests
 ===============
 
-Read and answer the requests people send from their web terminals. Every verb
-reads the agent record with the operator login, so it sees every request in the
-deployment, and waits for every spool to be read first. When no stack and no
-host session is up, the agent record is started on this machine for the verb
-and stopped again afterwards. Every verb takes ``--repo DIRECTORY``.
+Read and answer the requests people send from their web terminals. A request
+is a thread, ``open`` or ``closed``; a closed one says how it closed. Every
+verb reads the agent record with the operator login, so it sees every request
+in the deployment, and waits for every spool to be read first. When no stack
+and no host session is up, the agent record is started on this machine for
+the verb and stopped again afterwards. Every verb takes ``--repo DIRECTORY``.
 
 An answer is written under the host identity and marked as given on the host;
 it shows in the sender's terminal like a receiver's answer. The rules are the
-ones a receiver's terminal follows: a decision and ``live`` need a waiting and
-an accepted request respectively, and a decline needs a reason. Unlike a
-terminal, the host may accept and mark live a request whose prepared limit
-change is still open. A broken rule
-writes nothing and exits non-zero, naming the reason (``reason_required``,
-``not_waiting``, ``not_accepted``).
+ones a receiver's terminal follows: ``decline`` needs a reason and a thread a
+start or the CANOPY host review checks; ``close`` needs a note and a thread
+nothing checks, or one marked stale; a closed thread takes no answer; a
+Notice takes none but ``withdraw``. A broken rule writes nothing and exits
+non-zero, naming the reason (``reason_required``, ``note_required``,
+``not_checkable``, ``checkable``, ``closed``, ``notice_not_answered``). When
+another close arrived first, the verb says so and the earlier one stands.
 
-Who receives requests, the tracker mirror and the config keys are in
-:doc:`/how-to/web-terminal/multi-user/requests`.
+Who receives requests, what closes each kind, tracker drafts and the config
+keys are in :doc:`/how-to/web-terminal/multi-user/requests`.
 
 .. list-table::
    :header-rows: 1
@@ -914,71 +916,79 @@ Who receives requests, the tracker mirror and the config keys are in
      - What it does
      - Also accepts
    * - ``list``
-     - One line per request, newest filed first: id, kind, state, sender, when
-       it was filed (UTC), title, and the marks ``seeded`` (written by a
-       scenario at first start), ``mirror failed`` and ``change prepared`` (a
-       waiting request with an open limits change).
-     - ``--state``, ``--kind``, ``--json``
+     - One line per request, newest filed first: id, kind, state (a closed
+       one with its cause), sender, when it was filed (UTC), title, and the
+       marks ``seeded`` (written by a scenario at first start), ``stale``
+       (the check on it can no longer fire), ``session`` (its sender attached
+       a session), ``issue`` (a receiver confirmed a tracker issue) and
+       ``change prepared`` (an open request with an open limits change).
+     - ``--state open|closed``, ``--kind``, ``--json``
    * - ``show ID``
-     - One request with its facts, text and thread. ``Change`` names the
-       prepared limits change and the bound it moves, why none was prepared,
-       the last failure, or how it was closed.
+     - One request with its facts, text and thread. A closed one shows how
+       and when it closed; an open one shows what closes it: a start that
+       lifts the refusal, the CANOPY host review, or nothing (a receiver
+       closes it with a note). ``Session`` says whether a session is
+       attached, ``Issue`` gives the tracker issue's link or why it was not
+       posted, and ``Change`` names the prepared limits change and the bound
+       it moves, why none was prepared, the last failure, or how it was
+       closed.
      - ``--json``
    * - ``reply ID TEXT``
-     - Add a message to the request's thread.
+     - Add a message to an open thread. A Notice takes no reply.
      - —
-   * - ``accept ID``
-     - Accept a waiting request.
-     - ``--reason``
    * - ``decline ID``
-     - Decline a waiting request.
+     - Close an open thread a start or the CANOPY host review checks, with
+       the reason the sender reads.
      - ``--reason`` (required)
-   * - ``live ID``
-     - Say an accepted request is now in effect.
-     - —
+   * - ``close ID``
+     - Close an open thread nothing checks, or one marked stale, with a note
+       saying what was done.
+     - ``--note`` (required)
    * - ``notice TITLE``
-     - Post a Notice every person reads; it stays open for 30 days, or until
-       withdrawn with ``osprey requests withdraw``.
+     - Post a Notice every person reads; it ends 30 days after it is posted,
+       or when withdrawn.
      - ``--text``
    * - ``withdraw ID``
      - Withdraw an open Notice as the host; it leaves every login. A
        person's request is withdrawn by its sender and is refused here.
      - —
    * - ``prepare ID``
-     - For a waiting Machine data request, move the bound of the request's
+     - For an open Machine data request, move the bound of the request's
        channel that excludes the asked value to that value, in the limits file
        the deployment builds from (the machine repository's when one is
        mounted). Prints the change and the git commands that commit it; runs
        no git.
      - ``--dry-run`` (print the diff, write nothing)
    * - ``answered``
-     - Mark accepted (when waiting) and live each Machine data request whose
-       asked value the built limits (after ``osprey build``) now admit, one
+     - Close ``lifted`` each open request the current build lifts: Machine
+       data whose asked value the built limits admit on its channel, Access
+       whose sender's built tier writes. Marks ``stale`` an Access request
+       whose sender is off the roster or has a tier decided at sign-in. One
        line per request. ``osprey up`` and ``osprey restart`` run the same
-       check after a detached start.
+       step after a detached start, so ``osprey up -d --build`` closes what
+       its build lifts.
      - —
 
 Exit status: ``0`` on success. Non-zero when the repository has no build,
 Requests are off (``requests.enabled: false``), the build records no host
 identity, the agent record does not answer, no request has the id, a rule refused the answer,
 or the answer did not read back from the record. ``prepare`` is also non-zero
-when the request is not preparable (not a waiting Machine data request, no
+when the request is not preparable (not an open Machine data request, no
 channel or numeric value, no record with both bounds for the channel, or the
 limits already admit the value) or the record service already prepared its
 change; the file is left as it was. ``withdraw`` is also non-zero when the
-request is not a Notice. Answering a Notice (``accept``, ``decline``,
-``live``) is refused with ``notice_not_answered``.
+request is not a Notice. ``answered`` is also non-zero when the built limits
+cannot be read.
 
 .. code-block:: bash
 
    osprey requests list
-   osprey requests list --state waiting --kind access
+   osprey requests list --state open --kind access
    osprey requests list --json
    osprey requests show sp:alice:3f2a9c1e
    osprey requests reply sp:alice:3f2a9c1e "Which lane do you need?"
-   osprey requests accept sp:alice:3f2a9c1e --reason "Granted until Friday"
    osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
-   osprey requests live sp:alice:3f2a9c1e
+   osprey requests close sp:bob:91d0e2aa --note "Panel added to the shared set"
    osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
    osprey requests withdraw sp:builder:7c1d02ab
    osprey requests prepare sp:alice:3f2a9c1e --dry-run
