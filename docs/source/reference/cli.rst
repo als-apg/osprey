@@ -897,7 +897,9 @@ and stopped again afterwards. Every verb takes ``--repo DIRECTORY``.
 An answer is written under the host identity and marked as given on the host;
 it shows in the sender's terminal like a receiver's answer. The rules are the
 ones a receiver's terminal follows: a decision and ``live`` need a waiting and
-an accepted request respectively, and a decline needs a reason. A broken rule
+an accepted request respectively, and a decline needs a reason. Unlike a
+terminal, the host may accept and mark live a request whose prepared limit
+change is still open. A broken rule
 writes nothing and exits non-zero, naming the reason (``reason_required``,
 ``not_waiting``, ``not_accepted``).
 
@@ -935,8 +937,13 @@ Who receives requests, the tracker mirror and the config keys are in
      - Say an accepted request is now in effect.
      - —
    * - ``notice TITLE``
-     - Post a Notice every person reads; it stays open for 30 days.
+     - Post a Notice every person reads; it stays open for 30 days, or until
+       withdrawn with ``osprey requests withdraw``.
      - ``--text``
+   * - ``withdraw ID``
+     - Withdraw an open Notice as the host; it leaves every login. A
+       person's request is withdrawn by its sender and is refused here.
+     - —
    * - ``prepare ID``
      - For a waiting Machine data request, move the bound of the request's
        channel that excludes the asked value to that value, in the limits file
@@ -958,7 +965,9 @@ or the answer did not read back from the record. ``prepare`` is also non-zero
 when the request is not preparable (not a waiting Machine data request, no
 channel or numeric value, no record with both bounds for the channel, or the
 limits already admit the value) or the record service already prepared its
-change; the file is left as it was.
+change; the file is left as it was. ``withdraw`` is also non-zero when the
+request is not a Notice. Answering a Notice (``accept``, ``decline``,
+``live``) is refused with ``notice_not_answered``.
 
 .. code-block:: bash
 
@@ -971,6 +980,7 @@ change; the file is left as it was.
    osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
    osprey requests live sp:alice:3f2a9c1e
    osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
+   osprey requests withdraw sp:builder:7c1d02ab
    osprey requests prepare sp:alice:3f2a9c1e --dry-run
    osprey requests answered
 

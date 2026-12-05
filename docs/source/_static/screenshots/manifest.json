@@ -44,6 +44,21 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
+  "requests_answer": {
+    "captured_utc": "2026-12-05T01:26:02.740544+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
+  },
+  "requests_answered": {
+    "captured_utc": "2026-12-05T01:25:23.222313+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
+  },
+  "requests_change": {
+    "captured_utc": "2026-12-05T01:27:55.446676+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post990+gc44e200c6.d20261205"
+  },
   "requests_dialog": {
     "captured_utc": "2026-12-03T23:44:36.913727+00:00",
     "kind": "static",

@@ -60,7 +60,8 @@ kind, a title, a text, and a list headed **Sent with the request**.
      - The answer's text and its tool call.
    * - Asking the agent to share a CANOPY screen
      - Publish
-     - The screen and what it uses (:doc:`canopy-library`).
+     - The screen's name. The screens themselves travel in a CANOPY push
+       request (:doc:`canopy-library`).
    * - Asking the agent to file one, or saying yes when it offers to
      - Any but Notice
      - What the agent wrote. It offers a request when you need something only
@@ -95,7 +96,8 @@ deployment read this text and the session context you attach.``
 In a terminal, only you and the deployment admins read your requests. The
 deployment may also copy each request to a private
 tracker; the form names the tracker before you send, and the request shows the
-item's link once it is posted. A Problem is never copied.
+item's link once it is posted. A Problem filed from the form is never
+copied.
 
 What the states mean
 --------------------
@@ -116,11 +118,11 @@ What the states mean
      <line class="e" x1="200" y1="118" x2="320" y2="118" marker-end="url(#requests-states-arr)"/>
      <line class="e" x1="480" y1="118" x2="760" y2="118" marker-end="url(#requests-states-arr)"/>
      <path class="e" d="M120,90 L120,62 L760,62" fill="none" marker-end="url(#requests-states-arr)"/>
-     <path class="e-dash" d="M120,146 L120,190 L760,190" fill="none" marker-end="url(#requests-states-arr)"/>
+     <path class="e e-dash" d="M120,146 L120,190 L760,190" fill="none" marker-end="url(#requests-states-arr)"/>
      <rect class="mask" x="214" y="98" width="92" height="12" rx="2"/>
      <text class="ta" x="260" y="107" text-anchor="middle">admin accepts</text>
      <rect class="mask" x="560" y="98" width="120" height="12" rx="2"/>
-     <text class="ta" x="620" y="107" text-anchor="middle">change in place</text>
+     <text class="ta" x="620" y="107" text-anchor="middle">marked live</text>
      <rect class="mask" x="400" y="42" width="160" height="12" rx="2"/>
      <text class="ta" x="480" y="51" text-anchor="middle">admin declines, with a reason</text>
      <rect class="mask" x="400" y="170" width="160" height="12" rx="2"/>
@@ -157,12 +159,10 @@ What the states mean
    * - ``waiting``
      - Filed and not answered yet. **Withdraw** takes it back.
    * - ``accepted``
-     - A deployment admin will make the change. Accepting changes nothing by
-       itself: the admin still edits the deployment and rebuilds it.
+     - Answered yes. Accepting changes nothing by itself; see the table
+       below.
    * - ``live``
-     - The change is in place and works now. A Machine data request is
-       marked live from the deploy host when the deployment starts with
-       limits that admit your value.
+     - Done. See the table below.
    * - ``declined``
      - Not done. A decline always carries a reason, shown in the thread.
    * - ``withdrawn``
@@ -175,6 +175,50 @@ given on the host.
 
 Either side can reply at any time; the reply joins the request's thread.
 
+What Accept and live mean for your request:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 36 36
+
+   * - Kind
+     - ``accepted``
+     - ``live``
+   * - Publish, Access, Environment, Machine data
+     - It will be done. An admin edits the deployment and rebuilds it.
+     - It is in place and works now. A Machine data value outside the limits
+       goes live when the deployment starts with limits that admit it.
+   * - Problem
+     - The problem is confirmed and being worked on.
+     - The problem is fixed.
+   * - Agent
+     - The answer is confirmed wrong and being looked at.
+     - The cause is fixed.
+
+The admins' side of each answer is in :ref:`multi-user-requests-answers`.
+
+.. figure:: /_static/screenshots/requests_answered_light.png
+   :class: only-light
+   :figclass: only-light
+   :alt: alice's declined Access request as she sees it: the DECLINED
+         chip, her text, "carol declined" and carol's reason in the thread,
+         and a reply field
+   :width: 100%
+
+   alice's view of her declined Access request.
+   Captured with OSPREY |captured_requests_answered|.
+
+.. figure:: /_static/screenshots/requests_answered_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :alt: alice's declined Access request as she sees it: the DECLINED
+         chip, her text, "carol declined" and carol's reason in the thread,
+         and a reply field
+   :width: 100%
+
+   alice's view of her declined Access request.
+   Captured with OSPREY |captured_requests_answered|.
+
 A prepared limit change
 -----------------------
 
@@ -182,14 +226,15 @@ A deployment can prepare the limit change a Machine data request asks for: a
 pull or merge request on the repository that holds the limits, moving the one
 bound that excludes your value (:ref:`multi-user-requests-changes`). The
 request then has a **Limit change** section with the edit, for example
-``max_value of SR:MAG:HCM:02:CURRENT:SP: 12.0 → 14.0``, and the next step.
+``max_value of SR:MAG:HCM:02:CURRENT:SP: 12 → 14``, and the next step.
 Its row in the list reads ``change prepared`` while it waits.
 
 - **As the sender** you read ``A change is prepared for the admins to
-  review.`` and a link to it. **Withdraw** also closes the change.
+  review.`` and a link to it, and ``Waiting for an answer. Withdraw takes it
+  back and closes the prepared change.``
 - **As a deployment admin** the request offers **Open**, **Reply** and
-  **Decline**, and reads ``Merge it, then run osprey build and osprey up on
-  the host. The start marks this request live.`` There is no **Accept** and
+  **Decline**, and reads ``Merge it, then run osprey build and osprey up -d
+  on the host. The start marks this request live.`` There is no **Accept** and
   no **Mark live**. **Decline** closes
   the change with your reason.
 

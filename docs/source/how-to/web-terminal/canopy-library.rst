@@ -73,7 +73,9 @@ Accept a screen a user shared
 A user asks the agent to share a screen. The agent's ``request_push`` files a
 **push request** in that user's own data: the screen, every screen and image
 it needs, where it should go, and a note. Nothing is published yet. The user
-gets a request id and passes it to you.
+gets a request id and passes it to you. Where Requests are on
+(:ref:`multi-user-requests`), the share also files a Publish request that
+waits in your Requests list.
 
 You review it on the host, from inside the deployment, as the user who owns
 ``web/canopy/library``. Do not use ``sudo``: under Docker, put that user in the
@@ -123,8 +125,14 @@ If you do not agree, reject it with a reason the user can act on:
    python -m osprey.integrations.canopy.push reject bob/0123456789abcdef \
        --reviewer carol --reason "writes SR:RF:PHASE:SP without a confirmation"
 
-Both decisions are logged in ``var/canopy/push-log.jsonl``. From another
-directory, put ``--repo ~/my-assistant`` before the verb.
+Both decisions are logged in ``var/canopy/push-log.jsonl``. Each also answers
+the Publish request the share filed: ``accept`` accepts it, ``reject``
+declines it with your reason, and a line such as
+``Publish request sp:bob:3f2a9c1e is accepted`` names it.
+A request already answered in the terminal keeps that answer. An answer in the
+terminal does not touch the push, so after declining there, reject the push
+here too. Mark the request live once the rebuilt deployment serves the screen.
+From another directory, put ``--repo ~/my-assistant`` before the verb.
 
 .. note::
 

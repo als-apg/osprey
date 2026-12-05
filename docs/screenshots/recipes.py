@@ -157,6 +157,13 @@ def _clicks(*selectors: str) -> str:
 REQUESTS_ROW = "#panel-requests-btn"
 REQUESTS_FIRST = '.osprey-list-detail [role="option"]'
 REQUESTS_NEW = 'button[data-do="new-request"]'
+REQUESTS_DETAIL = ".osprey-list-detail .osprey-detail"
+# alice's Machine data request for HCM02, which only the change hub files
+# (docs.screenshots.pages.CHANGE_ENTRY_ID), and her declined Access request,
+# seeded by the demo scenario under a stable id
+# (osprey.requests.seeding.seeded_entry_id).
+REQUESTS_HCM02 = '[role="option"][data-id="sp:alice:d0c5c4a2e0f14e6b9a7c3b2f1e0d9c8b"]'
+REQUESTS_DECLINED = '[role="option"][data-id="sp:alice:d3a0a319c20f5cda981144578bb62256"]'
 
 # ---------------------------------------------------------------------------
 # The registry. Phase-2 recipe tasks append their DocShots here.
@@ -309,6 +316,48 @@ REGISTRY: list[DocShot] = [
         element_selector=".osprey-list-detail",
         themes=("light", "dark"),
         viewport=(1280, 800),
+    ),
+    # The answer side of one request, the detail pane alone. carol's view of
+    # bob's waiting Access request: Reply, Decline, Accept and what Accept does.
+    DocShot(
+        name="requests_answer",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_receiver_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_FIRST),
+        wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-detail-title",
+        capture_mode="element",
+        element_selector=REQUESTS_DETAIL,
+        themes=("light", "dark"),
+        viewport=(1280, 900),
+    ),
+    # carol's view of alice's Machine data request for HCM02 with a prepared
+    # limit change:
+    # the Limit change section, Open, Reply and Decline.
+    DocShot(
+        name="requests_change",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_change_receiver_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_HCM02),
+        wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-change",
+        capture_mode="element",
+        element_selector=REQUESTS_DETAIL,
+        themes=("light", "dark"),
+        viewport=(1280, 900),
+    ),
+    # alice's view of her declined Access request, the reason in its thread.
+    DocShot(
+        name="requests_answered",
+        environment="hermetic_hub",
+        kind="static",
+        hub="docs.screenshots.pages:requests_person_hub",
+        path=_clicks(REQUESTS_ROW, REQUESTS_DECLINED),
+        wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-detail-title",
+        capture_mode="element",
+        element_selector=REQUESTS_DETAIL,
+        themes=("light", "dark"),
+        viewport=(1280, 900),
     ),
     # The lattice app's panel, served by its own backend over the example
     # facility's storage ring: pyAT computes the optics before the capture

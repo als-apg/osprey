@@ -15,7 +15,9 @@ the code that serves it, on state that never changes between runs.
 The context managers here are ``hermetic_hub`` recipes: :func:`activity_hub`,
 the web terminal with one recorded session behind its Activity page, and
 :func:`requests_receiver_hub` / :func:`requests_person_hub`, carol's and
-alice's terminals over one record holding the demo's seeded requests.
+alice's terminals over one record holding the demo's seeded requests, and
+:func:`requests_change_receiver_hub`, carol's terminal over the same record
+and alice's refused write to HCM02 with a prepared limit change.
 """
 
 from __future__ import annotations
@@ -514,16 +516,104 @@ def _scenario_requests(_project_dir: Path) -> dict[str, Any]:
     return {_REQUESTS_SCENARIO: {"requests": raw["requests"]}}
 
 
+#: The Machine data request :func:`requests_change_receiver_hub` adds to the
+#: demo's: alice's refused write to HCM02, filed as a refused write files it
+#: (not seeded, so it names its channel), under a fixed entry id.
+_CHANGE_CHANNEL = "SR:MAG:HCM:02:CURRENT:SP"
+CHANGE_ENTRY_ID = "d0c5c4a2e0f14e6b9a7c3b2f1e0d9c8b"
+#: Where the prepared change reads as opened; no forge is called.
+_CHANGE_URL = "https://git.example-facility.org/controls/deployment/-/merge_requests/42"
+_LIMITS_FILE = (
+    Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example/limits.yaml"
+)
+
+
+class _LimitsForge:
+    """The forge the limit change pass talks to, holding the example facility's limits file.
+
+    Reads return the file as a default branch's tip; a commit and an opened
+    change succeed and name :data:`_CHANGE_URL`.
+    """
+
+    def read_file(self, path: str) -> Any:
+        from osprey.requests.forge import FileAtTip
+
+        text = _LIMITS_FILE.read_text(encoding="utf-8")
+        return FileAtTip(
+            path=path, text=text, default_branch="main", commit="0" * 40, blob="0" * 40
+        )
+
+    def commit_file(self, *_: Any) -> bool:
+        return True
+
+    def open_change(self, *_: Any) -> str:
+        return _CHANGE_URL
+
+    def close(self) -> None:
+        return None
+
+
+def _file_limit_request(root: Path) -> str:
+    """File alice's refused write to HCM02 into her spool; the request id."""
+    from datetime import timedelta
+
+    from osprey.requests import filing
+    from osprey.requests.state import KIND_MACHINE_DATA
+
+    return filing.file(
+        KIND_MACHINE_DATA,
+        "Widen the HCM02 limit to 14 A",
+        "The aperture study needs HCM02 at 14 A as well; its limit stops writes above 12 A.",
+        origin="limits",
+        facts={
+            "channel": _CHANGE_CHANNEL,
+            "attempted_value": 14.0,
+            "violation_type": "MAX_EXCEEDED",
+        },
+        subject_key=_CHANGE_CHANNEL,
+        target=filing.Target(
+            spool_dir=root / "var" / "spool" / REQUESTS_PERSON,
+            ts=datetime.now().astimezone() - timedelta(hours=2),
+            entry_id=CHANGE_ENTRY_ID,
+        ),
+    )
+
+
+def _prepare_change(backend: Any, request_id: str) -> None:
+    """Prepare the limit change of request *request_id*, as the pass does.
+
+    The pass's own preparation (:mod:`osprey.requests.changes`) runs against
+    :class:`_LimitsForge`, so the edit, the title and the ``change`` event are
+    the product's.
+    """
+    from osprey.requests import changes
+    from osprey.requests.mirror import _request_entries
+    from osprey.requests.state import fold
+
+    now = datetime.now().astimezone()
+    request = fold(_request_entries(backend), now=now).get(request_id)
+    if request is None:
+        raise RuntimeError(f"the record holds no request {request_id}")
+    preparation = changes._Preparation(
+        backend, _LimitsForge(), "facility/limits.yaml", [request], now
+    )
+    if preparation.prepare(request) != 1:
+        raise RuntimeError("the limit change pass appended no change")
+
+
 @contextmanager
-def requests_record(root: Path, config: Mapping[str, Any]) -> Iterator[str]:
+def requests_record(
+    root: Path, config: Mapping[str, Any], *, prepared: bool = False
+) -> Iterator[str]:
     """The agent-record service of *config*, seeded as a demo's first start seeds it.
 
     The service runs on the embedded backend and ingests the spools under
     ``<root>/var/spool``; the seeding is the product's own
     (:func:`osprey.requests.seeding.seed_scenario_requests`) over the demo
     scenario's ``requests``, so the requests, threads and answers are the ones
-    a fresh demo stack shows. Yields the service URL once every login's list
-    reads back whole.
+    a fresh demo stack shows. With *prepared*, the Machine data request also
+    holds a prepared limit change (:func:`_prepare_change`). Yields the
+    service URL once every login's list reads back whole.
     """
     from osprey.agent_record import contract as c
     from osprey.agent_record import credentials as creds
@@ -560,6 +650,7 @@ def requests_record(root: Path, config: Mapping[str, Any]) -> Iterator[str]:
             )
         if not seeded:
             raise RuntimeError("the demo scenario seeded no requests")
+        change_request = _file_limit_request(root) if prepared else None
         with EmbeddedBackend(record_dir / "record.duckdb") as backend:
             app = service.create_app(config=dict(config), backend=backend, env=env)
             with run_app_server(app) as url:
@@ -567,11 +658,13 @@ def requests_record(root: Path, config: Mapping[str, Any]) -> Iterator[str]:
                     answer = RecordClient(url, login, _token(login)).requests_list(wait=c.Drain())
                     if not answer.available:
                         raise RuntimeError(f"the record answered no list for {login}")
+                if change_request is not None:
+                    _prepare_change(backend, change_request)
                 yield url
 
 
 @contextmanager
-def requests_hub(login: str) -> Iterator[HermeticHub]:
+def requests_hub(login: str, *, prepared: bool = False) -> Iterator[HermeticHub]:
     """*login*'s web terminal of the demo build, over a record holding its requests.
 
     The hub is served under ``/u/<login>`` as a deployment serves it, so the
@@ -590,7 +683,7 @@ def requests_hub(login: str) -> Iterator[HermeticHub]:
     root = Path(tempfile.mkdtemp(prefix="osprey-docshot-requests-")).resolve()
     try:
         with (
-            requests_record(root, config) as url,
+            requests_record(root, config, prepared=prepared) as url,
             hermetic_hub(url_prefix=f"/u/{login}", wrap=drive_page) as hub,
         ):
             hub.app.state.record_client = RecordClient(url, login, _token(login))
@@ -612,4 +705,11 @@ def requests_receiver_hub() -> Iterator[HermeticHub]:
 def requests_person_hub() -> Iterator[HermeticHub]:
     """alice's terminal: her requests, waiting, answered and live."""
     with requests_hub(REQUESTS_PERSON) as hub:
+        yield hub
+
+
+@contextmanager
+def requests_change_receiver_hub() -> Iterator[HermeticHub]:
+    """carol's terminal, alice's Machine data request for HCM02 holding a prepared limit change."""
+    with requests_hub(REQUESTS_RECEIVER, prepared=True) as hub:
         yield hub
