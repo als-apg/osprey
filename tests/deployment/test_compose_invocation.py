@@ -524,6 +524,19 @@ def _started_repo(tmp_path: Path, config: str | None = None, **kwargs) -> Path:
     return repo
 
 
+def _web_stack_repo(tmp_path: Path) -> Path:
+    """:func:`_started_repo` on the web-stack config, alice's password set in ``.env``.
+
+    The exemplar's roster publishes a starting password for alice, which a
+    deployment browsers reach from another machine is refused for accepting.
+    This one names such a host, so its operator set their own.
+    """
+    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    with (repo / COMPOSE_ENV_FILENAME).open("a", encoding="utf-8") as handle:
+        handle.write("OSPREY_AUTH_PW_ALICE=set-by-the-operator\n")
+    return repo
+
+
 def _record_a_podman_start(repo: Path) -> None:
     """Write the record a start of *repo*'s build on podman leaves behind."""
     config = yaml.safe_load(
@@ -790,7 +803,7 @@ def test_the_web_stack_start_emits_the_podman_shape_in_argv_and_environment(
     nothing else can: a single pre-merged env file spliced into a docker-shaped
     argv, run with no ``COMPOSE_PROJECT_DIR`` at all.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     runs = _podman_web_host(monkeypatch)
     # Deliberately NOT standing in the deployment: the start hands the web path
     # the repo root it resolved, and the config's recorded `project_root` is a
@@ -813,7 +826,7 @@ def test_the_web_stack_teardown_emits_the_podman_shape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``down``'s web teardown is a separate invocation of the same project."""
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -842,7 +855,7 @@ def test_the_web_path_writes_its_merged_document_into_the_repo_not_the_cwd(
     deployment left ``.osprey-compose.yml`` in an unrelated directory and pointed
     the invocation at it.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -866,7 +879,7 @@ def test_a_roster_verb_probes_for_the_shape_nobody_handed_it(
     """``passwd``/``decommission``/``prune`` enter from the CLI with nothing
     threaded down, and must still emit what their host parses — both halves.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -892,7 +905,7 @@ def test_the_roster_verbs_nginx_reload_carries_both_halves_of_the_shape(
     resolves the project against whatever directory the operator typed the verb
     in — reloading nothing, or something else's nginx.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )

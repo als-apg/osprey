@@ -126,6 +126,7 @@ def check_profile_file(profile_file: Path) -> None:
         RetiredLayoutRefused: When the facility tree holds a source at a
             retired path, the same stop ``osprey build`` raises.
     """
+    from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
     from osprey.repo_retired import refuse_retired_layout
 
     from .build_profile import resolve_build_profile
@@ -224,6 +225,7 @@ def check_profile_file(profile_file: Path) -> None:
         *web_errors,
         *limits_block_errors(build_profile.config),
         *system_timezone_errors(build_profile.config),
+        *retired_password_default_errors(build_profile.env.defaults),
     ]
     # The CANOPY home screen, as `osprey build` judges it: a repo's profile
     # together with every login file the build renders, a file named

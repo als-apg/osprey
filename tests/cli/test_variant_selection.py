@@ -878,7 +878,7 @@ class TestValidateHonorsTheVariant:
 
         assert tracked.exit_code == 0, tracked.output
         assert merged.exit_code == 0, merged.output
-        assert "'alice'" not in tracked.output
+        assert "sets access 'any'" not in tracked.output
         assert "sets access 'any'" in merged.output
         assert "'alice'" in merged.output
 

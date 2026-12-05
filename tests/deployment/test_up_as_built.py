@@ -1452,6 +1452,16 @@ def test_the_up_path_reaches_the_sink_aware_mint(lifecycle_repo, monkeypatch):
     monkeypatch.setattr(provision, "_require_auth_sidecar_image", lambda config: None)
 
     (lifecycle_repo / ".env").write_text("ANTHROPIC_API_KEY=x\n", encoding="utf-8")
+    # A login whose roster entry publishes no password is the one that is minted.
+    profile = lifecycle_repo / "profile.yml"
+    profile.write_text(
+        "".join(
+            line
+            for line in profile.read_text(encoding="utf-8").splitlines(keepends=True)
+            if not line.startswith("        password: ")
+        ),
+        encoding="utf-8",
+    )
     config = json.loads(
         json.dumps(
             {
