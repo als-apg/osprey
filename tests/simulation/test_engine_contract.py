@@ -26,6 +26,7 @@ from osprey_connectors.simulation.engines import (
     TIME_CONTRACT,
     EnginePlugin,
     FacilityDefectError,
+    prepared_facts,
 )
 from osprey_facility.errors import FacilityBuildError
 
@@ -149,3 +150,21 @@ def test_the_engine_neutral_solve_callers_import_no_engine(relative: str):
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             imported.append(node.module)
     assert [module for module in imported if _engine_import(module)] == []
+
+
+def test_the_pyat_prepare_return_meets_the_prepare_contract(tmp_path: Path):
+    pytest.importorskip("at")
+    from osprey.apps.sdk.testing import deck_tree, write_tree
+    from osprey.simulation.engines import pyat
+
+    root = write_tree(tmp_path / "facility", deck_tree())
+    for name, deck, solve in (
+        ("SR", "simulation/decks/sr.json", "periodic"),
+        ("LINE", "simulation/decks/line.json", "single_pass"),
+    ):
+        record = next(m for m in deck_tree()["simulation/models.yaml"] if m["name"] == name)
+        assert record["deck"] == deck
+        prepared = pyat.prepare(root / deck, record.get("settings"), model=name)
+        facts = prepared_facts(prepared, engine="pyat", model=name)
+        assert facts.solve == solve
+        assert facts.length_m > 0
