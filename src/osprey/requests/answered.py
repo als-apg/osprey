@@ -3,7 +3,9 @@
 A request is start-checkable (:func:`~osprey.requests.state.checkable`
 answers ``"start"``) when a build can lift the refusal it was filed from:
 Machine data refused by the write limits' bounds, an unlisted or a read-only
-channel, and Access refused ``tier_never``. After a start, and on
+channel, and Access for write access on the sender's own login (subject
+:data:`~osprey.requests.state.SUBJECT_WRITE_ACCESS`, however it was filed).
+After a start, and on
 ``osprey requests answered``, each open one is judged against what the build
 wrote, never against a source file:
 
@@ -43,7 +45,7 @@ from osprey.requests.state import (
     Request,
     checkable,
 )
-from osprey.requests.submit import classify_limit
+from osprey.requests.submit import WRITING_TIERS, classify_limit
 from osprey_connectors.control_system import ChannelLimitsConfig
 
 __all__ = ["FINDING_LIFTED", "FINDING_STALE", "Finding", "Roster", "start_findings"]
@@ -52,9 +54,6 @@ __all__ = ["FINDING_LIFTED", "FINDING_STALE", "Finding", "Roster", "start_findin
 FINDING_LIFTED = "lifted"
 #: A finding that marks the thread ``stale``: its check can no longer fire.
 FINDING_STALE = "stale"
-
-#: The tier words under which a login's writes are not refused ``tier_never``.
-_WRITING_TIERS = frozenset({"asked", "allowed"})
 
 
 @dataclass(frozen=True)
@@ -130,7 +129,7 @@ def _limit_finding(request: Request, limits: Mapping[str, ChannelLimitsConfig]) 
 def _access_finding(request: Request, roster: Roster) -> Finding | None:
     sender = request.sender
     tier = roster.tiers.get(sender)
-    if tier in _WRITING_TIERS:
+    if tier in WRITING_TIERS:
         return Finding(request, FINDING_LIFTED, f"tier of {sender} now writes")
     if tier is not None:
         # The build decides this login's tier; a later build can still lift it.

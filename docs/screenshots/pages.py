@@ -456,10 +456,16 @@ DRIVEN_SELECTOR = "html[data-docshot-driven]"
 # ``capture_hub_view`` does), then click each ``?click=`` selector in order, each
 # once it is shown, the way a person opens the Requests row and its form; then
 # scroll the ``?show=`` element, once shown, to the bottom of its scroll area,
-# the way a person scrolls down to what they are about to press.
+# the way a person scrolls down to what they are about to press. The page's
+# session pointer (session-pointer.js, scoped as storage-scope.js scopes it) is
+# set to ``{session}`` first, so the page resumes a session with a conversation,
+# as a person's page does once they have talked to the agent.
 _DRIVE_SCRIPT = (
     "<script>(function () {"
-    "try { localStorage.setItem('osprey-tour-dismissed-v2', '1'); } catch (e) {}"
+    "try { localStorage.setItem('osprey-tour-dismissed-v2', '1');"
+    " var scope = document.documentElement.getAttribute('data-osprey-storage-scope');"
+    " localStorage.setItem('osprey-pty-session' + (scope ? '--' + scope : ''), '{session}');"
+    " } catch (e) {}"
     "var query = new URLSearchParams(location.search);"
     f"var steps = query.getAll('{DRIVE_PARAM}').filter(Boolean);"
     f"var show = query.get('{SHOW_PARAM}');"
@@ -484,8 +490,12 @@ def drive_page(app: Any) -> Any:
 
     Only the page's HTML changes; every route, script and style is the
     product's. The request goes in without ``Accept-Encoding`` so the page
-    comes back as plain text the script can be added to.
+    comes back as plain text the script can be added to. The session the page
+    resumes is the hermetic hub's seeded one (``DEMO_SESSION_ID``).
     """
+    from docs.screenshots.contact_sheet import DEMO_SESSION_ID
+
+    script = _DRIVE_SCRIPT.replace("{session}", DEMO_SESSION_ID).encode()
 
     async def asgi(scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] != "http" or scope["path"] != "/" or scope["method"] != "GET":
@@ -505,7 +515,7 @@ def drive_page(app: Any) -> Any:
             content = bytes(body)
             kept = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"content-length"]
             if b"text/html" in dict(kept).get(b"content-type", b""):
-                content = content.replace(b"</head>", _DRIVE_SCRIPT.encode() + b"</head>", 1)
+                content = content.replace(b"</head>", script + b"</head>", 1)
             kept.append((b"content-length", str(len(content)).encode()))
             await send({**start, "headers": kept})
             await send({"type": "http.response.body", "body": content})
@@ -716,6 +726,13 @@ def requests_record(
                 yield url
 
 
+def _seed_session(_project_dir: Path, session_dir: Path) -> None:
+    """Write the transcript of the session :func:`drive_page`'s page resumes."""
+    from docs.screenshots.contact_sheet import _write_fake_session
+
+    _write_fake_session(session_dir)
+
+
 @contextmanager
 def requests_hub(login: str, *, problem: bool = False) -> Iterator[HermeticHub]:
     """*login*'s web terminal of the demo build, over a record holding its requests.
@@ -743,7 +760,7 @@ def requests_hub(login: str, *, problem: bool = False) -> Iterator[HermeticHub]:
     try:
         with (
             requests_record(root, config, problem=problem) as url,
-            hermetic_hub(url_prefix=f"/u/{login}", wrap=drive_page) as hub,
+            hermetic_hub(url_prefix=f"/u/{login}", wrap=drive_page, seed=_seed_session) as hub,
         ):
             hub.app.state.record_client = RecordClient(url, login, _token(login))
             hub.app.state.request_spool_dir = root / "var" / "spool" / login

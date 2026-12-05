@@ -492,11 +492,12 @@ def test_demo_history_requests_validate_and_reach_the_view(built_view, tmp_path)
     assert causes.count("closed") == 2
     assert causes.count("library_added") == 1
     assert all(r.outcome.note for r in filed if r.outcome and r.outcome.state == "closed")
-    # Bob's write-access request from a refused write, left open.
-    (write_access,) = [r for r in filed if r.facts.get("reason") == "tier_never"]
+    # Bob's write-access request from the form, left open, carrying no facts.
+    (write_access,) = [r for r in filed if r.title == "Write access for login bob"]
     assert write_access.sender == "bob"
     assert write_access.kind == "access"
-    assert set(write_access.facts) == {"tool", "reason"}
+    assert write_access.origin == "form"
+    assert dict(write_access.facts) == {}
     assert write_access.outcome is None
     # One filed by the agent, for alice.
     (by_agent,) = [r for r in requests if r.origin == "agent"]
@@ -574,10 +575,10 @@ def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monk
             assert got.closed_by == HOST
             assert got.close_text == (outcome.get("reason") or outcome.get("note"))
 
-    # The open tier_never thread: nothing closes it on its own.
+    # The open write-access thread is seeded: nothing closes it on its own.
     from osprey.agent_record.reader import _request_json
 
-    (write_access,) = [r for r in folded.values() if r.facts.get("reason") == "tier_never"]
+    (write_access,) = [r for r in folded.values() if r.title == "Write access for login bob"]
     assert write_access.state == st.STATE_OPEN
     assert st.checkable(write_access) is None
     assert _request_json(write_access, unread=False)["checkable"] is None

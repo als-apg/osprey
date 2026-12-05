@@ -103,7 +103,7 @@ async def test_files_under_the_acting_login_with_origin_agent(monkeypatch, root)
     )
 
     assert answer["state"] == st.STATE_OPEN
-    assert answer["checkable"] is None
+    assert answer["say"].endswith(tool.CLOSES_BY_RECEIVER)
     assert answer["duplicate"] is False
     assert answer["kind"] == st.KIND_MACHINE_DATA
     [line] = spool_lines(root / ALICE)
@@ -482,7 +482,7 @@ async def test_a_real_out_of_limits_filing_is_start_checkable(
         facts={tool.ATTEMPTED_VALUE_FACT: value},
     )
 
-    assert answer["checkable"] == st.CHECK_START
+    assert answer["say"].endswith(tool.CLOSES_BY_START[st.KIND_MACHINE_DATA])
     [line] = spool_lines(root / ALICE)
     assert line["body"]["facts"] == {
         st.FACT_ASKED_VALUE: value,
@@ -502,7 +502,7 @@ async def test_a_value_the_limits_admit_is_filed_but_not_checkable(
     _as(monkeypatch, root, ALICE)
     _real_limits(monkeypatch, tmp_path)
     answer = await _file(subject_key="SR:HCM1:SP", facts={tool.ATTEMPTED_VALUE_FACT: value})
-    assert answer["checkable"] is None
+    assert answer["say"].endswith(tool.CLOSES_BY_RECEIVER)
     [line] = spool_lines(root / ALICE)
     assert st.FACT_VIOLATION not in line["body"]["facts"]
     assert line["body"]["facts"][st.FACT_CHANNEL] == "SR:HCM1:SP"
@@ -512,7 +512,7 @@ async def test_a_value_the_limits_admit_is_filed_but_not_checkable(
 async def test_with_no_limits_file_nothing_is_liftable(monkeypatch, root):
     _as(monkeypatch, root, ALICE)
     answer = await _file(subject_key="SR:HCM1:SP", facts={tool.ATTEMPTED_VALUE_FACT: 99.0})
-    assert answer["checkable"] is None
+    assert answer["say"].endswith(tool.CLOSES_BY_RECEIVER)
     [line] = spool_lines(root / ALICE)
     assert st.FACT_VIOLATION not in line["body"]["facts"]
 
@@ -531,7 +531,7 @@ async def test_the_agent_cannot_name_the_violation_itself(monkeypatch, root, tmp
     _as(monkeypatch, root, ALICE)
     _real_limits(monkeypatch, tmp_path)
     answer = await _file(subject_key="SR:HCM1:SP", facts=facts)
-    assert answer["checkable"] is None
+    assert answer["say"].endswith(tool.CLOSES_BY_RECEIVER)
     [line] = spool_lines(root / ALICE)
     assert st.FACT_VIOLATION not in line["body"]["facts"]
 
@@ -598,6 +598,146 @@ def test_a_limits_file_is_read_by_channel(tmp_path):
 def test_the_description_says_who_closes_a_request():
     doc = " ".join((tool.request_file.__doc__ or "").split())
     assert "a receiver closes it" in doc
-    assert "checkable" in doc
+    # The answer carries a sentence for the person, never a code to relay.
+    assert "say tells the person what was filed and what closes it" in doc
+    assert "checkable" not in doc
     for retired in ("decide", "waiting", "accept", "until an admin answers", "live"):
         assert retired not in doc.lower(), retired
+
+
+# ---------------------------------------------------------------------------
+# Write access on this login
+# ---------------------------------------------------------------------------
+
+
+async def _write_access(**kwargs):
+    args = {
+        "kind": st.KIND_ACCESS,
+        "title": "Write access for login alice",
+        "text": "I run the orbit response measurement on Monday's study shift.",
+        "subject_key": tool.WRITE_ACCESS,
+    }
+    args.update(kwargs)
+    return await _file(**args)
+
+
+@pytest.mark.asyncio
+async def test_write_access_filed_by_the_agent_is_start_checkable(monkeypatch, root):
+    """The same request a refused write offers: a start closes it once the tier writes."""
+    record = _as(monkeypatch, root, ALICE)
+    answer = await _write_access()
+
+    assert answer["say"].endswith(tool.CLOSES_BY_START[st.KIND_ACCESS])
+    [line] = spool_lines(root / ALICE)
+    body = line["body"]
+    assert body["origin"] == tool.ORIGIN_AGENT
+    assert body["subject_key"] == st.SUBJECT_WRITE_ACCESS
+    assert body["facts"] == {}
+    [request] = st.fold(record.entries(), now=datetime.now(UTC)).values()
+    assert st.checkable(request) == st.CHECK_START
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"channel": "BTS:MAG:HCM:04:CURRENT:SP", "requested_value_a": 2},
+        {"current_tier": "never", "requested_tier": "asked"},
+    ],
+    ids=["a-value", "a-tier"],
+)
+@pytest.mark.asyncio
+async def test_write_access_with_facts_is_refused_not_filed(monkeypatch, root, facts):
+    """Write access is no value on a channel: one carrying facts is refused whole."""
+    _as(monkeypatch, root, ALICE)
+    with pytest.raises(ToolError) as exc:
+        await _write_access(facts=facts)
+    error = _error(exc)
+    assert error["error_type"] == "invalid_input"
+    assert "no facts" in error["error_message"]
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.asyncio
+async def test_the_answer_names_no_internal_word(monkeypatch, root):
+    """What the agent relays is plain: no check code, no refusal reason, no tool id."""
+    _as(monkeypatch, root, ALICE)
+    answer = await _write_access()
+    said = json.dumps(answer)
+    for internal in ("checkable", "tier_never", "mcp__"):
+        assert internal not in said
+
+
+def test_the_description_says_how_to_ask_for_write_access():
+    doc = " ".join((tool.request_file.__doc__ or "").split())
+    assert 'subject_key "write_access"' in doc
+    assert "never put a channel, a value or a tier in it" in doc
+    assert "tier_never" not in doc
+
+
+@pytest.mark.parametrize(
+    ("request_json", "expected"),
+    [
+        ({"kind": "access", "checkable": "start"}, "CLOSES_BY_START_ACCESS"),
+        ({"kind": "machine_data", "checkable": "start"}, "CLOSES_BY_START_MD"),
+        ({"kind": "publish", "checkable": "canopy"}, "CLOSES_BY_REVIEW"),
+        ({"kind": "problem", "checkable": None}, "CLOSES_BY_RECEIVER"),
+    ],
+)
+def test_closes_line_per_check(request_json, expected):
+    lines = {
+        "CLOSES_BY_START_ACCESS": tool.CLOSES_BY_START[st.KIND_ACCESS],
+        "CLOSES_BY_START_MD": tool.CLOSES_BY_START[st.KIND_MACHINE_DATA],
+        "CLOSES_BY_REVIEW": tool.CLOSES_BY_REVIEW,
+        "CLOSES_BY_RECEIVER": tool.CLOSES_BY_RECEIVER,
+    }
+    assert tool.closes_line(request_json) == lines[expected]
+
+
+def _tiers(monkeypatch, tiers: dict[str, str]) -> None:
+    """The deployment's ``control_system`` as this process reads it: *tiers* staged."""
+    import osprey.audit.posture as posture
+
+    monkeypatch.setattr(posture, "control_system_section", lambda: {"login_tiers": tiers})
+
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+@pytest.mark.asyncio
+async def test_write_access_for_a_login_that_already_writes_is_refused(monkeypatch, root, tier):
+    """A start would close it at once: it is refused, and the person is told why."""
+    _as(monkeypatch, root, ALICE)
+    _tiers(monkeypatch, {ALICE: tier})
+    with pytest.raises(ToolError) as exc:
+        await _write_access()
+    error = _error(exc)
+    assert error["error_type"] == "already_writes"
+    assert "This login already writes" in error["error_message"]
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.asyncio
+async def test_write_access_files_for_a_login_whose_tier_a_sign_in_decides(monkeypatch, root):
+    """Not on the staged map (decided at sign-in): filed as before."""
+    _as(monkeypatch, root, ALICE)
+    _tiers(monkeypatch, {"bob": "allowed"})
+    answer = await _write_access()
+    assert answer["state"] == st.STATE_OPEN
+    assert len(spool_lines(root / ALICE)) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_answer_says_what_was_filed_and_what_closes_it(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+    first = await _write_access()
+    again = await _write_access(text="Asked again.")
+
+    assert first["say"] == (
+        'Filed your Access request "Write access for login alice". '
+        + tool.CLOSES_BY_START[st.KIND_ACCESS]
+    )
+    assert again["duplicate"] is True
+    assert again["say"] == (
+        'Your Access request "Write access for login alice" was already open, '
+        "so no second one was filed. " + tool.CLOSES_BY_START[st.KIND_ACCESS]
+    )
+    assert "closes" not in first
+    assert "checkable" not in first

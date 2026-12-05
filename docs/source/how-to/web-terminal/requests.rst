@@ -84,10 +84,17 @@ kind, a title, a text, a list headed **Sent with the request**, and the
    * - **New request** at the head of the Requests dialog
      - You pick
      - Nothing. Pick one of **Publish**, **Access**, **Machine data**,
-       **Environment** or **Problem**; each has a one-line hint.
+       **Environment** or **Problem**; each has a one-line hint. Where your
+       login writes nothing, **Access** offers a **Write access for this
+       login** switch; turned on, it titles the request
+       ``Write access for login <you>``.
    * - **Request access** on a tool call the terminal refused
      - Access
-     - The refused call. Offered when your tier does not allow the call.
+     - Offered when your tier does not allow the call. A write refused
+       because your login writes nothing opens the form with **Write access
+       for this login** on; the agent can still try such a write, for
+       example Python run in write mode. Any other refusal fills in the
+       refused call.
    * - **Request a limit change** on a write the limits refused
      - Machine data
      - The channel and the value you asked for. On a channel the limits do
@@ -108,7 +115,8 @@ kind, a title, a text, a list headed **Sent with the request**, and the
      - Any but Notice
      - What the agent wrote. It offers a request when you need something only
        a deployment admin can change, and it shows you the whole request to
-       confirm before it files, every time.
+       confirm before it files, every time. Asked for write access, it files
+       the same request as **Write access for this login**.
 
 A refusal for any other reason offers no request: a write you were asked to
 approve, a call that can be retried, a scheduled run.
@@ -121,8 +129,9 @@ If the same request is already open, the form says so and files nothing.
 Attach this session
 -------------------
 
-The form's **Attach this session (recommended)** switch is on by default.
-Under it the form says ``Admins can read this session up to now.``
+The form's **Attach this session (recommended)** switch is on by default once
+the session has a conversation. Under it the form says ``Admins can read this
+session up to now.``, then ``Your login, attached by the server.``
 
 .. figure:: /_static/screenshots/requests_form_attach_light.png
    :class: only-light
@@ -159,7 +168,7 @@ What is sent
 ------------
 
 The request carries its kind, its title, its text and the items listed under
-**Sent with the request**. The terminal adds your login; you do not type it.
+**Sent with the request**. The server adds your login; you do not type it.
 Nothing else from your session goes with it; an attached session is read in
 place, not copied. A **Report this answer** request carries ``This answer's
 text and its tool call. Nothing else from the conversation is sent.``
@@ -223,8 +232,9 @@ What the states mean
    * - ``closed``
      - Done, declined or taken back. The thread says how in one line, for
        example ``Lifted by a start``, ``Declined by carol: <reason>`` or
-       ``Withdrawn by alice``. A closed thread takes no reply; file a new
-       request instead.
+       ``Withdrawn by alice``. An answer given on the deploy host reads
+       ``the host``, for example ``Closed by the host``. A closed thread takes
+       no reply; file a new request instead.
 
 The first close stands. An admin who closes a request someone else already
 closed is told so, and the dialog shows the request as it stands.
@@ -248,15 +258,21 @@ asked value.`` or ``Nothing closes this on its own.``
        asked for
      - The next start whose built limits admit the value. It closes with
        ``Lifted by a start``.
-   * - Access from a write your tier never allows
-     - The next start after your tier in the roster may write.
+   * - Access for write access on your login, from the form's switch, from
+       **Request access** on a write your login may not make, or from the
+       agent
+     - The next start whose built roster gives your login a tier that
+       writes. It closes with ``Lifted by a start``. Filed twice, from two
+       places, it is one request. A login whose roster tier already writes
+       cannot file it: ``This login already writes.``
    * - Publish for a CANOPY screen sent in a push
      - The CANOPY review on the host: accept closes it ``Added to the library
        in the host review``, reject closes it ``Rejected in the host review``.
    * - Everything else: a step-size or limits-database refusal, a limit
        request without a value, access refused in a read-only run or for an
-       unknown owner, a tier decided at sign-in, a share with no push,
-       Environment, Agent, Problem, a request typed into the form
+       unknown owner, write access for a login whose tier is decided at
+       sign-in, a share with no push, Environment, Agent, Problem, any other
+       request typed into the form
      - A deployment admin, with a note. The request says
        ``Nothing closes this on its own.``
 
@@ -265,8 +281,8 @@ A start is a build and start of the deployment by its admins
 closes the ones whose refusal it lifted. One it cannot lift stays open.
 
 A deployment admin can also close any request early: **Decline** with a
-reason on a request a start or the host review checks, **Close** with a note
-on any other. You can **Withdraw** your own request while it is open.
+reason on a request a start or the host review checks, **Close request** with
+a note on any other. You can **Withdraw** your own request while it is open.
 
 .. figure:: /_static/screenshots/requests_answer_light.png
    :class: only-light
@@ -313,13 +329,14 @@ What the admins see
 
 A deployment admin reads the request, its thread, and the attached session
 under **Attached session**, with ``Admins can read this session up to the
-filing.`` A request filed without one says ``No session attached.``
+filing.`` The section is collapsed; opening it shows the turns. A request
+filed without one says ``No session attached.``
 
 .. figure:: /_static/screenshots/requests_session_light.png
    :class: only-light
    :figclass: only-light
    :alt: A Problem request as a deployment admin sees it, with the
-         Attached session section listing the session's turns
+         Attached session section opened on the session's turns
    :width: 100%
 
    An attached session in an admin's dialog.
@@ -329,7 +346,7 @@ filing.`` A request filed without one says ``No session attached.``
    :class: only-dark
    :figclass: only-dark
    :alt: A Problem request as a deployment admin sees it, with the
-         Attached session section listing the session's turns
+         Attached session section opened on the session's turns
    :width: 100%
 
    An attached session in an admin's dialog.
@@ -372,11 +389,15 @@ request then has a **Limit change** section with the edit, for example
 ``max_value of SR:MAG:HCM:02:CURRENT:SP: 12 → 14``, and the next step.
 
 - **As the sender** you read ``A change is prepared for the admins to
-  review.`` and a link to it. ``Withdraw also closes the prepared change.``
+  review.`` and a link to it, marked ``Needs access to the limits
+  repository.`` ``Withdraw also closes the prepared change.``
 - **As a deployment admin** the request offers **Open**, **Reply** and
   **Decline**, and reads ``Merge it, then run osprey up -d --build on the
   host. The start closes this request.`` **Decline** closes the change with
   your reason.
+- **Once the request is closed**, a change still open reads ``Ends with the
+  request. The record service closes it within a minute if it is still
+  open.``
 
 When no change can be prepared, the section says why, for example
 ``No change prepared: the record for SR:VAC:ION-PUMP:01:VOLTAGE:SP marks it

@@ -246,6 +246,21 @@ def test_input_at_every_cap_in_the_widest_escape_is_shown_whole():
     assert render.TRUNCATION_MARK not in prompt
 
 
+def test_the_write_access_subject_shows_in_words_and_others_as_written() -> None:
+    render = _render()
+
+    def prompt(subject: str) -> str:
+        request = render.request_confirm_input(
+            {"kind": "access", "title": "Write access for this login", "subject_key": subject},
+            tool.AGENT_KINDS,
+        )
+        return render.render_request_prompt(request)
+
+    assert "Subject: Write access\n" in prompt(st.SUBJECT_WRITE_ACCESS)
+    assert st.SUBJECT_WRITE_ACCESS not in prompt(st.SUBJECT_WRITE_ACCESS)
+    assert "Subject: SR01C:HCM1:Current\n" in prompt("SR01C:HCM1:Current")
+
+
 # ---------------------------------------------------------------------------
 # The ask
 # ---------------------------------------------------------------------------

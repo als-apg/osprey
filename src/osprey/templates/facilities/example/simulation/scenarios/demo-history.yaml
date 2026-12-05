@@ -424,16 +424,13 @@ requests:
     text: The two study shifts this week only. The magnet group rates HCM01 for 15 A.
 - kind: access
   title: Write access for login bob
-  text: My write to the HCM03 setpoint was refused because my tier never writes. I run the orbit
-    response measurement on the study shift this week and need to write the corrector setpoints.
+  text: My login cannot write. I run the orbit response measurement on the study shift this week
+    and need to write the corrector setpoints.
   sender: bob
   when:
     days_ago: 1
     time: '16:10:00'
-  origin: chip
-  facts:
-    tool: mcp__controls__channel_write
-    reason: tier_never
+  origin: form
 - kind: problem
   title: Archiver panel shows no stored current before last week
   text: The archiver panel draws nothing for the stored current further back than a week. The same

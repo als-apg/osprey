@@ -190,6 +190,33 @@ test('a filing call shows the whole request, open, in the dialog words', () => {
   ]);
 });
 
+test('a filing call shows its subject and refusal codes in plain words', () => {
+  const { el } = createApprovalCard(
+    filing({
+      input: {
+        kind: 'access',
+        title: 'Write access for this login',
+        subject_key: 'write_access',
+        facts: { reason: 'tier_never', violation_type: 'MAX_EXCEEDED' },
+      },
+    }),
+    hooks()
+  );
+  const rows = [...el.querySelectorAll('.op-card-request dt')].map((dt) => [
+    dt.textContent,
+    dt.nextElementSibling?.textContent,
+  ]);
+  expect(rows).toEqual([
+    ['Kind', 'Access'],
+    ['Title', 'Write access for this login'],
+    ['About', 'Write access'],
+    ['Refused because', 'Write tier of the login allows no writes'],
+    ['Refused because', 'Above the upper limit'],
+  ]);
+  expect(el.textContent).not.toContain('write_access');
+  expect(el.textContent).not.toContain('tier_never');
+});
+
 test('a filing call with no text, subject or facts shows its kind and title', () => {
   const { el } = createApprovalCard(
     filing({ input: { kind: 'problem', title: 'Archiver panel is empty', text: '', facts: null } }),

@@ -54,6 +54,7 @@ from osprey.cli.record_access import find_build
 from osprey.cli.repo_resolver import repo_option
 from osprey.cli.styles import Styles, data_table
 from osprey.requests.config import requests_enabled
+from osprey.requests.filing import VIA_HOST
 from osprey.requests.state import (
     CAUSE_CLOSED,
     CAUSE_DECLINED,
@@ -256,7 +257,14 @@ CANOPY_LINE = "the CANOPY host review: accept adds it to the library, reject clo
 NOTHING_LINE = "nothing closes this on its own; a receiver closes it with a note"
 
 
+#: Who an event the host identity wrote reads as: the host, never its OS login.
+HOST_NAME = "the host"
+
+
 def _by(item: Mapping[str, Any]) -> str:
+    """Who closed a thread: ``the host`` for a host close, else the closing login."""
+    if item.get("closed_via") == VIA_HOST:
+        return HOST_NAME
     return str(item.get("closed_by") or _UNKNOWN)
 
 
@@ -428,9 +436,10 @@ def _render_request(item: Mapping[str, Any]) -> None:
     messages.add_column("Author", no_wrap=True)
     messages.add_column("Message")
     for message in thread:
-        author = str(message.get("author") or _UNKNOWN)
-        if message.get("via"):
-            author = f"{author} ({message['via']})"
+        if message.get("via") == VIA_HOST:
+            author = HOST_NAME
+        else:
+            author = str(message.get("author") or _UNKNOWN)
         messages.add_row(
             Text(_when(message.get("at"))), Text(author), Text(str(message.get("text") or ""))
         )
@@ -1014,7 +1023,7 @@ def _write_finding(client: Any, finding: Any, target: Any) -> str | None:
             filing.close_by_host(request, CAUSE_LIFTED, finding.text, target=target)
             data = read_back(client, request.id, lambda data: data.get("state") != STATE_OPEN)
             if data.get("cause") != CAUSE_LIFTED:
-                by = f" by {data.get('closed_by')}" if data.get("closed_by") else ""
+                by = f" by {_by(data)}" if data.get("closed_by") else ""
                 return f"it is now closed {data.get('cause')}{by}"
         else:
             filing.mark_stale(request, finding.text, target=target)

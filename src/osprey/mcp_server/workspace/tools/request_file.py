@@ -35,6 +35,12 @@ Bounds:
       ``violation_type``; nothing closes that request on its own. A
       ``violation_type`` the agent passes is never filed: the classification
       is the server's.
+    * Write access on the person's own login is an ``access`` request with
+      ``subject_key`` :data:`WRITE_ACCESS` and no facts: the same request a
+      refused write and the filing form file, which a start closes once the
+      sender's roster tier writes
+      (:data:`osprey.requests.state.SUBJECT_WRITE_ACCESS`). One carrying facts
+      (a channel, a value, a tier) is refused, never filed with them.
     * A person confirms every call (D20). The approval hook puts the call's
       whole input to the person and stamps the answer; the tool recomputes the
       digest over the input it received and files nothing unless the stamp for
@@ -48,11 +54,13 @@ Bounds:
       second filing.
 
 Contract:
-    * Returns JSON ``{request_id, kind, title, state, checkable, duplicate}``
-      once the record shows the request. ``checkable`` is the record's
-      :func:`osprey.requests.state.checkable`: ``"start"`` when a start that
-      finds the refusal lifted closes it, ``null`` when a receiver closes it
-      with a note.
+    * Returns JSON ``{request_id, kind, title, state, duplicate, say}`` once
+      the record shows the request. ``say`` is what the agent tells the
+      person (:func:`say_line`): what was filed, or that the same request was
+      already open, and what closes it, the record's
+      :func:`osprey.requests.state.checkable` read per kind (:func:`closes_line`).
+    * Write access for a login whose roster tier already writes is refused
+      (``already_writes``), never filed: a start would close it at once.
     * A request that does not show in the record within the read-back bound is
       an error the agent must relay: the person is told it was not confirmed.
 """
@@ -73,14 +81,18 @@ from osprey.agent_record.client import RecordClient
 from osprey.mcp_server.approval_record import Refusal
 from osprey.mcp_server.errors import make_error
 from osprey.requests import submit
-from osprey.requests.errors import RequestNotWritten, RequestRefused
+from osprey.requests.errors import REASON_ALREADY_WRITES, RequestNotWritten, RequestRefused
 from osprey.requests.state import (
+    CHECK_CANOPY,
+    CHECK_START,
     FACT_ASKED_VALUE,
     FACT_CHANNEL,
     FACT_VIOLATION,
+    KIND_ACCESS,
     KIND_MACHINE_DATA,
     KIND_NOTICE,
     KINDS,
+    SUBJECT_WRITE_ACCESS,
 )
 
 logger = logging.getLogger("osprey.mcp_server.tools.request_file")
@@ -109,6 +121,32 @@ _FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 #: The fact a Machine data request names the asked value by, as a refused
 #: write's offer spells it (``osprey.requests.origins``).
 ATTEMPTED_VALUE_FACT = FACT_ASKED_VALUE
+
+#: The subject key of an ``access`` request for write access on this login.
+WRITE_ACCESS = SUBJECT_WRITE_ACCESS
+
+#: What closes a filed request, said to the person: by kind for a request a
+#: start checks, else by what checks it; ``None`` is a receiver's close.
+CLOSES_BY_START: dict[str, str] = {
+    KIND_ACCESS: (
+        "It closes on its own at the next deployment start that gives this login write access."
+    ),
+    KIND_MACHINE_DATA: (
+        "It closes on its own at the next deployment start whose limits admit the asked value."
+    ),
+}
+CLOSES_BY_REVIEW = "It closes when the host reviews the share."
+CLOSES_BY_RECEIVER = "A deployment admin closes it with a note."
+
+#: Each kind as the Requests dialog names it.
+KIND_WORDS: dict[str, str] = {
+    "publish": "Publish",
+    "access": "Access",
+    "machine_data": "Machine data",
+    "environment": "Environment",
+    "problem": "Problem",
+    "agent": "Agent",
+}
 
 #: The approved field that binds the call to the input its prompt showed,
 #: and every input field it is computed over (``osprey.registry.mcp``).
@@ -271,6 +309,38 @@ def _classified(facts: dict[str, Any], subject_key: str | None) -> dict[str, Any
     return filed
 
 
+def _checked_write_access(facts: dict[str, Any]) -> None:
+    """Write access is asked for by its subject alone; it carries no facts."""
+    if facts:
+        _refuse(
+            "A write access request carries no facts.",
+            "Call request_file again with kind access, subject_key write_access, no "
+            "facts, and what the person needs write access for in the text.",
+            field="facts",
+        )
+
+
+def closes_line(request: Any) -> str:
+    """The sentence of what closes *request* (the record's JSON), for the person."""
+    check = request.get("checkable")
+    if check == CHECK_START:
+        return CLOSES_BY_START.get(str(request.get("kind")), CLOSES_BY_RECEIVER)
+    if check == CHECK_CANOPY:
+        return CLOSES_BY_REVIEW
+    return CLOSES_BY_RECEIVER
+
+
+def say_line(request: Any, *, duplicate: bool) -> str:
+    """What the agent tells the person: what was filed and what closes it."""
+    kind = KIND_WORDS.get(str(request.get("kind")), str(request.get("kind")))
+    title = request.get("title") or ""
+    if duplicate:
+        filed = f'Your {kind} request "{title}" was already open, so no second one was filed.'
+    else:
+        filed = f'Filed your {kind} request "{title}".'
+    return f"{filed} {closes_line(request)}"
+
+
 def _checked_kind(kind: Any) -> str:
     if kind == KIND_NOTICE:
         make_error(
@@ -324,6 +394,8 @@ def _file(
     """
     if kind == KIND_MACHINE_DATA:
         facts = _classified(facts, subject_key)
+    from osprey.audit.posture import control_system_section
+
     return submit.submit(
         record_client(),
         spool_dir=spool_dir(),
@@ -333,6 +405,7 @@ def _file(
         origin=ORIGIN_AGENT,
         facts=facts,
         subject_key=subject_key,
+        control_system=control_system_section(),
     )
 
 
@@ -353,6 +426,13 @@ async def request_file(
     request stays open until it is closed; you cannot reply to it, close it,
     withdraw it, or post a Notice, and no session is attached to it.
 
+    For write access on this login (the person's tier does not write), file
+    kind access with subject_key "write_access", no facts, a title such as
+    "Write access for login <login>", and what they need it for in the text.
+    It asks for write access, not for one value: never put a channel, a value
+    or a tier in it. A start that gives this login write access closes it. A
+    login that already writes cannot ask for it: the call is refused.
+
     For machine_data about a value the limits exclude, pass the channel as
     subject_key and the asked value as the fact ``attempted_value``, a number
     (not text); an ``attempted_value`` without a subject_key is refused. The
@@ -372,16 +452,17 @@ async def request_file(
             starting with a letter, at most 40 characters: ``attempted_value``,
             never ``Attempted Value``. Larger input is refused, never cut.
         subject_key: What the request is about, when it has one: the channel
-            address, for machine_data. An open request of the same kind and
-            subject is answered instead of a second one.
+            address, for machine_data; "write_access" for write access on this
+            login. An open request of the same kind and subject is answered
+            instead of a second one.
 
         approved_request_sha256: Set by the confirmation prompt; leave it out.
 
     Returns:
-        JSON with request_id, kind, title, state, checkable and duplicate.
-        checkable "start" means a start that finds the refusal lifted closes
-        the request; null means nothing closes it on its own and a receiver
-        closes it with a note. Tell the person which.
+        JSON with request_id, kind, title, state, duplicate and say. say
+        tells the person what was filed and what closes it: a deployment start
+        on its own, or a receiver closes it with a note. Tell the person that
+        in your words; the other fields are for you.
     """
     received = {
         "kind": kind,
@@ -400,6 +481,8 @@ async def request_file(
     checked_facts = _checked_facts(facts)
     if kind == KIND_MACHINE_DATA:
         _checked_machine_data(checked_facts, subject_key)
+    if kind == KIND_ACCESS and subject_key == WRITE_ACCESS:
+        _checked_write_access(checked_facts)
     refusal = confirmation_refusal(received)
     if refusal is not None:
         make_error(
@@ -429,6 +512,16 @@ async def request_file(
             [_RELAY, "It can be filed again once the record answers."],
         )
     except RequestRefused as exc:
+        if exc.reason == REASON_ALREADY_WRITES:
+            make_error(
+                "already_writes",
+                "This login already writes, so no write access request was filed.",
+                [
+                    "Tell the person their login already has write access; a write the "
+                    "control context refuses is refused for another reason, and that "
+                    "refusal says which.",
+                ],
+            )
         make_error("refused", f"The request was refused: {exc}.", [_RELAY])
     except RequestNotWritten as exc:
         make_error("not_written", f"The request was not written ({exc}).", [_RELAY])
@@ -454,8 +547,8 @@ async def request_file(
             "kind": request.get("kind"),
             "title": request.get("title"),
             "state": request.get("state"),
-            "checkable": request.get("checkable"),
             "duplicate": sent.duplicate,
+            "say": say_line(request, duplicate=sent.duplicate),
         }
     )
 

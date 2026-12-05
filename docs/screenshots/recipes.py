@@ -354,14 +354,14 @@ REGISTRY: list[DocShot] = [
         themes=("light", "dark"),
         viewport=(1280, 900),
     ),
-    # carol's view of alice's Problem: the Attached session section, its turns
-    # read once the detail is open.
+    # carol's view of alice's Problem: the Attached session section, collapsed
+    # until its summary is clicked, then its turns.
     DocShot(
         name="requests_session",
         environment="hermetic_hub",
         kind="static",
         hub="docs.screenshots.pages:requests_problem_receiver_hub",
-        path=_clicks(REQUESTS_ROW, REQUESTS_PROBLEM),
+        path=_clicks(REQUESTS_ROW, REQUESTS_PROBLEM, f"{REQUESTS_DETAIL} .rq-session-summary"),
         wait_selector=f"{DRIVEN} {REQUESTS_DETAIL} .rq-session .rq-turn-text >> nth=-1",
         capture_mode="element",
         element_selector=REQUESTS_DETAIL,

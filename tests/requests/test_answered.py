@@ -62,16 +62,16 @@ def _limit(value: Any = 7, violation: Any = "MAX_EXCEEDED", **fields: Any) -> Re
     return request_from_json(data)
 
 
-def _access(sender: str = "bob", reason: str = "tier_never", **fields: Any) -> Request:
+def _access(sender: str = "bob", subject: str = "write_access", **fields: Any) -> Request:
     data: dict[str, Any] = {
         "id": f"sp:{sender}:{fields.pop('entry', 'a1')}",
         "kind": "access",
         "title": "Write access",
         "sender": sender,
         "filed_at": "2026-12-01T09:00:00+00:00",
-        "origin": "refused_write",
-        "facts": {"tool": "channel_write", "reason": reason},
-        "subject_key": None,
+        "origin": "chip",
+        "facts": {},
+        "subject_key": subject,
         "state": "open",
         "seeded": False,
     }
@@ -204,7 +204,7 @@ def test_an_unreadable_roster_leaves_access_threads_open() -> None:
 
 
 def test_a_readonly_run_access_thread_stays_open() -> None:
-    assert _found(_access("bob", reason="readonly_run")) == []
+    assert _found(_access("bob", subject="mcp__python__execute:readonly_run")) == []
 
 
 # ---------------------------------------------------------------------------

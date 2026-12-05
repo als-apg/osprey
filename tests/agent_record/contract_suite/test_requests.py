@@ -46,7 +46,7 @@ CONTEXT = "x" * 40_000
 WIRE_FIELDS = {
     "id", "kind", "title", "text", "sender", "filed_at", "origin", "facts",
     "subject_key", "client_token", "state", "cause", "closed_by", "closed_at",
-    "close_text", "checkable", "stale", "session_attached", "thread", "issue",
+    "close_text", "closed_via", "checkable", "stale", "session_attached", "thread", "issue",
     "posted", "seeded", "change", "unread",
 }  # fmt: skip
 

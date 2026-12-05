@@ -800,16 +800,66 @@ def filed(root, config) -> dict[str, Any]:
 
 @pytest.fixture
 def checked(root, config) -> dict[str, Any]:
-    """A request a start checks (Access refused ``tier_never``): a receiver declines it."""
+    """A request a start checks (write access on the login): a receiver declines it."""
     alice, _ = terminal(root, ALICE, config=config)
     request = _filed(
         alice,
-        facts={"tool": "channel_write", "reason": st.ACCESS_TIER_NEVER},
-        subject_key="channel_write:tier_never",
+        facts={},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
         client_token="tok-checked",
     )
     assert request["checkable"] == "start"
     return request
+
+
+@pytest.mark.parametrize("origin", ["form", "chip"])
+def test_write_access_filed_from_the_form_is_start_checkable(root, config, origin):
+    """The form files the request a refused write offers: one subject, no facts."""
+    alice, _ = terminal(root, ALICE, config=config)
+    request = _filed(
+        alice,
+        origin=origin,
+        title=f"Write access for login {ALICE}",
+        text="Orbit response measurement on the Monday shift",
+        facts={"tool": "mcp__controls__channel_write", "reason": st.ACCESS_TIER_NEVER},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
+    )
+    assert request["checkable"] == "start"
+    assert request["origin"] == origin
+    assert request["facts"] == {}
+    shown = f"{request['title']} {request['facts']}"
+    assert "mcp__" not in shown
+    assert st.ACCESS_TIER_NEVER not in shown
+
+
+def _tiers_config(tmp_path: Path, tiers: dict[str, str]) -> Path:
+    path = tmp_path / "tiers-config.yml"
+    config = {
+        "project_name": "requests-routes",
+        "requests": {"enabled": True},
+        "control_system": {"login_tiers": tiers},
+    }
+    path.write_text(yaml.safe_dump(config))
+    return path
+
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+def test_write_access_is_refused_for_a_login_that_already_writes(root, tmp_path, tier):
+    """A start would close it at once: 409 with its line, nothing in the spool."""
+    alice, _ = terminal(root, ALICE, config=_tiers_config(tmp_path, {ALICE: tier}))
+    response = _file(alice, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {
+        "reason": "already_writes",
+        "detail": "This login already writes.",
+    }
+    assert spool_lines(root / ALICE) == []
+
+
+def test_write_access_files_for_a_login_whose_tier_a_sign_in_decides(root, tmp_path):
+    alice, _ = terminal(root, ALICE, config=_tiers_config(tmp_path, {CAROL: "allowed"}))
+    request = _filed(alice, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert request["checkable"] == "start"
 
 
 def test_a_reply_lands_on_the_thread(root, config, filed):

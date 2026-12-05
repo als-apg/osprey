@@ -57,6 +57,8 @@ export const SAY_REVIEW = 'Nothing is posted until you confirm.';
 export const DUPLICATE_PREFIX = 'Possibly a duplicate of ';
 /** The thread's line between Confirm and the posted issue. */
 export const POSTING = 'Posting…';
+/** That line once the dialog stopped waiting for the post. */
+export const POST_LATE = 'Not posted yet. Reopen the request later for the link.';
 /** The button labels of the panel. */
 export const DRAFT_LABELS = Object.freeze({
   draft: ACTION_LABELS.draft,
@@ -297,16 +299,88 @@ export function createDraftPanel(options) {
 }
 
 /**
- * The thread's line for an issue confirmed but not yet posted; none otherwise.
+ * Whether `request`'s confirmed issue is still to be posted: it has one, and
+ * posting it has given neither a link nor a refusal for good.
  *
  * @param {Record<string, any>} request
+ */
+export function postPending(request) {
+  const issue = request.issue;
+  if (!issue || typeof issue !== 'object') return false;
+  const posted = request.posted && typeof request.posted === 'object' ? request.posted : null;
+  if (!posted) return true;
+  return !(typeof posted.url === 'string' && posted.url) && posted.permanent !== true;
+}
+
+/**
+ * The thread's line for an issue confirmed but not yet posted; none otherwise.
+ * Past the dialog's wait it says the link did not arrive.
+ *
+ * @param {Record<string, any>} request
+ * @param {boolean} [overdue] the dialog stopped waiting for the post
  * @returns {HTMLElement[]}
  */
-export function postingLine(request) {
-  const issue = request.issue;
-  if (!issue || typeof issue !== 'object') return [];
-  if (request.posted && typeof request.posted === 'object') return [];
-  return [element('div', 'rq-ev rq-posting', POSTING)];
+export function postingLine(request, overdue = false) {
+  if (!postPending(request)) return [];
+  return [element('div', 'rq-ev rq-posting', overdue ? POST_LATE : POSTING)];
+}
+
+/** How often a confirmed issue's request is read again until it is posted. */
+export const POST_POLL_MS = 3000;
+/** How long that goes on: two of the record service's one-minute passes, and margin. */
+export const POST_WAIT_MS = 150_000;
+
+/**
+ * The wait for a confirmed issue's link: the drawn request is read again until
+ * its issue is posted or refused for good, or the wait is over. One timer, for
+ * the drawn request only.
+ *
+ * @param {{
+ *   shown: (id: string) => boolean,
+ *   read: (id: string) => Promise<Record<string, any> | undefined>,
+ *   redraw: (id: string) => void,
+ * }} deps `shown` says whether the request is still the one drawn; `read`
+ *   reads it again (and draws it); `redraw` draws it once more.
+ */
+export function postWatch({ shown, read, redraw }) {
+  /** @type {Map<string, number>} when the wait for each issue began (ms) */
+  const since = new Map();
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+
+  /** @param {Record<string, any>} request */
+  function overdue(request) {
+    const from = since.get(request.id);
+    return from !== undefined && Date.now() - from >= POST_WAIT_MS;
+  }
+
+  /** @param {Record<string, any>} request */
+  function watch(request) {
+    const id = request.id;
+    if (!postPending(request)) {
+      since.delete(id);
+      return;
+    }
+    if (!since.has(id)) since.set(id, Date.now());
+    if (timer !== null || overdue(request)) return;
+    timer = setTimeout(async () => {
+      timer = null;
+      if (!shown(id)) return;
+      const again = await read(id);
+      if (!again || !postPending(again)) return;
+      // Past the bound the thread says so: draw once more. A read that failed
+      // drew nothing, so the next one is set from here.
+      if (overdue(again)) redraw(id);
+      else watch(again);
+    }, POST_POLL_MS);
+  }
+
+  function stop() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  }
+
+  return { watch, stop, overdue };
 }
 
 /**

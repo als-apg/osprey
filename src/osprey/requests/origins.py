@@ -14,15 +14,18 @@ Machine data where the channel limits refused a value.
 :func:`offer` builds the ``request`` member of the refusal frame:
 ``{"kind", "facts", "subject_key"}`` or ``None``. Per kind, :data:`_FACTS` says
 which facts of the refusal become the request's facts and its subject key (the key
-duplicates are found by): the refused tool plus reason for Access, the channel for
-Machine data. The tool is not part of the refusal; the caller passes it from the
-tool call the refusal answers.
+duplicates are found by): the channel for Machine data; for Access refused
+``tier_never``, the write-access subject
+(:data:`~osprey.requests.state.SUBJECT_WRITE_ACCESS`) and no facts, the same
+request the filing form and the agent file for write access; for any other Access
+refusal, the refused tool plus reason. The tool is not part of the refusal; the
+caller passes it from the tool call the refusal answers.
 
 The facts are named as :func:`osprey.requests.state.checkable` reads them, so an
 offered request is checkable at a start exactly when its refusal is one a start
 can find lifted: Machine data with the refused channel, a numeric asked value and
-a liftable ``violation_type``, and Access refused ``tier_never``. Every other
-offered request is closed by a receiver with a note.
+a liftable ``violation_type``, and write access. Every other offered request is
+closed by a receiver with a note.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from osprey.requests.state import (
     FACT_VIOLATION,
     KIND_ACCESS,
     KIND_MACHINE_DATA,
+    SUBJECT_WRITE_ACCESS,
 )
 from osprey_connectors.refusals import REASONS
 
@@ -66,6 +70,8 @@ _VIOLATION_FIELDS = (FACT_CHANNEL, FACT_ASKED_VALUE, FACT_VIOLATION)
 
 def _access(refusal: Mapping[str, Any], tool: str | None) -> tuple[dict[str, Any], str] | None:
     reason = refusal["reason"]
+    if reason == ACCESS_TIER_NEVER:
+        return {}, SUBJECT_WRITE_ACCESS
     key = f"{tool}:{reason}" if tool else reason
     return {"tool": tool, FACT_REASON: reason}, key
 

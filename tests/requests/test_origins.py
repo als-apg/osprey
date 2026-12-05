@@ -71,19 +71,33 @@ def test_named_reasons(reason, kind):
 # -- offers ---------------------------------------------------------------------
 
 
-def test_access_offer_takes_tool_and_reason():
+def test_a_tier_never_refusal_offers_write_access_on_the_login():
+    """The same request the form and the agent file: the subject alone, no facts.
+
+    The refused tool is no part of it: any write refused for the tier is lifted
+    by the same change, and its id is no word a person reads.
+    """
     refusal = {"reason": "tier_never", "phrase": refusal_phrase("tier_never")}
-    offer = origins.offer(refusal, tool="mcp__controls__channel_write")
+    for tool in ("mcp__controls__channel_write", "mcp__python__execute", None):
+        assert origins.offer(refusal, tool=tool) == {
+            "kind": rs.KIND_ACCESS,
+            "facts": {},
+            "subject_key": rs.SUBJECT_WRITE_ACCESS,
+        }
+
+
+def test_access_offer_takes_tool_and_reason():
+    offer = origins.offer({"reason": "owner_unknown"}, tool="mcp__controls__channel_write")
     assert offer == {
         "kind": rs.KIND_ACCESS,
-        "facts": {"tool": "mcp__controls__channel_write", "reason": "tier_never"},
-        "subject_key": "mcp__controls__channel_write:tier_never",
+        "facts": {"tool": "mcp__controls__channel_write", "reason": "owner_unknown"},
+        "subject_key": "mcp__controls__channel_write:owner_unknown",
     }
 
 
 def test_access_offer_keys_differ_by_tool_and_by_reason():
-    a = origins.offer({"reason": "tier_never"}, tool="a")
-    b = origins.offer({"reason": "tier_never"}, tool="b")
+    a = origins.offer({"reason": "owner_unknown"}, tool="a")
+    b = origins.offer({"reason": "owner_unknown"}, tool="b")
     c = origins.offer({"reason": "readonly_run"}, tool="a")
     assert len({a["subject_key"], b["subject_key"], c["subject_key"]}) == 3
 
@@ -185,7 +199,7 @@ def test_offered_facts_are_named_as_checkable_reads_them():
         rs.FACT_VIOLATION,
     )
     offered = origins.offer({"reason": rs.ACCESS_TIER_NEVER}, tool="t")
-    assert offered["facts"][rs.FACT_REASON] == rs.ACCESS_TIER_NEVER
+    assert offered["subject_key"] == rs.SUBJECT_WRITE_ACCESS
 
 
 @pytest.mark.parametrize("violation", sorted(rs.LIFTABLE_VIOLATIONS))

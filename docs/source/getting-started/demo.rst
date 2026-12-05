@@ -428,9 +428,9 @@ Click **Requests**. carol's list holds every request in the deployment, under
 **Open**, **Closed** and **Notices**. Select an open request to read it: its
 facts, its thread, and one line saying what closes it. The seeded requests
 say nothing closes them on their own, so carol answers each with **Reply**,
-or with **Close** and a note saying what was done. A request a start or the
-CANOPY host review checks offers **Decline**, with a reason, in place of
-**Close**. The demo names no tracker, so **Draft with agent** is not offered
+or with **Close request** and a note saying what was done. A request a start
+or the CANOPY host review checks offers **Decline**, with a reason, in place
+of **Close request**. The demo names no tracker, so **Draft with agent** is not offered
 (:ref:`multi-user-requests-draft`).
 
 .. figure:: /_static/screenshots/requests_dialog_light.png
@@ -458,9 +458,9 @@ CANOPY host review checks offers **Decline**, with a reason, in place of
 **See how a request closed, as alice.** Click **Sign out** in the sidebar
 footer, then click alice's card and sign in with the password ``alice``.
 alice's list holds the requests she filed and the open notices. Under
-**Closed**, *Write tier allowed on the storage ring* was closed by carol, and
-carol's note shows with it, and *Panel: Injection efficiency* was added to the
-library in the host review. An answer carol gives later raises alice's count
+**Closed**, *Write tier allowed on the storage ring* was closed by the host,
+the scenario's stand-in for an earlier answer, with its note, and *Panel:
+Injection efficiency* was added to the library in the host review. An answer carol gives later raises alice's count
 without a reload.
 
 **File one for a value the limits exclude.** Still as alice, first arm her

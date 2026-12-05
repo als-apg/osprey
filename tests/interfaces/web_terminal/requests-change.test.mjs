@@ -11,14 +11,21 @@
 import { test, expect, describe } from 'vitest';
 
 import {
+  ATTACHED_LABEL,
+  CHANGE_ENDED,
+  CHANGE_NEEDS_ACCESS,
   CHANGE_NEXT_RECEIVER,
   CHANGE_NEXT_SENDER,
+  NOT_ATTACHED,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import {
   changeBlock,
   changeMark,
   externalLink,
   openLink,
+  sessionBlock,
+  sessionSummary,
+  factsBlock,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-change.js';
 
 const URL_ = 'https://github.com/acme/machine/pull/1';
@@ -88,12 +95,12 @@ describe('changeBlock', () => {
     expect(nodes[1].querySelector('a')).toBeNull();
   });
 
-  test('the sender reads the next step and gets Open in the block', () => {
+  test('the sender reads the next step and gets Open, saying it needs repository access', () => {
     const nodes = changeBlock(machine(), SENDER);
     expect(facts(nodes)).toEqual({
       Edit: EDIT,
       Next: CHANGE_NEXT_SENDER,
-      Review: 'Open',
+      Review: `Open${CHANGE_NEEDS_ACCESS}`,
     });
     const link = /** @type {HTMLAnchorElement} */ (nodes[1].querySelector('a'));
     expect(link.getAttribute('href')).toBe(URL_);
@@ -121,6 +128,18 @@ describe('changeBlock', () => {
         State: line,
         Review: 'Open',
       });
+    }
+  });
+
+  test('a closed thread whose change is not closed yet gives no next step', () => {
+    for (const cause of ['declined', 'withdrawn', 'closed', 'lifted']) {
+      for (const caller of [RECEIVER, SENDER]) {
+        const nodes = changeBlock(machine({ sender: 'dave', state: 'closed', cause }), caller);
+        const got = facts(nodes);
+        expect(got.State).toBe(CHANGE_ENDED);
+        expect(got.Next).toBeUndefined();
+        expect(nodes[1].textContent).not.toContain('Merge');
+      }
     }
   });
 
@@ -197,5 +216,108 @@ describe('changeMark', () => {
     expect(changeMark(machine({ change: { ...PREPARED, closed: 'closed' } }))).toEqual([]);
     expect(changeMark(machine({ change: change({ skipped: 'why' }) }))).toEqual([]);
     expect(changeMark(machine({ change: null }))).toEqual([]);
+  });
+});
+
+describe('sessionBlock', () => {
+  const request = { id: 'p1', sender: 'alice', session_attached: true };
+  const NOW = new Date('2026-12-03T12:00:00Z');
+  const READ = {
+    state: /** @type {'ok'} */ ('ok'),
+    turns: [
+      { role: 'user', text: 'Read **SR:DCCT** once.', at: '' },
+      { role: 'assistant', text: '`SR:DCCT` reads **499 mA**.', at: '' },
+      { role: 'user', text: 'Thanks.', at: '' },
+      { role: 'assistant', text: 'ok', at: '' },
+    ],
+    truncated: false,
+    steps: 4,
+  };
+
+  test('one collapsed block whose summary counts the turns and says read-only', () => {
+    const [box] = sessionBlock(request, READ, NOW);
+    expect(box.tagName).toBe('DETAILS');
+    expect(/** @type {HTMLDetailsElement} */ (box).open).toBe(false);
+    expect(box.querySelector('summary')?.textContent).toBe(
+      `${ATTACHED_LABEL} · 2 turns · read-only`
+    );
+  });
+
+  test('the summary before the read, and when it failed', () => {
+    expect(sessionSummary(null)).toBe(`${ATTACHED_LABEL} · read-only`);
+    expect(sessionSummary({ state: 'failed', message: 'x' })).toBe(
+      `${ATTACHED_LABEL} · not readable · read-only`
+    );
+    expect(sessionSummary({ ...READ, turns: READ.turns.slice(0, 2) })).toBe(
+      `${ATTACHED_LABEL} · 1 turn · read-only`
+    );
+  });
+
+  test("the sender's turn stays text; the agent's goes through the chat's renderer", () => {
+    const [box] = sessionBlock(request, READ, NOW);
+    const [user, agent] = box.querySelectorAll('.rq-turn-text');
+    expect(user.textContent).toBe('Read **SR:DCCT** once.');
+    expect(user.classList.contains('osprey-md-rendered')).toBe(false);
+    expect(agent.classList.contains('osprey-md-rendered')).toBe(true);
+  });
+
+  test('drawn open when the view says so, and the toggle is reported', () => {
+    /** @type {boolean[]} */
+    const heard = [];
+    const [box] = sessionBlock(request, READ, NOW, {
+      open: true,
+      onToggle: (open) => heard.push(open),
+    });
+    const details = /** @type {HTMLDetailsElement} */ (box);
+    expect(details.open).toBe(true);
+    details.open = false;
+    details.dispatchEvent(new Event('toggle'));
+    expect(heard.at(-1)).toBe(false);
+  });
+
+  test('no session attached is one muted line', () => {
+    const [line] = sessionBlock({ ...request, session_attached: false }, null, NOW);
+    expect(line.className).toBe('rq-session-none');
+    expect(line.textContent).toBe(NOT_ATTACHED);
+  });
+});
+
+describe('factsBlock', () => {
+  /** @param {HTMLElement[]} nodes */
+  const rows = (nodes) => {
+    const dts = [...nodes[0].querySelectorAll('dt')].map((n) => n.textContent);
+    const dds = [...nodes[0].querySelectorAll('dd')].map((n) => n.textContent);
+    return Object.fromEntries(dts.map((k, i) => [k, dds[i]]));
+  };
+
+  test('an Access offer reads in plain words; only the tool id is code', () => {
+    const nodes = factsBlock({
+      facts: { tool: 'mcp__control__channel_write', reason: 'readonly_run' },
+    });
+    expect(rows(nodes)).toEqual({
+      Tool: 'mcp__control__channel_write',
+      'Refused because': 'Deployment runs read-only',
+    });
+    const codes = [...nodes[0].querySelectorAll('code')].map((n) => n.textContent);
+    expect(codes).toEqual(['mcp__control__channel_write']);
+  });
+
+  test('a limit refusal reads in plain words', () => {
+    const nodes = factsBlock({
+      facts: { channel: 'SR:HCM1:SP', attempted_value: 14, violation_type: 'MAX_EXCEEDED' },
+    });
+    expect(rows(nodes)).toEqual({
+      Channel: 'SR:HCM1:SP',
+      'Requested value': '14',
+      'Refused because': 'Above the upper limit',
+    });
+  });
+
+  test('an unknown fact shows as it is; an empty one and no facts draw nothing', () => {
+    expect(rows(factsBlock({ facts: { panel: 'orbit', tool: null } }))).toEqual({
+      Panel: 'orbit',
+    });
+    expect(factsBlock({ facts: { tool: null } })).toEqual([]);
+    expect(factsBlock({ facts: {} })).toEqual([]);
   });
 });

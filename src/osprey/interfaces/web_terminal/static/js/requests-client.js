@@ -88,6 +88,7 @@ export const REASON_LINES = Object.freeze({
   not_checkable: 'Nothing checks this request. Close it with a note.',
   not_receiver: 'Only a deployment admin can do this.',
   not_sender: 'Only the sender can withdraw this request.',
+  already_writes: 'This login already writes.',
   notice_not_answered: 'A Notice takes no answer. Withdraw it instead.',
   no_tracker: 'No tracker is configured.',
   has_issue: 'This request already has an issue.',
@@ -317,6 +318,8 @@ export const ATTACHED_LABEL = 'Attached session';
 export const ATTACHED_SAYS = 'Admins can read this session up to the filing.';
 /** The dialog's line for a thread filed without a session. */
 export const NOT_ATTACHED = 'No session attached.';
+/** The attached session's summary: nobody answers in it from the dialog. */
+export const READ_ONLY = 'read-only';
 
 // --- What closes an open thread (D12) ---------------------------------------
 
@@ -337,8 +340,9 @@ export const STALE_SAYS = 'A start no longer checks this';
 
 // --- What the caller's actions do -------------------------------------------
 
+/** The foot's line after Decline or Close request is clicked with the field empty. */
 export const SAY_DECLINE = 'Decline needs a reason.';
-export const SAY_CLOSE = 'Close needs a note.';
+export const SAY_CLOSE = 'Close request needs a note.';
 export const SAY_MINE_OPEN = 'Withdraw takes it back.';
 export const SAY_MINE_OPEN_CHANGE = 'Withdraw also closes the prepared change.';
 export const SAY_CLOSED = 'Closed threads take no reply. File a new request instead.';
@@ -350,6 +354,16 @@ export const CHANGE_NEXT_RECEIVER =
   'Merge it, then run osprey up -d --build on the host. The start closes this request.';
 export const CHANGE_NEXT_SENDER = 'A change is prepared for the admins to review.';
 export const CHANGE_RETRIED = 'Retried every minute.';
+/** A prepared change of a thread that closed before the record service closed the change. */
+export const CHANGE_ENDED =
+  'Ends with the request. The record service closes it within a minute if it is still open.';
+/** Beside the change's link, for a reader who is not a receiver. */
+export const CHANGE_NEEDS_ACCESS = 'Needs access to the limits repository.';
+
+/** Who a close or message written on the host reads as. */
+export const HOST_AUTHOR = 'the host';
+/** The causes only the host observes: a start and the CANOPY review, never a person. */
+export const OBSERVED_CAUSES = new Set(['lifted', 'library_added', 'library_rejected']);
 /** What closing the prepared change found, per `change.closed` value. */
 export const CHANGE_CLOSED_LINES = /** @type {Record<string, string>} */ ({
   closed: 'The prepared change was closed.',
@@ -464,7 +478,9 @@ export function callerMay(request, caller, now = new Date()) {
   if (!isReceiver) return { lines: [], actions: [], reply: false };
   const checked = checkedBy(request) !== null;
   const actions = ['reply', checked ? 'decline' : 'close'];
-  const lines = [...closesLines(request, true), checked ? SAY_DECLINE : SAY_CLOSE];
+  // What Decline or Close request needs is said by the field's placeholder,
+  // and by the foot only after a click with the field empty.
+  const lines = closesLines(request, true);
   if (caller.tracker_configured === true && !hasLiveIssue(request)) actions.push('draft');
   if (changeOpen(request) && changeUrl(request)) actions.push('open');
   return { lines, actions, reply: true };
@@ -482,7 +498,7 @@ export function callerMay(request, caller, now = new Date()) {
  * @returns {string}
  */
 export function causeLine(request, now = new Date()) {
-  const who = typeof request.closed_by === 'string' ? request.closed_by : '';
+  const who = closerName(request);
   const text = typeof request.text === 'string' ? request.text.trim() : '';
   const by = who ? ` by ${who}` : '';
   const tail = text ? `: ${text}` : '';
@@ -506,6 +522,60 @@ export function causeLine(request, now = new Date()) {
     default:
       return `Closed${by}`;
   }
+}
+
+/**
+ * Who closed the thread as a reader sees it: `the host` for a close written on
+ * the host, the closer's login otherwise; `''` when nobody did (an expiry).
+ *
+ * @param {Record<string, any>} request
+ */
+export function closerName(request) {
+  const who = typeof request.closed_by === 'string' ? request.closed_by : '';
+  if (!who) return '';
+  return request.closed_via === 'host' ? HOST_AUTHOR : who;
+}
+
+/**
+ * Whether the close is a person's answer (a decline, close or withdrawal,
+ * from a terminal or the host) rather than what a start or the CANOPY review
+ * observed, or an expiry.
+ *
+ * @param {Record<string, any>} request
+ */
+export function closedByAnswer(request) {
+  return Boolean(closerName(request)) && !OBSERVED_CAUSES.has(request.cause);
+}
+
+/**
+ * A closed thread's close as the thread draws it, said once. A person's reason
+ * or note is the answer the sender reads: a message from the closer under the
+ * event line. What a start or the CANOPY review observed is no one's message:
+ * the event line carries its reason.
+ *
+ * @param {Record<string, any>} request
+ * @param {string} mine the caller's login
+ * @param {Date} [now]
+ * @returns {{ line: string, message: { by: string, text: string, own: boolean } | null }}
+ */
+export function closeEntry(request, mine, now = new Date()) {
+  const said = typeof request.close_text === 'string' ? request.close_text.trim() : '';
+  const line = causeLine({ ...request, text: '' }, now);
+  if (!said) return { line, message: null };
+  if (!closedByAnswer(request)) return { line: `${line} · ${said}`, message: null };
+  const own = request.closed_via !== 'host' && request.closed_by === mine;
+  return { line, message: { by: closerName(request), text: said, own } };
+}
+
+/**
+ * A thread message's author as a reader sees it: `the host` for one written on
+ * the host, the author's login otherwise.
+ *
+ * @param {{ author?: any, via?: any }} message
+ */
+export function authorName(message) {
+  if (message.via === 'host') return HOST_AUTHOR;
+  return typeof message.author === 'string' ? message.author : '';
 }
 
 /**
@@ -610,10 +680,8 @@ export function changeWhat(request) {
   const change = changeOf(request);
   if (!change) return '';
   const field = typeof change.field === 'string' && change.field ? change.field : 'limit';
-  const channel =
-    typeof request.subject_key === 'string' && request.subject_key
-      ? ` of ${request.subject_key}`
-      : '';
+  const subject = subjectText(request.subject_key);
+  const channel = subject ? ` of ${subject}` : '';
   return `${field}${channel}: ${factText(change.old)} → ${factText(change.new)}`;
 }
 
@@ -684,15 +752,68 @@ export function stamp(iso, now) {
   return d.dayStart === today.dayStart ? d.clock : `${when(iso, now)} ${d.clock}`;
 }
 
+/** The facts a refused call files with, by the names people read. */
+const FACT_LABELS = /** @type {Record<string, string>} */ ({
+  channel: 'Channel',
+  attempted_value: 'Requested value',
+  violation_type: 'Refused because',
+  reason: 'Refused because',
+  tool: 'Tool',
+});
+
+/** The refusal codes those facts hold, as plain words. */
+const FACT_VALUES = /** @type {Record<string, Record<string, string>>} */ ({
+  violation_type: {
+    MIN_EXCEEDED: 'Below the lower limit',
+    MAX_EXCEEDED: 'Above the upper limit',
+    UNLISTED_CHANNEL: 'Channel not in the limits database',
+    READ_ONLY_CHANNEL: 'Channel read-only in the limits database',
+  },
+  reason: {
+    readonly_run: 'Deployment runs read-only',
+    tier_never: 'Write tier of the login allows no writes',
+    owner_unknown: 'Write tier of the login not known',
+  },
+});
+
+/** Subject keys that are codes, as plain words; any other key is a channel or a name. */
+const SUBJECTS = /** @type {Record<string, string>} */ ({ write_access: 'Write access' });
+
 /**
- * A fact's name as a reader sees it: `attempted_value` reads `Attempted value`;
- * a name already written for people is kept.
+ * A fact's name as a reader sees it: a known fact by its plain label
+ * (`attempted_value` reads `Requested value`), any other name with its
+ * underscores as spaces; a name already written for people is kept.
  *
  * @param {string} name
  */
 export function factLabel(name) {
+  if (Object.hasOwn(FACT_LABELS, name)) return FACT_LABELS[name];
   const text = String(name).replace(/_/g, ' ').trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+/**
+ * A fact's value as a reader sees it: a known refusal code in plain words,
+ * anything else as {@link factText}.
+ *
+ * @param {string} name
+ * @param {any} value
+ */
+export function factValue(name, value) {
+  const codes = Object.hasOwn(FACT_VALUES, name) ? FACT_VALUES[name] : null;
+  if (codes && typeof value === 'string' && Object.hasOwn(codes, value)) return codes[value];
+  return factText(value);
+}
+
+/**
+ * A request's subject as a reader sees it: `write_access` reads `Write access`;
+ * a channel or any other key as it is.
+ *
+ * @param {any} key
+ */
+export function subjectText(key) {
+  if (typeof key !== 'string') return '';
+  return Object.hasOwn(SUBJECTS, key) ? SUBJECTS[key] : key;
 }
 
 /** A fact's value as text: an object as its JSON, nothing as the empty string.
@@ -717,7 +838,7 @@ export const EMPTY_DETAIL_PERSON = {
 export const ACTION_LABELS = /** @type {Record<string, string>} */ ({
   reply: 'Reply',
   decline: 'Decline',
-  close: 'Close',
+  close: 'Close request',
   withdraw: 'Withdraw',
   draft: 'Draft with agent',
   open: 'Open',

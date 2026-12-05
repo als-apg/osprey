@@ -706,7 +706,8 @@ def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, 
 
     The wire contract of every request read. ``state`` is ``open`` or
     ``closed``; a closed request names its ``cause``, ``closed_by``,
-    ``closed_at`` and the reason or note it closed with (``close_text``).
+    ``closed_at``, the reason or note it closed with (``close_text``) and
+    ``closed_via`` (``host`` when the host wrote the close).
     ``checkable`` is :func:`~osprey.requests.state.checkable`; ``stale`` why a
     check can no longer fire. ``session_attached`` says whether the sender
     attached a session; the session id itself never leaves the record service.
@@ -728,6 +729,7 @@ def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, 
         "closed_by": request.closed_by,
         "closed_at": _iso(request.closed_at),
         "close_text": request.close_text,
+        "closed_via": request.closed_via,
         "checkable": request_state.checkable(request),
         "stale": request.stale,
         "session_attached": request.session_id is not None,

@@ -178,17 +178,18 @@ def _run(*args: str) -> Any:
     return CliRunner().invoke(requests, list(args), env={"COLUMNS": "220"})
 
 
-#: The facts of an Access request a start checks: refused because the tier never writes.
-TIER_NEVER = {"tool": "caput", "reason": "tier_never"}
+#: An Access request a start checks: write access on the sender's login, no facts.
+WRITE_ACCESS = {"facts": {}, "subject_key": "write_access"}
 
 
 def _checked(**fields: Any) -> dict[str, Any]:
     """An open Access request a start checks."""
-    return _request(**{"facts": TIER_NEVER, "checkable": "start", **fields})
+    return _request(**{**WRITE_ACCESS, "checkable": "start", **fields})
 
 
 def _closed(cause: str, by: str = HOST, text: str | None = None, **fields: Any) -> dict[str, Any]:
-    """*fields* on a request closed with *cause* by *by*."""
+    """*fields* on a request closed with *cause* by *by*; a close by the host is marked so."""
+    fields.setdefault("closed_via", "host" if by == HOST else None)
     return _request(
         state="closed", cause=cause, closed_by=by, closed_at=FILED_AT, close_text=text, **fields
     )
@@ -386,6 +387,11 @@ def _show(root: Path) -> Any:
     return _run("show", REQUEST_ID, "--repo", str(root))
 
 
+def _thread_authors(output: str) -> str:
+    """The text of ``show`` after its facts table: the request text and its thread."""
+    return output.split("Closing", 1)[-1]
+
+
 def _row(output: str, label: str) -> str:
     """The one table row of ``show`` whose field is *label*."""
     (row,) = [r for r in output.splitlines() if re.match(rf"\W*{re.escape(label)}\s{{2}}", r)]
@@ -408,7 +414,8 @@ def test_show_prints_the_request_with_its_thread(tmp_path: Path, use_fake) -> No
     assert "Read the RF archive" in result.output
     assert "for the lifetime study" in result.output
     assert "Which lane do you need?" in result.output
-    assert f"{HOST} (host)" in result.output
+    assert "the host" in result.output
+    assert HOST not in _thread_authors(result.output)
     assert "The test lane." in result.output
     assert "caput" in result.output
 
@@ -470,9 +477,24 @@ def test_show_a_stale_thread_says_why_and_that_nothing_closes_it(tmp_path: Path,
         (_closed("closed", "carol", "Granted in the roster"), "closed by carol: Granted in the"),
         (_closed("withdrawn", ALICE), "withdrawn by its sender"),
         (_closed("withdrawn", "carol", id=REQUEST_ID, kind="notice"), "withdrawn by carol"),
+        (_closed("declined", HOST, "Use the test lane"), "declined by the host: Use the test"),
+        (_closed("closed", HOST, "Granted"), "closed by the host: Granted"),
+        (_closed("withdrawn", HOST, id=REQUEST_ID, kind="notice"), "withdrawn by the host"),
         (_closed("expired", None, kind="notice"), "expired after 30 days"),
     ],
-    ids=["lifted", "added", "rejected", "declined", "closed", "withdrawn", "notice", "expired"],
+    ids=[
+        "lifted",
+        "added",
+        "rejected",
+        "declined",
+        "closed",
+        "withdrawn",
+        "notice",
+        "host-declined",
+        "host-closed",
+        "host-withdrawn",
+        "expired",
+    ],
 )
 def test_show_says_how_a_closed_thread_closed(
     tmp_path: Path, use_fake, item: dict[str, Any], line: str
@@ -610,7 +632,7 @@ def test_reply_refuses_empty_text(tmp_path: Path, use_fake) -> None:
 
 def test_decline_closes_a_checked_thread_with_its_reason(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    after = _closed("declined", HOST, "Use the test lane", facts=TIER_NEVER)
+    after = _closed("declined", HOST, "Use the test lane", **WRITE_ACCESS)
     use_fake(_fake(_checked(), after=after))
 
     result = _run("decline", REQUEST_ID, "--reason", "Use the test lane", "--repo", str(root))
@@ -622,7 +644,7 @@ def test_decline_closes_a_checked_thread_with_its_reason(tmp_path: Path, use_fak
     assert body[c.REQUEST_CAUSE_FIELD] == "declined"
     assert body["reason"] == "Use the test lane"
     assert body[c.REQUEST_VIA_FIELD] == "host"
-    assert f"Request {REQUEST_ID} is closed: declined by {HOST}: Use the test lane." in (
+    assert f"Request {REQUEST_ID} is closed: declined by the host: Use the test lane." in (
         result.output
     )
 
@@ -641,13 +663,13 @@ def test_close_closes_an_unchecked_thread_with_its_note(tmp_path: Path, use_fake
     assert body[c.REQUEST_CAUSE_FIELD] == "closed"
     assert body["note"] == "Granted in the roster"
     assert body[c.REQUEST_VIA_FIELD] == "host"
-    assert f"is closed: closed by {HOST}: Granted in the roster." in result.output
+    assert "is closed: closed by the host: Granted in the roster." in result.output
 
 
 def test_close_takes_a_stale_thread(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
     stale = _checked(stale="alice is not on the roster", checkable=None)
-    use_fake(_fake(stale, after=_closed("closed", HOST, "Off the roster", facts=TIER_NEVER)))
+    use_fake(_fake(stale, after=_closed("closed", HOST, "Off the roster", **WRITE_ACCESS)))
 
     result = _run("close", REQUEST_ID, "--note", "Off the roster", "--repo", str(root))
 
@@ -686,7 +708,7 @@ def test_withdraw_takes_an_open_notice_down_as_the_host(tmp_path: Path, use_fake
     assert line["body"][c.REQUEST_CAUSE_FIELD] == "withdrawn"
     assert line["body"][c.REQUEST_ID_FIELD] == notice["id"]
     assert line["body"][c.REQUEST_VIA_FIELD] == "host"
-    assert f"Request {notice['id']} is closed: withdrawn by {HOST}." in result.output
+    assert f"Request {notice['id']} is closed: withdrawn by the host." in result.output
 
 
 def test_withdraw_refuses_a_persons_request(tmp_path: Path, use_fake) -> None:
@@ -764,7 +786,7 @@ def test_any_answer_to_a_notice_but_withdraw_is_refused_and_writes_nothing(
         ),
         (["decline", REQUEST_ID, "--reason", "  "], _checked(), "reason_required"),
         (["close", REQUEST_ID, "--note", "  "], _request(), "note_required"),
-        (["decline", REQUEST_ID, "--reason", "no"], _closed("lifted", facts=TIER_NEVER), "closed"),
+        (["decline", REQUEST_ID, "--reason", "no"], _closed("lifted", **WRITE_ACCESS), "closed"),
         (["close", REQUEST_ID, "--note", "done"], _closed("withdrawn", ALICE), "closed"),
         (["reply", REQUEST_ID, "late"], _closed("closed", "carol", "done"), "closed"),
     ],

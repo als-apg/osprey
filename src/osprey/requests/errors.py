@@ -13,6 +13,7 @@ already logged and recorded the failure; the caller must not report a send.
 from __future__ import annotations
 
 __all__ = [
+    "REASON_ALREADY_WRITES",
     "REASON_CHECKABLE",
     "REASON_CLOSED",
     "REASON_HAS_ISSUE",
@@ -48,6 +49,8 @@ REASON_NOT_SENDER = "not_sender"
 REASON_UNKNOWN_KIND = "unknown_kind"
 #: A reply, decline, close or issue asked of a Notice, which is only withdrawn.
 REASON_NOTICE_NOT_ANSWERED = "notice_not_answered"
+#: Write access asked for a login whose roster tier already writes.
+REASON_ALREADY_WRITES = "already_writes"
 #: Every reason a :class:`RequestRefused` can carry.
 REFUSAL_REASONS: tuple[str, ...] = (
     REASON_REQUIRED,
@@ -60,6 +63,7 @@ REFUSAL_REASONS: tuple[str, ...] = (
     REASON_NOT_SENDER,
     REASON_UNKNOWN_KIND,
     REASON_NOTICE_NOT_ANSWERED,
+    REASON_ALREADY_WRITES,
 )
 
 

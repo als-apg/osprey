@@ -36,6 +36,14 @@ classifies it with :func:`classify_limit` against the built limits it loaded,
 so only a value those limits refuse in a way a change to them can lift makes
 the request checkable at a start.
 
+**Write access (D12).** An Access request with the subject key
+:data:`~osprey.requests.state.SUBJECT_WRITE_ACCESS` asks for write access on the
+sender's own login, and that subject alone is what a start checks. It is filed
+with no facts whoever files it, so a request from a refused call, from the form
+and from the agent are one and the same request. A login whose roster tier
+already writes (:func:`roster_writes`) cannot file it: a start would close it at
+once. A login whose tier a sign-in decides is not on that map and files it.
+
 **A record that cannot be asked** raises :class:`RecordUnavailable`; a route
 answers 503 for it.
 """
@@ -54,8 +62,15 @@ from typing import Any, Protocol
 from osprey.agent_record.client import ClientAnswer
 from osprey.agent_record.contract import Drain
 from osprey.requests import filing
-from osprey.requests.errors import REASON_NOT_RECEIVER, RequestRefused
-from osprey.requests.state import KIND_NOTICE, Message, Request, duplicate_of
+from osprey.requests.errors import REASON_ALREADY_WRITES, REASON_NOT_RECEIVER, RequestRefused
+from osprey.requests.state import (
+    KIND_ACCESS,
+    KIND_NOTICE,
+    SUBJECT_WRITE_ACCESS,
+    Message,
+    Request,
+    duplicate_of,
+)
 from osprey_connectors.control_system import ChannelLimitsConfig
 
 __all__ = [
@@ -308,6 +323,25 @@ def read_back(
 # Sending
 # ---------------------------------------------------------------------------
 
+#: The roster tier words under which a login writes. A start closes a write
+#: access request ``lifted`` on them (:mod:`osprey.requests.answered`), and a
+#: login at one of them cannot file one.
+WRITING_TIERS = frozenset({"asked", "allowed"})
+
+
+def roster_writes(control_system: Any, login: str) -> bool:
+    """Whether *login*'s roster tier writes, in the deployment's ``control_system``.
+
+    The tier is the login's entry in ``control_system.login_tiers``
+    (:func:`~osprey_connectors.posture_store.owner_tier_term`), the map a build
+    stages from the roster: the one a start checks. A login whose tier a
+    sign-in decides, a section with no map, and one that cannot be read do not
+    write here. Never raises.
+    """
+    from osprey_connectors.posture_store import owner_tier_term
+
+    return owner_tier_term(control_system, login) in WRITING_TIERS
+
 
 def _json_of(listing: Listing, request: Request) -> Mapping[str, Any]:
     for item in listing.data.get("requests") or ():
@@ -329,6 +363,7 @@ def submit(
     client_token: str | None = None,
     session_id: str | None = None,
     listing: Listing | None = None,
+    control_system: Any = None,
 ) -> Sent:
     """Send one request for the login whose spool is *spool_dir*.
 
@@ -336,6 +371,9 @@ def submit(
         client: The record client of the caller's login.
         spool_dir: The caller's spool; its name is the sender.
         session_id: The transcript the sender attached, or ``None``.
+        control_system: The deployment's ``control_system`` section as this
+            process reads it; a write access request is refused when the
+            sender's roster tier in it writes (:func:`roster_writes`).
         listing: The caller's list when the caller has just read it with
             ``wait=Drain()``; read here, drained, otherwise. An undrained list
             can miss a request still in the spool and file it twice.
@@ -344,7 +382,8 @@ def submit(
         RecordUnavailable: the record could not be asked.
         NotAPerson: the record says no person is behind the login.
         RequestRefused: a rule refused the filing (an unknown kind; a Notice
-            from a caller who is no receiver).
+            from a caller who is no receiver; write access for a login that
+            already writes).
         RequestNotWritten: the spool did not store the entry.
         NotConfirmed: the request did not show within the read-back bound.
     """
@@ -364,6 +403,10 @@ def submit(
         return Sent(_json_of(listing, earlier), duplicate=True)
     if kind == KIND_NOTICE and not listing.caller_is_receiver:
         raise RequestRefused(REASON_NOT_RECEIVER, "a Notice is posted by a receiver")
+    if kind == KIND_ACCESS and subject_key == SUBJECT_WRITE_ACCESS:
+        if roster_writes(control_system, sender):
+            raise RequestRefused(REASON_ALREADY_WRITES, "This login already writes.")
+        facts = {}
     request_id = filing.file(
         kind,
         title,

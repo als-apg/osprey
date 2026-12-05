@@ -119,7 +119,7 @@ def fold_one(*entries: Entry, now: datetime = NOW) -> st.Request:
 
 
 LIMIT = {"channel": "SR01:HCM1:SP", "attempted_value": 13.0, "violation_type": "MAX_EXCEEDED"}
-TIER_NEVER = {"tool": "write_channel", "reason": "tier_never"}
+WRITE_ACCESS = st.SUBJECT_WRITE_ACCESS
 
 
 def close(
@@ -135,7 +135,7 @@ def limit_thread(**extra: Any) -> Entry:
 
 
 def tier_thread(**extra: Any) -> Entry:
-    return filed(ALICE, "person", kind="access", facts=dict(TIER_NEVER), **extra)
+    return filed(ALICE, "person", kind="access", subject_key=WRITE_ACCESS, **extra)
 
 
 def publish_thread(**extra: Any) -> Entry:
@@ -313,14 +313,17 @@ def test_a_limit_thread_without_a_liftable_refusal_is_not_checkable(facts):
     assert _checkable(facts=facts) is None
 
 
-def test_access_tier_never_is_start_checkable_and_other_reasons_are_not():
-    assert _checkable("access", TIER_NEVER) == "start"
-    for reason in ("readonly_run", "owner_unknown", None):
-        assert _checkable("access", {"tool": "write_channel", "reason": reason}) is None
+def test_write_access_is_start_checkable_and_other_access_is_not():
+    """The subject decides, never a fact: a refusal reason in the facts is not read."""
+    assert _checkable("access", subject_key=WRITE_ACCESS) == "start"
+    assert _checkable("access", {"reason": "tier_never"}, subject_key=WRITE_ACCESS) == "start"
+    assert _checkable("access", {"tool": "write_channel", "reason": "tier_never"}) is None
+    for key in ("readonly_run", "write_channel:owner_unknown", None):
+        assert _checkable("access", subject_key=key) is None
 
 
-def test_tier_never_on_another_kind_is_not_checkable():
-    assert _checkable("environment", {"tool": "pip_install", "reason": "tier_never"}) is None
+def test_write_access_on_another_kind_is_not_checkable():
+    assert _checkable("environment", subject_key=WRITE_ACCESS) is None
 
 
 def test_publish_with_a_push_is_canopy_checkable():
@@ -390,6 +393,13 @@ def test_the_host_lifts_a_start_checkable_thread():
         r = fold_one(f, close(f, HOST, "host", 5, "lifted", note="limits admit 13.0", via="host"))
         assert (r.state, r.cause, r.closed_by, r.closed_at) == ("closed", "lifted", HOST, at(5))
         assert r.close_text == "limits admit 13.0"
+        assert r.closed_via == "host"
+
+
+def test_a_receivers_close_names_no_via():
+    f = filed(ALICE, "person", kind="problem")
+    r = fold_one(f, close(f, CAROL, "receiver", 5, "closed", note="fixed"))
+    assert r.closed_via is None
 
 
 def test_a_receiver_written_lift_is_ignored():

@@ -30,6 +30,7 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/requests-boot.js'
 }));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js', () => ({
   openRequestForm: form.openRequestForm,
+  WRITE_ACCESS: 'write_access',
 }));
 
 const {
@@ -38,6 +39,7 @@ const {
   REQUEST_CHANNEL_LABEL,
   REQUEST_LIMIT_LABEL,
   OFFER_WHY_CHANNEL,
+  OFFER_WHY_WRITE_ACCESS,
 } = await import('../../../src/osprey/interfaces/web_terminal/static/js/chat-tool-cards.js');
 const { createChatRenderer } =
   await import('../../../src/osprey/interfaces/web_terminal/static/js/chat-render.js');
@@ -52,10 +54,11 @@ const TIER_NEVER =
   "Writes are refused because this login's write tier does not allow them; ask the deployment admin.";
 const LIMITS = "Write refused. Channel 'SR01C:HCM2:SP' not in limits database.";
 
+/** What the server offers on a write refused for the login's tier (origins.offer). */
 const ACCESS_REQUEST = Object.freeze({
   kind: 'access',
-  facts: { tool: 'channel_write', reason: 'tier_never' },
-  subject_key: 'channel_write:tier_never',
+  facts: {},
+  subject_key: 'write_access',
 });
 
 const MACHINE_DATA_REQUEST = Object.freeze({
@@ -131,7 +134,7 @@ describe('an Access offer', () => {
     expect(visible(button)).toBe(true);
   });
 
-  test('the offer opens the form prefilled with the kind, the facts and the subject key', () => {
+  test('the offer opens the form for write access: the subject, no facts, no tool id', () => {
     const line = /** @type {HTMLElement} */ (
       refusalLine(refused('w1', 'tier_never', TIER_NEVER, ACCESS_REQUEST))
     );
@@ -141,11 +144,30 @@ describe('an Access offer', () => {
     expect(form.openRequestForm).toHaveBeenCalledTimes(1);
     const [prefill] = form.openRequestForm.mock.calls[0];
     expect(prefill.kind).toBe('access');
-    expect(prefill.facts).toEqual({ tool: 'channel_write', reason: 'tier_never' });
-    expect(prefill.subject_key).toBe('channel_write:tier_never');
+    expect(prefill.facts).toEqual({});
+    expect(prefill.subject_key).toBe('write_access');
     expect(prefill.origin).toBe('chip');
-    expect(typeof prefill.title).toBe('string');
-    expect(prefill.title.length).toBeGreaterThan(0);
+    // The form titles it with the login; nothing internal reaches the person.
+    expect(prefill.title).toBe('');
+    expect(line.textContent).toContain(OFFER_WHY_WRITE_ACCESS);
+    expect(line.textContent).not.toMatch(/mcp__|tier_never/);
+  });
+
+  test('another access refusal keeps its own title and line', () => {
+    const owner = {
+      kind: 'access',
+      facts: { tool: 'queue_add', reason: 'owner_unknown' },
+      subject_key: 'queue_add:owner_unknown',
+    };
+    const line = /** @type {HTMLElement} */ (
+      refusalLine(refused('w1', 'owner_unknown', TIER_NEVER, owner))
+    );
+    container.append(line);
+    /** @type {HTMLButtonElement} */ (offerIn(line)).click();
+    const [prefill] = form.openRequestForm.mock.calls[0];
+    expect(prefill.subject_key).toBe('queue_add:owner_unknown');
+    expect(prefill.title).toBe('Access to queue_add');
+    expect(line.textContent).not.toContain(OFFER_WHY_WRITE_ACCESS);
   });
 });
 

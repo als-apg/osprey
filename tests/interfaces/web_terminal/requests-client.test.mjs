@@ -70,9 +70,31 @@ describe('times', () => {
   });
 
   test('a fact name reads as words', () => {
-    expect(factLabel('attempted_value')).toBe('Attempted value');
+    expect(factLabel('attempted_value')).toBe('Requested value');
     expect(factLabel('channel')).toBe('Channel');
+    expect(factLabel('reason')).toBe('Refused because');
+    expect(factLabel('violation_type')).toBe('Refused because');
+    expect(factLabel('tool')).toBe('Tool');
     expect(factLabel('Panel')).toBe('Panel');
+    expect(factLabel('beam_line')).toBe('Beam line');
+  });
+
+  test('a refusal code reads as words; any other value as it is', () => {
+    expect(client.factValue('reason', 'tier_never')).toBe(
+      'Write tier of the login allows no writes'
+    );
+    expect(client.factValue('reason', 'readonly_run')).toBe('Deployment runs read-only');
+    expect(client.factValue('reason', 'owner_unknown')).toBe('Write tier of the login not known');
+    expect(client.factValue('violation_type', 'MAX_EXCEEDED')).toBe('Above the upper limit');
+    expect(client.factValue('reason', 'something_new')).toBe('something_new');
+    expect(client.factValue('channel', 'tier_never')).toBe('tier_never');
+    expect(client.factValue('attempted_value', 14)).toBe('14');
+  });
+
+  test('the write access subject reads as words, a channel as it is', () => {
+    expect(client.subjectText('write_access')).toBe('Write access');
+    expect(client.subjectText('SR:HCM1:SP')).toBe('SR:HCM1:SP');
+    expect(client.subjectText(null)).toBe('');
   });
 });
 
@@ -297,7 +319,7 @@ describe('the caller on a two-state thread', () => {
 
   test('a receiver closes a thread nothing checks, with a note, and may draft', () => {
     expect(callerMay(thread(), carol)).toEqual({
-      lines: [SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_CLOSE],
+      lines: [SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES],
       actions: ['reply', 'close', 'draft'],
       reply: true,
     });
@@ -306,7 +328,7 @@ describe('the caller on a two-state thread', () => {
   test('a receiver declines a start-checked limit thread, and is told which start', () => {
     const may = callerMay(thread({ kind: 'machine_data', checkable: 'start' }), carol);
     expect(may.actions).toEqual(['reply', 'decline', 'draft']);
-    expect(may.lines).toEqual([START_CLOSES.machine_data, START_HOW, SAY_DECLINE]);
+    expect(may.lines).toEqual([START_CLOSES.machine_data, START_HOW]);
     expect(START_HOW).toContain('osprey up -d --build');
     expect(START_HOW).toContain('osprey requests answered');
   });
@@ -320,7 +342,7 @@ describe('the caller on a two-state thread', () => {
   test('a CANOPY-checked thread is declined, and says the host review closes it', () => {
     const may = callerMay(thread({ kind: 'publish', checkable: 'canopy' }), carol);
     expect(may.actions).toEqual(['reply', 'decline', 'draft']);
-    expect(may.lines).toEqual([CANOPY_CLOSES, SAY_DECLINE]);
+    expect(may.lines).toEqual([CANOPY_CLOSES]);
   });
 
   test('a stale thread says why and is closed with a note, not declined', () => {
@@ -332,7 +354,6 @@ describe('the caller on a two-state thread', () => {
     expect(may.lines).toEqual([
       'A start no longer checks this: dave is off the roster.',
       SAY_RECEIVER_CLOSES,
-      SAY_CLOSE,
     ]);
   });
 
@@ -407,6 +428,14 @@ describe('the caller on a two-state thread', () => {
     expect(ended).toEqual({ lines: ['Withdrawn by carol'], actions: [], reply: false });
   });
 
+  test('what Decline or Close request needs is never a standing line', () => {
+    for (const over of [{}, { checkable: 'start', kind: 'machine_data' }, { stale: 'gone' }]) {
+      const { lines } = callerMay(thread(over), carol);
+      expect(lines).not.toContain(SAY_DECLINE);
+      expect(lines).not.toContain(SAY_CLOSE);
+    }
+  });
+
   test('no Accept or Mark live anywhere in the vocabulary', () => {
     const names = Object.keys(client);
     for (const gone of ['ACCEPT_SAYS', 'SAY_LIVE', 'LIVE_SAYS', 'ACCEPTED']) {
@@ -414,7 +443,8 @@ describe('the caller on a two-state thread', () => {
     }
     expect(ACTION_LABELS.accept).toBeUndefined();
     expect(ACTION_LABELS.live).toBeUndefined();
-    expect(ACTION_LABELS.close).toBe('Close');
+    // Never a second "Close" beside the dialog's own.
+    expect(ACTION_LABELS.close).toBe('Close request');
     expect(ACTION_LABELS.draft).toBe('Draft with agent');
     const text = JSON.stringify(
       Object.values(client).filter((v) => typeof v === 'string' || (v && typeof v === 'object'))
@@ -600,5 +630,37 @@ describe('a prepared change', () => {
   test('the receiver next step is a detached start after a build', () => {
     expect(CHANGE_NEXT_RECEIVER).toContain('osprey up -d --build');
     expect(CHANGE_NEXT_RECEIVER).not.toMatch(/live/i);
+  });
+});
+
+describe('who closed and who wrote, as a reader sees it', () => {
+  test('a close or message written on the host reads as the host', () => {
+    const host = { closed_by: 'thellert', closed_via: 'host' };
+    expect(client.closerName(host)).toBe(client.HOST_AUTHOR);
+    expect(client.closerName({ closed_by: 'carol', closed_via: null })).toBe('carol');
+    expect(client.closerName({ closed_by: null })).toBe('');
+    expect(client.authorName({ author: 'thellert', via: 'host' })).toBe('the host');
+    expect(client.authorName({ author: 'carol', via: null })).toBe('carol');
+    expect(causeLine({ cause: 'declined', text: 'No.', ...host })).toBe(
+      'Declined by the host: No.'
+    );
+    expect(causeLine({ cause: 'closed', text: 'Done.', ...host })).toBe(
+      'Closed by the host: Done.'
+    );
+  });
+
+  test("only a person's decline, close or withdrawal is an answer", () => {
+    for (const cause of ['declined', 'closed', 'withdrawn']) {
+      expect(client.closedByAnswer({ cause, closed_by: 'carol' })).toBe(true);
+      expect(client.closedByAnswer({ cause, closed_by: 'thellert', closed_via: 'host' })).toBe(
+        true
+      );
+    }
+    for (const cause of ['lifted', 'library_added', 'library_rejected']) {
+      expect(client.closedByAnswer({ cause, closed_by: 'thellert', closed_via: 'host' })).toBe(
+        false
+      );
+    }
+    expect(client.closedByAnswer({ cause: 'expired', closed_by: null })).toBe(false);
   });
 });

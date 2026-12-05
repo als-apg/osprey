@@ -16,7 +16,8 @@ A closed thread is final: no reopening, no reply after it.
 
 **Checkability.** :func:`checkable` says from the request's facts alone what
 can close it on its own: ``"start"`` (a limit refusal naming a channel and an
-asked value, or a ``tier_never`` write-access refusal), ``"canopy"`` (a Publish
+asked value, or an Access request for write access on the sender's login,
+:data:`SUBJECT_WRITE_ACCESS`), ``"canopy"`` (a Publish
 request naming its push) or ``None`` (nothing; a receiver closes it with a
 note). A seeded request and one marked ``stale`` (the host: the check can no
 longer fire) are never checkable.
@@ -118,6 +119,7 @@ __all__ = [
     "RECORD_SERVICE_IDENTITY",
     "STANDINGS",
     "STATES",
+    "SUBJECT_WRITE_ACCESS",
     "WRITTEN_CAUSES",
     "Message",
     "Request",
@@ -185,7 +187,8 @@ STANDINGS: tuple[str, ...] = (STANDING_PERSON, STANDING_RECEIVER, STANDING_HOST)
 NOTICE_LIFETIME = timedelta(days=30)
 
 #: The facts :func:`checkable` reads: a limit refusal's channel, the value
-#: asked for and the refusal's ``violation_type``; an access refusal's reason.
+#: asked for and the refusal's ``violation_type``. ``reason`` is the refusal
+#: reason an Access request offered by a refused call carries.
 FACT_CHANNEL = "channel"
 FACT_ASKED_VALUE = "attempted_value"
 FACT_VIOLATION = "violation_type"
@@ -195,8 +198,13 @@ FACT_REASON = "reason"
 LIFTABLE_VIOLATIONS: frozenset[str] = frozenset(
     {"MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"}
 )
-#: The access refusal a start can find lifted: the sender's roster tier wrote nothing.
+#: The refusal of a write on a login whose tier writes nothing.
 ACCESS_TIER_NEVER = "tier_never"
+#: The subject key of an Access request for write access on the sender's own
+#: login. It alone makes an Access request checkable at a start, however the
+#: request was filed (a refused call, the form, the agent): the start closes it
+#: once the sender's roster tier writes. Such a request carries no facts.
+SUBJECT_WRITE_ACCESS = "write_access"
 
 #: The body fields of a ``change`` event, one per event: the pull or merge
 #: request opened (with ``field``, ``old``, ``new``), why the request is not
@@ -258,6 +266,9 @@ class Request:
     #: What posting that issue gave: ``{url}`` or ``{error, permanent}``, and when.
     posted: Mapping[str, Any] | None = field(default=None, hash=False)
     posted_at: datetime | None = None
+    #: How the close was written: ``host`` when the host wrote it (a start, the
+    #: CANOPY review, or ``osprey requests`` on the host); ``None`` otherwise.
+    closed_via: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +355,7 @@ def _check_of(
             return CHECK_START
         return None
     if kind == KIND_ACCESS:
-        return CHECK_START if facts.get(FACT_REASON) == ACCESS_TIER_NEVER else None
+        return CHECK_START if subject_key == SUBJECT_WRITE_ACCESS else None
     if kind == KIND_PUBLISH:
         return CHECK_CANOPY if subject_key else None
     return None
@@ -355,7 +366,8 @@ def checkable(request: Request) -> str | None:
 
     A pure function of the request's facts: ``"start"`` for Machine data naming
     a channel, a numeric asked value and a liftable ``violation_type``
-    (:data:`LIFTABLE_VIOLATIONS`), and for Access refused ``tier_never``;
+    (:data:`LIFTABLE_VIOLATIONS`), and for Access about write access on the
+    sender's login (``subject_key`` :data:`SUBJECT_WRITE_ACCESS`);
     ``"canopy"`` for Publish naming its push (``subject_key``); ``None`` for
     everything else, for a seeded request and once the host marked it stale.
     A channel absent from the built limits is not a reason to stop checking.
@@ -500,10 +512,12 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         return close_order is None or arrival_order(entry) < close_order
 
     state, cause, closed_by, closed_at, close_text = STATE_OPEN, None, None, None, None
+    closed_via: str | None = None
     if close is not None:
         state, cause = STATE_CLOSED, close.body.get(REQUEST_CAUSE_FIELD)
         closed_by, closed_at = close.identity, close.ts
         close_text = _opt_str(close.body.get("reason")) or _opt_str(close.body.get("note"))
+        closed_via = _opt_str(close.body.get(REQUEST_VIA_FIELD))
 
     filed_at = filing.entry.ts
     if filing.kind == KIND_NOTICE:
@@ -511,7 +525,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         withdrawn_in_time = closed_at is not None and closed_at < expires
         if not withdrawn_in_time and now >= expires:
             state, cause, closed_at = STATE_CLOSED, CAUSE_EXPIRED, expires
-            closed_by, close_text = None, None
+            closed_by, close_text, closed_via = None, None, None
 
     stale = stales[0] if stales else None
 
@@ -560,6 +574,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         closed_by=closed_by,
         closed_at=closed_at,
         close_text=close_text,
+        closed_via=closed_via,
         thread=thread,
         seeded=filing.seeded,
         change=_change([e for n, e in by_arrival if n == REQUEST_CHANGE]),

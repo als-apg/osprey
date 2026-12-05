@@ -182,7 +182,7 @@ request posts nothing to the tracker.
      <text class="ta" x="825" y="376" text-anchor="middle">closed, note</text>
 
      <!-- close -->
-     <text class="tn" x="20" y="426">Close</text>
+     <text class="tn" x="20" y="426">Close request</text>
      <line class="e" x1="475" y1="422" x2="379" y2="422" marker-end="url(#rq-answers-arr)"/>
      <text class="ta" x="427" y="416" text-anchor="middle">note</text>
      <rect class="nb-st" x="293" y="407" width="84" height="30" rx="5"/>
@@ -215,7 +215,7 @@ answer, with a line that says what closes it:
 
 - **Decline**, with a reason, on a thread a start or the CANOPY host review
   checks. It says the deployment will not make the change.
-- **Close**, with a note, on a thread nothing checks. The note says what was
+- **Close request**, with a note, on a thread nothing checks. The note says what was
   done, or why nothing will be.
 - **Draft with agent**, when a tracker is configured and the thread has no
   issue yet (:ref:`multi-user-requests-draft`).
@@ -225,36 +225,37 @@ The sender may **Reply** and **Withdraw** while the thread is open.
 .. figure:: /_static/screenshots/requests_answer_light.png
    :class: only-light
    :figclass: only-light
-   :alt: bob's open Access request from a refused write as carol sees it:
-         its facts and text, the line saying a start closes it once bob's
-         roster tier writes, a reply field, and Reply, Decline and Draft
-         with agent
+   :alt: alice's open Machine data request for HCM01 as she sees it: its
+         facts, carol's question and alice's reply in the thread, the
+         lines saying nothing closes it on its own and Withdraw takes it
+         back, a reply field, and Reply and Withdraw
    :width: 100%
 
-   carol's view of bob's open Access request.
+   alice's view of her open Machine data request.
    Captured with OSPREY |captured_requests_answer|.
 
 .. figure:: /_static/screenshots/requests_answer_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: bob's open Access request from a refused write as carol sees it:
-         its facts and text, the line saying a start closes it once bob's
-         roster tier writes, a reply field, and Reply, Decline and Draft
-         with agent
+   :alt: alice's open Machine data request for HCM01 as she sees it: its
+         facts, carol's question and alice's reply in the thread, the
+         lines saying nothing closes it on its own and Withdraw takes it
+         back, a reply field, and Reply and Withdraw
    :width: 100%
 
-   carol's view of bob's open Access request.
+   alice's view of her open Machine data request.
    Captured with OSPREY |captured_requests_answer|.
 
-A closed thread shows its cause in one line, for example ``closed by carol:
-lmfit is in the python executor from the next terminal rebuild``, and offers
-no answer:
+A closed thread shows its cause in one line and offers no answer. A close
+written on the host, from ``osprey requests`` or a scenario's seed, reads
+``the host``: for example ``Closed by the host`` over the note ``lmfit is in
+the python executor from the next terminal rebuild``.
 
 .. figure:: /_static/screenshots/requests_closed_light.png
    :class: only-light
    :figclass: only-light
-   :alt: alice's closed Environment request for lmfit: the line naming
-         carol and her note, the thread, and no reply field
+   :alt: alice's closed Environment request for lmfit: the closing line
+         naming the host and its note, the thread, and no reply field
    :width: 100%
 
    A closed thread. Captured with OSPREY |captured_requests_closed|.
@@ -262,8 +263,8 @@ no answer:
 .. figure:: /_static/screenshots/requests_closed_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: alice's closed Environment request for lmfit: the line naming
-         carol and her note, the thread, and no reply field
+   :alt: alice's closed Environment request for lmfit: the closing line
+         naming the host and its note, the thread, and no reply field
    :width: 100%
 
    A closed thread. Captured with OSPREY |captured_requests_closed|.
@@ -273,8 +274,8 @@ no answer:
 What closes each kind
 ---------------------
 
-What can close a thread on its own is decided by the facts it was filed
-with, not by who filed it:
+What can close a thread on its own is decided by what it asks for, not by
+where it was filed or who filed it:
 
 .. list-table::
    :header-rows: 1
@@ -293,17 +294,21 @@ with, not by who filed it:
    * - Machine data: anything else, for example a refused step size, a value
        the limits admitted, or no asked value
      - Nothing. A receiver closes it with a note.
-     - **Close**, with a note.
-   * - Access: a write refused because the sender's tier never writes
+     - **Close request**, with a note.
+   * - Access: write access on the sender's login. The form offers it as
+       **Write access for this login** to a login that writes nothing; a
+       write refused for that reason offers it on **Request access**; the
+       agent files it when asked. Filed from two places, it is one thread.
+       A login whose built roster tier already writes cannot file it.
      - A start whose built roster gives the sender a tier that writes: closed
        ``lifted``. When the sender leaves the roster or their tier is decided
        at sign-in, the start marks it ``stale`` with the reason; from then
        on nothing checks it.
-     - **Decline**, with a reason; **Close**, with a note, once it is stale.
-   * - Access: anything else, for example a tier asked for from the
-       Interface panel, a read-only run or an unknown owner
+     - **Decline**, with a reason; **Close request**, with a note, once it is stale.
+   * - Access: anything else, for example a call refused in a read-only run
+       or for an unknown owner
      - Nothing. A receiver closes it with a note.
-     - **Close**, with a note.
+     - **Close request**, with a note.
    * - Publish: a CANOPY share
      - The CANOPY host review: ``canopy.push accept`` closes it
        ``library_added``, ``canopy.push reject`` closes it
@@ -311,10 +316,10 @@ with, not by who filed it:
      - **Decline**, with a reason.
    * - Publish: the form or the agent, with no push behind it
      - Nothing. A receiver closes it with a note.
-     - **Close**, with a note.
+     - **Close request**, with a note.
    * - Environment, Problem, Agent
      - Nothing. A receiver closes it with a note.
-     - **Close**, with a note.
+     - **Close request**, with a note.
    * - Notice
      - A receiver or ``osprey requests withdraw ID`` withdraws it. It
        closes ``expired`` 30 days after it was posted.
@@ -474,16 +479,18 @@ The attached session
 ====================
 
 The New request form carries a switch, **Attach this session
-(recommended)**, on by default, for every kind except a Notice. Under it the
-form says ``Admins can read this session up to now.`` Every filing from the
-form has it, including the ones a refusal, the safety switch, a code review
-or **Report this answer** opens.
+(recommended)**, for every kind except a Notice. It is on by default once the
+session has a conversation, and off, with ``No session yet.``, before that.
+Under it the form says ``Admins can read this session up to now.`` Every
+filing from the form has it, including the ones a refusal, the safety switch,
+a code review or **Report this answer** opens.
 
 Attaching copies nothing. The request names the session it was filed from,
 and the record answers it to the request's sender and receivers in the
 request's dialog, under **Attached session**: the sender's prompts and the
 agent's answers in that session, stamped at or before the filing, the newest
-200 turns, with a count of the tool calls in the same window. What the sender
+200 turns, with a count of the tool calls in the same window. The block is
+collapsed, its summary counting the turns; opening it shows them. What the sender
 typed after filing is not part of it. A login that is neither the sender nor
 a receiver reads no session through the request, and a login that stops
 being a receiver stops reading it.
@@ -532,7 +539,7 @@ against them:
   as writable and no bound excludes the asked value. A channel still missing
   from the built limits leaves the thread open: an unlisted channel is
   missing until its change is built.
-- **Access** closes ``lifted`` once the sender's built tier writes. It is
+- **Write access** closes ``lifted`` once the sender's built tier writes. It is
   marked ``stale`` when the sender is off the roster or their tier is decided
   at sign-in. A stale thread is not checked again, and a receiver closes it
   with a note.
@@ -581,7 +588,8 @@ needs a reason and a thread a start or the CANOPY host review checks
 checks, or one marked stale (``checkable`` otherwise); a closed thread takes
 no answer (``closed``); a Notice takes none but a withdrawal
 (``notice_not_answered``). When two closes meet, the first one stands, and
-the verb says so. The sender sees the answer marked as given on the host.
+the verb says so. An answer given on the host reads ``the host``, never the
+host's login, in the terminal and in ``osprey requests``.
 
 ``show`` prints how a closed thread closed, or what closes an open one:
 ``a start that lifts the refusal: osprey up -d --build, or osprey requests
@@ -809,7 +817,12 @@ only reviewed merges reach it.
 **What the receiver does.** The request shows the edit, for example
 ``max_value of SR:MAG:HCM:02:CURRENT:SP: 12 → 14``, offers **Open**,
 **Reply** and **Decline**, and reads ``Merge it, then run osprey up -d
---build on the host. The start closes this request.`` To answer it:
+--build on the host. The start closes this request.`` The sender sees ``A
+change is prepared for the admins to review.``, and beside the link ``Needs
+access to the limits repository.``. Once the thread is closed, a change the
+record service has not closed yet reads ``Ends with the request. The record
+service closes it within a minute if it is still open.`` To answer an open
+one:
 
 1. Review and merge the pull or merge request on the forge.
 2. Bring the merge into the checkout the deployment builds from. With a

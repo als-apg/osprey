@@ -286,6 +286,11 @@ REQUEST_MAX_FACTS = 12
 REQUEST_FIELDS: tuple[str, ...] = ("kind", "title", "text", "subject_key", "facts")
 
 _REQUEST_DEFAULTS: Mapping[str, object] = {"text": "", "subject_key": None, "facts": None}
+
+#: Subject keys that are codes, in the words the Requests dialog shows them
+#: (``osprey.requests.state.SUBJECT_WRITE_ACCESS``); any other subject is a
+#: channel or a name and is shown as written.
+_SUBJECT_LABELS: Mapping[str, str] = {"write_access": "Write access"}
 _FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 
 
@@ -391,7 +396,8 @@ def render_request_prompt(request: Mapping[str, object]) -> str:
     lines.append(f"Text: {_shown('text', str(text))}" if text else "Text: (none)")
     subject = request.get("subject_key")
     if subject:
-        lines.append(f"Subject: {_shown('subject_key', str(subject))}")
+        label = _SUBJECT_LABELS.get(str(subject), str(subject))
+        lines.append(f"Subject: {_shown('subject_key', label)}")
     facts = cast("Mapping[str, object]", request.get("facts") or {})
     if facts:
         lines.append(f"Facts ({len(facts)}):")

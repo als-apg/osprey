@@ -16,11 +16,16 @@
  *      does not repeat it.
  *   3. NO SESSION, NO SESSION BLOCK. A thread filed without a session draws
  *      one muted line and never a turn.
+ *   4. THE AGENT'S TEXT IS SANITISED. A session's agent turns are model output
+ *      and reach the DOM only through `renderMarkdownInto`, the chat's one
+ *      sanitising path; the sender's turns are text.
  */
 
 import {
   ACTION_LABELS,
   CHANGE_CLOSED_LINES,
+  CHANGE_ENDED,
+  CHANGE_NEEDS_ACCESS,
   CHANGE_NEXT_RECEIVER,
   CHANGE_NEXT_SENDER,
   CHANGE_RETRIED,
@@ -28,16 +33,21 @@ import {
   ATTACHED_SAYS,
   NOT_ATTACHED,
   OPEN,
+  READ_ONLY,
   callerMay,
   changeOf,
   changeOpen,
   changeUrl,
   changeWhat,
+  factLabel,
+  factText,
+  factValue,
   issueLine,
   issueUrl,
   stamp,
 } from './requests-client.js';
 import { icon as buildIcon } from '/design-system/js/icons.js';
+import { renderMarkdownInto } from './chat-markdown.js';
 
 /**
  * An attached session as the dialog read it: in flight, read, or refused.
@@ -86,14 +96,34 @@ export function changeBlock(request, caller) {
   const closed = typeof change.closed === 'string' ? change.closed : '';
   if (closed) {
     fact('State', CHANGE_CLOSED_LINES[closed] ?? CHANGE_CLOSED_LINES.closed);
+  } else if (request.state !== OPEN) {
+    // The thread is closed and the service has not reached the change yet:
+    // nothing on it is a next step any more.
+    fact('State', CHANGE_ENDED);
   } else {
     fact('Next', caller.receiver ? CHANGE_NEXT_RECEIVER : CHANGE_NEXT_SENDER);
     if (change.error) fact('Last attempt', `${change.error}. ${CHANGE_RETRIED}`);
   }
   const inFoot = callerMay(request, caller).actions.includes('open');
-  if (changeUrl(request) && !inFoot) fact('Review', openLink(request, false));
+  if (changeUrl(request) && !inFoot) fact('Review', reviewLink(request, caller));
   host.append(list);
   return [heading(), host];
+}
+
+/**
+ * The Review fact's value: the link to the change and, for a reader who is not
+ * a receiver, the line saying the forge decides whether it opens for them.
+ *
+ * @param {Record<string, any>} request
+ * @param {{ receiver: boolean }} caller
+ * @returns {Node}
+ */
+function reviewLink(request, caller) {
+  const link = openLink(request, false);
+  if (caller.receiver) return link;
+  const host = element('span', 'rq-review');
+  host.append(link, element('span', 'rq-review-says', CHANGE_NEEDS_ACCESS));
+  return host;
 }
 
 /**
@@ -169,51 +199,99 @@ export function issueBlock(request, now) {
 }
 
 /**
- * The attached session, the turns up to the filing, as `read` holds it; one
- * muted line for a thread filed without one.
+ * The attached session, the turns up to the filing, as `read` holds it: one
+ * collapsed block whose summary counts the turns, opened on demand, each turn
+ * drawn as the chat draws it (the agent's text as rendered Markdown, the
+ * sender's as plain text). A thread filed without one draws one muted line.
  *
  * @param {Record<string, any>} request
  * @param {SessionRead | null} read null before the read starts
  * @param {Date} now
+ * @param {{ open?: boolean, onToggle?: (open: boolean) => void }} [view]
+ *   whether the block is drawn open, and who hears it opened or closed
  * @returns {HTMLElement[]}
  */
-export function sessionBlock(request, read, now) {
+export function sessionBlock(request, read, now, view = {}) {
   if (request.session_attached !== true) {
     return [element('span', 'rq-session-none', NOT_ATTACHED)];
   }
   const sender = String(request.sender ?? '');
-  const host = element('div', 'rq-session');
+  const box = /** @type {HTMLDetailsElement} */ (element('details', 'rq-session'));
+  box.open = view.open === true;
+  const onToggle = view.onToggle;
+  if (onToggle) box.addEventListener('toggle', () => onToggle(box.open));
+  box.append(element('summary', 'rq-session-summary', sessionSummary(read)));
+  const host = element('div', 'rq-session-body');
   host.append(element('span', 'rq-session-says', ATTACHED_SAYS));
   /** @param {string} text */
   const note = (text) => host.append(element('span', 'rq-session-note', text));
   if (!read || read.state === 'loading') {
     note('Reading the session…');
   } else if (read.state === 'failed') {
-    host.classList.add('failed');
+    box.classList.add('failed');
     note(read.message || 'The session could not be read.');
   } else {
-    const steps = read.steps === 1 ? '1 step' : `${read.steps} steps`;
-    host.append(element('span', 'rq-session-meta', `Session attached by ${sender} · ${steps}`));
     if (read.truncated) note('Earlier turns are not shown.');
     for (const turn of read.turns) {
       if (!turn || typeof turn.text !== 'string') continue;
+      const user = turn.role === 'user';
       const node = element('div', 'rq-turn');
-      node.dataset.role = turn.role === 'user' ? 'user' : 'assistant';
-      const name = turn.role === 'user' ? sender : 'Agent';
+      node.dataset.role = user ? 'user' : 'assistant';
+      const name = user ? sender : 'Agent';
       const at = turn.at ? stamp(turn.at, now) : '';
-      node.append(
-        element('div', 'rq-turn-who', at ? `${name} · ${at}` : name),
-        element('div', 'rq-turn-text', turn.text)
-      );
+      const text = element('div', user ? 'rq-turn-text' : 'rq-turn-text osprey-md-rendered');
+      if (user) text.textContent = turn.text;
+      else renderMarkdownInto(text, turn.text);
+      node.append(element('div', 'rq-turn-who', at ? `${name} · ${at}` : name), text);
       host.append(node);
     }
   }
-  return [element('div', 'rq-section', ATTACHED_LABEL), host];
+  box.append(host);
+  return [box];
+}
+
+/**
+ * The session block's one line: `Attached session · 3 turns · read-only`. A
+ * turn is one message of the sender's and what answered it.
+ *
+ * @param {SessionRead | null} read
+ */
+export function sessionSummary(read) {
+  const parts = [ATTACHED_LABEL];
+  if (read && read.state === 'ok') {
+    const asked = read.turns.filter((t) => t && t.role === 'user').length;
+    parts.push(asked === 1 ? '1 turn' : `${asked} turns`);
+  } else if (read && read.state === 'failed') {
+    parts.push('not readable');
+  }
+  parts.push(READ_ONLY);
+  return parts.join(' · ');
 }
 
 /** The block's section heading, as the detail's other sections draw it. */
 function heading() {
   return element('div', 'rq-section', 'Limit change');
+}
+
+/**
+ * A request's facts as the detail's two-column list, by plain labels and plain
+ * values; a fact with no value is left out, and none drawn without facts. A
+ * tool's id is the one code shown, as code, under `Tool`.
+ *
+ * @param {Record<string, any>} request
+ * @returns {HTMLElement[]}
+ */
+export function factsBlock(request) {
+  const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
+  const names = Object.keys(facts).filter((name) => factText(facts[name]) !== '');
+  if (names.length === 0) return [];
+  const list = element('dl', 'rq-facts');
+  for (const name of names) {
+    const dd = element('dd', '');
+    dd.append(element(name === 'tool' ? 'code' : 'span', '', factValue(name, facts[name])));
+    list.append(element('dt', '', factLabel(name)), dd);
+  }
+  return [list];
 }
 
 /**

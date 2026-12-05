@@ -25,6 +25,11 @@
  *      and on, and the session has a conversation (the server says so when
  *      the form opens; until then the switch is off). The label and the line are the client's
  *      constants, the same ones the dialog shows over an attached session.
+ *   6. WRITE ACCESS IS A SUBJECT, NOT A FACT. Where the login's tier writes
+ *      nothing (the control-target state the page reads), Access offers
+ *      "Write access for this login". On, the request names the subject
+ *      {@link WRITE_ACCESS} and no facts: the same request a refused write's
+ *      offer and the agent file, which a start closes once the tier writes.
  *
  * Origins call {@link openRequestForm}; the dialog draws the form through
  * {@link renderRequestForm} and sends it through {@link fileRequest} (or its
@@ -34,6 +39,7 @@
 import { icon as buildIcon } from '/design-system/js/icons.js';
 
 import {
+  ACCESS,
   ATTACH_LABEL,
   ATTACH_NONE,
   ATTACH_SAYS,
@@ -42,11 +48,26 @@ import {
   REQUESTS_PATH,
   exchange,
   factLabel,
-  factText,
+  factValue,
   kindIcon,
   kindLabel,
+  loginFromPrefix,
 } from './requests-client.js';
 import { activeRequestsDialog, openRequestsDialog } from './requests-dialog.js';
+import {
+  WRITE_ACCESS,
+  askHeld,
+  asksWriteAccess,
+  attachable,
+  heldBeforeAsking,
+  liveSession,
+  loginNeverWrites,
+  setWriteAccess,
+  writeAccessTitle,
+} from './requests-sources.js';
+
+// The form's public face keeps what moved out: feedback-boot and the cards import it here.
+export * from './requests-sources.js';
 
 /**
  * @typedef {import('./requests-client.js').RequestsResult} RequestsResult
@@ -80,6 +101,8 @@ import { activeRequestsDialog, openRequestsDialog } from './requests-dialog.js';
  * @property {string | null} subject_key
  * @property {string | null} turn_key
  * @property {string[]} attached
+ * @property {boolean} offerWriteAccess Access offers "Write access for this
+ *   login": the login's tier writes nothing, or the origin asked for it
  * @property {boolean} attachOn attach the session the form is filed from
  * @property {boolean | null} held the session has a conversation to attach;
  *   null while the session source is being asked
@@ -109,93 +132,18 @@ export const SAY_NO_RECEIVER =
   'Nobody in this deployment can answer requests from a terminal. ' +
   'The request is recorded for the host operator.';
 export const SAY_NOTICE_GOES = 'Goes to every login. It closes when withdrawn, or after 30 days.';
-export const NOTHING_ATTACHED = 'Nothing else. Your login is attached by the server.';
+/** Under the attach switch: what the server sends with every request. */
+export const LOGIN_SENT = 'Your login, attached by the server.';
 
-/**
- * Where the attached session comes from: the live session id, and whether it
- * has a conversation to attach. Set once at boot (feedback-boot.js); until
- * then there is no session and nothing to attach. Without `holds`, every live
- * session id is taken to hold one.
- *
- * @typedef {object} SessionSource
- * @property {() => string | null} sessionId
- * @property {(key: string) => Promise<boolean>} [holds] whether a filing naming
- *   `key` attaches a session; asked when the form opens
- */
+// --- Write access on this login (the subject: requests-sources.js) ----------
 
-/** @type {SessionSource} */
-let sessionSource = { sessionId: () => null };
-
-/**
- * Hand the form the session id its attach switch names.
- *
- * @param {Partial<SessionSource>} source
- * @returns {void}
- */
-export function setSessionSource(source) {
-  sessionSource = { sessionId: source.sessionId ?? (() => null), holds: source.holds };
-}
-
-/**
- * Whether a filing naming `key` attaches a session: the key has a
- * conversation of the caller's own. False when the server cannot say.
- *
- * @param {string} key
- * @param {{ fetch?: typeof fetch }} [deps]
- * @returns {Promise<boolean>}
- */
-export async function sessionHolds(key, deps = {}) {
-  const doFetch = deps.fetch ?? ((input, init) => fetch(input, init));
-  const path = `${REQUESTS_PATH}/attachable?session_key=${encodeURIComponent(key)}`;
-  const answer = await exchange(doFetch, path);
-  return answer.ok && answer.data?.attachable === true;
-}
-
-/** @returns {string | null} the live session id, or null */
-export function liveSession() {
-  try {
-    const id = sessionSource.sessionId();
-    return typeof id === 'string' && id ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether the form can attach a session: not a Notice, a live session id,
- * and that session has a conversation.
- *
- * @param {FormState} state
- * @returns {boolean}
- */
-function attachable(state) {
-  return state.mode !== 'notice' && state.held === true && liveSession() !== null;
-}
-
-/**
- * Ask the session source whether the live session has a conversation, and
- * draw the form again with the answer. A form with nothing to ask keeps its
- * answer; no session, a refused read or a source that throws is false.
- *
- * @param {FormState} state
- * @param {() => void} redraw
- * @returns {Promise<void>}
- */
-async function askHeld(state, redraw) {
-  const holds = sessionSource.holds;
-  if (state.held !== null || !holds) return;
-  const key = liveSession();
-  let held = false;
-  if (key !== null) {
-    try {
-      held = (await holds(key)) === true;
-    } catch {
-      held = false;
-    }
-  }
-  state.held = held;
-  redraw();
-}
+/** The subject's switch in the Access form. */
+export const WRITE_ACCESS_LABEL = 'Write access for this login';
+/** Under the switch, while it is on. */
+export const WRITE_ACCESS_SAYS =
+  'A start closes it once a deployment admin gives your login write access.';
+/** Under the switch, while it is off. */
+export const WRITE_ACCESS_OFFER = 'Your login cannot write. Ask for write access here.';
 
 /** Error lines for a failed send, by the server's `detail.reason`. */
 const SEND_LINES = /** @type {Record<string, string>} */ ({
@@ -222,28 +170,35 @@ export function newClientToken() {
 }
 
 /**
- * The form's state for `prefill`.
+ * The form's state for `prefill`. `login` titles a write-access request the
+ * origin did not title.
  *
  * @param {RequestPrefill} [prefill]
+ * @param {{ login?: string }} [who]
  * @returns {FormState}
  */
-export function formState(prefill = {}) {
+export function formState(prefill = {}, who = {}) {
   const notice = prefill.kind === NOTICE;
   const kind = notice ? NOTICE : prefill.kind || DEFAULT_KIND;
-  const facts = prefill.facts && typeof prefill.facts === 'object' ? { ...prefill.facts } : {};
+  const writeAccess = kind === ACCESS && prefill.subject_key === WRITE_ACCESS;
+  const facts =
+    !writeAccess && prefill.facts && typeof prefill.facts === 'object' ? { ...prefill.facts } : {};
+  const title =
+    String(prefill.title ?? '') || (writeAccess ? writeAccessTitle(who.login ?? '') : '');
   return {
     mode: notice ? 'notice' : 'request',
     kind,
     kindFixed: notice || !FORM_KINDS.includes(kind),
-    title: String(prefill.title ?? ''),
+    title,
     text: String(prefill.text ?? ''),
     origin: String(prefill.origin ?? 'form'),
     facts,
     subject_key: prefill.subject_key ?? null,
     turn_key: prefill.turn_key ?? null,
     attached: Array.isArray(prefill.attached) ? prefill.attached.map(String) : [],
+    offerWriteAccess: !notice && (writeAccess || loginNeverWrites()),
     attachOn: true,
-    held: sessionSource.holds ? null : true,
+    held: heldBeforeAsking(),
     token: newClientToken(),
     busy: false,
     error: null,
@@ -259,16 +214,20 @@ export function formState(prefill = {}) {
  * @returns {Record<string, any>}
  */
 export function formBody(state) {
+  const writeAccess = asksWriteAccess(state);
   /** @type {Record<string, any>} */
   const body = {
     kind: state.kind,
     title: state.title.trim(),
     text: state.text.trim(),
     origin: state.origin,
-    facts: state.facts,
+    facts: writeAccess ? {} : state.facts,
     client_token: state.token,
   };
-  if (state.subject_key) body.subject_key = state.subject_key;
+  // The write-access subject goes only with Access; on another kind it is no subject.
+  if (state.subject_key && (writeAccess || state.subject_key !== WRITE_ACCESS)) {
+    body.subject_key = state.subject_key;
+  }
   if (state.turn_key) body.turn_key = state.turn_key;
   const session = attachable(state) && state.attachOn ? liveSession() : null;
   if (session) {
@@ -327,6 +286,7 @@ function sendLine(status, reason, detail) {
 /**
  * @typedef {object} FormContext
  * @property {string} receiverPosture the list answer's `receiver_posture` (`present` | `none`)
+ * @property {string} [login] the caller's login, for a write-access title
  * @property {() => void} send
  * @property {() => void} cancel
  * @property {() => void} redraw draw the form again from its state
@@ -362,6 +322,7 @@ export function renderRequestForm({ head, body, foot }, state, ctx) {
     } else {
       form.append(kindPicker(state, ctx));
     }
+    if (state.kind === ACCESS && state.offerWriteAccess) form.append(writeAccessSwitch(state, ctx));
   }
 
   const title = document.createElement('input');
@@ -451,6 +412,7 @@ function kindPicker(state, ctx) {
     choice.append(label, hint);
     choice.addEventListener('click', () => {
       if (state.kind === name) return;
+      if (asksWriteAccess(state)) setWriteAccess(state, false, ctx.login ?? '');
       state.kind = name;
       ctx.redraw();
     });
@@ -460,8 +422,41 @@ function kindPicker(state, ctx) {
 }
 
 /**
- * "Sent with the request": the origin's facts, what else the server
- * attaches, and the attach switch with its line.
+ * The Access form's "Write access for this login": a nameable subject, offered
+ * where the login's tier writes nothing.
+ *
+ * @param {FormState} state
+ * @param {FormContext} ctx
+ */
+function writeAccessSwitch(state, ctx) {
+  const on = asksWriteAccess(state);
+  const label = document.createElement('label');
+  label.className = 'osprey-switch-label rq-form-subject';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.className = 'osprey-switch-input';
+  input.checked = on;
+  input.addEventListener('change', () => {
+    setWriteAccess(state, input.checked, ctx.login ?? '');
+    ctx.redraw();
+  });
+  const track = document.createElement('span');
+  track.className = 'osprey-switch';
+  track.setAttribute('aria-hidden', 'true');
+  const caption = document.createElement('span');
+  caption.textContent = WRITE_ACCESS_LABEL;
+  label.append(input, track, caption);
+  const row = document.createElement('div');
+  row.className = 'rq-form-subject-row';
+  const line = note(on ? WRITE_ACCESS_SAYS : WRITE_ACCESS_OFFER);
+  line.classList.add('rq-form-subject-says');
+  row.append(label, line);
+  return row;
+}
+
+/**
+ * "Sent with the request": the origin's facts, what else the origin
+ * attaches, the attach switch with its line, and the login the server attaches.
  *
  * @param {FormState} state
  */
@@ -480,14 +475,13 @@ function sentWith(state) {
       const dt = document.createElement('dt');
       dt.textContent = factLabel(name);
       const dd = document.createElement('dd');
-      dd.textContent = factText(state.facts[name]);
+      dd.textContent = factValue(name, state.facts[name]);
       list.append(dt, dd);
     }
     wrap.append(list);
   }
   for (const text of state.attached) wrap.append(note(text));
-  if (names.length === 0 && state.attached.length === 0) wrap.append(note(NOTHING_ATTACHED));
-  wrap.append(attachSwitch(state));
+  wrap.append(attachSwitch(state), note(LOGIN_SENT));
   return [wrap];
 }
 
@@ -562,9 +556,16 @@ export function createFormSlot(deps) {
   const file = (body) =>
     typeof deps.client?.file === 'function' ? deps.client.file(body) : fileRequest(body);
 
+  /** The caller's login: the list answer's, else the prefix's. */
+  function login() {
+    const listing = deps.listing();
+    const named = listing && typeof listing.caller === 'string' ? listing.caller : '';
+    return named || loginFromPrefix();
+  }
+
   /** @param {RequestPrefill} [prefill] */
   function open(prefill = {}) {
-    const current = formState(prefill);
+    const current = formState(prefill, { login: login() });
     state = current;
     const api = deps.dialog();
     if (api.selected() !== null) api.select(null);
@@ -609,11 +610,17 @@ export function createFormSlot(deps) {
   function render(parts) {
     if (!state) return false;
     const listing = deps.listing();
+    // A write-access title made before the list named the login gets its name.
+    const who = login();
+    if (asksWriteAccess(state) && who && !state.busy && state.title === writeAccessTitle('')) {
+      state.title = writeAccessTitle(who);
+    }
     renderRequestForm(parts, state, {
       receiverPosture:
         listing && typeof listing.receiver_posture === 'string'
           ? listing.receiver_posture
           : 'present',
+      login: login(),
       send: () => void send(),
       cancel,
       redraw: () => deps.dialog().refresh(),

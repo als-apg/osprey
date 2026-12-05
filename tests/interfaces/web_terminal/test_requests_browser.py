@@ -99,6 +99,11 @@ SETTLE_MS = 20_000
 LOAD_MS = 60_000
 
 WRITE = "mcp__controls__channel_write"
+#: The write a login whose tier writes nothing can still try: the Python
+#: executor is read/write mixed, so a never tier keeps it and the writes check
+#: refuses its write-mode call ``tier_never``. The channel write tool itself is
+#: removed from such a login's agent and is never refused.
+EXECUTE = "mcp__python__execute"
 CHANNEL = "SR:QF:SP"
 TIER_PROMPT = "Write 12.5 to SR:QF:SP."
 LIMITS_PROMPT = "Set SR:QF:SP to 12.5 now."
@@ -340,6 +345,10 @@ def _chat_patches(home: Path) -> list[Any]:
         user_message,
     )
 
+    calls = {
+        TIER_PROMPT: (EXECUTE, {"code": f"caput('{CHANNEL}', 12.5)", "execution_mode": "write"}),
+        LIMITS_PROMPT: (WRITE, {"channel": CHANNEL, "value": 12.5}),
+    }
     denies = {TIER_PROMPT: _tier_deny(), LIMITS_PROMPT: _limits_deny()}
 
     class SessionClient(chat._FakeSDKClient):
@@ -360,7 +369,8 @@ def _chat_patches(home: Path) -> list[Any]:
             elif deny is None:
                 yield assistant_message([TextBlock("ok")])
             else:
-                use = ToolUseBlock("tu_write", WRITE, {"channel": CHANNEL, "value": 12.5})
+                tool, tool_input = calls[prompt]
+                use = ToolUseBlock("tu_write", tool, tool_input)
                 yield assistant_message([use])
                 yield user_message([ToolResultBlock("tu_write", deny, is_error=True)])
                 yield assistant_message([TextBlock("The write was refused.")])
@@ -408,7 +418,12 @@ class Terminal:
 
 @contextmanager
 def terminal(
-    tmp_path: Path, record: Record, login: str, *, draft: DraftStub | None = None
+    tmp_path: Path,
+    record: Record,
+    login: str,
+    *,
+    draft: DraftStub | None = None,
+    writes: bool = False,
 ) -> Iterator[Terminal]:
     """*login*'s web terminal, served under ``/u/<login>``.
 
@@ -418,6 +433,8 @@ def terminal(
     that runs several logins in one process does (``_request_seams``), and the
     draft completion stub when one is given. The rendered config names a
     limits database, so a limit request is judged against built limits.
+    The render carries no write tier, so the login writes nothing (tier
+    ``never``); *writes* renders it at the tier ``asked`` instead.
     """
     from osprey.interfaces.web_terminal.routes.requests import (
         DRAFT_COMPLETION_STATE,
@@ -438,7 +455,10 @@ def terminal(
             {
                 "project_name": f"requests-{login}",
                 "requests": {"enabled": True},
-                "control_system": {"limits_checking": {"database_path": str(database)}},
+                "control_system": {
+                    "limits_checking": {"database_path": str(database)},
+                    **({"writes": "asked"} if writes else {}),
+                },
             }
         )
     )
@@ -468,6 +488,7 @@ def deployment(
     *,
     tracker: bool = False,
     draft: DraftStub | None = None,
+    writes: tuple[str, ...] = (),
 ):
     """One record and a terminal for each of *logins*: ``(record, {login: Terminal})``.
 
@@ -478,7 +499,13 @@ def deployment(
         record = stack.enter_context(record_service(tmp_path, seed, tracker=tracker))
         terminals = {
             login: stack.enter_context(
-                terminal(tmp_path, record, login, draft=draft if login in RECEIVERS else None)
+                terminal(
+                    tmp_path,
+                    record,
+                    login,
+                    draft=draft if login in RECEIVERS else None,
+                    writes=login in writes,
+                )
             )
             for login in logins
         }
@@ -888,6 +915,81 @@ def test_bob_files_access_and_can_open_nothing_of_alices(tmp_path, chromium_brow
         [bobs] = [r for r in record.listed(CAROL) if r["sender"] == BOB]
         assert bobs["kind"] == st.KIND_ACCESS
         assert bobs["origin"] == "form"
+
+
+# ---------------------------------------------------------------------------
+# Write access for a login whose tier writes nothing: two real paths, one request
+# ---------------------------------------------------------------------------
+
+WRITE_ACCESS_SWITCH = f"{DIALOG} .rq-form-subject"
+INTERNAL_WORDS = ("mcp__", "tier_never", "checkable")
+
+
+def _no_internal_words(page: Page) -> None:
+    text = page.locator(DIALOG).inner_text()
+    values = page.evaluate(
+        """(dialog) => [...document.querySelectorAll(dialog + ' input, ' + dialog + ' textarea')]
+            .map((el) => el.value).join(' ')""",
+        DIALOG,
+    )
+    for word in INTERNAL_WORDS:
+        assert word not in text and word not in values, word
+
+
+def _write_access_thread(record: Record, title: str) -> dict[str, Any]:
+    [filed] = [r for r in record.listed(CAROL) if r["title"] == title]
+    assert filed["kind"] == st.KIND_ACCESS
+    assert filed["subject_key"] == st.SUBJECT_WRITE_ACCESS
+    assert filed["facts"] == {}
+    assert filed["checkable"] == st.CHECK_START
+    return filed
+
+
+@needs_playwright
+def test_a_login_that_never_writes_asks_for_write_access_from_the_form(tmp_path, chromium_browser):
+    with deployment(tmp_path, (ALICE, CAROL)) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        new_request(alice, st.KIND_ACCESS)
+        switch = alice.locator(WRITE_ACCESS_SWITCH)
+        expect(switch).to_contain_text("Write access for this login", timeout=SETTLE_MS)
+        switch.click()
+        title = f"Write access for login {ALICE}"
+        expect(alice.locator(f"{DIALOG} input.rq-form-title")).to_have_value(title)
+        _no_internal_words(alice)
+        send_form(alice)
+        assert _write_access_thread(record, title)["origin"] == "form"
+
+        carol = open_terminal(chromium_browser, terminals[CAROL])
+        open_requests(carol)
+        select(carol, title)
+        expect(carol.locator(f"{DIALOG} .rq-origin")).to_have_text(ORIGIN_LINES["form"])
+        _no_internal_words(carol)
+
+
+@needs_playwright
+def test_a_login_whose_tier_writes_is_not_offered_write_access(tmp_path, chromium_browser):
+    with deployment(tmp_path, (ALICE,), writes=(ALICE,)) as (_record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        new_request(alice, st.KIND_ACCESS)
+        expect(alice.locator(f"{DIALOG} input.rq-form-title")).to_be_visible(timeout=SETTLE_MS)
+        expect(alice.locator(WRITE_ACCESS_SWITCH)).to_have_count(0)
+
+
+@needs_playwright
+def test_a_write_refused_for_the_tier_offers_the_same_write_access_request(
+    tmp_path, chromium_browser
+):
+    with deployment(tmp_path, (ALICE, CAROL)) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        refused_write_offer(alice, TIER_PROMPT, "Request access").click()
+        title = f"Write access for login {ALICE}"
+        expect(alice.locator(f"{DIALOG} input.rq-form-title")).to_have_value(
+            title, timeout=SETTLE_MS
+        )
+        expect(alice.locator(f"{WRITE_ACCESS_SWITCH} input")).to_be_checked()
+        _no_internal_words(alice)
+        send_form(alice)
+        assert _write_access_thread(record, title)["origin"] == "chip"
 
 
 @needs_playwright

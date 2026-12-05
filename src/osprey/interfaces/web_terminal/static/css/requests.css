@@ -74,17 +74,40 @@
   overflow-wrap: anywhere;
 }
 
-/* The attached session: the turns up to the filing, read on demand. */
+/* A tool's id, the one code among the facts. */
+.rq-facts code {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* The attached session: the turns up to the filing, read on demand, collapsed
+   to its one summary line until opened. */
 .rq-session {
+  margin-top: var(--space-3);
+  border: 1px solid var(--surface-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-well);
+}
+
+.rq-session-summary {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.rq-session-summary:focus-visible {
+  outline: 2px solid var(--surface-focus);
+}
+
+.rq-session-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  max-height: 320px;
+  gap: var(--space-3);
+  max-height: 360px;
   overflow: auto;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--border-default);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: var(--surface-well);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--surface-hairline);
 }
 
 .rq-session-says,
@@ -117,8 +140,20 @@
 
 .rq-turn-text {
   font-size: var(--text-md);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The sender's turn is typed text; the agent's is rendered Markdown. */
+.rq-turn[data-role='user'] .rq-turn-text {
+  white-space: pre-wrap;
+}
+
+.rq-turn-text.osprey-md-rendered > :first-child {
+  margin-top: 0;
+}
+
+.rq-turn-text.osprey-md-rendered > :last-child {
+  margin-bottom: 0;
 }
 
 /* The issue line: the posted issue's link, or why it is not posted. */
@@ -339,6 +374,11 @@
   font-size: var(--text-md);
 }
 
+/* The attach switch stands apart from the facts above it. */
+.rq-form-attach-row {
+  margin-top: var(--space-3);
+}
+
 /* A form's foot is one row: the sentence takes the width, the buttons their own. */
 .rq-form-actions {
   flex: 0 0 auto;
@@ -381,17 +421,44 @@
   font-size: var(--text-md);
 }
 
-/* The Draft with agent panel: its fields stacked, its line and buttons
-   below them, set apart from the thread that follows. */
+/* The Draft with agent panel: a card of its own, its fields stacked, its line
+   and buttons below them. The buttons stick to the bottom of the scrolled
+   detail while any part of the card is in view, so Confirm, Draft again and
+   Discard are reachable however long the proposal is. */
 .rq-draft {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-3) 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-card);
 }
 
 .rq-draft .rq-section {
   margin-top: 0;
+}
+
+.rq-draft-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--space-4));
+  padding: var(--space-2) 0 var(--space-3);
+  border-top: 1px solid var(--surface-hairline);
+  background: var(--surface-card);
+}
+
+/* Beside the change's link, for a reader who is not a receiver. */
+.rq-review {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rq-review-says {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
 }
 
 .rq-draft textarea.rq-draft-body {

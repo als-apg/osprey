@@ -94,15 +94,15 @@ def _request(state: str = "open", value: Any = 14, **fields: Any) -> dict[str, A
 
 
 def _access(state: str = "open", sender: str = "bob", **fields: Any) -> dict[str, Any]:
-    """An Access thread filed from a write refused for the sender's tier."""
+    """An Access thread asking for write access on the sender's login."""
     data = _request(state, id=c.spool_key(sender, "a1"))
     data.update(
         kind="access",
         title="Write access",
         sender=sender,
-        origin="refused_write",
-        facts={"tool": "channel_write", "reason": "tier_never"},
-        subject_key=None,
+        origin="chip",
+        facts={},
+        subject_key="write_access",
     )
     data.update(fields)
     return data
@@ -378,7 +378,14 @@ def test_a_readonly_run_access_request_stays_open(
     repo: Path, record, tiers: dict[str, str]
 ) -> None:
     tiers["bob"] = "allowed"
-    record(_client(_access(facts={"tool": "channel_write", "reason": "readonly_run"})))
+    record(
+        _client(
+            _access(
+                facts={"tool": "channel_write", "reason": "readonly_run"},
+                subject_key="channel_write:readonly_run",
+            )
+        )
+    )
 
     result = CliRunner().invoke(cli, ["up", "-d"])
 

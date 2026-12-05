@@ -39,7 +39,8 @@ import { copyContext, sendFeedback } from './feedback-client.js';
 import { FeedbackModal } from './feedback-modal.js';
 import { initRailUtility, onFeedbackClick, setFeedbackRowShown } from './rail-utility.js';
 import { onRequestsChange, requestsAvailable } from './requests-boot.js';
-import { sessionHolds, setSessionSource } from './requests-form.js';
+import { getState as controlState } from './control-target-chip.js';
+import { sessionHolds, setSessionSource, setStandingSource } from './requests-form.js';
 import { captureScrollback } from './scrollback-capture.js';
 
 /** Deployment config: the docs target and the outbound channels. */
@@ -156,6 +157,8 @@ export function initFeedback(options = {}) {
   setFeedbackRowShown(!requestsAvailable());
   onRequestsChange((state) => setFeedbackRowShown(!state.available));
   setSessionSource({ sessionId: options.getSessionId ?? (() => null), holds: sessionHolds });
+  // The login's write tier, as the control-target state last read it.
+  setStandingSource({ writeTier: () => controlState()?.locks?.tier ?? null });
 
   /** @param {string} path @returns {Promise<any>} null where the read failed */
   const read = (path) =>

@@ -22,7 +22,7 @@ import {
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import {
   FORM_KINDS,
-  NOTHING_ATTACHED,
+  LOGIN_SENT,
   SAY_DUPLICATE,
   SAY_GOES_TO_RECEIVERS,
   SAY_NO_RECEIVER,
@@ -31,8 +31,14 @@ import {
   formBody,
   formState,
   openRequestForm,
+  WRITE_ACCESS,
+  WRITE_ACCESS_LABEL,
+  WRITE_ACCESS_OFFER,
+  WRITE_ACCESS_SAYS,
   sessionHolds,
   setSessionSource,
+  setStandingSource,
+  writeAccessTitle,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js';
 import {
   activeRequestsDialog,
@@ -176,6 +182,7 @@ function facts(dialog) {
 
 afterEach(() => {
   setSessionSource({});
+  setStandingSource({});
   for (const dialog of opened) dialog.close();
   opened = [];
   document.body.replaceChildren();
@@ -259,10 +266,24 @@ describe('the form', () => {
     expect(say(dialog)).toBe(SAY_GOES_TO_RECEIVERS);
   });
 
-  test('without facts or a tracker it says nothing else is attached', async () => {
-    const dialog = await open(fakeClient([listing()]), { form: {} });
-    expect(facts(dialog)).toEqual({});
-    expect(qs(root(dialog), '.rq-sent').textContent).toContain(NOTHING_ATTACHED);
+  test('a refusal code fact reads in plain words', async () => {
+    const dialog = await open(fakeClient([listing()]), {
+      form: { kind: 'access', facts: { reason: 'readonly_run', violation_type: 'MIN_EXCEEDED' } },
+    });
+    const values = [...root(dialog).querySelectorAll('.rq-facts dd')].map((dd) => dd.textContent);
+    expect(values).toEqual(['Deployment runs read-only', 'Below the lower limit']);
+  });
+
+  test('the login line follows the attach switch, with or without facts', async () => {
+    for (const form of [{}, { kind: 'machine_data', facts: { channel: 'SR01C:HCM2:SP' } }]) {
+      const dialog = await open(fakeClient([listing()]), { form });
+      const sent = qs(root(dialog), '.rq-sent');
+      const last = sent.lastElementChild;
+      expect(last?.textContent).toBe(LOGIN_SENT);
+      expect(last?.previousElementSibling?.classList.contains('rq-form-attach-row')).toBe(true);
+      expect(sent.textContent).not.toContain('Nothing else');
+      dialog.close();
+    }
   });
 
   test('an origin attachment line is listed', async () => {
@@ -767,5 +788,134 @@ describe('fileRequest and a refused session', () => {
     );
     const result = await fileRequest({ kind: 'access' }, { fetch });
     expect(result).toMatchObject({ ok: false, status, reason, message: line });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Write access for this login
+// ---------------------------------------------------------------------------
+
+/** @param {any} dialog */
+const subjectBox = (dialog) =>
+  /** @type {HTMLInputElement | null} */ (root(dialog).querySelector('.rq-form-subject input'));
+
+/** @param {any} dialog */
+function pickKind(dialog, /** @type {string} */ kind) {
+  qs(root(dialog), `.rq-kind[data-kind="${kind}"]`).click();
+}
+
+/** @param {any} dialog */
+function toggleSubject(dialog) {
+  const box = /** @type {HTMLInputElement} */ (subjectBox(dialog));
+  box.checked = !box.checked;
+  box.dispatchEvent(new Event('change'));
+}
+
+/** Every text in the form a person reads, inputs' values included. */
+function formText(/** @type {any} */ dialog) {
+  const form = qs(root(dialog), '.rq-form');
+  const values = [...form.querySelectorAll('input, textarea')].map(
+    (el) => /** @type {HTMLInputElement} */ (el).value
+  );
+  return `${form.textContent} ${values.join(' ')}`;
+}
+
+describe('Write access for this login', () => {
+  test('a login whose tier writes nothing is offered it under Access', async () => {
+    setStandingSource({ writeTier: () => 'never' });
+    const dialog = await open(fakeClient([listing()]), { form: {} });
+    expect(subjectBox(dialog)).not.toBeNull();
+    expect(qs(root(dialog), '.rq-form-subject').textContent).toContain(WRITE_ACCESS_LABEL);
+    expect(qs(root(dialog), '.rq-form-subject-says').textContent).toBe(WRITE_ACCESS_OFFER);
+    expect(/** @type {HTMLInputElement} */ (subjectBox(dialog)).checked).toBe(false);
+  });
+
+  test.each([['asked'], ['allowed'], ['unknown'], [null]])(
+    'a login at tier %s is not offered it',
+    async (tier) => {
+      setStandingSource({ writeTier: () => tier });
+      const dialog = await open(fakeClient([listing()]), { form: {} });
+      expect(subjectBox(dialog)).toBeNull();
+    }
+  );
+
+  test('only Access offers it', async () => {
+    setStandingSource({ writeTier: () => 'never' });
+    const dialog = await open(fakeClient([listing()]), { form: {} });
+    pickKind(dialog, 'problem');
+    expect(subjectBox(dialog)).toBeNull();
+  });
+
+  test('filed from the form: the subject, no facts, a plain title and origin form', async () => {
+    setStandingSource({ writeTier: () => 'never' });
+    const landed = request({ id: 'sp:alice:w1', subject_key: WRITE_ACCESS, checkable: 'start' });
+    const client = fakeClient(
+      [listing(), listing([landed])],
+      [ok({ request: landed, duplicate: false })]
+    );
+    const dialog = await open(client, { form: {} });
+    toggleSubject(dialog);
+    expect(titleField(dialog).value).toBe('Write access for login alice');
+    expect(qs(root(dialog), '.rq-form-subject-says').textContent).toBe(WRITE_ACCESS_SAYS);
+    expect(formText(dialog)).not.toMatch(/mcp__|tier_never|checkable/);
+    typeIn(dialog, titleField(dialog).value, 'Orbit response on Monday');
+    await send(dialog);
+    const body = client.file.mock.calls[0][0];
+    expect(body).toMatchObject({
+      kind: 'access',
+      title: 'Write access for login alice',
+      origin: 'form',
+      facts: {},
+      subject_key: WRITE_ACCESS,
+    });
+  });
+
+  test("switched off again, the subject and the subject's title go", async () => {
+    setStandingSource({ writeTier: () => 'never' });
+    const dialog = await open(fakeClient([listing()]), { form: {} });
+    toggleSubject(dialog);
+    toggleSubject(dialog);
+    expect(titleField(dialog).value).toBe('');
+    const state = formState({ kind: 'access', subject_key: WRITE_ACCESS }, { login: 'alice' });
+    expect(formBody({ ...state, kind: 'problem' })).not.toHaveProperty('subject_key');
+  });
+
+  test('a title the person typed is kept when it is switched on', async () => {
+    setStandingSource({ writeTier: () => 'never' });
+    const dialog = await open(fakeClient([listing()]), { form: {} });
+    typeIn(dialog, 'Write the BTS correctors');
+    toggleSubject(dialog);
+    expect(titleField(dialog).value).toBe('Write the BTS correctors');
+  });
+
+  test("a refused write's offer opens it on, titled for the login, with no facts", async () => {
+    const dialog = await open(fakeClient([listing()]), {
+      form: {
+        kind: 'access',
+        title: '',
+        facts: { tool: 'x' },
+        subject_key: WRITE_ACCESS,
+        origin: 'chip',
+      },
+    });
+    expect(/** @type {HTMLInputElement} */ (subjectBox(dialog)).checked).toBe(true);
+    expect(titleField(dialog).value).toBe('Write access for login alice');
+    expect(facts(dialog)).toEqual({});
+    expect(formText(dialog)).not.toMatch(/mcp__|tier_never/);
+  });
+
+  test('the title names the login, or says this login without one', () => {
+    expect(writeAccessTitle('bob')).toBe('Write access for login bob');
+    expect(writeAccessTitle('')).toBe('Write access for this login');
+  });
+
+  test('a standing source that throws offers nothing', async () => {
+    setStandingSource({
+      writeTier: () => {
+        throw new Error('no state');
+      },
+    });
+    const dialog = await open(fakeClient([listing()]), { form: {} });
+    expect(subjectBox(dialog)).toBeNull();
   });
 });

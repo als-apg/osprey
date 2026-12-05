@@ -33,7 +33,7 @@ import {
   toolLabel,
 } from './chat-tool-vocab.js';
 import { onRequestsChange, requestsAvailable } from './requests-boot.js';
-import { openRequestForm } from './requests-form.js';
+import { WRITE_ACCESS, openRequestForm } from './requests-form.js';
 
 /** @typedef {import('./chat-dom.js').WireEvent} WireEvent */
 
@@ -137,6 +137,9 @@ export const OFFER_WHY_CHANNEL =
   "A deployment admin can change the channel's limits. The request carries the channel and the asked value.";
 export const OFFER_WHY_ACCESS =
   'A deployment admin can grant it. The request carries the refused call.';
+/** What the offer says on a write refused because the login's tier writes nothing. */
+export const OFFER_WHY_WRITE_ACCESS =
+  'A deployment admin can give this login write access. A start closes the request once they have.';
 
 /** Every offer drawn and still on the page; shown while Requests are available. */
 const offers = new Set();
@@ -171,6 +174,8 @@ function offerTitle(request) {
   if (request.kind === 'machine_data' && facts.channel != null) {
     return `Limits for ${facts.channel}`;
   }
+  // Write access is titled by the form, which knows the login.
+  if (request.kind === 'access' && request.subject_key === WRITE_ACCESS) return '';
   if (request.kind === 'access' && facts.tool) return `Access to ${facts.tool}`;
   return '';
 }
@@ -213,7 +218,11 @@ function requestOffer(member) {
   const why = elem(
     'span',
     'op-tool-refusal-why',
-    machineData ? OFFER_WHY_CHANNEL : OFFER_WHY_ACCESS
+    machineData
+      ? OFFER_WHY_CHANNEL
+      : request.subject_key === WRITE_ACCESS
+        ? OFFER_WHY_WRITE_ACCESS
+        : OFFER_WHY_ACCESS
   );
   offer.append(' ', why, button);
   offer.hidden = !requestsAvailable();

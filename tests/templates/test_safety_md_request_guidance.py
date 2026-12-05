@@ -81,7 +81,24 @@ def test_the_guidance_says_what_closes_a_request():
     assert "A limit request needs the channel and the value" in section
     assert "a start that admits the value closes the request on its own" in section
     assert "stays open until a deployment admin closes it with a note" in section
-    assert "`checkable`" in section
+    assert "says what was filed and what closes it" in section
+
+
+def test_write_access_is_asked_for_by_its_subject_alone():
+    """The rule names the request the tool files for write access, and nothing else in it."""
+    section = _section()
+    assert "you cannot write on this login" in section
+    assert "kind `access`, `subject_key` `write_access`, no facts" in section
+    assert "no channel, value or tier goes in it" in section
+    assert '"Write access for login bob"' in section
+
+
+def test_the_guidance_names_no_internal_word_for_the_user():
+    """The rule forbids internal words and does not teach them itself."""
+    section = _section()
+    assert "never name a tool id, a refusal code" in section
+    for internal in ("checkable", "tier_never", "mcp__"):
+        assert internal not in section
 
 
 @pytest.mark.parametrize(

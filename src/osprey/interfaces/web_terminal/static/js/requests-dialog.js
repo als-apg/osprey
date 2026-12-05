@@ -27,11 +27,21 @@
  *      reply and no action.
  *   6. THE SESSION IS READ ON DEMAND. Only a thread whose sender attached a
  *      session reads `/session`, once per request, when it is first drawn; a
- *      thread without one draws no session block.
+ *      thread without one draws no session block. The block sits after the
+ *      facts, collapsed to one line until opened, so it never pushes the
+ *      thread out of view.
  *   7. THE FORM SITS IN THE DETAIL PANE. New request (every person) and New
  *      notice (a receiver only) in the head open the filing form of
  *      `requests-form.js` with no row selected; selecting a row closes it. A
  *      send opens the request that landed, or the open one it duplicates.
+ *   8. A CLOSE IS SAID ONCE. What a start or the CANOPY review observed is one
+ *      event line with its reason; a person's decline or close note is their
+ *      message. A close or message written on the host reads as `the host`,
+ *      never the host account's login.
+ *   9. A CONFIRMED ISSUE SETTLES ON SCREEN. While the selected request has an
+ *      issue that is neither posted nor refused, the detail is read again
+ *      every few seconds, for a bounded time, so the link (or the tracker's
+ *      refusal) shows without reopening; past the bound the thread says so.
  *
  * Transport and every line of copy live in `requests-client.js`; this module
  * owns the DOM only. The prepared change, the issue line and the attached
@@ -54,19 +64,26 @@ import {
   PRIMARY_ACTIONS,
   SAY_CLOSE,
   SAY_DECLINE,
+  authorName,
   callerMay,
   causeLine,
+  closeEntry,
   createRequestsClient,
-  factLabel,
-  factText,
   kindIcon,
   kindLabel,
   loginFromPrefix,
   stamp,
   when,
 } from './requests-client.js';
-import { changeBlock, changeMark, issueBlock, openLink, sessionBlock } from './requests-change.js';
-import { createDraftPanel, postingLine } from './requests-draft.js';
+import {
+  changeBlock,
+  changeMark,
+  factsBlock,
+  issueBlock,
+  openLink,
+  sessionBlock,
+} from './requests-change.js';
+import { createDraftPanel, postingLine, postWatch } from './requests-draft.js';
 import { SAY_DUPLICATE, createFormSlot, headControls } from './requests-form.js';
 
 /**
@@ -138,6 +155,13 @@ export function openRequestsDialog(options = {}) {
   const flashes = new Map();
   /** @type {Set<string>} requests with a write in flight */
   const busy = new Set();
+  /** @type {Set<string>} requests whose attached session is drawn open */
+  const sessionOpen = new Set();
+  const posts = postWatch({
+    shown: (id) => api.isOpen() && api.selected() === id,
+    read: async (id) => (await fetchOne(id), byId.get(id)),
+    redraw: (id) => redraw(id),
+  });
   let wantSelect = options.select ?? null;
   const form = createFormSlot({
     dialog: () => api,
@@ -171,6 +195,7 @@ export function openRequestsDialog(options = {}) {
     },
     onSelect,
     onClose: () => {
+      posts.stop();
       draftPanel.dropAll();
       if (active === self) active = null;
       options.onClose?.();
@@ -281,6 +306,7 @@ export function openRequestsDialog(options = {}) {
 
   /** @param {string | null} id */
   function onSelect(id) {
+    posts.stop();
     if (id === null) return;
     form.drop();
     const request = byId.get(id);
@@ -356,8 +382,9 @@ export function openRequestsDialog(options = {}) {
       return;
     }
 
-    body.append(...factsOf(request));
+    body.append(...factsBlock(request));
     body.append(...sessionOf(request));
+    posts.watch(request);
     body.append(...changeBlock(request, { receiver: receiver(), login: me() }));
     body.append(...issueBlock(request, now()));
     if (callerMay(forLines(request), caller(), now()).actions.includes('draft')) {
@@ -368,33 +395,18 @@ export function openRequestsDialog(options = {}) {
     fillFoot(foot, request);
   }
 
-  /** @param {Record<string, any>} request */
-  function factsOf(request) {
-    const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
-    const names = Object.keys(facts);
-    if (names.length === 0) return [];
-    const list = document.createElement('dl');
-    list.className = 'rq-facts';
-    for (const name of names) {
-      const dt = document.createElement('dt');
-      dt.textContent = factLabel(name);
-      const dd = document.createElement('dd');
-      dd.textContent = factText(facts[name]);
-      list.append(dt, dd);
-    }
-    return [list];
-  }
-
   /**
    * The attached session as read so far; the first draw starts the read.
    *
    * @param {Record<string, any>} request
    */
   function sessionOf(request) {
-    if (request.session_attached === true && !sessions.has(request.id)) {
-      void loadSession(request.id);
-    }
-    return sessionBlock(request, sessions.get(request.id) ?? null, now());
+    const id = request.id;
+    if (request.session_attached === true && !sessions.has(id)) void loadSession(id);
+    return sessionBlock(request, sessions.get(id) ?? null, now(), {
+      open: sessionOpen.has(id),
+      onToggle: (open) => (open ? sessionOpen.add(id) : sessionOpen.delete(id)),
+    });
   }
 
   /** @param {Record<string, any>} request */
@@ -411,30 +423,25 @@ export function openRequestsDialog(options = {}) {
     if (typeof request.text === 'string' && request.text.trim()) {
       items.push({
         at: request.filed_at ?? '',
-        node: message(request.sender, request.filed_at, request.text, mine),
+        node: message(request.sender, request.filed_at, request.text, request.sender === mine),
       });
     }
     for (const m of Array.isArray(request.thread) ? request.thread : []) {
       if (m && typeof m.text === 'string') {
-        items.push({ at: m.at ?? '', node: message(m.author, m.at, m.text, mine) });
+        const own = m.via !== 'host' && m.author === mine;
+        items.push({ at: m.at ?? '', node: message(authorName(m), m.at, m.text, own) });
       }
     }
     if (request.state === CLOSED && request.closed_at) {
-      const said = closeText(request);
-      const by = typeof request.closed_by === 'string' ? request.closed_by : '';
-      // The reason or note is the answer the sender reads: a message from the
-      // closer, not a clause of the event line, whenever someone closed it.
-      const asMessage = Boolean(by && said);
-      const line = causeLine({ ...request, text: asMessage ? '' : said }, now());
-      items.push({ at: request.closed_at, node: event(line, request.closed_at) });
-      if (asMessage) {
-        items.push({ at: request.closed_at, node: message(by, request.closed_at, said, mine) });
-      }
+      const at = request.closed_at;
+      const { line, message: said } = closeEntry(request, mine, now());
+      items.push({ at, node: event(line, at) });
+      if (said) items.push({ at, node: message(said.by, at, said.text, said.own) });
     }
     // A stable sort keeps a close's message after its event.
     items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const host = div('rq-thread');
-    host.append(...items.map((i) => i.node), ...postingLine(request));
+    host.append(...items.map((i) => i.node), ...postingLine(request, posts.overdue(request)));
     return host;
   }
 
@@ -446,11 +453,13 @@ export function openRequestsDialog(options = {}) {
   }
 
   /**
-   * @param {string} author @param {string} at @param {string} text @param {string} mine
+   * @param {string} author as the reader sees it
+   * @param {string} at @param {string} text
+   * @param {boolean} own whether the caller wrote it
    */
-  function message(author, at, text, mine) {
+  function message(author, at, text, own) {
     const node = div('rq-msg');
-    if (author === mine) node.classList.add('mine');
+    if (own) node.classList.add('mine');
     const who = div('rq-msg-who');
     who.textContent = `${author} · ${stamp(at, now())}`;
     const said = div('rq-msg-text');
@@ -507,7 +516,7 @@ export function openRequestsDialog(options = {}) {
       input.placeholder = shown.includes('decline')
         ? 'Reply, or the reason that goes with Decline'
         : shown.includes('close')
-          ? 'Reply, or the note that goes with Close'
+          ? 'Reply, or the note that goes with Close request'
           : 'Reply';
       input.value = drafts.get(request.id) ?? '';
       const field = input;

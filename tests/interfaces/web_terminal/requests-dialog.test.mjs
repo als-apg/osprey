@@ -15,6 +15,8 @@ import { test, expect, describe, afterEach, vi } from 'vitest';
 import {
   ATTACHED_LABEL,
   ATTACHED_SAYS,
+  CHANGE_ENDED,
+  CHANGE_NEEDS_ACCESS,
   CHANGE_NEXT_RECEIVER,
   CHANGE_NEXT_SENDER,
   NOT_ATTACHED,
@@ -31,6 +33,12 @@ import {
   when,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import { openRequestsDialog } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-dialog.js';
+import {
+  POSTING,
+  POST_LATE,
+  POST_POLL_MS,
+  POST_WAIT_MS,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-draft.js';
 import { qs } from '../_support/dom.mjs';
 
 const NOW = new Date('2026-12-03T12:00:00Z');
@@ -313,9 +321,22 @@ describe('the detail', () => {
     const answer = listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true });
     const dialog = await open(fakeClient([answer]), { login: 'carol' });
     await pick(dialog, 'r1');
-    expect(lines(dialog)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_CLOSE]);
+    // What Close request needs is not said before it is clicked.
+    expect(lines(dialog)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES]);
     expect(qs(dialog.api.dialog, '.osprey-detail-foot .rq-say').getAttribute('role')).toBe(
       'status'
+    );
+    expect(qs(dialog.api.dialog, '.rq-reply', HTMLInputElement).placeholder).toBe(
+      'Reply, or the note that goes with Close request'
+    );
+  });
+
+  test("the request action reads Close request, beside the dialog's own Close", async () => {
+    const answer = listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true });
+    const dialog = await open(fakeClient([answer]), { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(qs(dialog.api.dialog, '.osprey-detail-foot [data-action="close"]').textContent).toBe(
+      'Close request'
     );
   });
 
@@ -334,15 +355,70 @@ describe('the detail', () => {
     expect(lines(dialog).join(' ')).not.toContain('owl shift');
   });
 
-  test("a thread a start lifted reads the start's text in its event", async () => {
+  test("a start's close is one event line with its reason, and no one's message", async () => {
+    for (const closer of [null, 'thellert']) {
+      const answer = listing([
+        closed({
+          id: 'r1',
+          cause: 'lifted',
+          closed_by: closer,
+          closed_via: 'host',
+          close_text: 'limits admit 14 on CH',
+        }),
+      ]);
+      const dialog = await open(fakeClient([answer]));
+      await pick(dialog, 'r1');
+      expect(say(dialog)).toBe('Lifted by a start: limits admit 14 on CH');
+      const thread = qs(dialog.api.dialog, '.rq-thread');
+      const events = [...thread.querySelectorAll('.rq-ev')];
+      expect(events.at(-1)?.textContent).toBe(
+        `Lifted by a start · limits admit 14 on CH · ${when('2026-12-03T11:40:00Z', NOW)}`
+      );
+      // Only the filing text is a message; the host account is named nowhere.
+      expect(thread.querySelectorAll('.rq-msg')).toHaveLength(1);
+      expect(dialog.api.dialog.textContent).not.toContain('thellert');
+      dialog.close();
+    }
+  });
+
+  test("the CANOPY review's close is one event line, never a message", async () => {
     const answer = listing([
-      closed({ id: 'r1', cause: 'lifted', closed_by: null, close_text: 'limits admit 14 on CH' }),
+      closed({
+        id: 'r1',
+        kind: 'publish',
+        cause: 'library_rejected',
+        closed_by: 'thellert',
+        closed_via: 'host',
+        close_text: 'duplicate',
+      }),
     ]);
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
-    expect(say(dialog)).toBe('Lifted by a start: limits admit 14 on CH');
-    const events = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-ev')];
-    expect(events.at(-1)?.textContent).toContain('Lifted by a start: limits admit 14 on CH');
+    const thread = qs(dialog.api.dialog, '.rq-thread');
+    expect([...thread.querySelectorAll('.rq-ev')].at(-1)?.textContent).toContain(
+      'Rejected in the host review · duplicate'
+    );
+    expect(thread.querySelectorAll('.rq-msg')).toHaveLength(1);
+    expect(dialog.api.dialog.textContent).not.toContain('thellert');
+  });
+
+  test('a decline and a reply written on the host read as the host', async () => {
+    const answer = listing([
+      closed({
+        id: 'r1',
+        closed_by: 'thellert',
+        closed_via: 'host',
+        thread: [{ author: 'thellert', at: '2026-12-03T11:30:00Z', text: 'Looking.', via: 'host' }],
+      }),
+    ]);
+    const dialog = await open(fakeClient([answer]), { login: 'thellert' });
+    await pick(dialog, 'r1');
+    expect(say(dialog)).toBe('Declined by the host: Not this run.');
+    const thread = qs(dialog.api.dialog, '.rq-thread');
+    const who = [...thread.querySelectorAll('.rq-msg-who')].map((w) => w.textContent);
+    expect(who.slice(1).every((w) => w?.startsWith('the host ·'))).toBe(true);
+    expect(thread.querySelectorAll('.rq-msg.mine')).toHaveLength(0);
+    expect(dialog.api.dialog.textContent).not.toContain('thellert');
   });
 
   test('a closed thread is read-only for its sender and a receiver', async () => {
@@ -477,11 +553,11 @@ describe('the attached session', () => {
     const { dialog, client } = await problem();
     expect(client.session).toHaveBeenCalledWith('p1');
     const detail = qs(dialog.api.dialog, '.osprey-detail');
-    const heads_ = [...detail.querySelectorAll('.rq-section')].map((s) => s.textContent);
-    expect(heads_).toContain(ATTACHED_LABEL);
-    const block = qs(detail, '.rq-session');
+    const block = qs(detail, 'details.rq-session', HTMLDetailsElement);
+    // Collapsed to one line, so the thread stays in view.
+    expect(block.open).toBe(false);
+    expect(qs(block, 'summary').textContent).toBe(`${ATTACHED_LABEL} · 1 turn · read-only`);
     expect(qs(block, '.rq-session-says').textContent).toBe(ATTACHED_SAYS);
-    expect(qs(block, '.rq-session-meta').textContent).toBe('Session attached by alice · 14 steps');
     expect(block.textContent).toContain('Earlier turns are not shown.');
     const turns = [...block.querySelectorAll('.rq-turn')];
     expect(turns.map((t) => /** @type {HTMLElement} */ (t).dataset.role)).toEqual([
@@ -491,6 +567,20 @@ describe('the attached session', () => {
     expect(qs(turns[0], '.rq-turn-who').textContent).toContain('alice');
     expect(qs(turns[0], '.rq-turn-text').textContent).toBe('Why is the archiver plot empty?');
     expect(qs(turns[1], '.rq-turn-who').textContent).toContain('Agent');
+  });
+
+  test('sits after the facts and before the thread, and stays open across a redraw', async () => {
+    const { dialog } = await problem({ facts: { Panel: 'Archiver' } });
+    const body = qs(dialog.api.dialog, '.osprey-detail-body');
+    const order = [...body.children].map((c) => c.className.split(' ')[0]);
+    expect(order.indexOf('rq-session')).toBe(order.indexOf('rq-facts') + 1);
+    expect(order.indexOf('rq-session')).toBeLessThan(order.indexOf('rq-thread'));
+    const block = qs(body, 'details.rq-session', HTMLDetailsElement);
+    block.open = true;
+    block.dispatchEvent(new Event('toggle'));
+    dialog.api.refresh();
+    await settle();
+    expect(qs(dialog.api.dialog, 'details.rq-session', HTMLDetailsElement).open).toBe(true);
   });
 
   test('is read once per request, not on every redraw', async () => {
@@ -550,7 +640,7 @@ describe('actions follow standing and sender', () => {
     const dialog = await open(fakeClient([answer]), { login: 'carol' });
     await pick(dialog, 'r1');
     expect(actions(dialog)).toEqual(['reply', 'decline']);
-    expect(lines(dialog)).toEqual([START_CLOSES.machine_data, START_HOW, SAY_DECLINE]);
+    expect(lines(dialog)).toEqual([START_CLOSES.machine_data, START_HOW]);
   });
 
   test('Draft with agent is never a foot button', async () => {
@@ -639,7 +729,24 @@ describe('actions follow standing and sender', () => {
     const answer = listing([request({ id: 'r1', facts: { attempted_value: 14 } })]);
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
-    expect(qs(dialog.api.dialog, '.rq-facts dt').textContent).toBe('Attempted value');
+    expect(qs(dialog.api.dialog, '.rq-facts dt').textContent).toBe('Requested value');
+  });
+
+  test('an Access offer from a refused call shows no internal word but the tool id', async () => {
+    const offer = request({
+      id: 'r1',
+      kind: 'access',
+      facts: { tool: 'mcp__control__channel_write', reason: 'tier_never' },
+    });
+    const dialog = await open(fakeClient([listing([offer], { caller_is_receiver: true })]), {
+      login: 'carol',
+    });
+    await pick(dialog, 'r1');
+    const text = qs(dialog.api.dialog, '.rq-facts').textContent ?? '';
+    expect(text).not.toContain('tier_never');
+    expect(text).not.toMatch(/\breason\b/);
+    expect(text).toContain('Write tier of the login allows no writes');
+    expect(qs(dialog.api.dialog, '.rq-facts code').textContent).toBe('mcp__control__channel_write');
   });
 });
 
@@ -854,13 +961,13 @@ describe('a prepared limit change', () => {
     expect(block(dialog).querySelector('a')).toBeNull();
   });
 
-  test('the sender sees the edit, the next step and Open in the block', async () => {
+  test('the sender sees the edit, the next step and Open, which needs repository access', async () => {
     const dialog = await open(fakeClient([listing([machine({ sender: 'alice' })])]));
     await pick(dialog, 'r1');
     expect(facts(dialog)).toEqual({
       Edit: 'max_value of SR:HCM1:SP: 12 → 14',
       Next: CHANGE_NEXT_SENDER,
-      Review: 'Open',
+      Review: `Open${CHANGE_NEEDS_ACCESS}`,
     });
     const link = qs(block(dialog), 'a', HTMLAnchorElement);
     expect(link.getAttribute('href')).toBe(URL_);
@@ -878,6 +985,34 @@ describe('a prepared limit change', () => {
     });
     expect(facts(dialog).State).toBe('The prepared change was closed.');
     expect(actions(dialog)).toEqual([]);
+  });
+
+  test('right after Decline, the change reads as ending, never as a step to merge', async () => {
+    const open_ = machine();
+    const done = machine({
+      state: 'closed',
+      cause: 'declined',
+      closed_by: 'carol',
+      closed_at: '2026-12-03T11:40:00Z',
+      close_text: 'Not this run.',
+    });
+    const client = fakeClient([
+      listing([open_], { caller_is_receiver: true }),
+      listing([done], { caller_is_receiver: true }),
+    ]);
+    client.close.mockResolvedValue(ok(done));
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(facts(dialog).Next).toBe(CHANGE_NEXT_RECEIVER);
+    type(dialog, 'Not this run.');
+    press(dialog, 'decline');
+    await settle();
+    expect(facts(dialog)).toEqual({
+      Edit: 'max_value of SR:HCM1:SP: 12 → 14',
+      State: CHANGE_ENDED,
+      Review: 'Open',
+    });
+    expect(block(dialog).textContent).not.toContain('Merge');
   });
 
   test('no change event draws no block', async () => {
@@ -914,5 +1049,104 @@ describe('a prepared limit change', () => {
       'opendave · Machine data',
       'opendave · Machine data',
     ]);
+  });
+});
+
+describe('a confirmed issue, until it is posted', () => {
+  const ISSUE = {
+    key: 'k',
+    title: 't',
+    body: 'b',
+    labels: [],
+    by: 'carol',
+    at: '2026-12-03T11:50:00Z',
+  };
+  const URL_ = 'https://tracker.example/issues/9';
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @param {any} dialog */
+  const posting = (dialog) => dialog.api.dialog.querySelector('.rq-thread .rq-posting');
+
+  /** @param {number} ms */
+  async function advance(ms) {
+    await vi.advanceTimersByTimeAsync(ms);
+  }
+
+  test('the open thread reads itself again and shows the link once posted', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pending = request({ id: 'r1', sender: 'dave', issue: ISSUE });
+    const client = fakeClient([listing([pending], { caller_is_receiver: true })]);
+    const dialog = openRequestsDialog({ client, login: 'carol', now: () => NOW });
+    opened.push(dialog);
+    await advance(0);
+    dialog.api.select('r1');
+    await advance(0);
+    expect(posting(dialog)?.textContent).toBe(POSTING);
+    expect(dialog.api.dialog.querySelector('.rq-issue a')).toBeNull();
+    const reads = client.get.mock.calls.length;
+
+    await advance(POST_POLL_MS);
+    expect(client.get.mock.calls.length).toBe(reads + 1);
+    expect(posting(dialog)?.textContent).toBe(POSTING);
+
+    client.get.mockResolvedValue(ok({ ...pending, posted: { url: URL_ } }));
+    await advance(POST_POLL_MS);
+    expect(qs(dialog.api.dialog, '.rq-issue a', HTMLAnchorElement).href).toBe(URL_);
+    expect(posting(dialog)).toBeNull();
+
+    // Posted: no more reads.
+    const settled = client.get.mock.calls.length;
+    await advance(POST_POLL_MS * 5);
+    expect(client.get.mock.calls.length).toBe(settled);
+  });
+
+  test("a refusal for good stops the wait and shows the tracker's reason", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pending = request({ id: 'r1', sender: 'dave', issue: ISSUE });
+    const client = fakeClient([listing([pending], { caller_is_receiver: true })]);
+    const dialog = openRequestsDialog({ client, login: 'carol', now: () => NOW });
+    opened.push(dialog);
+    await advance(0);
+    dialog.api.select('r1');
+    await advance(0);
+    client.get.mockResolvedValue(
+      ok({ ...pending, posted: { error: 'token expired', permanent: true } })
+    );
+    await advance(POST_POLL_MS);
+    expect(qs(dialog.api.dialog, '.rq-issue.failed').textContent).toContain('token expired');
+    expect(posting(dialog)).toBeNull();
+  });
+
+  test('the wait is bounded, and past it the thread says the post has not come', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pending = request({ id: 'r1', sender: 'dave', issue: ISSUE });
+    const client = fakeClient([listing([pending], { caller_is_receiver: true })]);
+    const dialog = openRequestsDialog({ client, login: 'carol', now: () => NOW });
+    opened.push(dialog);
+    await advance(0);
+    dialog.api.select('r1');
+    await advance(0);
+    await advance(POST_WAIT_MS + POST_POLL_MS);
+    expect(posting(dialog)?.textContent).toBe(POST_LATE);
+    const reads = client.get.mock.calls.length;
+    await advance(POST_POLL_MS * 5);
+    expect(client.get.mock.calls.length).toBe(reads);
+  });
+
+  test('closing the dialog stops the reads', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pending = request({ id: 'r1', sender: 'dave', issue: ISSUE });
+    const client = fakeClient([listing([pending], { caller_is_receiver: true })]);
+    const dialog = openRequestsDialog({ client, login: 'carol', now: () => NOW });
+    await advance(0);
+    dialog.api.select('r1');
+    await advance(0);
+    const reads = client.get.mock.calls.length;
+    dialog.close();
+    await advance(POST_POLL_MS * 3);
+    expect(client.get.mock.calls.length).toBe(reads);
   });
 });

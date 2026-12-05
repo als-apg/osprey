@@ -60,11 +60,9 @@ def _limits_hook_deny() -> str:
     return HOOK_LEAD + reason
 
 
-ACCESS = {
-    "kind": "access",
-    "facts": {"tool": WRITE, "reason": "tier_never"},
-    "subject_key": f"{WRITE}:tier_never",
-}
+#: A write refused because the login writes nothing offers write access on the
+#: login: no facts, so no tool id or refusal code reaches the person.
+ACCESS = {"kind": "access", "facts": {}, "subject_key": "write_access"}
 
 
 def _assert_machine_data(request: dict[str, Any] | None) -> None:
@@ -134,7 +132,7 @@ async def _live(tmp_path: Path, text: str, *, enabled: bool | None = None) -> di
 
 
 @pytest.mark.asyncio
-async def test_live_tier_refusal_offers_access_with_tool_and_reason(tmp_path):
+async def test_live_tier_refusal_offers_write_access(tmp_path):
     frame = await _live(tmp_path, _tier_deny())
 
     assert frame["refusal"]["reason"] == "tier_never"
@@ -258,16 +256,12 @@ def test_offer_request_does_not_change_the_frame_it_was_given():
     assert offered["refusal"]["request"] == ACCESS
 
 
-def test_a_refusal_with_no_tool_seen_still_offers_access_by_reason():
+def test_a_tier_refusal_with_no_tool_seen_still_offers_write_access():
     frame = {"type": "tool_result", "refusal": {"reason": "tier_never", "phrase": "p"}}
 
     request = offer_request(frame, None, requests_on=True)["refusal"]["request"]
 
-    assert request == {
-        "kind": "access",
-        "facts": {"tool": None, "reason": "tier_never"},
-        "subject_key": "tier_never",
-    }
+    assert request == ACCESS
 
 
 @pytest.mark.parametrize(

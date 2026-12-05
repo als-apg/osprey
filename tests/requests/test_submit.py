@@ -570,3 +570,97 @@ def test_a_classified_filing_is_start_checkable(root):
     facts = {"channel": "SR:RF:V", "attempted_value": 12.0, "violation_type": violation}
     sent = send(record, root, kind=st.KIND_MACHINE_DATA, facts=facts, subject_key="SR:RF:V")
     assert sent.request["checkable"] == st.CHECK_START
+
+
+# -- write access: one subject, however it is filed -----------------------------
+
+
+@pytest.mark.parametrize("origin", ["chip", "form", "agent"])
+def test_write_access_is_start_checkable_whatever_files_it(root, origin):
+    """The subject alone decides: no fact, no refusal, no origin is read."""
+    record = FoldRecord(root, ALICE)
+    sent = send(
+        record,
+        root,
+        origin=origin,
+        title="Write access for login alice",
+        facts={},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
+    )
+    assert sent.request["checkable"] == st.CHECK_START
+    assert sent.request["origin"] == origin
+
+
+def test_write_access_is_filed_with_no_facts(root):
+    """A requested value or tier is no part of the request: the start reads none."""
+    record = FoldRecord(root, ALICE)
+    sent = send(
+        record,
+        root,
+        facts={"channel": "SR:Q1", "requested_value_a": 2, "requested_tier": "asked"},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
+    )
+    assert sent.request["facts"] == {}
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["facts"] == {}
+
+
+def test_write_access_filed_twice_from_two_places_is_one_request(root):
+    record = FoldRecord(root, ALICE)
+    first = send(record, root, origin="chip", facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    again = send(record, root, origin="form", facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert again.duplicate is True
+    assert again.request["id"] == first.request["id"]
+
+
+def test_another_access_request_is_not_start_checkable(root):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, facts={"reason": "tier_never"}, subject_key="a panel")
+    assert sent.request["checkable"] is None
+
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+def test_write_access_is_refused_for_a_login_whose_roster_tier_writes(root, tier):
+    """A start would close it at once, so it is never filed."""
+    record = FoldRecord(root, ALICE)
+    with pytest.raises(RequestRefused) as exc:
+        send(
+            record,
+            root,
+            facts={},
+            subject_key=st.SUBJECT_WRITE_ACCESS,
+            control_system={"login_tiers": {ALICE: tier}},
+        )
+    assert exc.value.reason == "already_writes"
+    assert exc.value.detail == "This login already writes."
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.parametrize(
+    "control_system",
+    [{"login_tiers": {ALICE: "never"}}, {"login_tiers": {"bob": "allowed"}}, None],
+    ids=["never", "decided-at-sign-in", "no-section"],
+)
+def test_write_access_files_for_a_login_whose_roster_tier_does_not_write(root, control_system):
+    """Tier never, a tier a sign-in decides (not on the map), no section: filed."""
+    record = FoldRecord(root, ALICE)
+    sent = send(
+        record,
+        root,
+        facts={},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
+        control_system=control_system,
+    )
+    assert sent.request["checkable"] == st.CHECK_START
+
+
+def test_another_access_request_files_whatever_the_tier(root):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, control_system={"login_tiers": {ALICE: "allowed"}})
+    assert sent.duplicate is False
+
+
+def test_the_refusal_and_the_start_check_read_the_same_tiers():
+    from osprey.requests import answered
+
+    assert answered.WRITING_TIERS is submit.WRITING_TIERS

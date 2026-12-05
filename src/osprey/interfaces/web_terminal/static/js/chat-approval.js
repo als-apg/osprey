@@ -16,7 +16,7 @@ import { inputDetail, inputView } from './chat-format.js';
 import { CATEGORY_ICON, summarizeInput, toolCategory } from './chat-tool-vocab.js';
 import { deliver } from './chat-permission.js';
 import { KIND_BANNERS, KIND_WORDS, machineKind } from './control-target-facts.js';
-import { factLabel, factText, kindLabel } from './requests-client.js';
+import { factLabel, factValue, kindLabel, subjectText } from './requests-client.js';
 
 /** @typedef {import('./chat-icons.js').ChatIconName} ChatIconName */
 /** @typedef {import('./chat-dom.js').WireEvent} WireEvent */
@@ -101,9 +101,9 @@ function requestView(input) {
   row('Kind', kindLabel(String(request.kind ?? '')));
   row('Title', String(request.title ?? ''));
   if (request.text) row('Text', request.text);
-  if (request.subject_key) row('About', request.subject_key);
+  if (request.subject_key) row('About', subjectText(request.subject_key));
   const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};
-  for (const name of Object.keys(facts)) row(factLabel(name), factText(facts[name]));
+  for (const name of Object.keys(facts)) row(factLabel(name), factValue(name, facts[name]));
   return list;
 }
 
