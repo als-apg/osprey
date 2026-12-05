@@ -926,6 +926,9 @@ _NO_GUARD = -1
 #: How long the agent process gets to confirm that it gave a queued message back.
 _WITHDRAW_TIMEOUT_S = 3.0
 
+#: How long a cancelled reader gets to end before it is cancelled again.
+_PUMP_CANCEL_RETRY_S = 0.5
+
 
 class TurnInProgressError(RuntimeError):
     """Raised by :meth:`OperatorSession.acquire_turn` when a turn is already active.
@@ -2342,10 +2345,12 @@ class OperatorSession:
         """
         await self.cancel()
         pump = self._pump_task
-        if pump is not None and not pump.done():
+        # Cancelled until it is done: on Python 3.11 a ``wait_for`` whose inner
+        # call completes as the cancel arrives returns its result and drops the
+        # cancellation, and the reader would then read on with nothing to end it.
+        while pump is not None and not pump.done():
             pump.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await pump
+            await asyncio.wait({pump}, timeout=_PUMP_CANCEL_RETRY_S)
         # Nothing reads the agent from here: what it has not taken in is kept.
         await self._hold_queued(withdraw=False)
 
