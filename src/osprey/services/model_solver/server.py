@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, TypeGuard
 
 from osprey.services.model_solver import HEALTH_PATH, RESPONSE_MATRIX_PATH
 
@@ -130,7 +130,7 @@ def parse_request(body: Any, *, max_deadline_s: float = DEFAULT_MAX_DEADLINE_S) 
     }
 
 
-def _is_number(value: Any) -> bool:
+def _is_number(value: Any) -> TypeGuard[int | float]:
     """A finite JSON number; ``NaN``, the infinities and overflowing integers are not."""
     if not isinstance(value, int | float) or isinstance(value, bool):
         return False

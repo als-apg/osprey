@@ -689,10 +689,13 @@ def _engine_declaration(profile: dict[str, Any], profile_dir: Path) -> tuple[boo
     """
     from osprey_facility.engine_packages import DECLARATION_FILE
 
-    machine = profile.get("machine")
-    named = isinstance(machine, str) and bool(machine.strip())
+    raw_machine = profile.get("machine")
+    machine = raw_machine if isinstance(raw_machine, str) and raw_machine.strip() else None
+    named = machine is not None
     root = (
-        profile_dir / machine if named else profile_dir.joinpath(*entry("facility").path.split("/"))
+        profile_dir / machine
+        if machine is not None
+        else profile_dir.joinpath(*entry("facility").path.split("/"))
     )
     if not (root / DECLARATION_FILE).is_file():
         return False, False

@@ -5735,7 +5735,7 @@ def _declares_engines(build_profile: Any, profile_dir: Path) -> bool:
     """Whether the deployment's machine root declares engine packages."""
     from osprey_facility.engine_packages import DECLARATION_FILE
 
-    machine = build_profile.resolved_facility_roots(profile_dir).machine
+    machine: Path = build_profile.resolved_facility_roots(profile_dir).machine
     return (machine / DECLARATION_FILE).is_file()
 
 

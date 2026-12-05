@@ -2411,8 +2411,9 @@ def profile_inputs(
     if not conventions:
         return tuple(entries)
 
-    machine = document.raw.get("machine")
-    mounted = isinstance(machine, str) and bool(machine.strip())
+    raw_machine = document.raw.get("machine")
+    machine = raw_machine if isinstance(raw_machine, str) and raw_machine.strip() else None
+    mounted = machine is not None
 
     # Every declared source the render assembles, in declaration order: keyed
     # as the operator spells its directory and labelled by its declaration
@@ -2433,7 +2434,7 @@ def profile_inputs(
     # the repository walk sees a link that escapes; the build's own resolution
     # refuses a missing or overlapping root, which the enumeration does not
     # judge.
-    if mounted:
+    if machine is not None:
         entries.extend(
             _with_engine_inputs(
                 f"{PurePosixPath(machine).as_posix()}/", MACHINE_INPUT_LABEL, root / machine

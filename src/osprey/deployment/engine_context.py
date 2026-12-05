@@ -198,8 +198,9 @@ def _path_version(declaration, index: int, package) -> tuple[str | None, str]:
     metadata = _static_metadata(where)
     name = metadata.get("name")
     shown = f"path package {package.spec!r}" + (f" ({name})" if name else "")
-    if metadata.get("version") is not None:
-        return name, metadata["version"]
+    version = metadata.get("version")
+    if version is not None:
+        return name, version
     described = _described_version(where)
     if described is not None:
         return name, described
@@ -228,13 +229,16 @@ def _static_metadata(where: Path) -> dict[str, str | None]:
         pyproject = tomllib.loads((where / "pyproject.toml").read_text())
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
         pyproject = {}
-    project = pyproject.get("project") if isinstance(pyproject.get("project"), Mapping) else {}
+    raw_project = pyproject.get("project")
+    project = raw_project if isinstance(raw_project, Mapping) else {}
     if isinstance(project.get("name"), str):
         found["name"] = canonicalize_name(project["name"])
-    dynamic = project.get("dynamic") if isinstance(project.get("dynamic"), list) else []
+    raw_dynamic = project.get("dynamic")
+    dynamic = raw_dynamic if isinstance(raw_dynamic, list) else []
     if isinstance(project.get("version"), str) and "version" not in dynamic:
         found["version"] = _normalised(project["version"])
-    tool = pyproject.get("tool") if isinstance(pyproject.get("tool"), Mapping) else {}
+    raw_tool = pyproject.get("tool")
+    tool = raw_tool if isinstance(raw_tool, Mapping) else {}
     for fallback in (
         _get(tool, "setuptools_scm", "fallback_version"),
         _get(tool, "hatch", "version", "raw-options", "fallback_version"),
