@@ -1985,6 +1985,15 @@ def resolve_profile_document(
 #: The fold label of a mounted machine root (the profile's ``machine:`` key).
 MACHINE_INPUT_LABEL = "machine"
 
+#: The fold label of a facility tree's engine declaration (``simulation/engines.yaml``).
+ENGINE_DECLARATION_LABEL = "engine-declaration"
+
+#: The fold label prefix of a declared engine path or wheel; its tree-relative path follows.
+ENGINE_PACKAGE_LABEL_PREFIX = "engine:"
+
+#: The directory of byte-code a declared source package never counts as content.
+_BYTECODE_DIR = "__pycache__"
+
 
 def _fold_source_tree(
     digest: Any,
@@ -2205,6 +2214,9 @@ class ProfileInputRole(StrEnum):
     PACKAGE = "package"
     #: The selected host-variant profile.
     OVERLAY = "overlay"
+    #: The facility tree's engine declaration and each path or wheel it names,
+    #: which the engine image installs.
+    ENGINE = "engine"
 
 
 @dataclass(frozen=True)
@@ -2221,6 +2233,9 @@ class ProfileInput:
         pin: ``<distribution>==<version>`` for an
             :attr:`~ProfileInputRole.INSTALLED` input, folded instead of its
             files; ``None`` for every other role.
+        excludes: Paths relative to :attr:`path`, POSIX, whose files the fold
+            leaves out because another input folds them: the engine
+            declaration and the declared engine paths of a facility tree.
 
     Raises:
         ValueError: On an empty key, a label that is ``None`` for anything
@@ -2233,6 +2248,7 @@ class ProfileInput:
     path: Path
     role: ProfileInputRole
     pin: str | None = None
+    excludes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.key:
@@ -2272,8 +2288,29 @@ class ProfileInput:
             digest,
             self.label,
             self.path,
-            skip=self.build_output,
+            skip=self._fold_skip(),
         )
+
+    def _fold_skip(self) -> Callable[[str], bool] | None:
+        """Which files under this input the fold leaves out, or ``None`` for none.
+
+        An application's build output, the :attr:`excludes` another input folds,
+        and a declared engine source's byte-code, which running it writes.
+        """
+        build_output = self.build_output
+        excluded = self.excludes
+        engine = self.role is ProfileInputRole.ENGINE
+        if not excluded and not engine:
+            return build_output
+
+        def skip(rel: str) -> bool:
+            if any(rel == path or rel.startswith(f"{path}/") for path in excluded):
+                return True
+            if engine and _BYTECODE_DIR in rel.split("/"):
+                return True
+            return build_output is not None and build_output(rel)
+
+        return skip
 
     @property
     def build_output(self) -> Callable[[str], bool] | None:
@@ -2326,7 +2363,10 @@ def profile_inputs(
     2. material — each declared source present on disk
        (:func:`~osprey.repo_layout.rendered_sources`, labelled by its key, in
        declaration order), the mounted machine root
-       when ``machine:`` is set (``machine``), each existing convention
+       when ``machine:`` is set (``machine``) — the machine root, mounted or the
+       facility source of a single tree, is followed by the engine declaration
+       it holds (``engine-declaration``) and each path or wheel that names
+       (``engine:<path>``, in file order), which its own fold leaves out — each existing convention
        directory (``convention:<name>``, sorted by name), the trigger file that
        lives with the profile (``triggers``) and each layer file
        (:func:`layer_fold_label`, in :func:`~osprey.cli.profile_root.layer_files`
@@ -2371,31 +2411,32 @@ def profile_inputs(
     if not conventions:
         return tuple(entries)
 
+    machine = document.raw.get("machine")
+    mounted = isinstance(machine, str) and bool(machine.strip())
+
     # Every declared source the render assembles, in declaration order: keyed
     # as the operator spells its directory and labelled by its declaration
     # key, so a source that moves keeps its label. An absent source renders
-    # nothing and folds nothing.
+    # nothing and folds nothing. Without ``machine:`` the facility source is
+    # the machine root, so it carries the tree's engine inputs.
     for source in rendered_sources():
         candidate = root.joinpath(*source.source_rel.split("/"))
-        if candidate.exists():
-            entries.append(
-                ProfileInput(
-                    f"{source.source_rel}/", source.key, candidate, ProfileInputRole.MATERIAL
-                )
-            )
+        if not candidate.exists():
+            continue
+        key = f"{source.source_rel}/"
+        if source.key == _FACILITY_SOURCE and not mounted:
+            entries.extend(_with_engine_inputs(key, source.key, candidate))
+        else:
+            entries.append(ProfileInput(key, source.key, candidate, ProfileInputRole.MATERIAL))
 
     # A mounted machine root (``machine:``). Listed unresolved, as spelled, so
     # the repository walk sees a link that escapes; the build's own resolution
     # refuses a missing or overlapping root, which the enumeration does not
     # judge.
-    machine = document.raw.get("machine")
-    if isinstance(machine, str) and machine.strip():
-        entries.append(
-            ProfileInput(
-                f"{PurePosixPath(machine).as_posix()}/",
-                MACHINE_INPUT_LABEL,
-                root / machine,
-                ProfileInputRole.MATERIAL,
+    if mounted:
+        entries.extend(
+            _with_engine_inputs(
+                f"{PurePosixPath(machine).as_posix()}/", MACHINE_INPUT_LABEL, root / machine
             )
         )
 
@@ -2487,6 +2528,47 @@ def profile_inputs(
     return tuple(entries)
 
 
+#: The declared source whose directory is the machine root of a single-tree deployment.
+_FACILITY_SOURCE = "facility"
+
+
+def _with_engine_inputs(key: str, label: str, tree: Path) -> list[ProfileInput]:
+    """The machine-root input *tree*, then the engine inputs it declares.
+
+    The engine declaration (:data:`ENGINE_DECLARATION_LABEL`) and each path or
+    wheel it names (:data:`ENGINE_PACKAGE_LABEL_PREFIX` plus its tree-relative
+    path) are inputs of their own, keyed under *key*, and the tree's fold
+    leaves them out, so every byte is folded once and an edit to a declared
+    source moves only its own input. They are read by
+    :func:`~osprey_facility.engine_packages.enumerate_engine_inputs`, which never
+    raises on the file's content: a malformed declaration is refused by the
+    build, never by the enumeration. A tree declaring nothing is the one input
+    it always was.
+    """
+    from osprey_facility.engine_packages import DECLARATION_FILE, enumerate_engine_inputs
+
+    declared = enumerate_engine_inputs(tree)
+    engines = [
+        ProfileInput(
+            f"{key}{rel}/" if path.is_dir() else f"{key}{rel}",
+            ENGINE_DECLARATION_LABEL
+            if rel == DECLARATION_FILE
+            else f"{ENGINE_PACKAGE_LABEL_PREFIX}{rel}",
+            path,
+            ProfileInputRole.ENGINE,
+        )
+        for rel, path in declared
+    ]
+    tree_input = ProfileInput(
+        key,
+        label,
+        tree,
+        ProfileInputRole.MATERIAL,
+        excludes=tuple(rel for rel, _ in declared),
+    )
+    return [tree_input, *engines]
+
+
 def _document_key(path: Path, root: Path) -> str:
     """A document's key: its path relative to *root* when inside it, else absolute.
 
@@ -2560,6 +2642,8 @@ def _links_outside(entry: ProfileInput, root: Path) -> list[OutsideInput]:
         the copy would write, sorted per directory, depth first.
     """
     found: list[OutsideInput] = []
+    # An excluded path is an input of its own and answers for its links itself.
+    excluded = frozenset(entry.excludes)
     top = entry.path.resolve()
     visited = {top}
     descent = {top}
@@ -2571,6 +2655,8 @@ def _links_outside(entry: ProfileInput, root: Path) -> list[OutsideInput]:
             return
         for child in children:
             rel = f"{prefix}{child.name}"
+            if rel in excluded:
+                continue
             if child.is_symlink() and not child.exists():
                 found.append(OutsideInput(entry, rel, unresolvable=True))
             elif symlink_escapes(child, root):

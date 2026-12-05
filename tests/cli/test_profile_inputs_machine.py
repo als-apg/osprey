@@ -26,7 +26,9 @@ from osprey.cli.build_cmd import (
 )
 from osprey.cli.build_profile_document import _read_profile_document
 from osprey.cli.build_profile_merge import (
+    ENGINE_DECLARATION_LABEL,
     MACHINE_INPUT_LABEL,
+    ProfileInputRole,
     _fold_profile_material,
     _fold_source_tree,
     inputs_outside_repository,
@@ -332,3 +334,181 @@ def test_staging_skips_nested_vcs_metadata_without_a_machine(repo: Path, tmp_pat
     assert "facility/vendored/.git" not in staged
     assert PROFILE_FILENAME in staged
     assert ".git" not in staged
+
+
+# ---------------------------------------------------------------------------
+# The engine declaration
+# ---------------------------------------------------------------------------
+
+_DECLARATION = (
+    "packages:\n"
+    "  - path: engines/foo\n"
+    "  - wheel: wheels/bar-0.1.0-py3-none-any.whl\n"
+    "  - requirement: baz==1.0\n"
+)
+
+
+def _declare(machine: Path, text: str = _DECLARATION) -> None:
+    """Declare one path package, one wheel and one requirement in *machine*."""
+    _write(machine / "simulation" / "engines.yaml", text)
+    _write(machine / "engines" / "foo" / "pyproject.toml", "[project]\nname = 'foo'\n")
+    _write(machine / "engines" / "foo" / "src" / "foo" / "__init__.py", "X = 1\n")
+    _write(machine / "wheels" / "bar-0.1.0-py3-none-any.whl", "wheel bytes\n")
+
+
+def _engine_entries(repo: Path) -> list:
+    return [e for e in profile_inputs(_document(repo)) if e.role is ProfileInputRole.ENGINE]
+
+
+def _fold_of(repo: Path, label: str) -> str:
+    (entry,) = [e for e in profile_inputs(_document(repo)) if e.label == label]
+    digest = hashlib.sha256()
+    entry.fold(digest)
+    return digest.hexdigest()
+
+
+def test_a_declaration_lists_itself_and_each_declared_path_or_wheel(repo: Path) -> None:
+    machine = _mount(repo)
+    _declare(machine)
+
+    labels = [e.label for e in profile_inputs(_document(repo))]
+    engines = _engine_entries(repo)
+
+    at = labels.index(MACHINE_INPUT_LABEL)
+    assert labels[at : at + 4] == [
+        MACHINE_INPUT_LABEL,
+        ENGINE_DECLARATION_LABEL,
+        "engine:engines/foo",
+        "engine:wheels/bar-0.1.0-py3-none-any.whl",
+    ]
+    assert [e.key for e in engines] == [
+        "vendor/x/data/facility/simulation/engines.yaml",
+        "vendor/x/data/facility/engines/foo/",
+        "vendor/x/data/facility/wheels/bar-0.1.0-py3-none-any.whl",
+    ]
+    assert [e.path.resolve() for e in engines] == [
+        (machine / "simulation" / "engines.yaml").resolve(),
+        (machine / "engines" / "foo").resolve(),
+        (machine / "wheels" / "bar-0.1.0-py3-none-any.whl").resolve(),
+    ]
+
+
+def test_the_machine_fold_leaves_out_the_declaration_and_declared_paths(
+    repo: Path, tmp_path: Path
+) -> None:
+    """Each byte is folded once: the machine fold is that of the tree without them."""
+    machine = _mount(repo)
+    _declare(machine)
+    bare = _machine_tree(tmp_path / "bare")
+
+    expected = hashlib.sha256()
+    _fold_source_tree(expected, MACHINE_INPUT_LABEL, bare)
+
+    assert _fold_of(repo, MACHINE_INPUT_LABEL) == expected.hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("relative", "moved"),
+    [
+        ("engines/foo/src/foo/__init__.py", "engine:engines/foo"),
+        ("engines/foo/src/foo/new.py", "engine:engines/foo"),
+        ("wheels/bar-0.1.0-py3-none-any.whl", "engine:wheels/bar-0.1.0-py3-none-any.whl"),
+        ("simulation/engines.yaml", ENGINE_DECLARATION_LABEL),
+    ],
+)
+def test_editing_a_declared_source_moves_only_its_own_input(
+    repo: Path, relative: str, moved: str
+) -> None:
+    machine = _mount(repo)
+    _declare(machine)
+    labels = [MACHINE_INPUT_LABEL, *(e.label for e in _engine_entries(repo))]
+    before = {label: _fold_of(repo, label) for label in labels}
+    hash_before = _hash(repo)
+
+    target = machine / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write("# edited\n")
+
+    after = {label: _fold_of(repo, label) for label in labels}
+    assert {label for label in labels if after[label] != before[label]} == {moved}
+    assert _hash(repo) != hash_before
+
+
+def test_byte_code_in_a_declared_source_moves_nothing(repo: Path) -> None:
+    machine = _mount(repo)
+    _declare(machine)
+    before = _hash(repo)
+
+    _write(machine / "engines" / "foo" / "src" / "foo" / "__pycache__" / "x.cpython-311.pyc")
+
+    assert _hash(repo) == before
+
+
+def test_a_malformed_declaration_is_one_input_and_never_raises(repo: Path) -> None:
+    machine = _mount(repo)
+    _write(machine / "simulation" / "engines.yaml", "packages: [unclosed\n")
+
+    engines = _engine_entries(repo)
+
+    assert [(e.label, e.key) for e in engines] == [
+        (ENGINE_DECLARATION_LABEL, "vendor/x/data/facility/simulation/engines.yaml")
+    ]
+
+
+def test_without_a_declaration_the_machine_input_is_unchanged(repo: Path) -> None:
+    machine = _mount(repo)
+
+    (entry,) = [e for e in profile_inputs(_document(repo)) if e.label == MACHINE_INPUT_LABEL]
+    expected = hashlib.sha256()
+    _fold_source_tree(expected, MACHINE_INPUT_LABEL, machine)
+
+    assert _engine_entries(repo) == []
+    assert entry.excludes == ()
+    assert _fold_of(repo, MACHINE_INPUT_LABEL) == expected.hexdigest()
+
+
+def test_a_single_tree_facility_carries_its_declaration(repo: Path) -> None:
+    """Without ``machine:`` the facility source is the machine root."""
+    facility = repo / "facility"
+    before = _fold_of(repo, "facility")
+    _declare(facility)
+
+    engines = _engine_entries(repo)
+    labels = [e.label for e in profile_inputs(_document(repo))]
+
+    assert [e.key for e in engines] == [
+        "facility/simulation/engines.yaml",
+        "facility/engines/foo/",
+        "facility/wheels/bar-0.1.0-py3-none-any.whl",
+    ]
+    at = labels.index("facility")
+    assert labels[at + 1] == ENGINE_DECLARATION_LABEL
+    assert _fold_of(repo, "facility") == before
+
+    _write(facility / "engines" / "foo" / "src" / "foo" / "__init__.py", "X = 2\n")
+    assert _fold_of(repo, "facility") == before
+
+
+def test_a_mounted_deployment_reads_no_declaration_from_its_content_root(repo: Path) -> None:
+    machine = _mount(repo)
+    _declare(repo / "facility")
+
+    assert _engine_entries(repo) == []
+
+    _declare(machine)
+    assert _engine_entries(repo)[0].key == "vendor/x/data/facility/simulation/engines.yaml"
+
+
+def test_a_link_in_a_declared_path_escaping_the_repository_is_named_once(
+    repo: Path, tmp_path: Path
+) -> None:
+    machine = _mount(repo)
+    _declare(machine)
+    escape = tmp_path / "escape"
+    escape.mkdir()
+    (machine / "engines" / "foo" / "linked").symlink_to(escape, target_is_directory=True)
+
+    outside_entries = inputs_outside_repository(_document(repo))
+
+    assert [(o.entry.label, o.link) for o in outside_entries] == [("engine:engines/foo", "linked")]
