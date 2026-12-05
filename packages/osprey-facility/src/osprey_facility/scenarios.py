@@ -44,9 +44,7 @@ import difflib
 import json
 from collections.abc import Iterator, Mapping, Set
 from datetime import time
-from importlib import metadata
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from osprey_connectors.relative_time import RelativeTimestamp
@@ -64,7 +62,6 @@ __all__ = [
     "check_scenario_engines",
     "check_scenario_events",
     "check_scenario_sessions",
-    "engine_plugin",
     "fault_roster",
     "map_fault_errors",
     "scenario_logbook",
@@ -239,28 +236,6 @@ class FaultRoster:
         return None
 
 
-def engine_plugin(name: str) -> ModuleType | None:
-    """The engine plug-in registered under ``name``, loaded.
-
-    The plug-in is resolved through the engines entry-point group
-    (:data:`osprey_connectors.simulation.engines.ENGINE_GROUP`); no engine code
-    is imported by name.
-
-    Args:
-        name: The engine name, a model record's ``engine``.
-
-    Returns:
-        The plug-in module; ``None`` when nothing is registered under ``name``.
-    """
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
-
-    engines = metadata.entry_points(group=ENGINE_GROUP)
-    if name not in engines.names:
-        return None
-    plugin: ModuleType = engines[name].load()
-    return plugin
-
-
 def fault_roster(
     model: Mapping[str, Any], channels: Mapping[str, Mapping[str, Any]]
 ) -> FaultRoster | None:
@@ -280,8 +255,10 @@ def fault_roster(
         ``fault_variables`` raises ``ValueError`` refuses the model: the
         roster has no slot and carries the text as its ``refusal``.
     """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
     name = str(model.get("engine"))
-    plugin = engine_plugin(name)
+    plugin = lookup_engine(name)
     if plugin is None:
         return None
     wiring = [

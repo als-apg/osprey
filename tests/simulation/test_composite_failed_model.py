@@ -14,6 +14,7 @@ import importlib.metadata
 import json
 import math
 import re
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -337,22 +338,25 @@ def _stub_build(model: str, wiring: Any, deck: Any, settings: Any, active: Any =
 
 
 STUB = SimpleNamespace(build=_stub_build, error_text=lambda exc: " ".join(str(exc).split()))
+#: The module name the ``stub`` engine's entry point loads :data:`STUB` from.
+STUB_MODULE = "_osprey_failed_model_stub_engine"
 
 
 @pytest.fixture
 def stub_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register :data:`STUB` as engine ``stub`` in the entry-point lookup."""
+    """Register :data:`STUB` as engine ``stub`` beside every engine this Python registers."""
+    monkeypatch.setitem(sys.modules, STUB_MODULE, STUB)
     real = importlib.metadata.entry_points
+    stub = importlib.metadata.EntryPoint(name="stub", value=STUB_MODULE, group=ENGINE_GROUP)
 
     def entry_points(**selection: Any) -> Any:
-        if selection == {"group": ENGINE_GROUP, "name": "stub"}:
-            return [SimpleNamespace(load=lambda: STUB)]
-        return real(**selection)
+        found = importlib.metadata.EntryPoints((*real(), stub))
+        return found.select(**selection) if selection else found
 
-    monkeypatch.setattr(composite_module, "metadata", SimpleNamespace(entry_points=entry_points))
+    monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
 
-def _stub_view(root: Path, settings: Mapping[str, Any] | None = None) -> Path:
+def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: str = "stub") -> Path:
     channels = [
         view_channel("M:RB", "M"),
         view_channel(FLAG, "M", value_type="bool"),
@@ -381,7 +385,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None) -> Path:
             "models": [
                 {
                     "name": "M",
-                    "engine": "stub",
+                    "engine": engine,
                     "served": True,
                     "settings": dict(settings or {}),
                     "deck": None,
@@ -433,6 +437,23 @@ def test_a_stub_that_never_built_reads_its_bool_and_enum_as_zero(tmp_path: Path)
     composite = _composite(_stub_view(tmp_path, {"fail": "the stub has no deck"}))
 
     assert composite.get([FLAG, MODE]) == {FLAG: "FALSE", MODE: "IDLE"}
+    assert composite.output_severity([FLAG, MODE]) == {
+        FLAG: {"condition": "udf"},
+        MODE: {"condition": "udf"},
+    }
+    assert composite.get("T:SP") == 5.0
+
+
+@pytest.mark.usefixtures("stub_engine")
+def test_a_model_whose_engine_nothing_registers_is_failed_naming_the_group(
+    tmp_path: Path,
+) -> None:
+    composite = _composite(_stub_view(tmp_path, engine="unregistered"))
+
+    status = composite.status("M")
+
+    assert "'unregistered'" in status
+    assert ENGINE_GROUP in status
     assert composite.output_severity([FLAG, MODE]) == {
         FLAG: {"condition": "udf"},
         MODE: {"condition": "udf"},

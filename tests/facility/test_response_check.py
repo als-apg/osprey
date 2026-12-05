@@ -679,7 +679,7 @@ def test_of_two_correctors_only_the_one_with_no_solve_is_left_out(
 
     def responses() -> dict[tuple[str, float], dict[str, float] | None]:
         return response_check._responses(
-            response_check._engine("pyat"),
+            response_check._engine(model),
             facility / model["deck"],
             list(model["wiring"]),
             model.get("settings"),
@@ -716,7 +716,7 @@ def test_a_corrector_the_engine_refuses_stays_loud(
         ValueError, match="corrector NOT:A:SETPOINT is not a wired setpoint on an element"
     ):
         response_check._responses(
-            response_check._engine("pyat"),
+            response_check._engine(model),
             facility / model["deck"],
             list(model["wiring"]),
             model.get("settings"),
@@ -849,3 +849,123 @@ def test_a_deck_property_corrector_block_exits_0_and_counts_its_rows_unwired(
         + f"({n} unwired, 0 no width, 0 unsolved, 0 table calibration)\n",
     )
     assert "The response check cannot run." not in result.stderr
+
+
+# -- an engine the bound route lacks ------------------------------------------------
+
+
+def _bound_route() -> Any:
+    from osprey_connectors.simulation.engine_runtime import EngineRoute, parse_inventory
+
+    inventory = parse_inventory(
+        {"protocol": 1, "osprey": "1", "connectors": "1", "engines": {}, "registrants": {}}
+    )
+    return EngineRoute(
+        key="engine-image+digest",
+        image="engine-image",
+        inventory=inventory,
+        declared={},
+        declared_packages=(),
+        mounts=(),
+        launcher=lambda route: ["true"],
+    )
+
+
+def test_with_no_route_an_unregistered_engine_is_todays_key_error() -> None:
+    """Nothing declared: the check's absent engine stays the bare lookup failure."""
+    with pytest.raises(KeyError, match="no-such-engine"):
+        response_check._engine({"name": "M", "engine": "no-such-engine"})
+
+
+def test_while_a_route_is_bound_an_unregistered_engine_is_engine_missing() -> None:
+    from osprey_connectors.simulation.engine_runtime import engine_route
+    from osprey_facility.errors import FacilityBuildError
+
+    with engine_route(_bound_route()), pytest.raises(FacilityBuildError) as stopped:
+        response_check._engine({"name": "M", "engine": "no-such-engine"})
+
+    assert stopped.value.kind == "engine-missing"
+    assert stopped.value.record_id == "M"
+    assert stopped.value.record_kind == "model"
+    assert "no-such-engine" in stopped.value.detail
+    assert "engine-image" in stopped.value.detail
+
+
+def test_a_bound_route_still_finds_a_registered_engine() -> None:
+    from osprey_connectors.simulation.engine_runtime import engine_route, lookup_engine
+
+    with engine_route(_bound_route()):
+        assert response_check._engine({"name": "M", "engine": "pyat"}) is lookup_engine("pyat")
+
+
+def _scenario_document(engine: str) -> dict[str, Any]:
+    return {
+        "channels": [
+            {"id": "M:CMD", "role": "setpoint", "value_type": "float"},
+            {"id": "M:RB", "role": "readback", "value_type": "float"},
+        ],
+        "models": [
+            {
+                "name": "M",
+                "engine": engine,
+                "wiring": [
+                    {"id": "w1", "address": "M:CMD", "element": "E"},
+                    {"id": "w2", "address": "M:RB", "element": "E"},
+                ],
+            }
+        ],
+        "scenarios": [
+            {"name": "drift", "faults": {"M": {"M:CMD": {"offset": 1.0}}}},
+            {"name": "creep", "faults": {"M": {"M:RB": {"offset": 2.0}}}},
+        ],
+    }
+
+
+def _kinds(document: dict[str, Any]) -> list[tuple[str, str]]:
+    from osprey_facility.validate import check_records
+
+    return [(stop.kind, stop.record_id) for stop in check_records(document)]
+
+
+def test_with_nothing_declared_a_scenario_fault_on_an_absent_engine_stops_as_today() -> None:
+    """No route bound: the scenario check's stop list is exactly today's, no engine-missing."""
+    today = _kinds(_scenario_document("no-such-engine"))
+
+    assert ("engine-missing", "M") not in today
+
+
+def test_while_a_route_is_bound_a_scenario_fault_on_an_absent_engine_is_engine_missing() -> None:
+    """The silent skip becomes one named stop on the model, however many faults name it."""
+    from osprey_connectors.simulation.engine_runtime import engine_route
+
+    document = _scenario_document("no-such-engine")
+    today = _kinds(document)
+    with engine_route(_bound_route()):
+        routed = _kinds(document)
+
+    assert sorted(routed) == sorted([*today, ("engine-missing", "M")])
+
+
+def test_a_texture_models_scenario_fault_is_unchanged_by_a_bound_route() -> None:
+    from osprey_connectors.simulation.engine_runtime import engine_route
+    from osprey_facility import TEXTURE
+
+    document = _scenario_document(TEXTURE)
+    today = _kinds(document)
+    with engine_route(_bound_route()):
+        routed = _kinds(document)
+
+    assert routed == today
+    assert ("engine-missing", "M") not in routed
+
+
+def test_a_model_naming_no_engine_is_unchanged_by_a_bound_route() -> None:
+    from osprey_connectors.simulation.engine_runtime import engine_route
+
+    document = _scenario_document("unused")
+    del document["models"][0]["engine"]
+    today = _kinds(document)
+    with engine_route(_bound_route()):
+        routed = _kinds(document)
+
+    assert routed == today

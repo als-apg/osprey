@@ -21,6 +21,7 @@ import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -4051,3 +4052,153 @@ def test_a_tree_without_limits_builds(tmp_path: Path) -> None:
     root = write_tree(tmp_path / "facility", plain_tree())
     assert not (root / "limits.yaml").exists()
     assert "limits" not in build_facility(root, project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS)
+
+
+# --- the prepare contract ----------------------------------------------------------
+
+
+def _engine_module(name: str) -> Any:
+    from importlib.metadata import entry_points
+
+    from osprey_connectors.simulation.engines import ENGINE_GROUP
+
+    return entry_points(group=ENGINE_GROUP)[name].load()
+
+
+def _prepare_sr_returns(monkeypatch: pytest.MonkeyPatch, returned: Any) -> None:
+    """Make ``pyat.prepare`` return ``returned`` for model SR, as written otherwise."""
+    pyat = _engine_module("pyat")
+    original = pyat.prepare
+
+    def prepare(deck: Any, settings: Any, *, model: str | None = None) -> Any:
+        if model == "SR":
+            return returned
+        return original(deck, settings, model=model)
+
+    monkeypatch.setattr(pyat, "prepare", prepare)
+
+
+@pytest.mark.parametrize(
+    ("returned", "detail"),
+    [
+        (SimpleNamespace(solve="periodic"), "no `length_m`"),
+        (SimpleNamespace(length_m=12.0), "no `solve`"),
+        (SimpleNamespace(solve=1, length_m=12.0), "`solve` 1, which is not a str"),
+        (
+            SimpleNamespace(solve="periodic", length_m="12"),
+            "`length_m` '12', which is not a number of metres",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=0.0),
+            "`length_m` 0.0, which is not a finite number > 0",
+        ),
+        (
+            SimpleNamespace(solve="periodic", length_m=float("nan")),
+            "`length_m` nan, which is not a finite number > 0",
+        ),
+        (None, "no `solve`"),
+    ],
+    ids=["no-length", "no-solve", "solve-int", "length-str", "length-zero", "length-nan", "none"],
+)
+def test_a_prepare_return_off_the_contract_stops_engine_invalid(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, returned: Any, detail: str
+) -> None:
+    pytest.importorskip("at")
+    _prepare_sr_returns(monkeypatch, returned)
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        build_facility(
+            write_tree(tmp_path / "facility", deck_tree()),
+            project_name=PROJECT,
+            extra_checks=FRAMEWORK_CHECKS,
+        )
+
+    assert stopped.value.format_message() == (
+        f"facility: engine-invalid: model SR — the prepare of engine pyat for model SR returns "
+        f"{detail}; fix: make `pyat.prepare` return solve and length_m"
+    )
+
+
+def test_a_prepare_return_carrying_more_builds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pytest.importorskip("at")
+    pyat = _engine_module("pyat")
+    original = pyat.prepare
+    lengths: dict[str, float] = {}
+
+    def prepare(deck: Any, settings: Any, *, model: str | None = None) -> Any:
+        prepared = original(deck, settings, model=model)
+        if model != "SR":
+            return prepared
+        lengths["SR"] = prepared.length_m
+        # An int length and further fields are inside the contract.
+        return SimpleNamespace(solve="periodic", length_m=int(prepared.length_m) or 1, extra=1)
+
+    monkeypatch.setattr(pyat, "prepare", prepare)
+
+    document = build_facility(
+        write_tree(tmp_path / "facility", deck_tree()),
+        project_name=PROJECT,
+        extra_checks=FRAMEWORK_CHECKS,
+    )
+
+    sr = next(record for record in document["models"] if record["name"] == "SR")
+    assert sr["periodic"] is True
+    assert sr["length"] == float(int(lengths["SR"]) or 1)
+
+
+def test_a_deckless_model_is_never_prepared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def prepare(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("prepare called for a deckless model")
+
+    monkeypatch.setattr(_engine_module("pyat"), "prepare", prepare)
+    tree = _plain(put("simulation/models.yaml", [NO_DECK]))()
+
+    document = build_facility(
+        write_tree(tmp_path / "facility", tree), project_name=PROJECT, extra_checks=FRAMEWORK_CHECKS
+    )
+
+    assert "optics" in [record["name"] for record in document["models"]]
+
+
+def test_a_deck_on_the_injection_engine_stops_with_the_engines_text(tmp_path: Path) -> None:
+    pytest.importorskip("at")
+    tree = _deck(
+        on_model("SR", lambda record: record.update(engine="injection", wiring=[])),
+    )()
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        build_facility(
+            write_tree(tmp_path / "facility", tree),
+            project_name=PROJECT,
+            extra_checks=FRAMEWORK_CHECKS,
+        )
+
+    assert stopped.value.kind == "engine-invalid"
+    assert "the injection engine reads no deck" in str(stopped.value)
+
+
+def test_preparing_a_deck_on_the_injection_engine_keeps_the_engines_stop(tmp_path: Path) -> None:
+    """The prepare step itself: the engine's own stop, never an ``AttributeError``."""
+    from osprey_facility import compute
+
+    run = compute._Run(
+        document={
+            "models": [
+                {"name": "CHAIN", "engine": "injection", "deck": "simulation/decks/sr.json"},
+                {"name": "QUIET", "engine": "injection"},
+            ]
+        },
+        facility_dir=tmp_path,
+        fixes=[],
+    )
+
+    assert compute._prepare_decks(run) == {}
+    (stop,) = run.errors
+    assert stop.format_message() == (
+        "facility: engine-invalid: model CHAIN — the injection engine reads no deck, so it "
+        "prepares none; fix: drop the model's deck"
+    )

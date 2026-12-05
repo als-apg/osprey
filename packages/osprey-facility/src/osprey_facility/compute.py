@@ -59,7 +59,6 @@ import copy
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -380,15 +379,12 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
     Returns:
         Every stop, in model and declared order.
     """
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
-
     models, owners = _models_and_owners(document)
     channels = {
         str(channel.get("id"))
         for channel in document.get("channels") or []
         if isinstance(channel, Mapping)
     }
-    engines = metadata.entry_points(group=ENGINE_GROUP)
     errors: list[FacilityBuildError] = []
     graph: dict[str, list[str]] = {}
     via: dict[tuple[str, str], str] = {}
@@ -437,17 +433,19 @@ def check_model_inputs(document: Mapping[str, Any]) -> list[FacilityBuildError]:
                 graph.setdefault(name, []).append(producer)
                 via.setdefault((name, producer), address)
             accepted.append(record)
-        errors.extend(_engine_input_stops(model, accepted, engines))
+        errors.extend(_engine_input_stops(model, accepted))
     errors.extend(_input_cycles(models, graph, via))
     return errors
 
 
 def _engine_input_stops(
-    model: Mapping[str, Any], accepted: Sequence[Mapping[str, Any]], engines: Any
+    model: Mapping[str, Any], accepted: Sequence[Mapping[str, Any]]
 ) -> list[FacilityBuildError]:
-    if not accepted or model["engine"] not in engines.names:
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
+    engine = lookup_engine(model["engine"]) if accepted else None
+    if engine is None:
         return []
-    engine = engines[model["engine"]].load()
     if not callable(getattr(engine, "take_inputs", None)):
         addresses = ", ".join(f"`{record.get('address')}`" for record in accepted)
         return [
@@ -544,22 +542,37 @@ def check_served_inputs(
 
 
 def _prepare_decks(run: _Run) -> dict[str, _Deck]:
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_connectors.simulation.engines import PrepareContractError, prepared_facts
 
-    engines = metadata.entry_points(group=ENGINE_GROUP)
     decks: dict[str, _Deck] = {}
     for model in run.document.get("models", []):
         if "deck" not in model:
             continue
-        engine = engines[model["engine"]].load()
+        name = model["engine"]
+        engine = lookup_engine(name)
+        if engine is None:
+            # The wiring stage stops a model whose engine nothing registers.
+            continue
         path = run.facility_dir / model["deck"]
         try:
             prepared = engine.prepare(path, model.get("settings"), model=model["name"])
+            facts = prepared_facts(prepared, engine=name, model=model["name"])
         except FacilityBuildError as stop:
             run.errors.append(stop)
             continue
+        except PrepareContractError as broken:
+            run.stop(
+                "engine-invalid",
+                "model",
+                model["name"],
+                stating_files(model, None, _MODELS_FILE),
+                str(broken),
+                f"make `{name}.prepare` return solve and length_m",
+            )
+            continue
         decks[model["name"]] = _Deck(
-            model["name"], path, engine, prepared.solve == _PERIODIC, float(prepared.length_m)
+            model["name"], path, engine, facts.solve == _PERIODIC, facts.length_m
         )
     return decks
 

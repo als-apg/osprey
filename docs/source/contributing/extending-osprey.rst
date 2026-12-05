@@ -315,9 +315,10 @@ What a plug-in is given and asked for:
 - **Registration.** A plug-in is a module registered under the
   ``osprey_connectors.simulation.engines`` entry-point group in its package's
   own ``pyproject.toml``, under the name a model record's ``engine`` gives.
-  ``osprey_connectors.simulation.engines.ENGINE_GROUP`` holds that name. The
-  composite looks it up with ``metadata.entry_points(group=ENGINE_GROUP,
-  name=...)``; an engine no package registers fails that model.
+  ``osprey_connectors.simulation.engines.ENGINE_GROUP`` holds that name. Every
+  reader looks it up through
+  ``osprey_connectors.simulation.engine_runtime.lookup_engine``; an engine no
+  package registers fails that model.
 - **Build-time contract.** ``osprey build`` calls four pure functions of the
   module, none of which builds a model:
 
