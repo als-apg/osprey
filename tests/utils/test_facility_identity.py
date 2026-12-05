@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from osprey.utils.facility import facility_identity, facility_name
+from osprey.utils.facility import facility_identity, facility_name, facility_sentence
 from osprey_facility.errors import FacilityFileError
 from osprey_facility.validate import FACILITY_HEADER
 from tests._facility_file import write_facility_document
@@ -174,3 +174,55 @@ def test_the_facility_file_error_lives_with_the_facility_errors() -> None:
     assert issubclass(FacilityFileError, ValueError)
     assert FacilityFileError.__module__ == "osprey_facility.errors"
     assert "FacilityFileError" not in identity_module.__all__
+
+
+def test_the_facility_sentence_says_the_name_and_the_description(tmp_path: Path):
+    _write_facility_file(
+        tmp_path,
+        {"code": "demo", "name": "Demo Lab", "description": "A test stand\n  with two loops"},
+    )
+
+    assert facility_sentence(tmp_path, "other-project") == (
+        "The facility is Demo Lab: A test stand with two loops."
+    )
+
+
+def test_the_facility_sentence_keeps_the_descriptions_own_full_stop(tmp_path: Path):
+    _write_facility_file(
+        tmp_path, {"code": "demo", "name": "Demo Lab", "description": "A demonstration."}
+    )
+
+    assert facility_sentence(tmp_path) == "The facility is Demo Lab: A demonstration."
+
+
+def test_the_facility_sentence_without_a_description_says_the_name(tmp_path: Path):
+    _write_facility_file(tmp_path, {"code": "demo", "name": "Demo Lab"})
+
+    assert facility_sentence(tmp_path) == "The facility is Demo Lab."
+    assert facility_sentence(tmp_path / "absent", "my-project") == "The facility is my-project."
+
+
+def test_no_identity_is_no_facility_sentence(tmp_path: Path):
+    assert facility_sentence(tmp_path) == ""
+
+
+def test_an_unreadable_file_is_no_facility_sentence_and_is_logged(tmp_path: Path, caplog):
+    (tmp_path / "facility.json").write_text("{not json", encoding="utf-8")
+
+    assert facility_sentence(tmp_path, "demo") == ""
+    (said,) = [record.getMessage() for record in caplog.records]
+    assert "facility.json" in said and "not JSON" in said
+
+
+@pytest.mark.foreign_header
+def test_a_v3_facility_file_is_no_facility_sentence_and_the_warning_names_the_rebuild(
+    tmp_path: Path, caplog
+):
+    write_facility_document(
+        tmp_path,
+        {"identity": {"code": "demo", "name": "Demo Lab", "description": "A demonstration."}},
+        schema="osprey.facility.facility/3",
+    )
+
+    assert facility_sentence(tmp_path, "demo") == ""
+    assert "rebuild with osprey build" in caplog.text
