@@ -13,6 +13,7 @@ import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from claude_agent_sdk import TextBlock, ThinkingBlock, ToolUseBlock
@@ -53,6 +54,10 @@ PLANS: dict[str, list[tuple]] = {}
 # server — lets a test assert the agent seam actually received each turn.
 OBSERVED_PROMPTS: list[str] = []
 
+# What the permission callback returned for each ("ask", ...) step, in order: the
+# SDK's allow or deny result, appended once the operator has answered the card.
+ASK_RESULTS: list = []
+
 # A gate the fake awaits on a ("gate",) step; POST /__test__/release opens it.
 # Reassigned fresh per server (unbound to any loop until the server loop awaits
 # it) so it never leaks a previous test's event loop.
@@ -77,6 +82,7 @@ def _reset_fake_state() -> None:
     global _RELEASE_GATE
     PLANS.clear()
     OBSERVED_PROMPTS.clear()
+    ASK_RESULTS.clear()
     _PTY_SPAWNS.clear()
     _CLIENTS.clear()
     _RELEASE_GATE = asyncio.Event()
@@ -93,6 +99,10 @@ class _FakeSDKClient:
       ("text", md)      one text block (markdown) → a ``text`` event
       ("thinking",)     one thinking block        → drives the activity line
       ("tool_use", nm)  one tool_use block        → activity line phrase for <nm>
+      ("ask", nm, inp)  one tool_use block for <nm> with input <inp>, then the
+                        permission callback the session handed the SDK: blocks
+                        until the operator answers the card, and records the
+                        answer in ``ASK_RESULTS``
       ("system", sub)   a system message
       ("gate",)         block until POST /__test__/release
       ("hang",)         block until the reader is cancelled (Stop tests)
@@ -144,6 +154,14 @@ class _FakeSDKClient:
                 yield assistant_message([ThinkingBlock(thinking, "sig")])
             elif kind == "tool_use":
                 yield assistant_message([ToolUseBlock("tu_1", step[1], {})])
+            elif kind == "ask":
+                tool, tool_input = step[1], step[2]
+                tool_use_id = f"tu_ask_{len(ASK_RESULTS) + 1}"
+                yield assistant_message([ToolUseBlock(tool_use_id, tool, tool_input)])
+                context = SimpleNamespace(
+                    tool_use_id=tool_use_id, suggestions=[], decision_reason=None
+                )
+                ASK_RESULTS.append(await self.options.can_use_tool(tool, tool_input, context))
             elif kind == "system":
                 yield system_message(step[1])
             elif kind == "gate":

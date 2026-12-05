@@ -23,7 +23,10 @@ markdown/sanitiser globals and the SSE transport against a live event stream:
  11. a second tab holding the session gets the refusal in words;
  12. a panel citation in a streamed answer opens the KNOWLEDGE tile on the
      cited concept — the one companion panel this module serves for real, the
-     okf panel over its own fixture bundle.
+     okf panel over its own fixture bundle;
+ 13. an approval card, for a tool call or a plan, is answered by its buttons
+     alone: Enter on the card or in the composer posts no answer, and the Allow
+     button answers by a click and from the keyboard.
 
 Harness: the panels-browser ``_live_server`` machinery (a real uvicorn server on
 a background thread, with ``_load_web_config``/``_load_panel_config``/
@@ -54,6 +57,7 @@ Skips cleanly when the chromium headless binary is not installed.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
@@ -69,6 +73,7 @@ from tests.interfaces._browser import (
     wait_for_pointer,
 )
 from tests.interfaces.web_terminal._chat_server import (
+    ASK_RESULTS,
     OBSERVED_PROMPTS,
     PLANS,
     live_chat_server,
@@ -1186,5 +1191,174 @@ def test_replayed_turns_show_their_thinking_collapsed(tmp_path, chromium_browser
         expect(hidden).to_have_class(re.compile(r"\bempty\b"))
         expect(hidden.locator(".op-row-head")).to_be_disabled()
         expect(page.locator(f"{_OP} .op-tools")).to_have_count(0)
+
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# 13. An approval card is answered by its buttons alone
+# ---------------------------------------------------------------------------
+
+#: Per card kind: the prompt that raises it, the tool the agent asks for and its
+#: input, the card text an operator clicks to read or select, and the label of
+#: the button that allows.
+_APPROVALS = {
+    "tool": (
+        "set the corrector",
+        "mcp__controls__channel_write",
+        {"channel": "SR:C01:HCM1:SP", "value": 9.5},
+        ".op-card-input",
+        "Allow",
+    ),
+    "plan": (
+        "plan the correction",
+        "ExitPlanMode",
+        {"plan": "1. Read the orbit.\n2. Set the corrector."},
+        ".op-card-plan",
+        "Approve plan",
+    ),
+}
+
+
+def _arm_writes(tmp_path) -> None:
+    """Give the project the server is about to serve a render that allows writes.
+
+    Without one a channel write is refused by the tier and no card is raised.
+    """
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    (project / "config.yml").write_text("control_system:\n  writes: allowed\n", encoding="utf-8")
+
+
+def _raise_approval(page: Page, kind: str):
+    """Send the prompt whose turn asks for approval; return the pending card and its posts.
+
+    The posts list fills with the decision of every ``POST …/permission`` the
+    page sends from here on: the body without the id of the request it answers.
+    """
+    prompt, tool, tool_input, _text, _label = _APPROVALS[kind]
+    PLANS[prompt] = [
+        ("ask", tool, tool_input),
+        ("text", "after the approval"),
+        ("result",),
+    ]
+    posts: list[dict] = []
+
+    def note(request) -> None:
+        if request.method == "POST" and urlsplit(request.url).path.endswith("/permission"):
+            body = json.loads(request.post_data or "{}")
+            body.pop("request_id", None)
+            posts.append(body)
+
+    page.on("request", note)
+    _send(page, prompt)
+    card = page.locator(f'{_OP} .op-approval[data-state="pending"]')
+    expect(card).to_be_visible(timeout=10_000)
+    return card, posts
+
+
+def _expect_unanswered(page: Page, card, posts: list[dict]) -> None:
+    """The card is still waiting and the page has posted no answer."""
+    # Long enough for a keydown handler's fetch to leave the page.
+    page.wait_for_timeout(500)
+    assert posts == []
+    assert ASK_RESULTS == []
+    expect(card).to_be_visible()
+
+
+def _expect_allowed(page: Page, posts: list[dict]) -> None:
+    """One plain allow was posted, the agent got it, and the turn went on."""
+    expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
+        "after the approval", timeout=10_000
+    )
+    assert posts == [{"allow": True}]
+    assert [type(result).__name__ for result in ASK_RESULTS] == ["PermissionResultAllow"]
+
+
+def _focused(page: Page) -> str:
+    """The focused element, as its tag and — for a button — its label."""
+    return page.evaluate(
+        """() => {
+          const el = document.activeElement;
+          if (!el) return '';
+          return el.tagName === 'BUTTON' ? `BUTTON ${el.textContent.trim()}` : el.tagName;
+        }"""
+    )
+
+
+@pytest.mark.parametrize("kind", ["tool", "plan"])
+def test_enter_on_an_approval_card_answers_nothing(tmp_path, chromium_browser, kind):
+    """Enter with focus on the card or its text posts no answer; a click on Allow does.
+
+    An operator who clicks the card's text to read or select it has moved focus
+    to the card. What they type next, and the Enter that ends it, is not a
+    decision.
+    """
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+        _prompt, _tool, _input, text, label = _APPROVALS[kind]
+
+        card.locator(text).click()
+        assert _focused(page) == "SECTION"
+        page.keyboard.type("no wait")
+        page.keyboard.press("Enter")
+        _expect_unanswered(page, card, posts)
+
+        card.get_by_role("button", name=label, exact=True).click()
+        _expect_allowed(page, posts)
+
+        page.close()
+
+
+@pytest.mark.parametrize("kind", ["tool", "plan"])
+def test_enter_in_the_composer_leaves_a_pending_approval_unanswered(
+    tmp_path, chromium_browser, kind
+):
+    """A card that appears while the operator types takes no focus and no Enter.
+
+    Focus stays in the composer, so the message typed there is queued for the
+    turn's end and the card keeps waiting.
+    """
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+
+        assert _focused(page) == "TEXTAREA"
+        _send(page, "yes go ahead")
+        expect(page.locator(f"{_OP} .op-queued")).to_be_visible()
+        _expect_unanswered(page, card, posts)
+        assert _focused(page) == "TEXTAREA"
+
+        page.close()
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("tool", "Enter"), ("tool", "Space"), ("plan", "Enter")],
+)
+def test_allow_button_answers_from_the_keyboard(tmp_path, chromium_browser, kind, key):
+    """Tab reaches the card's buttons in visual order, and the focused Allow allows."""
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+        _prompt, _tool, _input, text, label = _APPROVALS[kind]
+        buttons = card.locator("button").all_inner_texts()
+        assert buttons[-1] == label
+
+        # From the card, Tab walks its buttons in order and ends on Allow.
+        card.locator(text).click()
+        walked = []
+        for _ in buttons:
+            page.keyboard.press("Tab")
+            walked.append(_focused(page))
+        assert walked == [f"BUTTON {name}" for name in buttons]
+        assert posts == []
+
+        page.keyboard.press(key)
+        _expect_allowed(page, posts)
 
         page.close()
