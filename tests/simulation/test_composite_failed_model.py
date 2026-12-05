@@ -350,8 +350,9 @@ def stub_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     stub = importlib.metadata.EntryPoint(name="stub", value=STUB_MODULE, group=ENGINE_GROUP)
 
     def entry_points(**selection: Any) -> Any:
-        found = importlib.metadata.EntryPoints((*real(), stub))
-        return found.select(**selection) if selection else found
+        if selection.get("group") != ENGINE_GROUP:
+            return real(**selection)
+        return importlib.metadata.EntryPoints((*real(**selection), stub)).select(**selection)
 
     monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
