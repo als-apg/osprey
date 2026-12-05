@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from osprey.services.virtual_accelerator.serving import array_put
-from osprey.services.virtual_accelerator.serving.array_put import filled
+from osprey.services.virtual_accelerator.serving.array_put import filled, miscount
 
 LENGTH = 5
 
@@ -114,6 +114,19 @@ class TestEveryOtherPutIsHandedOnUnchanged:
         whole = filled([4, 5], LENGTH, np.int32)
 
         assert (whole.dtype, whole.tolist()) == (np.int32, [4, 5, 0, 0, 0])
+
+
+class TestAnArrayOfAnotherCountIsNamed:
+    @pytest.mark.parametrize("count", [0, LENGTH + 1, 3 * LENGTH])
+    def test_an_array_of_another_count_has_a_cause(self, count: int) -> None:
+        assert miscount(np.zeros(count), LENGTH) == f"expected {LENGTH} values, got {count}"
+
+    def test_an_array_of_the_length_has_none(self) -> None:
+        assert miscount(np.zeros(LENGTH), LENGTH) is None
+
+    @pytest.mark.parametrize("value", [1.5, "text", [1.0, 2.0], None])
+    def test_what_is_no_array_has_none(self, value: Any) -> None:
+        assert miscount(value, LENGTH) is None
 
 
 def test_the_module_imports_no_server_library() -> None:

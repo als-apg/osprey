@@ -8,3 +8,6 @@ more elements than the channel holds. Two differences from a real array record
 remain: the channel keeps its fixed length, so a PVAccess client reads the
 zeros too where a record gives it the put elements alone, and a longer put
 over PVAccess is refused whole here where a record cuts it to its length.
+
+A PVAccess put of another element count than the channel's that is not filled
+is refused where it enters the server; before, it ended the server's run loop.

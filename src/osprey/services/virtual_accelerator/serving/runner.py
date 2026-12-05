@@ -106,7 +106,7 @@ from lume_pva_apg.runner import Runner
 from p4p import Value
 from p4p.server.thread import SharedPV
 
-from osprey.services.virtual_accelerator.serving.array_put import filled
+from osprey.services.virtual_accelerator.serving.array_put import filled, miscount
 from osprey.services.virtual_accelerator.serving.health import write_document
 from osprey.services.virtual_accelerator.serving.model_rpc import REPLY_TYPE, RPC_PV
 from osprey.services.virtual_accelerator.serving.model_rpc_handler import (
@@ -1048,7 +1048,34 @@ class ModelRunner(Runner):
         """Queue an item; a put the driver is handing on is closed in the record by its pass."""
         if self._put_recorder is not None:
             done = self._put_recorder.enqueue(values, done)
+        cause = self._array_miscount(values)
+        if cause is not None:
+            # Refused here: the pass gives a PVAccess array its channel's shape
+            # before the model sees it, and one that cannot take it ends the pass.
+            LOG.warning("Put refused: %s", cause)
+            if done is not None:
+                done(cause)
+            return
         super()._enqueue(values, done, reset, **kwargs)
+
+    def _array_miscount(self, values: dict[str, Any]) -> str | None:
+        """Why a PVAccess array among ``values`` cannot be held by its channel, if one cannot."""
+        for name, item in values.items():
+            value = item.get("value") if isinstance(item, dict) else item
+            if not isinstance(value, Value):
+                continue
+            variable = self.model.supported_variables.get(name)
+            shape = getattr(variable, "shape", None)
+            if not isinstance(variable, NDVariable) or shape is None or len(shape) != 1:
+                continue
+            try:
+                raw = value["value"]
+            except (KeyError, TypeError):
+                continue
+            cause = miscount(raw, shape[0])
+            if cause is not None:
+                return f"{name}: {cause}"
+        return None
 
     def _clamp_write(self, variable: Any, value: Any) -> Any:
         """The stock clamp, after a short put to a numeric array is filled to its length.

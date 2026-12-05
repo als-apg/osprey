@@ -647,7 +647,11 @@ class TestAnArrayPut:
         with _pva(at_start) as pva, pytest.raises(RemoteError):
             pva.put(WAVE, {"value": [1.0] * (WAVE_SIZE + 1)}, timeout=CA_TIMEOUT_S)
 
+        # refused, and the server serves on: the next put is taken
+        assert at_start.alive()
         assert _read_all() == START
+        told, _puts = _put(at_start, WAVE, [1.0, 2.0])
+        assert told
 
     def test_an_array_with_an_element_that_is_no_number_is_refused(self, at_start: _Served) -> None:
         _told, puts = _put(at_start, WAVE, [1.0, 2.0, math.nan, 4.0, 5.0, 6.0])
