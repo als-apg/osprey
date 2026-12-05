@@ -205,7 +205,7 @@ def test_an_unstable_active_quadrupole_fails_sr_with_the_solve_error(
 
 
 @pytest.mark.slow
-async def test_a_live_quadrupole_write_that_destabilises_the_orbit_is_refused(
+async def test_a_live_quadrupole_write_that_destabilises_the_orbit_lands_and_alarms_the_readings(
     demo_view: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raised = _record_solve_errors(monkeypatch)
@@ -214,16 +214,39 @@ async def test_a_live_quadrupole_write_that_destabilises_the_orbit_is_refused(
     assert composite is not None
     setpoints = _sr_setpoints(demo_view)
     before = composite.held(setpoints)
-    journal = simulation_state_dir(demo_view) / "inprocess" / "writes.json"
+    readbacks = _sr_float_readbacks(demo_view)
 
     result = await connector.write_channel(QUADRUPOLE, UNSTABLE_CURRENT)
+    reading = await connector.read_channel(BPM_X)
+    setpoint = await connector.read_channel(QUADRUPOLE)
+    status = model_status(connector, "SR")
+    alarmed = composite.output_severity([*readbacks, *setpoints])
+    nan_readbacks = {
+        address for address, value in composite.get(readbacks).items() if math.isnan(value)
+    }
 
-    assert result.outcome is WriteOutcome.REFUSED
+    restored = await connector.write_channel(QUADRUPOLE, before[QUADRUPOLE])
+    after = await connector.read_channel(BPM_X)
+
+    # The write landed: the supply holds what it was told, and nothing else moved.
+    assert result.outcome is WriteOutcome.CONFIRMED
+    assert composite.held(setpoints) == before  # restored below; read after the second write
+    assert setpoint.value == UNSTABLE_CURRENT
+    assert setpoint.metadata.alarm_severity is None
+    # The model is not failed; its status carries the solve's own reason.
     assert raised
-    assert result.error_message == str(raised[-1])
-    assert composite.held(setpoints) == before
+    assert status == str(raised[0])
+    # A reading with no value carries the undefined alarm, and only such a reading.
+    assert math.isnan(reading.value)
+    assert reading.metadata.alarm_severity == 3
+    assert BPM_X in nan_readbacks
+    assert alarmed == dict.fromkeys(nan_readbacks, {"condition": "udf"})
+    # The next good pass clears it.
+    assert restored.outcome is WriteOutcome.CONFIRMED
+    assert math.isfinite(after.value)
+    assert after.metadata.alarm_severity is None
     assert model_status(connector, "SR") == "ok"
-    assert not journal.exists()
+    assert composite.output_severity([*readbacks, *setpoints]) == {}
     await connector.disconnect()
 
 
@@ -438,6 +461,27 @@ def test_a_stub_that_never_built_reads_its_bool_and_enum_as_zero(tmp_path: Path)
         MODE: {"condition": "udf"},
     }
     assert composite.get("T:SP") == 5.0
+
+
+@pytest.mark.usefixtures("stub_engine")
+def test_readings_named_with_no_reason_are_alarmed_and_the_status_stays_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stated: list[tuple[str | None, frozenset[str]] | None] = [(None, frozenset({"M:RB"}))]
+    monkeypatch.setattr(STUB, "undefined", lambda model: stated[0], raising=False)
+    composite = _composite(_stub_view(tmp_path))
+
+    # No reason: the model serves what it is configured to serve.
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {"M:RB": {"condition": "udf"}}
+    # The same readings with a reason put it on the status.
+    stated[0] = ("no solve for these settings", frozenset({"M:RB"}))
+    assert composite.status("M") == "no solve for these settings"
+    assert composite.output_severity(["M:RB", FLAG]) == {"M:RB": {"condition": "udf"}}
+    # Nothing named: no condition, and the status is the model's own.
+    stated[0] = None
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {}
 
 
 @pytest.mark.usefixtures("stub_engine")

@@ -26,6 +26,8 @@ These functions read a deck -- a lattice file pyAT loads with
 * :func:`polynomial_kicks` copies a deck so named kick elements carry their
   kicks as dipole polynomials;
 * :func:`error_text` gives the one line a failed build or solve reports;
+* :func:`undefined` says why a built model has no solve as it stands, and
+  which readings have no value meanwhile;
 * :func:`readout` turns solved monitor positions into what each monitor
   reports;
 * :func:`served_settings` names the files a model's settings state beside
@@ -112,6 +114,7 @@ __all__ = [
     "served_settings",
     "start_values",
     "take_inputs",
+    "undefined",
 ]
 
 #: The ``pyat`` settings key that makes the model's copy of the deck radiate.
@@ -1343,6 +1346,22 @@ def emitted(model: LUMEModel) -> list[str]:
     return model.emitted() if isinstance(model, TurnByTurnModel) else []
 
 
+def undefined(model: LUMEModel) -> tuple[str | None, frozenset[str]] | None:
+    """Why the model as it stands has no solve, and the readings with no value meanwhile.
+
+    Returns:
+        ``None`` while the model's last solve stands. Without a closed orbit,
+        what the closed-orbit solve said and the addresses of every monitor
+        reading and every readback of the tunes or the chromaticity, each NaN
+        until a write brings the closed orbit back. A turn-by-turn ring, which
+        is built to serve without a closed orbit, gives ``None`` for the
+        reason: its status stays as it is, and the same readings are named.
+    """
+    from osprey.simulation.engines.pyat_model import PyATLatticeModel
+
+    return model.undefined() if isinstance(model, PyATLatticeModel) else None
+
+
 def _description(
     role: str, plane: str | None, kind: str | None, refresh: str = "pass"
 ) -> Mapping[str, Any]:
@@ -1616,12 +1635,14 @@ def build(
 
     The settings' ``solve`` picks the solve: ``periodic`` solves the closed
     orbit; ``single_pass`` tracks one pass through the line from
-    ``twiss_in`` and serves no tunes or chromaticity. A turn-by-turn ring
-    (one whose settings state a ``turn_by_turn`` block) is tolerant: a
-    lattice with no closed orbit, as with the RF off, is a state it holds and
-    serves -- its orbit, optics and chromaticity read NaN and its settings
-    stay writable -- where any other ring refuses the write that leads there
-    and rolls it back.
+    ``twiss_in`` and serves no tunes or chromaticity. A ``periodic`` model
+    takes every write: a lattice with no closed orbit, as with the RF off or
+    part-way through a load, is a state it holds and serves -- its orbit,
+    optics and chromaticity read NaN, its settings stay writable, and
+    :func:`undefined` names the reason and the readings with no value. Only
+    the start state is held to a closed orbit, and only on a ring that is not
+    a turn-by-turn ring (one whose settings state a ``turn_by_turn`` block),
+    whose particle is tracked from its launch whatever the lattice does.
 
     The model drives its own copy of the deck, so the deck a later call loads
     is never the one a model has written to. Every other key of ``active``
@@ -1815,6 +1836,11 @@ def build(
                 twiss_in=prepared.twiss_in,
             )
         built.reset()
+        if prepared.turn_by_turn is None and (lost := built.undefined()) is not None:
+            # A write may lose the closed orbit; a start state without one is
+            # a deck or a seed to fix, and only a turn-by-turn ring, whose
+            # particle is tracked from its launch, has something to serve.
+            raise OrbitSolveError(lost[0])
     except SOLVE_ERRORS as exc:
         if not errors:
             raise

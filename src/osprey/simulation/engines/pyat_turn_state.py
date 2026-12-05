@@ -288,8 +288,7 @@ class TurnByTurnModel(PyATLatticeModel):
             channels: As for ``PyATLatticeModel``, turn variables among them.
             turn_settings: The ring's turn-by-turn settings block.
             model_id: The model's id, which keys each shot's jitter.
-            **kwargs: ``PyATLatticeModel``'s keywords; ``tolerant`` is
-                always on.
+            **kwargs: ``PyATLatticeModel``'s keywords.
 
         Raises:
             UnknownElementError: a turn record names a monitor the lattice
@@ -331,7 +330,6 @@ class TurnByTurnModel(PyATLatticeModel):
                 self._shot_names.append(variable.name)
             elif isinstance(variable, TurnArrayVariable):
                 self._array_names.setdefault(variable.monitor, {})[variable.signal] = variable.name
-        kwargs["tolerant"] = True
         self._pickups: dict[str, Pickup] = {
             name: pickup
             for name in dict.fromkeys(monitors)
@@ -344,6 +342,19 @@ class TurnByTurnModel(PyATLatticeModel):
         """Return every setting to its default and the turn state to its start."""
         super().reset()
         self.turn_state.reset()
+
+    def undefined(self) -> tuple[str | None, frozenset[str]] | None:
+        """The readings with no value while there is no closed orbit, and no reason.
+
+        A turn-by-turn ring tracks its particle from the launch whatever the
+        lattice does, so a lattice with no closed orbit is a state it is built
+        to serve: the readings of the closed orbit have no value, and the
+        model is doing what its settings ask. It therefore names those
+        readings and gives ``None`` for the reason, which leaves the model's
+        status as it is. No turn-by-turn reading is among the names.
+        """
+        stated = super().undefined()
+        return None if stated is None else (None, stated[1])
 
     # -- the time contract (decisions Arm, CF-6, CF-10, M4, RF) --------------------
 

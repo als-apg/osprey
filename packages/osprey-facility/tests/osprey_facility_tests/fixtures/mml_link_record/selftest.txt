@@ -1,0 +1,10 @@
+# The link recorders' self-test. Written by mml_link_record_selftest.py; do not edit.
+pass every shipped file parses
+pass the main session ends by itself
+pass the main session exits 0
+pass the main session ran to its end
+pass the shadow session ends by itself
+pass the shadow session exits 8
+pass the placement stopped the shadow session
+checks: 7
+failed: 0

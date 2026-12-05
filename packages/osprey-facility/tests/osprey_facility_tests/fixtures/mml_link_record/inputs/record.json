@@ -1,0 +1,11 @@
+{
+ "link": [
+  {"name": "zzl_put", "kind": "record_wait"},
+  {"name": "zzl_putnw", "kind": "record_nowait"},
+  {"name": "zzl_get", "kind": "record_call"},
+  {"name": "zzl_status", "kind": "record_call"},
+  {"name": "zzl_fail", "kind": "record_call"},
+  {"name": "zzl_quiet", "kind": "record_pass"}
+ ],
+ "marker": {"channel": "ZZ:M:MARK", "link": "zzl_put"}
+}

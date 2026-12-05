@@ -19,7 +19,6 @@ from typing import Any
 import at
 import numpy as np
 import pytest
-from lume_pyat.exceptions import OrbitSolveError
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
@@ -184,7 +183,7 @@ class TestTheRadiatingRing:
         assert np.asarray(radiating.matrix) == pytest.approx(np.asarray(own.matrix), rel=1e-9)
         assert np.abs(np.asarray(radiating.matrix) - np.asarray(plain.matrix)).max() > 0.0
 
-    def test_a_voltage_below_the_loss_is_refused_by_a_ring_that_is_not_tolerant(
+    def test_a_voltage_below_the_loss_is_taken_and_leaves_no_closed_orbit(
         self, demo: dict[str, Any]
     ) -> None:
         wiring = [
@@ -198,9 +197,17 @@ class TestTheRadiatingRing:
             },
         ]
         model = engine.build(MODEL, wiring, demo["deck"], _settings(demo, radiation=True), {})
-        with pytest.raises(OrbitSolveError):
-            model.set({VOLTAGE: 0.5 * _energy_loss_ev(model.lattice)})
-        assert model.get([VOLTAGE])[VOLTAGE] == pytest.approx(1.0e6)
+        low = 0.5 * _energy_loss_ev(model.lattice)
+
+        model.set({VOLTAGE: low})
+
+        assert model.get([VOLTAGE])[VOLTAGE] == pytest.approx(low)
+        assert model.no_closed_orbit
+        stated = engine.undefined(model)
+        assert stated is not None and stated[0]
+        model.set({VOLTAGE: 1.0e6})
+        assert not model.no_closed_orbit
+        assert engine.undefined(model) is None
 
 
 def _radiating_deck(demo: dict[str, Any]) -> Path:

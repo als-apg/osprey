@@ -1,0 +1,207 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4008000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "lcaPutNoWait"
+     ],
+     "size": [
+      1,
+      12
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "SYN:Mode"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "fast"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "double"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "nowait"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_write.m:4"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/link/stb_setpvonline.m:4"
+       ],
+       "size": [
+        1,
+        39
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:6"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_write.m:4"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_roots.m:11"
+       ],
+       "size": [
+        1,
+        29
+       ]
+      }
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "double",
+        "data": [
+         "0000000000000000"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         []
+        ],
+        "fields": [],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "n",
+      "breakpoint",
+      "site",
+      "source",
+      "inputs"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "channel",
+   "value",
+   "type",
+   "wait",
+   "site",
+   "stack",
+   "entry"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

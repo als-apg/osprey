@@ -1,0 +1,149 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4014000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/stb_setpv.m"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/stb_setpv.m:3"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_reads.m:7"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:3"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_reads.m:7"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_main.m:6"
+       ],
+       "size": [
+        1,
+        27
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [
+         "SYN:Echo"
+        ],
+        "size": [
+         1,
+         8
+        ]
+       },
+       {
+        "class": "double",
+        "data": [
+         "3ff8000000000000",
+         "3ff8000000000000",
+         "4004000000000000",
+         "401e000000000000"
+        ],
+        "size": [
+         1,
+         4
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "channel",
+      "value"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "breakpoint",
+   "site",
+   "source",
+   "stack",
+   "inputs"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

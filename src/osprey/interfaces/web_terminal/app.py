@@ -2772,7 +2772,7 @@ def run_web(
     from uvicorn.main import STARTUP_FAILURE
 
     from osprey.interfaces._log_offload import rendering_logs_off_thread
-    from osprey.interfaces._serving import listening_socket
+    from osprey.interfaces._serving import DRAIN_TIMEOUT_S, listening_socket
 
     owned = sock is None
     if sock is None:
@@ -2785,9 +2785,16 @@ def run_web(
         )
         # No permessage-deflate on the browser leg: the panel relay forwards frames
         # it would otherwise inflate and re-deflate, on the operator's own host.
+        # Every open page holds an event stream that never ends on its own, so
+        # SIGTERM (`osprey web stop`) ends the server only with a drain bound.
         server = uvicorn.Server(
             uvicorn.Config(
-                app, host=host, port=port, log_level="info", ws_per_message_deflate=False
+                app,
+                host=host,
+                port=port,
+                log_level="info",
+                ws_per_message_deflate=False,
+                timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
             )
         )
         # The event loop logs; a listener thread draws. A record that is slow
