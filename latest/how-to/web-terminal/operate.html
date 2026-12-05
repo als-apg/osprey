@@ -1133,7 +1133,9 @@ scrolls. The other groups and the footer always stay on the screen.</p>
 <span id="web-terminal-sessions"></span><h3>Sessions and artifacts<a class="headerlink" href="#sessions-and-artifacts" title="Link to this heading">#</a></h3>
 <p>The <strong>Sessions</strong> row lists your sessions, newest first. A session is named
 from your first prompt (“naming…” until the name arrives); <code class="docutils literal notranslate"><span class="pre">/clear</span></code> starts a
-new one. Under a session, its artifacts are grouped by day; <strong>Artifacts by</strong> ▸ <strong>Kind</strong>
+new one. The naming model is told the facility’s <code class="docutils literal notranslate"><span class="pre">name</span></code> and <code class="docutils literal notranslate"><span class="pre">description</span></code>
+from <code class="docutils literal notranslate"><span class="pre">facility/identity.yaml</span></code> (<a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>), and
+nothing else about the domain. Under a session, its artifacts are grouped by day; <strong>Artifacts by</strong> ▸ <strong>Kind</strong>
 sorts them into <strong>Runs</strong>, <strong>Plots</strong>, <strong>Trends</strong>, <strong>Tables</strong>, <strong>Documents</strong>,
 <strong>Dashboards</strong>, <strong>Images</strong>, <strong>Data</strong>, plus any kind the deployment registers.
 A script run is one row with a dot for <strong>succeeded</strong>, <strong>failed</strong> or <strong>not

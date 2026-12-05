@@ -621,12 +621,18 @@ read, with the commands that move it (<a class="reference internal" href="build-
 and <code class="docutils literal notranslate"><span class="pre">description</span></code>:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">code</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ca</span>
 <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Example Research Facility</span>
+<span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">A research facility with two instrument halls.</span>
 </pre></div>
 </div>
 <p>The <code class="docutils literal notranslate"><span class="pre">code</span></code> names the facility in the knowledge graph and in each served
 model’s status channel, <code class="docutils literal notranslate"><span class="pre">&lt;code&gt;:SIM:&lt;model&gt;:STATUS</span></code>. Without the file the
 code is the project name, folded to letters, digits and underscores. The <code class="docutils literal notranslate"><span class="pre">name</span></code> is what agents and panels
 call the facility; a facility that states none is called by the project name.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">description</span></code> is one sentence about what the facility is. The model that
+names sessions and the one that drafts logbook entries are told the <code class="docutils literal notranslate"><span class="pre">name</span></code>
+and the <code class="docutils literal notranslate"><span class="pre">description</span></code>, so their wording fits the facility. Without a
+<code class="docutils literal notranslate"><span class="pre">description</span></code> they are told the name alone. The change takes effect at the
+next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and restart.</p>
 </section>
 <section id="records">
 <h2>Records<a class="headerlink" href="#records" title="Link to this heading">#</a></h2>
