@@ -470,6 +470,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">Protocol</span><span class="p">,</span> <span class="n">TypeAlias</span><span class="p">,</span> <span class="n">runtime_checkable</span>
@@ -485,6 +486,7 @@
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;ENGINE_GROUP&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ENGINE_HOST_PROTOCOL&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OPTIONAL_NAMES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;REST_MASS_GEV&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RIGIDITY_PER_MOMENTUM&quot;</span><span class="p">,</span>
@@ -494,6 +496,8 @@
     <span class="s2">&quot;FacilityDefectError&quot;</span><span class="p">,</span>
     <span class="s2">&quot;Linear&quot;</span><span class="p">,</span>
     <span class="s2">&quot;NoInverse&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;PrepareContractError&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;PreparedFacts&quot;</span><span class="p">,</span>
     <span class="s2">&quot;Table&quot;</span><span class="p">,</span>
     <span class="s2">&quot;brho&quot;</span><span class="p">,</span>
     <span class="s2">&quot;check_inverse&quot;</span><span class="p">,</span>
@@ -501,6 +505,7 @@
     <span class="s2">&quot;energy_factor&quot;</span><span class="p">,</span>
     <span class="s2">&quot;evaluate&quot;</span><span class="p">,</span>
     <span class="s2">&quot;field&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;prepared_facts&quot;</span><span class="p">,</span>
     <span class="s2">&quot;shifted&quot;</span><span class="p">,</span>
     <span class="s2">&quot;to_hardware&quot;</span><span class="p">,</span>
     <span class="s2">&quot;to_physics&quot;</span><span class="p">,</span>
@@ -510,6 +515,10 @@
 <span class="c1">#: after this module, which owns it; every reader and every entry-point table</span>
 <span class="c1">#: takes the name from here.</span>
 <span class="n">ENGINE_GROUP</span> <span class="o">=</span> <span class="s2">&quot;osprey_connectors.simulation.engines&quot;</span>
+
+<span class="c1">#: The version of the frame protocol an engine host speaks. A host and its</span>
+<span class="c1">#: caller agree on it before any call crosses between them.</span>
+<span class="n">ENGINE_HOST_PROTOCOL</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
 
 <span class="c1">#: The optional functions by which time and client writes reach a model.</span>
 <span class="n">TIME_CONTRACT</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;advance&quot;</span><span class="p">,</span> <span class="s2">&quot;next_deadline&quot;</span><span class="p">,</span> <span class="s2">&quot;emitted&quot;</span><span class="p">,</span> <span class="s2">&quot;client_write&quot;</span><span class="p">)</span>
@@ -688,7 +697,21 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">prepare</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">deck</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="n">settings</span><span class="p">:</span> <span class="n">_EngineAny</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_EngineAny</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The model&#39;s settings, checked against the deck and normalised once.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The model&#39;s settings, checked against the deck and normalised once.</span>
+
+<span class="sd">        Called only for a model that names a deck; a deckless model is never</span>
+<span class="sd">        prepared. The return is any object that states, by attribute:</span>
+
+<span class="sd">        - ``solve``: a ``str``, ``&quot;periodic&quot;`` when the deck&#39;s path closes on</span>
+<span class="sd">          itself, any other word for a path that does not;</span>
+<span class="sd">        - ``length_m``: a ``float``, the length of the deck&#39;s path in metres,</span>
+<span class="sd">          finite and above 0.</span>
+
+<span class="sd">        It may carry more, which only the engine reads. :func:`prepared_facts`</span>
+<span class="sd">        is the one check of this shape: a return that breaks it raises</span>
+<span class="sd">        :class:`PrepareContractError` naming the engine, the model and the</span>
+<span class="sd">        field.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="o">...</span></div>
 
 
@@ -728,6 +751,89 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The LUME model that serves one model&#39;s wiring over its deck.&quot;&quot;&quot;</span>
         <span class="o">...</span></div>
 </div>
+
+
+
+<span class="c1"># -- The prepare contract ----------------------------------------------------</span>
+
+
+<div class="viewcode-block" id="PreparedFacts">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.PreparedFacts">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">PreparedFacts</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;What every caller reads of a ``prepare`` return.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        solve: ``&quot;periodic&quot;`` for a deck whose path closes on itself, another</span>
+<span class="sd">            word otherwise.</span>
+<span class="sd">        length_m: The length of the deck&#39;s path in metres, finite and above 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">solve</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">length_m</span><span class="p">:</span> <span class="nb">float</span></div>
+
+
+
+<div class="viewcode-block" id="PrepareContractError">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.PrepareContractError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">PrepareContractError</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A ``prepare`` return that does not state the facts the contract asks for.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        engine: The engine whose ``prepare`` returned it.</span>
+<span class="sd">        model: The model it was prepared for.</span>
+<span class="sd">        field: The field missing or ill-typed: ``solve`` or ``length_m``.</span>
+<span class="sd">        reason: What is wrong with the field, as a phrase.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+<div class="viewcode-block" id="PrepareContractError.__init__">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.PrepareContractError.__init__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">field</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;the prepare of engine </span><span class="si">{</span><span class="n">engine</span><span class="si">}</span><span class="s2"> for model </span><span class="si">{</span><span class="n">model</span><span class="si">}</span><span class="s2"> returns </span><span class="si">{</span><span class="n">reason</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="n">engine</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="n">model</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">field</span> <span class="o">=</span> <span class="n">field</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">reason</span> <span class="o">=</span> <span class="n">reason</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="prepared_facts">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.engines.prepared_facts">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">prepared_facts</span><span class="p">(</span><span class="n">prepared</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">engine</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PreparedFacts</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The facts a ``prepare`` return states, checked against the contract.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        prepared: What the engine&#39;s ``prepare`` returned.</span>
+<span class="sd">        engine: The engine&#39;s name, for the error.</span>
+<span class="sd">        model: The model&#39;s name, for the error.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Its ``solve`` and its ``length_m`` as a ``float``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        PrepareContractError: ``solve`` is absent or not a ``str``, or</span>
+<span class="sd">            ``length_m`` is absent, not a real number, not finite or not</span>
+<span class="sd">            above 0.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">broken</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PrepareContractError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">PrepareContractError</span><span class="p">(</span><span class="n">engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">,</span> <span class="n">field</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">reason</span><span class="o">=</span><span class="n">reason</span><span class="p">)</span>
+
+    <span class="n">missing</span> <span class="o">=</span> <span class="nb">object</span><span class="p">()</span>
+    <span class="n">solve</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">prepared</span><span class="p">,</span> <span class="s2">&quot;solve&quot;</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">solve</span> <span class="ow">is</span> <span class="n">missing</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">broken</span><span class="p">(</span><span class="s2">&quot;solve&quot;</span><span class="p">,</span> <span class="s2">&quot;no `solve`&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">solve</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">broken</span><span class="p">(</span><span class="s2">&quot;solve&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;`solve` </span><span class="si">{</span><span class="n">solve</span><span class="si">!r}</span><span class="s2">, which is not a str&quot;</span><span class="p">)</span>
+    <span class="n">length_m</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">prepared</span><span class="p">,</span> <span class="s2">&quot;length_m&quot;</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">length_m</span> <span class="ow">is</span> <span class="n">missing</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">broken</span><span class="p">(</span><span class="s2">&quot;length_m&quot;</span><span class="p">,</span> <span class="s2">&quot;no `length_m`&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">length_m</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">length_m</span><span class="p">,</span> <span class="n">numbers</span><span class="o">.</span><span class="n">Real</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">broken</span><span class="p">(</span><span class="s2">&quot;length_m&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;`length_m` </span><span class="si">{</span><span class="n">length_m</span><span class="si">!r}</span><span class="s2">, which is not a number of metres&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">length_m</span><span class="p">)</span> <span class="ow">or</span> <span class="n">length_m</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">broken</span><span class="p">(</span><span class="s2">&quot;length_m&quot;</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;`length_m` </span><span class="si">{</span><span class="n">length_m</span><span class="si">!r}</span><span class="s2">, which is not a finite number &gt; 0&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">PreparedFacts</span><span class="p">(</span><span class="n">solve</span><span class="o">=</span><span class="n">solve</span><span class="p">,</span> <span class="n">length_m</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">length_m</span><span class="p">))</span></div>
 
 
 
