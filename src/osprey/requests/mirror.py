@@ -61,6 +61,7 @@ from osprey.requests.state import (
     MIRROR_OK,
     MIRROR_OPENED,
     ORIGIN_FEEDBACK,
+    STATE_LIVE,
     STATE_WAITING,
     Request,
     fold,
@@ -311,8 +312,12 @@ def _item_body(request: Request) -> str:
 
 
 def _outcome_note(request: Request) -> str:
-    who = f" by {request.decided_by}" if request.decided_by else ""
-    at = request.decided_at or request.closed_at
+    if request.state == STATE_LIVE:
+        # Who marked it live and when: the live event, not the acceptance.
+        by, at = request.live_by, request.closed_at
+    else:
+        by, at = request.decided_by, request.decided_at or request.closed_at
+    who = f" by {by}" if by else ""
     when = f" at {at.isoformat()}" if at is not None else ""
     note = f"{request.state.capitalize()}{who}{when}."
     if request.reason:

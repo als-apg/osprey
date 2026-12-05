@@ -79,7 +79,7 @@ describe('changeBlock', () => {
     const nodes = changeBlock(machine({ sender: 'dave' }), RECEIVER);
     expect(facts(nodes)).toEqual({
       Edit: EDIT,
-      Next: 'Merge it, then run osprey build and osprey up on the host. The start marks this request live.',
+      Next: 'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.',
     });
     expect(nodes[1].querySelector('a')).toBeNull();
   });

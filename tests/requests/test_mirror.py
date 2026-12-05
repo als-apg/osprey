@@ -210,6 +210,23 @@ def test_outcome_is_noted_once(record, tracker):
     assert _request(record, r1).mirror["noted"] == ["accepted", "live"]
 
 
+def test_the_live_note_names_who_marked_it_live_and_when(record, tracker):
+    r1 = _file(record)
+    _pass(record, tracker)
+    _decide(record, r1, c.REQUEST_ACCEPTED, "d1", 5)
+    _pass(record, tracker)
+    body = {
+        c.REQUEST_EVENT_FIELD: c.REQUEST_LIVE,
+        c.REQUEST_ID_FIELD: r1,
+        c.STANDING_FIELD: STANDING_RECEIVER,
+    }
+    record.append([_entry("dave", "l1", 10, body)])
+    assert _pass(record, tracker) == 1
+    accepted, live = (note for _url, note in tracker.notes)
+    assert accepted == f"Accepted by carol at {(T0 + timedelta(minutes=5)).isoformat()}."
+    assert live == f"Live by dave at {(T0 + timedelta(minutes=10)).isoformat()}."
+
+
 def test_a_request_answered_before_its_first_pass_is_opened_and_noted(record, tracker):
     r1 = _file(record)
     _decide(record, r1, c.REQUEST_DECLINED, "d1", 5, reason="No beam time this week")

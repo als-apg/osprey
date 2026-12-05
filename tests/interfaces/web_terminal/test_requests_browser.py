@@ -663,7 +663,7 @@ def test_a_prepared_change_offers_open_and_decline_not_accept(tmp_path, chromium
         block = carol.locator(f"{DIALOG} .osprey-detail .rq-change")
         expect(block).to_contain_text("max_value of SR:HCM1:SP: 12 → 14")
         expect(block).to_contain_text(
-            "Merge it, then run osprey build and osprey up on the host. The start marks this request live."
+            "Merge it, then run osprey build and osprey up -d on the host. The start marks this request live."
         )
         open_link = carol.locator(f"{DIALOG} .osprey-detail-foot a[data-action='open']")
         expect(open_link).to_have_attribute("href", PREPARED_URL)

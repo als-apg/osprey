@@ -65,6 +65,7 @@ from osprey.requests.errors import (
     REASON_NOT_RECEIVER,
     REASON_NOT_SENDER,
     REASON_NOT_WAITING,
+    REASON_NOTICE_NOT_ANSWERED,
     REASON_REQUIRED,
     REASON_UNKNOWN_KIND,
     RequestNotWritten,
@@ -73,6 +74,8 @@ from osprey.requests.errors import (
 from osprey.requests.state import (
     KIND_NOTICE,
     KINDS,
+    LIVE_CAUSE_FIELD,
+    LIVE_CAUSE_LIMITS,
     STATE_ACCEPTED,
     STATE_WAITING,
     Request,
@@ -179,6 +182,13 @@ def _require_receiver(caller_is_receiver: bool) -> None:
         raise RequestRefused(REASON_NOT_RECEIVER)
 
 
+def _require_answerable(request: Request) -> None:
+    if request.kind == KIND_NOTICE:
+        raise RequestRefused(
+            REASON_NOTICE_NOT_ANSWERED, "A Notice is not answered. Withdraw it instead."
+        )
+
+
 def _require_state(request: Request, state: str, reason: str) -> None:
     if request.state != state:
         raise RequestRefused(reason, f"the request is {request.state}")
@@ -250,12 +260,14 @@ def decide(
     """Accept or decline a waiting request.
 
     Raises:
-        RequestRefused: ``not_receiver``, ``not_waiting`` or ``reason_required``.
+        RequestRefused: ``not_receiver``, ``notice_not_answered``, ``not_waiting``
+            or ``reason_required``.
         ValueError: *outcome* is neither ``accepted`` nor ``declined``.
     """
     if outcome not in _DECISIONS:
         raise ValueError(f"a decision is accepted or declined, not {outcome!r}")
     _require_receiver(caller_is_receiver)
+    _require_answerable(request)
     _require_state(request, STATE_WAITING, REASON_NOT_WAITING)
     reason = reason.strip() if isinstance(reason, str) else ""
     if outcome == REQUEST_DECLINED and not reason:
@@ -269,16 +281,26 @@ def mark_live(
     *,
     caller_is_receiver: bool,
     via: str | None = None,
+    cause: str | None = None,
     target: Target = _DEFAULT,
 ) -> None:
     """Say an accepted request is now in effect.
 
+    *cause* is :data:`~osprey.requests.state.LIVE_CAUSE_LIMITS` when the
+    built limits were found to admit the asked value; ``None`` for a
+    receiver's own word.
+
     Raises:
-        RequestRefused: ``not_receiver`` or ``not_accepted``.
+        RequestRefused: ``not_receiver``, ``notice_not_answered`` or ``not_accepted``.
+        ValueError: *cause* is not ``None`` or ``LIVE_CAUSE_LIMITS``.
     """
+    if cause not in (None, LIVE_CAUSE_LIMITS):
+        raise ValueError(f"a live cause is {LIVE_CAUSE_LIMITS!r} or none, not {cause!r}")
     _require_receiver(caller_is_receiver)
+    _require_answerable(request)
     _require_state(request, STATE_ACCEPTED, REASON_NOT_ACCEPTED)
-    _write(_event(REQUEST_LIVE, request, via=via), target)
+    fields = {LIVE_CAUSE_FIELD: cause} if cause is not None else {}
+    _write(_event(REQUEST_LIVE, request, via=via, **fields), target)
 
 
 def withdraw(

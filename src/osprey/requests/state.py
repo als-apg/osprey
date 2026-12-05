@@ -92,6 +92,8 @@ __all__ = [
     "CHANGE_PREPARED",
     "CHANGE_SKIPPED",
     "KINDS",
+    "LIVE_CAUSE_FIELD",
+    "LIVE_CAUSE_LIMITS",
     "MIRROR_OPENED",
     "NOTICE_LIFETIME",
     "RECORD_SERVICE_IDENTITY",
@@ -165,6 +167,13 @@ CHANGE_HELD_BY = "held_by"
 CHANGE_CLOSED = "closed"
 CHANGE_ERROR = "error"
 
+#: The body field of a ``live`` event that says why it was written, and its
+#: one value: the start step (or ``osprey requests answered``) found the
+#: built limits admit the asked value. A ``live`` without it is a receiver's
+#: or the host's own word.
+LIVE_CAUSE_FIELD = "cause"
+LIVE_CAUSE_LIMITS = "limits_admit"
+
 #: The origin of a Problem filed through Feedback.
 ORIGIN_FEEDBACK = "feedback"
 
@@ -206,6 +215,10 @@ class Request:
     mirror: Mapping[str, Any] | None = field(hash=False)
     seeded: bool
     change: Mapping[str, Any] | None = field(default=None, hash=False)
+    #: Who wrote the ``live`` event that made the request live, and its
+    #: :data:`LIVE_CAUSE_FIELD`; ``None`` for a request that is not live.
+    live_by: str | None = None
+    live_cause: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +357,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
 
     outcome = next(((n, e) for n, e in by_arrival if n in _OUTCOMES), None)
     state, decided_by, decided_at, reason, closed_at = STATE_WAITING, None, None, None, None
+    live_by, live_cause = None, None
     if outcome is not None:
         name, entry = outcome
         state = name
@@ -352,9 +366,11 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         if name != REQUEST_ACCEPTED:
             closed_at = entry.ts
         else:
-            lives = [e.ts for n, e in allowed if n == REQUEST_LIVE]
+            lives = [e for n, e in allowed if n == REQUEST_LIVE]
             if lives:
-                state, closed_at = STATE_LIVE, min(lives)
+                first = min(lives, key=lambda e: (e.ts, e.key))
+                state, closed_at = STATE_LIVE, first.ts
+                live_by, live_cause = first.identity, _opt_str(first.body.get(LIVE_CAUSE_FIELD))
 
     filed_at = filing.entry.ts
     if filing.kind == KIND_NOTICE:
@@ -397,6 +413,8 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         mirror=_mirror([e for n, e in by_arrival if n == REQUEST_MIRROR]),
         seeded=filing.seeded,
         change=_change([e for n, e in by_arrival if n == REQUEST_CHANGE]),
+        live_by=live_by,
+        live_cause=live_cause,
     )
 
 

@@ -63,6 +63,7 @@ const REASON_LINES = {
   not_accepted: 'Only an accepted request can be marked live.',
   not_receiver: 'Only a deployment admin can do this.',
   not_sender: 'Only the sender can withdraw this request.',
+  notice_not_answered: 'A Notice is not answered. Withdraw it instead.',
   already_answered: 'Already answered.',
   record_unavailable: 'The record cannot be reached. Try again shortly.',
   not_written: 'The record did not take the write. Try again.',
@@ -245,7 +246,7 @@ export const ORIGIN_LINES = /** @type {Record<string, string>} */ ({
 /** What Accept does, per kind; the foot's sentence on a waiting request. */
 export const ACCEPT_SAYS = /** @type {Record<string, string>} */ ({
   publish:
-    'Accept stages the files and opens the merge request. Nothing ships until it merges and the deployment is rebuilt.',
+    'Accept tells the sender it will be shared. The CANOPY review on the host adds the screen to the library.',
   access: 'Accept tells the sender it will be granted. The roster edit and the rebuild are yours.',
   machine_data:
     'Accept tells the sender it will be added. The data edit and the rebuild are yours.',
@@ -256,8 +257,16 @@ export const ACCEPT_SAYS = /** @type {Record<string, string>} */ ({
 });
 
 export const SAY_LIVE = 'Mark live tells the sender it works now. Use it after the rebuild.';
+/** What Mark live tells the sender, per kind; `SAY_LIVE` for the rest. */
+export const LIVE_SAYS = /** @type {Record<string, string>} */ ({
+  problem: 'Mark live tells the sender the problem is fixed.',
+  agent: 'Mark live tells the sender the cause is fixed.',
+  publish: 'Mark live tells the sender the screen is in the library. Use it after the rebuild.',
+});
 export const SAY_ANSWERED = 'Answered. A reply goes to the sender.';
 export const SAY_MINE_WAITING = 'Waiting for an answer. Withdraw takes it back.';
+export const SAY_MINE_WAITING_CHANGE =
+  'Waiting for an answer. Withdraw takes it back and closes the prepared change.';
 export const SAY_MINE = 'A reply goes to the deployment admins.';
 export const SAY_NOTICE_RECEIVER = 'Withdraw takes this notice down for every login.';
 export const SAY_NOTICE = 'Notices come from the deployment admins and go to every login.';
@@ -266,7 +275,7 @@ export const SAY_DECLINE_CLOSES_CHANGE = 'Decline closes the prepared change wit
 
 /** The prepared change's next step, per reader. */
 export const CHANGE_NEXT_RECEIVER =
-  'Merge it, then run osprey build and osprey up on the host. The start marks this request live.';
+  'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.';
 export const CHANGE_NEXT_SENDER = 'A change is prepared for the admins to review.';
 export const CHANGE_RETRIED = 'Retried every minute.';
 /** What closing the prepared change found, per `change.closed` value. */
@@ -301,7 +310,8 @@ export function callerMay(request, caller) {
   }
   if (mine) {
     if (request.state === WAITING) {
-      return { say: SAY_MINE_WAITING, actions: ['reply', 'withdraw'], reply: true };
+      const say = changeOpen(request) ? SAY_MINE_WAITING_CHANGE : SAY_MINE_WAITING;
+      return { say, actions: ['reply', 'withdraw'], reply: true };
     }
     return { say: SAY_MINE, actions: ['reply'], reply: true };
   }
@@ -328,7 +338,7 @@ export function callerMay(request, caller) {
     };
   }
   if (request.state === ACCEPTED) {
-    return { say: SAY_LIVE, actions: ['reply', 'live'], reply: true };
+    return { say: LIVE_SAYS[request.kind] ?? SAY_LIVE, actions: ['reply', 'live'], reply: true };
   }
   return { say: SAY_ANSWERED, actions: ['reply'], reply: true };
 }

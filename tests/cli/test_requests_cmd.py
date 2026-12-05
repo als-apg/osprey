@@ -30,6 +30,7 @@ from osprey.cli import requests_cmd
 from osprey.cli.main import cli
 from osprey.cli.requests_cmd import requests
 from osprey.requests import filing, submit
+from osprey.requests.state import LIVE_CAUSE_FIELD, LIVE_CAUSE_LIMITS
 from osprey_connectors_tests._harness._ports import reserved_port
 from tests.agent_record.fakes import FakeRecordClient as _ReadsFake
 
@@ -186,6 +187,7 @@ def test_the_group_is_registered_on_osprey() -> None:
         "decline",
         "live",
         "notice",
+        "withdraw",
         "prepare",
         "answered",
     ):
@@ -490,6 +492,78 @@ def test_notice_files_a_notice_from_the_host_spool(tmp_path: Path, use_fake) -> 
     assert body["title"] == "Beam studies"
     assert body["text"] == "No writes today."
     assert body["origin"] == "host"
+
+
+def test_live_marked_by_hand_carries_no_limits_cause(tmp_path: Path, use_fake) -> None:
+    root, _ = _make_repo(tmp_path)
+    before = _request(state="accepted", decided_by=HOST)
+    use_fake(_fake(before, after=_request(state="live", decided_by=HOST)))
+
+    assert _run("live", REQUEST_ID, "--repo", str(root)).exit_code == 0
+
+    (line,) = _host_lines(root)
+    assert LIVE_CAUSE_FIELD not in line["body"]
+
+
+def test_withdraw_takes_an_open_notice_down_as_the_host(tmp_path: Path, use_fake) -> None:
+    root, _ = _make_repo(tmp_path)
+    notice = _request(id=c.spool_key(HOST, "n1"), kind="notice", sender=HOST, title="Beam studies")
+    use_fake(_fake(notice, after={**notice, "state": "withdrawn", "decided_by": HOST}))
+
+    result = _run("withdraw", notice["id"], "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    (line,) = _host_lines(root)
+    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_WITHDRAWN
+    assert line["body"][c.REQUEST_ID_FIELD] == notice["id"]
+    assert f"Notice {notice['id']} is withdrawn." in result.output
+
+
+def test_withdraw_refuses_a_persons_request(tmp_path: Path, use_fake) -> None:
+    root, _ = _make_repo(tmp_path)
+    client = use_fake(_fake(_request()))
+
+    result = _run("withdraw", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "is not a Notice" in result.output
+    assert "withdrawn by its sender" in result.output
+    assert _host_lines(root) == []
+    assert client.calls_to("request_get") == []
+
+
+@pytest.mark.parametrize("state", ["withdrawn", "closed"])
+def test_withdraw_refuses_a_notice_that_is_no_longer_open(
+    tmp_path: Path, use_fake, state: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    notice = _request(kind="notice", sender=HOST, state=state)
+    use_fake(_fake(notice))
+
+    result = _run("withdraw", REQUEST_ID, "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "not_waiting" in result.output
+    assert _host_lines(root) == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["accept", REQUEST_ID], ["decline", REQUEST_ID, "--reason", "no"], ["live", REQUEST_ID]],
+)
+@pytest.mark.parametrize("state", ["waiting", "accepted"])
+def test_answering_a_notice_is_refused_before_anything_is_written(
+    tmp_path: Path, use_fake, args: list[str], state: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    client = use_fake(_fake(_request(kind="notice", sender=HOST, state=state)))
+
+    result = _run(*args, "--repo", str(root))
+
+    assert result.exit_code != 0
+    assert "A Notice is not answered. Withdraw it instead." in result.output
+    assert _host_lines(root) == []
+    assert client.calls_to("request_get") == []
 
 
 # ---------------------------------------------------------------------------
@@ -819,6 +893,7 @@ def test_answered_marks_an_admitted_waiting_request_accepted_then_live(
     assert accepted["body"][c.REQUEST_VIA_FIELD] == "host"
     assert live["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
     assert live["body"][c.REQUEST_VIA_FIELD] == "host"
+    assert live["body"][LIVE_CAUSE_FIELD] == LIVE_CAUSE_LIMITS
     assert f"request {REQUEST_ID}: limits now admit 9 on {CHANNEL}; marked live" in result.output
 
 

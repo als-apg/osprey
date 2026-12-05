@@ -129,3 +129,38 @@ def test_several_requests_keep_their_order() -> None:
 
 def test_no_limits_admit_nothing() -> None:
     assert _ids({}, _request(5)) == []
+
+
+def _refused(value: Any, violation_type: Any, **fields: Any) -> Request:
+    facts = {"channel": CHANNEL, "attempted_value": value, "violation_type": violation_type}
+    return _request(value, facts=facts, origin="limits", **fields)
+
+
+@pytest.mark.parametrize(
+    "violation_type", ["MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"]
+)
+def test_a_refusal_the_limits_database_caused_is_answered_once_the_value_is_admitted(
+    violation_type: str,
+) -> None:
+    assert _ids(LIMITS, _refused(7, violation_type)) == ["sp:alice:e1"]
+
+
+@pytest.mark.parametrize(
+    "violation_type",
+    [
+        "MAX_STEP_EXCEEDED",
+        "STEP_CHECK_FAILED",
+        "LIMITS_DATABASE_UNAVAILABLE",
+        "SOMETHING_NEW",
+        None,
+    ],
+)
+def test_a_refusal_the_bounds_did_not_cause_is_never_answered(violation_type: Any) -> None:
+    # The value was already inside the bounds when the write was refused, so
+    # the bounds admitting it says nothing about the refusal being lifted.
+    assert _ids(LIMITS, _refused(7, violation_type)) == []
+    assert _ids(LIMITS, _refused(7, violation_type, state="accepted")) == []
+
+
+def test_a_bound_refusal_still_needs_the_value_inside_the_bounds() -> None:
+    assert _ids(LIMITS, _refused(99, "MAX_EXCEEDED")) == []

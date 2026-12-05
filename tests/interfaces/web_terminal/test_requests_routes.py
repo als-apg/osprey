@@ -323,6 +323,24 @@ def test_a_receiver_posts_a_notice_every_person_reads(root, config):
     assert [r["id"] for r in bob.get(BASE).json()["requests"]] == [notice["id"]]
 
 
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("decision", {"outcome": "accepted"}),
+        ("decision", {"outcome": "declined", "reason": "no"}),
+        ("live", None),
+    ],
+)
+def test_a_notice_is_not_answered_409(root, config, path, body):
+    carol, _ = terminal(root, CAROL, config=config)
+    notice = _filed(carol, kind=st.KIND_NOTICE, subject_key=None, origin="form")
+    before = len(spool_lines(root / CAROL))
+    response = carol.post(f"{BASE}/{notice['id']}/{path}", json=body)
+    assert response.status_code == 409
+    assert response.json()["detail"]["reason"] == "notice_not_answered"
+    assert len(spool_lines(root / CAROL)) == before
+
+
 @pytest.mark.parametrize("origin", ["agent", "scenario", "feedback", "nowhere"])
 def test_a_browser_cannot_claim_another_paths_origin(root, config, origin):
     client, _ = terminal(root, ALICE, config=config)

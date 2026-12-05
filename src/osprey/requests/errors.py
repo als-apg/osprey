@@ -17,6 +17,7 @@ __all__ = [
     "REASON_NOT_RECEIVER",
     "REASON_NOT_SENDER",
     "REASON_NOT_WAITING",
+    "REASON_NOTICE_NOT_ANSWERED",
     "REASON_REQUIRED",
     "REASON_UNKNOWN_KIND",
     "REFUSAL_REASONS",
@@ -36,6 +37,8 @@ REASON_NOT_RECEIVER = "not_receiver"
 REASON_NOT_SENDER = "not_sender"
 #: The kind is not one of :data:`osprey.requests.state.KINDS`.
 REASON_UNKNOWN_KIND = "unknown_kind"
+#: Accept, decline or live asked of a Notice, which is only withdrawn.
+REASON_NOTICE_NOT_ANSWERED = "notice_not_answered"
 #: Every reason a :class:`RequestRefused` can carry.
 REFUSAL_REASONS: tuple[str, ...] = (
     REASON_REQUIRED,
@@ -44,6 +47,7 @@ REFUSAL_REASONS: tuple[str, ...] = (
     REASON_NOT_RECEIVER,
     REASON_NOT_SENDER,
     REASON_UNKNOWN_KIND,
+    REASON_NOTICE_NOT_ANSWERED,
 )
 
 

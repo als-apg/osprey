@@ -30,7 +30,13 @@ from osprey.requests.config import (
     RequestsSettings,
 )
 from osprey.requests.forge import ForgeClient
-from osprey.requests.state import STANDING_PERSON, STANDING_RECEIVER, fold
+from osprey.requests.state import (
+    LIVE_CAUSE_FIELD,
+    LIVE_CAUSE_LIMITS,
+    STANDING_PERSON,
+    STANDING_RECEIVER,
+    fold,
+)
 from tests.requests.test_forge import (  # noqa: F401 - the stub server fixture and its proxy guard
     FORGES,
     PATH,
@@ -594,14 +600,24 @@ def test_a_live_request_closes_its_open_change(record, stub, forge):
     r1 = _file(record)
     _pass(record, stub, forge)
     _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    _answer(record, r1, c.REQUEST_LIVE, "l1", 6, **{LIVE_CAUSE_FIELD: LIVE_CAUSE_LIMITS})
     assert _pass(record, stub, forge) == 1
     assert stub.repo.requests[0]["state"] == "closed"
     [note] = _notes(stub)
-    assert "is live" in note and "deployed limits admit" in note
+    assert note == f"Closed: request {r1} is live: the deployed limits admit the asked value."
     assert _request(record, r1).change["closed"] == "closed"
     assert _pass(record, stub, forge) == 0
     assert len(_notes(stub)) == 1
+
+
+def test_a_request_marked_live_by_hand_claims_no_limits_check(record, stub, forge):
+    r1 = _file(record)
+    _pass(record, stub, forge)
+    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    assert _pass(record, stub, forge) == 1
+    [note] = _notes(stub)
+    assert note == f"Closed: request {r1} was marked live by {CAROL}."
 
 
 def test_a_live_request_whose_change_was_merged_records_the_merge(record, stub, forge):

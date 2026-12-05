@@ -257,6 +257,44 @@ def test_mark_live_needs_an_accepted_request(_spool, state):
     assert lines(_spool) == []
 
 
+def test_mark_live_writes_the_limits_cause_when_given(_spool):
+    filing.mark_live(
+        request(state=st.STATE_ACCEPTED),
+        caller_is_receiver=True,
+        via="host",
+        cause=st.LIVE_CAUSE_LIMITS,
+    )
+    assert only_line(_spool)["body"][st.LIVE_CAUSE_FIELD] == st.LIVE_CAUSE_LIMITS
+
+
+def test_mark_live_takes_only_the_limits_cause(_spool):
+    with pytest.raises(ValueError):
+        filing.mark_live(request(state=st.STATE_ACCEPTED), caller_is_receiver=True, cause="hunch")
+    assert lines(_spool) == []
+
+
+# -- a Notice is withdrawn, never answered -------------------------------------
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "declined"])
+def test_a_notice_is_not_decided(_spool, outcome):
+    with pytest.raises(RequestRefused) as err:
+        filing.decide(NOTICE, outcome, "why", caller_is_receiver=True)
+    assert err.value.reason == "notice_not_answered"
+    assert err.value.detail == "A Notice is not answered. Withdraw it instead."
+    assert lines(_spool) == []
+
+
+@pytest.mark.parametrize("state", [st.STATE_WAITING, st.STATE_ACCEPTED])
+def test_a_notice_is_not_marked_live(_spool, state):
+    with pytest.raises(RequestRefused) as err:
+        filing.mark_live(
+            request(kind=st.KIND_NOTICE, sender=CAROL, state=state), caller_is_receiver=True
+        )
+    assert err.value.reason == "notice_not_answered"
+    assert lines(_spool) == []
+
+
 # -- withdraw -----------------------------------------------------------------
 
 

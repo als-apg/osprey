@@ -15,6 +15,11 @@ A request is answered when all of these hold:
 * its kind is Machine data, it is waiting or accepted, and it is not seeded;
 * its ``subject_key`` names a channel and its ``attempted_value`` is a number
   (:func:`~osprey.requests.changes.asked_value`);
+* when it was filed from a refused write (it carries a ``violation_type``
+  fact), the limits database could have caused that refusal: a value below
+  the minimum or above the maximum, an unlisted channel or a read-only one.
+  A refusal for the step size, a failed step check or an unreadable
+  database is already in range and is never answered here;
 * the database has an entry for the channel that is writable and states
   both ``min_value`` and ``max_value``;
 * ``min_value <= value <= max_value``, inclusive as the write limits check it.
@@ -30,6 +35,14 @@ from osprey.requests.state import KIND_MACHINE_DATA, STATE_ACCEPTED, STATE_WAITI
 from osprey_connectors.control_system import ChannelLimitsConfig
 
 __all__ = ["Admitted", "admitted_requests"]
+
+#: The fact a request filed from a refused write carries: the limits
+#: validator's violation type.
+_VIOLATION_TYPE = "violation_type"
+#: The violation types a change to the built limits database can lift.
+_LIMITS_VIOLATIONS = frozenset(
+    {"MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"}
+)
 
 
 @dataclass(frozen=True)
@@ -71,6 +84,10 @@ def _channel(request: Request) -> str | None:
         request.kind != KIND_MACHINE_DATA
         or request.state not in (STATE_WAITING, STATE_ACCEPTED)
         or request.seeded
+    ):
+        return None
+    if _VIOLATION_TYPE in request.facts and (
+        request.facts[_VIOLATION_TYPE] not in _LIMITS_VIOLATIONS
     ):
         return None
     return request.subject_key or None

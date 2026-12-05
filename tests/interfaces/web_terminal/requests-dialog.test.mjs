@@ -635,7 +635,7 @@ describe('a prepared limit change', () => {
     const { dialog } = await asReceiver();
     expect(facts(dialog)).toEqual({
       Edit: 'max_value of SR:HCM1:SP: 12 → 14',
-      Next: 'Merge it, then run osprey build and osprey up on the host. The start marks this request live.',
+      Next: 'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.',
     });
     expect(actions(dialog)).toEqual(['reply', 'decline', 'open']);
     expect(say(dialog)).toBe(SAY_DECLINE_CLOSES_CHANGE);

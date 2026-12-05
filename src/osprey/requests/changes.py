@@ -81,6 +81,7 @@ from osprey.requests.state import (
     CHANGE_PREPARED,
     CHANGE_SKIPPED,
     KIND_MACHINE_DATA,
+    LIVE_CAUSE_LIMITS,
     STATE_ACCEPTED,
     STATE_DECLINED,
     STATE_LIVE,
@@ -383,7 +384,12 @@ def _close_note(request: Request) -> str:
     if request.state == STATE_WITHDRAWN:
         return f"Closed: request {request.id} was withdrawn by the sender."
     if request.state == STATE_LIVE:
-        return f"Closed: request {request.id} is live: the deployed limits admit the asked value."
+        if request.live_cause == LIVE_CAUSE_LIMITS:
+            return (
+                f"Closed: request {request.id} is live: the deployed limits admit the asked value."
+            )
+        who = f" by {request.live_by}" if request.live_by else ""
+        return f"Closed: request {request.id} was marked live{who}."
     if request.state != STATE_DECLINED:
         return f"Closed: request {request.id} is {request.state}."
     who = f" by {request.decided_by}" if request.decided_by else ""

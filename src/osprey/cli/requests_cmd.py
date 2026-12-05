@@ -2,7 +2,8 @@
 
 ``osprey requests`` is the host's door to what people send from their web
 terminals: ``list`` and ``show`` read, ``reply``, ``accept``, ``decline`` and
-``live`` answer one request, and ``notice`` posts a Notice to everyone.
+``live`` answer one request, ``notice`` posts a Notice to everyone, and
+``withdraw`` takes a Notice down.
 
 **Reads (D6).** Every verb reads with the operator login, whose scope is the
 whole record, so the record answers every request, and waits on a drain first
@@ -416,7 +417,8 @@ def requests() -> None:
     'list' and 'show' read every request in this deployment. 'reply',
     'accept', 'decline' and 'live' answer one, under the same rules a
     receiver's terminal follows, and the answer shows in the sender's
-    terminal marked as given on the host. 'notice' posts a Notice.
+    terminal marked as given on the host. 'notice' posts a Notice and
+    'withdraw' takes one down.
     'prepare' edits the limits file for a Machine data request; 'answered'
     marks live every Machine data request the limits now admit, as
     'osprey up' does after a start.
@@ -627,6 +629,46 @@ def live(repo: Path | None, request_id: str) -> None:
     _answer_verb(repo, request_id, run)
 
 
+@requests.command("withdraw")
+@repo_option
+@click.argument("request_id", metavar="ID")
+def withdraw(repo: Path | None, request_id: str) -> None:
+    """Withdraw an open Notice, as the host.
+
+    The Notice leaves every login. A person's request is withdrawn by its
+    sender, from their terminal; this verb refuses it.
+
+    Examples:
+
+    \b
+      $ osprey requests withdraw sp:host:7c1d02ab
+    """
+    from osprey.requests import filing
+    from osprey.requests.state import KIND_NOTICE, STATE_WITHDRAWN
+
+    def run(client: Any, request: Any, target: Any, host: str) -> None:
+        if request.kind != KIND_NOTICE:
+            _refuse(
+                f"Request {request.id} is not a Notice",
+                "A person's request is withdrawn by its sender.",
+            )
+        _write(
+            client,
+            request.id,
+            lambda: filing.withdraw(
+                request,
+                caller=host,
+                # The host has a receiver's rights for every event (D2).
+                caller_is_receiver=True,
+                target=target,
+            ),
+            lambda data: data.get("state") == STATE_WITHDRAWN,
+        )
+        report(f"Notice {request.id} is withdrawn.")
+
+    _answer_verb(repo, request_id, run)
+
+
 @requests.command("notice")
 @repo_option
 @click.argument("title")
@@ -634,7 +676,8 @@ def live(repo: Path | None, request_id: str) -> None:
 def notice(repo: Path | None, title: str, text: str) -> None:
     """Post a Notice every person reads, from the host.
 
-    A Notice stays open for 30 days unless a receiver withdraws it.
+    A Notice stays open for 30 days unless a receiver withdraws it, or the
+    host with 'osprey requests withdraw'.
 
     Examples:
 
@@ -731,7 +774,7 @@ def prepare(repo: Path | None, request_id: str, dry_run: bool) -> None:
     The bound of the request's channel that excludes the asked value moves
     to that value, in the limits file this deployment builds from. Every
     other line of the file is kept. Prints the change and the commands that
-    commit it; runs no git. After the commit, 'osprey build' and 'osprey up'
+    commit it; runs no git. After the commit, 'osprey build' and 'osprey up -d'
     mark the request live.
 
     With a machine repository mounted (machine: in profile.yml), the file is
@@ -835,14 +878,14 @@ def _commit_epilogue(
             report(f"  git -C {deployment} add -- {mount}")
             report(f"  git -C {deployment} commit -m {bump} -- {mount}")
     report("then: osprey build, then osprey up -d")
-    report(f"osprey up marks request {request_id} live once the limits admit {edit.new}")
+    report(f"osprey up -d marks request {request_id} live once the limits admit {edit.new}")
 
 
 def _answer_one(client: Any, admitted: Any, target: Any) -> str | None:
     """Mark one admitted request accepted (when waiting) and live; why not, or ``None``."""
     from osprey.requests import filing
     from osprey.requests.errors import RequestNotWritten, RequestRefused
-    from osprey.requests.state import STATE_ACCEPTED, STATE_LIVE
+    from osprey.requests.state import LIVE_CAUSE_LIMITS, STATE_ACCEPTED, STATE_LIVE
     from osprey.requests.submit import NotConfirmed, read_back, request_from_json
 
     request = admitted.request
@@ -861,7 +904,13 @@ def _answer_one(client: Any, admitted: Any, target: Any) -> str | None:
             if data.get("state") != STATE_ACCEPTED:
                 return f"it is now {data.get('state')}"
             request = request_from_json(data)
-        filing.mark_live(request, caller_is_receiver=True, via=filing.VIA_HOST, target=target)
+        filing.mark_live(
+            request,
+            caller_is_receiver=True,
+            via=filing.VIA_HOST,
+            cause=LIVE_CAUSE_LIMITS,
+            target=target,
+        )
         read_back(client, request.id, lambda data: data.get("state") == STATE_LIVE)
     except RequestRefused as exc:
         return f"refused: {exc.reason}"

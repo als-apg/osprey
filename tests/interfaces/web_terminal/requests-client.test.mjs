@@ -9,8 +9,14 @@
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
+  ACCEPT_SAYS,
+  CHANGE_NEXT_RECEIVER,
   CHANGE_PREPARED,
+  LIVE_SAYS,
   REQUESTS_PATH,
+  SAY_LIVE,
+  SAY_MINE_WAITING,
+  SAY_MINE_WAITING_CHANGE,
   callerMay,
   changeOpen,
   changeUrl,
@@ -252,5 +258,53 @@ describe('a prepared change', () => {
       'reply',
       'withdraw',
     ]);
+  });
+
+  test('the sender is told Withdraw closes the open change', () => {
+    const sender = { receiver: false, login: 'alice' };
+    const open = machine(prepared, { sender: 'alice' });
+    expect(callerMay(open, sender).say).toBe(SAY_MINE_WAITING_CHANGE);
+    expect(SAY_MINE_WAITING_CHANGE).toBe(
+      'Waiting for an answer. Withdraw takes it back and closes the prepared change.'
+    );
+    const closed = machine({ ...prepared, closed: 'closed' }, { sender: 'alice' });
+    expect(callerMay(closed, sender).say).toBe(SAY_MINE_WAITING);
+    const none = machine({ skipped: 'the value lies inside the bounds' }, { sender: 'alice' });
+    expect(callerMay(none, sender).say).toBe(SAY_MINE_WAITING);
+  });
+
+  test('the receiver next step starts the deployment detached', () => {
+    expect(CHANGE_NEXT_RECEIVER).toBe(
+      'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.'
+    );
+  });
+});
+
+describe('what an answer tells the sender, per kind', () => {
+  const receiver = { receiver: true, login: 'ops' };
+  /** @param {string} kind */
+  const accepted = (kind) => ({ kind, state: 'accepted', sender: 'alice', change: null });
+
+  test('Mark live says what it means for each kind', () => {
+    expect(callerMay(accepted('problem'), receiver).say).toBe(
+      'Mark live tells the sender the problem is fixed.'
+    );
+    expect(callerMay(accepted('agent'), receiver).say).toBe(
+      'Mark live tells the sender the cause is fixed.'
+    );
+    expect(callerMay(accepted('publish'), receiver).say).toBe(
+      'Mark live tells the sender the screen is in the library. Use it after the rebuild.'
+    );
+    for (const kind of ['access', 'machine_data', 'environment']) {
+      expect(LIVE_SAYS[kind]).toBeUndefined();
+      expect(callerMay(accepted(kind), receiver).say).toBe(SAY_LIVE);
+    }
+    expect(SAY_LIVE).toBe('Mark live tells the sender it works now. Use it after the rebuild.');
+  });
+
+  test('Accept on a publish request claims no merge request', () => {
+    expect(ACCEPT_SAYS.publish).toBe(
+      'Accept tells the sender it will be shared. The CANOPY review on the host adds the screen to the library.'
+    );
   });
 });

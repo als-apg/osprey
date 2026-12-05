@@ -272,6 +272,7 @@ EXEMPT: dict[str, str] = {
     "requests notice": "posts a Notice to the running deployment's agent record",
     "requests reply": "answers a request in the running deployment's agent record",
     "requests show": "reads the running deployment's agent record",
+    "requests withdraw": "withdraws a Notice in the running deployment's agent record",
     "write-authorization approve": "acts on the running deployment's grants",
     "write-authorization list": "reads the running deployment's grants",
     "write-authorization revoke": "acts on the running deployment's grants",

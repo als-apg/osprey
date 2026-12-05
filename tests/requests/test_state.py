@@ -192,6 +192,24 @@ def test_accepted_then_live():
     assert r.state == "live"
     assert (r.decided_by, r.decided_at, r.reason) == (CAROL, at(5), "ok")
     assert r.closed_at == at(9)
+    assert (r.live_by, r.live_cause) == (DAVE, None)
+
+
+def test_the_first_live_names_who_and_why():
+    f = filed(ALICE, "person")
+    r = fold_one(
+        f,
+        event(f, "accepted", CAROL, "receiver", at=at(5)),
+        event(f, "live", DAVE, "receiver", at=at(12)),
+        event(f, "live", "builder", "host", at=at(9), cause=st.LIVE_CAUSE_LIMITS),
+    )
+    assert (r.closed_at, r.live_by, r.live_cause) == (at(9), "builder", st.LIVE_CAUSE_LIMITS)
+
+
+def test_a_request_that_is_not_live_names_no_live_author():
+    f = filed(ALICE, "person")
+    r = fold_one(f, event(f, "accepted", CAROL, "receiver", at=at(5)))
+    assert (r.live_by, r.live_cause) == (None, None)
 
 
 def test_live_without_acceptance_is_ignored():
