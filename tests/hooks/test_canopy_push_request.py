@@ -2,7 +2,8 @@
 
 Where Requests are on and a person is behind the login, the render declares a
 framework confirm for ``mcp__canopy__request_push``: the approval hook puts
-every push to a person, with a prompt naming the panel and the mirror tracker.
+every push to a person, with a prompt naming the panel and no tracker: filing
+posts nothing to one.
 After a confirmed push the hook step ``osprey_canopy_request.py`` files a
 Publish request through the login's spool with the hooks' own emitter, the
 push id as subject key and the panel as fact. With Requests off neither the
@@ -43,6 +44,11 @@ OFFERED: dict[str, Any] = {
     "modules": {"web_terminals": {"enabled": True, "auth": {"method": "password"}}},
 }
 TRACKER = "https://gitlab.example.org/controls/requests"
+#: Requests on with a tracker configured: still no tracker in any prompt.
+WITH_TRACKER: dict[str, Any] = {
+    **OFFERED,
+    "requests": {"tracker": {"url": TRACKER, "token_env": "REQUESTS_TRACKER_TOKEN"}},
+}
 
 INPUT: dict[str, Any] = {
     "id": "rf/view",
@@ -248,14 +254,16 @@ def test_the_render_declares_the_push_confirm_where_requests_are_on(tmp_path):
     assert entry["bind"] == {}
     assert "builder" not in entry
     assert "{{ input.id }}" in entry["prompt"]
-    assert entry["mirror_tracker"] is None
+    assert not [key for key in entry if "tracker" in key]
     assert "posted to" not in entry["prompt"]
 
 
-def test_the_prompt_names_the_mirror_tracker_when_one_is_set():
-    entry = _entry({**OFFERED, "requests": {"mirror": {"tracker": TRACKER}}})
-    assert entry["mirror_tracker"] == "gitlab.example.org/controls/requests"
-    assert "posted to gitlab.example.org/controls/requests." in entry["prompt"]
+@pytest.mark.parametrize("config", [OFFERED, WITH_TRACKER], ids=["no-tracker", "tracker"])
+def test_the_prompt_names_no_tracker_in_any_configuration(config):
+    entry = _entry(config)
+    assert not [key for key in entry if "tracker" in key]
+    assert "tracker" not in entry["prompt"].lower()
+    assert "gitlab.example.org" not in entry["prompt"]
 
 
 @pytest.mark.parametrize(
@@ -372,14 +380,15 @@ def _ask(hook_runner, deployment, *, entry=None, mode="default"):
     )
 
 
-def test_the_approval_hook_asks_with_the_panel_and_the_tracker(hook_runner, deployment):
-    entry = _entry({**OFFERED, "requests": {"mirror": {"tracker": TRACKER}}})
+def test_the_approval_hook_asks_with_the_panel_and_no_tracker(hook_runner, deployment):
+    entry = _entry(WITH_TRACKER)
     result = _ask(hook_runner, deployment, entry=entry)
 
     reason = ask_reason(result)
     assert "Share the panel rf/view with every login." in reason
     assert "Library directory: sr/rf" in reason
-    assert "posted to gitlab.example.org/controls/requests." in reason
+    assert "tracker" not in reason.lower()
+    assert "gitlab.example.org" not in reason
     # No approved field is added: CANOPY runs with exactly the input shown.
     updated = result["hookSpecificOutput"].get("updatedInput")
     assert updated in (None, INPUT)

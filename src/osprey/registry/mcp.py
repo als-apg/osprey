@@ -227,12 +227,11 @@ def request_tool_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
     whatever the approval section, a session allow rule or a per-tool skip says,
     and refuses it in a dispatch job or a session that shows no prompt (D20).
     The declaration names the hook's request prompt builder rather than a
-    template, binds the call to its whole input, lists the kinds the agent may
-    file, and names the mirror tracker when one is set.
+    template, binds the call to its whole input and lists the kinds the agent
+    may file. Filing posts nothing to a tracker, so the declaration names none.
     """
     if not request_tool_offered(config):
         return {}
-    from osprey.requests.config import requests_settings
     from osprey.requests.state import KIND_NOTICE, KINDS
 
     return {
@@ -240,7 +239,6 @@ def request_tool_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
             "app": "osprey",
             "builder": REQUEST_CONFIRM_BUILDER,
             "kinds": [kind for kind in KINDS if kind != KIND_NOTICE],
-            "mirror_tracker": requests_settings(config).mirror_tracker,
             "bind": {
                 "input_digests": [
                     {"field": REQUEST_CONFIRM_FIELD, "over": list(REQUEST_CONFIRM_OVER)}
@@ -276,11 +274,6 @@ _CANOPY_PUSH_PROMPT = (
 )
 
 
-def _template_literal(text: str) -> str:
-    """*text* made safe as literal prompt-template text: no brace survives."""
-    return text.replace("{", "(").replace("}", ")")
-
-
 def canopy_push_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
     """The framework's confirm declaration for CANOPY's push tool, keyed by its full name.
 
@@ -289,23 +282,16 @@ def canopy_push_confirm(config: Mapping[str, Any] | None) -> dict[str, Any]:
     its Publish request (D21). The approval hook then puts every push to a
     person, whatever a session allow rule or a per-tool skip says, and refuses
     it in a dispatch job or a session that shows no prompt. The prompt names
-    the panel and, when one is set, the mirror tracker the request is posted
-    to. No input digest is bound: CANOPY reads no ``approved_*`` field, and
-    the call runs with exactly the input the prompt showed.
+    the panel; filing posts nothing to a tracker, so it names none. No input
+    digest is bound: CANOPY reads no ``approved_*`` field, and the call runs
+    with exactly the input the prompt showed.
     """
     if not request_tool_offered(config):
         return {}
-    from osprey.requests.config import requests_settings
-
-    prompt = _CANOPY_PUSH_PROMPT
-    tracker = requests_settings(config).mirror_tracker
-    if tracker:
-        prompt += f"\nThe request is also posted to {_template_literal(tracker)}."
     return {
         CANOPY_PUSH_TOOL_FULL_NAME: {
             "app": "canopy",
-            "prompt": prompt,
-            "mirror_tracker": tracker,
+            "prompt": _CANOPY_PUSH_PROMPT,
             "bind": {},
             "errors": {
                 "refused": "Tell the person the panel was not shared, and why.",

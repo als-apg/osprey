@@ -269,7 +269,6 @@ REQUEST_PROMPT_LIMITS: Mapping[str, int] = {
     "subject_key": 200 * MAX_ESCAPE_EXPANSION,
     "fact_name": 40 * MAX_ESCAPE_EXPANSION,
     "fact_value": 200 * MAX_ESCAPE_EXPANSION,
-    "tracker": 200 * MAX_ESCAPE_EXPANSION,
 }
 
 #: The most characters each field of the tool's input may hold: its prompt
@@ -376,15 +375,12 @@ def _shown(field: str, value: str) -> str:
     return shown
 
 
-def render_request_prompt(
-    request: Mapping[str, object], *, mirror_tracker: str | None = None
-) -> str:
+def render_request_prompt(request: Mapping[str, object]) -> str:
     """The confirm prompt of one filing call: every field, one fact per line, whole.
 
-    *request* is :func:`request_confirm_input`'s answer. The mirror tracker is
-    named when one is set, so the person knows the request leaves the
-    deployment. No value is cut; one that would not fit raises
-    :class:`PromptTemplateError`.
+    *request* is :func:`request_confirm_input`'s answer. Filing posts nothing
+    to a tracker, so the prompt names none. No value is cut; one that would
+    not fit raises :class:`PromptTemplateError`.
     """
     lines = [
         "The agent files this request for you.",
@@ -405,6 +401,4 @@ def render_request_prompt(
         )
     else:
         lines.append("Facts: (none)")
-    if mirror_tracker:
-        lines.append(f"Also posted to the tracker: {_shown('tracker', str(mirror_tracker))}")
     return "\n".join(lines)

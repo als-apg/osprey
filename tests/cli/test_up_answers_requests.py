@@ -1,12 +1,13 @@
-"""After ``osprey up`` or ``restart``, the requests the limits admit are answered (D35).
+"""After ``osprey up`` or ``restart``, the threads the build lifts are closed (D12).
 
 The step runs only after a start that succeeded, and only where Requests are
-on. It reads the built limits (``build/data/channel_limits.json``), the limits
-the started stack enforces, and each waiting or accepted Machine data request
-whose asked value they now admit is marked accepted (when waiting) and live
-under the host identity, ``via: host``. A failure there is one line on stderr
-and never fails the start; a second start finds the requests live and does
-nothing.
+on. It reads what the build wrote, never a source file: the built limits
+(``build/data/channel_limits.json``) for Machine data, the built roster tiers
+for Access. Each open, start-checkable thread the build lifts is closed
+``lifted`` under the host identity, ``via: host``; an Access thread whose
+sender left the roster is marked ``stale``. A failure there is one line on
+stderr and never fails the start; a second start finds the thread closed and
+does nothing. ``osprey requests answered`` runs the same step.
 
 The stack is the stubbed runtime of ``test_up_failed_step``; the record is a
 fake client answering a canned listing, and the answers land in the host
@@ -30,14 +31,16 @@ from osprey.agent_record.client import ClientAnswer
 from osprey.cli import requests_cmd
 from osprey.cli.main import cli
 from osprey.deployment import runtime_helper
+from osprey.deployment.web_terminals import login_tiers
 from osprey.requests import submit
 from tests.agent_record.fakes import FakeRecordClient as _ReadsFake
 
-pytestmark = pytest.mark.usefixtures("container_runtime_is_up")
+pytestmark = pytest.mark.usefixtures("container_runtime_is_up", "tiers")
 
 HOST = "builder"
 CHANNEL = "SR:C01:QF:SP"
 REQUEST_ID = c.spool_key("alice", "e1")
+ACCESS_ID = c.spool_key("bob", "a1")
 # The limits source admits 15; the build, made before that edit, admits 14.
 LIMITS = f"""\
 records:
@@ -61,28 +64,46 @@ class FakeRecordClient(_ReadsFake):
         return self._answer("request_get", {"request_id": request_id, "wait": wait})
 
 
-def _request(state: str = "waiting", value: Any = 14, **fields: Any) -> dict[str, Any]:
+def _request(state: str = "open", value: Any = 14, **fields: Any) -> dict[str, Any]:
+    """A Machine data thread filed from a refused write above the old maximum."""
     data: dict[str, Any] = {
         "id": REQUEST_ID,
         "kind": "machine_data",
         "title": f"Set {CHANNEL} to {value}",
         "text": "",
         "sender": "alice",
+        "receivers": [],
         "filed_at": "2026-12-01T09:00:00+00:00",
-        "origin": "agent",
-        "facts": {"attempted_value": value},
+        "origin": "limits",
+        "facts": {"channel": CHANNEL, "attempted_value": value, "violation_type": "MAX_EXCEEDED"},
         "subject_key": CHANNEL,
         "client_token": None,
         "state": state,
-        "decided_by": HOST if state != "waiting" else None,
-        "decided_at": None,
-        "reason": None,
+        "cause": None,
+        "closed_by": None,
         "closed_at": None,
         "thread": [],
-        "mirror": None,
         "seeded": False,
         "unread": False,
+        "stale": None,
     }
+    if state == "closed":
+        data.update(cause="lifted", closed_by=HOST)
+    data.update(fields)
+    return data
+
+
+def _access(state: str = "open", sender: str = "bob", **fields: Any) -> dict[str, Any]:
+    """An Access thread filed from a write refused for the sender's tier."""
+    data = _request(state, id=c.spool_key(sender, "a1"))
+    data.update(
+        kind="access",
+        title="Write access",
+        sender=sender,
+        origin="refused_write",
+        facts={"tool": "channel_write", "reason": "tier_never"},
+        subject_key=None,
+    )
     data.update(fields)
     return data
 
@@ -100,6 +121,14 @@ def _client(*listed: dict[str, Any], reads: list[dict[str, Any]] | None = None) 
     if reads is not None:
         answers["request_get"] = [_answer(item) for item in reads]
     return FakeRecordClient(answers)
+
+
+@pytest.fixture
+def tiers(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """The built login tiers the step reads; bob's render is still at ``never``."""
+    built: dict[str, str] = {"bob": "never"}
+    monkeypatch.setattr(login_tiers, "build_login_tiers", lambda *_a, **_k: built)
+    return built
 
 
 @pytest.fixture
@@ -146,6 +175,7 @@ def _write_config(root: Path, *, requests_on: bool) -> None:
         "build_dir": "./build",
         "deployment": {"host_identity": HOST},
         "requests": {"enabled": requests_on},
+        "modules": {"web_terminals": {"enabled": True, "users": ["alice", "bob"]}},
     }
     (root / "build" / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
 
@@ -163,7 +193,12 @@ def record(monkeypatch: pytest.MonkeyPatch):
                 raise fails
             yield client
 
+        @contextmanager
+        def _verb(_deployment: Any) -> Iterator[Any]:
+            yield client
+
         monkeypatch.setattr(requests_cmd, "_start_record_client", _open)
+        monkeypatch.setattr(requests_cmd, "_record_client", _verb)
 
     install.opened = opened  # type: ignore[attr-defined]
     return install
@@ -180,31 +215,41 @@ def _host_lines(root: Path) -> list[dict[str, Any]]:
     return out
 
 
-def _events(root: Path) -> list[str]:
-    return [line["body"][c.REQUEST_EVENT_FIELD] for line in _host_lines(root)]
+def _events(root: Path) -> list[tuple[str, str | None]]:
+    return [
+        (line["body"][c.REQUEST_EVENT_FIELD], line["body"].get(c.REQUEST_CAUSE_FIELD))
+        for line in _host_lines(root)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Machine data
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("verb", ["up", "restart"])
-def test_a_successful_start_marks_an_admitted_request_accepted_and_live(
+def test_a_successful_start_closes_an_admitted_request_lifted(
     repo: Path, record, verb: str
 ) -> None:
-    record(_client(_request(), reads=[_request("accepted"), _request("live")]))
+    record(_client(_request(), reads=[_request("closed")]))
 
     result = CliRunner().invoke(cli, [verb, "-d"])
 
     assert result.exit_code == 0, result.output
-    assert _events(repo) == [c.REQUEST_ACCEPTED, c.REQUEST_LIVE]
-    assert all(line["body"][c.REQUEST_VIA_FIELD] == "host" for line in _host_lines(repo))
-    assert f"request {REQUEST_ID}: limits now admit 14 on {CHANNEL}; marked live" in result.output
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    (line,) = _host_lines(repo)
+    assert line["body"][c.REQUEST_VIA_FIELD] == "host"
+    assert line["body"]["note"] == f"limits admit 14 on {CHANNEL}"
+    assert f"request {REQUEST_ID}: limits admit 14 on {CHANNEL}; closed lifted" in result.output
 
 
-def test_a_start_as_built_answers_by_the_built_limits(repo: Path, record) -> None:
-    record(_client(_request(), reads=[_request("accepted"), _request("live")]))
+def test_a_start_as_built_closes_by_the_built_limits(repo: Path, record) -> None:
+    record(_client(_request(), reads=[_request("closed")]))
 
     result = CliRunner().invoke(cli, ["up", "--as-built", "-d"])
 
     assert result.exit_code == 0, result.output
-    assert _events(repo) == [c.REQUEST_ACCEPTED, c.REQUEST_LIVE]
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
 
 
 def test_a_value_only_the_unbuilt_source_admits_is_left(repo: Path, record) -> None:
@@ -218,16 +263,37 @@ def test_a_value_only_the_unbuilt_source_admits_is_left(repo: Path, record) -> N
     assert client.calls_to("request_get") == []
 
 
-def test_a_build_without_limits_opens_no_record(repo: Path, record) -> None:
-    (repo / "build" / "data" / "channel_limits.json").unlink()
-    record(_client(_request()))
+@pytest.mark.parametrize("violation", ["MAX_STEP_EXCEEDED", "LIMITS_DATABASE_UNAVAILABLE"])
+def test_a_refusal_the_bounds_did_not_cause_stays_open_after_a_start_admitting_the_value(
+    repo: Path, record, violation: str
+) -> None:
+    facts = {"channel": CHANNEL, "attempted_value": 14, "violation_type": violation}
+    record(_client(_request(facts=facts)))
 
     result = CliRunner().invoke(cli, ["up", "-d"])
 
     assert result.exit_code == 0, result.output
-    assert record.opened == []
     assert _host_lines(repo) == []
-    assert not result.stderr.strip()
+
+
+def test_an_unlisted_channel_stays_open_while_absent_from_the_build(repo: Path, record) -> None:
+    facts = {"channel": "SR:NEW:SP", "attempted_value": 1, "violation_type": "UNLISTED_CHANNEL"}
+    record(_client(_request(facts=facts, subject_key="SR:NEW:SP")))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    # Neither closed nor stale: the thread stays checkable until its change is built.
+    assert _host_lines(repo) == []
+
+
+def test_a_value_admitted_at_filing_never_closes_lifted(repo: Path, record) -> None:
+    record(_client(_request(facts={"channel": CHANNEL, "attempted_value": 3})))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(repo) == []
 
 
 def test_unreadable_built_limits_never_fail_the_start(repo: Path, record) -> None:
@@ -237,10 +303,9 @@ def test_unreadable_built_limits_never_fail_the_start(repo: Path, record) -> Non
     result = CliRunner().invoke(cli, ["up", "-d"])
 
     assert result.exit_code == 0, result.output
-    assert record.opened == []
-    # The loader logs its own banner too; the step adds its one line.
-    (line,) = [line for line in result.stderr.splitlines() if "requests not checked" in line]
-    assert "osprey requests answered" in line
+    assert _host_lines(repo) == []
+    (line,) = [line for line in result.stderr.splitlines() if "limit requests not checked" in line]
+    assert "built limits could not be read" in line
 
 
 def test_a_request_the_limits_do_not_admit_is_left_and_nothing_is_printed(
@@ -255,8 +320,8 @@ def test_a_request_the_limits_do_not_admit_is_left_and_nothing_is_printed(
     assert "request " not in result.output
 
 
-def test_a_second_start_finds_the_request_live_and_does_nothing(repo: Path, record) -> None:
-    client = _client(_request("live"))
+def test_a_second_start_finds_the_request_closed_and_does_nothing(repo: Path, record) -> None:
+    client = _client(_request("closed"))
     record(client)
 
     result = CliRunner().invoke(cli, ["up", "-d"])
@@ -264,7 +329,94 @@ def test_a_second_start_finds_the_request_live_and_does_nothing(repo: Path, reco
     assert result.exit_code == 0, result.output
     assert _host_lines(repo) == []
     assert client.calls_to("request_get") == []
-    assert "marked live" not in result.output
+    assert "closed lifted" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# Access
+# ---------------------------------------------------------------------------
+
+
+def test_a_start_closes_an_access_request_once_the_built_tier_writes(
+    repo: Path, record, tiers: dict[str, str]
+) -> None:
+    tiers["bob"] = "allowed"
+    record(_client(_access(), reads=[_access("closed")]))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    assert f"request {ACCESS_ID}: tier of bob now writes; closed lifted" in result.output
+
+
+def test_without_a_limits_file_a_start_still_closes_an_access_request(
+    repo: Path, record, tiers: dict[str, str]
+) -> None:
+    (repo / "build" / "data" / "channel_limits.json").unlink()
+    tiers["bob"] = "asked"
+    record(_client(_request(), _access(), reads=[_access("closed")]))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    # The limit thread is left: no limits file lifts nothing.
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    assert _host_lines(repo)[0]["body"][c.REQUEST_ID_FIELD] == ACCESS_ID
+
+
+def test_an_access_request_at_a_tier_that_still_refuses_stays_open(repo: Path, record) -> None:
+    record(_client(_access()))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(repo) == []
+
+
+def test_a_readonly_run_access_request_stays_open(
+    repo: Path, record, tiers: dict[str, str]
+) -> None:
+    tiers["bob"] = "allowed"
+    record(_client(_access(facts={"tool": "channel_write", "reason": "readonly_run"})))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(repo) == []
+
+
+def test_a_sender_off_the_roster_is_marked_stale(repo: Path, record) -> None:
+    gone = _access(sender="gina")
+    record(_client(gone, reads=[{**gone, "stale": "gina is not on the roster"}]))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _events(repo) == [(c.REQUEST_STALE, None)]
+    assert _host_lines(repo)[0]["body"]["reason"] == "gina is not on the roster"
+    assert "gina is not on the roster; marked stale" in result.output
+
+
+def test_an_unreadable_roster_leaves_access_requests_and_still_checks_limits(
+    repo: Path, record, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*_a: Any, **_k: Any) -> dict[str, str]:
+        raise OSError("render unreadable")
+
+    monkeypatch.setattr(login_tiers, "build_login_tiers", broken)
+    record(_client(_access(sender="gina"), _request(), reads=[_request("closed")]))
+
+    result = CliRunner().invoke(cli, ["up", "-d"])
+
+    assert result.exit_code == 0, result.output
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    assert "access requests not checked" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# The start never fails
+# ---------------------------------------------------------------------------
 
 
 def test_a_failed_start_answers_nothing(
@@ -292,24 +444,23 @@ def test_a_record_that_does_not_answer_never_fails_the_start(repo: Path, record)
 
     assert result.exit_code == 0, result.output
     (line,) = [line for line in result.stderr.splitlines() if line.strip()]
-    assert "requests not checked against the limits" in line
+    assert "requests not checked against the build" in line
     assert "not usable after 60 s" in line
     assert "osprey requests answered" in line
     assert _host_lines(repo) == []
 
 
-def test_an_answer_the_record_refuses_is_one_line_and_the_start_succeeds(
-    repo: Path, record
-) -> None:
-    # Declined by a receiver between the listing and the host's acceptance.
-    record(_client(_request(), reads=[_request("declined")]))
+def test_a_close_another_answer_beat_is_one_line_and_the_start_succeeds(repo: Path, record) -> None:
+    # Declined by a receiver between the listing and the host's close.
+    declined = _request("closed", cause="declined", closed_by="carol")
+    record(_client(_request(), reads=[declined]))
 
     result = CliRunner().invoke(cli, ["up", "-d"])
 
     assert result.exit_code == 0, result.output
-    assert _events(repo) == [c.REQUEST_ACCEPTED]
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
     (line,) = [line for line in result.stderr.splitlines() if line.strip()]
-    assert f"request {REQUEST_ID}: not marked live: it is now declined" in line
+    assert f"request {REQUEST_ID}: not closed lifted: it is now closed declined by carol" in line
 
 
 def test_requests_off_opens_no_record(repo: Path, record) -> None:
@@ -320,3 +471,55 @@ def test_requests_off_opens_no_record(repo: Path, record) -> None:
 
     assert result.exit_code == 0, result.output
     assert record.opened == []
+
+
+# ---------------------------------------------------------------------------
+# `osprey requests answered`: the same step on demand
+# ---------------------------------------------------------------------------
+
+
+def test_the_answered_verb_closes_a_tier_never_thread_without_a_limits_file(
+    repo: Path, record, tiers: dict[str, str]
+) -> None:
+    (repo / "build" / "data" / "channel_limits.json").unlink()
+    tiers["bob"] = "allowed"
+    record(_client(_access(), reads=[_access("closed")]))
+
+    result = CliRunner().invoke(cli, ["requests", "answered", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    assert f"request {ACCESS_ID}: tier of bob now writes; closed lifted" in result.output
+
+
+def test_the_answered_verb_closes_what_the_built_limits_admit(repo: Path, record) -> None:
+    record(_client(_request(), reads=[_request("closed")]))
+
+    result = CliRunner().invoke(cli, ["requests", "answered", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+
+
+def test_the_answered_verb_says_when_nothing_is_closed(repo: Path, record) -> None:
+    record(_client(_request(value=16), _access()))
+
+    result = CliRunner().invoke(cli, ["requests", "answered", "--repo", str(repo)])
+
+    assert result.exit_code == 0, result.output
+    assert _host_lines(repo) == []
+    assert "No request is closed by this build." in result.output
+
+
+def test_the_answered_verb_with_unreadable_limits_still_checks_access_and_is_non_zero(
+    repo: Path, record, tiers: dict[str, str]
+) -> None:
+    (repo / "build" / "data" / "channel_limits.json").write_text("{not json", encoding="utf-8")
+    tiers["bob"] = "allowed"
+    record(_client(_access(), reads=[_access("closed")]))
+
+    result = CliRunner().invoke(cli, ["requests", "answered", "--repo", str(repo)])
+
+    assert result.exit_code != 0
+    assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
+    assert "The built limits could not be read" in result.output

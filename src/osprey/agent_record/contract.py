@@ -29,20 +29,23 @@ names one of :data:`REQUEST_EVENTS`. The request id is the record key of its
 in ``request_id``. A ``filed`` event carries the request's ``kind``,
 ``title``, ``text``, ``origin`` and ``facts``, and may carry ``subject_key``
 (what a duplicate is judged by), ``client_token`` (the browser's token for one
-send, so a retry finds the request that landed) and ``seeded: true`` (written
-by first-start seeding). ``reply`` carries ``text``; ``accepted`` and
-``declined`` carry ``reason``; an event the host command writes carries
-``via: "host"``. ``mirror`` events say what the tracker mirror ``posted``;
-``change`` events say what the limit change pass did: ``prepared`` (the pull or
-merge request URL, with ``field``, ``old`` and ``new``), ``skipped`` (why the
-request is not preparable, with ``held_by`` naming the request that holds the
-channel's change when that is why),``closed`` (what closing found: ``closed``,
-``was_closed`` or ``was_merged``) or ``error`` (why an attempt failed; it is
-retried). Both are appended only by the record service, under
-:data:`RECORD_SERVICE_IDENTITY`. A feedback entry stamped with
-``request_kind`` (:data:`FEEDBACK_REQUEST_KIND_FIELD`) is the filing of a
-Problem request; feedback entries without it are never requests. On a
-``request`` entry and a stamped feedback entry, ``standing``
+send, so a retry finds the request that landed), ``session_id`` (the transcript
+the sender attached, :data:`REQUEST_SESSION_FIELD`) and ``seeded: true``
+(written by first-start seeding). ``reply`` carries ``text``. ``closed`` ends
+the thread: it carries ``cause`` (:data:`REQUEST_CAUSE_FIELD`) and a
+``reason`` or ``note``. ``stale`` (the host: a check can no longer fire)
+carries ``reason``. ``issue`` (a receiver's confirmed tracker draft) carries
+``title``, ``body`` and ``labels``. An event the host command writes carries
+``via: "host"``. ``posted`` says what posting an ``issue`` gave: it names the
+``issue`` entry's key in ``issue`` (:data:`REQUEST_ISSUE_FIELD`) and carries
+``url``, or ``error`` and ``permanent``. ``change`` events say what the limit
+change pass did: ``prepared`` (the pull or merge request URL, with ``field``,
+``old`` and ``new``), ``skipped`` (why the request is not preparable, with
+``held_by`` naming the request that holds the channel's change when that is
+why), ``closed`` (what closing found: ``closed``, ``was_closed`` or
+``was_merged``) or ``error`` (why an attempt failed; it is retried).
+``posted`` and ``change`` are appended only by the record service, under
+:data:`RECORD_SERVICE_IDENTITY`. On a ``request`` entry, ``standing``
 (:data:`STANDING_FIELD`) is set only by the record service when the entry
 arrives, from the grant of the identity whose spool held it; a value a spool
 line carries in that field is discarded. ``request`` entries keep the ordinary
@@ -304,7 +307,7 @@ RUN_KEY_PREFIX = "run"
 RECORD_SERVICE_KEY_PREFIX = "rs"
 
 #: The record service's own identity, the author of every entry it appends to
-#: the backend directly (the tracker mirror's ``mirror`` events and the limit
+#: the backend directly (the issue pass's ``posted`` events and the limit
 #: change pass's ``change`` events). The ``.`` is
 #: outside the roster's login character set (``^[a-z0-9][a-z0-9_-]*$``), so no
 #: roster entry can be named it; :mod:`osprey.agent_record.identities` refuses
@@ -327,27 +330,25 @@ SURFACE_FIELD = "surface"
 REQUEST_EVENT_FIELD = "event"
 REQUEST_FILED = "filed"
 REQUEST_REPLY = "reply"
-REQUEST_ACCEPTED = "accepted"
-REQUEST_DECLINED = "declined"
-REQUEST_LIVE = "live"
-REQUEST_WITHDRAWN = "withdrawn"
+REQUEST_CLOSED = "closed"
 REQUEST_SEEN = "seen"
-REQUEST_MIRROR = "mirror"
 REQUEST_CHANGE = "change"
+REQUEST_STALE = "stale"
+REQUEST_ISSUE = "issue"
+REQUEST_POSTED = "posted"
 #: Every event a ``request`` entry can carry.
 REQUEST_EVENTS: tuple[str, ...] = (
     REQUEST_FILED,
     REQUEST_REPLY,
-    REQUEST_ACCEPTED,
-    REQUEST_DECLINED,
-    REQUEST_LIVE,
-    REQUEST_WITHDRAWN,
+    REQUEST_CLOSED,
     REQUEST_SEEN,
-    REQUEST_MIRROR,
     REQUEST_CHANGE,
+    REQUEST_STALE,
+    REQUEST_ISSUE,
+    REQUEST_POSTED,
 )
 #: The body field every event after ``filed`` names its request in: the record
-#: key of the ``filed`` entry (or of the stamped feedback entry).
+#: key of the ``filed`` entry.
 REQUEST_ID_FIELD = "request_id"
 #: The ``filed`` body field holding the browser's token for one send.
 REQUEST_CLIENT_TOKEN_FIELD = "client_token"  # noqa: S105 -- names a body field, holds no secret
@@ -355,16 +356,17 @@ REQUEST_CLIENT_TOKEN_FIELD = "client_token"  # noqa: S105 -- names a body field,
 REQUEST_SUBJECT_KEY_FIELD = "subject_key"
 #: The ``filed`` body field that marks a request first-start seeding wrote.
 REQUEST_SEEDED_FIELD = "seeded"
+#: The ``filed`` body field naming the transcript the sender attached.
+REQUEST_SESSION_FIELD = "session_id"
 #: The body field naming the surface an event was written through (``"host"``).
 REQUEST_VIA_FIELD = "via"
-#: The ``mirror`` body field saying what the tracker mirror posted.
-REQUEST_POSTED_FIELD = "posted"
-#: The feedback body field that makes a feedback entry the filing of a Problem request.
-FEEDBACK_REQUEST_KIND_FIELD = "request_kind"
-#: The field of a ``request`` entry and of a stamped feedback entry that only the
-#: record service sets, when the entry arrives: the writer's standing then
-#: (``person``, ``receiver``, ``host``), absent for none. A spool line's own
-#: value is discarded.
+#: The ``closed`` body field naming how the thread closed.
+REQUEST_CAUSE_FIELD = "cause"
+#: The ``posted`` body field naming the key of the ``issue`` entry it answers.
+REQUEST_ISSUE_FIELD = "issue"
+#: The field of a ``request`` entry that only the record service sets, when the
+#: entry arrives: the writer's standing then (``person``, ``receiver``,
+#: ``host``), absent for none. A spool line's own value is discarded.
 STANDING_FIELD = "standing"
 
 #: The OTLP attribute that restarts with every CLI process and so never

@@ -4,10 +4,15 @@
 before it starts. When a deployment's first start activates its default
 scenarios on the history target, and Requests are on for its roster, every
 request of the activated set is written as the events a person would have
-written: the ``filed`` event by its sender, each thread message by its author,
-and its outcome by whoever gave it. Nothing else seeds requests: a later start
-finds the set already active and activates nothing, and ``osprey sim apply``
-never calls this module, so neither adds nor removes a seeded request.
+written: the ``filed`` event by its sender and each thread message by its
+author. Its outcome, how the thread closed, is written by the host identity
+(``via: host``) as one ``closed`` event with the outcome's cause (D24): a
+seeded thread is never checkable, so the record counts the host's close of it
+whatever the cause, and a scenario names no person for it. A request without
+an outcome stays open, and nothing closes it on its own: a start skips seeded
+threads. Nothing else seeds requests: a later start finds the set already
+active and activates nothing, and ``osprey sim apply`` never calls this
+module, so neither adds nor removes a seeded request.
 
 **How it is written (D7).** Each event goes through :mod:`osprey.requests.filing`
 into the spool of the login that authored it, provisioned first, so the record
@@ -19,8 +24,8 @@ it is never the duplicate of what a person files later.
 
 **A request is checked whole.** Before any of its events is written, every
 login it names must be on the roster (or be the host identity), a Notice's
-sender and every outcome's author must receive requests (the host does), and a
-withdrawal of anything but a Notice must be its sender's. A request that fails
+sender must receive requests (the host does), and a request with an outcome
+needs the deployment's host identity to write it. A request that fails
 is skipped with one log line and nothing of it is written. Seeding never raises:
 a failure is logged and the next request is tried.
 """
@@ -30,7 +35,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
@@ -38,15 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.requests import filing
 from osprey.requests.errors import RequestNotWritten, RequestRefused
-from osprey.requests.state import (
-    KIND_NOTICE,
-    STATE_ACCEPTED,
-    STATE_DECLINED,
-    STATE_LIVE,
-    STATE_WAITING,
-    STATE_WITHDRAWN,
-    Request,
-)
+from osprey.requests.state import KIND_NOTICE, STATE_OPEN, Request
 
 if TYPE_CHECKING:
     from osprey_facility.scenario_requests import ScenarioRequest
@@ -70,8 +67,8 @@ ORIGIN_SCENARIO = "scenario"
 #: How long after the last earlier event an outcome without a time is given.
 _OUTCOME_GAP = timedelta(minutes=1)
 
-#: How long after its acceptance a ``live`` outcome takes effect.
-_LIVE_GAP = timedelta(seconds=1)
+#: The entry-id event name of a seeded request's close.
+_CLOSED_EVENT = "closed"
 
 
 def seeded_entry_id(scenario: str, index: int, event: str) -> str:
@@ -110,21 +107,13 @@ class _Standing:
 def _refusal(request: ScenarioRequest, standing: _Standing) -> str | None:
     """Why *request* cannot be seeded; ``None`` when it can."""
     named = [request.sender, *(m.author for m in request.thread)]
-    if request.outcome is not None:
-        named.append(request.outcome.by)
     unknown = sorted({login for login in named if login not in standing.logins})
     if unknown:
         return f"not on the roster: {', '.join(unknown)}"
     if request.kind == KIND_NOTICE and request.sender not in standing.receivers:
         return f"the notice's sender {request.sender} receives no requests"
-    outcome = request.outcome
-    if outcome is None:
-        return None
-    if outcome.state == STATE_WITHDRAWN and request.kind != KIND_NOTICE:
-        if outcome.by != request.sender:
-            return f"withdrawn by {outcome.by}, not by its sender {request.sender}"
-    elif outcome.by not in standing.receivers:
-        return f"the outcome's author {outcome.by} receives no requests"
+    if request.outcome is not None and not standing.host:
+        return "its outcome is written by the host identity, and the deployment names none"
     return None
 
 
@@ -163,8 +152,8 @@ def _seed_one(
     # Provision every author's spool before the first write, so a spool that
     # cannot be made skips the request whole.
     authors = [request.sender, *(m.author for m, _ in messages)]
-    if request.outcome is not None:
-        authors.append(request.outcome.by)
+    if request.outcome is not None and standing.host:
+        authors.append(standing.host)
     for login in authors:
         _spool(project_dir, login, provisioned)
 
@@ -198,13 +187,12 @@ def _seed_one(
         facts=MappingProxyType(dict(request.facts)),
         subject_key=None,
         client_token=None,
-        state=STATE_WAITING,
-        decided_by=None,
-        decided_at=None,
-        reason=None,
+        state=STATE_OPEN,
+        cause=None,
+        closed_by=None,
         closed_at=None,
+        close_text=None,
         thread=(),
-        mirror=None,
         seeded=True,
     )
     last = filed_at
@@ -218,39 +206,19 @@ def _seed_one(
         last = max(last, at)
 
     outcome = request.outcome
-    if outcome is None:
+    if outcome is None or standing.host is None:
         return request_id
     at = (
         resolve_relative_timestamp(outcome.when, anchor)
         if outcome.when is not None
         else last + _OUTCOME_GAP
     )
-    by = outcome.by
-    receiver = by in standing.receivers
-    if outcome.state == STATE_WITHDRAWN:
-        filing.withdraw(
-            folded,
-            caller=by,
-            caller_is_receiver=receiver,
-            target=target(by, at, STATE_WITHDRAWN),
-        )
-        return request_id
-    decision = STATE_DECLINED if outcome.state == STATE_DECLINED else STATE_ACCEPTED
-    filing.decide(
+    filing.close_by_host(
         folded,
-        decision,
-        outcome.reason,
-        caller_is_receiver=receiver,
-        via=via(by),
-        target=target(by, at, decision),
+        outcome.state,
+        outcome.reason if outcome.reason is not None else outcome.note,
+        target=target(standing.host, at, _CLOSED_EVENT),
     )
-    if outcome.state == STATE_LIVE:
-        filing.mark_live(
-            replace(folded, state=STATE_ACCEPTED, decided_by=by, decided_at=at),
-            caller_is_receiver=receiver,
-            via=via(by),
-            target=target(by, at + _LIVE_GAP, STATE_LIVE),
-        )
     return request_id
 
 

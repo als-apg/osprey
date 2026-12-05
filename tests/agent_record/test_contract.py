@@ -142,8 +142,7 @@ def test_request_only_on_the_spool_from_terminals_and_the_host():
 def test_request_body_fields_are_named_once():
     assert c.REQUEST_EVENT_FIELD == "event"
     assert c.REQUEST_EVENTS == (
-        "filed", "reply", "accepted", "declined", "live", "withdrawn", "seen", "mirror",
-        "change",
+        "filed", "reply", "closed", "seen", "change", "stale", "issue", "posted",
     )  # fmt: skip
     assert len(set(c.REQUEST_EVENTS)) == len(c.REQUEST_EVENTS)
     fields = (
@@ -151,15 +150,21 @@ def test_request_body_fields_are_named_once():
         c.REQUEST_CLIENT_TOKEN_FIELD,
         c.REQUEST_SUBJECT_KEY_FIELD,
         c.REQUEST_SEEDED_FIELD,
+        c.REQUEST_SESSION_FIELD,
         c.REQUEST_VIA_FIELD,
-        c.REQUEST_POSTED_FIELD,
-        c.FEEDBACK_REQUEST_KIND_FIELD,
+        c.REQUEST_CAUSE_FIELD,
+        c.REQUEST_ISSUE_FIELD,
         c.STANDING_FIELD,
     )
     assert fields == (
-        "request_id", "client_token", "subject_key", "seeded", "via", "posted",
-        "request_kind", "standing",
+        "request_id", "client_token", "subject_key", "seeded", "session_id", "via", "cause",
+        "issue", "standing",
     )  # fmt: skip
+
+
+def test_no_request_event_of_the_earlier_model_is_an_event():
+    for gone in ("accepted", "declined", "live", "withdrawn", "mirror"):
+        assert gone not in c.REQUEST_EVENTS
 
 
 def test_a_kind_outside_its_route_is_refused():

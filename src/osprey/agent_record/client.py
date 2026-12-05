@@ -18,11 +18,14 @@ takes:
     A ``Source`` login's narrowing to one session or to a set of run ids.
     The service refuses either on any other login.
 
-Two reads answer for the login's own standing and are named apart, in
+Four reads answer for the login's own standing and are named apart, in
 :data:`REQUEST_READ_NAMES`: :meth:`RecordClient.requests_list` (the requests
 the login may read, with its ``caller_is_person``, ``caller_is_receiver``,
-the deployment's ``receiver_posture`` and ``mirror_tracker``) and
-:meth:`RecordClient.request_get` (one request, with a Problem's ``context``).
+the deployment's ``receiver_posture`` and ``tracker_configured``),
+:meth:`RecordClient.request_get` (one request),
+:meth:`RecordClient.request_session` (the session its sender attached, as it
+stood at filing) and :meth:`RecordClient.request_duplicates` (the tracker
+items matching it, for a receiver).
 
 Two calls are not reads: :meth:`RecordClient.health_sources` answers the
 service's ``GET /health/sources`` report as ``data`` (any login may ask), and
@@ -92,7 +95,7 @@ READ_NAMES = (
 
 #: The request reads, named as the service's routes; the service answers them
 #: for the login's own standing (D5, D6).
-REQUEST_READ_NAMES = ("requests_list", "request_get")
+REQUEST_READ_NAMES = ("requests_list", "request_get", "request_session", "request_duplicates")
 
 _READ_PATH = "/v1/read/"
 
@@ -494,10 +497,25 @@ class RecordClient:
     def requests_list(self, *, wait: Drain | WaitMark | None = None) -> ClientAnswer:
         """The requests this login may read, newest filed first, each with ``unread``;
         ``data`` also carries ``caller_is_person``, ``caller_is_receiver``,
-        ``receiver_posture`` and ``mirror_tracker``."""
+        ``receiver_posture`` and ``tracker_configured``."""
         return self._read("requests_list", {}, wait, None, ())
 
     def request_get(self, request_id: str, *, wait: Drain | WaitMark | None = None) -> ClientAnswer:
-        """One request with ``unread`` and ``context``; ``data`` is ``None`` when
-        this login may not read it."""
+        """One request with ``unread``; ``data`` is ``None`` when this login may not read it."""
         return self._read("request_get", {"id": request_id}, wait, None, ())
+
+    def request_session(
+        self, request_id: str, *, wait: Drain | WaitMark | None = None
+    ) -> ClientAnswer:
+        """The session the request's sender attached, up to its filing:
+        ``{turns: [{role, text, at}], truncated, steps}``; ``data`` is ``None``
+        when none is attached or this login is neither its sender nor a receiver."""
+        return self._read("request_session", {"id": request_id}, wait, None, ())
+
+    def request_duplicates(
+        self, request_id: str, *, wait: Drain | WaitMark | None = None
+    ) -> ClientAnswer:
+        """The tracker items matching the request, ``{duplicates: [{title, url, state}]}``
+        (empty without a tracker); ``data`` is ``None`` unless this login is a
+        receiver who may read it."""
+        return self._read("request_duplicates", {"id": request_id}, wait, None, ())

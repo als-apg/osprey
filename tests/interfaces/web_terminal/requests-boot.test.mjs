@@ -140,7 +140,7 @@ describe('the count poll', () => {
     expect(row().hidden).toBe(false);
     expect(badge().hidden).toBe(false);
     expect(badge().textContent).toBe('3');
-    expect(row().getAttribute('aria-label')).toBe('Requests, 3 waiting');
+    expect(row().getAttribute('aria-label')).toBe('Requests, 3 open');
     expect(requestsAvailable()).toBe(true);
   });
 
@@ -154,10 +154,12 @@ describe('the count poll', () => {
     expect(row().getAttribute('aria-label')).toBe('Requests');
   });
 
-  test('a sender reads "new", not "waiting"', async () => {
-    initRequests({
-      fetch: fetchOf([200, { count: 2, newest: { kind: 'access', cause: 'answer' } }]),
-    });
+  test.each([
+    ['access', 'answer'],
+    ['publish', 'reply'],
+    ['notice', 'notice'],
+  ])('a %s item counted for cause %s reads "new", not "open"', async (kind, cause) => {
+    initRequests({ fetch: fetchOf([200, { count: 2, newest: { kind, cause } }]) });
     await settle();
 
     expect(row().getAttribute('aria-label')).toBe('Requests, 2 new');

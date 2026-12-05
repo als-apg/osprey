@@ -2,20 +2,26 @@
 /* OSPREY Web Terminal — Requests client (transport)
  *
  * Everything the Requests dialog sends, reads and decides, with no DOM: the list
- * answer, one request, and the writes (reply, decision, live, withdraw, seen)
- * under `/api/terminal/requests`; the kind, origin and sentence vocabulary;
+ * answer, one request, its attached session and its tracker duplicates, and the
+ * writes (reply, close, withdraw, seen, draft, issue) under
+ * `/api/terminal/requests`; the kind, origin, cause and sentence vocabulary;
  * and which actions the caller may take. The dialog owns the DOM and receives
  * plain result objects.
+ *
+ * A request is a thread with two states, open and closed. A closed thread is
+ * read-only and says in one line how it closed.
  *
  * Two properties are load-bearing:
  *
  *   1. NOTHING THROWS. Every call resolves with a {@link RequestsResult}: the
  *      parsed body on success, or the status and the server's structured
- *      `detail` (`reason`, and for a lost decision the standing `request`) on
+ *      `detail` (`reason`, and for a lost close the standing `request`) on
  *      failure. A body that is not JSON (a proxy's HTML error page) is read as
  *      text and never handed to `res.json()`.
- *   2. THE SERVER DECIDES. Standing (`caller_is_receiver`) and the caller's
- *      login come from the list answer; this module derives neither.
+ *   2. THE SERVER DECIDES. Standing (`caller_is_receiver`), whether a tracker
+ *      is configured (`tracker_configured`), and each request's `checkable`,
+ *      `stale`, `issue` and `posted` come from the server; this module derives
+ *      none of them, it only reads them.
  *
  * All I/O arrives through `deps.fetch`, so tests drive this without a server.
  */
@@ -26,11 +32,8 @@ import { withPrefix } from './api.js';
 /** The request routes' prefix. */
 export const REQUESTS_PATH = '/api/terminal/requests';
 
-/** The 409 reason of a decision that lost to an earlier one. */
+/** The 409 reason of a close or an issue that lost to an earlier answer. */
 export const ALREADY_ANSWERED = 'already_answered';
-
-/** The 409 reason of an accept or a live refused because a change is prepared. */
-export const CHANGE_PREPARED = 'change_prepared';
 
 /**
  * @typedef {object} RequestsFailure
@@ -38,7 +41,7 @@ export const CHANGE_PREPARED = 'change_prepared';
  * @property {number} status the HTTP status; 0 when no answer arrived
  * @property {string | null} reason the server's `detail.reason`, when it gave one
  * @property {string} message one line for the person
- * @property {Record<string, any> | null} request the standing request a lost decision carries
+ * @property {Record<string, any> | null} request the standing request a lost close carries
  */
 
 /**
@@ -46,29 +49,61 @@ export const CHANGE_PREPARED = 'change_prepared';
  */
 
 /**
- * @typedef {object} RequestsClient
- * @property {() => Promise<RequestsResult>} list the caller's list answer
- * @property {(id: string) => Promise<RequestsResult>} get one request, with `context`
- * @property {(id: string, text: string) => Promise<RequestsResult>} reply
- * @property {(id: string, outcome: 'accepted' | 'declined', reason: string) => Promise<RequestsResult>} decide
- * @property {(id: string) => Promise<RequestsResult>} live
- * @property {(id: string) => Promise<RequestsResult>} withdraw
- * @property {(id: string, upto: string) => Promise<RequestsResult>} seen
+ * A receiver's confirmed tracker draft: only this is ever posted.
+ *
+ * @typedef {object} IssueDraft
+ * @property {string} title
+ * @property {string} body
+ * @property {string[]} labels
  */
 
-/** @type {Record<string, string>} */
-const REASON_LINES = {
+/**
+ * @typedef {object} RequestsClient
+ * @property {() => Promise<RequestsResult>} list the caller's list answer
+ * @property {(id: string) => Promise<RequestsResult>} get one request
+ * @property {(id: string) => Promise<RequestsResult>} session the attached session, `{turns, truncated, steps}`
+ * @property {(id: string) => Promise<RequestsResult>} duplicates tracker items like it, `{duplicates}`
+ * @property {(id: string, text: string) => Promise<RequestsResult>} reply
+ * @property {(id: string, cause: 'declined' | 'closed', text: string) => Promise<RequestsResult>} close
+ *   decline with a reason (a checkable thread) or close with a note (any other)
+ * @property {(id: string) => Promise<RequestsResult>} withdraw
+ * @property {(id: string, upto: string) => Promise<RequestsResult>} seen
+ * @property {(id: string, note?: string, options?: { signal?: AbortSignal }) => Promise<RequestsResult>} draft
+ *   the agent's proposed issue, `{title, body, labels, duplicate_of}`; writes nothing
+ * @property {(id: string, issue: IssueDraft) => Promise<RequestsResult>} issue confirm a draft
+ */
+
+/**
+ * One line per refusal reason the request routes give. A reason with no line
+ * here falls back to the server's own detail.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const REASON_LINES = Object.freeze({
   reason_required: 'A decline needs a reason.',
-  not_waiting: 'This request is no longer waiting.',
-  not_accepted: 'Only an accepted request can be marked live.',
+  note_required: 'A close needs a note.',
+  closed: 'This request is closed.',
+  already_answered: 'Someone else answered first.',
+  checkable: 'A start or the host review checks this request. Decline it with a reason.',
+  not_checkable: 'Nothing checks this request. Close it with a note.',
   not_receiver: 'Only a deployment admin can do this.',
   not_sender: 'Only the sender can withdraw this request.',
-  notice_not_answered: 'A Notice is not answered. Withdraw it instead.',
-  already_answered: 'Already answered.',
+  notice_not_answered: 'A Notice takes no answer. Withdraw it instead.',
+  no_tracker: 'No tracker is configured.',
+  has_issue: 'This request already has an issue.',
+  title_required: 'An issue needs a title.',
+  model_failed: 'The model did not answer. Nothing was posted.',
+  unparsable: 'The model answered with no usable draft. Nothing was posted.',
+  timeout: 'No draft within 2 minutes. Nothing was posted.',
+  session_required: 'No session to attach.',
+  invalid_session: 'This session cannot be attached.',
+  session_not_yours: 'No session of yours under this key.',
+  notice_attaches_none: 'A Notice attaches no session.',
+  unknown_origin: 'The terminal named an unknown origin.',
   record_unavailable: 'The record cannot be reached. Try again shortly.',
   not_written: 'The record did not take the write. Try again.',
   not_confirmed: 'The record did not show the write in time. Try again to check.',
-};
+});
 
 /**
  * Build a client over `deps.fetch` (default: the window's).
@@ -81,7 +116,7 @@ export function createRequestsClient(deps = {}) {
 
   /**
    * @param {string} path below {@link REQUESTS_PATH}
-   * @param {{ method?: string, json?: any }} [init]
+   * @param {{ method?: string, json?: any, signal?: AbortSignal }} [init]
    * @returns {Promise<RequestsResult>}
    */
   async function call(path, init) {
@@ -102,19 +137,29 @@ export function createRequestsClient(deps = {}) {
   return {
     list: () => call(''),
     get: (id) => call(at(id)),
+    session: (id) => call(`${at(id)}/session`),
+    duplicates: (id) => call(`${at(id)}/duplicates`),
     reply: (id, text) => call(`${at(id)}/reply`, { method: 'POST', json: { text } }),
-    decide: (id, outcome, reason) =>
-      call(`${at(id)}/decision`, { method: 'POST', json: { outcome, reason } }),
-    live: (id) => call(`${at(id)}/live`, { method: 'POST' }),
+    close: (id, cause, text) => call(`${at(id)}/close`, { method: 'POST', json: { cause, text } }),
     withdraw: (id) => call(`${at(id)}/withdraw`, { method: 'POST' }),
     seen: (id, upto) => call(`${at(id)}/seen`, { method: 'POST', json: { upto } }),
+    draft: (id, note = '', options = {}) => {
+      const text = note.trim();
+      return call(`${at(id)}/draft`, {
+        method: 'POST',
+        json: text ? { note: text } : {},
+        signal: options.signal,
+      });
+    },
+    issue: (id, { title, body, labels }) =>
+      call(`${at(id)}/issue`, { method: 'POST', json: { title, body, labels } }),
   };
 }
 
 /**
  * What one exchange with a request route answered: the parsed body on
  * success; else the status (0 when no answer arrived), the server's
- * `detail`, its `reason` and, for a lost decision, the standing `request`.
+ * `detail`, its `reason` and, for a lost close, the standing `request`.
  *
  * @typedef {{ ok: true, status: number, data: any }
  *   | { ok: false, status: number, reason: string | null, detail: any, request: Record<string, any> | null }} Exchange
@@ -127,16 +172,17 @@ export function createRequestsClient(deps = {}) {
  *
  * @param {typeof fetch} doFetch
  * @param {string} path the route, before the per-user prefix
- * @param {{ method?: string, json?: any }} [init]
+ * @param {{ method?: string, json?: any, signal?: AbortSignal }} [init]
  * @returns {Promise<Exchange>}
  */
-export async function exchange(doFetch, path, { method = 'GET', json } = {}) {
+export async function exchange(doFetch, path, { method = 'GET', json, signal } = {}) {
   /** @type {RequestInit} */
   const init = { method, cache: 'no-store' };
   if (json !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(json);
   }
+  if (signal) init.signal = signal;
   let response;
   try {
     response = await doFetch(withPrefix(path), init);
@@ -181,13 +227,16 @@ function failure(status, reason, message, request) {
 }
 
 /**
+ * The one line a failure shows: the reason's own line; else the server's
+ * detail; else what the status says.
+ *
  * @param {number} status
  * @param {string | null} reason
  * @param {any} detail
  */
 function lineFor(status, reason, detail) {
-  if (reason && REASON_LINES[reason]) return REASON_LINES[reason];
-  if (reason === CHANGE_PREPARED && detail && typeof detail.detail === 'string' && detail.detail) {
+  if (reason && Object.hasOwn(REASON_LINES, reason)) return REASON_LINES[reason];
+  if (detail && typeof detail === 'object' && typeof detail.detail === 'string' && detail.detail) {
     return sentence(detail.detail);
   }
   if (status === 404) return 'Requests are not available in this terminal.';
@@ -216,7 +265,7 @@ export function loginFromPrefix() {
 }
 
 // ---------------------------------------------------------------------------
-// Vocabulary and the caller's actions
+// Vocabulary
 // ---------------------------------------------------------------------------
 
 /** Kind name -> label and icon. */
@@ -243,39 +292,62 @@ export const ORIGIN_LINES = /** @type {Record<string, string>} */ ({
   scenario: 'Seeded by the scenario',
 });
 
-/** What Accept does, per kind; the foot's sentence on a waiting request. */
-export const ACCEPT_SAYS = /** @type {Record<string, string>} */ ({
-  publish:
-    'Accept tells the sender it will be shared. The CANOPY review on the host adds the screen to the library.',
-  access: 'Accept tells the sender it will be granted. The roster edit and the rebuild are yours.',
-  machine_data:
-    'Accept tells the sender it will be added. The data edit and the rebuild are yours.',
-  environment:
-    'Accept tells the sender it will be added. The profile edit and the rebuild are yours.',
-  problem: 'Accept tells the sender the problem is confirmed and being worked on.',
-  agent: 'Accept tells the sender the answer is confirmed wrong and being looked at.',
-});
+export const OPEN = 'open';
+export const CLOSED = 'closed';
+export const NOTICE = 'notice';
+export const PROBLEM = 'problem';
+export const MACHINE_DATA = 'machine_data';
+export const ACCESS = 'access';
 
-export const SAY_LIVE = 'Mark live tells the sender it works now. Use it after the rebuild.';
-/** What Mark live tells the sender, per kind; `SAY_LIVE` for the rest. */
-export const LIVE_SAYS = /** @type {Record<string, string>} */ ({
-  problem: 'Mark live tells the sender the problem is fixed.',
-  agent: 'Mark live tells the sender the cause is fixed.',
-  publish: 'Mark live tells the sender the screen is in the library. Use it after the rebuild.',
+/** How a thread is checked: by a start, by the CANOPY host review. */
+export const CHECK_START = 'start';
+export const CHECK_CANOPY = 'canopy';
+
+// --- The attached session (D22: the form and the dialog say the same) ------
+
+/** The filing form's switch label. */
+export const ATTACH_LABEL = 'Attach this session (recommended)';
+/** What attaching grants; under the switch, and under the dialog's session. */
+export const ATTACH_SAYS = 'Admins can read this session up to now.';
+/** The form's line when there is no session to attach. */
+export const ATTACH_NONE = 'No session yet.';
+/** The dialog's label over an attached session. */
+export const ATTACHED_LABEL = 'Attached session';
+/** What the attached session is, in the dialog: the same grant, read after filing. */
+export const ATTACHED_SAYS = 'Admins can read this session up to the filing.';
+/** The dialog's line for a thread filed without a session. */
+export const NOT_ATTACHED = 'No session attached.';
+
+// --- What closes an open thread (D12) ---------------------------------------
+
+export const SAY_NOTHING_CLOSES = 'Nothing closes this on its own.';
+export const SAY_RECEIVER_CLOSES = 'A receiver closes it with a note.';
+/** What a start checks, per checkable kind. */
+export const START_CLOSES = /** @type {Record<string, string>} */ ({
+  machine_data: 'A start closes this once the built limits admit the asked value.',
+  access: "A start closes this once the sender's roster tier writes.",
 });
-export const SAY_ANSWERED = 'Answered. A reply goes to the sender.';
-export const SAY_MINE_WAITING = 'Waiting for an answer. Withdraw takes it back.';
-export const SAY_MINE_WAITING_CHANGE =
-  'Waiting for an answer. Withdraw takes it back and closes the prepared change.';
-export const SAY_MINE = 'A reply goes to the deployment admins.';
+export const START_CLOSES_ANY = 'A start closes this once the built deployment allows it.';
+/** Which start it is; the receiver's next step. */
+export const START_HOW =
+  'The start is osprey up -d --build, or osprey requests answered after a build.';
+export const CANOPY_CLOSES = 'The CANOPY review on the host closes this: accept or reject.';
+/** A start-checkable thread whose check can no longer fire (D7). */
+export const STALE_SAYS = 'A start no longer checks this';
+
+// --- What the caller's actions do -------------------------------------------
+
+export const SAY_DECLINE = 'Decline needs a reason.';
+export const SAY_CLOSE = 'Close needs a note.';
+export const SAY_MINE_OPEN = 'Withdraw takes it back.';
+export const SAY_MINE_OPEN_CHANGE = 'Withdraw also closes the prepared change.';
+export const SAY_CLOSED = 'Closed threads take no reply. File a new request instead.';
 export const SAY_NOTICE_RECEIVER = 'Withdraw takes this notice down for every login.';
 export const SAY_NOTICE = 'Notices come from the deployment admins and go to every login.';
-export const SAY_DECLINE_NEEDS_REASON = 'A decline needs a reason. Write it in the reply field.';
-export const SAY_DECLINE_CLOSES_CHANGE = 'Decline closes the prepared change with the reason.';
 
 /** The prepared change's next step, per reader. */
 export const CHANGE_NEXT_RECEIVER =
-  'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.';
+  'Merge it, then run osprey up -d --build on the host. The start closes this request.';
 export const CHANGE_NEXT_SENDER = 'A change is prepared for the admins to review.';
 export const CHANGE_RETRIED = 'Retried every minute.';
 /** What closing the prepared change found, per `change.closed` value. */
@@ -285,63 +357,210 @@ export const CHANGE_CLOSED_LINES = /** @type {Record<string, string>} */ ({
   was_merged: 'The prepared change was already merged.',
 });
 
-export const WAITING = 'waiting';
-export const ACCEPTED = 'accepted';
-export const NOTICE = 'notice';
-export const PROBLEM = 'problem';
+// ---------------------------------------------------------------------------
+// The caller's actions
+// ---------------------------------------------------------------------------
 
 /**
- * The sentence and the actions the caller may take on `request`: from the
- * list answer's `caller_is_receiver` and the request's sender compared with
- * the caller's login, nothing else. The routes enforce the same rules.
+ * Who reads the request: the list answer's `caller_is_receiver` and
+ * `tracker_configured`, and the caller's login.
+ *
+ * @typedef {object} Caller
+ * @property {boolean} receiver
+ * @property {string} login
+ * @property {boolean} [tracker_configured] the list answer's field; absent reads false
+ */
+
+/**
+ * @typedef {object} CallerMay
+ * @property {string[]} lines what closes the thread and what the actions do, one fact per line
+ * @property {string[]} actions the foot's actions, in order
+ * @property {boolean} reply whether the reply field is drawn
+ */
+
+/**
+ * Whether the request has a live tracker issue: its newest `issue` has no
+ * permanent posting failure. The JS mirror of the server's `has_live_issue`.
  *
  * @param {Record<string, any>} request
- * @param {{ receiver: boolean, login: string }} caller
- * @returns {{ say: string, actions: string[], reply: boolean }}
  */
-export function callerMay(request, caller) {
+export function hasLiveIssue(request) {
+  const issue = request.issue;
+  if (!issue || typeof issue !== 'object') return false;
+  const posted = request.posted;
+  return !(posted && typeof posted === 'object' && posted.permanent === true);
+}
+
+/**
+ * How the thread is checked, as the server says: `start`, `canopy`, or `null`
+ * when nothing checks it or its check can no longer fire (`stale`).
+ *
+ * @param {Record<string, any>} request
+ * @returns {'start' | 'canopy' | null}
+ */
+export function checkedBy(request) {
+  if (request.stale) return null;
+  return request.checkable === CHECK_START || request.checkable === CHECK_CANOPY
+    ? request.checkable
+    : null;
+}
+
+/**
+ * The lines that say what closes an open thread.
+ *
+ * @param {Record<string, any>} request
+ * @param {boolean} receiver whether the reader is a receiver (gets the start's how)
+ * @returns {string[]}
+ */
+export function closesLines(request, receiver) {
+  if (request.stale) {
+    return [`${STALE_SAYS}: ${String(request.stale)}.`, SAY_RECEIVER_CLOSES];
+  }
+  const check = checkedBy(request);
+  if (check === CHECK_START) {
+    const what = START_CLOSES[request.kind] ?? START_CLOSES_ANY;
+    return receiver ? [what, START_HOW] : [what];
+  }
+  if (check === CHECK_CANOPY) return [CANOPY_CLOSES];
+  return [SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES];
+}
+
+/**
+ * The lines and the actions the caller may take on `request`, from the
+ * server's fields (`state`, `checkable`, `stale`, `issue`, `posted`, `change`)
+ * and the list answer's standing and tracker, nothing else. The routes enforce
+ * the same rules.
+ *
+ *   - A closed thread is read-only: its cause line, no action, no reply.
+ *   - A Notice takes no reply, decline or close; a receiver withdraws it.
+ *   - The sender replies and withdraws while open.
+ *   - A receiver replies, and declines a checked thread or closes any other;
+ *     Draft is offered while open with a tracker configured and no live issue.
+ *
+ * @param {Record<string, any>} request
+ * @param {Caller} caller
+ * @param {Date} [now]
+ * @returns {CallerMay}
+ */
+export function callerMay(request, caller, now = new Date()) {
   const isReceiver = caller.receiver;
   const mine = Boolean(caller.login) && request.sender === caller.login;
+  const open = request.state === OPEN;
   if (request.kind === NOTICE) {
-    if (isReceiver && request.state === WAITING) {
-      return { say: SAY_NOTICE_RECEIVER, actions: ['withdraw'], reply: false };
-    }
-    return { say: SAY_NOTICE, actions: [], reply: false };
+    if (!open) return { lines: [causeLine(request, now)], actions: [], reply: false };
+    if (isReceiver) return { lines: [SAY_NOTICE_RECEIVER], actions: ['withdraw'], reply: false };
+    return { lines: [SAY_NOTICE], actions: [], reply: false };
+  }
+  if (!open) {
+    const lines = [causeLine(request, now)];
+    if (mine || isReceiver) lines.push(SAY_CLOSED);
+    return { lines, actions: [], reply: false };
   }
   if (mine) {
-    if (request.state === WAITING) {
-      const say = changeOpen(request) ? SAY_MINE_WAITING_CHANGE : SAY_MINE_WAITING;
-      return { say, actions: ['reply', 'withdraw'], reply: true };
-    }
-    return { say: SAY_MINE, actions: ['reply'], reply: true };
+    const lines = [...closesLines(request, false), SAY_MINE_OPEN];
+    if (changeOpen(request)) lines.push(SAY_MINE_OPEN_CHANGE);
+    return { lines, actions: ['reply', 'withdraw'], reply: true };
   }
-  if (!isReceiver) return { say: '', actions: [], reply: false };
-  if (changeOpen(request)) {
-    // Merging the change answers the request (D35): no Accept, no Mark live.
-    const open = changeUrl(request) ? ['open'] : [];
-    if (request.state === WAITING) {
-      return {
-        say: SAY_DECLINE_CLOSES_CHANGE,
-        actions: ['reply', 'decline', ...open],
-        reply: true,
-      };
-    }
-    if (request.state === ACCEPTED) {
-      return { say: SAY_ANSWERED, actions: ['reply', ...open], reply: true };
-    }
-  }
-  if (request.state === WAITING) {
-    return {
-      say: ACCEPT_SAYS[request.kind] ?? 'Accept tells the sender it will be done.',
-      actions: ['reply', 'decline', 'accept'],
-      reply: true,
-    };
-  }
-  if (request.state === ACCEPTED) {
-    return { say: LIVE_SAYS[request.kind] ?? SAY_LIVE, actions: ['reply', 'live'], reply: true };
-  }
-  return { say: SAY_ANSWERED, actions: ['reply'], reply: true };
+  if (!isReceiver) return { lines: [], actions: [], reply: false };
+  const checked = checkedBy(request) !== null;
+  const actions = ['reply', checked ? 'decline' : 'close'];
+  const lines = [...closesLines(request, true), checked ? SAY_DECLINE : SAY_CLOSE];
+  if (caller.tracker_configured === true && !hasLiveIssue(request)) actions.push('draft');
+  if (changeOpen(request) && changeUrl(request)) actions.push('open');
+  return { lines, actions, reply: true };
 }
+
+// ---------------------------------------------------------------------------
+// How a thread closed, and its issue
+// ---------------------------------------------------------------------------
+
+/**
+ * A closed thread's one line: how it closed and who or what closed it.
+ *
+ * @param {Record<string, any>} request
+ * @param {Date} [now] the clock an expiry date is read against
+ * @returns {string}
+ */
+export function causeLine(request, now = new Date()) {
+  const who = typeof request.closed_by === 'string' ? request.closed_by : '';
+  const text = typeof request.text === 'string' ? request.text.trim() : '';
+  const by = who ? ` by ${who}` : '';
+  const tail = text ? `: ${text}` : '';
+  switch (request.cause) {
+    case 'lifted':
+      return `Lifted by a start${tail}`;
+    case 'library_added':
+      return 'Added to the library in the host review';
+    case 'library_rejected':
+      return `Rejected in the host review${tail}`;
+    case 'declined':
+      return `Declined${by}${tail}`;
+    case 'closed':
+      return `Closed${by}${tail}`;
+    case 'withdrawn':
+      return `Withdrawn${by}`;
+    case 'expired': {
+      const date = when(request.closed_at, now);
+      return date ? `Ended ${date}` : 'Ended';
+    }
+    default:
+      return `Closed${by}`;
+  }
+}
+
+/**
+ * The thread's issue line, or `''` with none: posted with its link; refused by
+ * the tracker (`posted{error, permanent}`); not yet posted, retried; or waiting
+ * for the record service's next pass.
+ *
+ * @param {Record<string, any>} request
+ * @param {Date} [now]
+ * @returns {string}
+ */
+export function issueLine(request, now = new Date()) {
+  const issue = request.issue;
+  if (!issue || typeof issue !== 'object') return '';
+  const posted = request.posted && typeof request.posted === 'object' ? request.posted : null;
+  const by = typeof issue.by === 'string' && issue.by ? ` by ${issue.by}` : '';
+  if (posted && typeof posted.url === 'string' && posted.url) {
+    const at = stamp(issue.at, now);
+    return `Issue ${posted.url} · posted${by}${at ? ` ${at}` : ''}`;
+  }
+  if (posted && posted.error) {
+    const error = String(posted.error).trim();
+    return posted.permanent === true
+      ? `The tracker refused the issue: ${error}`
+      : `Issue not posted yet: ${error}. Retried on the next pass.`;
+  }
+  return `Issue confirmed${by}. Posted on the record service's next pass.`;
+}
+
+/**
+ * The posted issue's URL when it is an `http(s)` URL; `''` otherwise, so no
+ * link is drawn for anything else.
+ *
+ * @param {Record<string, any>} request
+ */
+export function issueUrl(request) {
+  const posted = request.posted;
+  return safeUrl(posted && typeof posted === 'object' ? posted.url : '');
+}
+
+/** @param {any} value */
+function safeUrl(value) {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (!url) return '';
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:' ? url : '';
+  } catch {
+    return '';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The prepared limits change
+// ---------------------------------------------------------------------------
 
 /**
  * The request's `change`, or `null` when it has none.
@@ -497,14 +716,14 @@ export const EMPTY_DETAIL_PERSON = {
 /** Each foot action's button label. */
 export const ACTION_LABELS = /** @type {Record<string, string>} */ ({
   reply: 'Reply',
-  accept: 'Accept',
   decline: 'Decline',
-  live: 'Mark live',
+  close: 'Close',
   withdraw: 'Withdraw',
+  draft: 'Draft with agent',
   open: 'Open',
 });
 /** The foot actions drawn as the primary button. */
-export const PRIMARY_ACTIONS = new Set(['accept', 'live', 'open']);
+export const PRIMARY_ACTIONS = new Set(['draft', 'open']);
 
 /** @param {string} kind */
 export function kindLabel(kind) {

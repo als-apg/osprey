@@ -13,11 +13,14 @@ already logged and recorded the failure; the caller must not report a send.
 from __future__ import annotations
 
 __all__ = [
-    "REASON_NOT_ACCEPTED",
+    "REASON_CHECKABLE",
+    "REASON_CLOSED",
+    "REASON_HAS_ISSUE",
+    "REASON_NOTE_REQUIRED",
+    "REASON_NOTICE_NOT_ANSWERED",
+    "REASON_NOT_CHECKABLE",
     "REASON_NOT_RECEIVER",
     "REASON_NOT_SENDER",
-    "REASON_NOT_WAITING",
-    "REASON_NOTICE_NOT_ANSWERED",
     "REASON_REQUIRED",
     "REASON_UNKNOWN_KIND",
     "REFUSAL_REASONS",
@@ -27,23 +30,32 @@ __all__ = [
 
 #: A decline carries no reason.
 REASON_REQUIRED = "reason_required"
-#: The request is no longer waiting.
-REASON_NOT_WAITING = "not_waiting"
-#: ``live`` asked of a request that is not accepted.
-REASON_NOT_ACCEPTED = "not_accepted"
+#: A close carries no note.
+REASON_NOTE_REQUIRED = "note_required"
+#: The thread is closed; a closed thread takes no further answer.
+REASON_CLOSED = "closed"
+#: Decline asked of a thread nothing checks; a receiver closes it with a note.
+REASON_NOT_CHECKABLE = "not_checkable"
+#: Close asked of a thread a start or the host review closes; a receiver declines it.
+REASON_CHECKABLE = "checkable"
+#: An issue asked of a thread that already has a live one.
+REASON_HAS_ISSUE = "has_issue"
 #: Only a receiver (or the host) may do this.
 REASON_NOT_RECEIVER = "not_receiver"
 #: Only the request's sender may do this.
 REASON_NOT_SENDER = "not_sender"
 #: The kind is not one of :data:`osprey.requests.state.KINDS`.
 REASON_UNKNOWN_KIND = "unknown_kind"
-#: Accept, decline or live asked of a Notice, which is only withdrawn.
+#: A reply, decline, close or issue asked of a Notice, which is only withdrawn.
 REASON_NOTICE_NOT_ANSWERED = "notice_not_answered"
 #: Every reason a :class:`RequestRefused` can carry.
 REFUSAL_REASONS: tuple[str, ...] = (
     REASON_REQUIRED,
-    REASON_NOT_WAITING,
-    REASON_NOT_ACCEPTED,
+    REASON_NOTE_REQUIRED,
+    REASON_CLOSED,
+    REASON_NOT_CHECKABLE,
+    REASON_CHECKABLE,
+    REASON_HAS_ISSUE,
     REASON_NOT_RECEIVER,
     REASON_NOT_SENDER,
     REASON_UNKNOWN_KIND,

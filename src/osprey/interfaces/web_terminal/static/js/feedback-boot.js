@@ -21,12 +21,17 @@
  * handlers need is therefore resolved at boot (config, metadata) or read
  * synchronously (scrollback, form state).
  *
- * WHERE REQUESTS ARE AVAILABLE THE FEEDBACK ROW IS NOT SHOWN. The Problem kind
- * of the Requests form offers what the Feedback form offers and files through
- * the same route, so a person signed in to Requests has one door, not two.
- * The row follows `requestsAvailable()` and its change subscription, the
- * signal every other Requests offer reads; this module also hands the
- * Requests form the session id and scrollback it attaches.
+ * WHERE REQUESTS ARE AVAILABLE THE FEEDBACK ROW IS NOT SHOWN. A Problem is a
+ * request filed through the Requests form, so a person signed in to Requests
+ * has one door, not two. The row follows `requestsAvailable()` and its change
+ * subscription, the signal every other Requests offer reads; this module also
+ * hands the Requests form the session id its attach switch names.
+ *
+ * WHERE THE SERVER OFFERS REQUESTS NO TRACKER CHANNEL IS OFFERED. The page
+ * says so before the row renders (`html[data-requests="off"]` is absent), so
+ * the Feedback dialog, if it is reached at all before the first count read
+ * hides its row, offers Local and Email only. A tracker issue there is filed
+ * from a request's thread, never from a Feedback send.
  */
 
 import { withPrefix } from './api.js';
@@ -34,7 +39,7 @@ import { copyContext, sendFeedback } from './feedback-client.js';
 import { FeedbackModal } from './feedback-modal.js';
 import { initRailUtility, onFeedbackClick, setFeedbackRowShown } from './rail-utility.js';
 import { onRequestsChange, requestsAvailable } from './requests-boot.js';
-import { setProblemContextSource } from './requests-form.js';
+import { sessionHolds, setSessionSource } from './requests-form.js';
 import { captureScrollback } from './scrollback-capture.js';
 
 /** Deployment config: the docs target and the outbound channels. */
@@ -150,11 +155,7 @@ export function initFeedback(options = {}) {
   onFeedbackClick(() => modal.open());
   setFeedbackRowShown(!requestsAvailable());
   onRequestsChange((state) => setFeedbackRowShown(!state.available));
-  const getTerminal = options.getTerminal ?? (() => null);
-  setProblemContextSource({
-    sessionId: options.getSessionId ?? (() => null),
-    scrollback: () => captureScrollback(getTerminal()),
-  });
+  setSessionSource({ sessionId: options.getSessionId ?? (() => null), holds: sessionHolds });
 
   /** @param {string} path @returns {Promise<any>} null where the read failed */
   const read = (path) =>
@@ -169,7 +170,9 @@ export function initFeedback(options = {}) {
   // reading" for up to the timeout because a version line had not arrived.
   const panelsApplied = read(PANELS_PATH).then((panels) => {
     config.status = panels === null ? 'unreadable' : 'ok';
-    config.trackers = normalizeTrackers(panels == null ? undefined : panels.feedback_trackers);
+    config.trackers = requestsOffered()
+      ? []
+      : normalizeTrackers(panels == null ? undefined : panels.feedback_trackers);
     config.email = trimmedString(panels == null ? undefined : panels.feedback_email);
     // Rendered server-side and echoed verbatim: the browser cannot know which
     // preset this deployment was built from, and must not guess.
@@ -336,6 +339,16 @@ function createFeedbackModal(config, options) {
     onCopy: copy,
   });
   return modal;
+}
+
+/**
+ * Whether the server offers Requests on this page: the render stamps
+ * `html[data-requests="off"]` where it does not.
+ *
+ * @returns {boolean}
+ */
+function requestsOffered() {
+  return document.documentElement.dataset.requests !== 'off';
 }
 
 /**

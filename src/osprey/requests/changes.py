@@ -1,8 +1,8 @@
 """The limit change pass: a pull or merge request for each preparable Machine data request.
 
 **Where it runs (D34).** Inside the record service, as its own task on a short
-interval (:data:`CHANGES_INTERVAL_S`), beside the tracker mirror
-(:mod:`osprey.requests.mirror`). The pass reads the backend directly, folds the
+interval (:data:`CHANGES_INTERVAL_S`), beside the issue pass
+(:mod:`osprey.requests.issues`). The pass reads the backend directly, folds the
 ``request`` entries and works on the repository ``requests.changes.repository``
 names, through :class:`~osprey.requests.forge.ForgeClient` only. It never
 writes to the repository's default branch.
@@ -12,18 +12,28 @@ writes to the repository's default branch.
 (:attr:`~osprey.requests.config.ChangesSettings.on`) and that variable holds a
 non-empty token (:func:`changes_on`).
 
-**What is preparable (D31).** A waiting Machine data request with no
-``change`` event yet, a ``subject_key`` naming the channel and a numeric
-``attempted_value`` fact (a numeric string counts). The limits file is read at
-the tip of the default branch and :func:`~osprey.requests.limit_change.prepare_limit_change`
-decides: the record exists with both bounds and the value lies outside them.
+**What is preparable (D31, D11).** An open, unseeded Machine data request
+that a start can check (:func:`~osprey.requests.state.checkable` is
+``"start"``: a channel, a numeric asked value and a liftable
+``violation_type`` recorded at filing) and that has no prepared change yet. A
+value the limits admitted at filing carries no liftable ``violation_type``, so
+it gets no change. The limits file is read at the tip of the default branch
+and :func:`~osprey.requests.limit_change.prepare_limit_change` decides: the
+record exists with both bounds and the value lies outside them.
 A limits file that is missing or cannot be read as a limits file is the
 repository's fault, not the request's: it is recorded as a failure and
 retried.
-A second request for a channel whose change another waiting or accepted
-request holds open is skipped with ``held_by`` naming that request, and
-tried again once that request no longer holds it. Every other skip stands.
-Seeded requests are left alone, as the mirror leaves them.
+A second request for a channel whose change another open request holds is
+skipped with ``held_by`` naming that request, and tried again once that
+request no longer holds it. Every other skip stands.
+
+**Closing (D11).** A prepared change follows its thread: once the thread is
+closed, its pull or merge request is closed with one note naming the cause
+(``declined: <reason>``, ``withdrawn by its sender``, ``closed: <note>``).
+After ``lifted`` (a start found the built limits admit the asked value, the
+path a merged change takes) the note is ``the built limits admit <v>``, and it
+is posted only when the change is still open. A change already merged or
+closed is recorded as such and nothing is posted.
 
 **What a pass writes.** One ``change`` event per outcome, appended to the
 backend directly under :data:`~osprey.agent_record.contract.RECORD_SERVICE_IDENTITY`
@@ -33,13 +43,12 @@ with a :func:`~osprey.agent_record.contract.record_service_key`:
   commit and the pull or merge request;
 * ``{skipped: reason}`` once, for a request that is not preparable, with
   ``held_by: <request id>`` when another request holds the channel;
-* ``{closed: closed | was_closed | was_merged}`` once, after a request with a
-  prepared change was declined, withdrawn or went live (a merged change
-  reports ``was_merged``);
+* ``{closed: closed | was_closed | was_merged}`` once, after the thread of a
+  request with a prepared change closed;
 * ``{error: reason}`` when an attempt failed, unless it repeats the last
   failure recorded on the request. The attempt is retried on the next pass.
 
-This module and :mod:`osprey.requests.mirror` are the writers the writer
+This module and :mod:`osprey.requests.issues` are the writers the writer
 inventory allows to append directly.
 
 **Idempotence.** A pass that stopped between the forge and the record is
@@ -70,24 +79,27 @@ from osprey.agent_record.contract import (
     RecordBackend,
     record_service_key,
 )
-from osprey.requests.config import MirrorTracker, RequestsSettings
+from osprey.requests.config import RequestsSettings, Tracker
 from osprey.requests.forge import FileAtTip, ForgeClient, ForgeError
+from osprey.requests.issues import request_entries
 from osprey.requests.limit_change import LimitChange, prepare_limit_change
-from osprey.requests.mirror import _request_entries
 from osprey.requests.state import (
+    CAUSE_CLOSED,
+    CAUSE_DECLINED,
+    CAUSE_LIFTED,
+    CAUSE_WITHDRAWN,
     CHANGE_CLOSED,
     CHANGE_ERROR,
     CHANGE_HELD_BY,
     CHANGE_PREPARED,
     CHANGE_SKIPPED,
+    CHECK_START,
+    FACT_ASKED_VALUE,
     KIND_MACHINE_DATA,
-    LIVE_CAUSE_LIMITS,
-    STATE_ACCEPTED,
-    STATE_DECLINED,
-    STATE_LIVE,
-    STATE_WAITING,
-    STATE_WITHDRAWN,
+    STATE_CLOSED,
+    STATE_OPEN,
     Request,
+    checkable,
     fold,
 )
 
@@ -109,7 +121,7 @@ __all__ = [
 CHANGES_INTERVAL_S = 60.0
 
 #: The fact of a Machine data request holding the value the write asked for.
-ATTEMPTED_VALUE_FACT = "attempted_value"
+ATTEMPTED_VALUE_FACT = FACT_ASKED_VALUE
 
 #: Hex digits of the request id's hash in a branch name.
 _BRANCH_HASH_HEX = 12
@@ -130,7 +142,7 @@ class Forge(Protocol):
 
 
 #: Builds the forge client of one pass from the repository and the token.
-ForgeFactory = Callable[[MirrorTracker, str], Forge]
+ForgeFactory = Callable[[Tracker, str], Forge]
 
 
 def _token(settings: RequestsSettings, env: Mapping[str, str]) -> str | None:
@@ -178,7 +190,7 @@ def run_pass(
         return 0
     try:
         moment = now if now is not None else datetime.now(UTC)
-        folded = fold(_request_entries(record), now=moment).values()
+        folded = fold(request_entries(record), now=moment).values()
         requests = sorted(
             (r for r in folded if r.kind == KIND_MACHINE_DATA), key=lambda r: (r.filed_at, r.id)
         )
@@ -236,9 +248,18 @@ def _change(request: Request) -> Mapping[str, Any]:
 
 
 def _to_prepare(request: Request, holders: set[str]) -> bool:
-    """Whether *request* waits for a change: none tried yet, or its holder let go."""
+    """Whether *request* waits for a change: none tried yet, or its holder let go.
+
+    Only an open thread a start can check: a seeded or stale one, or one whose
+    value the limits admitted at filing, never gets a change.
+    """
     change = _change(request)
-    if request.state != STATE_WAITING or request.seeded or change.get(CHANGE_PREPARED):
+    if (
+        request.state != STATE_OPEN
+        or request.seeded
+        or checkable(request) != CHECK_START
+        or change.get(CHANGE_PREPARED)
+    ):
         return False
     if not change.get(CHANGE_SKIPPED):
         return True
@@ -247,10 +268,10 @@ def _to_prepare(request: Request, holders: set[str]) -> bool:
 
 
 def _to_close(request: Request) -> bool:
-    """Whether *request* is final and its prepared change is not closed yet."""
+    """Whether *request*'s thread is closed and its prepared change is not closed yet."""
     change = _change(request)
     return (
-        request.state not in (STATE_WAITING, STATE_ACCEPTED)
+        request.state == STATE_CLOSED
         and bool(change.get(CHANGE_PREPARED))
         and not change.get(CHANGE_CLOSED)
     )
@@ -260,7 +281,7 @@ def _holds_channel(request: Request) -> bool:
     """Whether *request* is open and holds a prepared change that is not closed."""
     change = _change(request)
     return (
-        request.state in (STATE_WAITING, STATE_ACCEPTED)
+        request.state == STATE_OPEN
         and bool(change.get(CHANGE_PREPARED))
         and not change.get(CHANGE_CLOSED)
     )
@@ -370,7 +391,11 @@ class _Preparation:
 
 
 def _close_one(record: RecordBackend, forge: Forge, request: Request, now: datetime) -> int:
-    """Close the change of a final *request*; the number of events appended."""
+    """Close the change of a closed *request*; the number of events appended.
+
+    The forge posts the note only on a change that is still open, so after
+    ``lifted`` a merged change gets no note.
+    """
     url = str(_change(request)[CHANGE_PREPARED])
     try:
         found = forge.close_change(url, _close_note(request))
@@ -381,22 +406,19 @@ def _close_one(record: RecordBackend, forge: Forge, request: Request, now: datet
 
 
 def _close_note(request: Request) -> str:
-    if request.state == STATE_WITHDRAWN:
-        return f"Closed: request {request.id} was withdrawn by the sender."
-    if request.state == STATE_LIVE:
-        if request.live_cause == LIVE_CAUSE_LIMITS:
-            return (
-                f"Closed: request {request.id} is live: the deployed limits admit the asked value."
-            )
-        who = f" by {request.live_by}" if request.live_by else ""
-        return f"Closed: request {request.id} was marked live{who}."
-    if request.state != STATE_DECLINED:
-        return f"Closed: request {request.id} is {request.state}."
-    who = f" by {request.decided_by}" if request.decided_by else ""
-    note = f"Closed: request {request.id} was declined{who}."
-    if request.reason:
-        note += f"\n\nReason: {request.reason}"
-    return note
+    """One note per cause the thread closed with, then the request it belongs to."""
+    cause, text = request.cause, request.close_text
+    if cause == CAUSE_LIFTED:
+        line = f"the built limits admit {asked_value(request)}"
+    elif cause == CAUSE_DECLINED:
+        line = f"declined: {text}" if text else "declined"
+    elif cause == CAUSE_WITHDRAWN:
+        line = "withdrawn by its sender"
+    elif cause == CAUSE_CLOSED:
+        line = f"closed: {text}" if text else "closed"
+    else:
+        line = cause or "closed"
+    return f"{line}\n\nRequest: {request.id}"
 
 
 # ---------------------------------------------------------------------------

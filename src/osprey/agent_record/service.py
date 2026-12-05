@@ -27,7 +27,7 @@ runs. It hosts:
     (a malformed ``after`` cursor too), or one the method does not take,
     answers 400.
 
-``GET /v1/read/requests_list`` and ``GET /v1/read/request_get?id=<id>``
+``GET /v1/read/requests_list`` and ``GET /v1/read/<read>?id=<id>``
     The request reads (:data:`REQUEST_READS`), answered for the caller's grant
     as it is now (D5, D6). A terminal or the host identity reads as its
     person, a receiver when its grant carries ``request_receiver``; the
@@ -36,10 +36,19 @@ runs. It hosts:
     grant. Any other login is refused 403. ``requests_list`` adds to its
     ``data`` the caller's ``caller_is_person`` and ``caller_is_receiver``,
     the deployment's ``receiver_posture`` (``present`` while any grant
-    receives requests, else ``none``) and ``mirror_tracker``, the display
-    name of ``requests.mirror.tracker`` or ``null``. ``request_get`` answers
-    one request with its ``context`` (a Problem's feedback entry), ``data:
-    null`` when the caller may not read it.
+    receives requests, else ``none``) and ``tracker_configured``, true only
+    when ``requests.tracker.url`` names a tracker and the variable
+    ``requests.tracker.token_env`` names holds a token. ``request_get``
+    answers one request, ``data: null`` when the caller may not read it.
+    ``request_session`` answers the session the sender attached, as it stood
+    at filing (D17), to the sender and a receiver only, ``data: null`` for
+    anyone else and when none is attached. ``request_duplicates`` answers a
+    receiver ``{"duplicates": [{title, url, state}]}``, at most
+    :data:`DUPLICATE_LIMIT` tracker items matching the request's title (D16):
+    the service searches the tracker itself, with its own token, through the
+    client ``create_app``'s ``tracker_factory`` builds; an empty list when no
+    tracker is configured, ``data: null`` for a caller who is not a receiver
+    or may not read the request, and 503 when the search fails.
 
 ``GET /health``
     Unauthenticated: 200 ``{"status": "ok", "jobs_ready": <bool>}``, where
@@ -113,9 +122,10 @@ runs three tasks: the transcript tailer, the spool consumer (a pass every
 :data:`SPOOL_INTERVAL_S` and right after each accepted OTLP batch) and the
 jobs (:mod:`osprey.agent_record.scheduler`): export, then retention, once at
 start and then daily, in a worker thread so neither start-up nor a read ever
-waits on them. With ``requests.mirror.tracker`` set and its token
-variable non-empty, a fourth task runs the tracker mirror
-(:mod:`osprey.requests.mirror`) on its own short interval, apart from the
+waits on them. With ``requests.tracker.url`` set and its token
+variable non-empty, a fourth task runs the issue pass
+(:mod:`osprey.requests.issues`), which posts receivers' confirmed tracker
+drafts, on its own short interval, apart from the
 daily jobs. With ``requests.changes`` on and its token variable non-empty,
 another task runs the limit change pass (:mod:`osprey.requests.changes`) the
 same way. These two are the writers that append to the backend directly. Shutdown cancels the tasks, waits for a job thread still
@@ -235,8 +245,9 @@ from osprey.agent_record.ingest.otlp import (
 from osprey.agent_record.ingest.spool import SegmentMark, SpoolConsumer, SpoolHealth
 from osprey.agent_record.ingest.tailer import POLL_INTERVAL_S, FileMark, TranscriptTailer
 from osprey.agent_record.reader import ReadAnswer, RecordReader
-from osprey.requests import changes, mirror
+from osprey.requests import changes, issues
 from osprey.requests.config import requests_settings
+from osprey.requests.tracker import DEFAULT_SEARCH_LIMIT, TrackerClient, TrackerError
 from osprey.utils.bearer import credential_bytes
 
 logger = logging.getLogger(__name__)
@@ -336,7 +347,12 @@ READ_METHODS: Mapping[str, _Method] = {
 REQUEST_READS: Mapping[str, _Method] = {
     "requests_list": _Method(),
     "request_get": _Method(("id",)),
+    "request_session": _Method(("id",)),
+    "request_duplicates": _Method(("id",)),
 }
+
+#: Tracker items one duplicate search answers (D16).
+DUPLICATE_LIMIT = DEFAULT_SEARCH_LIMIT
 
 #: ``receiver_posture`` while some grant receives requests, and while none does.
 POSTURE_PRESENT = "present"
@@ -1071,6 +1087,7 @@ def create_app(
     env: Mapping[str, str] | None = None,
     lease_dir: Path | None = None,
     stop: Callable[[], None] | None = None,
+    tracker_factory: issues.TrackerFactory = TrackerClient,
 ) -> FastAPI:
     """Create the agent-record FastAPI application.
 
@@ -1086,6 +1103,8 @@ def create_app(
             directory names a live process.
         stop: What stopping means under *lease_dir*; a SIGTERM to this
             process when ``None``.
+        tracker_factory: Builds the tracker client from the tracker and its
+            token; kept on ``app.state.tracker_factory``. Tests inject a fake.
 
     Returns:
         The app. It is built whatever the service env holds; while the
@@ -1108,7 +1127,7 @@ def create_app(
     settings = _settings(config, environ)
     posture = _receiver_posture(settings.grants)
     request_settings = requests_settings(config)
-    mirror_tracker = request_settings.mirror_tracker
+    tracker_configured = issues.issues_on(request_settings, environ)
     jobs_clock = (
         scheduler.wall_clock
         if settings.jobs_clock is None
@@ -1191,8 +1210,14 @@ def create_app(
                     )
                 )
             )
-            if mirror.mirror_on(request_settings, environ):
-                tasks.append(asyncio.create_task(mirror.run(record, request_settings, environ)))
+            if tracker_configured:
+                tasks.append(
+                    asyncio.create_task(
+                        issues.run(
+                            record, request_settings, environ, tracker_factory=tracker_factory
+                        )
+                    )
+                )
             if changes.changes_on(request_settings, environ):
                 tasks.append(asyncio.create_task(changes.run(record, request_settings, environ)))
 
@@ -1245,6 +1270,7 @@ def create_app(
         openapi_url=None,
     )
     app.state.settings = settings
+    app.state.tracker_factory = tracker_factory
     app.state.runtime = None
     app.state.ready = False
     app.state.first_pass_failed = False
@@ -1329,6 +1355,37 @@ def create_app(
     for path in (TRACES_PATH, METRICS_PATH):
         app.add_api_route(path, not_exported, methods=["POST"], include_in_schema=False)
 
+    def _duplicates(
+        reader: RecordReader, scope: Scope, caller: _RequestCaller, request_id: str
+    ) -> ReadAnswer:
+        """The tracker items matching one request, for a receiver who may read it (D16).
+
+        The visibility check is the request's own read; a caller who is not a
+        receiver reads nothing. The tracker is searched only when one is
+        configured, with the service's token, never the caller's.
+        """
+        if not caller.receiver:
+            return ReadAnswer(available=True, complete=True, data=None)
+        found = reader.request_get(scope, request_id, person=caller.person, receiver=True)
+        if not found.available or found.data is None:
+            return replace(found, data=None)
+        if not tracker_configured:
+            return replace(found, data={"duplicates": []})
+        token = issues.tracker_token(request_settings, environ)
+        assert request_settings.tracker is not None and token is not None
+        tracker: Any = tracker_factory(request_settings.tracker, token)
+        try:
+            items = tracker.search(found.data["title"], DUPLICATE_LIMIT)
+        except TrackerError as exc:
+            return ReadAnswer.unavailable(f"the tracker search failed: {exc.reason}")
+        finally:
+            tracker.close()
+        duplicates = [
+            {"title": i["title"], "url": i["url"], "state": i["state"]}
+            for i in items[:DUPLICATE_LIMIT]
+        ]
+        return replace(found, data={"duplicates": duplicates})
+
     async def request_read(name: str, request: Request) -> JSONResponse:
         try:
             grant = _authenticate(settings, request)
@@ -1343,11 +1400,15 @@ def create_app(
             runtime = runtime_of(request)
         except _Refused as exc:
             return _refusal(exc)
-        call: Callable[..., ReadAnswer] = getattr(runtime.reader, name)
+
+        def read() -> ReadAnswer:
+            if name == "request_duplicates":
+                return _duplicates(runtime.reader, scope, caller, kwargs["request_id"])
+            call: Callable[..., ReadAnswer] = getattr(runtime.reader, name)
+            return call(scope, person=caller.person, receiver=caller.receiver, **kwargs)
+
         try:
-            answer = await run_in_threadpool(
-                lambda: call(scope, person=caller.person, receiver=caller.receiver, **kwargs)
-            )
+            answer = await run_in_threadpool(read)
         except ValueError as exc:
             return _refusal(_Refused(400, str(exc)))
         except RecordBackendError as exc:
@@ -1360,7 +1421,7 @@ def create_app(
                     "caller_is_person": caller.is_person,
                     "caller_is_receiver": caller.receiver,
                     "receiver_posture": posture,
-                    "mirror_tracker": mirror_tracker,
+                    "tracker_configured": tracker_configured,
                 },
             )
         return _answer(answer)

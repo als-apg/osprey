@@ -167,3 +167,42 @@ def test_a_login_render_where_requests_are_off_withholds_it(tmp_path):
         },
     )
     assert request_tool_offered(config) is False
+
+
+# -- the confirm declaration matches the tool -------------------------------------
+
+
+def test_the_confirm_declaration_names_the_tools_kinds_and_its_whole_input():
+    """The prompt binds exactly the input the tool files; there is no attach field (D10)."""
+    from osprey.mcp_server.workspace.tools import request_file as tool
+    from osprey.registry.mcp import (
+        REQUEST_CONFIRM_FIELD,
+        REQUEST_CONFIRM_OVER,
+        REQUEST_TOOL_FULL_NAME,
+        request_tool_confirm,
+    )
+
+    declared = request_tool_confirm({"modules": {"web_terminals": _WALLED}})[REQUEST_TOOL_FULL_NAME]
+    assert declared["kinds"] == list(tool.AGENT_KINDS)
+    assert "notice" not in declared["kinds"]
+    [digest] = declared["bind"]["input_digests"]
+    assert digest == {"field": REQUEST_CONFIRM_FIELD, "over": list(REQUEST_CONFIRM_OVER)}
+    assert REQUEST_CONFIRM_FIELD == tool.CONFIRM_FIELD
+    assert tuple(REQUEST_CONFIRM_OVER) == tool.CONFIRM_OVER
+    assert not any("session" in name or "attach" in name for name in REQUEST_CONFIRM_OVER)
+
+
+def test_the_confirm_declaration_uses_no_retired_request_words():
+    from osprey.registry.mcp import REQUEST_TOOL_FULL_NAME, request_tool_confirm
+
+    declared = request_tool_confirm({"modules": {"web_terminals": _WALLED}})[REQUEST_TOOL_FULL_NAME]
+    lines = " ".join(declared["errors"].values()).lower()
+    for retired in ("accept", "decide", "waiting", "live", "until an admin answers"):
+        assert retired not in lines, retired
+
+
+def test_no_confirm_is_declared_where_the_tool_is_not_offered():
+    from osprey.registry.mcp import request_tool_confirm
+
+    assert request_tool_confirm({}) == {}
+    assert request_tool_confirm({"requests": {"enabled": False}}) == {}

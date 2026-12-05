@@ -88,13 +88,11 @@ from typing import Any, Protocol
 from osprey.agent_record.attribution import Attribution, is_run_accept
 from osprey.agent_record.contract import (
     CHUNK_PART_FIELD,
-    FEEDBACK_REQUEST_KIND_FIELD,
     KIND_ANSWER,
     KIND_AUDIT,
     KIND_BRIDGE_TURN,
     KIND_DEBUG,
     KIND_DECISION,
-    KIND_FEEDBACK,
     KIND_PROMPT,
     KIND_REQUEST,
     KIND_RUN,
@@ -108,7 +106,6 @@ from osprey.agent_record.contract import (
     RUN_ACCEPT,
     RUN_KEY_PREFIX,
     RUN_TERMINAL,
-    STANDING_FIELD,
     SURFACE_FIELD,
     UNSPLIT,
     All,
@@ -149,6 +146,7 @@ __all__ = [
     "QUEUE_SUBMIT_TOOLS",
     "READ_SECONDS",
     "REQUEST_ROWS",
+    "REQUEST_SESSION_TURNS",
     "SCAN_ROWS",
     "SESSION_ROWS",
     "SOURCE_FIELD",
@@ -178,6 +176,8 @@ SESSION_ROWS = 200
 BRIDGE_TURNS = 100
 #: Requests one request list holds, newest filed first.
 REQUEST_ROWS = 1000
+#: Turns one attached-session read holds: the newest before the filing.
+REQUEST_SESSION_TURNS = 200
 #: Rows one read scans from the backend before it stops and answers incomplete.
 SCAN_ROWS = 100_000
 #: Body and text bytes one answer carries before it stops and answers incomplete.
@@ -681,15 +681,37 @@ def _final_answer(nodes: Sequence[TimelineNode]) -> tuple[str | None, bool]:
 # Requests
 # ---------------------------------------------------------------------------
 
-#: The fields of a feedback entry the request fold reads (D4); the rest, its
-#: session context and scrollback, only :meth:`RecordReader.request_get` loads.
-FEEDBACK_LIGHT_FIELDS = frozenset({FEEDBACK_REQUEST_KIND_FIELD, STANDING_FIELD, "excerpt", "text"})
 #: The kinds the request fold reads.
-_REQUEST_FOLD_KINDS = frozenset({KIND_REQUEST, KIND_FEEDBACK})
+_REQUEST_FOLD_KINDS = frozenset({KIND_REQUEST})
+#: The roles of the session entries :meth:`RecordReader.request_session` answers as turns.
+_SESSION_ROLES = {KIND_PROMPT: "user", KIND_ANSWER: "assistant"}
+
+
+def _issue_json(issue: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The standing issue on the wire: ``{key, title, body, labels, by, at}``."""
+    if issue is None:
+        return None
+    return {
+        "key": issue["key"],
+        "title": issue["title"],
+        "body": issue["body"],
+        "labels": list(issue["labels"]),
+        "by": issue["by"],
+        "at": _iso(issue["at"]),
+    }
 
 
 def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, Any]:
-    """One folded request as the request reads answer it, with ``unread``."""
+    """One folded request as the request reads answer it, with ``unread``.
+
+    The wire contract of every request read. ``state`` is ``open`` or
+    ``closed``; a closed request names its ``cause``, ``closed_by``,
+    ``closed_at`` and the reason or note it closed with (``close_text``).
+    ``checkable`` is :func:`~osprey.requests.state.checkable`; ``stale`` why a
+    check can no longer fire. ``session_attached`` says whether the sender
+    attached a session; the session id itself never leaves the record service.
+    ``issue`` is the standing tracker draft and ``posted`` what posting it gave.
+    """
     return {
         "id": request.id,
         "kind": request.kind,
@@ -702,15 +724,19 @@ def _request_json(request: request_state.Request, *, unread: bool) -> dict[str, 
         "subject_key": request.subject_key,
         "client_token": request.client_token,
         "state": request.state,
-        "decided_by": request.decided_by,
-        "decided_at": _iso(request.decided_at),
-        "reason": request.reason,
+        "cause": request.cause,
+        "closed_by": request.closed_by,
         "closed_at": _iso(request.closed_at),
+        "close_text": request.close_text,
+        "checkable": request_state.checkable(request),
+        "stale": request.stale,
+        "session_attached": request.session_id is not None,
         "thread": [
             {"author": m.author, "at": _iso(m.at), "text": m.text, "via": m.via}
             for m in request.thread
         ],
-        "mirror": None if request.mirror is None else _jsonable(dict(request.mirror)),
+        "issue": _issue_json(request.issue),
+        "posted": None if request.posted is None else dict(request.posted),
         "seeded": request.seeded,
         "change": None if request.change is None else _jsonable(dict(request.change)),
         "unread": unread,
@@ -1746,13 +1772,11 @@ class RecordReader:
             return person or "", True
         raise ValueError(f"{scope!r} reads no requests: only Own and All do")
 
-    def _request_entries(self, ctx: _Ctx) -> list[Entry]:
-        """Every ``request`` entry, and the light fields of every stamped feedback entry.
+    def _entries_of_requests(self, ctx: _Ctx) -> list[Entry]:
+        """Every ``request`` entry.
 
         Rows are deduplicated and reassembled as everywhere else; a chunk set
-        with a missing chunk is left out and makes the answer incomplete. A
-        feedback entry's heavy fields are dropped here, so nothing past this
-        point counts them.
+        with a missing chunk is left out and makes the answer incomplete.
         """
         rows = self._select(ctx, ScopeFilter(kinds=_REQUEST_FOLD_KINDS), Query(), newest=True)
         groups: dict[str, list[Entry]] = {}
@@ -1770,19 +1794,14 @@ class RecordReader:
             if whole.body is None:
                 ctx.incomplete("an entry's chunk set is incomplete")
                 continue
-            body: Mapping[str, Any] = whole.body
-            if whole.first.kind == KIND_FEEDBACK:
-                if FEEDBACK_REQUEST_KIND_FIELD not in body:
-                    continue
-                body = {k: v for k, v in body.items() if k in FEEDBACK_LIGHT_FIELDS}
-            entries.append(replace(whole.first, body=body, chunk=UNSPLIT))
+            entries.append(replace(whole.first, body=whole.body, chunk=UNSPLIT))
         return entries
 
     def _visible_requests(
         self, ctx: _Ctx, person: str, receiver: bool
     ) -> tuple[list[tuple[request_state.Request, bool]], list[Entry]]:
         """The requests *person* may read, newest filed first, each with ``unread``."""
-        entries = self._request_entries(ctx)
+        entries = self._entries_of_requests(ctx)
         folded = request_state.fold(entries, now=self._now())
         seen = [e for e in entries if e.kind == KIND_REQUEST]
         shown = [
@@ -1805,9 +1824,8 @@ class RecordReader:
 
         ``data`` is ``{"requests": [...]}``. An ``Own`` scope reads as its
         person, a receiver when *receiver* says so; an ``All`` scope reads
-        every request, judging ``unread`` for *person*. Only the light fields
-        of a feedback entry are read, and the list has its own bound
-        (:attr:`Limits.requests`), so a Problem's context never cuts it short.
+        every request, judging ``unread`` for *person*. The list has its own
+        bound (:attr:`Limits.requests`).
         """
         caller, as_receiver = self._request_caller(scope, person, receiver)
 
@@ -1819,6 +1837,13 @@ class RecordReader:
 
         return self._answer(scope, wait, build)
 
+    def _visible_request(
+        self, ctx: _Ctx, request_id: str, person: str, receiver: bool
+    ) -> tuple[request_state.Request, bool] | None:
+        """The request *request_id* with its ``unread``, or ``None`` when *person* may not read it."""
+        shown, _ = self._visible_requests(ctx, person, receiver)
+        return next(((r, u) for r, u in shown if r.id == request_id), None)
+
     def request_get(
         self,
         scope: Scope,
@@ -1828,39 +1853,96 @@ class RecordReader:
         receiver: bool = False,
         wait: WaitMark | None = None,
     ) -> ReadAnswer:
-        """One request the caller may read, with ``unread`` and ``context``.
+        """One request the caller may read, with ``unread``.
 
-        ``context`` is ``[feedback entry]`` for a Problem filed through
-        Feedback, its whole body loaded here (D6), and ``None`` for every other
-        request. ``data`` is ``None`` when there is no such request or the
-        caller may not read it.
+        ``data`` is ``None`` when there is no such request or the caller may
+        not read it.
         """
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("request_get needs a request id")
         caller, as_receiver = self._request_caller(scope, person, receiver)
 
         def build(ctx: _Ctx) -> tuple[Any, bool]:
-            shown, entries = self._visible_requests(ctx, caller, as_receiver)
-            found = next(((r, u) for r, u in shown if r.id == request_id), None)
+            found = self._visible_request(ctx, request_id, caller, as_receiver)
             if found is None:
                 return None, False
             request, unread = found
             answer = _request_json(request, unread=unread)
-            answer["context"] = None
-            filing = next((e for e in entries if e.key == request_id), None)
-            if filing is not None and filing.kind == KIND_FEEDBACK:
-                loaded = self._load(
-                    ctx,
-                    ScopeFilter(kinds=frozenset({KIND_FEEDBACK})),
-                    Query(keys=frozenset({request_id})),
-                )
-                if loaded and loaded[0].incomplete:
-                    ctx.incomplete(f"entry {request_id!r} is incomplete: a chunk is missing")
-                elif loaded:
-                    context, _ = self._page(ctx, loaded[:1], 1)
-                    answer["context"] = context or None
-            if not self._admit(ctx, {k: v for k, v in answer.items() if k != "context"}):
+            if not self._admit(ctx, answer):
                 return None, False
             return answer, False
+
+        return self._answer(scope, wait, build)
+
+    def request_session(
+        self,
+        scope: Scope,
+        request_id: str,
+        *,
+        person: str | None = None,
+        receiver: bool = False,
+        wait: WaitMark | None = None,
+    ) -> ReadAnswer:
+        """The session the sender attached to one request, as it stood at filing (D17).
+
+        Read only by the request's sender and by a receiver (an ``All`` caller
+        reads as one); ``data`` is ``None`` for anyone else, for no such
+        request and for a request with no session attached. The session is
+        loaded past the caller's scope, since a receiver reads the sender's
+        transcript, but only its main stream is kept, only the entries
+        attributed to the request's sender, and only those stamped at or
+        before ``filed_at``.
+
+        ``data`` is ``{"turns": [{role, text, at}], "truncated", "steps"}``:
+        ``turns`` are the operator's prompts (``user``, the TUI's bookkeeping
+        left out) and the assistant's answers (``assistant``), oldest first, at
+        most :data:`REQUEST_SESSION_TURNS` of them, the newest kept;
+        ``truncated`` says older turns were left out; ``steps`` counts the tool
+        calls in the same window. The session id never leaves the service.
+        """
+        if not isinstance(request_id, str) or not request_id:
+            raise ValueError("request_session needs a request id")
+        caller, as_receiver = self._request_caller(scope, person, receiver)
+
+        def build(ctx: _Ctx) -> tuple[Any, bool]:
+            found = self._visible_request(ctx, request_id, caller, as_receiver)
+            if found is None or found[0].session_id is None:
+                return None, False
+            request = found[0]
+            loaded = self._load(
+                ctx,
+                ScopeFilter(session_ids=frozenset({request.session_id})),
+                Query(until=request.filed_at + timedelta(microseconds=1)),
+                newest=True,
+            )
+            turns: list[dict[str, Any]] = []
+            steps = 0
+            for item in sorted(loaded, key=lambda i: (i.ts, i.key)):
+                entry = item.entry
+                if item.person != request.sender or entry.agent_id or entry.ts > request.filed_at:
+                    continue
+                if item.incomplete:
+                    ctx.incomplete(f"entry {item.key!r} is incomplete: a chunk is missing")
+                    continue
+                if entry.kind == KIND_TOOL_CALL:
+                    steps += 1
+                    continue
+                role = _SESSION_ROLES.get(entry.kind)
+                if role is None:
+                    continue
+                body = entry.body
+                text = title_source(body) if entry.kind == KIND_PROMPT else body.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                turns.append({"role": role, "text": text, "at": _iso(entry.ts)})
+            truncated = len(turns) > REQUEST_SESSION_TURNS
+            kept: list[dict[str, Any]] = []
+            for turn in reversed(turns[-REQUEST_SESSION_TURNS:]):
+                if not self._admit(ctx, turn):
+                    truncated = True
+                    break
+                kept.append(turn)
+            kept.reverse()
+            return {"turns": kept, "truncated": truncated, "steps": steps}, False
 
         return self._answer(scope, wait, build)

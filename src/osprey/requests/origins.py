@@ -17,6 +17,12 @@ which facts of the refusal become the request's facts and its subject key (the k
 duplicates are found by): the refused tool plus reason for Access, the channel for
 Machine data. The tool is not part of the refusal; the caller passes it from the
 tool call the refusal answers.
+
+The facts are named as :func:`osprey.requests.state.checkable` reads them, so an
+offered request is checkable at a start exactly when its refusal is one a start
+can find lifted: Machine data with the refused channel, a numeric asked value and
+a liftable ``violation_type``, and Access refused ``tier_never``. Every other
+offered request is closed by a receiver with a note.
 """
 
 from __future__ import annotations
@@ -25,7 +31,15 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-from osprey.requests.state import KIND_ACCESS, KIND_MACHINE_DATA
+from osprey.requests.state import (
+    ACCESS_TIER_NEVER,
+    FACT_ASKED_VALUE,
+    FACT_CHANNEL,
+    FACT_REASON,
+    FACT_VIOLATION,
+    KIND_ACCESS,
+    KIND_MACHINE_DATA,
+)
 from osprey_connectors.refusals import REASONS
 
 __all__ = ["LIMITS_REASON", "ORIGINS", "offer", "offer_kind"]
@@ -35,7 +49,7 @@ __all__ = ["LIMITS_REASON", "ORIGINS", "offer", "offer_kind"]
 LIMITS_REASON = "limits_violation"
 
 #: Reasons that offer Access: the deployment admin decides who may write.
-_ACCESS_REASONS: frozenset[str] = frozenset({"readonly_run", "tier_never", "owner_unknown"})
+_ACCESS_REASONS: frozenset[str] = frozenset({"readonly_run", ACCESS_TIER_NEVER, "owner_unknown"})
 
 #: Refusal reason to the kind of request it offers, or ``None`` for nothing.
 ORIGINS: Mapping[str, str | None] = MappingProxyType(
@@ -45,14 +59,15 @@ ORIGINS: Mapping[str, str | None] = MappingProxyType(
     }
 )
 
-#: The fields of one refused write that a Machine data request carries.
-_VIOLATION_FIELDS = ("channel", "attempted_value", "violation_type")
+#: The fields of one refused write that a Machine data request carries, named as
+#: the refusal names them and as :func:`~osprey.requests.state.checkable` reads them.
+_VIOLATION_FIELDS = (FACT_CHANNEL, FACT_ASKED_VALUE, FACT_VIOLATION)
 
 
 def _access(refusal: Mapping[str, Any], tool: str | None) -> tuple[dict[str, Any], str] | None:
     reason = refusal["reason"]
     key = f"{tool}:{reason}" if tool else reason
-    return {"tool": tool, "reason": reason}, key
+    return {"tool": tool, FACT_REASON: reason}, key
 
 
 def _machine_data(
@@ -63,9 +78,9 @@ def _machine_data(
     if not isinstance(violations, list):
         return None
     for item in violations:
-        if isinstance(item, Mapping) and item.get("channel") is not None:
+        if isinstance(item, Mapping) and item.get(FACT_CHANNEL) is not None:
             facts = {field: item.get(field) for field in _VIOLATION_FIELDS}
-            return facts, str(item["channel"])
+            return facts, str(item[FACT_CHANNEL])
     return None
 
 

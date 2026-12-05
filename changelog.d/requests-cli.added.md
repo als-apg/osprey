@@ -1,1 +1,1 @@
-`osprey requests` lists, shows and answers requests from the host.
+`osprey requests` lists and shows requests and replies to, declines and closes them from the host.

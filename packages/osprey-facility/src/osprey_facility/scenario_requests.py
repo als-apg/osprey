@@ -10,14 +10,18 @@ An item is ``{kind, title, text, sender, when, facts?, origin?, thread?,
 outcome?}``. ``kind`` is one of :data:`REQUEST_KINDS`; ``sender`` and every
 other person are named by login. ``facts`` maps a name to a scalar, ``origin``
 names where the request was filed from. A ``thread`` item is ``{author, when,
-text}``. ``outcome`` is ``{state, by, when?, reason?}``: ``state`` is one of
-:data:`OUTCOME_STATES`, a ``declined`` outcome states its ``reason``, and a
-``notice`` only ever has a ``withdrawn`` one. Every ``when`` is the logbook's
-``{days_ago, time}``, resolved against the scenario anchor when seeded, and
-none lies before the request's own.
+text}``. ``outcome`` is ``{state, when?, reason?, note?}``: how the thread
+closed, ``state`` one of :data:`OUTCOME_STATES`. A ``declined`` outcome states
+its ``reason`` and a ``closed`` one its ``note``; the others may carry a
+``note``. A ``notice`` only ever has a ``withdrawn`` one. A request without an
+outcome is open. Every ``when`` is the logbook's ``{days_ago, time}``, resolved
+against the scenario anchor when seeded, and none lies before the request's
+own.
 
-Which logins exist and who may decide is the deployment's, not the facility's;
-the framework checks that when it seeds.
+An outcome names no person: it is the deployment's account of how the thread
+closed, and the framework writes it as the deployment's host. Which logins
+exist and who receives requests is the deployment's, not the facility's; the
+framework checks that when it seeds.
 """
 
 from __future__ import annotations
@@ -41,10 +45,12 @@ __all__ = [
 #: The kinds a request may be; ``notice`` is posted, not decided.
 REQUEST_KINDS = ("publish", "access", "machine_data", "environment", "problem", "agent", "notice")
 
-#: The outcomes a scenario may give a request.
-OUTCOME_STATES = ("accepted", "live", "declined", "withdrawn")
+#: How a scenario may say a request closed: declined with a reason, closed
+#: with a note, withdrawn, added to the library in the host review, or lifted
+#: by a start.
+OUTCOME_STATES = ("declined", "closed", "withdrawn", "library_added", "lifted")
 
-#: The one kind that is never accepted, made live or declined.
+#: The one kind that is never answered, only withdrawn.
 _NOTICE = "notice"
 
 #: The outcomes a ``notice`` may have.
@@ -53,7 +59,10 @@ _NOTICE_STATES = ("withdrawn",)
 _REQUEST_KEYS = ("kind", "title", "text", "sender", "when", "facts", "origin", "thread", "outcome")
 _REQUEST_REQUIRED = ("kind", "title", "text", "sender", "when")
 _MESSAGE_KEYS = ("author", "when", "text")
-_OUTCOME_KEYS = ("state", "by", "when", "reason")
+_OUTCOME_KEYS = ("state", "when", "reason", "note")
+
+#: The text each outcome must state: its ``reason`` or its ``note``.
+_OUTCOME_TEXT = {"declined": "reason", "closed": "note"}
 _WHEN_KEYS = ("days_ago", "time")
 
 
@@ -74,19 +83,19 @@ class RequestMessage:
 
 @dataclass(frozen=True)
 class RequestOutcome:
-    """How a request ended, or where it stands.
+    """How a request closed.
 
     Attributes:
         state: One of :data:`OUTCOME_STATES`.
-        by: The login that gave it.
-        when: When it was given; ``None`` leaves the time to the seeder.
-        reason: Why; always stated on ``declined``.
+        when: When it closed; ``None`` leaves the time to the seeder.
+        reason: Why it was declined; stated on ``declined`` only.
+        note: What the close says; stated on ``closed``, optional on the others.
     """
 
     state: str
-    by: str
     when: RelativeTimestamp | None = None
     reason: str | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -102,7 +111,7 @@ class ScenarioRequest:
         facts: What was sent with the request, name to scalar.
         origin: Where it was filed from; ``None`` when not stated.
         thread: The replies, in block order.
-        outcome: Its outcome; ``None`` while it waits.
+        outcome: How it closed; ``None`` while it is open.
     """
 
     kind: str
@@ -182,21 +191,26 @@ def _parse_message(where: str, raw: Any, filed: RelativeTimestamp) -> RequestMes
 
 
 def _parse_outcome(where: str, raw: Any, filed: RelativeTimestamp) -> RequestOutcome:
-    _closed(where, raw, _OUTCOME_KEYS, required=("state", "by"))
+    _closed(where, raw, _OUTCOME_KEYS, required=("state",))
     state = raw["state"]
     if state not in OUTCOME_STATES:
         raise ValueError(f"{where}.state: must be one of {list(OUTCOME_STATES)}, got {state!r}")
-    reason = raw.get("reason")
-    if state == "declined" and reason is None:
-        raise ValueError(f"{where}.reason: a declined request states why")
+    needed = _OUTCOME_TEXT.get(state)
+    if needed is not None and raw.get(needed) is None:
+        raise ValueError(f"{where}.{needed}: a {state} request states its {needed}")
+    if state != "declined" and raw.get("reason") is not None:
+        raise ValueError(f"{where}.reason: only a declined request states a reason; use note")
+    if state == "declined" and raw.get("note") is not None:
+        raise ValueError(f"{where}.note: a declined request states a reason, not a note")
+    reason, note = raw.get("reason"), raw.get("note")
     when = None
     if raw.get("when") is not None:
         when = _not_before(f"{where}.when", _when(f"{where}.when", raw["when"]), filed)
     return RequestOutcome(
         state=state,
-        by=_text(f"{where}.by", raw["by"]),
         when=when,
         reason=None if reason is None else _text(f"{where}.reason", reason),
+        note=None if note is None else _text(f"{where}.note", note),
     )
 
 

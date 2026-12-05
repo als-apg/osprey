@@ -5,8 +5,9 @@ description: 'A short history of agent sessions for a fresh deployment to look b
   investigates it with the agent. Two days ago a horizontal orbit drift in sector 3 leads to an approved HCM13 nudge, sent to
   the rehearsal stand-in. Three days ago an operator tabulates the orbit and, after a /clear, saves
   orbit statistics and lays out the workspace. Alice and Bob have requests with Carol, the
-  deployment admin: some waiting, one accepted, one live, one declined, one filed by the agent for
-  Alice, and a Notice from Carol.'
+  deployment admin: three open, among them a write-access request from a refused write; two
+  closed with a note, one added to the library, one filed by the agent for Alice; and a Notice
+  from Carol.'
 archiver:
 - channel: SR:VAC:GAUGE:SR07:PRESSURE:RB
   events:
@@ -422,18 +423,17 @@ requests:
       time: '10:20:00'
     text: The two study shifts this week only. The magnet group rates HCM01 for 15 A.
 - kind: access
-  title: Bluesky panel for login bob
-  text: I follow the orbit response measurements from the control room this week and need to see
-    the plan queue. Reading it is enough.
+  title: Write access for login bob
+  text: My write to the HCM03 setpoint was refused because my tier never writes. I run the orbit
+    response measurement on the study shift this week and need to write the corrector setpoints.
   sender: bob
   when:
     days_ago: 1
     time: '16:10:00'
-  origin: interface
+  origin: chip
   facts:
-    panel: bluesky
-    login: bob
-    tier: readonly
+    tool: mcp__controls__channel_write
+    reason: tier_never
 - kind: problem
   title: Archiver panel shows no stored current before last week
   text: The archiver panel draws nothing for the stored current further back than a week. The same
@@ -464,11 +464,11 @@ requests:
       time: 08:30:00
     text: It goes into the next terminal rebuild.
   outcome:
-    state: accepted
-    by: carol
+    state: closed
     when:
       days_ago: 2
       time: 08:31:00
+    note: lmfit is in the python executor from the next terminal rebuild.
 - kind: publish
   title: 'Panel: Injection efficiency'
   text: A panel with the injection efficiency per shot and its running mean, for every login.
@@ -484,8 +484,7 @@ requests:
     channels_read: 14
     channels_written: 0
   outcome:
-    state: live
-    by: carol
+    state: library_added
     when:
       days_ago: 3
       time: 09:15:00
@@ -503,12 +502,11 @@ requests:
     tier_now: asked
     asked: allowed
   outcome:
-    state: declined
-    by: carol
+    state: closed
     when:
       days_ago: 5
       time: '16:15:00'
-    reason: Allowed is for scheduled machine studies only. Ask the shift lead for a write
+    note: Allowed is for scheduled machine studies only. Ask the shift lead for a write
       authorization for the study.
 - kind: notice
   title: Terminal rebuild at 07:00 on the next maintenance day

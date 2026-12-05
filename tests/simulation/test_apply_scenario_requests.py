@@ -4,9 +4,12 @@
 seeds, and only when Requests are on for the roster. Each event lands in the
 spool of the login that authored it, back-dated against the persisted anchor,
 with a stable entry id; the ``filed`` event carries ``seeded`` and no subject
-key. A request that names a login off the roster, or an outcome by someone who
-may not give it, is skipped whole. A second start and ``osprey sim apply``
-write and remove nothing.
+key. An outcome is one ``closed`` event with its cause, written by the host
+identity with ``via: host`` (D24), and the record counts it whatever the cause.
+A request that names a login off the roster, a Notice from someone who
+receives none, or an outcome on a deployment without a host identity is
+skipped whole. A second start and ``osprey sim apply`` write and remove
+nothing.
 """
 
 from __future__ import annotations
@@ -42,8 +45,8 @@ def _when(days_ago: int, time: str) -> dict[str, Any]:
     return {"days_ago": days_ago, "time": time}
 
 
-#: A waiting request with a thread, an accepted-then-live one, a declined one,
-#: a withdrawn one and a Notice from a receiver.
+#: An open request with a thread, one closed by each cause a scenario may
+#: state, and a Notice from a receiver.
 REQUESTS: list[dict[str, Any]] = [
     {
         "kind": "machine_data",
@@ -64,7 +67,8 @@ REQUESTS: list[dict[str, Any]] = [
         "text": "For the orbit study on Friday.",
         "sender": BOB,
         "when": _when(4, "10:00:00"),
-        "outcome": {"state": "live", "by": CAROL, "when": _when(3, "11:00:00")},
+        "facts": {"tool": "channel_write", "reason": "tier_never"},
+        "outcome": {"state": "lifted", "when": _when(3, "11:00:00")},
     },
     {
         "kind": "environment",
@@ -72,7 +76,7 @@ REQUESTS: list[dict[str, Any]] = [
         "text": "I need a newer plotting library.",
         "sender": ALICE,
         "when": _when(5, "16:00:00"),
-        "outcome": {"state": "declined", "by": CAROL, "reason": "Already installed."},
+        "outcome": {"state": "declined", "reason": "Already installed."},
     },
     {
         "kind": "publish",
@@ -80,7 +84,7 @@ REQUESTS: list[dict[str, Any]] = [
         "text": "For the shift crew.",
         "sender": BOB,
         "when": _when(1, "13:00:00"),
-        "outcome": {"state": "withdrawn", "by": BOB, "when": _when(1, "15:00:00")},
+        "outcome": {"state": "withdrawn", "when": _when(1, "15:00:00")},
     },
     {
         "kind": "notice",
@@ -89,7 +93,26 @@ REQUESTS: list[dict[str, Any]] = [
         "sender": CAROL,
         "when": _when(1, "17:00:00"),
     },
+    {
+        "kind": "publish",
+        "title": "Panel: Injection efficiency",
+        "text": "Per shot and its running mean.",
+        "sender": ALICE,
+        "when": _when(4, "14:00:00"),
+        "outcome": {"state": "library_added", "when": _when(3, "09:15:00")},
+    },
+    {
+        "kind": "problem",
+        "title": "Archiver panel shows no data before last week",
+        "text": "The archiver web viewer has the data.",
+        "sender": BOB,
+        "when": _when(2, "11:30:00"),
+        "outcome": {"state": "closed", "note": "Fixed in the next release."},
+    },
 ]
+
+#: Each request's cause by title; ``None`` for the open one and the Notice.
+CAUSES = {r["title"]: (r.get("outcome") or {}).get("state") for r in REQUESTS}
 
 
 def _roster() -> dict[str, Any]:
@@ -112,9 +135,12 @@ def _standing() -> dict[str, Any]:
     }
 
 
-def _config(*, requests_on: bool = True, roster: bool = True) -> dict[str, Any]:
+def _config(*, requests_on: bool = True, roster: bool = True, host: bool = True) -> dict[str, Any]:
+    deployment: dict[str, Any] = {"request_standing": _standing()}
+    if host:
+        deployment["host_identity"] = HOST
     config: dict[str, Any] = {
-        "deployment": {"host_identity": HOST, "request_standing": _standing()},
+        "deployment": deployment,
         "simulation": {"default_scenarios": [SCENARIO]},
         "requests": {"enabled": requests_on},
     }
@@ -207,10 +233,10 @@ def test_first_start_writes_each_event_into_its_authors_spool(tmp_path):
         login: [line["body"][c.REQUEST_EVENT_FIELD] for line in lines]
         for login, lines in _lines(project).items()
     }
-    assert sorted(by_login[ALICE]) == sorted(["filed", "reply", "filed"])
-    assert sorted(by_login[BOB]) == sorted(["filed", "filed", "withdrawn"])
-    assert sorted(by_login[CAROL]) == sorted(["reply", "accepted", "live", "declined", "filed"])
-    assert HOST not in by_login
+    assert sorted(by_login[ALICE]) == sorted(["filed", "reply", "filed", "filed"])
+    assert sorted(by_login[BOB]) == sorted(["filed", "filed", "filed"])
+    assert sorted(by_login[CAROL]) == sorted(["reply", "filed"])
+    assert by_login[HOST] == ["closed"] * 5
     assert all(line["kind"] == c.KIND_REQUEST for line in _all_lines(project))
 
 
@@ -220,20 +246,25 @@ def test_first_start_folds_to_the_scenarios_states(tmp_path):
     requests = {r.title: r for r in _fold(project).values()}
     assert len(requests) == len(REQUESTS)
     waiting = requests["Archive the RF cavity temperatures"]
-    assert waiting.state == st.STATE_WAITING
+    assert waiting.state == st.STATE_OPEN
+    assert waiting.cause is None
     assert [(m.author, m.text) for m in waiting.thread] == [
         (CAROL, "Which cavities?"),
         (ALICE, "All four."),
     ]
     assert waiting.facts == {"channel": "SR:RF:TEMP"}
     assert waiting.origin == "limits"
-    assert requests["Write the corrector setpoints"].state == st.STATE_LIVE
-    assert requests["Write the corrector setpoints"].decided_by == CAROL
+    for title, cause in CAUSES.items():
+        assert requests[title].cause == cause, title
+        assert requests[title].state == (st.STATE_OPEN if cause is None else st.STATE_CLOSED)
+        if cause is not None:
+            assert requests[title].closed_by == HOST, title
     declined = requests["Install a plotting package"]
-    assert declined.state == st.STATE_DECLINED
-    assert declined.reason == "Already installed."
+    assert declined.close_text == "Already installed."
     assert declined.origin == ORIGIN_SCENARIO
-    assert requests["Publish the tune scan notebook"].state == st.STATE_WITHDRAWN
+    assert requests["Archiver panel shows no data before last week"].close_text == (
+        "Fixed in the next release."
+    )
     notice = requests["Archiver maintenance Thursday"]
     assert notice.kind == st.KIND_NOTICE
     assert notice.sender == CAROL
@@ -276,7 +307,7 @@ def test_first_start_back_dates_against_the_persisted_anchor(tmp_path):
 def test_first_start_gives_an_untimed_outcome_a_time_after_the_request(tmp_path):
     project, _ = _first_start(tmp_path)
     lines = _all_lines(project)
-    (declined,) = [ln for ln in lines if ln["body"][c.REQUEST_EVENT_FIELD] == "declined"]
+    (declined,) = [ln for ln in lines if ln["body"].get(c.REQUEST_CAUSE_FIELD) == "declined"]
     request_id = declined["body"][c.REQUEST_ID_FIELD]
     (filed,) = [
         ln
@@ -293,7 +324,7 @@ def test_first_start_uses_stable_entry_ids(tmp_path):
     ids = {line["entry_id"] for line in _all_lines(project)}
     assert seeded_entry_id(SCENARIO, 0, "filed") in ids
     assert seeded_entry_id(SCENARIO, 0, "reply/1") in ids
-    assert seeded_entry_id(SCENARIO, 1, "live") in ids
+    assert seeded_entry_id(SCENARIO, 1, "closed") in ids
     assert all(c.is_token(i) for i in ids)
     assert len(ids) == len(_all_lines(project))
 
@@ -311,22 +342,88 @@ def test_a_reply_references_the_filed_entry_of_its_sender(tmp_path):
     assert {r["body"][c.REQUEST_ID_FIELD] for r in replies} == {expected}
 
 
-def test_an_event_by_the_host_goes_through_its_spool_with_via_host(tmp_path):
-    requests = [
-        {
-            "kind": "access",
-            "title": "Read the archive",
-            "text": "For the lifetime study.",
-            "sender": ALICE,
-            "when": _when(2, "10:00:00"),
-            "outcome": {"state": "accepted", "by": HOST},
-        }
-    ]
-    project, _ = _first_start(tmp_path, requests)
+def test_every_outcome_is_a_closed_event_by_the_host_with_via_host(tmp_path):
+    project, _ = _first_start(tmp_path)
 
-    (accepted,) = _lines(project)[HOST]
-    assert accepted["body"][c.REQUEST_EVENT_FIELD] == "accepted"
-    assert accepted["body"][c.REQUEST_VIA_FIELD] == "host"
+    closes = _lines(project)[HOST]
+    assert sorted(line["body"][c.REQUEST_CAUSE_FIELD] for line in closes) == sorted(
+        cause for cause in CAUSES.values() if cause
+    )
+    for line in closes:
+        assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+        assert line["body"][c.REQUEST_VIA_FIELD] == "host"
+
+
+_OPEN = {
+    "kind": "access",
+    "title": "Read the archive",
+    "text": "For the lifetime study.",
+    "sender": ALICE,
+    "when": _when(2, "10:00:00"),
+}
+
+
+@pytest.mark.parametrize(
+    ("request_", "cause", "text"),
+    [
+        pytest.param(
+            {**_OPEN, "outcome": {"state": "declined", "reason": "Not this run."}},
+            "declined",
+            "Not this run.",
+            id="declined",
+        ),
+        pytest.param(
+            {**_OPEN, "outcome": {"state": "closed", "note": "Granted by hand."}},
+            "closed",
+            "Granted by hand.",
+            id="closed",
+        ),
+        pytest.param(
+            {**_OPEN, "outcome": {"state": "withdrawn"}}, "withdrawn", None, id="withdrawn"
+        ),
+        pytest.param(
+            {**_OPEN, "kind": "notice", "sender": CAROL, "outcome": {"state": "withdrawn"}},
+            "withdrawn",
+            None,
+            id="withdrawn-notice",
+        ),
+        pytest.param(
+            {**_OPEN, "kind": "publish", "outcome": {"state": "library_added"}},
+            "library_added",
+            None,
+            id="library_added",
+        ),
+        pytest.param(
+            {
+                **_OPEN,
+                "facts": {"tool": "channel_write", "reason": "tier_never"},
+                "outcome": {"state": "lifted", "note": "The tier writes now."},
+            },
+            "lifted",
+            "The tier writes now.",
+            id="lifted",
+        ),
+    ],
+)
+def test_each_cause_seeds_a_thread_the_record_closes(tmp_path, request_, cause, text):
+    project, _ = _first_start(tmp_path, [request_])
+
+    (seeded,) = _fold(project).values()
+    assert seeded.state == st.STATE_CLOSED
+    assert seeded.cause == cause
+    assert seeded.closed_by == HOST
+    assert seeded.close_text == text
+    assert seeded.seeded
+
+
+def test_a_seeded_open_tier_never_thread_is_checked_by_nothing(tmp_path):
+    """A start skips seeded threads, so the dialog says nothing closes it on its own."""
+    tier_never = {**_OPEN, "facts": {"tool": "channel_write", "reason": "tier_never"}}
+    project, _ = _first_start(tmp_path, [tier_never])
+
+    (seeded,) = _fold(project).values()
+    assert seeded.state == st.STATE_OPEN
+    assert st.checkable(seeded) is None
 
 
 # ---------------------------------------------------------------------------
@@ -341,10 +438,6 @@ def test_an_event_by_the_host_goes_through_its_spool_with_via_host(tmp_path):
         pytest.param(
             {"thread": [{"author": "mallory", "when": _when(1, "09:00:00"), "text": "Hi."}]},
             id="thread-author-off-the-roster",
-        ),
-        pytest.param({"outcome": {"state": "accepted", "by": BOB}}, id="outcome-by-a-non-receiver"),
-        pytest.param(
-            {"outcome": {"state": "withdrawn", "by": CAROL}}, id="withdrawn-not-by-its-sender"
         ),
         pytest.param({"kind": "notice", "sender": BOB}, id="notice-from-a-non-receiver"),
     ],
@@ -372,6 +465,16 @@ def test_a_request_that_cannot_be_seeded_is_skipped_whole(tmp_path, caplog, bad)
     assert all(ln["entry_id"] != seeded_entry_id(SCENARIO, 0, "reply/0") for ln in lines)
     skipped = [r for r in caplog.records if "Broken request" in r.getMessage()]
     assert len(skipped) == 1
+
+
+def test_an_outcome_without_a_host_identity_is_skipped_whole(tmp_path, caplog):
+    closed = {**_OPEN, "outcome": {"state": "closed", "note": "Done."}}
+    with caplog.at_level(logging.WARNING):
+        project, _ = _first_start(tmp_path, [closed, REQUESTS[4]], host=False)
+
+    titles = {r.title for r in _fold(project).values()}
+    assert titles == {REQUESTS[4]["title"]}
+    assert [r for r in caplog.records if "Read the archive" in r.getMessage()]
 
 
 # ---------------------------------------------------------------------------

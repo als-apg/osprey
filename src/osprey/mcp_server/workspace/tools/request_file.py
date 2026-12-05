@@ -3,7 +3,9 @@
 Files a request for the person in this session: something the agent could not
 do itself and a person on the deployment's side has to (access, machine data,
 an environment change, a problem it hit). It files exactly one thing; it cannot
-reply to a request, decide one or post a Notice.
+reply to a request, close or withdraw one, or post a Notice. It attaches no
+session: only the terminal's filing form shows the attach line, so only it
+attaches (D10).
 
 Bounds:
     * Registered only where the render offers it
@@ -22,6 +24,17 @@ Bounds:
       uses (:mod:`osprey.requests.origins`), and what a limit change is
       prepared from (D31). One without ``attempted_value`` (a channel to add to
       the limits) is filed as it is.
+    * Such a request is classified at filing (D8): the built limits this
+      process's config names (:func:`built_limits`) are asked, through
+      :func:`osprey.requests.submit.classify_limit`, whether a change to them
+      can lift the refusal of that value. The channel and the classification
+      are filed as the facts ``channel`` and ``violation_type``, the names a
+      refused write's offer uses, so the request is checkable at a start
+      exactly when the limits refuse the value in a way a start can find
+      lifted. A value the limits admit, or no limits file, files no
+      ``violation_type``; nothing closes that request on its own. A
+      ``violation_type`` the agent passes is never filed: the classification
+      is the server's.
     * A person confirms every call (D20). The approval hook puts the call's
       whole input to the person and stamps the answer; the tool recomputes the
       digest over the input it received and files nothing unless the stamp for
@@ -30,13 +43,16 @@ Bounds:
       (``osprey_prompt_render.REQUEST_INPUT_CAPS``), so a call within them is
       shown whole.
     * The request is filed through :func:`osprey.requests.submit.submit`, under
-      this process's acting identity (its spool), with origin ``agent``; a
-      waiting request of the same kind and subject key is answered instead of
-      a second filing.
+      this process's acting identity (its spool), with origin ``agent``; an
+      open request of the same kind and subject key is answered instead of a
+      second filing.
 
 Contract:
-    * Returns JSON ``{request_id, kind, title, state, duplicate}`` once the
-      record shows the request.
+    * Returns JSON ``{request_id, kind, title, state, checkable, duplicate}``
+      once the record shows the request. ``checkable`` is the record's
+      :func:`osprey.requests.state.checkable`: ``"start"`` when a start that
+      finds the refusal lifted closes it, ``null`` when a receiver closes it
+      with a note.
     * A request that does not show in the record within the read-back bound is
       an error the agent must relay: the person is told it was not confirmed.
 """
@@ -58,7 +74,14 @@ from osprey.mcp_server.approval_record import Refusal
 from osprey.mcp_server.errors import make_error
 from osprey.requests import submit
 from osprey.requests.errors import RequestNotWritten, RequestRefused
-from osprey.requests.state import KIND_MACHINE_DATA, KIND_NOTICE, KINDS
+from osprey.requests.state import (
+    FACT_ASKED_VALUE,
+    FACT_CHANNEL,
+    FACT_VIOLATION,
+    KIND_MACHINE_DATA,
+    KIND_NOTICE,
+    KINDS,
+)
 
 logger = logging.getLogger("osprey.mcp_server.tools.request_file")
 
@@ -85,7 +108,7 @@ _FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 
 #: The fact a Machine data request names the asked value by, as a refused
 #: write's offer spells it (``osprey.requests.origins``).
-ATTEMPTED_VALUE_FACT = "attempted_value"
+ATTEMPTED_VALUE_FACT = FACT_ASKED_VALUE
 
 #: The approved field that binds the call to the input its prompt showed,
 #: and every input field it is computed over (``osprey.registry.mcp``).
@@ -105,6 +128,33 @@ def spool_dir():
     from osprey.agent_record.writer import spool_dir as acting_spool
 
     return acting_spool()
+
+
+def built_limits(
+    config_lookup: Any = None, config_path: str | None = None
+) -> dict[str, Any] | None:
+    """The built limits by channel address, or ``None`` when there are none to ask (D8).
+
+    Read through the one loader every surface uses
+    (:meth:`~osprey_connectors.control_system.LimitsValidator.load_configured_database`),
+    from the config this process runs under unless *config_lookup* names
+    another. No configured limits file, an unreadable one, or no config at all
+    is ``None``: a request filed then is classified as not liftable, never
+    refused.
+    """
+    from osprey_connectors.control_system import LimitsValidator
+
+    try:
+        loaded, reason = LimitsValidator.load_configured_database(
+            config_lookup=config_lookup, config_path=config_path
+        )
+    except (FileNotFoundError, KeyError, RuntimeError, ValueError) as exc:
+        logger.info("request_file: no config to read the limits from (%s)", exc)
+        return None
+    if loaded is None:
+        logger.info("request_file: no built limits to classify against (%s)", reason)
+        return None
+    return dict(loaded[0])
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +254,23 @@ def _checked_machine_data(facts: dict[str, Any], subject_key: str | None) -> Non
         )
 
 
+def _classified(facts: dict[str, Any], subject_key: str | None) -> dict[str, Any]:
+    """The facts a Machine data request is filed with, classified against the limits (D8).
+
+    The caller's ``violation_type`` is dropped. With an asked value, the
+    channel is filed as the fact ``channel`` and the built limits'
+    classification, when they refuse the value liftably, as ``violation_type``.
+    """
+    filed = {name: value for name, value in facts.items() if name != FACT_VIOLATION}
+    if ATTEMPTED_VALUE_FACT not in filed or subject_key is None:
+        return filed
+    filed[FACT_CHANNEL] = subject_key
+    violation = submit.classify_limit(built_limits(), subject_key, filed[ATTEMPTED_VALUE_FACT])
+    if violation is not None:
+        filed[FACT_VIOLATION] = violation
+    return filed
+
+
 def _checked_kind(kind: Any) -> str:
     if kind == KIND_NOTICE:
         make_error(
@@ -250,7 +317,13 @@ def _file(
     facts: dict[str, Any],
     subject_key: str | None,
 ) -> submit.Sent:
-    """The send sequence, blocking: the login's standing is read before anything is filed."""
+    """The send sequence, blocking: the login's standing is read before anything is filed.
+
+    A Machine data request is classified here, after the input was confirmed,
+    so the limits are read only for a call that files.
+    """
+    if kind == KIND_MACHINE_DATA:
+        facts = _classified(facts, subject_key)
     return submit.submit(
         record_client(),
         spool_dir=spool_dir(),
@@ -276,14 +349,17 @@ async def request_file(
     Use it when something must be done by a person on the deployment's side and
     you cannot do it yourself: access to a system, a channel's machine data, an
     environment change, a problem you hit, or anything else for the agent's
-    maintainers. The person is shown every field before it is filed. You cannot
-    reply to a request, decide one, or post a Notice.
+    maintainers. The person is shown every field before it is filed. The
+    request stays open until it is closed; you cannot reply to it, close it,
+    withdraw it, or post a Notice, and no session is attached to it.
 
     For machine_data about a value the limits exclude, pass the channel as
     subject_key and the asked value as the fact ``attempted_value``, a number
-    (not text); an ``attempted_value`` without a subject_key is refused. A
+    (not text); an ``attempted_value`` without a subject_key is refused. The
+    server checks that value against the built limits: when they refuse it,
+    the next start that admits it closes the request on its own. A
     machine_data request with no asked value, such as a channel to add to the
-    limits, needs neither.
+    limits, needs neither, and a receiver closes it.
 
     Args:
         kind: One of publish, access, machine_data, environment, problem, agent.
@@ -296,13 +372,16 @@ async def request_file(
             starting with a letter, at most 40 characters: ``attempted_value``,
             never ``Attempted Value``. Larger input is refused, never cut.
         subject_key: What the request is about, when it has one: the channel
-            address, for machine_data. A waiting request of the same kind and
+            address, for machine_data. An open request of the same kind and
             subject is answered instead of a second one.
 
         approved_request_sha256: Set by the confirmation prompt; leave it out.
 
     Returns:
-        JSON with request_id, kind, title, state and duplicate.
+        JSON with request_id, kind, title, state, checkable and duplicate.
+        checkable "start" means a start that finds the refusal lifted closes
+        the request; null means nothing closes it on its own and a receiver
+        closes it with a note. Tell the person which.
     """
     received = {
         "kind": kind,
@@ -375,6 +454,7 @@ async def request_file(
             "kind": request.get("kind"),
             "title": request.get("title"),
             "state": request.get("state"),
+            "checkable": request.get("checkable"),
             "duplicate": sent.duplicate,
         }
     )

@@ -1,6 +1,7 @@
 /**
  * Unit tests for the Requests transport (`requests-client.js`): the request
- * routes, the failure frames, and the times and fact names the dialog shows.
+ * routes, the failure lines, the caller's actions on a two-state thread, the
+ * cause and issue lines, and the times and fact names the dialog shows.
  *
  * happy-dom environment (vitest.config.js):
  *   npx vitest run tests/interfaces/web_terminal/requests-client.test.mjs
@@ -8,21 +9,34 @@
 
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
+import * as client from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import {
-  ACCEPT_SAYS,
+  ACTION_LABELS,
+  ATTACHED_SAYS,
+  ATTACH_LABEL,
+  ATTACH_SAYS,
+  CANOPY_CLOSES,
   CHANGE_NEXT_RECEIVER,
-  CHANGE_PREPARED,
-  LIVE_SAYS,
+  REASON_LINES,
   REQUESTS_PATH,
-  SAY_LIVE,
-  SAY_MINE_WAITING,
-  SAY_MINE_WAITING_CHANGE,
+  SAY_CLOSE,
+  SAY_DECLINE,
+  SAY_MINE_OPEN,
+  SAY_MINE_OPEN_CHANGE,
+  SAY_NOTHING_CLOSES,
+  SAY_RECEIVER_CLOSES,
+  START_CLOSES,
+  START_HOW,
   callerMay,
+  causeLine,
   changeOpen,
   changeUrl,
   changeWhat,
   createRequestsClient,
   factLabel,
+  hasLiveIssue,
+  issueLine,
+  issueUrl,
   stamp,
   when,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
@@ -74,71 +88,166 @@ describe('requests-client', () => {
 
   test('reads the list and posts writes to the request routes', async () => {
     const fetch = answer(200, JSON.stringify({ requests: [] }));
-    const client = createRequestsClient({ fetch });
-    expect(await client.list()).toEqual({ ok: true, status: 200, data: { requests: [] } });
+    const api = createRequestsClient({ fetch });
+    expect(await api.list()).toEqual({ ok: true, status: 200, data: { requests: [] } });
     expect(fetch.mock.calls[0][0]).toBe(REQUESTS_PATH);
-    await client.decide('sp:alice:e1', 'declined', 'Not now.');
+
+    await api.close('sp:alice:e1', 'declined', 'Not now.');
     const [url, init] = fetch.mock.calls[1];
-    expect(url).toBe(`${REQUESTS_PATH}/sp%3Aalice%3Ae1/decision`);
+    expect(url).toBe(`${REQUESTS_PATH}/sp%3Aalice%3Ae1/close`);
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body)).toEqual({ outcome: 'declined', reason: 'Not now.' });
-    await client.seen('r1', 'r1');
-    expect(fetch.mock.calls[2][0]).toBe(`${REQUESTS_PATH}/r1/seen`);
-    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ upto: 'r1' });
-    await client.reply('r1', 'hi');
-    await client.live('r1');
-    await client.withdraw('r1');
-    await client.get('r1');
-    expect(fetch.mock.calls.slice(3).map((/** @type {any} */ c) => c[0])).toEqual([
-      `${REQUESTS_PATH}/r1/reply`,
-      `${REQUESTS_PATH}/r1/live`,
-      `${REQUESTS_PATH}/r1/withdraw`,
-      `${REQUESTS_PATH}/r1`,
+    expect(JSON.parse(init.body)).toEqual({ cause: 'declined', text: 'Not now.' });
+
+    await api.close('r1', 'closed', 'Done by hand.');
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({
+      cause: 'closed',
+      text: 'Done by hand.',
+    });
+
+    await api.seen('r1', 'r1');
+    expect(fetch.mock.calls[3][0]).toBe(`${REQUESTS_PATH}/r1/seen`);
+    expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual({ upto: 'r1' });
+
+    await api.reply('r1', 'hi');
+    await api.withdraw('r1');
+    await api.get('r1');
+    await api.session('r1');
+    await api.duplicates('r1');
+    expect(fetch.mock.calls.slice(4).map((/** @type {any} */ c) => [c[0], c[1].method])).toEqual([
+      [`${REQUESTS_PATH}/r1/reply`, 'POST'],
+      [`${REQUESTS_PATH}/r1/withdraw`, 'POST'],
+      [`${REQUESTS_PATH}/r1`, 'GET'],
+      [`${REQUESTS_PATH}/r1/session`, 'GET'],
+      [`${REQUESTS_PATH}/r1/duplicates`, 'GET'],
     ]);
   });
 
-  test('a lost decision carries the standing request', async () => {
-    const standing = { id: 'r1', state: 'accepted', decided_by: 'frank' };
-    const client = createRequestsClient({
+  test('a draft posts the admin note, and none when it is blank', async () => {
+    const fetch = answer(
+      200,
+      JSON.stringify({ title: 'T', body: 'B', labels: ['x'], duplicate_of: null })
+    );
+    const api = createRequestsClient({ fetch });
+    const result = await api.draft('r1', '  Mention the beamline.  ');
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      data: { title: 'T', body: 'B', labels: ['x'], duplicate_of: null },
+    });
+    expect(fetch.mock.calls[0][0]).toBe(`${REQUESTS_PATH}/r1/draft`);
+    expect(fetch.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ note: 'Mention the beamline.' });
+
+    await api.draft('r1', '   ');
+    await api.draft('r1');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({});
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({});
+  });
+
+  test('a draft passes its abort signal through, so Discard can drop it', async () => {
+    const fetch = answer(200, '{}');
+    const api = createRequestsClient({ fetch });
+    const controller = new AbortController();
+    await api.draft('r1', '', { signal: controller.signal });
+    expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  test('confirming posts exactly the title, body and labels', async () => {
+    const fetch = answer(200, JSON.stringify({ id: 'r1' }));
+    const api = createRequestsClient({ fetch });
+    await api.issue('r1', { title: 'Add SR:HCM1', body: 'Why.', labels: ['limits'] });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe(`${REQUESTS_PATH}/r1/issue`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({
+      title: 'Add SR:HCM1',
+      body: 'Why.',
+      labels: ['limits'],
+    });
+  });
+
+  test('no Accept or Mark live transport is left', () => {
+    const api = /** @type {Record<string, any>} */ (
+      createRequestsClient({ fetch: answer(200, '') })
+    );
+    expect(api.decide).toBeUndefined();
+    expect(api.live).toBeUndefined();
+    expect(Object.keys(api).sort()).toEqual(
+      [
+        'close',
+        'draft',
+        'duplicates',
+        'get',
+        'issue',
+        'list',
+        'reply',
+        'seen',
+        'session',
+        'withdraw',
+      ].sort()
+    );
+  });
+
+  test('a lost close carries the standing request', async () => {
+    const standing = { id: 'r1', state: 'closed', cause: 'declined', closed_by: 'frank' };
+    const api = createRequestsClient({
       fetch: answer(
         409,
         JSON.stringify({ detail: { reason: 'already_answered', request: standing } })
       ),
     });
-    const result = await client.decide('r1', 'accepted', '');
+    const result = await api.close('r1', 'declined', 'No.');
     expect(result).toMatchObject({
       ok: false,
       status: 409,
       reason: 'already_answered',
+      message: 'Someone else answered first.',
       request: standing,
     });
   });
 
-  test('a refusal reason becomes one line', async () => {
-    const client = createRequestsClient({
-      fetch: answer(409, JSON.stringify({ detail: { reason: 'reason_required', detail: '' } })),
+  /** @type {Array<[number, string, string]>} */
+  const REFUSALS = [
+    [422, 'reason_required', 'A decline needs a reason.'],
+    [422, 'note_required', 'A close needs a note.'],
+    [409, 'closed', 'This request is closed.'],
+    [409, 'already_answered', 'Someone else answered first.'],
+    [409, 'no_tracker', 'No tracker is configured.'],
+    [409, 'has_issue', 'This request already has an issue.'],
+    [503, 'model_failed', 'The model did not answer. Nothing was posted.'],
+    [503, 'unparsable', 'The model answered with no usable draft. Nothing was posted.'],
+    [503, 'timeout', 'No draft within 2 minutes. Nothing was posted.'],
+  ];
+
+  test.each(REFUSALS)('HTTP %i %s becomes its own line', async (status, reason, line) => {
+    const api = createRequestsClient({
+      fetch: answer(status, JSON.stringify({ detail: { reason, detail: 'server words' } })),
     });
-    const result = await client.decide('r1', 'declined', '');
-    expect(result).toMatchObject({
-      ok: false,
-      reason: 'reason_required',
-      message: 'A decline needs a reason.',
-    });
+    const result = await api.draft('r1');
+    expect(result).toMatchObject({ ok: false, status, reason, message: line });
+    expect(REASON_LINES[reason]).toBe(line);
   });
 
-  test("a refused accept on a prepared change shows the server's detail", async () => {
-    const detail = {
-      reason: 'change_prepared',
-      detail: 'this request is answered by merging its prepared change',
-      change: { prepared: 'https://github.com/acme/machine/pull/1' },
-    };
-    const client = createRequestsClient({ fetch: answer(409, JSON.stringify({ detail })) });
-    const result = await client.decide('r1', 'accepted', '');
-    expect(result).toMatchObject({
+  test('a draft that failed at the model is not read as the record being down', async () => {
+    const api = createRequestsClient({
+      fetch: answer(503, JSON.stringify({ detail: { reason: 'timeout', detail: 'x' } })),
+    });
+    const result = await api.draft('r1');
+    expect(result.ok).toBe(false);
+    expect(/** @type {any} */ (result).message).not.toBe(REASON_LINES.record_unavailable);
+  });
+
+  test("a reason with no line shows the server's detail as a sentence", async () => {
+    const api = createRequestsClient({
+      fetch: answer(
+        409,
+        JSON.stringify({ detail: { reason: 'something_new', detail: 'the thread moved on' } })
+      ),
+    });
+    expect(await api.reply('r1', 'x')).toMatchObject({
       ok: false,
-      status: 409,
-      reason: CHANGE_PREPARED,
-      message: 'This request is answered by merging its prepared change.',
+      reason: 'something_new',
+      message: 'The thread moved on.',
     });
   });
 
@@ -167,6 +276,244 @@ describe('requests-client', () => {
   });
 });
 
+describe('the caller on a two-state thread', () => {
+  /** @param {Record<string, any>} [over] */
+  const thread = (over = {}) => ({
+    id: 'r1',
+    kind: 'environment',
+    sender: 'dave',
+    state: 'open',
+    checkable: null,
+    stale: null,
+    issue: null,
+    posted: null,
+    change: null,
+    ...over,
+  });
+  const carol = { receiver: true, login: 'carol', tracker_configured: true };
+  const carolNoTracker = { receiver: true, login: 'carol', tracker_configured: false };
+  const dave = { receiver: false, login: 'dave' };
+  const erin = { receiver: false, login: 'erin' };
+
+  test('a receiver closes a thread nothing checks, with a note, and may draft', () => {
+    expect(callerMay(thread(), carol)).toEqual({
+      lines: [SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_CLOSE],
+      actions: ['reply', 'close', 'draft'],
+      reply: true,
+    });
+  });
+
+  test('a receiver declines a start-checked limit thread, and is told which start', () => {
+    const may = callerMay(thread({ kind: 'machine_data', checkable: 'start' }), carol);
+    expect(may.actions).toEqual(['reply', 'decline', 'draft']);
+    expect(may.lines).toEqual([START_CLOSES.machine_data, START_HOW, SAY_DECLINE]);
+    expect(START_HOW).toContain('osprey up -d --build');
+    expect(START_HOW).toContain('osprey requests answered');
+  });
+
+  test('a start-checked access thread names the roster tier', () => {
+    const may = callerMay(thread({ kind: 'access', checkable: 'start' }), carol);
+    expect(may.lines[0]).toBe(START_CLOSES.access);
+    expect(may.actions).toContain('decline');
+  });
+
+  test('a CANOPY-checked thread is declined, and says the host review closes it', () => {
+    const may = callerMay(thread({ kind: 'publish', checkable: 'canopy' }), carol);
+    expect(may.actions).toEqual(['reply', 'decline', 'draft']);
+    expect(may.lines).toEqual([CANOPY_CLOSES, SAY_DECLINE]);
+  });
+
+  test('a stale thread says why and is closed with a note, not declined', () => {
+    const may = callerMay(
+      thread({ kind: 'access', checkable: 'start', stale: 'dave is off the roster' }),
+      carol
+    );
+    expect(may.actions).toEqual(['reply', 'close', 'draft']);
+    expect(may.lines).toEqual([
+      'A start no longer checks this: dave is off the roster.',
+      SAY_RECEIVER_CLOSES,
+      SAY_CLOSE,
+    ]);
+  });
+
+  test('obligation: with tracker_configured false, Draft is never offered', () => {
+    for (const over of [
+      {},
+      { checkable: 'start', kind: 'machine_data' },
+      { checkable: 'canopy', kind: 'publish' },
+      { stale: 'gone' },
+      { issue: { key: 'k1', title: 'T' }, posted: { error: 'gone', permanent: true } },
+    ]) {
+      expect(callerMay(thread(over), carolNoTracker).actions).not.toContain('draft');
+    }
+    expect(callerMay(thread(), { receiver: true, login: 'carol' }).actions).not.toContain('draft');
+  });
+
+  test('Draft is offered while there is no live issue, mirroring has_live_issue', () => {
+    const issue = { key: 'k1', title: 'T', by: 'carol', at: '2026-12-05T10:00:00Z' };
+    /** @type {Array<[Record<string, any>, boolean]>} */
+    const cases = [
+      [{ issue: null, posted: null }, true],
+      [{ issue, posted: null }, false],
+      [{ issue, posted: { url: 'https://github.com/a/b/issues/1' } }, false],
+      [{ issue, posted: { error: '503 from the forge', permanent: false } }, false],
+      [{ issue, posted: { error: '422 label missing', permanent: true } }, true],
+    ];
+    for (const [over, offered] of cases) {
+      expect(hasLiveIssue(thread(over))).toBe(!offered);
+      expect(callerMay(thread(over), carol).actions.includes('draft')).toBe(offered);
+    }
+  });
+
+  test('the sender replies and withdraws while open, and is told what closes it', () => {
+    expect(callerMay(thread(), dave)).toEqual({
+      lines: [SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_MINE_OPEN],
+      actions: ['reply', 'withdraw'],
+      reply: true,
+    });
+    const limit = callerMay(thread({ kind: 'machine_data', checkable: 'start' }), dave);
+    expect(limit.lines).toEqual([START_CLOSES.machine_data, SAY_MINE_OPEN]);
+    expect(limit.actions).not.toContain('draft');
+  });
+
+  test('a stranger gets nothing', () => {
+    expect(callerMay(thread(), erin)).toEqual({ lines: [], actions: [], reply: false });
+  });
+
+  test('a closed thread is read-only for everyone and says how it closed', () => {
+    const closed = thread({
+      state: 'closed',
+      cause: 'declined',
+      closed_by: 'carol',
+      text: 'Not on this run.',
+    });
+    for (const caller of [carol, dave]) {
+      const may = callerMay(closed, caller);
+      expect(may.actions).toEqual([]);
+      expect(may.reply).toBe(false);
+      expect(may.lines[0]).toBe('Declined by carol: Not on this run.');
+    }
+  });
+
+  test('a Notice takes no reply, decline or close; a receiver withdraws it', () => {
+    const notice = thread({ kind: 'notice', sender: 'carol' });
+    expect(callerMay(notice, carol).actions).toEqual(['withdraw']);
+    expect(callerMay(notice, carol).reply).toBe(false);
+    expect(callerMay(notice, dave)).toMatchObject({ actions: [], reply: false });
+    const ended = callerMay(
+      { ...notice, state: 'closed', cause: 'withdrawn', closed_by: 'carol' },
+      carol
+    );
+    expect(ended).toEqual({ lines: ['Withdrawn by carol'], actions: [], reply: false });
+  });
+
+  test('no Accept or Mark live anywhere in the vocabulary', () => {
+    const names = Object.keys(client);
+    for (const gone of ['ACCEPT_SAYS', 'SAY_LIVE', 'LIVE_SAYS', 'ACCEPTED']) {
+      expect(names).not.toContain(gone);
+    }
+    expect(ACTION_LABELS.accept).toBeUndefined();
+    expect(ACTION_LABELS.live).toBeUndefined();
+    expect(ACTION_LABELS.close).toBe('Close');
+    expect(ACTION_LABELS.draft).toBe('Draft with agent');
+    const text = JSON.stringify(
+      Object.values(client).filter((v) => typeof v === 'string' || (v && typeof v === 'object'))
+    );
+    expect(text).not.toMatch(/Mark live|marked live|Accept tells/);
+  });
+});
+
+describe('how a thread closed', () => {
+  const now = new Date('2026-12-05T12:00:00Z');
+  /** @type {Array<[Record<string, any>, string]>} */
+  const CAUSES = [
+    [
+      { cause: 'lifted', closed_by: 'host', text: 'limits admit 14 on SR:HCM1:SP' },
+      'Lifted by a start: limits admit 14 on SR:HCM1:SP',
+    ],
+    [{ cause: 'library_added', closed_by: 'host' }, 'Added to the library in the host review'],
+    [
+      { cause: 'library_rejected', closed_by: 'host', text: 'duplicate panel' },
+      'Rejected in the host review: duplicate panel',
+    ],
+    [
+      { cause: 'declined', closed_by: 'carol', text: 'Not on this run.' },
+      'Declined by carol: Not on this run.',
+    ],
+    [
+      { cause: 'closed', closed_by: 'frank', text: 'Done by hand.' },
+      'Closed by frank: Done by hand.',
+    ],
+    [{ cause: 'withdrawn', closed_by: 'dave' }, 'Withdrawn by dave'],
+  ];
+
+  test.each(CAUSES)('%o reads %s', (fields, line) => {
+    expect(causeLine({ state: 'closed', ...fields }, now)).toBe(line);
+  });
+
+  test('an expired Notice reads Ended and its date', () => {
+    document.documentElement.setAttribute('data-facility-timezone', 'UTC');
+    expect(causeLine({ cause: 'expired', closed_at: '2026-11-20T09:00:00Z' }, now)).toBe(
+      'Ended 20 Nov'
+    );
+  });
+});
+
+describe('the thread issue', () => {
+  const now = new Date('2026-12-05T12:00:00Z');
+  const issue = {
+    key: 'k1',
+    title: 'T',
+    body: 'B',
+    labels: [],
+    by: 'carol',
+    at: '2026-12-05T10:30:00Z',
+  };
+
+  test('none, nothing to say', () => {
+    expect(issueLine({ issue: null }, now)).toBe('');
+  });
+
+  test('posted: the link, who and when', () => {
+    document.documentElement.setAttribute('data-facility-timezone', 'UTC');
+    const url = 'https://github.com/acme/ops/issues/7';
+    const request = { issue, posted: { url } };
+    expect(issueLine(request, now)).toBe(`Issue ${url} · posted by carol 10:30`);
+    expect(issueUrl(request)).toBe(url);
+    expect(issueUrl({ issue, posted: { url: 'javascript:alert(1)' } })).toBe('');
+  });
+
+  test('a permanent posted error says the tracker refused it', () => {
+    expect(issueLine({ issue, posted: { error: '422 label missing', permanent: true } }, now)).toBe(
+      'The tracker refused the issue: 422 label missing'
+    );
+  });
+
+  test('a transient posted error says it is retried', () => {
+    expect(
+      issueLine({ issue, posted: { error: '503 from the forge', permanent: false } }, now)
+    ).toBe('Issue not posted yet: 503 from the forge. Retried on the next pass.');
+  });
+
+  test('confirmed, not posted yet', () => {
+    expect(issueLine({ issue, posted: null }, now)).toBe(
+      "Issue confirmed by carol. Posted on the record service's next pass."
+    );
+  });
+});
+
+describe('the attached session (D22)', () => {
+  test('the form and the dialog make the same promise', () => {
+    expect(ATTACH_LABEL).toBe('Attach this session (recommended)');
+    expect(ATTACH_SAYS).toBe('Admins can read this session up to now.');
+    expect(ATTACHED_SAYS).toBe('Admins can read this session up to the filing.');
+    // Same grant, same readers, read before and after filing.
+    expect(ATTACH_SAYS.replace('up to now', '')).toBe(
+      ATTACHED_SAYS.replace('up to the filing', '')
+    );
+  });
+});
+
 describe('times on the facility clock', () => {
   test('a stamped zone decides the clock and the day, not the viewer', () => {
     document.documentElement.setAttribute('data-facility-timezone', 'Asia/Tokyo');
@@ -186,7 +533,7 @@ describe('a prepared change', () => {
     id: 'r1',
     kind: 'machine_data',
     sender: 'dave',
-    state: 'waiting',
+    state: 'open',
     subject_key: 'SR:HCM1:SP',
     change: {
       prepared: null,
@@ -201,7 +548,7 @@ describe('a prepared change', () => {
     ...over,
   });
   const prepared = { prepared: URL_, field: 'max_value', old: 12, new: 14 };
-  const receiver = { receiver: true, login: 'carol' };
+  const receiver = { receiver: true, login: 'carol', tracker_configured: false };
 
   test('what it edits reads field, channel and both values', () => {
     expect(changeWhat(machine(prepared))).toBe('max_value of SR:HCM1:SP: 12 → 14');
@@ -228,83 +575,30 @@ describe('a prepared change', () => {
     expect(changeOpen({ change: null })).toBe(false);
   });
 
-  test('a receiver on a waiting request gets reply, decline and Open; no accept', () => {
-    expect(callerMay(machine(prepared), receiver).actions).toEqual(['reply', 'decline', 'open']);
+  test('a receiver on an open limit thread with the change open gets Open', () => {
+    const may = callerMay(machine(prepared, { checkable: 'start' }), receiver);
+    expect(may.actions).toEqual(['reply', 'decline', 'open']);
   });
 
-  test('a receiver on an accepted request with the change open gets no Mark live', () => {
-    const accepted = machine(prepared, { state: 'accepted' });
-    expect(callerMay(accepted, receiver).actions).toEqual(['reply', 'open']);
-  });
-
-  test('an unsafe URL drops Open but still offers no accept', () => {
-    const request = machine({ ...prepared, prepared: 'javascript:alert(1)' });
-    expect(callerMay(request, receiver).actions).toEqual(['reply', 'decline']);
-  });
-
-  test('a closed, skipped or failed change keeps the usual actions', () => {
-    for (const change of [
-      { ...prepared, closed: 'was_merged' },
-      { skipped: 'the value lies inside the bounds' },
-      { error: 'the repository could not be read' },
-    ]) {
-      expect(callerMay(machine(change), receiver).actions).toEqual(['reply', 'decline', 'accept']);
-    }
-  });
-
-  test('the sender keeps reply and withdraw', () => {
-    const request = machine(prepared, { sender: 'alice' });
-    expect(callerMay(request, { receiver: false, login: 'alice' }).actions).toEqual([
-      'reply',
-      'withdraw',
-    ]);
+  test('an unsafe URL drops Open; a closed change has none', () => {
+    expect(
+      callerMay(machine({ ...prepared, prepared: 'javascript:alert(1)' }), receiver).actions
+    ).not.toContain('open');
+    expect(callerMay(machine({ ...prepared, closed: 'closed' }), receiver).actions).not.toContain(
+      'open'
+    );
   });
 
   test('the sender is told Withdraw closes the open change', () => {
-    const sender = { receiver: false, login: 'alice' };
-    const open = machine(prepared, { sender: 'alice' });
-    expect(callerMay(open, sender).say).toBe(SAY_MINE_WAITING_CHANGE);
-    expect(SAY_MINE_WAITING_CHANGE).toBe(
-      'Waiting for an answer. Withdraw takes it back and closes the prepared change.'
-    );
-    const closed = machine({ ...prepared, closed: 'closed' }, { sender: 'alice' });
-    expect(callerMay(closed, sender).say).toBe(SAY_MINE_WAITING);
-    const none = machine({ skipped: 'the value lies inside the bounds' }, { sender: 'alice' });
-    expect(callerMay(none, sender).say).toBe(SAY_MINE_WAITING);
-  });
-
-  test('the receiver next step starts the deployment detached', () => {
-    expect(CHANGE_NEXT_RECEIVER).toBe(
-      'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.'
+    const sender = { receiver: false, login: 'dave' };
+    expect(callerMay(machine(prepared), sender).lines).toContain(SAY_MINE_OPEN_CHANGE);
+    expect(callerMay(machine({ skipped: 'no repository' }), sender).lines).not.toContain(
+      SAY_MINE_OPEN_CHANGE
     );
   });
-});
 
-describe('what an answer tells the sender, per kind', () => {
-  const receiver = { receiver: true, login: 'ops' };
-  /** @param {string} kind */
-  const accepted = (kind) => ({ kind, state: 'accepted', sender: 'alice', change: null });
-
-  test('Mark live says what it means for each kind', () => {
-    expect(callerMay(accepted('problem'), receiver).say).toBe(
-      'Mark live tells the sender the problem is fixed.'
-    );
-    expect(callerMay(accepted('agent'), receiver).say).toBe(
-      'Mark live tells the sender the cause is fixed.'
-    );
-    expect(callerMay(accepted('publish'), receiver).say).toBe(
-      'Mark live tells the sender the screen is in the library. Use it after the rebuild.'
-    );
-    for (const kind of ['access', 'machine_data', 'environment']) {
-      expect(LIVE_SAYS[kind]).toBeUndefined();
-      expect(callerMay(accepted(kind), receiver).say).toBe(SAY_LIVE);
-    }
-    expect(SAY_LIVE).toBe('Mark live tells the sender it works now. Use it after the rebuild.');
-  });
-
-  test('Accept on a publish request claims no merge request', () => {
-    expect(ACCEPT_SAYS.publish).toBe(
-      'Accept tells the sender it will be shared. The CANOPY review on the host adds the screen to the library.'
-    );
+  test('the receiver next step is a detached start after a build', () => {
+    expect(CHANGE_NEXT_RECEIVER).toContain('osprey up -d --build');
+    expect(CHANGE_NEXT_RECEIVER).not.toMatch(/live/i);
   });
 });

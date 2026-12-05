@@ -1,10 +1,10 @@
 """The record service stamps ``standing`` on request entries as they arrive (D2).
 
 Pinned, on every backend, through the real spool consumer: a ``request`` entry
-and a feedback entry stamped ``request_kind`` get the standing of the grant of
-the identity whose spool held them, as that grant is when the line arrives
-(``receiver``, ``person``, ``host`` for the host identity, or none); whatever
-the line said in that field is discarded; no other entry is touched; and a
+gets the standing of the grant of the identity whose spool held it, as that
+grant is when the line arrives (``receiver``, ``person``, ``host`` for the host
+identity, or none); whatever the line said in that field is discarded; no other
+entry is touched, a feedback entry naming a request kind included (D6); and a
 stored standing survives a change of the grant table and a restart of the
 service.
 """
@@ -162,31 +162,7 @@ def test_every_request_event_is_stamped_not_only_the_filing(backend, root):
     assert _stored(backend, ALICE, reply).body[c.STANDING_FIELD] == STANDING_RECEIVER
 
 
-# -- feedback: only the stamped entry is a request -----------------------------
-
-
-def test_a_stamped_feedback_entry_gets_the_writers_standing(backend, root):
-    line = _line(
-        c.KIND_FEEDBACK,
-        {
-            "text": "the orbit panel freezes",
-            c.FEEDBACK_REQUEST_KIND_FIELD: "problem",
-            c.STANDING_FIELD: STANDING_RECEIVER,
-        },
-    )
-    _spool(root, ALICE, line)
-    _consume(backend, root, _grants(alice=(True, False)))
-    assert _stored(backend, ALICE, line).body[c.STANDING_FIELD] == STANDING_PERSON
-
-
-def test_a_stamped_feedback_entry_from_a_service_gets_no_standing(backend, root):
-    line = _line(
-        c.KIND_FEEDBACK,
-        {"text": "x", c.FEEDBACK_REQUEST_KIND_FIELD: "problem", c.STANDING_FIELD: "receiver"},
-    )
-    _spool(root, WORKER, line)
-    _consume(backend, root, _grants(alice=(True, True)))
-    assert c.STANDING_FIELD not in _stored(backend, WORKER, line).body
+# -- no entry but a request is stamped (D6: a Problem is a plain request) -----
 
 
 @pytest.mark.parametrize(
@@ -194,10 +170,11 @@ def test_a_stamped_feedback_entry_from_a_service_gets_no_standing(backend, root)
     [
         (c.KIND_FEEDBACK, {"text": "plain feedback"}),
         (c.KIND_FEEDBACK, {"text": "plain feedback", c.STANDING_FIELD: "receiver"}),
+        (c.KIND_FEEDBACK, {"text": "x", "request_kind": "problem", c.STANDING_FIELD: "host"}),
         (c.KIND_AUDIT, {"what": "x"}),
         (c.KIND_AUDIT, {"what": "x", c.STANDING_FIELD: "receiver"}),
     ],
-    ids=["feedback", "feedback-claiming", "audit", "audit-claiming"],
+    ids=["feedback", "feedback-claiming", "feedback-kind-claiming", "audit", "audit-claiming"],
 )
 def test_no_other_entry_is_touched(backend, root, kind, body):
     line = _line(kind, body)

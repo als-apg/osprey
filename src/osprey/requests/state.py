@@ -1,51 +1,69 @@
 """What a request is: the fold of its record entries.
 
-A request is never stored as a row that changes. It is the fold of appended
-``request`` entries (an event log, D1) plus, for a Problem filed through
-Feedback, the one feedback entry stamped ``request_kind`` (D4). :func:`fold` is
-the only place that turns entries into :class:`Request` values, and it is pure:
-the same entries and the same ``now`` always give the same answer.
+A request is a thread with two states, ``open`` and ``closed``. It is never
+stored as a row that changes: it is the fold of appended ``request`` entries
+(an event log, D1). :func:`fold` is the only place that turns entries into
+:class:`Request` values, and it is pure: the same entries and the same ``now``
+always give the same answer.
 
-**Authority (D2).** A spool proves only who wrote a line, never that the writer
-was allowed to. So the record service stamps each arriving entry with its
-author's ``standing`` at that moment (``person``, ``receiver``, ``host``, or
-absent for none), and the fold reads only that stamp, never a roster. It
-ignores, and so never shows:
+**Closing.** One ``closed`` event ends a thread, and its ``cause`` says how
+(:data:`CAUSES`): ``lifted`` (a start found the refusal lifted),
+``library_added`` / ``library_rejected`` (the CANOPY host review),
+``declined`` (a receiver, with a reason), ``closed`` (a receiver, with a note),
+``withdrawn`` (the sender; for a Notice, a receiver or the host). ``expired``
+is never written: the fold gives it to a Notice past :data:`NOTICE_LIFETIME`.
+A closed thread is final: no reopening, no reply after it.
 
-* a filing whose author had no standing (a shared card, a service);
-* a Notice filed by an author who was neither receiver nor host;
-* a decision (``accepted``, ``declined``) or ``live`` by an author who was
-  neither receiver nor host, which includes a sender answering their own
-  request;
-* a withdrawal of a request by anyone but its sender, and of a Notice by anyone
-  who was neither receiver nor host;
-* a reply by anyone who is neither the sender, a receiver nor the host;
-* a ``mirror`` or ``change`` event not written under
-  :data:`RECORD_SERVICE_IDENTITY`.
+**Checkability.** :func:`checkable` says from the request's facts alone what
+can close it on its own: ``"start"`` (a limit refusal naming a channel and an
+asked value, or a ``tier_never`` write-access refusal), ``"canopy"`` (a Publish
+request naming its push) or ``None`` (nothing; a receiver closes it with a
+note). A seeded request and one marked ``stale`` (the host: the check can no
+longer fire) are never checkable.
 
-The host has a receiver's rights for every event.
+**Authority (D2, D24).** A spool proves only who wrote a line, never that the
+writer was allowed to. So the record service stamps each arriving entry with
+its author's ``standing`` at that moment (``person``, ``receiver``, ``host``, or
+absent for none), and the fold reads only that stamp, never a roster. A
+``closed`` event counts only when cause, standing and checkability agree:
+
+* ``lifted``: the host, on a thread checkable at start;
+* ``library_added`` / ``library_rejected``: the host, on a thread checkable in
+  the CANOPY review;
+* ``declined``: a receiver or the host, on a checkable thread;
+* ``closed``: a receiver or the host, on a thread nothing checks (or stale);
+* ``withdrawn``: the sender of a request; a receiver or the host for a Notice.
+
+A seeded thread is never checkable, so the host's close of it counts whatever
+the cause. A Notice takes only ``withdrawn``. Checkability is judged as of the
+close: a ``stale`` that arrived after it does not change it. Further rules:
+
+* a filing whose author had no standing (a shared card, a service) is ignored,
+  and so is a Notice filed by an author who was neither receiver nor host;
+* a reply counts from the sender, a receiver or the host, never on a Notice,
+  and never after the close;
+* ``stale`` counts from the host only;
+* ``issue`` counts from a receiver or the host on a thread that is still open
+  and has no live issue (:func:`has_live_issue`): the first one stands, and a
+  later one only after a permanent ``posted`` failure of the one before it;
+* ``posted`` and ``change`` count only under :data:`RECORD_SERVICE_IDENTITY`,
+  and ``posted`` only for the ``issue`` its key names.
 
 **Order (D3).** Every entry of a request is collected before any rule runs, so
 an event that arrived before its filing still counts. Among the authorised
-``accepted``, ``declined`` and ``withdrawn`` events the earliest by arrival
-order (:func:`~osprey.agent_record.contract.arrival_order`) is the outcome; the
-rest are ignored. Arrival order decides nothing else: the thread and every time
-on a request are the entries' own times. A Notice takes no decision; its one
-outcome is a withdrawal. ``live`` counts on an accepted request only.
+``closed`` events the earliest by arrival order
+(:func:`~osprey.agent_record.contract.arrival_order`) wins; the rest are
+ignored. Arrival order also decides what came "after the close". The thread
+and every time on a request are the entries' own times.
 
-**Notices (D17).** An open Notice reads ``waiting`` and closes
-:data:`NOTICE_LIFETIME` after it was posted, judged against ``now``. A
-withdrawal written after that moment does not reopen or re-close it.
-
-**Feedback (D4).** A feedback entry is heavy: it carries the rendered session
-context and the scrollback. The fold reads only its light fields (the stamp,
-``excerpt`` and ``text``), so a reader may hand it entries without the heavy
-ones.
+**Notices (D17).** An open Notice closes ``expired`` :data:`NOTICE_LIFETIME`
+after it was posted, judged against ``now``. A withdrawal written after that
+moment does not re-close it.
 
 **Prepared changes (D34).** ``change`` events fold to :attr:`Request.change`:
 the first ``prepared`` and its ``field``, ``old`` and ``new``, the first
 ``skipped``, the first ``closed``, and the ``error`` of the last event when that
-event is a failure. They never alter the state or the outcome.
+event is a failure. They never alter the state.
 
 **Read state.** :func:`unread_for` judges a ``seen`` event by its own time: it
 covers everything on the request at or before that time.
@@ -53,6 +71,7 @@ covers everything on the request at or before that time.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -60,49 +79,52 @@ from types import MappingProxyType
 from typing import Any
 
 from osprey.agent_record.contract import (
-    FEEDBACK_REQUEST_KIND_FIELD,
-    KIND_FEEDBACK,
     KIND_REQUEST,
     RECORD_SERVICE_IDENTITY,
-    REQUEST_ACCEPTED,
+    REQUEST_CAUSE_FIELD,
     REQUEST_CHANGE,
     REQUEST_CLIENT_TOKEN_FIELD,
-    REQUEST_DECLINED,
+    REQUEST_CLOSED,
     REQUEST_EVENT_FIELD,
     REQUEST_FILED,
     REQUEST_ID_FIELD,
-    REQUEST_LIVE,
-    REQUEST_MIRROR,
-    REQUEST_POSTED_FIELD,
+    REQUEST_ISSUE,
+    REQUEST_ISSUE_FIELD,
+    REQUEST_POSTED,
     REQUEST_REPLY,
     REQUEST_SEEDED_FIELD,
     REQUEST_SEEN,
+    REQUEST_SESSION_FIELD,
+    REQUEST_STALE,
     REQUEST_SUBJECT_KEY_FIELD,
     REQUEST_VIA_FIELD,
-    REQUEST_WITHDRAWN,
     STANDING_FIELD,
     Entry,
     arrival_order,
 )
 
 __all__ = [
+    "CAUSES",
     "CHANGE_CLOSED",
     "CHANGE_ERROR",
     "CHANGE_HELD_BY",
     "CHANGE_PREPARED",
     "CHANGE_SKIPPED",
+    "CHECK_CANOPY",
+    "CHECK_START",
     "KINDS",
-    "LIVE_CAUSE_FIELD",
-    "LIVE_CAUSE_LIMITS",
-    "MIRROR_OPENED",
+    "LIFTABLE_VIOLATIONS",
     "NOTICE_LIFETIME",
     "RECORD_SERVICE_IDENTITY",
     "STANDINGS",
     "STATES",
+    "WRITTEN_CAUSES",
     "Message",
     "Request",
+    "checkable",
     "duplicate_of",
     "fold",
+    "has_live_issue",
     "unread_for",
 ]
 
@@ -124,22 +146,34 @@ KINDS: tuple[str, ...] = (
     KIND_NOTICE,
 )
 
-STATE_WAITING = "waiting"
-STATE_ACCEPTED = "accepted"
-STATE_LIVE = "live"
-STATE_DECLINED = "declined"
-STATE_WITHDRAWN = "withdrawn"
-#: A Notice past :data:`NOTICE_LIFETIME`; no other kind reads ``closed``.
+STATE_OPEN = "open"
 STATE_CLOSED = "closed"
 #: Every state a request can be in.
-STATES: tuple[str, ...] = (
-    STATE_WAITING,
-    STATE_ACCEPTED,
-    STATE_LIVE,
-    STATE_DECLINED,
-    STATE_WITHDRAWN,
-    STATE_CLOSED,
+STATES: tuple[str, ...] = (STATE_OPEN, STATE_CLOSED)
+
+CAUSE_LIFTED = "lifted"
+CAUSE_LIBRARY_ADDED = "library_added"
+CAUSE_LIBRARY_REJECTED = "library_rejected"
+CAUSE_DECLINED = "declined"
+CAUSE_CLOSED = "closed"
+CAUSE_WITHDRAWN = "withdrawn"
+#: A Notice past :data:`NOTICE_LIFETIME`; the fold's own cause, never written.
+CAUSE_EXPIRED = "expired"
+#: The causes a ``closed`` event may carry.
+WRITTEN_CAUSES: tuple[str, ...] = (
+    CAUSE_LIFTED,
+    CAUSE_LIBRARY_ADDED,
+    CAUSE_LIBRARY_REJECTED,
+    CAUSE_DECLINED,
+    CAUSE_CLOSED,
+    CAUSE_WITHDRAWN,
 )
+#: Every cause a closed request can show.
+CAUSES: tuple[str, ...] = (*WRITTEN_CAUSES, CAUSE_EXPIRED)
+
+#: What can close a request on its own (:func:`checkable`).
+CHECK_START = "start"
+CHECK_CANOPY = "canopy"
 
 STANDING_PERSON = "person"
 STANDING_RECEIVER = "receiver"
@@ -150,11 +184,19 @@ STANDINGS: tuple[str, ...] = (STANDING_PERSON, STANDING_RECEIVER, STANDING_HOST)
 #: How long a Notice stays open without a withdrawal.
 NOTICE_LIFETIME = timedelta(days=30)
 
-#: The ``posted`` value of a ``mirror`` event that opened the tracker item; any
-#: other value names the outcome it noted.
-MIRROR_OPENED = "opened"
-MIRROR_OK = "ok"
-MIRROR_FAILED = "failed"
+#: The facts :func:`checkable` reads: a limit refusal's channel, the value
+#: asked for and the refusal's ``violation_type``; an access refusal's reason.
+FACT_CHANNEL = "channel"
+FACT_ASKED_VALUE = "attempted_value"
+FACT_VIOLATION = "violation_type"
+FACT_REASON = "reason"
+#: The limit refusals a start can find lifted: the built limits decide them.
+#: A step-size or limits-database refusal is not among them.
+LIFTABLE_VIOLATIONS: frozenset[str] = frozenset(
+    {"MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"}
+)
+#: The access refusal a start can find lifted: the sender's roster tier wrote nothing.
+ACCESS_TIER_NEVER = "tier_never"
 
 #: The body fields of a ``change`` event, one per event: the pull or merge
 #: request opened (with ``field``, ``old``, ``new``), why the request is not
@@ -167,18 +209,7 @@ CHANGE_HELD_BY = "held_by"
 CHANGE_CLOSED = "closed"
 CHANGE_ERROR = "error"
 
-#: The body field of a ``live`` event that says why it was written, and its
-#: one value: the start step (or ``osprey requests answered``) found the
-#: built limits admit the asked value. A ``live`` without it is a receiver's
-#: or the host's own word.
-LIVE_CAUSE_FIELD = "cause"
-LIVE_CAUSE_LIMITS = "limits_admit"
-
-#: The origin of a Problem filed through Feedback.
-ORIGIN_FEEDBACK = "feedback"
-
 _ANSWERING = frozenset({STANDING_RECEIVER, STANDING_HOST})
-_OUTCOMES = frozenset({REQUEST_ACCEPTED, REQUEST_DECLINED, REQUEST_WITHDRAWN})
 _EMPTY: Mapping[str, Any] = MappingProxyType({})
 
 
@@ -206,19 +237,27 @@ class Request:
     facts: Mapping[str, Any] = field(hash=False)
     subject_key: str | None
     client_token: str | None
+    #: ``open`` or ``closed``.
     state: str
-    decided_by: str | None
-    decided_at: datetime | None
-    reason: str | None
+    #: How it closed (:data:`CAUSES`), who closed it (``None`` for ``expired``),
+    #: when, and the reason or note the close carried; all ``None`` while open.
+    cause: str | None
+    closed_by: str | None
     closed_at: datetime | None
+    close_text: str | None
     thread: tuple[Message, ...]
-    mirror: Mapping[str, Any] | None = field(hash=False)
     seeded: bool
     change: Mapping[str, Any] | None = field(default=None, hash=False)
-    #: Who wrote the ``live`` event that made the request live, and its
-    #: :data:`LIVE_CAUSE_FIELD`; ``None`` for a request that is not live.
-    live_by: str | None = None
-    live_cause: str | None = None
+    #: The transcript the sender attached at filing; ``None`` when none.
+    session_id: str | None = None
+    #: Why a check can no longer fire, and when the host said so (D7).
+    stale: str | None = None
+    stale_at: datetime | None = None
+    #: The standing ``issue``: ``{key, title, body, labels, by, at}``.
+    issue: Mapping[str, Any] | None = field(default=None, hash=False)
+    #: What posting that issue gave: ``{url}`` or ``{error, permanent}``, and when.
+    posted: Mapping[str, Any] | None = field(default=None, hash=False)
+    posted_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +289,7 @@ class _Filing:
     subject_key: str | None
     client_token: str | None
     seeded: bool
+    session_id: str | None
 
 
 def _filing(entry: Entry) -> _Filing | None:
@@ -258,21 +298,6 @@ def _filing(entry: Entry) -> _Filing | None:
     if standing is None:
         return None
     body = entry.body
-    if entry.kind == KIND_FEEDBACK:
-        if body.get(FEEDBACK_REQUEST_KIND_FIELD) != KIND_PROBLEM:
-            return None
-        excerpt = _str(body.get("excerpt"))
-        return _Filing(
-            entry=entry,
-            kind=KIND_PROBLEM,
-            title=excerpt,
-            text=_str(body.get("text")) or excerpt,
-            origin=ORIGIN_FEEDBACK,
-            facts=_EMPTY,
-            subject_key=None,
-            client_token=None,
-            seeded=False,
-        )
     kind = body.get("kind")
     if kind not in KINDS:
         return None
@@ -289,22 +314,100 @@ def _filing(entry: Entry) -> _Filing | None:
         subject_key=_opt_str(body.get(REQUEST_SUBJECT_KEY_FIELD)),
         client_token=_opt_str(body.get(REQUEST_CLIENT_TOKEN_FIELD)),
         seeded=body.get(REQUEST_SEEDED_FIELD) is True,
+        session_id=None if kind == KIND_NOTICE else _opt_str(body.get(REQUEST_SESSION_FIELD)),
     )
 
 
+# ---------------------------------------------------------------------------
+# Checkability
+# ---------------------------------------------------------------------------
+
+
+def _asked_value(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_of(
+    kind: str, facts: Mapping[str, Any], subject_key: str | None, *, seeded: bool
+) -> str | None:
+    """What can close a request of *kind* with *facts* on its own, before any ``stale``."""
+    if seeded:
+        return None
+    if kind == KIND_MACHINE_DATA:
+        channel = facts.get(FACT_CHANNEL)
+        if (
+            isinstance(channel, str)
+            and channel.strip()
+            and _asked_value(facts.get(FACT_ASKED_VALUE))
+            and facts.get(FACT_VIOLATION) in LIFTABLE_VIOLATIONS
+        ):
+            return CHECK_START
+        return None
+    if kind == KIND_ACCESS:
+        return CHECK_START if facts.get(FACT_REASON) == ACCESS_TIER_NEVER else None
+    if kind == KIND_PUBLISH:
+        return CHECK_CANOPY if subject_key else None
+    return None
+
+
+def checkable(request: Request) -> str | None:
+    """``"start"``, ``"canopy"`` or ``None``: what can close *request* on its own.
+
+    A pure function of the request's facts: ``"start"`` for Machine data naming
+    a channel, a numeric asked value and a liftable ``violation_type``
+    (:data:`LIFTABLE_VIOLATIONS`), and for Access refused ``tier_never``;
+    ``"canopy"`` for Publish naming its push (``subject_key``); ``None`` for
+    everything else, for a seeded request and once the host marked it stale.
+    A channel absent from the built limits is not a reason to stop checking.
+    """
+    if request.stale is not None:
+        return None
+    return _check_of(request.kind, request.facts, request.subject_key, seeded=request.seeded)
+
+
+# ---------------------------------------------------------------------------
+# Authority
+# ---------------------------------------------------------------------------
+
+
 def _authorised(entry: Entry, name: str, filing: _Filing) -> bool:
-    """Whether the author of event *name* in *entry* had the right to write it (D2)."""
-    if name in (REQUEST_MIRROR, REQUEST_CHANGE):
+    """Whether the author of event *name* in *entry* may write it at all (D2).
+
+    Closes, issues and replies are judged further against the thread in
+    :func:`_request`.
+    """
+    if name in (REQUEST_POSTED, REQUEST_CHANGE):
         return entry.identity == RECORD_SERVICE_IDENTITY
     standing = _standing(entry)
-    is_sender = entry.identity == filing.entry.identity
     notice = filing.kind == KIND_NOTICE
     if name == REQUEST_REPLY:
-        return is_sender or standing in _ANSWERING
-    if name in (REQUEST_ACCEPTED, REQUEST_DECLINED, REQUEST_LIVE):
+        return not notice and (entry.identity == filing.entry.identity or standing in _ANSWERING)
+    if name == REQUEST_STALE:
+        return standing == STANDING_HOST
+    if name == REQUEST_ISSUE:
         return not notice and standing in _ANSWERING
-    if name == REQUEST_WITHDRAWN:
-        return standing in _ANSWERING if notice else is_sender
+    return name == REQUEST_CLOSED
+
+
+def _close_counts(entry: Entry, filing: _Filing, check: str | None) -> bool:
+    """Whether a ``closed`` *entry* agrees in cause, standing and checkability (D24)."""
+    cause = entry.body.get(REQUEST_CAUSE_FIELD)
+    standing = _standing(entry)
+    answering = standing in _ANSWERING
+    if filing.kind == KIND_NOTICE:
+        return cause == CAUSE_WITHDRAWN and answering
+    if filing.seeded and standing == STANDING_HOST:
+        return cause in WRITTEN_CAUSES
+    if cause == CAUSE_WITHDRAWN:
+        return entry.identity == filing.entry.identity
+    if cause == CAUSE_LIFTED:
+        return standing == STANDING_HOST and check == CHECK_START
+    if cause in (CAUSE_LIBRARY_ADDED, CAUSE_LIBRARY_REJECTED):
+        return standing == STANDING_HOST and check == CHECK_CANOPY
+    if cause == CAUSE_DECLINED:
+        return answering and check is not None
+    if cause == CAUSE_CLOSED:
+        return answering and check is None
     return False
 
 
@@ -312,36 +415,27 @@ def _authorised(entry: Entry, name: str, filing: _Filing) -> bool:
 # The fold
 # ---------------------------------------------------------------------------
 
+_THREAD_EVENTS = frozenset(
+    {REQUEST_REPLY, REQUEST_CLOSED, REQUEST_STALE, REQUEST_ISSUE, REQUEST_POSTED, REQUEST_CHANGE}
+)
+
 
 def fold(entries: Iterable[Entry], *, now: datetime) -> dict[str, Request]:
     """Every request *entries* hold, keyed by id, with its state as of *now*.
 
-    Entries of other kinds, unstamped feedback entries, ``seen`` events, events
-    naming no known filing and events their author had no right to write are
-    ignored.
+    Entries of other kinds, ``seen`` events, events naming no known filing and
+    events their author had no right to write are ignored.
     """
     filings: dict[str, _Filing] = {}
     events: dict[str, list[tuple[str, Entry]]] = {}
     for entry in entries:
-        if entry.kind == KIND_FEEDBACK:
-            if entry.key not in filings and (found := _filing(entry)) is not None:
-                filings[entry.key] = found
-            continue
         if entry.kind != KIND_REQUEST:
             continue
         name = entry.body.get(REQUEST_EVENT_FIELD)
         if name == REQUEST_FILED:
             if entry.key not in filings and (found := _filing(entry)) is not None:
                 filings[entry.key] = found
-        elif name in (
-            REQUEST_REPLY,
-            REQUEST_ACCEPTED,
-            REQUEST_DECLINED,
-            REQUEST_LIVE,
-            REQUEST_WITHDRAWN,
-            REQUEST_MIRROR,
-            REQUEST_CHANGE,
-        ):
+        elif name in _THREAD_EVENTS:
             request_id = entry.body.get(REQUEST_ID_FIELD)
             if isinstance(request_id, str) and request_id:
                 events.setdefault(request_id, []).append((name, entry))
@@ -351,38 +445,95 @@ def fold(entries: Iterable[Entry], *, now: datetime) -> dict[str, Request]:
     }
 
 
+def _posted_for(key: str, posts: list[Entry]) -> tuple[Mapping[str, Any] | None, datetime | None]:
+    """What posting the ``issue`` keyed *key* gave, from *posts* in arrival order.
+
+    A success stands once written; otherwise the last failure.
+    """
+    mine = [e for e in posts if e.body.get(REQUEST_ISSUE_FIELD) == key]
+    for entry in mine:
+        url = _opt_str(entry.body.get("url"))
+        if url is not None:
+            return MappingProxyType({"url": url}), entry.ts
+    if not mine:
+        return None, None
+    last = mine[-1]
+    error = _opt_str(last.body.get("error")) or "posting failed"
+    permanent = last.body.get("permanent") is True
+    return MappingProxyType({"error": error, "permanent": permanent}), last.ts
+
+
+def _issue_of(entry: Entry) -> Mapping[str, Any]:
+    body = entry.body
+    labels = body.get("labels")
+    return MappingProxyType(
+        {
+            "key": entry.key,
+            "title": _str(body.get("title")),
+            "body": _str(body.get("body")),
+            "labels": tuple(x for x in labels if isinstance(x, str) and x)
+            if isinstance(labels, (list, tuple))
+            else (),
+            "by": entry.identity,
+            "at": entry.ts,
+        }
+    )
+
+
 def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime) -> Request:
     allowed = [(n, e) for n, e in events if _authorised(e, n, filing)]
     by_arrival = sorted(allowed, key=lambda item: arrival_order(item[1]))
+    base = _check_of(filing.kind, filing.facts, filing.subject_key, seeded=filing.seeded)
 
-    outcome = next(((n, e) for n, e in by_arrival if n in _OUTCOMES), None)
-    state, decided_by, decided_at, reason, closed_at = STATE_WAITING, None, None, None, None
-    live_by, live_cause = None, None
-    if outcome is not None:
-        name, entry = outcome
-        state = name
-        decided_by, decided_at = entry.identity, entry.ts
-        reason = _opt_str(entry.body.get("reason"))
-        if name != REQUEST_ACCEPTED:
-            closed_at = entry.ts
-        else:
-            lives = [e for n, e in allowed if n == REQUEST_LIVE]
-            if lives:
-                first = min(lives, key=lambda e: (e.ts, e.key))
-                state, closed_at = STATE_LIVE, first.ts
-                live_by, live_cause = first.identity, _opt_str(first.body.get(LIVE_CAUSE_FIELD))
+    # The close: the earliest that agrees with the thread as it stood then.
+    stales: list[Entry] = []
+    close: Entry | None = None
+    for name, entry in by_arrival:
+        if name == REQUEST_STALE:
+            stales.append(entry)
+        elif name == REQUEST_CLOSED and _close_counts(entry, filing, None if stales else base):
+            close = entry
+            break
+    close_order = arrival_order(close) if close is not None else None
+
+    def before_close(entry: Entry) -> bool:
+        return close_order is None or arrival_order(entry) < close_order
+
+    state, cause, closed_by, closed_at, close_text = STATE_OPEN, None, None, None, None
+    if close is not None:
+        state, cause = STATE_CLOSED, close.body.get(REQUEST_CAUSE_FIELD)
+        closed_by, closed_at = close.identity, close.ts
+        close_text = _opt_str(close.body.get("reason")) or _opt_str(close.body.get("note"))
 
     filed_at = filing.entry.ts
     if filing.kind == KIND_NOTICE:
         expires = filed_at + NOTICE_LIFETIME
-        withdrawn_in_time = (
-            state == STATE_WITHDRAWN and decided_at is not None and (decided_at < expires)
-        )
+        withdrawn_in_time = closed_at is not None and closed_at < expires
         if not withdrawn_in_time and now >= expires:
-            state, closed_at = STATE_CLOSED, expires
-            decided_by, decided_at, reason = None, None, None
+            state, cause, closed_at = STATE_CLOSED, CAUSE_EXPIRED, expires
+            closed_by, close_text = None, None
 
-    replies = sorted((e for n, e in allowed if n == REQUEST_REPLY), key=lambda e: (e.ts, e.key))
+    stale = stales[0] if stales else None
+
+    # The issue: the first from a receiver or the host while open; a later
+    # one only once the one before it failed for good (D15).
+    posts = [e for n, e in by_arrival if n == REQUEST_POSTED]
+    issue: Entry | None = None
+    for name, entry in by_arrival:
+        if name != REQUEST_ISSUE or not before_close(entry):
+            continue
+        if issue is not None:
+            earlier = [p for p in posts if arrival_order(p) < arrival_order(entry)]
+            outcome, _ = _posted_for(issue.key, earlier)
+            if outcome is None or outcome.get("permanent") is not True:
+                continue
+        issue = entry
+    posted, posted_at = _posted_for(issue.key, posts) if issue is not None else (None, None)
+
+    replies = sorted(
+        (e for n, e in allowed if n == REQUEST_REPLY and before_close(e)),
+        key=lambda e: (e.ts, e.key),
+    )
     thread = tuple(
         Message(
             author=e.identity,
@@ -405,42 +556,22 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         subject_key=filing.subject_key,
         client_token=filing.client_token,
         state=state,
-        decided_by=decided_by,
-        decided_at=decided_at,
-        reason=reason,
+        cause=cause,
+        closed_by=closed_by,
         closed_at=closed_at,
+        close_text=close_text,
         thread=thread,
-        mirror=_mirror([e for n, e in by_arrival if n == REQUEST_MIRROR]),
         seeded=filing.seeded,
         change=_change([e for n, e in by_arrival if n == REQUEST_CHANGE]),
-        live_by=live_by,
-        live_cause=live_cause,
+        session_id=filing.session_id,
+        stale=(_opt_str(stale.body.get("reason")) or "the check can no longer fire")
+        if stale is not None
+        else None,
+        stale_at=stale.ts if stale is not None else None,
+        issue=_issue_of(issue) if issue is not None else None,
+        posted=posted,
+        posted_at=posted_at,
     )
-
-
-def _mirror(entries: list[Entry]) -> Mapping[str, Any] | None:
-    """``{"status", "url", "error", "noted"}`` from the mirror events in arrival order."""
-    if not entries:
-        return None
-    url: str | None = None
-    noted: list[str] = []
-    for entry in entries:
-        body = entry.body
-        if body.get("status") != MIRROR_OK:
-            continue
-        posted = body.get(REQUEST_POSTED_FIELD)
-        if posted == MIRROR_OPENED:
-            url = _opt_str(body.get("url")) or url
-        elif isinstance(posted, str) and posted and posted not in noted:
-            noted.append(posted)
-    last = entries[-1].body
-    status = MIRROR_OK if last.get("status") == MIRROR_OK else MIRROR_FAILED
-    return {
-        "status": status,
-        "url": url,
-        "error": _opt_str(last.get("error")) if status == MIRROR_FAILED else None,
-        "noted": noted,
-    }
 
 
 def _change(entries: list[Entry]) -> Mapping[str, Any] | None:
@@ -489,12 +620,23 @@ def _number(value: Any) -> int | float | None:
 # ---------------------------------------------------------------------------
 
 
+def has_live_issue(request: Request) -> bool:
+    """Whether *request* has an issue that has not failed for good (D15).
+
+    Draft, Confirm, the issue route and the dialog's actions all test this one
+    predicate: after a permanent ``posted`` failure a new issue may be drafted.
+    """
+    if request.issue is None:
+        return False
+    return not (request.posted is not None and request.posted.get("permanent") is True)
+
+
 def duplicate_of(
     requests: Iterable[Request], sender: str, kind: str, subject_key: str | None
 ) -> Request | None:
-    """The earliest waiting request of *sender* with the same *kind* and *subject_key* (D10).
+    """The earliest open request of *sender* with the same *kind* and *subject_key* (D10).
 
-    A request without a subject key (the form, Feedback) and a Notice are never
+    A request without a subject key (the form) and a Notice are never
     duplicates.
     """
     if not subject_key or kind == KIND_NOTICE:
@@ -502,7 +644,7 @@ def duplicate_of(
     matches = [
         r
         for r in requests
-        if r.state == STATE_WAITING
+        if r.state == STATE_OPEN
         and r.sender == sender
         and r.kind == kind
         and r.subject_key == subject_key
@@ -515,18 +657,24 @@ def _activity_by_others(request: Request, person: str) -> list[datetime]:
     if request.sender != person:
         times.append(request.filed_at)
     times.extend(m.at for m in request.thread if m.author != person)
-    if request.decided_at is not None and request.decided_by != person:
-        times.append(request.decided_at)
-    if request.state == STATE_LIVE and request.closed_at is not None:
+    if request.closed_at is not None and request.closed_by not in (None, person):
         times.append(request.closed_at)
+    if request.stale_at is not None:
+        times.append(request.stale_at)
+    if request.issue is not None and request.issue["by"] != person:
+        times.append(request.issue["at"])
+    if request.posted_at is not None:
+        times.append(request.posted_at)
     return times
 
 
 def unread_for(request: Request, person: str, seen: Iterable[Entry]) -> bool:
     """Whether *request* holds something by someone else *person* has not opened.
 
-    *seen* may hold any entries; only ``seen`` events *person* wrote for this
-    request count, each covering everything at or before its own time.
+    Someone else's filing, reply, close or issue, the host's ``stale`` and the
+    record service's ``posted`` count; a Notice's expiry does not. *seen* may
+    hold any entries; only ``seen`` events *person* wrote for this request
+    count, each covering everything at or before its own time.
     """
     activity = _activity_by_others(request, person)
     if not activity:

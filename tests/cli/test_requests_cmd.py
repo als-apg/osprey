@@ -3,7 +3,8 @@
 Two layers:
 
 * **A fake record client** for every verb: how a listing and one request are
-  rendered (table and JSON), each filter and mark, what each answer writes to
+  rendered (table and JSON), each filter and mark, how a closed thread says
+  how it closed and an open one what closes it, what each answer writes to
   the host spool (``via: "host"``), and how each broken rule stops the verb
   non-zero with its reason before anything is written.
 * **A real host-local record**: a person files a request, the host answers it
@@ -13,11 +14,13 @@ Two layers:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 import yaml
 from click.testing import CliRunner
@@ -30,7 +33,6 @@ from osprey.cli import requests_cmd
 from osprey.cli.main import cli
 from osprey.cli.requests_cmd import requests
 from osprey.requests import filing, submit
-from osprey.requests.state import LIVE_CAUSE_FIELD, LIVE_CAUSE_LIMITS
 from osprey_connectors_tests._harness._ports import reserved_port
 from tests.agent_record.fakes import FakeRecordClient as _ReadsFake
 
@@ -116,14 +118,19 @@ def _request(**fields: Any) -> dict[str, Any]:
         "facts": {"tool": "caput"},
         "subject_key": None,
         "client_token": None,
-        "state": "waiting",
-        "decided_by": None,
-        "decided_at": None,
-        "reason": None,
+        "state": "open",
+        "cause": None,
+        "closed_by": None,
         "closed_at": None,
+        "close_text": None,
+        "checkable": None,
+        "stale": None,
+        "session_attached": False,
         "thread": [],
-        "mirror": None,
+        "issue": None,
+        "posted": None,
         "seeded": False,
+        "change": None,
         "unread": False,
     }
     data.update(fields)
@@ -171,27 +178,62 @@ def _run(*args: str) -> Any:
     return CliRunner().invoke(requests, list(args), env={"COLUMNS": "220"})
 
 
-# ---------------------------------------------------------------------------
-# Registration
-# ---------------------------------------------------------------------------
+#: The facts of an Access request a start checks: refused because the tier never writes.
+TIER_NEVER = {"tool": "caput", "reason": "tier_never"}
 
 
-def test_the_group_is_registered_on_osprey() -> None:
+def _checked(**fields: Any) -> dict[str, Any]:
+    """An open Access request a start checks."""
+    return _request(**{"facts": TIER_NEVER, "checkable": "start", **fields})
+
+
+def _closed(cause: str, by: str = HOST, text: str | None = None, **fields: Any) -> dict[str, Any]:
+    """*fields* on a request closed with *cause* by *by*."""
+    return _request(
+        state="closed", cause=cause, closed_by=by, closed_at=FILED_AT, close_text=text, **fields
+    )
+
+
+def _notice(**fields: Any) -> dict[str, Any]:
+    data = {
+        "id": c.spool_key(HOST, "n1"),
+        "kind": "notice",
+        "sender": HOST,
+        "title": "Beam studies",
+    }
+    data.update(fields)
+    return _request(**data)
+
+
+# ---------------------------------------------------------------------------
+# Registration and help
+# ---------------------------------------------------------------------------
+
+VERBS = ("list", "show", "reply", "decline", "close", "notice", "withdraw", "prepare", "answered")
+
+
+def test_the_group_is_registered_on_osprey_with_exactly_its_verbs() -> None:
     result = CliRunner().invoke(cli, ["requests", "--help"])
     assert result.exit_code == 0, result.output
-    for verb in (
-        "list",
-        "show",
-        "reply",
-        "accept",
-        "decline",
-        "live",
-        "notice",
-        "withdraw",
-        "prepare",
-        "answered",
-    ):
+    for verb in VERBS:
         assert verb in result.output
+    ctx = click.Context(requests, info_name="requests")
+    assert set(requests.list_commands(ctx)) == set(VERBS)
+
+
+@pytest.mark.parametrize("verb", [None, *VERBS])
+def test_no_help_text_names_accept_live_or_waiting(verb: str | None) -> None:
+    args = ["--help"] if verb is None else [verb, "--help"]
+    result = _run(*args)
+    assert result.exit_code == 0, result.output
+    for word in ("accept", "accepted", "live", "waiting", "mirror"):
+        assert not re.search(rf"\b{word}\b", result.output, re.IGNORECASE), (verb, word)
+
+
+def test_the_group_help_says_which_answer_fits_which_thread() -> None:
+    result = _run("--help")
+    assert "decline  a thread a start or the CANOPY host review checks" in result.output
+    assert "close    a thread nothing checks, or one marked stale" in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -199,23 +241,33 @@ def test_the_group_is_registered_on_osprey() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_list_shows_every_request_with_its_marks(tmp_path: Path, use_fake) -> None:
+def test_list_shows_every_request_with_its_state_and_marks(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
     use_fake(
         _fake(
-            _request(),
-            _request(
+            _request(session_attached=True),
+            _closed(
+                "declined",
+                "carol",
+                "Use the test lane",
                 id=c.spool_key("bob", "e2"),
                 sender="bob",
                 title="Seeded from a scenario",
                 seeded=True,
-                state="accepted",
             ),
-            _request(
+            _checked(
                 id=c.spool_key("bob", "e3"),
                 sender="bob",
-                title="Mirror did not post",
-                mirror={"status": "failed", "url": None, "error": "403", "noted": []},
+                title="Tier no longer on the roster",
+                stale="bob is not on the roster",
+                checkable=None,
+            ),
+            _request(
+                id=c.spool_key("bob", "e4"),
+                sender="bob",
+                title="Archiver gap",
+                kind="problem",
+                issue={"key": "k1", "title": "t", "body": "b", "labels": [], "by": "carol"},
             ),
         )
     )
@@ -224,8 +276,10 @@ def test_list_shows_every_request_with_its_marks(tmp_path: Path, use_fake) -> No
 
     assert result.exit_code == 0, result.output
     assert "Read the RF archive" in result.output
-    assert "seeded" in result.output
-    assert "mirror failed" in result.output
+    assert "closed (declined)" in result.output
+    for mark in ("seeded", "stale", "session", "issue"):
+        assert mark in result.output
+    assert "mirror" not in result.output
     assert "2026-11-30 09:00" in result.output
 
 
@@ -242,28 +296,29 @@ def test_list_filters_by_state_and_kind_and_prints_json(tmp_path: Path, use_fake
     use_fake(
         _fake(
             _request(),
-            _request(id=c.spool_key("bob", "e2"), kind="publish", state="waiting"),
-            _request(id=c.spool_key("bob", "e3"), kind="access", state="declined"),
+            _request(id=c.spool_key("bob", "e2"), kind="publish"),
+            _closed("closed", "carol", "done", id=c.spool_key("bob", "e3")),
         )
     )
 
-    result = _run("list", "--state", "waiting", "--kind", "access", "--json", "--repo", str(root))
+    result = _run("list", "--state", "open", "--kind", "access", "--json", "--repo", str(root))
 
     assert result.exit_code == 0, result.output
     document = json.loads(result.stdout)
     assert [r["id"] for r in document["requests"]] == [REQUEST_ID]
 
 
-def test_list_refuses_an_unknown_state() -> None:
-    result = _run("list", "--state", "pending")
+@pytest.mark.parametrize("state", ["waiting", "accepted", "live", "declined"])
+def test_list_refuses_a_state_threads_do_not_have(state: str) -> None:
+    result = _run("list", "--state", state)
     assert result.exit_code != 0
-    assert "pending" in result.output
+    assert state in result.output
 
 
 def test_list_says_so_when_nothing_matches(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
     use_fake(_fake(_request()))
-    result = _run("list", "--state", "live", "--repo", str(root))
+    result = _run("list", "--state", "closed", "--repo", str(root))
     assert result.exit_code == 0, result.output
     assert "No requests match" in result.output
 
@@ -293,15 +348,15 @@ _PREPARED = {"prepared": PR_URL, "field": "max_value", "old": 10, "new": 14}
 @pytest.mark.parametrize(
     ("state", "change", "marked"),
     [
-        ("waiting", _change(**_PREPARED), True),
-        ("waiting", _change(**_PREPARED, closed="closed"), False),
-        ("accepted", _change(**_PREPARED), False),
-        ("waiting", _change(skipped="the limits already admit 14"), False),
-        ("waiting", None, False),
+        ("open", _change(**_PREPARED), True),
+        ("open", _change(**_PREPARED, closed="closed"), False),
+        ("closed", _change(**_PREPARED), False),
+        ("open", _change(skipped="the limits already admit 14"), False),
+        ("open", None, False),
     ],
-    ids=["open", "closed", "not-waiting", "skipped", "none"],
+    ids=["open", "change-closed", "thread-closed", "skipped", "none"],
 )
-def test_list_marks_a_waiting_request_with_an_open_prepared_change(
+def test_list_marks_an_open_request_with_an_open_prepared_change(
     tmp_path: Path, use_fake, state: str, change: Any, marked: bool
 ) -> None:
     root, _ = _make_repo(tmp_path)
@@ -327,6 +382,16 @@ def test_every_verb_refuses_when_requests_are_off(tmp_path: Path, use_fake) -> N
 # ---------------------------------------------------------------------------
 
 
+def _show(root: Path) -> Any:
+    return _run("show", REQUEST_ID, "--repo", str(root))
+
+
+def _row(output: str, label: str) -> str:
+    """The one table row of ``show`` whose field is *label*."""
+    (row,) = [r for r in output.splitlines() if re.match(rf"\W*{re.escape(label)}\s{{2}}", r)]
+    return row
+
+
 def test_show_prints_the_request_with_its_thread(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
     item = _request(
@@ -337,7 +402,7 @@ def test_show_prints_the_request_with_its_thread(tmp_path: Path, use_fake) -> No
     )
     use_fake(_fake(item))
 
-    result = _run("show", REQUEST_ID, "--repo", str(root))
+    result = _show(root)
 
     assert result.exit_code == 0, result.output
     assert "Read the RF archive" in result.output
@@ -346,6 +411,115 @@ def test_show_prints_the_request_with_its_thread(tmp_path: Path, use_fake) -> No
     assert f"{HOST} (host)" in result.output
     assert "The test lane." in result.output
     assert "caput" in result.output
+
+
+@pytest.mark.parametrize(
+    ("item", "line"),
+    [
+        (
+            _checked(),
+            "a start that lifts the refusal: osprey up -d --build, "
+            "or osprey requests answered after a build",
+        ),
+        (
+            _request(kind="publish", subject_key="push-1", checkable="canopy"),
+            "the CANOPY host review: accept adds it to the library, reject closes it",
+        ),
+        (_request(), "nothing closes this on its own; a receiver closes it with a note"),
+        (
+            _notice(),
+            "a receiver or the host withdraws it; it ends 30 days after it was posted",
+        ),
+    ],
+    ids=["start", "canopy", "nothing", "notice"],
+)
+def test_show_says_what_closes_an_open_thread(
+    tmp_path: Path, use_fake, item: dict[str, Any], line: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(item))
+
+    result = _run("show", item["id"], "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    assert line in _row(result.output, "Closing")
+    assert " Closed " not in result.output
+
+
+def test_show_a_stale_thread_says_why_and_that_nothing_closes_it(tmp_path: Path, use_fake) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(_checked(stale="alice is not on the roster", checkable=None)))
+
+    result = _show(root)
+
+    assert result.exit_code == 0, result.output
+    assert "alice is not on the roster" in _row(result.output, "Stale")
+    assert "nothing closes this on its own" in _row(result.output, "Closing")
+
+
+@pytest.mark.parametrize(
+    ("item", "line"),
+    [
+        (_closed("lifted", text="the built limits admit 14"), "lifted by a start: the built"),
+        (_closed("library_added", kind="publish"), "added to the library in the host review"),
+        (
+            _closed("library_rejected", text="duplicate panel", kind="publish"),
+            "rejected in the host review: duplicate panel",
+        ),
+        (_closed("declined", "carol", "Use the test lane"), "declined by carol: Use the test lane"),
+        (_closed("closed", "carol", "Granted in the roster"), "closed by carol: Granted in the"),
+        (_closed("withdrawn", ALICE), "withdrawn by its sender"),
+        (_closed("withdrawn", "carol", id=REQUEST_ID, kind="notice"), "withdrawn by carol"),
+        (_closed("expired", None, kind="notice"), "expired after 30 days"),
+    ],
+    ids=["lifted", "added", "rejected", "declined", "closed", "withdrawn", "notice", "expired"],
+)
+def test_show_says_how_a_closed_thread_closed(
+    tmp_path: Path, use_fake, item: dict[str, Any], line: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(item))
+
+    result = _show(root)
+
+    assert result.exit_code == 0, result.output
+    assert line in _row(result.output, "Closed")
+    assert "Closing" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("posted", "line"),
+    [
+        ({"url": "https://forge.example/group/ops/issues/12"}, "https://forge.example/group/ops"),
+        ({"error": "forge answered 403", "permanent": True}, "not posted: forge answered 403"),
+        ({"error": "forge answered 502", "permanent": False}, "not posted yet: forge answered"),
+        (None, "confirmed by carol, not posted yet"),
+    ],
+    ids=["posted", "failed", "retrying", "pending"],
+)
+def test_show_prints_the_issue_line(
+    tmp_path: Path, use_fake, posted: dict[str, Any] | None, line: str
+) -> None:
+    root, _ = _make_repo(tmp_path)
+    issue = {"key": "k1", "title": "t", "body": "b", "labels": [], "by": "carol", "at": FILED_AT}
+    use_fake(_fake(_request(kind="problem", issue=issue, posted=posted)))
+
+    result = _show(root)
+
+    assert result.exit_code == 0, result.output
+    assert line in _row(result.output, "Issue")
+
+
+@pytest.mark.parametrize("attached", [True, False])
+def test_show_marks_an_attached_session(tmp_path: Path, use_fake, attached: bool) -> None:
+    root, _ = _make_repo(tmp_path)
+    use_fake(_fake(_request(session_attached=attached)))
+
+    result = _show(root)
+
+    assert result.exit_code == 0, result.output
+    assert ("attached; receivers can read it up to the filing" in result.output) is attached
+    assert "Issue" not in result.output
 
 
 @pytest.mark.parametrize(
@@ -371,11 +545,10 @@ def test_show_prints_the_change_line(
     root, _ = _make_repo(tmp_path)
     use_fake(_fake(_request(kind="machine_data", change=change)))
 
-    result = _run("show", REQUEST_ID, "--repo", str(root))
+    result = _show(root)
 
     assert result.exit_code == 0, result.output
-    (row,) = [r for r in result.output.splitlines() if " Change " in f" {r} "]
-    assert line in row
+    assert line in _row(result.output, "Change")
 
 
 @pytest.mark.parametrize("change", [None, _change()], ids=["absent", "empty"])
@@ -383,7 +556,7 @@ def test_show_prints_no_change_line_without_a_change(tmp_path: Path, use_fake, c
     root, _ = _make_repo(tmp_path)
     use_fake(_fake(_request(change=change)))
 
-    result = _run("show", REQUEST_ID, "--repo", str(root))
+    result = _show(root)
 
     assert result.exit_code == 0, result.output
     assert "Change" not in result.output
@@ -435,52 +608,57 @@ def test_reply_refuses_empty_text(tmp_path: Path, use_fake) -> None:
     assert _host_lines(root) == []
 
 
-def test_accept_writes_an_accepted_event_via_host(tmp_path: Path, use_fake) -> None:
+def test_decline_closes_a_checked_thread_with_its_reason(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    after = _request(state="accepted", decided_by=HOST, decided_at=FILED_AT)
-    use_fake(_fake(_request(), after=after))
-
-    result = _run("accept", REQUEST_ID, "--reason", "Until Friday", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    (line,) = _host_lines(root)
-    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_ACCEPTED
-    assert line["body"][c.REQUEST_VIA_FIELD] == "host"
-    assert line["body"]["reason"] == "Until Friday"
-    assert "is accepted" in result.output
-
-
-def test_decline_writes_its_reason(tmp_path: Path, use_fake) -> None:
-    root, _ = _make_repo(tmp_path)
-    after = _request(state="declined", decided_by=HOST, reason="Use the test lane")
-    use_fake(_fake(_request(), after=after))
+    after = _closed("declined", HOST, "Use the test lane", facts=TIER_NEVER)
+    use_fake(_fake(_checked(), after=after))
 
     result = _run("decline", REQUEST_ID, "--reason", "Use the test lane", "--repo", str(root))
 
     assert result.exit_code == 0, result.output
     (line,) = _host_lines(root)
-    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_DECLINED
-    assert line["body"]["reason"] == "Use the test lane"
-    assert line["body"][c.REQUEST_VIA_FIELD] == "host"
+    body = line["body"]
+    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+    assert body[c.REQUEST_CAUSE_FIELD] == "declined"
+    assert body["reason"] == "Use the test lane"
+    assert body[c.REQUEST_VIA_FIELD] == "host"
+    assert f"Request {REQUEST_ID} is closed: declined by {HOST}: Use the test lane." in (
+        result.output
+    )
 
 
-def test_live_writes_a_live_event_on_an_accepted_request(tmp_path: Path, use_fake) -> None:
+def test_close_closes_an_unchecked_thread_with_its_note(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    before = _request(state="accepted", decided_by=HOST)
-    use_fake(_fake(before, after=_request(state="live", decided_by=HOST)))
+    after = _closed("closed", HOST, "Granted in the roster")
+    use_fake(_fake(_request(), after=after))
 
-    result = _run("live", REQUEST_ID, "--repo", str(root))
+    result = _run("close", REQUEST_ID, "--note", "Granted in the roster", "--repo", str(root))
 
     assert result.exit_code == 0, result.output
     (line,) = _host_lines(root)
-    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
-    assert line["body"][c.REQUEST_VIA_FIELD] == "host"
+    body = line["body"]
+    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+    assert body[c.REQUEST_CAUSE_FIELD] == "closed"
+    assert body["note"] == "Granted in the roster"
+    assert body[c.REQUEST_VIA_FIELD] == "host"
+    assert f"is closed: closed by {HOST}: Granted in the roster." in result.output
+
+
+def test_close_takes_a_stale_thread(tmp_path: Path, use_fake) -> None:
+    root, _ = _make_repo(tmp_path)
+    stale = _checked(stale="alice is not on the roster", checkable=None)
+    use_fake(_fake(stale, after=_closed("closed", HOST, "Off the roster", facts=TIER_NEVER)))
+
+    result = _run("close", REQUEST_ID, "--note", "Off the roster", "--repo", str(root))
+
+    assert result.exit_code == 0, result.output
+    (line,) = _host_lines(root)
+    assert line["body"][c.REQUEST_CAUSE_FIELD] == "closed"
 
 
 def test_notice_files_a_notice_from_the_host_spool(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    posted = _request(id=c.spool_key(HOST, "n1"), kind="notice", sender=HOST, title="Beam studies")
-    use_fake(_fake(after=posted))
+    use_fake(_fake(after=_notice()))
 
     result = _run("notice", "Beam studies", "--text", "No writes today.", "--repo", str(root))
 
@@ -494,29 +672,21 @@ def test_notice_files_a_notice_from_the_host_spool(tmp_path: Path, use_fake) -> 
     assert body["origin"] == "host"
 
 
-def test_live_marked_by_hand_carries_no_limits_cause(tmp_path: Path, use_fake) -> None:
-    root, _ = _make_repo(tmp_path)
-    before = _request(state="accepted", decided_by=HOST)
-    use_fake(_fake(before, after=_request(state="live", decided_by=HOST)))
-
-    assert _run("live", REQUEST_ID, "--repo", str(root)).exit_code == 0
-
-    (line,) = _host_lines(root)
-    assert LIVE_CAUSE_FIELD not in line["body"]
-
-
 def test_withdraw_takes_an_open_notice_down_as_the_host(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    notice = _request(id=c.spool_key(HOST, "n1"), kind="notice", sender=HOST, title="Beam studies")
-    use_fake(_fake(notice, after={**notice, "state": "withdrawn", "decided_by": HOST}))
+    notice = _notice()
+    after = _closed("withdrawn", HOST, **{k: notice[k] for k in ("id", "kind", "sender")})
+    use_fake(_fake(notice, after=after))
 
     result = _run("withdraw", notice["id"], "--repo", str(root))
 
     assert result.exit_code == 0, result.output
     (line,) = _host_lines(root)
-    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_WITHDRAWN
+    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+    assert line["body"][c.REQUEST_CAUSE_FIELD] == "withdrawn"
     assert line["body"][c.REQUEST_ID_FIELD] == notice["id"]
-    assert f"Notice {notice['id']} is withdrawn." in result.output
+    assert line["body"][c.REQUEST_VIA_FIELD] == "host"
+    assert f"Request {notice['id']} is closed: withdrawn by {HOST}." in result.output
 
 
 def test_withdraw_refuses_a_persons_request(tmp_path: Path, use_fake) -> None:
@@ -532,33 +702,38 @@ def test_withdraw_refuses_a_persons_request(tmp_path: Path, use_fake) -> None:
     assert client.calls_to("request_get") == []
 
 
-@pytest.mark.parametrize("state", ["withdrawn", "closed"])
+@pytest.mark.parametrize("cause", ["withdrawn", "expired"])
 def test_withdraw_refuses_a_notice_that_is_no_longer_open(
-    tmp_path: Path, use_fake, state: str
+    tmp_path: Path, use_fake, cause: str
 ) -> None:
     root, _ = _make_repo(tmp_path)
-    notice = _request(kind="notice", sender=HOST, state=state)
+    notice = _closed(cause, HOST, id=REQUEST_ID, kind="notice", sender=HOST)
     use_fake(_fake(notice))
 
     result = _run("withdraw", REQUEST_ID, "--repo", str(root))
 
     assert result.exit_code != 0
-    assert "not_waiting" in result.output
+    assert "Refused: closed" in result.output
     assert _host_lines(root) == []
 
 
 @pytest.mark.parametrize(
     "args",
-    [["accept", REQUEST_ID], ["decline", REQUEST_ID, "--reason", "no"], ["live", REQUEST_ID]],
+    [
+        ["reply", "Which day?"],
+        ["decline", "--reason", "no"],
+        ["close", "--note", "done"],
+    ],
+    ids=["reply", "decline", "close"],
 )
-@pytest.mark.parametrize("state", ["waiting", "accepted"])
-def test_answering_a_notice_is_refused_before_anything_is_written(
-    tmp_path: Path, use_fake, args: list[str], state: str
+def test_any_answer_to_a_notice_but_withdraw_is_refused_and_writes_nothing(
+    tmp_path: Path, use_fake, args: list[str]
 ) -> None:
     root, _ = _make_repo(tmp_path)
-    client = use_fake(_fake(_request(kind="notice", sender=HOST, state=state)))
+    notice = _notice(id=REQUEST_ID)
+    client = use_fake(_fake(notice))
 
-    result = _run(*args, "--repo", str(root))
+    result = _run(args[0], REQUEST_ID, *args[1:], "--repo", str(root))
 
     assert result.exit_code != 0
     assert "A Notice is not answered. Withdraw it instead." in result.output
@@ -572,58 +747,86 @@ def test_answering_a_notice_is_refused_before_anything_is_written(
 
 
 @pytest.mark.parametrize(
-    ("args", "state", "reason"),
+    ("args", "item", "reason"),
     [
-        (["decline", REQUEST_ID, "--reason", "  "], "waiting", "reason_required"),
-        (["accept", REQUEST_ID], "declined", "not_waiting"),
-        (["decline", REQUEST_ID, "--reason", "no"], "accepted", "not_waiting"),
-        (["live", REQUEST_ID], "waiting", "not_accepted"),
-        (["live", REQUEST_ID], "live", "not_accepted"),
+        (["decline", REQUEST_ID, "--reason", "no"], _request(), "not_checkable"),
+        (["decline", REQUEST_ID, "--reason", "no"], _request(seeded=True), "not_checkable"),
+        (
+            ["decline", REQUEST_ID, "--reason", "no"],
+            _checked(stale="off the roster", checkable=None),
+            "not_checkable",
+        ),
+        (["close", REQUEST_ID, "--note", "done"], _checked(), "checkable"),
+        (
+            ["close", REQUEST_ID, "--note", "done"],
+            _request(kind="publish", subject_key="push-1", checkable="canopy"),
+            "checkable",
+        ),
+        (["decline", REQUEST_ID, "--reason", "  "], _checked(), "reason_required"),
+        (["close", REQUEST_ID, "--note", "  "], _request(), "note_required"),
+        (["decline", REQUEST_ID, "--reason", "no"], _closed("lifted", facts=TIER_NEVER), "closed"),
+        (["close", REQUEST_ID, "--note", "done"], _closed("withdrawn", ALICE), "closed"),
+        (["reply", REQUEST_ID, "late"], _closed("closed", "carol", "done"), "closed"),
+    ],
+    ids=[
+        "decline-unchecked",
+        "decline-seeded",
+        "decline-stale",
+        "close-start",
+        "close-canopy",
+        "decline-blank",
+        "close-blank",
+        "decline-closed",
+        "close-closed",
+        "reply-closed",
     ],
 )
-def test_a_broken_rule_exits_non_zero_with_its_reason(
-    tmp_path: Path, use_fake, args: list[str], state: str, reason: str
+def test_a_broken_rule_exits_non_zero_with_its_reason_and_writes_nothing(
+    tmp_path: Path, use_fake, args: list[str], item: dict[str, Any], reason: str
 ) -> None:
     root, _ = _make_repo(tmp_path)
-    client = use_fake(_fake(_request(state=state)))
+    client = use_fake(_fake(item))
 
     result = _run(*args, "--repo", str(root))
 
     assert result.exit_code != 0
-    assert reason in result.output
+    assert f"Refused: {reason}" in result.output
     assert _host_lines(root) == []
     assert client.calls_to("request_get") == []
 
 
-def test_decline_without_reason_is_a_usage_error() -> None:
-    result = _run("decline", REQUEST_ID)
+@pytest.mark.parametrize(
+    ("verb", "option"), [("decline", "--reason"), ("close", "--note")], ids=["decline", "close"]
+)
+def test_an_answer_without_its_text_is_a_usage_error(verb: str, option: str) -> None:
+    result = _run(verb, REQUEST_ID)
     assert result.exit_code == 2
-    assert "--reason" in result.output
+    assert option in result.output
 
 
 def test_an_unknown_request_id_writes_nothing(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
     use_fake(_fake(_request()))
-    result = _run("accept", "sp:alice:nope", "--repo", str(root))
+    result = _run("close", "sp:alice:nope", "--note", "done", "--repo", str(root))
     assert result.exit_code != 0
     assert "No request sp:alice:nope" in result.output
     assert _host_lines(root) == []
 
 
-def test_a_decision_another_receiver_made_first_is_non_zero(tmp_path: Path, use_fake) -> None:
+def test_a_close_another_receiver_made_first_is_non_zero(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    after = _request(state="declined", decided_by="carol", reason="no")
+    after = _closed("closed", "carol", "Granted")
     use_fake(_fake(_request(), after=after))
-    result = _run("accept", REQUEST_ID, "--repo", str(root))
+    result = _run("close", REQUEST_ID, "--note", "done", "--repo", str(root))
     assert result.exit_code != 0
-    assert "answered first" in result.output
-    assert "carol" in result.output
+    assert "was closed first" in result.output
+    assert "closed by carol: Granted" in result.output
 
 
 def test_an_answer_that_never_reads_back_is_non_zero(tmp_path: Path, use_fake) -> None:
     root, _ = _make_repo(tmp_path)
-    use_fake(_fake(_request()))  # request_get keeps answering it waiting
-    result = _run("accept", REQUEST_ID, "--repo", str(root))
+    use_fake(_fake(_request()))  # request_get keeps answering it open
+    result = _run("close", REQUEST_ID, "--note", "done", "--repo", str(root))
     assert result.exit_code != 0
     assert "did not show" in result.output
 
@@ -634,7 +837,7 @@ def test_an_answer_the_spool_did_not_store_is_non_zero(
     root, _ = _make_repo(tmp_path)
     use_fake(_fake(_request()))
     monkeypatch.setenv(c.RECORD_OFF_ENV, c.RECORD_OFF_VALUE)
-    result = _run("accept", REQUEST_ID, "--repo", str(root))
+    result = _run("close", REQUEST_ID, "--note", "done", "--repo", str(root))
     assert result.exit_code != 0
     assert "not written" in result.output
 
@@ -644,7 +847,7 @@ def test_no_host_identity_in_the_build_is_non_zero(tmp_path: Path, use_fake) -> 
     del config["deployment"]["host_identity"]
     (root / "build" / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
     use_fake(_fake(_request()))
-    result = _run("accept", REQUEST_ID, "--repo", str(root))
+    result = _run("close", REQUEST_ID, "--note", "done", "--repo", str(root))
     assert result.exit_code != 0
     assert "No host identity" in result.output
 
@@ -690,10 +893,18 @@ def test_a_host_answer_shows_on_the_senders_request(tmp_path: Path) -> None:
                 assert listed.exit_code == 0, listed.output
                 assert [r["id"] for r in json.loads(listed.stdout)["requests"]] == [request_id]
 
+                shown = _run("show", request_id, "--repo", str(root))
+                assert shown.exit_code == 0, shown.output
+                assert "nothing closes this on its own" in shown.output
+
+                declined = _run("decline", request_id, "--reason", "no", "--repo", str(root))
+                assert declined.exit_code != 0
+                assert "not_checkable" in declined.output
+
                 replied = _run("reply", request_id, "Which lane?", "--repo", str(root))
                 assert replied.exit_code == 0, replied.output
-                accepted = _run("accept", request_id, "--repo", str(root))
-                assert accepted.exit_code == 0, accepted.output
+                closed = _run("close", request_id, "--note", "Granted", "--repo", str(root))
+                assert closed.exit_code == 0, closed.output
 
                 token = creds.read_login(root / creds.login_file(ALICE), ALICE)
                 assert token
@@ -701,15 +912,16 @@ def test_a_host_answer_shows_on_the_senders_request(tmp_path: Path) -> None:
                 answer = alice.request_get(request_id, wait=c.Drain())
                 assert answer.available, answer.unavailable
                 seen = answer.data
-                assert seen["state"] == "accepted"
-                assert seen["decided_by"] == HOST
+                assert (seen["state"], seen["cause"]) == ("closed", "closed")
+                assert seen["closed_by"] == HOST
+                assert seen["close_text"] == "Granted"
                 assert [(m["author"], m["text"], m["via"]) for m in seen["thread"]] == [
                     (HOST, "Which lane?", "host")
                 ]
 
-                refused = _run("accept", request_id, "--repo", str(root))
-                assert refused.exit_code != 0
-                assert "not_waiting" in refused.output
+                again = _run("close", request_id, "--note", "again", "--repo", str(root))
+                assert again.exit_code != 0
+                assert "Refused: closed" in again.output
         finally:
             if state_dir.exists():
                 hr.stop_host_process(state_dir, wait_s=10)
@@ -717,6 +929,9 @@ def test_a_host_answer_shows_on_the_senders_request(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------------------
 # prepare and answered: the limits source and the built limits
+#
+# The start step behind 'answered' is pinned in test_up_answers_requests.py;
+# here only what the verb itself says.
 # ---------------------------------------------------------------------------
 
 CHANNEL = "SR:C01:QF:SP"
@@ -792,7 +1007,9 @@ def test_prepare_moves_the_one_bound_and_prints_the_commit(tmp_path: Path, use_f
     assert str(limits) in result.output
     assert f"git -C {root} commit -m" in result.output
     assert "-- facility/limits.yaml" in result.output
-    assert "osprey build, then osprey up -d" in result.output
+    assert "osprey up -d --build, or osprey requests answered after a build" in result.output
+    assert f"closes request {REQUEST_ID}, lifted, once the built limits admit 14" in result.output
+    assert "live" not in result.output
     assert _host_lines(root) == []
 
 
@@ -818,7 +1035,7 @@ def test_prepare_dry_run_prints_the_diff_and_writes_nothing(tmp_path: Path, use_
         ({"facts": {"attempted_value": "high"}}, "no numeric asked value"),
         ({"subject_key": None}, "names no channel"),
         ({"subject_key": "SR:NOT:LISTED"}, "no record for SR:NOT:LISTED"),
-        ({"state": "accepted"}, "is accepted"),
+        ({"state": "closed", "cause": "declined"}, "is closed"),
         ({"kind": "access"}, "not a Machine data request"),
     ],
 )
@@ -872,111 +1089,15 @@ def test_prepare_edits_a_mounted_machine_in_its_own_repository(tmp_path: Path, u
     assert f"git -C {root} commit -m" in result.output
 
 
-def test_answered_marks_an_admitted_waiting_request_accepted_then_live(
-    tmp_path: Path, use_fake
-) -> None:
+def test_answered_says_when_the_build_closes_nothing(tmp_path: Path, use_fake) -> None:
     root, _ = _limits_repo(tmp_path)
-    answers: dict[str, Any] = {
-        "requests_list": _listing(_machine_data(9)),
-        "request_get": [
-            ClientAnswer(data=_machine_data(9, state="accepted", decided_by=HOST), complete=True),
-            ClientAnswer(data=_machine_data(9, state="live", decided_by=HOST), complete=True),
-        ],
-    }
-    use_fake(FakeRecordClient(answers))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    accepted, live = _host_lines(root)
-    assert accepted["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_ACCEPTED
-    assert accepted["body"][c.REQUEST_VIA_FIELD] == "host"
-    assert live["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
-    assert live["body"][c.REQUEST_VIA_FIELD] == "host"
-    assert live["body"][LIVE_CAUSE_FIELD] == LIVE_CAUSE_LIMITS
-    assert f"request {REQUEST_ID}: limits now admit 9 on {CHANNEL}; marked live" in result.output
-
-
-def test_answered_marks_an_accepted_request_live_only(tmp_path: Path, use_fake) -> None:
-    root, _ = _limits_repo(tmp_path)
-    accepted = _machine_data(10, state="accepted", decided_by="carol")
-    use_fake(_fake(accepted, after=_machine_data(10, state="live", decided_by="carol")))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    (line,) = _host_lines(root)
-    assert line["body"][c.REQUEST_EVENT_FIELD] == c.REQUEST_LIVE
-
-
-def test_answered_leaves_what_the_limits_do_not_admit(tmp_path: Path, use_fake) -> None:
-    root, _ = _limits_repo(tmp_path)
-    live = _machine_data(3, id=c.spool_key(ALICE, "e2"), state="live")
-    client = use_fake(_fake(_machine_data(14), live))
+    use_fake(_fake(_machine_data(14)))
 
     result = _run("answered", "--repo", str(root))
 
     assert result.exit_code == 0, result.output
     assert _host_lines(root) == []
-    assert client.calls_to("request_get") == []
-    assert "No request is answered by the limits." in result.output
-
-
-def test_answered_judges_by_the_built_limits_not_the_source(tmp_path: Path, use_fake) -> None:
-    root, limits = _limits_repo(tmp_path)
-    limits.write_text(LIMITS.replace("max_value: 10", "max_value: 14"), encoding="utf-8")
-    client = use_fake(_fake(_machine_data(14)))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    assert _host_lines(root) == []
-    assert client.calls_to("request_get") == []
-    assert "No request is answered by the limits." in result.output
-
-
-def test_answered_after_a_build_admits_the_value(tmp_path: Path, use_fake) -> None:
-    root, _ = _limits_repo(tmp_path)
-    _write_built(root, max_value=14)
-    answers: dict[str, Any] = {
-        "requests_list": _listing(_machine_data(14)),
-        "request_get": [
-            ClientAnswer(data=_machine_data(14, state="accepted", decided_by=HOST), complete=True),
-            ClientAnswer(data=_machine_data(14, state="live", decided_by=HOST), complete=True),
-        ],
-    }
-    use_fake(FakeRecordClient(answers))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    assert len(_host_lines(root)) == 2
-    assert f"limits now admit 14 on {CHANNEL}; marked live" in result.output
-
-
-def test_answered_without_built_limits_answers_nothing(tmp_path: Path, use_fake) -> None:
-    root, _ = _limits_repo(tmp_path)
-    (root / "build" / "data" / "channel_limits.json").unlink()
-    client = use_fake(_fake(_machine_data(9)))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code == 0, result.output
-    assert _host_lines(root) == []
-    assert client.calls_to("requests_list") == []
-    assert "the build holds no data/channel_limits.json" in result.output
-
-
-def test_answered_with_unreadable_built_limits_is_non_zero(tmp_path: Path, use_fake) -> None:
-    root, _ = _limits_repo(tmp_path)
-    (root / "build" / "data" / "channel_limits.json").write_text("{not json", encoding="utf-8")
-    use_fake(_fake(_machine_data(9)))
-
-    result = _run("answered", "--repo", str(root))
-
-    assert result.exit_code != 0
-    assert "The built limits could not be read" in result.output
-    assert _host_lines(root) == []
+    assert "No request is closed by this build." in result.output
 
 
 def test_answered_with_the_record_down_is_non_zero(tmp_path: Path, use_fake) -> None:

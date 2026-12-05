@@ -1,18 +1,21 @@
 // @ts-check
-/* OSPREY Web Terminal — a Machine data request's prepared limit change.
+/* OSPREY Web Terminal — the blocks a request's detail draws beside its thread.
  *
- * The block the Requests dialog draws in a request's detail (D35): what the
- * pull or merge request edits, what happens next, and the link to it; or the
- * line saying why no change is prepared; and the list row's marker. It reads
- * only the request's `change` as the server folded it (`requests-client.js`
- * holds the vocabulary). The new-tab link is shared with the mirror line.
+ * A Machine data request's prepared limit change (D35): what the pull or merge
+ * request edits, what happens next, and the link to it; or the line saying
+ * why no change is prepared; and the list row's marker. The thread's issue
+ * line, and its attached session as the dialog read it. Each reads only the
+ * request's fields as the server folded them (`requests-client.js` holds the
+ * vocabulary); the dialog places them.
  *
  * Load-bearing properties:
  *
- *   1. ONLY AN http(s) URL IS A LINK. `changeUrl` returns '' for anything
- *      else, and no anchor is drawn for ''.
+ *   1. ONLY AN http(s) URL IS A LINK. `changeUrl` and `issueUrl` return ''
+ *      for anything else, and no anchor is drawn for ''.
  *   2. ONE OPEN PER VIEW. Where Open is the caller's foot action, the block
  *      does not repeat it.
+ *   3. NO SESSION, NO SESSION BLOCK. A thread filed without a session draws
+ *      one muted line and never a turn.
  */
 
 import {
@@ -21,13 +24,28 @@ import {
   CHANGE_NEXT_RECEIVER,
   CHANGE_NEXT_SENDER,
   CHANGE_RETRIED,
-  WAITING,
+  ATTACHED_LABEL,
+  ATTACHED_SAYS,
+  NOT_ATTACHED,
+  OPEN,
   callerMay,
   changeOf,
   changeOpen,
   changeUrl,
   changeWhat,
+  issueLine,
+  issueUrl,
+  stamp,
 } from './requests-client.js';
+import { icon as buildIcon } from '/design-system/js/icons.js';
+
+/**
+ * An attached session as the dialog read it: in flight, read, or refused.
+ *
+ * @typedef {{ state: 'loading' }
+ *   | { state: 'ok', turns: Array<{role: string, text: string, at: string}>, truncated: boolean, steps: number }
+ *   | { state: 'failed', message: string }} SessionRead
+ */
 
 /**
  * The detail's nodes for `request`'s prepared change; none without one.
@@ -111,20 +129,101 @@ export function externalLink(url, text) {
 }
 
 /**
- * The row's marker for a waiting request whose change is prepared: the words
+ * The row's marker for an open request whose change is prepared: the words
  * appended to the row's meta line, or none.
  *
  * @param {Record<string, any>} request
  * @returns {string[]}
  */
 export function changeMark(request) {
-  return request.state === WAITING && changeOpen(request) ? ['change prepared'] : [];
+  return request.state === OPEN && changeOpen(request) ? ['change prepared'] : [];
+}
+
+/**
+ * The thread's issue line: the posted issue's link, or why it is not posted;
+ * none without an issue.
+ *
+ * @param {Record<string, any>} request
+ * @param {Date} now
+ * @returns {HTMLElement[]}
+ */
+export function issueBlock(request, now) {
+  const text = issueLine(request, now);
+  if (!text) return [];
+  const line = element('div', 'rq-issue');
+  line.append(buildIcon('link'));
+  const posted = request.posted && typeof request.posted === 'object' ? request.posted : null;
+  if (posted && posted.error && posted.permanent === true) line.classList.add('failed');
+  const url = issueUrl(request);
+  const at = url ? text.indexOf(url) : -1;
+  if (at < 0) {
+    line.append(element('span', '', text));
+    return [line];
+  }
+  const before = text.slice(0, at);
+  const after = text.slice(at + url.length);
+  if (before) line.append(element('span', '', before));
+  line.append(externalLink(url, url));
+  if (after) line.append(element('span', 'rq-issue-where', after));
+  return [line];
+}
+
+/**
+ * The attached session, the turns up to the filing, as `read` holds it; one
+ * muted line for a thread filed without one.
+ *
+ * @param {Record<string, any>} request
+ * @param {SessionRead | null} read null before the read starts
+ * @param {Date} now
+ * @returns {HTMLElement[]}
+ */
+export function sessionBlock(request, read, now) {
+  if (request.session_attached !== true) {
+    return [element('span', 'rq-session-none', NOT_ATTACHED)];
+  }
+  const sender = String(request.sender ?? '');
+  const host = element('div', 'rq-session');
+  host.append(element('span', 'rq-session-says', ATTACHED_SAYS));
+  /** @param {string} text */
+  const note = (text) => host.append(element('span', 'rq-session-note', text));
+  if (!read || read.state === 'loading') {
+    note('Reading the session…');
+  } else if (read.state === 'failed') {
+    host.classList.add('failed');
+    note(read.message || 'The session could not be read.');
+  } else {
+    const steps = read.steps === 1 ? '1 step' : `${read.steps} steps`;
+    host.append(element('span', 'rq-session-meta', `Session attached by ${sender} · ${steps}`));
+    if (read.truncated) note('Earlier turns are not shown.');
+    for (const turn of read.turns) {
+      if (!turn || typeof turn.text !== 'string') continue;
+      const node = element('div', 'rq-turn');
+      node.dataset.role = turn.role === 'user' ? 'user' : 'assistant';
+      const name = turn.role === 'user' ? sender : 'Agent';
+      const at = turn.at ? stamp(turn.at, now) : '';
+      node.append(
+        element('div', 'rq-turn-who', at ? `${name} · ${at}` : name),
+        element('div', 'rq-turn-text', turn.text)
+      );
+      host.append(node);
+    }
+  }
+  return [element('div', 'rq-section', ATTACHED_LABEL), host];
 }
 
 /** The block's section heading, as the detail's other sections draw it. */
 function heading() {
-  const node = document.createElement('div');
-  node.className = 'rq-section';
-  node.textContent = 'Limit change';
+  return element('div', 'rq-section', 'Limit change');
+}
+
+/**
+ * @param {string} tag
+ * @param {string} className
+ * @param {string} [text]
+ */
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
   return node;
 }

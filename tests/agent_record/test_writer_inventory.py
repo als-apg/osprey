@@ -25,9 +25,10 @@ against ``filing.file`` in ``tests/hooks/test_canopy_push_request.py``). The
 record has exactly two writers outside a spool, both passes that run inside the
 record service and append to the backend directly under
 :data:`~osprey.agent_record.contract.RECORD_SERVICE_IDENTITY`:
-:mod:`osprey.requests.mirror`, the tracker mirror, with its ``mirror`` events,
-and :mod:`osprey.requests.changes`, the limit change pass, with its ``change``
-events. A third AST scan pins all of them: no other production module writes a
+:mod:`osprey.requests.issues`, the issue pass, with its ``posted`` events
+(what posting a receiver's confirmed ``issue`` draft to the tracker gave), and
+:mod:`osprey.requests.changes`, the limit change pass, with its ``change``
+events. Nothing else is appended by the record service. A third AST scan pins all of them: no other production module writes a
 ``request`` entry or builds a record-service key.
 """
 
@@ -289,8 +290,8 @@ REQUEST_SPOOL_WRITERS: dict[str, str] = {
 #: The writers that append to the record directly instead of through a spool,
 #: and what each is: the two record-service passes, the only exceptions.
 DIRECT_APPEND_WRITERS: dict[str, str] = {
-    "osprey.requests.mirror": "the tracker mirror pass inside the record service",
-    "osprey.requests.changes": "the limit change pass inside the record service",
+    "osprey.requests.issues": "the issue pass inside the record service (posted)",
+    "osprey.requests.changes": "the limit change pass inside the record service (change)",
 }
 
 #: Names that write a spool line, and the name that builds a direct-append key.
@@ -353,7 +354,7 @@ def request_writes() -> list[RequestWrite]:
     return writes
 
 
-def test_only_the_filing_module_writes_request_entries_to_the_spool(request_writes):
+def test_only_the_filing_module_writes_requests_to_the_spool(request_writes):
     stray = [
         w for w in request_writes if w.how == "spool" and w.module not in REQUEST_SPOOL_WRITERS
     ]
@@ -374,9 +375,15 @@ def test_the_record_service_passes_are_the_writers_that_append_directly(request_
     assert not stray, "only the named direct writers build a record-service key:\n  " + "\n  ".join(
         str(w) for w in stray
     )
-    assert list(DIRECT_APPEND_WRITERS) == ["osprey.requests.mirror", "osprey.requests.changes"]
+    assert list(DIRECT_APPEND_WRITERS) == ["osprey.requests.issues", "osprey.requests.changes"]
     found = {w.module for w in request_writes if w.how == "direct"}
     assert found == set(DIRECT_APPEND_WRITERS), "each named direct writer is seen by the scan"
+
+
+def test_the_record_service_events_are_posted_and_change():
+    """What the direct writers append are events of the request log, and ``mirror`` is none."""
+    assert {contract.REQUEST_POSTED, contract.REQUEST_CHANGE} <= set(contract.REQUEST_EVENTS)
+    assert "mirror" not in contract.REQUEST_EVENTS
 
 
 @pytest.mark.parametrize(

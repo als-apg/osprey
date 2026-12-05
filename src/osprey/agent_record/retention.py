@@ -16,11 +16,13 @@ drops whole arrival days through
 ingest state is never removed.
 
 The entries of a request are dropped by the request's close day, not their
-arrival day (D9): every entry the request fold reads (``request`` entries and
-stamped feedback entries) of a request that is still open, or that closed on
-or after the window's first day, is spared by the removal. A Problem's context
-lives in its feedback entry and so stays as long as the request does. The
-cutoff is kept in the record's state (:data:`~osprey.agent_record.contract.RETENTION_STATE`).
+arrival day: every ``request`` entry of a request that is still open, or that
+closed on or after the window's first day, is spared by the removal. So are the
+entries of the session the sender attached, up to the request's ``filed_at``
+(D9): the receiver reads them for as long as the request is in the record.
+Entries of that session after ``filed_at`` go by their arrival day as before.
+The cutoff is kept in the record's state
+(:data:`~osprey.agent_record.contract.RETENTION_STATE`).
 
 A removed day stays out of the record: the transcript tailer's retention floor
 is never later than the oldest arrival day the record still holds whole, so a
@@ -39,8 +41,6 @@ from pathlib import Path
 
 from osprey.agent_record.archive import exported_days, oldest_arrival_day
 from osprey.agent_record.contract import (
-    FEEDBACK_REQUEST_KIND_FIELD,
-    KIND_FEEDBACK,
     KIND_REQUEST,
     REQUEST_ID_FIELD,
     RETENTION_BEFORE_FIELD,
@@ -58,7 +58,7 @@ from osprey.requests import state as request_state
 
 __all__ = ["run_retention", "spared_keys"]
 
-_FOLD_KINDS = frozenset({KIND_REQUEST, KIND_FEEDBACK})
+_FOLD_KINDS = frozenset({KIND_REQUEST})
 
 
 def run_retention(
@@ -66,8 +66,8 @@ def run_retention(
 ) -> int:
     """Remove the exported arrival days of *record* that are past retention as of *now*.
 
-    The entries of requests open, or closed within the window, are spared
-    (:func:`spared_keys`). The days removed run from the record's oldest arrival day up to, not
+    The entries of requests open, or closed within the window, and of the
+    sessions they attached up to their filing, are spared (:func:`spared_keys`). The days removed run from the record's oldest arrival day up to, not
     including, the earlier of ``retention_days`` days before *now*'s UTC day
     and the oldest day in that span the archive does not hold.
 
@@ -107,12 +107,15 @@ def run_retention(
 
 
 def spared_keys(record: RecordBackend, now: datetime, window: date) -> frozenset[str]:
-    """The keys of every entry of a request still open as of *now* or closed on or after *window*.
+    """The keys retention spares as of *now*, for a window starting on *window*.
 
-    The entries of a request are its filing (a ``filed`` entry or a stamped
-    feedback entry, keyed by the request's id) and every ``request`` entry
-    naming it. An entry whose chunk set is incomplete folds to nothing and is
-    not spared.
+    A request is kept while it is open as of *now* or closed on or after
+    *window*. Its entries are its ``filed`` entry, keyed by the request's id,
+    and every ``request`` entry naming it. A kept request that attached a
+    session also keeps that session's entries up to and including its
+    ``filed_at`` (D9); when several kept requests attached one session, the
+    latest ``filed_at`` bounds it. An entry whose chunk set is incomplete folds
+    to nothing and is not spared.
 
     Raises:
         RecordBackendError: If the record cannot be read.
@@ -129,19 +132,30 @@ def spared_keys(record: RecordBackend, now: datetime, window: date) -> frozenset
         whole = reassemble(chunks)
         if whole.body is None:
             continue
-        if whole.first.kind == KIND_FEEDBACK and FEEDBACK_REQUEST_KIND_FIELD not in whole.body:
-            continue
         entries.append(replace(whole.first, body=whole.body, chunk=UNSPLIT))
-    kept = {
-        request.id
+    kept = [
+        request
         for request in request_state.fold(entries, now=now).values()
         if request.closed_at is None or request.closed_at.astimezone(UTC).date() >= window
-    }
-    return frozenset(
-        entry.key
-        for entry in entries
-        if entry.key in kept or (entry.kind == KIND_REQUEST and _names(entry) in kept)
-    )
+    ]
+    kept_ids = {request.id for request in kept}
+    spared = {entry.key for entry in entries if entry.key in kept_ids or _names(entry) in kept_ids}
+    spared |= _attached(record, kept)
+    return frozenset(spared)
+
+
+def _attached(record: RecordBackend, kept: list[request_state.Request]) -> set[str]:
+    """The keys of the attached sessions' entries up to the filing of each request in *kept*."""
+    until: dict[str, datetime] = {}
+    for request in kept:
+        if request.session_id:
+            bound = until.get(request.session_id)
+            if bound is None or request.filed_at > bound:
+                until[request.session_id] = request.filed_at
+    if not until:
+        return set()
+    rows = record.select(ScopeFilter(session_ids=frozenset(until)), Query())
+    return {row.key for row in rows if row.session_id in until and row.ts <= until[row.session_id]}
 
 
 def _names(entry: Entry) -> str | None:

@@ -311,8 +311,8 @@ keys:
   # ── Requests ────────────────────────────────────────────────────────
   # Read by osprey.requests.config.requests_settings, the one reader of all
   # of them. No preset spells them: the feature is on by default, and the
-  # mirror tracker and the limits repository are a facility's own choice, so
-  # the demo names neither.
+  # tracker and the limits repository are a facility's own choice, so the
+  # demo names neither.
   requests.enabled:
     rendered: false
     evidence: 'ENABLED_KEY = "requests\.enabled"'
@@ -320,23 +320,23 @@ keys:
       The one switch for the feature. A value that is not true or false is
       logged and read as the default.
     default: true
-  requests.mirror.tracker:
+  requests.tracker.url:
     rendered: false
-    evidence: 'MIRROR_TRACKER_KEY = "requests\.mirror\.tracker"'
+    evidence: 'TRACKER_URL_KEY = "requests\.tracker\.url"'
     note: >-
-      Where the record service mirrors requests: a GitHub repository spelled
-      owner/name or a GitLab project's http(s) URL. Unset, nothing is mirrored
-      and no outbound call is made; a malformed value is logged and read as
-      unset. Not the Feedback tracker (web.feedback.*): the mirror carries
-      logins and machine facts.
+      The facility's tracker: where a receiver's confirmed draft is posted as
+      an issue and where duplicates are searched. A GitHub repository spelled
+      owner/name or a GitLab project's http(s) URL. Unset, nothing is posted
+      or searched and no outbound call is made; a malformed value is logged
+      and read as unset. Not the Feedback tracker (web.feedback.*).
     default: null
-  requests.mirror.token_env:
+  requests.tracker.token_env:
     rendered: false
-    evidence: 'MIRROR_TOKEN_ENV_KEY = "requests\.mirror\.token_env"'
+    evidence: 'TRACKER_TOKEN_ENV_KEY = "requests\.tracker\.token_env"'
     note: >-
       The name of the environment variable, in the environment of whoever
-      starts the stack, that holds the mirror tracker's token. The value is
-      never written into config.
+      starts the stack, that holds the tracker's token. The value is never
+      written into config.
     default: null
   requests.changes.repository:
     rendered: false

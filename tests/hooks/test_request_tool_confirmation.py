@@ -2,7 +2,7 @@
 
 The render declares a framework confirm for ``mcp__osprey_workspace__request_file``
 in ``hook_config.json``'s ``app_confirms``. The approval hook builds that prompt
-itself (kind, title, text, subject, one line per fact, the mirror tracker, no
+itself (kind, title, text, subject, one line per fact, no tracker and no
 application header), binds the call to its whole input, and puts it to a person
 whatever the approval section, a session allow or a per-tool skip says; it
 refuses the call in a dispatch job and in a session that shows no prompt. The
@@ -47,6 +47,11 @@ OFFERED: dict[str, Any] = {
     "modules": {"web_terminals": {"enabled": True, "auth": {"method": "password"}}},
 }
 TRACKER = "https://gitlab.example.org/controls/requests"
+#: Requests on with a tracker configured: filing still posts nothing to it.
+WITH_TRACKER: dict[str, Any] = {
+    **OFFERED,
+    "requests": {"tracker": {"url": TRACKER, "token_env": "REQUESTS_TRACKER_TOKEN"}},
+}
 
 INPUT: dict[str, Any] = {
     "kind": st.KIND_MACHINE_DATA,
@@ -153,12 +158,11 @@ def test_the_render_declares_a_framework_confirm_for_the_tool(tmp_path):
     assert entry["bind"] == {
         "input_digests": [{"field": REQUEST_CONFIRM_FIELD, "over": list(REQUEST_CONFIRM_OVER)}]
     }
-    assert entry["mirror_tracker"] is None
+    assert not [key for key in entry if "tracker" in key]
 
 
-def test_the_declaration_names_the_mirror_tracker_when_one_is_set():
-    entry = _entry({**OFFERED, "requests": {"mirror": {"tracker": TRACKER}}})
-    assert entry["mirror_tracker"] == "gitlab.example.org/controls/requests"
+def test_the_declaration_names_no_tracker_when_one_is_configured():
+    assert not [key for key in _entry(WITH_TRACKER) if "tracker" in key]
 
 
 @pytest.mark.parametrize(
@@ -230,7 +234,7 @@ def test_input_at_every_cap_in_the_widest_escape_is_shown_whole():
         tool.AGENT_KINDS,
     )
 
-    prompt = render.render_request_prompt(request, mirror_tracker="t" * caps["tracker"])
+    prompt = render.render_request_prompt(request)
 
     token = render.escape_control(wide)
     assert len(token) == render.MAX_ESCAPE_EXPANSION
@@ -250,9 +254,7 @@ def test_input_at_every_cap_in_the_widest_escape_is_shown_whole():
 def test_the_prompt_lists_every_field_one_fact_per_line_and_no_application_header(
     hook_runner, deployment
 ):
-    entry = _entry({**OFFERED, "requests": {"mirror": {"tracker": TRACKER}}})
-
-    reason = ask_reason(_run(hook_runner, deployment, entry=entry))
+    reason = ask_reason(_run(hook_runner, deployment))
 
     assert "Kind: machine_data" in reason
     assert "Title: Widen the HCM01 limit to 14 A" in reason
@@ -265,14 +267,16 @@ def test_the_prompt_lists_every_field_one_fact_per_line_and_no_application_heade
         "  urgent: true",
     ):
         assert f"\n{line}\n" in f"{reason}\n"
-    assert "Also posted to the tracker: gitlab.example.org/controls/requests" in reason
     assert "Application:" not in reason
     assert "Tool:" not in reason
     assert "acts outside the control system" not in reason
 
 
-def test_no_tracker_line_without_a_mirror(hook_runner, deployment):
-    assert "tracker" not in ask_reason(_run(hook_runner, deployment))
+@pytest.mark.parametrize("config", [OFFERED, WITH_TRACKER], ids=["no-tracker", "tracker"])
+def test_the_prompt_names_no_tracker_in_any_configuration(hook_runner, deployment, config):
+    reason = ask_reason(_run(hook_runner, deployment, entry=_entry(config)))
+    assert "tracker" not in reason.lower()
+    assert "gitlab.example.org" not in reason
 
 
 def test_a_value_that_could_forge_a_line_is_shown_escaped(hook_runner, deployment):

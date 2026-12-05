@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from osprey.requests.config import TRACKER_GITHUB, TRACKER_GITLAB, MirrorTracker
+from osprey.requests.config import TRACKER_GITHUB, TRACKER_GITLAB, Tracker
 from osprey.requests.forge import (
     CLOSED,
     WAS_CLOSED,
@@ -333,9 +333,9 @@ FORGES = ["gitlab", "github"]
 def _client(stub: Stub, forge: str, **kwargs: Any) -> ForgeClient:
     stub.kind = forge
     if forge == "gitlab":
-        project = MirrorTracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/machine")
+        project = Tracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/machine")
         return ForgeClient(project, TOKEN, **kwargs)
-    project = MirrorTracker(kind=TRACKER_GITHUB, target="acme/machine")
+    project = Tracker(kind=TRACKER_GITHUB, target="acme/machine")
     return ForgeClient(project, TOKEN, github_api=stub.url, **kwargs)
 
 
@@ -676,7 +676,7 @@ def test_timeout_raises_a_short_clean_reason(stub: Stub, forge: str) -> None:
 
 
 def test_unreachable_forge_raises() -> None:
-    project = MirrorTracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:1/group/machine")
+    project = Tracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:1/group/machine")
     with ForgeClient(project, TOKEN, timeout=1.0) as client, pytest.raises(ForgeError) as info:
         client.read_file(PATH)
     assert info.value.status is None

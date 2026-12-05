@@ -2,8 +2,8 @@
  *
  * The frame, rows, selection and unread mark are the design system's
  * (`.osprey-list-detail`, primitives.css); this file draws only what a request
- * adds: the state chip, the meta line, the facts, a Problem's session
- * context, the mirror line, the thread and the foot's sentence and reply.
+ * adds: the state chip, the meta line, the facts, the attached session, the
+ * issue line, the thread and the foot's lines and reply.
  * Every value is a design-system token (tests/interfaces/design_system/
  * test_hygiene.py); light and dark come from [data-theme] on <html>.
  */
@@ -24,16 +24,12 @@
   color: var(--text-muted);
 }
 
-.rq-state[data-s='waiting'] {
+.rq-state[data-s='open'] {
   color: var(--color-warning);
 }
 
-.rq-state[data-s='accepted'] {
-  color: var(--color-accent);
-}
-
-.rq-state[data-s='live'] {
-  color: var(--color-success);
+.rq-state[data-s='closed'] {
+  color: var(--text-muted);
 }
 
 .rq-detail-title {
@@ -78,22 +74,57 @@
   overflow-wrap: anywhere;
 }
 
-.rq-context {
-  margin: 0 0 var(--space-2);
-  max-height: 240px;
+/* The attached session: the turns up to the filing, read on demand. */
+.rq-session {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 320px;
   overflow: auto;
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid var(--border-default);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: var(--surface-well);
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
 }
 
-.rq-mirror {
+.rq-session-says,
+.rq-session-meta,
+.rq-session-note,
+.rq-session-none {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.rq-session-none {
+  display: block;
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+}
+
+.rq-session.failed .rq-session-note {
+  color: var(--color-warning);
+}
+
+.rq-turn-who {
+  margin-bottom: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.rq-turn[data-role='assistant'] .rq-turn-who {
+  color: var(--color-accent);
+}
+
+.rq-turn-text {
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The issue line: the posted issue's link, or why it is not posted. */
+.rq-issue {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-3);
@@ -103,23 +134,23 @@
   font-size: var(--text-md);
 }
 
-.rq-mirror a {
+.rq-issue a {
   color: var(--color-accent);
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 
-.rq-mirror .osprey-ic {
+.rq-issue .osprey-ic {
   width: 14px;
   height: 14px;
   color: var(--text-secondary);
 }
 
-.rq-mirror-where {
+.rq-issue-where {
   color: var(--text-secondary);
 }
 
-.rq-mirror.failed {
+.rq-issue.failed {
   color: var(--color-warning);
 }
 
@@ -170,7 +201,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The foot: the sentence on its own line, the reply and buttons below. */
+/* The foot: each line on its own row, the reply and buttons below. */
 .rq-say {
   flex: 1 1 100%;
   min-width: 0;
@@ -314,9 +345,10 @@
   justify-content: flex-end;
 }
 
-/* A request's foot wraps: the sentence on its own line, the reply field and
-   buttons full width below it (the shell's foot is one row by default). */
-.osprey-detail-foot:has(.rq-reply) {
+/* A request's foot wraps: each line on its own row, the reply field and
+   buttons full width below them (the shell's foot is one row by default). */
+.osprey-detail-foot:has(.rq-reply),
+.osprey-detail-foot:has(.rq-say + .rq-say) {
   flex-wrap: wrap;
 }
 
@@ -347,4 +379,32 @@
 .rq-change-note {
   color: var(--text-muted);
   font-size: var(--text-md);
+}
+
+/* The Draft with agent panel: its fields stacked, its line and buttons
+   below them, set apart from the thread that follows. */
+.rq-draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.rq-draft .rq-section {
+  margin-top: 0;
+}
+
+.rq-draft textarea.rq-draft-body {
+  min-height: 160px;
+}
+
+.rq-draft-duplicate {
+  font-size: var(--text-md);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* An issue confirmed and not yet posted reads as a muted event. */
+.rq-posting {
+  color: var(--text-muted);
 }

@@ -31,9 +31,9 @@ import {
   stopRequests,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-boot.js';
 import {
+  formBody,
   formState,
-  problemSend,
-  setProblemContextSource,
+  setSessionSource,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js';
 import { qs } from '../_support/dom.mjs';
 
@@ -163,9 +163,14 @@ function restoreClipboard() {
  * @param {boolean} [over.hangHealth] - hang `/health` only
  * @param {Promise<any>} [over.panelsGate] - a promise the `/api/panels` read
  *   waits on before resolving with `over.panels`
+ * @param {boolean} [over.requestsOffered] - the page does not carry
+ *   `html[data-requests="off"]` (default false: the Feedback dialog is the
+ *   door of a page without Requests)
  */
 async function boot(over = {}) {
   document.body.innerHTML = sidebarFootMarkup();
+  if (over.requestsOffered === true) delete document.documentElement.dataset.requests;
+  else document.documentElement.dataset.requests = 'off';
 
   const panels =
     over.panels === undefined
@@ -296,6 +301,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   restoreClipboard();
   delete window.__OSPREY_PREFIX__;
+  delete document.documentElement.dataset.requests;
   document.body.innerHTML = '';
 });
 
@@ -513,7 +519,7 @@ describe('where Requests are available', () => {
   afterEach(() => {
     stopRequests();
     delete document.documentElement.dataset.requests;
-    setProblemContextSource({});
+    setSessionSource({});
   });
 
   /** A count read answering `status`, switchable between reads. */
@@ -528,7 +534,7 @@ describe('where Requests are available', () => {
   }
 
   test('the Feedback row is hidden while Requests answer, and back when they do not', async () => {
-    booted = await boot();
+    booted = await boot({ requestsOffered: true });
     const feedback = qs(document, '#panel-feedback-btn');
     const requests = qs(document, '#panel-requests-btn');
     expect(feedback.hidden).toBe(false);
@@ -553,14 +559,34 @@ describe('where Requests are available', () => {
     expect(qs(document, '#panel-feedback-btn').hidden).toBe(false);
   });
 
-  test("the Requests form's Problem attaches this boot's session and scrollback", async () => {
-    booted = await boot({ terminal: fakeTerm(['$ osprey orm', 'Traceback']) });
+  test("the Requests form's attach switch names this boot's session once it has a conversation", async () => {
+    booted = await boot({ requestsOffered: true });
     const state = formState({ kind: 'problem', title: 'ORM panel freezes' });
-    state.contextOn = true;
-    const sent = problemSend(state);
-    expect(sent.sessionId).toBe(SESSION);
-    expect(sent.contextOn).toBe(true);
-    expect(sent.scrollback).toContain('Traceback');
+    expect(state.held).toBeNull();
+    expect(formBody(state)).not.toHaveProperty('session_key');
+    state.held = true;
+    expect(formBody(state)).toMatchObject({ attach_session: true, session_key: SESSION });
+  });
+
+  test('with no live session the Requests form attaches none', async () => {
+    booted = await boot({ requestsOffered: true, sessionId: null });
+    const body = formBody(formState({ kind: 'problem', title: 'ORM panel freezes' }));
+    expect(body).not.toHaveProperty('session_key');
+  });
+
+  test('where the server offers Requests, no tracker channel is offered (CC-7)', async () => {
+    booted = await boot({
+      requestsOffered: true,
+      panels: { feedback_trackers: [GL_TRACKER, GH_TRACKER], feedback_email: EMAIL },
+    });
+    clickFeedbackButton();
+    expect(channelValues()).toEqual(['local', 'email']);
+  });
+
+  test('where the page says Requests are off, the tracker channels are offered', async () => {
+    booted = await boot({ panels: { feedback_trackers: [GL_TRACKER, GH_TRACKER] } });
+    clickFeedbackButton();
+    expect(channelValues()).toEqual(['local', GL, GH, 'email']);
   });
 });
 

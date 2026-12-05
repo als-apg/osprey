@@ -1,10 +1,13 @@
-"""The tracker client the record service mirrors requests with.
+"""The tracker client requests reach a tracker with.
 
-Two operations — open an item, add an outcome note to it — against a GitLab
-project and a GitHub repository, picked from the tracker value's form. Each
-returns the item's URL or raises :class:`TrackerError`, whose message is a
-short reason that never carries the token or the tracker's response body.
-A local stub server plays both forges: success, 401, 404 and a timeout.
+Three operations — search items, open an item with labels, add a note to
+it — against a GitLab project and a GitHub repository, picked from the tracker
+value's form. Opening and noting return the item's URL, a search returns
+``{title, url, state}`` mappings; every failure raises :class:`TrackerError`,
+whose message is a short reason that never carries the token or the tracker's
+response body. A local stub server plays both forges for open and note
+(success, 401, 404 and a timeout); an ``httpx.MockTransport`` plays them for
+search and labels, including an HTTP error.
 """
 
 from __future__ import annotations
@@ -17,9 +20,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import httpx
 import pytest
 
-from osprey.requests.config import TRACKER_GITHUB, TRACKER_GITLAB, MirrorTracker
+from osprey.requests.config import TRACKER_GITHUB, TRACKER_GITLAB, Tracker
 from osprey.requests.tracker import TrackerClient, TrackerError
 
 TOKEN = "glpat-SECRET-token-value"
@@ -107,12 +111,12 @@ def _forge_reply(base: str, path: str) -> dict:
     return {"number": 7, "html_url": "https://github.com/acme/widgets/issues/7"}
 
 
-def _gitlab(stub: Stub) -> MirrorTracker:
-    return MirrorTracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/sub/project")
+def _gitlab(stub: Stub) -> Tracker:
+    return Tracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/sub/project")
 
 
-def _github() -> MirrorTracker:
-    return MirrorTracker(kind=TRACKER_GITHUB, target="acme/widgets")
+def _github() -> Tracker:
+    return Tracker(kind=TRACKER_GITHUB, target="acme/widgets")
 
 
 def _client(stub: Stub, forge: str, **kwargs: Any) -> TrackerClient:
@@ -234,7 +238,7 @@ def test_timeout_raises_a_short_clean_reason(stub: Stub, forge: str) -> None:
 
 
 def test_unreachable_tracker_raises() -> None:
-    tracker = MirrorTracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:1/group/project")
+    tracker = Tracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:1/group/project")
     with TrackerClient(tracker, TOKEN, timeout=1.0) as client, pytest.raises(TrackerError) as info:
         client.open_item("t", "b")
     assert info.value.status is None
@@ -277,3 +281,225 @@ def test_empty_token_raises() -> None:
     with pytest.raises(TrackerError) as info:
         TrackerClient(_github(), "")
     assert "token" in info.value.reason
+
+
+# -- search and labels, through a mock transport -------------------------------
+
+GITLAB_PROJECT = "https://gitlab.example.org/group/sub/project"
+
+
+@dataclass
+class Mock:
+    """A forge played by an ``httpx.MockTransport``, and the requests it received."""
+
+    status: int = 200
+    answer: Any = None
+    seen: list[httpx.Request] = field(default_factory=list)
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if self.status >= 400:
+            return httpx.Response(self.status, json={"message": f"{BODY_MARKER} {TOKEN}"})
+        return httpx.Response(self.status, json=self.answer)
+
+
+def _mocked(mock: Mock, forge: str) -> TrackerClient:
+    client = httpx.Client(transport=httpx.MockTransport(mock.handle))
+    if forge == "gitlab":
+        return TrackerClient(GITLAB_PROJECT, TOKEN, client=client)
+    return TrackerClient("acme/widgets", TOKEN, client=client)
+
+
+GITLAB_ISSUES = [
+    {
+        "iid": 3,
+        "title": "Raise the RF limit",
+        "web_url": f"{GITLAB_PROJECT}/-/issues/3",
+        "state": "opened",
+        "description": "private detail",
+    },
+    {
+        "iid": 2,
+        "title": "RF archive access",
+        "web_url": f"{GITLAB_PROJECT}/-/issues/2",
+        "state": "closed",
+    },
+]
+
+GITHUB_SEARCH = {
+    "total_count": 2,
+    "items": [
+        {
+            "number": 3,
+            "title": "Raise the RF limit",
+            "html_url": "https://github.com/acme/widgets/issues/3",
+            "state": "open",
+            "body": "private detail",
+        },
+        {
+            "number": 2,
+            "title": "RF archive access",
+            "html_url": "https://github.com/acme/widgets/issues/2",
+            "state": "closed",
+        },
+    ],
+}
+
+FOUND = [
+    {"title": "Raise the RF limit", "url": "{root}/issues/3", "state": "open"},
+    {"title": "RF archive access", "url": "{root}/issues/2", "state": "closed"},
+]
+
+
+def _found(forge: str) -> list[dict[str, str]]:
+    root = f"{GITLAB_PROJECT}/-" if forge == "gitlab" else "https://github.com/acme/widgets"
+    return [{**item, "url": item["url"].format(root=root)} for item in FOUND]
+
+
+def test_gitlab_search_lists_matching_issues() -> None:
+    mock = Mock(answer=GITLAB_ISSUES)
+    with _mocked(mock, "gitlab") as client:
+        assert client.search("RF  limit\n") == _found("gitlab")
+    (request,) = mock.seen
+    assert request.method == "GET"
+    assert request.url.raw_path.startswith(b"/api/v4/projects/group%2Fsub%2Fproject/issues?")
+    assert request.url.params["search"] == "RF limit"
+    assert request.url.params["per_page"] == "5"
+    assert request.headers["PRIVATE-TOKEN"] == TOKEN
+
+
+def test_github_search_lists_matching_issues_of_this_repository() -> None:
+    mock = Mock(answer=GITHUB_SEARCH)
+    with _mocked(mock, "github") as client:
+        assert client.search("RF limit", limit=2) == _found("github")
+    (request,) = mock.seen
+    assert request.method == "GET"
+    assert str(request.url).startswith("https://api.github.com/search/issues?")
+    assert request.url.params["q"] == "RF limit repo:acme/widgets is:issue"
+    assert request.url.params["per_page"] == "2"
+    assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+def test_search_returns_at_most_limit_items(forge: str) -> None:
+    mock = Mock(answer=GITLAB_ISSUES if forge == "gitlab" else GITHUB_SEARCH)
+    with _mocked(mock, forge) as client:
+        assert client.search("RF", limit=1) == _found(forge)[:1]
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+def test_search_caps_the_page_size(forge: str) -> None:
+    mock = Mock(answer=[] if forge == "gitlab" else {"items": []})
+    with _mocked(mock, forge) as client:
+        assert client.search("RF", limit=1000) == []
+    assert mock.seen[0].url.params["per_page"] == "100"
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+@pytest.mark.parametrize(("text", "limit"), [("", 5), ("   \n", 5), ("RF", 0)])
+def test_search_with_nothing_to_ask_calls_nothing(forge: str, text: str, limit: int) -> None:
+    mock = Mock(answer=[])
+    with _mocked(mock, forge) as client:
+        assert client.search(text, limit=limit) == []
+    assert mock.seen == []
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+def test_search_leaves_out_entries_without_title_or_url(forge: str) -> None:
+    good = GITLAB_ISSUES[0] if forge == "gitlab" else GITHUB_SEARCH["items"][0]
+    entries = [good, "junk", {"title": "no url"}, {**good, "title": None}]
+    mock = Mock(answer=entries if forge == "gitlab" else {"items": entries})
+    with _mocked(mock, forge) as client:
+        assert client.search("RF") == _found(forge)[:1]
+
+
+@pytest.mark.parametrize(
+    ("forge", "answer"),
+    [
+        ("gitlab", {"message": "not a list"}),
+        ("github", {"total_count": 0}),
+        ("github", ["not", "an", "object"]),
+    ],
+)
+def test_search_answer_of_the_wrong_shape_raises(forge: str, answer: Any) -> None:
+    mock = Mock(answer=answer)
+    with _mocked(mock, forge) as client, pytest.raises(TrackerError) as info:
+        client.search("RF")
+    _assert_clean(info.value)
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+@pytest.mark.parametrize(("status", "needle"), [(401, "token"), (403, ""), (500, "HTTP 500")])
+def test_search_http_error_raises_a_short_clean_reason(
+    forge: str, status: int, needle: str
+) -> None:
+    mock = Mock(status=status)
+    with _mocked(mock, forge) as client, pytest.raises(TrackerError) as info:
+        client.search("RF limit")
+    assert info.value.status == status
+    assert needle in info.value.reason
+    assert str(info.value) == info.value.reason
+    _assert_clean(info.value)
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+def test_search_transport_failure_raises_without_status(forge: str) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(refuse))
+    target = GITLAB_PROJECT if forge == "gitlab" else "acme/widgets"
+    with (
+        TrackerClient(target, TOKEN, client=client) as tracker,
+        pytest.raises(TrackerError) as info,
+    ):
+        tracker.search("RF")
+    assert info.value.status is None
+    _assert_clean(info.value)
+
+
+def test_gitlab_open_item_sends_labels_as_one_comma_list() -> None:
+    mock = Mock(status=201, answer={"iid": 7, "web_url": f"{GITLAB_PROJECT}/-/issues/7"})
+    with _mocked(mock, "gitlab") as client:
+        url = client.open_item("t", "b", labels=["request", " limits ", ""])
+    assert url == f"{GITLAB_PROJECT}/-/issues/7"
+    (request,) = mock.seen
+    assert request.url.raw_path == b"/api/v4/projects/group%2Fsub%2Fproject/issues"
+    assert json.loads(request.content) == {
+        "title": "t",
+        "description": "b",
+        "labels": "request,limits",
+    }
+
+
+def test_github_open_item_sends_labels_as_a_list() -> None:
+    mock = Mock(status=201, answer={"html_url": "https://github.com/acme/widgets/issues/7"})
+    with _mocked(mock, "github") as client:
+        url = client.open_item("t", "b", ("request", "limits"))
+    assert url == "https://github.com/acme/widgets/issues/7"
+    (request,) = mock.seen
+    assert str(request.url) == "https://api.github.com/repos/acme/widgets/issues"
+    assert json.loads(request.content) == {
+        "title": "t",
+        "body": "b",
+        "labels": ["request", "limits"],
+    }
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+@pytest.mark.parametrize("labels", [(), ["", "  "]])
+def test_open_item_without_labels_sends_no_labels_key(forge: str, labels: Any) -> None:
+    url = f"{GITLAB_PROJECT}/-/issues/7" if forge == "gitlab" else "https://x/issues/7"
+    mock = Mock(status=201, answer={"web_url": url, "html_url": url})
+    with _mocked(mock, forge) as client:
+        client.open_item("t", "b", labels)
+    assert "labels" not in json.loads(mock.seen[0].content)
+
+
+@pytest.mark.parametrize("forge", ["gitlab", "github"])
+def test_open_item_with_labels_http_error_raises_a_short_clean_reason(forge: str) -> None:
+    mock = Mock(status=422)
+    with _mocked(mock, forge) as client, pytest.raises(TrackerError) as info:
+        client.open_item("t", "b", ["request"])
+    assert info.value.status == 422
+    _assert_clean(info.value)

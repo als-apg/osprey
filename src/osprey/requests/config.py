@@ -3,14 +3,15 @@
 Six keys, none required:
 
 * ``requests.enabled`` — the one switch for the feature, on unless spelled off;
-* ``requests.mirror.tracker`` — where the record service mirrors requests: a
+* ``requests.tracker.url`` — the facility's tracker: where a receiver's
+  confirmed draft is posted as an issue and where duplicates are searched. A
   GitHub repository spelled ``owner/name`` or a GitLab project's ``http(s)``
-  URL (gitlab.com or self-hosted). No default: unset, nothing is mirrored and
-  no outbound call is made. It is not the Feedback tracker
+  URL (gitlab.com or self-hosted). No default: unset, nothing is posted or
+  searched and no outbound call is made. It is not the Feedback tracker
   (``web.feedback.*``), which a person files to by themselves and may be
-  public; the mirror carries logins and machine facts;
-* ``requests.mirror.token_env`` — the *name* of the environment variable that
-  holds the mirror's token. The value is never read here;
+  public;
+* ``requests.tracker.token_env`` — the *name* of the environment variable that
+  holds the tracker's token. The value is never read here;
 * ``requests.changes.repository`` — the repository holding the facility's
   limits file, in the tracker's two forms, where the record service prepares a
   limit change on a branch. No default: unset, no change is prepared;
@@ -26,11 +27,13 @@ the missing key, as is a limits path that is absolute or climbs out with
 
 :func:`requests_settings` reads them all from a rendered config and answers
 whether the feature is on for the deployment. Whether a person is behind a
-login is the agent record's answer, not this module's.
+login is the agent record's answer, not this module's. Whether a tracker is
+configured reaches a terminal in the record service's listing answer
+(``tracker_configured``), never from the terminal's own config.
 
 The reader is lenient: a malformed value is logged and read as the key's
 default, so one typo never takes the feature down. A malformed tracker reads as
-no mirror, which is the safe side — nothing leaves the deployment.
+no tracker, which is the safe side — nothing leaves the deployment.
 """
 
 from __future__ import annotations
@@ -50,11 +53,11 @@ REQUESTS_BLOCK = "requests"
 #: The feature's switch.
 ENABLED_KEY = "requests.enabled"
 
-#: The tracker the record service mirrors requests to.
-MIRROR_TRACKER_KEY = "requests.mirror.tracker"
+#: The tracker confirmed drafts are posted to and duplicates are searched in.
+TRACKER_URL_KEY = "requests.tracker.url"
 
-#: The name of the environment variable holding the mirror's token.
-MIRROR_TOKEN_ENV_KEY = "requests.mirror.token_env"  # noqa: S105 -- a config key, not a secret
+#: The name of the environment variable holding the tracker's token.
+TRACKER_TOKEN_ENV_KEY = "requests.tracker.token_env"  # noqa: S105 -- a config key, not a secret
 
 #: The repository prepared limit changes are committed to.
 CHANGES_REPOSITORY_KEY = "requests.changes.repository"
@@ -77,8 +80,8 @@ TRACKER_GITLAB = "gitlab"
 
 
 @dataclass(frozen=True)
-class MirrorTracker:
-    """A parsed ``requests.mirror.tracker``.
+class Tracker:
+    """A parsed tracker or repository: ``requests.tracker.url`` or ``requests.changes.repository``.
 
     Attributes:
         kind: :data:`TRACKER_GITHUB` or :data:`TRACKER_GITLAB`.
@@ -110,7 +113,7 @@ class ChangesSettings:
             off.
     """
 
-    repository: MirrorTracker | None = None
+    repository: Tracker | None = None
     token_env: str | None = None
     limits_path: str | None = DEFAULT_LIMITS_PATH
 
@@ -130,25 +133,30 @@ class RequestsSettings:
 
     Attributes:
         enabled: Whether the feature is on for this deployment.
-        mirror: The tracker requests are mirrored to, or ``None`` for none.
-        token_env: The name of the variable holding the mirror's token, or
+        tracker: The tracker confirmed drafts are posted to and duplicates
+            are searched in, or ``None`` for none.
+        token_env: The name of the variable holding the tracker's token, or
             ``None`` when unset. Never the token itself.
         changes: The ``requests.changes`` keys.
     """
 
     enabled: bool = DEFAULT_ENABLED
-    mirror: MirrorTracker | None = None
+    tracker: Tracker | None = None
     token_env: str | None = None
     changes: ChangesSettings = ChangesSettings()
 
     @property
-    def mirror_tracker(self) -> str | None:
-        """The mirror tracker's display name, or ``None`` when none is set."""
-        return self.mirror.display_name if self.mirror is not None else None
+    def tracker_configured(self) -> bool:
+        """Whether the config names a tracker and the variable holding its token.
+
+        The config's half of the answer: the record service also needs the
+        token itself before it posts or searches.
+        """
+        return self.tracker is not None and self.token_env is not None
 
 
 def requests_settings(config: Mapping[str, Any] | None) -> RequestsSettings:
-    """Read ``requests.enabled`` and the ``requests.mirror`` and ``requests.changes`` keys.
+    """Read ``requests.enabled`` and the ``requests.tracker`` and ``requests.changes`` keys.
 
     Args:
         config: The rendered config as a nested mapping, or ``None``.
@@ -158,11 +166,11 @@ def requests_settings(config: Mapping[str, Any] | None) -> RequestsSettings:
         shape this reader cannot use, takes its default.
     """
     block = _mapping(config, REQUESTS_BLOCK, REQUESTS_BLOCK) if config is not None else {}
-    mirror = _mapping(block, "mirror", "requests.mirror")
+    tracker = _mapping(block, "tracker", "requests.tracker")
     return RequestsSettings(
         enabled=_enabled(block.get("enabled")),
-        mirror=_tracker(mirror.get("tracker"), MIRROR_TRACKER_KEY, "mirroring nothing"),
-        token_env=_token_env(mirror.get("token_env"), MIRROR_TOKEN_ENV_KEY),
+        tracker=_tracker(tracker.get("url"), TRACKER_URL_KEY, "posting and searching nothing"),
+        token_env=_token_env(tracker.get("token_env"), TRACKER_TOKEN_ENV_KEY),
         changes=_changes(_mapping(block, "changes", "requests.changes")),
     )
 
@@ -230,7 +238,7 @@ def _limits_path(value: object) -> str | None:
     return text
 
 
-def _tracker(value: object, key: str, off: str) -> MirrorTracker | None:
+def _tracker(value: object, key: str, off: str) -> Tracker | None:
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     tracker = _parse_tracker(value.strip()) if isinstance(value, str) else None
@@ -244,7 +252,7 @@ def _tracker(value: object, key: str, off: str) -> MirrorTracker | None:
     return tracker
 
 
-def _parse_tracker(text: str) -> MirrorTracker | None:
+def _parse_tracker(text: str) -> Tracker | None:
     if any(ch.isspace() for ch in text):
         return None
     if text.startswith(("http://", "https://")):
@@ -253,13 +261,13 @@ def _parse_tracker(text: str) -> MirrorTracker | None:
         host, _, path = rest.partition("/")
         if not host or not path:
             return None
-        return MirrorTracker(kind=TRACKER_GITLAB, target=f"{scheme}://{rest}")
+        return Tracker(kind=TRACKER_GITLAB, target=f"{scheme}://{rest}")
     if "://" in text:
         return None
     parts = text.split("/")
     if len(parts) != 2 or not all(parts):
         return None
-    return MirrorTracker(kind=TRACKER_GITHUB, target=text)
+    return Tracker(kind=TRACKER_GITHUB, target=text)
 
 
 def _token_env(value: object, key: str) -> str | None:

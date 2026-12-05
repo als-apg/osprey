@@ -5,7 +5,7 @@
  * New notice, and every origin (a refused tool call, a refused write, the
  * terminal's own sentences, an agent turn). It is drawn in the dialog's detail
  * pane: kind, title, text, and "Sent with the request" listing the origin's
- * facts and, when the list answer names one, the tracker that gets a copy.
+ * facts and the switch that attaches the session the person files from.
  *
  * Load-bearing properties, each easy to undo by accident:
  *
@@ -17,12 +17,14 @@
  *      (D8).
  *   3. THE SERVER ATTACHES THE SENDER. The form sends kind, title, text,
  *      origin, facts, subject key, turn key and the token; never a login.
- *   4. A PROBLEM IS A FEEDBACK SUBMISSION. The Problem kind offers what the
- *      Feedback form offered (the text and, when the person ticks it, the
- *      session context and scrollback) and is sent through the Feedback
- *      route (`POST /api/feedback`, Local channel). That route writes the one
- *      `feedback` entry that is both the submission `osprey feedback list`
- *      shows and the Problem request receivers read; it is never mirrored.
+ *   4. EVERY KIND FILES THE SAME WAY. A Problem is a request like any other,
+ *      sent through the requests route.
+ *   5. A SESSION IS ATTACHED ONLY UNDER ITS LINE. Every kind but a Notice
+ *      shows "Attach this session", on by default, with the line saying what
+ *      it grants; the body names the session only while that switch is shown
+ *      and on, and the session has a conversation (the server says so when
+ *      the form opens; until then the switch is off). The label and the line are the client's
+ *      constants, the same ones the dialog shows over an attached session.
  *
  * Origins call {@link openRequestForm}; the dialog draws the form through
  * {@link renderRequestForm} and sends it through {@link fileRequest} (or its
@@ -31,10 +33,12 @@
 
 import { icon as buildIcon } from '/design-system/js/icons.js';
 
-import { READERS_LINE, sendFeedback } from './feedback-client.js';
 import {
+  ATTACH_LABEL,
+  ATTACH_NONE,
+  ATTACH_SAYS,
   NOTICE,
-  PROBLEM,
+  REASON_LINES,
   REQUESTS_PATH,
   exchange,
   factLabel,
@@ -76,7 +80,9 @@ import { activeRequestsDialog, openRequestsDialog } from './requests-dialog.js';
  * @property {string | null} subject_key
  * @property {string | null} turn_key
  * @property {string[]} attached
- * @property {boolean} contextOn a Problem attaches the session context
+ * @property {boolean} attachOn attach the session the form is filed from
+ * @property {boolean | null} held the session has a conversation to attach;
+ *   null while the session source is being asked
  * @property {string} token the client token every send of this form carries
  * @property {boolean} busy a send is in flight
  * @property {string | null} error the last failed send's line
@@ -105,55 +111,90 @@ export const SAY_NO_RECEIVER =
 export const SAY_NOTICE_GOES = 'Goes to every login. It closes when withdrawn, or after 30 days.';
 export const NOTHING_ATTACHED = 'Nothing else. Your login is attached by the server.';
 
-/** A Problem's foot line: who reads it. */
-export const SAY_PROBLEM = READERS_LINE;
-/** The Problem's session-context switch. */
-export const PROBLEM_CONTEXT_LABEL = 'Session context';
-/** What the session context holds, beside the switch. */
-export const PROBLEM_CONTEXT_HINT = 'Event log, chat history, terminal scrollback.';
-/** Beside the switch when there is no session to attach. */
-export const PROBLEM_NO_SESSION = 'No session yet.';
-/** What every Problem carries besides the text. */
-export const PROBLEM_ALWAYS =
-  'Also sent: your login, the OSPREY version, the preset, the app and your browser.';
-/** A Problem the server recorded as Feedback but not as a request. */
-export const PROBLEM_NOT_A_REQUEST =
-  'Recorded on this deployment as feedback, not as a request. Do not send it again.';
-
 /**
- * Where a Problem's session context comes from: the live session id and a
- * scrollback capture. Set once at boot (feedback-boot.js); until then there
- * is no session and nothing to attach.
+ * Where the attached session comes from: the live session id, and whether it
+ * has a conversation to attach. Set once at boot (feedback-boot.js); until
+ * then there is no session and nothing to attach. Without `holds`, every live
+ * session id is taken to hold one.
  *
- * @typedef {object} ProblemContextSource
+ * @typedef {object} SessionSource
  * @property {() => string | null} sessionId
- * @property {() => string} scrollback
+ * @property {(key: string) => Promise<boolean>} [holds] whether a filing naming
+ *   `key` attaches a session; asked when the form opens
  */
 
-/** @type {ProblemContextSource} */
-let problemSource = { sessionId: () => null, scrollback: () => '' };
+/** @type {SessionSource} */
+let sessionSource = { sessionId: () => null };
 
 /**
- * Hand the form the session id and scrollback a Problem attaches.
+ * Hand the form the session id its attach switch names.
  *
- * @param {Partial<ProblemContextSource>} source
+ * @param {Partial<SessionSource>} source
  * @returns {void}
  */
-export function setProblemContextSource(source) {
-  problemSource = {
-    sessionId: source.sessionId ?? (() => null),
-    scrollback: source.scrollback ?? (() => ''),
-  };
+export function setSessionSource(source) {
+  sessionSource = { sessionId: source.sessionId ?? (() => null), holds: source.holds };
+}
+
+/**
+ * Whether a filing naming `key` attaches a session: the key has a
+ * conversation of the caller's own. False when the server cannot say.
+ *
+ * @param {string} key
+ * @param {{ fetch?: typeof fetch }} [deps]
+ * @returns {Promise<boolean>}
+ */
+export async function sessionHolds(key, deps = {}) {
+  const doFetch = deps.fetch ?? ((input, init) => fetch(input, init));
+  const path = `${REQUESTS_PATH}/attachable?session_key=${encodeURIComponent(key)}`;
+  const answer = await exchange(doFetch, path);
+  return answer.ok && answer.data?.attachable === true;
 }
 
 /** @returns {string | null} the live session id, or null */
-function liveSession() {
+export function liveSession() {
   try {
-    const id = problemSource.sessionId();
+    const id = sessionSource.sessionId();
     return typeof id === 'string' && id ? id : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the form can attach a session: not a Notice, a live session id,
+ * and that session has a conversation.
+ *
+ * @param {FormState} state
+ * @returns {boolean}
+ */
+function attachable(state) {
+  return state.mode !== 'notice' && state.held === true && liveSession() !== null;
+}
+
+/**
+ * Ask the session source whether the live session has a conversation, and
+ * draw the form again with the answer. A form with nothing to ask keeps its
+ * answer; no session, a refused read or a source that throws is false.
+ *
+ * @param {FormState} state
+ * @param {() => void} redraw
+ * @returns {Promise<void>}
+ */
+async function askHeld(state, redraw) {
+  const holds = sessionSource.holds;
+  if (state.held !== null || !holds) return;
+  const key = liveSession();
+  let held = false;
+  if (key !== null) {
+    try {
+      held = (await holds(key)) === true;
+    } catch {
+      held = false;
+    }
+  }
+  state.held = held;
+  redraw();
 }
 
 /** Error lines for a failed send, by the server's `detail.reason`. */
@@ -201,7 +242,8 @@ export function formState(prefill = {}) {
     subject_key: prefill.subject_key ?? null,
     turn_key: prefill.turn_key ?? null,
     attached: Array.isArray(prefill.attached) ? prefill.attached.map(String) : [],
-    contextOn: false,
+    attachOn: true,
+    held: sessionSource.holds ? null : true,
     token: newClientToken(),
     busy: false,
     error: null,
@@ -209,7 +251,9 @@ export function formState(prefill = {}) {
 }
 
 /**
- * The body `POST /api/terminal/requests` takes for `state`.
+ * The body `POST /api/terminal/requests` takes for `state`. The session is
+ * read at send time and named only when the switch is on, the kind is not a
+ * Notice, and a session with a conversation exists.
  *
  * @param {FormState} state
  * @returns {Record<string, any>}
@@ -226,6 +270,11 @@ export function formBody(state) {
   };
   if (state.subject_key) body.subject_key = state.subject_key;
   if (state.turn_key) body.turn_key = state.turn_key;
+  const session = attachable(state) && state.attachOn ? liveSession() : null;
+  if (session) {
+    body.attach_session = true;
+    body.session_key = session;
+  }
   return body;
 }
 
@@ -252,72 +301,6 @@ export async function fileRequest(body, deps = {}) {
 }
 
 /**
- * What a Problem sends through the Feedback route.
- *
- * @typedef {object} ProblemSend
- * @property {string} text the title, then the text after a blank line
- * @property {boolean} contextOn attach the session context and scrollback
- * @property {string | null} sessionId
- * @property {string} scrollback empty unless `contextOn`
- */
-
-/**
- * The Feedback-route send for a Problem `state`, read at send time: the
- * session context goes only when ticked and a session exists.
- *
- * @param {FormState} state
- * @returns {ProblemSend}
- */
-export function problemSend(state) {
-  const title = state.title.trim();
-  const text = state.text.trim();
-  const sessionId = liveSession();
-  const contextOn = state.contextOn && sessionId !== null;
-  let scrollback = '';
-  if (contextOn) {
-    try {
-      scrollback = String(problemSource.scrollback() ?? '');
-    } catch {
-      scrollback = '';
-    }
-  }
-  return { text: text ? `${title}\n\n${text}` : title, contextOn, sessionId, scrollback };
-}
-
-/**
- * File a Problem through the Feedback route (Local channel): one `feedback`
- * entry, which is the Problem request. Never throws; resolves with the
- * Requests client's result shape (`data` is `{request, duplicate}`).
- *
- * @param {ProblemSend} problem
- * @param {{ fetch?: typeof fetch }} [deps]
- * @returns {Promise<RequestsResult>}
- */
-export async function fileProblem(problem, deps = {}) {
-  const doFetch = deps.fetch ?? ((input, init) => fetch(input, init));
-  const result = await sendFeedback(
-    {
-      text: problem.text,
-      channel: 'local',
-      metadataOn: true,
-      contextOn: problem.contextOn,
-      sessionId: problem.sessionId,
-    },
-    {
-      fetch: /** @type {any} */ (doFetch),
-      scrollback: problem.contextOn ? problem.scrollback : '',
-    }
-  );
-  if (!result.ok) {
-    const why = result.error ? `: ${result.error}` : '.';
-    return sendFailure(0, null, `The request was not sent${why}`);
-  }
-  if (!result.requestId) return sendFailure(200, 'not_a_request', PROBLEM_NOT_A_REQUEST);
-  const request = result.request ?? { id: result.requestId };
-  return { ok: true, status: 200, data: { request, duplicate: false } };
-}
-
-/**
  * @param {number} status
  * @param {string | null} reason
  * @param {string} message
@@ -334,6 +317,7 @@ function sendFailure(status, reason, message) {
  */
 function sendLine(status, reason, detail) {
   if (reason && SEND_LINES[reason]) return SEND_LINES[reason];
+  if (reason && Object.hasOwn(REASON_LINES, reason)) return REASON_LINES[reason];
   if (status === 404) return 'Requests are not available in this terminal.';
   if (status === 503) return SEND_LINES.record_unavailable;
   if (typeof detail === 'string' && detail) return detail;
@@ -343,7 +327,6 @@ function sendLine(status, reason, detail) {
 /**
  * @typedef {object} FormContext
  * @property {string} receiverPosture the list answer's `receiver_posture` (`present` | `none`)
- * @property {string} mirrorTracker the list answer's `mirror_tracker`, or `""`
  * @property {() => void} send
  * @property {() => void} cancel
  * @property {() => void} redraw draw the form again from its state
@@ -409,7 +392,7 @@ export function renderRequestForm({ head, body, foot }, state, ctx) {
   });
   form.append(field(notice ? 'More (optional)' : 'Why (optional)', text));
 
-  if (!notice) form.append(...sentWith(state, ctx));
+  if (!notice) form.append(...sentWith(state));
   body.append(form);
 
   const line = document.createElement('span');
@@ -478,12 +461,11 @@ function kindPicker(state, ctx) {
 
 /**
  * "Sent with the request": the origin's facts, what else the server
- * attaches, and the tracker that gets a copy.
+ * attaches, and the attach switch with its line.
  *
  * @param {FormState} state
- * @param {FormContext} ctx
  */
-function sentWith(state, ctx) {
+function sentWith(state) {
   const wrap = document.createElement('div');
   wrap.className = 'rq-sent';
   const head = document.createElement('div');
@@ -503,49 +485,41 @@ function sentWith(state, ctx) {
     }
     wrap.append(list);
   }
-  if (state.kind === PROBLEM) {
-    // A Problem is a Feedback submission: the person picks the context, and
-    // it is never mirrored, so no tracker is named.
-    wrap.append(contextSwitch(state), note(PROBLEM_ALWAYS));
-    return [wrap];
-  }
   for (const text of state.attached) wrap.append(note(text));
   if (names.length === 0 && state.attached.length === 0) wrap.append(note(NOTHING_ATTACHED));
-  if (ctx.mirrorTracker) {
-    const mirror = note(`A copy goes to ${ctx.mirrorTracker}.`);
-    mirror.classList.add('rq-sent-tracker');
-    wrap.append(mirror);
-  }
+  wrap.append(attachSwitch(state));
   return [wrap];
 }
 
 /**
- * The Problem's session-context switch, with what it attaches beside it.
- * Off by default; disabled while there is no session.
+ * The attach switch and the line saying what it grants. On by default;
+ * disabled, with a line saying so, while there is no session.
  *
  * @param {FormState} state
  */
-function contextSwitch(state) {
-  const hasSession = liveSession() !== null;
+function attachSwitch(state) {
+  const hasSession = attachable(state);
   const label = document.createElement('label');
-  label.className = 'osprey-switch-label rq-form-context';
+  label.className = 'osprey-switch-label rq-form-attach';
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.className = 'osprey-switch-input';
-  input.checked = state.contextOn && hasSession;
+  input.checked = state.attachOn && hasSession;
   input.disabled = !hasSession;
   input.addEventListener('change', () => {
-    state.contextOn = input.checked;
+    state.attachOn = input.checked;
   });
   const track = document.createElement('span');
   track.className = 'osprey-switch';
   track.setAttribute('aria-hidden', 'true');
   const caption = document.createElement('span');
-  caption.textContent = PROBLEM_CONTEXT_LABEL;
+  caption.textContent = ATTACH_LABEL;
   label.append(input, track, caption);
   const row = document.createElement('div');
-  row.className = 'rq-form-context-row';
-  row.append(label, note(hasSession ? PROBLEM_CONTEXT_HINT : PROBLEM_NO_SESSION));
+  row.className = 'rq-form-attach-row';
+  const line = note(hasSession ? ATTACH_SAYS : ATTACH_NONE);
+  line.classList.add('rq-form-attach-says');
+  row.append(label, line);
   return row;
 }
 
@@ -556,7 +530,6 @@ function contextSwitch(state) {
 function sayFor(state, ctx) {
   if (state.mode === 'notice') return SAY_NOTICE_GOES;
   if (ctx.receiverPosture === 'none') return SAY_NO_RECEIVER;
-  if (state.kind === PROBLEM) return SAY_PROBLEM;
   return SAY_GOES_TO_RECEIVERS;
 }
 
@@ -588,18 +561,17 @@ export function createFormSlot(deps) {
   /** @param {Record<string, any>} body @returns {Promise<RequestsResult>} */
   const file = (body) =>
     typeof deps.client?.file === 'function' ? deps.client.file(body) : fileRequest(body);
-  /** @param {ProblemSend} input @returns {Promise<RequestsResult>} */
-  const problem = (input) =>
-    typeof deps.client?.fileProblem === 'function'
-      ? deps.client.fileProblem(input)
-      : fileProblem(input);
 
   /** @param {RequestPrefill} [prefill] */
   function open(prefill = {}) {
-    state = formState(prefill);
+    const current = formState(prefill);
+    state = current;
     const api = deps.dialog();
     if (api.selected() !== null) api.select(null);
     else api.refresh();
+    void askHeld(current, () => {
+      if (state === current && !current.busy && api.isOpen()) api.refresh();
+    });
   }
 
   function cancel() {
@@ -619,10 +591,7 @@ export function createFormSlot(deps) {
     current.busy = true;
     current.error = null;
     api.refresh();
-    const result =
-      current.kind === PROBLEM && current.mode === 'request'
-        ? await problem(problemSend(current))
-        : await file(formBody(current));
+    const result = await file(formBody(current));
     current.busy = false;
     if (!api.isOpen() || state !== current) return;
     const data = result.ok && result.data && typeof result.data === 'object' ? result.data : null;
@@ -645,8 +614,6 @@ export function createFormSlot(deps) {
         listing && typeof listing.receiver_posture === 'string'
           ? listing.receiver_posture
           : 'present',
-      mirrorTracker:
-        listing && typeof listing.mirror_tracker === 'string' ? listing.mirror_tracker : '',
       send: () => void send(),
       cancel,
       redraw: () => deps.dialog().refresh(),

@@ -3,27 +3,38 @@
 The terminal's routes and the agent's filing tool both send a request through
 :func:`submit`, so the two cannot disagree about what a send is.
 
-**Standing comes from the record (D5).** Whether the caller is a person and
+**Standing comes from the record .** Whether the caller is a person and
 whether they are a receiver is what the record's ``requests_list`` answers for
 the caller's login, never the terminal's tier or environment. A caller the
 record says is no person files nothing (:class:`NotAPerson`).
 
-**A retry finds what landed (D8).** A send carries the browser's client token.
+**A retry finds what landed.** A send carries the browser's client token.
 When the caller's list already holds a request of theirs with that token, the
 earlier send landed after all and that request is the answer; nothing is filed
 twice. The list a send starts from is read with a drain, so a request still in
 the caller's spool (the case a retry after a failed read-back is) is in it.
 
-**Duplicates are found on the read side (D10).** A waiting request of the same
+**Duplicates are found on the read side.** An open request of the same
 sender, kind and subject key is answered instead of a second filing
 (:func:`osprey.requests.state.duplicate_of`).
 
-**A send is confirmed by reading it back (D8).** After the write the request is
+**A send is confirmed by reading it back.** After the write the request is
 read until it shows, waiting each time for ingest to commit the caller's spool.
 When it does not show within :data:`READ_BACK_ATTEMPTS` reads,
 :class:`NotConfirmed` is raised and the caller reports a failure, not a send.
-:func:`read_back` is the same loop for the answers to a request (reply,
-decision, live, withdrawal), with the condition the answer must meet.
+:func:`read_back` is the same loop for the answers to a request (a reply, a
+close, an issue), with the condition the answer must meet.
+
+**An attached session.** :func:`submit` passes the transcript id the sender
+attached to the filing. The record never answers that id: a read says only
+``session_attached``, and :func:`request_from_json` carries it as
+:data:`SESSION_WITHHELD`.
+
+**A limit refusal at filing (D8).** A Machine data request filed from the form
+or by the agent names a channel and a value but no refused write. The caller
+classifies it with :func:`classify_limit` against the built limits it loaded,
+so only a value those limits refuse in a way a change to them can lift makes
+the request checkable at a start.
 
 **A record that cannot be asked** raises :class:`RecordUnavailable`; a route
 answers 503 for it.
@@ -31,6 +42,7 @@ answers 503 for it.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -44,6 +56,7 @@ from osprey.agent_record.contract import Drain
 from osprey.requests import filing
 from osprey.requests.errors import REASON_NOT_RECEIVER, RequestRefused
 from osprey.requests.state import KIND_NOTICE, Message, Request, duplicate_of
+from osprey_connectors.control_system import ChannelLimitsConfig
 
 __all__ = [
     "READ_BACK_ATTEMPTS",
@@ -52,7 +65,9 @@ __all__ = [
     "NotAPerson",
     "NotConfirmed",
     "RecordUnavailable",
+    "SESSION_WITHHELD",
     "Sent",
+    "classify_limit",
     "read_back",
     "read_listing",
     "read_request",
@@ -62,6 +77,10 @@ __all__ = [
 
 #: How many times a write is read back before the send is reported as failed.
 READ_BACK_ATTEMPTS = 5
+#: The :attr:`~osprey.requests.state.Request.session_id` of a request read from
+#: the record with a session attached: the record never answers the id itself.
+SESSION_WITHHELD = "withheld"
+
 #: Seconds between two read-backs. Each read already waits for ingest to commit
 #: the caller's spool (a drain), so this only spaces out the retries.
 READ_BACK_PAUSE_S = 0.5
@@ -115,7 +134,7 @@ class Listing:
 @dataclass(frozen=True)
 class Sent:
     """What a send answers: the request as the record holds it (JSON) and
-    whether it is an earlier waiting request this send duplicates."""
+    whether it is an earlier open request this send duplicates."""
 
     request: Mapping[str, Any] = field(hash=False)
     duplicate: bool = False
@@ -139,8 +158,35 @@ def _opt(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _mapping(value: Any) -> Mapping[str, Any] | None:
+    return MappingProxyType(dict(value)) if isinstance(value, Mapping) else None
+
+
+def _issue(value: Any) -> Mapping[str, Any] | None:
+    """The wire ``issue`` as the fold holds it: labels a tuple, ``at`` a time."""
+    if not isinstance(value, Mapping):
+        return None
+    labels = value.get("labels")
+    return MappingProxyType(
+        {
+            "key": str(value.get("key") or ""),
+            "title": str(value.get("title") or ""),
+            "body": str(value.get("body") or ""),
+            "labels": tuple(x for x in labels if isinstance(x, str))
+            if isinstance(labels, (list, tuple))
+            else (),
+            "by": str(value.get("by") or ""),
+            "at": _time(value.get("at")),
+        }
+    )
+
+
 def request_from_json(data: Mapping[str, Any]) -> Request:
     """The :class:`Request` a record request read answered as JSON.
+
+    Every field of the wire contract comes back: the folded request turns into
+    the same JSON again. ``checkable`` and ``unread`` are derived, and an
+    attached session reads as :data:`SESSION_WITHHELD`.
 
     Raises:
         ValueError: *data* is not a request (no id, kind or filing time).
@@ -150,7 +196,6 @@ def request_from_json(data: Mapping[str, Any]) -> Request:
     if request_id is None or kind is None or filed_at is None:
         raise ValueError("not a request: it needs an id, a kind and a filing time")
     facts = data.get("facts")
-    mirror = data.get("mirror")
     thread = tuple(
         Message(
             author=str(m.get("author") or ""),
@@ -173,13 +218,17 @@ def request_from_json(data: Mapping[str, Any]) -> Request:
         subject_key=_opt(data.get("subject_key")),
         client_token=_opt(data.get("client_token")),
         state=str(data.get("state") or ""),
-        decided_by=_opt(data.get("decided_by")),
-        decided_at=_time(data.get("decided_at")),
-        reason=_opt(data.get("reason")),
+        cause=_opt(data.get("cause")),
+        closed_by=_opt(data.get("closed_by")),
         closed_at=_time(data.get("closed_at")),
+        close_text=_opt(data.get("close_text")),
         thread=thread,
-        mirror=MappingProxyType(dict(mirror)) if isinstance(mirror, Mapping) else None,
         seeded=data.get("seeded") is True,
+        change=_mapping(data.get("change")),
+        session_id=SESSION_WITHHELD if data.get("session_attached") is True else None,
+        stale=_opt(data.get("stale")),
+        issue=_issue(data.get("issue")),
+        posted=_mapping(data.get("posted")),
     )
 
 
@@ -278,6 +327,7 @@ def submit(
     facts: Mapping[str, Any],
     subject_key: str | None = None,
     client_token: str | None = None,
+    session_id: str | None = None,
     listing: Listing | None = None,
 ) -> Sent:
     """Send one request for the login whose spool is *spool_dir*.
@@ -285,6 +335,7 @@ def submit(
     Args:
         client: The record client of the caller's login.
         spool_dir: The caller's spool; its name is the sender.
+        session_id: The transcript the sender attached, or ``None``.
         listing: The caller's list when the caller has just read it with
             ``wait=Drain()``; read here, drained, otherwise. An undrained list
             can miss a request still in the spool and file it twice.
@@ -321,6 +372,45 @@ def submit(
         facts=facts,
         subject_key=subject_key,
         client_token=client_token,
+        session_id=session_id,
         target=filing.Target(spool_dir=Path(spool_dir)),
     )
     return Sent(read_back(client, request_id, lambda _data: True))
+
+
+# ---------------------------------------------------------------------------
+# A limit refusal at filing
+# ---------------------------------------------------------------------------
+
+
+def classify_limit(
+    limits: Mapping[str, ChannelLimitsConfig] | None, channel: str | None, value: Any
+) -> str | None:
+    """The liftable ``violation_type`` the built *limits* give writing *value* to *channel* (D8).
+
+    The checks a change to the limits can lift, in the write limits' own
+    order: ``UNLISTED_CHANNEL`` (no entry), ``READ_ONLY_CHANNEL``,
+    ``MIN_EXCEEDED``, ``MAX_EXCEEDED``. ``None`` (not liftable) when there are
+    no limits, no channel or no finite numeric value, or when the limits admit
+    the value. The step check needs a live readback and is never run here, so
+    a value only a step size would refuse is ``None`` too.
+
+    Args:
+        limits: The built limits by channel address, as
+            :class:`~osprey_connectors.control_system.LimitsValidator` loads
+            them; ``None`` when the deployment has no limits file.
+    """
+    if limits is None or not isinstance(channel, str) or not channel.strip():
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    entry = limits.get(channel)
+    if entry is None:
+        return "UNLISTED_CHANNEL"
+    if not entry.writable:
+        return "READ_ONLY_CHANNEL"
+    if entry.min_value is not None and value < entry.min_value:
+        return "MIN_EXCEEDED"
+    if entry.max_value is not None and value > entry.max_value:
+        return "MAX_EXCEEDED"
+    return None

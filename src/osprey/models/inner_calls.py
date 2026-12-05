@@ -70,6 +70,18 @@ def _logbook_compose(config: Mapping[str, Any]) -> list[str]:
     return [own] if isinstance(own, str) and own else _agent_provider(config)
 
 
+def _request_drafting(config: Mapping[str, Any]) -> list[str]:
+    # interfaces/web_terminal/routes/requests.py, the draft route: on where
+    # Requests are on and a tracker is configured, on logbook compose's
+    # provider (D14).
+    from osprey.requests.config import requests_settings
+
+    settings = requests_settings(config)
+    if not settings.enabled or not settings.tracker_configured:
+        return []
+    return _logbook_compose(config)
+
+
 def _ariel_module(name: str) -> Callable[[Mapping[str, Any]], list[str]]:
     # services/ariel_search/enhancement/<name>: runs only when enabled, on the
     # module's own provider (ariel.embedding.provider never stands in).
@@ -122,6 +134,11 @@ FEATURES: tuple[Feature, ...] = (
         "logbook compose",
         "the compose panel cannot draft an entry",
         _logbook_compose,
+    ),
+    Feature(
+        "request drafting",
+        "a receiver cannot draft a tracker issue from a request",
+        _request_drafting,
     ),
     Feature(
         "in-context channel finder",

@@ -1,17 +1,17 @@
 """What a request is: the fold of its entries.
 
-Pins D2 (an event counts only when its author's stamped standing allowed it;
-the host has a receiver's rights; a ``mirror`` event counts only from the record
-service's own identity), D3 (every entry of a request is collected first; the
-earliest authorised outcome by arrival order stands; the thread and every time
-follow the entries' own times), D4 (a feedback entry is a filing only when it is
-stamped ``request_kind``, and the fold reads none of its heavy fields), D10
-(duplicates per kind) and D17 (a Notice closes 30 days after it was posted).
+A thread with two states. Pins the closing causes and who may write each
+(cause x standing x checkability, D24), :func:`checkable` per fact set, the
+issue and ``posted`` rules (D15), ``stale`` (D7), D3 (every entry of a request
+is collected first; the earliest valid close by arrival order wins; the thread
+and every time follow the entries' own times), D6 (a feedback entry is never a
+request), D10 (duplicates per kind) and D17 (a Notice ends 30 days after it was
+posted).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -97,7 +97,7 @@ def event(
     if standing is not None:
         body["standing"] = standing
     body.update(extra)
-    if name in ("mirror", "change") and identity == RECORD_SERVICE_IDENTITY:
+    if name in ("posted", "change") and identity == RECORD_SERVICE_IDENTITY:
         return _entry(
             identity,
             body,
@@ -118,10 +118,34 @@ def fold_one(*entries: Entry, now: datetime = NOW) -> st.Request:
     return next(iter(folded.values()))
 
 
+LIMIT = {"channel": "SR01:HCM1:SP", "attempted_value": 13.0, "violation_type": "MAX_EXCEEDED"}
+TIER_NEVER = {"tool": "write_channel", "reason": "tier_never"}
+
+
+def close(
+    f: Entry, who: str, standing: str | None, minutes: int, cause: str | None, **extra: Any
+) -> Entry:
+    if cause is not None:
+        extra["cause"] = cause
+    return event(f, "closed", who, standing, at=at(minutes), **extra)
+
+
+def limit_thread(**extra: Any) -> Entry:
+    return filed(ALICE, "person", kind="machine_data", facts=dict(LIMIT), **extra)
+
+
+def tier_thread(**extra: Any) -> Entry:
+    return filed(ALICE, "person", kind="access", facts=dict(TIER_NEVER), **extra)
+
+
+def publish_thread(**extra: Any) -> Entry:
+    return filed(ALICE, "person", kind="publish", subject_key="push-42", **extra)
+
+
 # -- vocabulary ----------------------------------------------------------------
 
 
-def test_kinds_states_standings_spellings():
+def test_kinds_states_causes_standings_spellings():
     assert st.KINDS == (
         "publish",
         "access",
@@ -131,15 +155,25 @@ def test_kinds_states_standings_spellings():
         "agent",
         "notice",
     )
-    assert st.STATES == ("waiting", "accepted", "live", "declined", "withdrawn", "closed")
+    assert st.STATES == ("open", "closed")
+    assert st.WRITTEN_CAUSES == (
+        "lifted",
+        "library_added",
+        "library_rejected",
+        "declined",
+        "closed",
+        "withdrawn",
+    )
+    assert st.CAUSES == (*st.WRITTEN_CAUSES, "expired")
     assert st.STANDINGS == ("person", "receiver", "host")
+    assert (st.CHECK_START, st.CHECK_CANOPY) == ("start", "canopy")
     assert st.RECORD_SERVICE_IDENTITY == RECORD_SERVICE_IDENTITY
 
 
-# -- state paths ---------------------------------------------------------------
+# -- a filed request -----------------------------------------------------------
 
 
-def test_filed_request_is_waiting_with_its_fields():
+def test_filed_request_is_open_with_its_fields():
     f = filed(
         ALICE,
         "person",
@@ -148,6 +182,7 @@ def test_filed_request_is_waiting_with_its_fields():
         client_token="tok-1",
         facts={"channel": "SR:BPM1", "attempted_value": 3.5},
         origin="limits",
+        session_id="t-123",
     )
     r = fold_one(f)
     assert r.id == f.key
@@ -160,135 +195,27 @@ def test_filed_request_is_waiting_with_its_fields():
     assert dict(r.facts) == {"channel": "SR:BPM1", "attempted_value": 3.5}
     assert r.subject_key == "SR:BPM1"
     assert r.client_token == "tok-1"
-    assert r.state == "waiting"
-    assert (r.decided_by, r.decided_at, r.reason, r.closed_at) == (None, None, None, None)
+    assert r.session_id == "t-123"
+    assert r.state == "open"
+    assert (r.cause, r.closed_by, r.closed_at, r.close_text) == (None, None, None, None)
+    assert (r.stale, r.issue, r.posted) == (None, None, None)
     assert r.thread == ()
-    assert r.mirror is None
+    assert r.change is None
     assert r.seeded is False
 
 
-def test_accepted():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "accepted", CAROL, "receiver", at=at(5), reason="ok"))
-    assert r.state == "accepted"
-    assert (r.decided_by, r.decided_at, r.reason) == (CAROL, at(5), "ok")
-    assert r.closed_at is None
+def test_no_session_attached_reads_none():
+    assert fold_one(filed(ALICE, "person")).session_id is None
+    assert fold_one(filed(ALICE, "person", session_id="")).session_id is None
 
 
-def test_declined():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "declined", CAROL, "receiver", at=at(5), reason="not now"))
-    assert r.state == "declined"
-    assert (r.decided_by, r.decided_at, r.reason, r.closed_at) == (CAROL, at(5), "not now", at(5))
-
-
-def test_accepted_then_live():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "accepted", CAROL, "receiver", at=at(5), reason="ok"),
-        event(f, "live", DAVE, "receiver", at=at(9)),
-    )
-    assert r.state == "live"
-    assert (r.decided_by, r.decided_at, r.reason) == (CAROL, at(5), "ok")
-    assert r.closed_at == at(9)
-    assert (r.live_by, r.live_cause) == (DAVE, None)
-
-
-def test_the_first_live_names_who_and_why():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "accepted", CAROL, "receiver", at=at(5)),
-        event(f, "live", DAVE, "receiver", at=at(12)),
-        event(f, "live", "builder", "host", at=at(9), cause=st.LIVE_CAUSE_LIMITS),
-    )
-    assert (r.closed_at, r.live_by, r.live_cause) == (at(9), "builder", st.LIVE_CAUSE_LIMITS)
-
-
-def test_a_request_that_is_not_live_names_no_live_author():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "accepted", CAROL, "receiver", at=at(5)))
-    assert (r.live_by, r.live_cause) == (None, None)
-
-
-def test_live_without_acceptance_is_ignored():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "live", CAROL, "receiver", at=at(5)))
-    assert r.state == "waiting"
-
-
-def test_live_from_a_person_is_ignored():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "accepted", CAROL, "receiver", at=at(5)),
-        event(f, "live", ALICE, "person", at=at(9)),
-    )
-    assert r.state == "accepted"
-
-
-def test_sender_withdraws_waiting_request():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "withdrawn", ALICE, "person", at=at(3)))
-    assert r.state == "withdrawn"
-    assert (r.decided_by, r.decided_at, r.closed_at) == (ALICE, at(3), at(3))
-
-
-def test_withdrawal_by_someone_else_is_ignored():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "withdrawn", BOB, "person", at=at(3)),
-        event(f, "withdrawn", CAROL, "receiver", at=at(4)),
-    )
-    assert r.state == "waiting"
-
-
-def test_withdrawal_after_acceptance_does_not_stand():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "accepted", CAROL, "receiver", at=at(3)),
-        event(f, "withdrawn", ALICE, "person", at=at(4)),
-    )
-    assert r.state == "accepted"
-
-
-def test_host_decides_with_a_receivers_rights():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "declined", HOST, "host", at=at(3), reason="no", via="host"))
-    assert r.state == "declined"
-    assert r.decided_by == HOST
+def test_a_notice_attaches_no_session():
+    assert fold_one(filed(CAROL, "receiver", kind="notice", session_id="t-9")).session_id is None
 
 
 def test_seeded_mark():
-    r = fold_one(filed(ALICE, "person", seeded=True, origin="scenario"))
-    assert r.seeded is True
-    assert r.origin == "scenario"
-
-
-# -- authority (D2) ------------------------------------------------------------
-
-
-def test_forged_notice_from_a_non_receiver_is_ignored():
-    assert st.fold([filed(ALICE, "person", kind="notice")], now=NOW) == {}
-
-
-def test_notice_from_receiver_and_host():
-    folded = st.fold(
-        [filed(CAROL, "receiver", kind="notice"), filed(HOST, "host", kind="notice", at=at(1))],
-        now=NOW,
-    )
-    assert sorted(r.sender for r in folded.values()) == [CAROL, HOST]
-    assert {r.state for r in folded.values()} == {"waiting"}
-
-
-def test_sender_accepting_their_own_request_is_ignored():
-    f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "accepted", ALICE, "person", at=at(1)))
-    assert r.state == "waiting"
-    assert r.decided_by is None
+    assert fold_one(filed(ALICE, "person", seeded=True)).seeded is True
+    assert fold_one(filed(ALICE, "person", seeded="yes")).seeded is False
 
 
 @pytest.mark.parametrize("standing", [None, "bogus"])
@@ -300,50 +227,336 @@ def test_filing_of_an_unknown_kind_is_ignored():
     assert st.fold([filed(ALICE, "person", kind="coffee")], now=NOW) == {}
 
 
+def test_forged_notice_from_a_non_receiver_is_ignored():
+    assert st.fold([filed(ALICE, "person", kind="notice")], now=NOW) == {}
+
+
+def test_notice_from_receiver_and_host():
+    for who, standing in ((CAROL, "receiver"), (HOST, "host")):
+        assert fold_one(filed(who, standing, kind="notice")).kind == "notice"
+
+
 def test_events_for_an_unknown_request_are_ignored():
-    stray = event(spool_key(ALICE, "nope"), "accepted", CAROL, "receiver", at=at(1))
+    stray = close(spool_key(ALICE, "nope"), CAROL, "receiver", 1, "closed", note="x")
     assert st.fold([stray], now=NOW) == {}
 
 
-def test_mirror_event_from_a_login_is_ignored():
+def test_a_stamped_feedback_entry_is_no_request():
+    """D6: a Problem files as a plain request; the Feedback path files none."""
+    body = {"request_kind": "problem", "standing": "person", "excerpt": "e", "text": "t"}
+    stamped = _entry(ALICE, body, at=T0, kind=KIND_FEEDBACK)
+    assert st.fold([stamped], now=NOW) == {}
+
+
+def test_other_kinds_are_ignored():
     f = filed(ALICE, "person")
-    forged = event(f, "mirror", CAROL, "receiver", at=at(1), status="ok", posted="opened", url="x")
-    r = fold_one(f, forged)
-    assert r.mirror is None
+    other = _entry(ALICE, {"event": "closed", "request_id": f.key, "cause": "withdrawn"},
+                   at=at(1), kind="audit")  # fmt: skip
+    assert fold_one(f, other).state == "open"
 
 
-# -- ordering (D3) -------------------------------------------------------------
+# -- checkable -----------------------------------------------------------------
 
 
-def test_late_second_decision_is_ignored():
+def _checkable(kind: str = "machine_data", facts: Mapping[str, Any] | None = None, **extra):
+    standing = "receiver" if kind == "notice" else "person"
+    sender = CAROL if kind == "notice" else ALICE
+    return st.checkable(fold_one(filed(sender, standing, kind=kind, facts=facts or {}, **extra)))
+
+
+@pytest.mark.parametrize(
+    "violation", ["MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"]
+)
+def test_a_liftable_limit_refusal_with_channel_and_value_is_start_checkable(violation):
+    assert _checkable(facts={**LIMIT, "violation_type": violation}) == "start"
+
+
+@pytest.mark.parametrize("value", [13, -2.5, 0])
+def test_any_finite_number_is_an_asked_value(value):
+    assert _checkable(facts={**LIMIT, "attempted_value": value}) == "start"
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {**LIMIT, "violation_type": "MAX_STEP_EXCEEDED"},
+        {**LIMIT, "violation_type": "STEP_CHECK_FAILED"},
+        {**LIMIT, "violation_type": "LIMITS_DATABASE_UNAVAILABLE"},
+        {k: v for k, v in LIMIT.items() if k != "violation_type"},
+        {k: v for k, v in LIMIT.items() if k != "attempted_value"},
+        {k: v for k, v in LIMIT.items() if k != "channel"},
+        {**LIMIT, "channel": "  "},
+        {**LIMIT, "channel": 7},
+        {**LIMIT, "attempted_value": "13"},
+        {**LIMIT, "attempted_value": True},
+        {**LIMIT, "attempted_value": float("nan")},
+        {**LIMIT, "attempted_value": float("inf")},
+        {},
+    ],
+    ids=[
+        "step",
+        "step-check",
+        "limits-db",
+        "no-violation",
+        "no-value",
+        "no-channel",
+        "blank-channel",
+        "channel-not-text",
+        "value-text",
+        "value-bool",
+        "value-nan",
+        "value-inf",
+        "no-facts",
+    ],
+)
+def test_a_limit_thread_without_a_liftable_refusal_is_not_checkable(facts):
+    assert _checkable(facts=facts) is None
+
+
+def test_access_tier_never_is_start_checkable_and_other_reasons_are_not():
+    assert _checkable("access", TIER_NEVER) == "start"
+    for reason in ("readonly_run", "owner_unknown", None):
+        assert _checkable("access", {"tool": "write_channel", "reason": reason}) is None
+
+
+def test_tier_never_on_another_kind_is_not_checkable():
+    assert _checkable("environment", {"tool": "pip_install", "reason": "tier_never"}) is None
+
+
+def test_publish_with_a_push_is_canopy_checkable():
+    assert _checkable("publish", subject_key="push-42") == "canopy"
+    assert _checkable("publish") is None
+
+
+@pytest.mark.parametrize("kind", ["environment", "problem", "agent", "notice"])
+def test_other_kinds_are_never_checkable(kind):
+    assert _checkable(kind, dict(LIMIT), subject_key="k") is None
+
+
+@pytest.mark.parametrize("thread", [limit_thread, tier_thread, publish_thread])
+def test_a_seeded_thread_is_never_checkable(thread):
+    assert st.checkable(fold_one(thread())) is not None
+    assert st.checkable(fold_one(thread(seeded=True))) is None
+
+
+def test_checkable_reads_no_limits_so_an_unlisted_channel_stays_checkable():
+    """A channel absent from the built limits never makes a thread stale (D7)."""
+    f = filed(ALICE, "person", kind="machine_data",
+              facts={**LIMIT, "channel": "NOT:IN:LIMITS", "violation_type": "UNLISTED_CHANNEL"})  # fmt: skip
+    r = fold_one(f)
+    assert st.checkable(r) == "start"
+    assert r.stale is None
+
+
+# -- stale (D7) ----------------------------------------------------------------
+
+
+def test_the_host_marks_a_check_stale():
+    f = tier_thread()
+    r = fold_one(f, event(f, "stale", HOST, "host", at=at(3), reason="bob is off the roster"))
+    assert r.state == "open"
+    assert (r.stale, r.stale_at) == ("bob is off the roster", at(3))
+    assert st.checkable(r) is None
+
+
+def test_a_stale_without_a_reason_still_says_why():
+    f = tier_thread()
+    r = fold_one(f, event(f, "stale", HOST, "host", at=at(3)))
+    assert r.stale and st.checkable(r) is None
+
+
+@pytest.mark.parametrize(("who", "standing"), [(CAROL, "receiver"), (ALICE, "person")])
+def test_stale_from_anyone_but_the_host_is_ignored(who, standing):
+    f = tier_thread()
+    r = fold_one(f, event(f, "stale", who, standing, at=at(3), reason="x"))
+    assert r.stale is None and st.checkable(r) == "start"
+
+
+def test_the_first_stale_stands():
+    f = tier_thread()
+    r = fold_one(
+        f,
+        event(f, "stale", HOST, "host", at=at(3), reason="first"),
+        event(f, "stale", HOST, "host", at=at(4), reason="second"),
+    )
+    assert r.stale == "first"
+
+
+# -- closing: cause x standing x checkability (D24) ----------------------------
+
+
+def test_the_host_lifts_a_start_checkable_thread():
+    for f in (limit_thread(), tier_thread()):
+        r = fold_one(f, close(f, HOST, "host", 5, "lifted", note="limits admit 13.0", via="host"))
+        assert (r.state, r.cause, r.closed_by, r.closed_at) == ("closed", "lifted", HOST, at(5))
+        assert r.close_text == "limits admit 13.0"
+
+
+def test_a_receiver_written_lift_is_ignored():
+    f = limit_thread()
+    r = fold_one(f, close(f, CAROL, "receiver", 5, "lifted"))
+    assert r.state == "open" and r.cause is None
+
+
+@pytest.mark.parametrize("thread", [publish_thread, lambda: filed(ALICE, "person")])
+def test_a_lift_of_a_thread_no_start_checks_is_ignored(thread):
+    f = thread()
+    assert fold_one(f, close(f, HOST, "host", 5, "lifted")).state == "open"
+
+
+def test_the_host_review_closes_a_publish_thread():
+    f = publish_thread()
+    added = fold_one(f, close(f, HOST, "host", 5, "library_added"))
+    assert (added.state, added.cause, added.closed_by) == ("closed", "library_added", HOST)
+    rejected = fold_one(f, close(f, HOST, "host", 5, "library_rejected", reason="duplicate"))
+    assert (rejected.cause, rejected.close_text) == ("library_rejected", "duplicate")
+
+
+@pytest.mark.parametrize("cause", ["library_added", "library_rejected"])
+def test_a_library_close_from_a_receiver_or_on_another_thread_is_ignored(cause):
+    f = publish_thread()
+    assert fold_one(f, close(f, CAROL, "receiver", 5, cause)).state == "open"
+    g = limit_thread()
+    assert fold_one(g, close(g, HOST, "host", 5, cause)).state == "open"
+
+
+@pytest.mark.parametrize("thread", [limit_thread, tier_thread, publish_thread])
+@pytest.mark.parametrize(("who", "standing"), [(CAROL, "receiver"), (HOST, "host")])
+def test_a_receiver_or_the_host_declines_a_checkable_thread(thread, who, standing):
+    f = thread()
+    r = fold_one(f, close(f, who, standing, 5, "declined", reason="not this run"))
+    assert (r.state, r.cause, r.closed_by, r.close_text) == (
+        "closed",
+        "declined",
+        who,
+        "not this run",
+    )
+
+
+def test_a_decline_of_a_thread_nothing_checks_is_ignored():
+    f = filed(ALICE, "person")
+    assert fold_one(f, close(f, CAROL, "receiver", 5, "declined", reason="no")).state == "open"
+
+
+@pytest.mark.parametrize(("who", "standing"), [(CAROL, "receiver"), (HOST, "host")])
+def test_a_receiver_or_the_host_closes_a_thread_nothing_checks(who, standing):
+    f = filed(ALICE, "person", kind="problem")
+    r = fold_one(f, close(f, who, standing, 5, "closed", note="fixed in 0.12"))
+    assert (r.state, r.cause, r.closed_by, r.close_text) == (
+        "closed",
+        "closed",
+        who,
+        "fixed in 0.12",
+    )
+
+
+@pytest.mark.parametrize("thread", [limit_thread, tier_thread, publish_thread])
+def test_a_close_with_a_note_of_a_checkable_thread_is_ignored(thread):
+    f = thread()
+    assert fold_one(f, close(f, CAROL, "receiver", 5, "closed", note="x")).state == "open"
+
+
+def test_a_stale_thread_is_closed_with_a_note_and_not_declined():
+    f = tier_thread()
+    stale = event(f, "stale", HOST, "host", at=at(2), reason="sign-in decides the tier")
+    assert (
+        fold_one(f, stale, close(f, CAROL, "receiver", 5, "declined", reason="x")).state == "open"
+    )
+    r = fold_one(f, stale, close(f, CAROL, "receiver", 5, "closed", note="granted another way"))
+    assert (r.cause, r.close_text) == ("closed", "granted another way")
+
+
+def test_checkability_is_judged_as_of_the_close():
+    """A stale that arrived after a decline does not undo it."""
+    f = tier_thread()
+    r = fold_one(
+        f,
+        close(f, CAROL, "receiver", 2, "declined", reason="no"),
+        event(f, "stale", HOST, "host", at=at(5), reason="later"),
+    )
+    assert (r.state, r.cause) == ("closed", "declined")
+    assert r.stale is None
+
+
+@pytest.mark.parametrize("cause", ["declined", "closed", "lifted", "library_added"])
+def test_a_persons_close_is_ignored(cause):
+    for f in (limit_thread(), filed(ALICE, "person"), publish_thread()):
+        assert fold_one(f, close(f, BOB, "person", 5, cause, reason="r", note="n")).state == "open"
+
+
+def test_a_sender_answering_their_own_request_is_ignored():
+    f = limit_thread()
+    assert fold_one(f, close(f, ALICE, "person", 5, "declined", reason="x")).state == "open"
+
+
+def test_the_sender_withdraws():
+    for f in (limit_thread(), filed(ALICE, "person")):
+        r = fold_one(f, close(f, ALICE, "person", 4, "withdrawn"))
+        assert (r.state, r.cause, r.closed_by, r.closed_at) == ("closed", "withdrawn", ALICE, at(4))
+
+
+@pytest.mark.parametrize(
+    ("who", "standing"), [(CAROL, "receiver"), (HOST, "host"), (BOB, "person")]
+)
+def test_a_withdrawal_by_anyone_but_the_sender_is_ignored(who, standing):
+    f = filed(ALICE, "person")
+    assert fold_one(f, close(f, who, standing, 4, "withdrawn")).state == "open"
+
+
+@pytest.mark.parametrize("cause", [None, "expired", "accepted", "live", "coffee"])
+def test_a_close_with_no_written_cause_is_ignored(cause):
+    f = filed(ALICE, "person")
+    r = fold_one(
+        f, close(f, HOST, "host", 4, cause, note="x"), close(f, CAROL, "receiver", 6, cause)
+    )
+    assert r.state == "open"
+
+
+@pytest.mark.parametrize("cause", st.WRITTEN_CAUSES)
+@pytest.mark.parametrize("thread", [limit_thread, tier_thread, publish_thread])
+def test_a_seeded_host_close_of_each_cause_lands(cause, thread):
+    f = thread(seeded=True)
+    r = fold_one(f, close(f, HOST, "host", 4, cause, reason="seed"))
+    assert (r.state, r.cause, r.closed_by, r.close_text) == ("closed", cause, HOST, "seed")
+
+
+def test_a_seeded_thread_is_closed_by_a_receiver_with_a_note_not_declined():
+    f = tier_thread(seeded=True)
+    assert fold_one(f, close(f, CAROL, "receiver", 4, "declined", reason="x")).state == "open"
+    assert fold_one(f, close(f, CAROL, "receiver", 4, "closed", note="x")).cause == "closed"
+    assert fold_one(f, close(f, CAROL, "receiver", 4, "lifted")).state == "open"
+
+
+# -- order (D3) ----------------------------------------------------------------
+
+
+def test_the_earliest_valid_close_by_arrival_wins():
+    f = limit_thread()
+    r = fold_one(
+        f,
+        close(f, DAVE, "receiver", 4, "declined", arrived=at(6), reason="late"),
+        close(f, HOST, "host", 5, "lifted", arrived=at(5), note="first"),
+    )
+    assert (r.cause, r.closed_by, r.close_text, r.closed_at) == ("lifted", HOST, "first", at(5))
+
+
+def test_an_invalid_earlier_close_does_not_block_a_valid_one():
     f = filed(ALICE, "person")
     r = fold_one(
         f,
-        event(f, "declined", DAVE, "receiver", at=at(4), arrived=at(6), reason="late"),
-        event(f, "accepted", CAROL, "receiver", at=at(5), arrived=at(5), reason="first"),
+        close(f, BOB, "person", 1, "closed", note="nope"),
+        close(f, CAROL, "receiver", 2, "declined", reason="not checkable"),
+        close(f, CAROL, "receiver", 3, "closed", note="done"),
     )
-    # Arrival decides the outcome, not the event's own time.
-    assert r.state == "accepted"
-    assert (r.decided_by, r.reason, r.decided_at) == (CAROL, "first", at(5))
+    assert (r.cause, r.close_text) == ("closed", "done")
 
 
-def test_unauthorised_earlier_outcome_does_not_block_the_authorised_one():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        event(f, "accepted", BOB, "person", at=at(1)),
-        event(f, "declined", CAROL, "receiver", at=at(2), reason="no"),
-    )
-    assert r.state == "declined"
-
-
-def test_decision_and_reply_before_their_filing_are_kept():
+def test_a_close_and_reply_before_their_filing_are_kept():
     f = filed(ALICE, "person", at=at(0), arrived=at(10))
-    decision = event(f, "accepted", CAROL, "receiver", at=at(5), arrived=at(6))
-    reply = event(f, "reply", CAROL, "receiver", at=at(4), arrived=at(7), text="on it")
-    # The fold sees them before the filing.
-    r = fold_one(decision, reply, f)
-    assert r.state == "accepted"
+    closing = close(f, CAROL, "receiver", 5, "closed", arrived=at(6), note="done")
+    reply = event(f, "reply", CAROL, "receiver", at=at(4), arrived=at(5), text="on it")
+    r = fold_one(closing, reply, f)
+    assert r.state == "closed"
     assert [m.text for m in r.thread] == ["on it"]
 
 
@@ -358,7 +571,7 @@ def test_thread_follows_entry_times_not_arrival():
     ]
 
 
-# -- thread ----------------------------------------------------------------------
+# -- thread (D5) ---------------------------------------------------------------
 
 
 def test_host_reply_carries_via():
@@ -367,15 +580,16 @@ def test_host_reply_carries_via():
     assert r.thread == (st.Message(author=HOST, at=at(2), text="from the host", via="host"),)
 
 
-def test_reply_after_an_answer_is_kept():
+def test_a_reply_after_the_close_is_ignored():
     f = filed(ALICE, "person")
     r = fold_one(
         f,
-        event(f, "declined", CAROL, "receiver", at=at(2), reason="no"),
+        event(f, "reply", CAROL, "receiver", at=at(1), text="looking"),
+        close(f, CAROL, "receiver", 2, "closed", note="done"),
         event(f, "reply", ALICE, "person", at=at(3), text="why?"),
     )
-    assert r.state == "declined"
-    assert [m.text for m in r.thread] == ["why?"]
+    assert r.state == "closed"
+    assert [m.text for m in r.thread] == ["looking"]
 
 
 def test_reply_by_a_stranger_is_ignored():
@@ -391,212 +605,208 @@ def test_reply_by_a_stranger_is_ignored():
 def test_seen_events_do_not_change_the_request():
     f = filed(ALICE, "person")
     r = fold_one(f, event(f, "seen", CAROL, "receiver", at=at(2)))
-    assert r.state == "waiting"
+    assert r.state == "open"
     assert r.thread == ()
 
 
-# -- feedback filings (D4) -------------------------------------------------------
+# -- Notices (D4, D17) ---------------------------------------------------------
 
 
-class _LightOnly(Mapping[str, Any]):
-    """A feedback body whose heavy fields fail the test when read."""
-
-    HEAVY = ("context", "scrollback", "refs")
-
-    def __init__(self, data: Mapping[str, Any]) -> None:
-        self._data = dict(data)
-
-    def __getitem__(self, key: str) -> Any:
-        if key in self.HEAVY:
-            raise AssertionError(f"the fold read the heavy field {key!r}")
-        return self._data[key]
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._data)
-
-    def __len__(self) -> int:
-        return len(self._data)
-
-
-def feedback(identity: str, *, stamped: bool, standing: str | None = "person") -> Entry:
-    body: dict[str, Any] = {
-        "id": "fb1",
-        "identity": identity,
-        "created_at": T0.isoformat(),
-        "channel": "record",
-        "excerpt": "the orbit plot is blank",
-        "text": "the orbit plot is blank since this morning",
-        "context": "HEAVY",
-        "scrollback": "HEAVY",
-        "refs": ["HEAVY"],
-    }
-    if stamped:
-        body["request_kind"] = "problem"
-    if standing is not None:
-        body["standing"] = standing
-    return _entry(identity, _LightOnly(body), at=T0, kind=KIND_FEEDBACK)
-
-
-def test_stamped_feedback_is_a_problem_filing():
-    fb = feedback(ALICE, stamped=True)
-    r = fold_one(fb)
-    assert r.id == fb.key
-    assert r.kind == "problem"
-    assert r.origin == "feedback"
-    assert r.sender == ALICE
-    assert r.title == "the orbit plot is blank"
-    assert r.text == "the orbit plot is blank since this morning"
-    assert r.subject_key is None
-    assert r.state == "waiting"
-
-
-def test_stamped_feedback_without_its_text_falls_back_to_the_excerpt():
-    body = {"excerpt": "short", "request_kind": "problem", "standing": "person"}
-    r = fold_one(_entry(ALICE, body, at=T0, kind=KIND_FEEDBACK))
-    assert (r.title, r.text) == ("short", "short")
-
-
-def test_unstamped_feedback_is_not_a_request():
-    assert st.fold([feedback(ALICE, stamped=False)], now=NOW) == {}
-
-
-def test_stamped_feedback_from_a_non_person_is_not_a_request():
-    assert st.fold([feedback(CARD, stamped=True, standing=None)], now=NOW) == {}
-
-
-def test_feedback_stamped_with_another_kind_is_not_a_request():
-    body = {"excerpt": "x", "request_kind": "notice", "standing": "receiver"}
-    assert st.fold([_entry(CAROL, body, at=T0, kind=KIND_FEEDBACK)], now=NOW) == {}
-
-
-def test_problem_from_feedback_takes_decisions():
-    fb = feedback(ALICE, stamped=True)
-    r = fold_one(fb, event(fb, "accepted", CAROL, "receiver", at=at(2)))
-    assert r.state == "accepted"
-
-
-def test_other_kinds_are_ignored():
-    other = _entry(
-        ALICE, {"event": "filed", "kind": "access", "standing": "person"}, at=T0, kind="audit"
-    )
-    assert st.fold([other], now=NOW) == {}
-
-
-# -- Notices (D17) ---------------------------------------------------------------
-
-
-def test_notice_withdrawn_by_a_second_receiver():
+@pytest.mark.parametrize(
+    ("who", "standing"), [(CAROL, "receiver"), (DAVE, "receiver"), (HOST, "host")]
+)
+def test_a_receiver_or_the_host_withdraws_a_notice(who, standing):
     n = filed(CAROL, "receiver", kind="notice")
-    r = fold_one(n, event(n, "withdrawn", DAVE, "receiver", at=at(5)))
-    assert r.state == "withdrawn"
-    assert (r.decided_by, r.closed_at) == (DAVE, at(5))
-
-
-def test_notice_withdrawn_by_the_host():
-    n = filed(CAROL, "receiver", kind="notice")
-    r = fold_one(n, event(n, "withdrawn", HOST, "host", at=at(5)))
-    assert r.state == "withdrawn"
+    r = fold_one(n, close(n, who, standing, 3, "withdrawn"))
+    assert (r.state, r.cause, r.closed_by) == ("closed", "withdrawn", who)
 
 
 def test_notice_withdrawal_by_a_person_is_ignored():
     n = filed(CAROL, "receiver", kind="notice")
-    r = fold_one(n, event(n, "withdrawn", ALICE, "person", at=at(5)))
-    assert r.state == "waiting"
+    assert fold_one(n, close(n, ALICE, "person", 3, "withdrawn")).state == "open"
 
 
 def test_notice_withdrawal_by_its_sender_who_lost_the_receiver_flag_is_ignored():
     n = filed(CAROL, "receiver", kind="notice")
-    r = fold_one(n, event(n, "withdrawn", CAROL, "person", at=at(5)))
-    assert r.state == "waiting"
+    assert fold_one(n, close(n, CAROL, "person", 3, "withdrawn")).state == "open"
 
 
-def test_notice_takes_no_decision():
+@pytest.mark.parametrize("cause", ["declined", "closed", "lifted", "library_added"])
+def test_a_notice_takes_no_answer_but_a_withdrawal(cause):
+    n = filed(CAROL, "receiver", kind="notice", seeded=True)
+    for f in (n, filed(CAROL, "receiver", kind="notice")):
+        r = fold_one(f, close(f, HOST, "host", 3, cause, reason="r", note="n"))
+        assert r.state == "open"
+
+
+def test_a_notice_takes_no_reply_and_no_issue():
     n = filed(CAROL, "receiver", kind="notice")
     r = fold_one(
         n,
-        event(n, "accepted", DAVE, "receiver", at=at(1)),
-        event(n, "declined", DAVE, "receiver", at=at(2), reason="x"),
-        event(n, "live", DAVE, "receiver", at=at(3)),
+        event(n, "reply", CAROL, "receiver", at=at(1), text="also"),
+        event(n, "reply", ALICE, "person", at=at(2), text="ok"),
+        event(n, "issue", CAROL, "receiver", at=at(3), title="t", body="b", labels=[]),
     )
-    assert r.state == "waiting"
-    assert r.decided_by is None
+    assert r.thread == () and r.issue is None
 
 
-def test_notice_closes_thirty_days_after_posting():
+def test_notice_expires_thirty_days_after_posting():
     n = filed(CAROL, "receiver", kind="notice")
-    just_before = T0 + st.NOTICE_LIFETIME - timedelta(seconds=1)
-    assert fold_one(n, now=just_before).state == "waiting"
+    assert fold_one(n, now=T0 + st.NOTICE_LIFETIME - timedelta(seconds=1)).state == "open"
     r = fold_one(n, now=T0 + st.NOTICE_LIFETIME)
-    assert r.state == "closed"
-    assert r.closed_at == T0 + timedelta(days=30)
+    assert (r.state, r.cause, r.closed_by, r.closed_at, r.close_text) == (
+        "closed",
+        "expired",
+        None,
+        T0 + st.NOTICE_LIFETIME,
+        None,
+    )
 
 
 def test_notice_withdrawn_before_expiry_stays_withdrawn():
     n = filed(CAROL, "receiver", kind="notice")
-    r = fold_one(n, event(n, "withdrawn", DAVE, "receiver", at=at(5)), now=T0 + timedelta(days=90))
-    assert r.state == "withdrawn"
+    r = fold_one(n, close(n, HOST, "host", 3, "withdrawn"), now=T0 + timedelta(days=90))
+    assert (r.cause, r.closed_by, r.closed_at) == ("withdrawn", HOST, at(3))
 
 
-def test_notice_withdrawn_after_expiry_reads_closed():
+def test_notice_withdrawn_after_expiry_reads_expired():
     n = filed(CAROL, "receiver", kind="notice")
-    late = T0 + timedelta(days=31)
-    r = fold_one(n, event(n, "withdrawn", DAVE, "receiver", at=late), now=T0 + timedelta(days=40))
-    assert r.state == "closed"
-    assert r.closed_at == T0 + timedelta(days=30)
+    late = T0 + st.NOTICE_LIFETIME + timedelta(days=1)
+    w = event(n, "closed", CAROL, "receiver", at=late, cause="withdrawn")
+    r = fold_one(n, w, now=late + timedelta(days=1))
+    assert (r.cause, r.closed_by, r.closed_at) == ("expired", None, T0 + st.NOTICE_LIFETIME)
 
 
-def test_waiting_request_never_expires():
+def test_an_open_request_never_expires():
     r = fold_one(filed(ALICE, "person"), now=T0 + timedelta(days=400))
-    assert r.state == "waiting"
+    assert r.state == "open"
 
 
-# -- mirror ------------------------------------------------------------------------
+# -- issue and posted (D1, D15) ------------------------------------------------
 
 
-def mirror(f: Entry, minutes: int, **body: Any) -> Entry:
-    return event(f, "mirror", RECORD_SERVICE_IDENTITY, None, at=at(minutes), **body)
+def issue(
+    f: Entry, minutes: int, who: str = CAROL, standing: str = "receiver", **body: Any
+) -> Entry:
+    body = {"title": f"draft {minutes}", "body": "what happened", "labels": ["bug"], **body}
+    return event(f, "issue", who, standing, at=at(minutes), **body)
 
 
-def test_mirror_opened_and_noted_outcomes():
-    f = filed(ALICE, "person")
-    r = fold_one(
-        f,
-        mirror(f, 1, status="ok", posted="opened", url="https://t/1"),
-        event(f, "accepted", CAROL, "receiver", at=at(2)),
-        mirror(f, 3, status="ok", posted="accepted", url="https://t/1"),
-        event(f, "live", CAROL, "receiver", at=at(4)),
-        mirror(f, 5, status="failed", posted="live", error="HTTP 502"),
-    )
-    assert r.mirror == {
-        "status": "failed",
-        "url": "https://t/1",
-        "error": "HTTP 502",
-        "noted": ["accepted"],
+def posted(i: Entry, minutes: int, f: Entry, **body: Any) -> Entry:
+    return event(f, "posted", RECORD_SERVICE_IDENTITY, None, at=at(minutes), issue=i.key, **body)
+
+
+def test_a_receivers_issue_stands_on_an_open_thread():
+    f = filed(ALICE, "person", kind="problem")
+    i = issue(f, 3, labels=["bug", "", 7, "ui"])
+    r = fold_one(f, i)
+    assert r.state == "open"
+    assert dict(r.issue) == {
+        "key": i.key,
+        "title": "draft 3",
+        "body": "what happened",
+        "labels": ("bug", "ui"),
+        "by": CAROL,
+        "at": at(3),
     }
+    assert r.posted is None
+    assert st.has_live_issue(r) is True
 
 
-def test_mirror_retry_after_failure_reads_ok():
+def test_the_host_may_write_an_issue():
+    f = filed(ALICE, "person")
+    assert fold_one(f, issue(f, 3, who=HOST, standing="host")).issue["by"] == HOST
+
+
+def test_an_issue_from_a_person_or_the_sender_is_ignored():
     f = filed(ALICE, "person")
     r = fold_one(
-        f,
-        mirror(f, 1, status="failed", posted="opened", error="timeout"),
-        mirror(f, 2, status="ok", posted="opened", url="https://t/9"),
+        f, issue(f, 1, who=ALICE, standing="person"), issue(f, 2, who=BOB, standing="person")
     )
-    assert r.mirror == {"status": "ok", "url": "https://t/9", "error": None, "noted": []}
+    assert r.issue is None and st.has_live_issue(r) is False
 
 
-def test_mirror_notes_an_outcome_once():
+def test_an_issue_after_the_close_is_ignored():
     f = filed(ALICE, "person")
+    r = fold_one(f, close(f, CAROL, "receiver", 2, "closed", note="done"), issue(f, 3))
+    assert r.issue is None
+
+
+def test_an_issue_before_the_close_stays_after_it():
+    f = filed(ALICE, "person")
+    i = issue(f, 2)
+    r = fold_one(f, i, close(f, CAROL, "receiver", 3, "closed", note="done"))
+    assert r.issue["key"] == i.key
+
+
+def test_the_first_issue_stands_while_it_is_live():
+    f = filed(ALICE, "person")
+    first, second = issue(f, 2), issue(f, 3, who=DAVE)
+    assert fold_one(f, first, second).issue["key"] == first.key
+    # A transient failure keeps the first one live: the pass retries it.
+    failing = posted(first, 2, f, error="HTTP 503", permanent=False)
+    r = fold_one(f, first, failing, second)
+    assert r.issue["key"] == first.key
+    assert dict(r.posted) == {"error": "HTTP 503", "permanent": False}
+    assert st.has_live_issue(r) is True
+
+
+def test_a_second_issue_is_accepted_only_after_a_permanent_failure():
+    f = filed(ALICE, "person")
+    first = issue(f, 2)
+    failed = posted(first, 3, f, error="HTTP 422 label missing", permanent=True)
+    r = fold_one(f, first, failed)
+    assert dict(r.posted) == {"error": "HTTP 422 label missing", "permanent": True}
+    assert st.has_live_issue(r) is False
+
+    second = issue(f, 4, title="again")
+    r = fold_one(f, first, failed, second)
+    assert r.issue["key"] == second.key and r.posted is None
+    assert st.has_live_issue(r) is True
+
+
+def test_a_permanent_failure_arriving_after_the_second_issue_does_not_admit_it():
+    f = filed(ALICE, "person")
+    first, second = issue(f, 2), issue(f, 3)
+    failed = posted(first, 4, f, error="HTTP 404", permanent=True)
+    assert fold_one(f, first, second, failed).issue["key"] == first.key
+
+
+def test_a_posted_url_stands_once_written():
+    f = filed(ALICE, "person")
+    i = issue(f, 2)
     r = fold_one(
         f,
-        mirror(f, 1, status="ok", posted="opened", url="u"),
-        mirror(f, 2, status="ok", posted="declined"),
-        mirror(f, 3, status="ok", posted="declined"),
+        i,
+        posted(i, 3, f, error="HTTP 502", permanent=False),
+        posted(i, 4, f, url="https://forge/issues/7"),
+        posted(i, 5, f, error="late", permanent=False),
     )
-    assert r.mirror["noted"] == ["declined"]
+    assert dict(r.posted) == {"url": "https://forge/issues/7"}
+    assert r.posted_at == at(4)
+    assert st.has_live_issue(r) is True
 
 
-# -- change (D34) ----------------------------------------------------------------
+@pytest.mark.parametrize(("who", "standing"), [(CAROL, "receiver"), (HOST, "host")])
+def test_posted_from_anyone_but_the_record_service_is_ignored(who, standing):
+    f = filed(ALICE, "person")
+    i = issue(f, 2)
+    forged = event(f, "posted", who, standing, at=at(3), issue=i.key, url="https://evil")
+    assert fold_one(f, i, forged).posted is None
+
+
+def test_posted_for_another_issue_key_is_ignored():
+    f = filed(ALICE, "person")
+    i = issue(f, 2)
+    other = event(f, "posted", RECORD_SERVICE_IDENTITY, None, at=at(3), issue="sp:x:y", url="u")
+    assert fold_one(f, i, other).posted is None
+
+
+def test_no_issue_means_no_live_issue():
+    assert st.has_live_issue(fold_one(filed(ALICE, "person"))) is False
+
+
+# -- prepared changes (D34) ----------------------------------------------------
 
 
 def change(f: Entry, minutes: int, **body: Any) -> Entry:
@@ -647,12 +857,12 @@ def test_skipped_and_closed_fold_once_and_never_alter_the_state():
     r = fold_one(
         f,
         change(f, 1, prepared="u", field="min_value", old=0, new=-3),
-        event(f, "declined", CAROL, "receiver", at=at(2), reason="no"),
+        event(f, "closed", CAROL, "receiver", at=at(2), cause="closed", note="no"),
         change(f, 3, error="HTTP 503"),
         change(f, 4, closed="closed"),
         change(f, 5, closed="was_merged"),
     )
-    assert r.state == "declined" and r.decided_by == CAROL and r.reason == "no"
+    assert (r.state, r.closed_by, r.close_text) == ("closed", CAROL, "no")
     assert r.change["closed"] == "closed"
     assert r.change["error"] is None
 
@@ -662,7 +872,7 @@ def test_the_last_skip_stands_with_its_holder():
     f = filed(ALICE, "person", kind="machine_data")
     held = change(f, 1, skipped="already prepared by request r1", held_by="r1")
     s = fold_one(f, held)
-    assert s.state == "waiting"
+    assert s.state == "open"
     assert s.change == {**NO_CHANGE, "skipped": "already prepared by request r1", "held_by": "r1"}
 
     t = fold_one(f, held, change(f, 2, skipped="the limits already admit 13.0"))
@@ -691,7 +901,7 @@ def test_a_change_event_from_anyone_but_the_record_service_is_ignored(identity, 
     forged = event(f, "change", identity, standing, at=at(1), prepared="https://evil/pull/1")
     r = fold_one(f, forged)
     assert r.change is None
-    assert r.state == "waiting"
+    assert r.state == "open"
 
 
 def test_change_values_of_the_wrong_type_are_dropped():
@@ -738,11 +948,9 @@ def test_notice_is_never_a_duplicate_even_with_a_key():
     assert st.duplicate_of(requests.values(), CAROL, "notice", "k") is None
 
 
-def test_answered_request_is_not_a_duplicate():
+def test_a_closed_request_is_not_a_duplicate():
     f = filed(ALICE, "person", kind="machine_data", subject_key="SR:BPM1")
-    requests = st.fold(
-        [f, event(f, "declined", CAROL, "receiver", at=at(1), reason="no")], now=NOW
-    ).values()
+    requests = st.fold([f, close(f, ALICE, "person", 1, "withdrawn")], now=NOW).values()
     assert st.duplicate_of(requests, ALICE, "machine_data", "SR:BPM1") is None
 
 
@@ -760,27 +968,57 @@ def test_unread_for_a_receiver_until_opened():
     assert st.unread_for(r, CAROL, [seen(f, CAROL, 1)]) is False
 
 
-def test_own_waiting_request_is_not_unread_for_its_sender():
+def test_own_open_request_is_not_unread_for_its_sender():
     f = filed(ALICE, "person")
     assert st.unread_for(fold_one(f), ALICE, []) is False
 
 
-def test_answer_marks_unread_for_the_sender_until_opened():
+def test_a_close_by_someone_else_marks_unread_for_the_sender_until_opened():
     f = filed(ALICE, "person")
-    r = fold_one(f, event(f, "accepted", CAROL, "receiver", at=at(5)))
+    r = fold_one(f, close(f, CAROL, "receiver", 5, "closed", note="done"))
     assert st.unread_for(r, ALICE, [seen(f, ALICE, 1)]) is True
     assert st.unread_for(r, ALICE, [seen(f, ALICE, 6)]) is False
+
+
+def test_own_withdrawal_marks_nothing_unread_for_the_sender():
+    f = filed(ALICE, "person")
+    r = fold_one(f, close(f, ALICE, "person", 5, "withdrawn"))
+    assert st.unread_for(r, ALICE, []) is False
+
+
+def test_a_lift_by_the_host_marks_unread_for_the_sender():
+    f = limit_thread()
+    r = fold_one(f, close(f, HOST, "host", 5, "lifted"))
+    assert st.unread_for(r, ALICE, [seen(f, ALICE, 1)]) is True
 
 
 def test_senders_reply_marks_unread_for_a_receiver_who_had_seen_it():
     f = filed(ALICE, "person")
     r = fold_one(
         f,
-        event(f, "declined", CAROL, "receiver", at=at(2), reason="no"),
-        event(f, "reply", ALICE, "person", at=at(8), text="why?"),
+        event(f, "reply", CAROL, "receiver", at=at(2), text="which channel?"),
+        event(f, "reply", ALICE, "person", at=at(8), text="SR01"),
     )
     assert st.unread_for(r, CAROL, [seen(f, CAROL, 3)]) is True
     assert st.unread_for(r, CAROL, [seen(f, CAROL, 9)]) is False
+
+
+def test_an_issue_and_its_posting_mark_unread():
+    f = filed(ALICE, "person")
+    i = issue(f, 4)
+    r = fold_one(f, i)
+    assert st.unread_for(r, ALICE, [seen(f, ALICE, 3)]) is True
+    assert st.unread_for(r, CAROL, [seen(f, CAROL, 3)]) is False  # her own issue
+    r = fold_one(f, i, posted(i, 6, f, url="https://forge/issues/1"))
+    assert st.unread_for(r, CAROL, [seen(f, CAROL, 5)]) is True
+    assert st.unread_for(r, CAROL, [seen(f, CAROL, 7)]) is False
+
+
+def test_a_stale_marks_unread():
+    f = tier_thread()
+    r = fold_one(f, event(f, "stale", HOST, "host", at=at(4), reason="off the roster"))
+    assert st.unread_for(r, ALICE, [seen(f, ALICE, 3)]) is True
+    assert st.unread_for(r, CAROL, [seen(f, CAROL, 5)]) is False
 
 
 def test_seen_by_someone_else_or_for_another_request_does_not_count():
@@ -796,3 +1034,9 @@ def test_notice_unread_for_every_person_until_opened():
     assert st.unread_for(r, ALICE, []) is True
     assert st.unread_for(r, BOB, [seen(n, BOB, 1)]) is False
     assert st.unread_for(r, CAROL, []) is False
+
+
+def test_a_notices_expiry_marks_nothing_unread():
+    n = filed(CAROL, "receiver", kind="notice")
+    r = fold_one(n, now=T0 + st.NOTICE_LIFETIME + timedelta(days=1))
+    assert st.unread_for(r, ALICE, [seen(n, ALICE, 1)]) is False

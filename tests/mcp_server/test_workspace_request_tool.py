@@ -3,12 +3,16 @@
 The record is :class:`tests.requests.test_submit.FoldRecord`: what one login
 writes to its spool folds into the requests its ``requests_list`` answers, with
 the standing each login has. The tool files through ``requests.submit`` under
-the login whose spool it is given, with origin ``agent``.
+the login whose spool it is given, with origin ``agent``. It attaches no
+session (D10), and a Machine data request with an asked value is classified
+against the built limits at filing (D8), so it is checkable at a start exactly
+when those limits refuse the value liftably.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -34,6 +38,8 @@ def _record_on(monkeypatch, tmp_path):
     monkeypatch.delenv(c.RECORD_OFF_ENV, raising=False)
     monkeypatch.setattr(submit, "READ_BACK_PAUSE_S", 0.0)
     use_stamp_dir(monkeypatch, tmp_path / "state")
+    # No limits file unless a test writes one: nothing is liftable (D8).
+    monkeypatch.setattr(tool, "built_limits", lambda: None)
 
 
 @pytest.fixture
@@ -53,6 +59,9 @@ def _error(exc: pytest.ExceptionInfo) -> dict:
 
 
 _CALLS = iter(range(1_000_000))
+
+#: The real limits loader, taken before the autouse fixture stubs it per test.
+_BUILT_LIMITS = tool.built_limits
 
 
 async def _file(**kwargs):
@@ -93,7 +102,8 @@ async def test_files_under_the_acting_login_with_origin_agent(monkeypatch, root)
         subject_key="SR:BPM1:X",
     )
 
-    assert answer["state"] == st.STATE_WAITING
+    assert answer["state"] == st.STATE_OPEN
+    assert answer["checkable"] is None
     assert answer["duplicate"] is False
     assert answer["kind"] == st.KIND_MACHINE_DATA
     [line] = spool_lines(root / ALICE)
@@ -106,7 +116,7 @@ async def test_files_under_the_acting_login_with_origin_agent(monkeypatch, root)
 
 
 @pytest.mark.asyncio
-async def test_a_waiting_request_of_the_same_subject_is_answered_not_filed_twice(monkeypatch, root):
+async def test_an_open_request_of_the_same_subject_is_answered_not_filed_twice(monkeypatch, root):
     _as(monkeypatch, root, ALICE)
     first = await _file(subject_key="SR:BPM1:X")
     second = await _file(subject_key="SR:BPM1:X", title="Again")
@@ -120,7 +130,7 @@ async def test_a_waiting_request_of_the_same_subject_is_answered_not_filed_twice
 async def test_a_receiver_files_like_anyone(monkeypatch, root):
     _as(monkeypatch, root, CAROL)
     answer = await _file(kind=st.KIND_PROBLEM, title="The plot tool crashed")
-    assert answer["state"] == st.STATE_WAITING
+    assert answer["state"] == st.STATE_OPEN
 
 
 # ---------------------------------------------------------------------------
@@ -207,10 +217,11 @@ async def test_it_cannot_post_a_notice_even_for_a_receiver(monkeypatch, root):
     assert spool_lines(root / CAROL) == []
 
 
-def test_it_offers_no_reply_or_decision():
+def test_it_offers_no_reply_close_or_attach():
     """The tool has one verb: its parameters are a filing's, nothing else.
 
-    The one extra parameter is the confirmation field the approval prompt sets (D20).
+    The one extra parameter is the confirmation field the approval prompt sets
+    (D20); there is no session to attach (D10).
     """
     import inspect
 
@@ -412,3 +423,181 @@ async def test_the_server_registers_the_tool_only_where_the_render_offers_it(con
     assert workspace_server.register_request_tool(server, config) is offered
     names = {t.name for t in await server.list_tools()}
     assert (tool.TOOL_NAME in names) is offered
+
+
+# ---------------------------------------------------------------------------
+# No session is attached (D10)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", tool.AGENT_KINDS)
+@pytest.mark.asyncio
+async def test_no_filing_attaches_a_session(monkeypatch, root, kind):
+    _as(monkeypatch, root, ALICE)
+    await _file(kind=kind, title=f"A {kind} request")
+    [line] = spool_lines(root / ALICE)
+    assert c.REQUEST_SESSION_FIELD not in line["body"]
+
+
+# ---------------------------------------------------------------------------
+# A Machine data request is classified against the built limits (D8)
+# ---------------------------------------------------------------------------
+
+_LIMITS_DB = {
+    "SR:HCM1:SP": {"min_value": -10.0, "max_value": 10.0, "max_step": 0.5, "writable": True},
+    "SR:HCM1:RB": {"min_value": -10.0, "max_value": 10.0, "writable": False},
+}
+
+
+def _real_limits(monkeypatch, tmp_path: Path, db: dict | None = _LIMITS_DB) -> None:
+    """The tool reads a real limits file through the real loader."""
+    from osprey_connectors.control_system import mapping_config_lookup
+
+    path = tmp_path / "channel_limits.json"
+    if db is not None:
+        path.write_text(json.dumps(db), encoding="utf-8")
+    config = {"control_system": {"limits_checking": {"database_path": str(path)}}}
+    monkeypatch.setattr(tool, "built_limits", lambda: _BUILT_LIMITS(mapping_config_lookup(config)))
+
+
+@pytest.mark.parametrize(
+    ("subject", "value", "violation"),
+    [
+        ("SR:HCM1:SP", 14.5, "MAX_EXCEEDED"),
+        ("SR:HCM1:SP", -12, "MIN_EXCEEDED"),
+        ("SR:HCM1:RB", 1.0, "READ_ONLY_CHANNEL"),
+        ("SR:HCM9:SP", 1.0, "UNLISTED_CHANNEL"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_real_out_of_limits_filing_is_start_checkable(
+    monkeypatch, root, tmp_path, subject, value, violation
+):
+    """The obligation: an out-of-limits value filed through the tool reads ``start``."""
+    record = _as(monkeypatch, root, ALICE)
+    _real_limits(monkeypatch, tmp_path)
+    answer = await _file(
+        title=f"Write {value} to {subject}",
+        subject_key=subject,
+        facts={tool.ATTEMPTED_VALUE_FACT: value},
+    )
+
+    assert answer["checkable"] == st.CHECK_START
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["facts"] == {
+        st.FACT_ASKED_VALUE: value,
+        st.FACT_CHANNEL: subject,
+        st.FACT_VIOLATION: violation,
+    }
+    [request] = st.fold(record.entries(), now=datetime.now(UTC)).values()
+    assert st.checkable(request) == st.CHECK_START
+
+
+@pytest.mark.parametrize("value", [9.9, 10.0, -10.0, 0])
+@pytest.mark.asyncio
+async def test_a_value_the_limits_admit_is_filed_but_not_checkable(
+    monkeypatch, root, tmp_path, value
+):
+    """A step size is never judged at filing: 9.9 from any readback is admitted here."""
+    _as(monkeypatch, root, ALICE)
+    _real_limits(monkeypatch, tmp_path)
+    answer = await _file(subject_key="SR:HCM1:SP", facts={tool.ATTEMPTED_VALUE_FACT: value})
+    assert answer["checkable"] is None
+    [line] = spool_lines(root / ALICE)
+    assert st.FACT_VIOLATION not in line["body"]["facts"]
+    assert line["body"]["facts"][st.FACT_CHANNEL] == "SR:HCM1:SP"
+
+
+@pytest.mark.asyncio
+async def test_with_no_limits_file_nothing_is_liftable(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+    answer = await _file(subject_key="SR:HCM1:SP", facts={tool.ATTEMPTED_VALUE_FACT: 99.0})
+    assert answer["checkable"] is None
+    [line] = spool_lines(root / ALICE)
+    assert st.FACT_VIOLATION not in line["body"]["facts"]
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {tool.ATTEMPTED_VALUE_FACT: 9.0, "violation_type": "MAX_EXCEEDED"},
+        {"violation_type": "UNLISTED_CHANNEL"},
+    ],
+    ids=["admitted-value", "no-asked-value"],
+)
+@pytest.mark.asyncio
+async def test_the_agent_cannot_name_the_violation_itself(monkeypatch, root, tmp_path, facts):
+    """Only the server's classification is filed; a claimed one makes nothing checkable."""
+    _as(monkeypatch, root, ALICE)
+    _real_limits(monkeypatch, tmp_path)
+    answer = await _file(subject_key="SR:HCM1:SP", facts=facts)
+    assert answer["checkable"] is None
+    [line] = spool_lines(root / ALICE)
+    assert st.FACT_VIOLATION not in line["body"]["facts"]
+
+
+@pytest.mark.asyncio
+async def test_the_channel_fact_is_the_subject_key(monkeypatch, root, tmp_path):
+    _as(monkeypatch, root, ALICE)
+    _real_limits(monkeypatch, tmp_path)
+    await _file(
+        subject_key="SR:HCM1:SP",
+        facts={"channel": "SR:OTHER", tool.ATTEMPTED_VALUE_FACT: 14.5},
+    )
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["facts"][st.FACT_CHANNEL] == "SR:HCM1:SP"
+    assert line["body"]["facts"][st.FACT_VIOLATION] == "MAX_EXCEEDED"
+
+
+@pytest.mark.asyncio
+async def test_another_kind_never_reads_the_limits(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+
+    def unread():
+        raise AssertionError("the limits were read for a request that names no asked value")
+
+    monkeypatch.setattr(tool, "built_limits", unread)
+    await _file(kind=st.KIND_PROBLEM, title="Odd", facts={tool.ATTEMPTED_VALUE_FACT: 1.0})
+    await _file(title="Add a channel", facts={"channel": "SR:NEW"})
+    assert len(spool_lines(root / ALICE)) == 2
+
+
+@pytest.mark.parametrize("db", [None, {"SR:X": {"min_value": 0}}], ids=["missing", "malformed"])
+def test_an_unreadable_limits_file_is_no_limits(tmp_path, db):
+    from osprey_connectors.control_system import mapping_config_lookup
+
+    path = tmp_path / "channel_limits.json"
+    if db is not None:
+        path.write_text(json.dumps(db), encoding="utf-8")
+    config = {"control_system": {"limits_checking": {"database_path": str(path)}}}
+    assert _BUILT_LIMITS(mapping_config_lookup(config)) is None
+
+
+def test_no_configured_limits_file_is_no_limits():
+    from osprey_connectors.control_system import mapping_config_lookup
+
+    assert _BUILT_LIMITS(mapping_config_lookup({})) is None
+
+
+def test_a_limits_file_is_read_by_channel(tmp_path):
+    from osprey_connectors.control_system import mapping_config_lookup
+
+    path = tmp_path / "channel_limits.json"
+    path.write_text(json.dumps(_LIMITS_DB), encoding="utf-8")
+    config = {"control_system": {"limits_checking": {"database_path": str(path)}}}
+    limits = _BUILT_LIMITS(mapping_config_lookup(config))
+    assert set(limits) == set(_LIMITS_DB)
+    assert limits["SR:HCM1:SP"].max_value == 10.0
+
+
+# ---------------------------------------------------------------------------
+# The agent is told what closes a request
+# ---------------------------------------------------------------------------
+
+
+def test_the_description_says_who_closes_a_request():
+    doc = " ".join((tool.request_file.__doc__ or "").split())
+    assert "a receiver closes it" in doc
+    assert "checkable" in doc
+    for retired in ("decide", "waiting", "accept", "until an admin answers", "live"):
+        assert retired not in doc.lower(), retired

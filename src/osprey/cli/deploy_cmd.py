@@ -768,8 +768,9 @@ def up_verb(
         if failed_step is not None:
             _end_on_failed_step(failed_step)
 
-    # The stack is up: the requests its limits now admit are answered. Never
-    # fails the start.
+    # The stack is up: close the requests this build lifts (limits that admit
+    # the asked value, a roster tier that now writes) and mark stale the access
+    # requests nothing can lift any more. Never fails the start.
     from osprey.cli.requests_cmd import answer_after_start
 
     answer_after_start(repo_root)
@@ -1008,8 +1009,8 @@ def restart_verb(
         if failed_step is not None:
             _end_on_failed_step(failed_step)
 
-    # As after `up`: the requests the limits now admit are answered. Never
-    # fails the restart.
+    # As after `up`: close the requests this build lifts and mark stale the
+    # access requests nothing can lift any more. Never fails the restart.
     from osprey.cli.requests_cmd import answer_after_start
 
     answer_after_start(repo_root)

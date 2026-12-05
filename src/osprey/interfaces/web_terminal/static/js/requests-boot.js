@@ -151,7 +151,9 @@ function paintRow() {
     badge.hidden = n === 0;
     badge.textContent = n === 0 ? '' : String(n);
   }
-  const what = state.newest && state.newest.cause === 'waiting' ? 'waiting' : 'new';
+  // A receiver counts open threads (cause `waiting`); a sender, closes and
+  // replies not yet read; everyone, unread Notices.
+  const what = state.newest && state.newest.cause === 'waiting' ? 'open' : 'new';
   const detail =
     n === 0 ? 'Requests to and from the people who run this deployment' : `${n} ${what}`;
   row.setAttribute('aria-label', n === 0 ? 'Requests' : `Requests, ${n} ${what}`);

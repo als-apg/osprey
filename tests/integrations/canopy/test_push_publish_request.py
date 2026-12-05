@@ -1,11 +1,14 @@
-"""The host review writes its outcome on the push's Publish request (D21).
+"""The host review closes the push's Publish request (D19, D24).
 
 A push a person confirmed filed a Publish request in the login's spool with
 the push id as subject key. When ``push accept`` or ``push reject`` finishes,
 the one request whose sender is the push's login and whose subject key is the
-push id gets ``accepted`` or ``declined`` under the host identity, marked
-``via: host``. A push with no request is reviewed as before, and a failure to
-write the outcome never fails the review.
+push id is closed under the host identity, marked ``via: host``: accept writes
+``closed{cause: library_added}``, reject ``closed{cause: library_rejected,
+reason}``, both through ``filing.close_by_host``. A push with no request is
+reviewed as before, and a failure to write the outcome never fails the review.
+An accept of a push whose request is already closed is refused, with the
+cause in the line.
 
 The review runs on ``test_push_show``'s harness; the record is a fake client
 answering a canned listing, and the outcome lands in the host identity's real
@@ -57,7 +60,7 @@ class FakeRecordClient(_ReadsFake):
 
 
 def _publish(sender: str = PUSHER, rid: str | None = RID, **fields: Any) -> dict[str, Any]:
-    """A waiting Publish request as the record lists it."""
+    """An open Publish request as the record lists it."""
     data: dict[str, Any] = {
         "id": c.spool_key(sender, f"e-{sender}-{rid}"),
         "kind": "publish",
@@ -69,18 +72,35 @@ def _publish(sender: str = PUSHER, rid: str | None = RID, **fields: Any) -> dict
         "facts": {"panel": "rf/view"},
         "subject_key": rid,
         "client_token": None,
-        "state": "waiting",
-        "decided_by": None,
-        "decided_at": None,
-        "reason": None,
+        "state": "open",
+        "cause": None,
+        "closed_by": None,
         "closed_at": None,
+        "close_text": None,
+        "checkable": "canopy",
+        "stale": None,
+        "session_attached": False,
         "thread": [],
-        "mirror": None,
+        "issue": None,
+        "posted": None,
         "seeded": False,
+        "change": None,
         "unread": False,
     }
     data.update(fields)
     return data
+
+
+def _closed(cause: str, by: str, text: str | None = None) -> dict[str, Any]:
+    """The wire fields of a Publish request closed by *cause*."""
+    return {
+        "state": "closed",
+        "cause": cause,
+        "closed_by": by,
+        "closed_at": FILED_AT,
+        "close_text": text,
+        "checkable": "canopy",
+    }
 
 
 def _client(*requests: dict[str, Any]) -> FakeRecordClient:
@@ -179,7 +199,7 @@ def _reject(deployment: Path, capsys, reason: str = "wrong target") -> tuple[int
 # ---------------------------------------------------------------------------
 
 
-def test_an_accepted_push_accepts_its_request_under_the_host(
+def test_an_accepted_push_closes_its_request_as_added_under_the_host(
     deployment, record, capsys, monkeypatch
 ):
     request = _publish()
@@ -191,14 +211,17 @@ def test_an_accepted_push_accepts_its_request_under_the_host(
     [line] = _host_lines(deployment)
     assert line["kind"] == c.KIND_REQUEST
     body = line["body"]
-    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_ACCEPTED
+    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+    assert body[c.REQUEST_CAUSE_FIELD] == "library_added"
     assert body[c.REQUEST_VIA_FIELD] == "host"
     assert body[c.REQUEST_ID_FIELD] == request["id"]
     assert "reason" not in body
-    assert f"Publish request {request['id']} is accepted" in err
+    assert f"Publish request {request['id']} is closed: library_added" in err
 
 
-def test_a_rejected_push_declines_its_request_with_the_reason(fake, deployment, record, capsys):
+def test_a_rejected_push_closes_its_request_as_rejected_with_the_reason(
+    fake, deployment, record, capsys
+):
     fake.volume(PUSHER)
     request = _publish()
     record(_client(request))
@@ -209,10 +232,12 @@ def test_a_rejected_push_declines_its_request_with_the_reason(fake, deployment, 
     assert f"rejected {PUSHER}/{RID}" in out
     [line] = _host_lines(deployment)
     body = line["body"]
-    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_DECLINED
+    assert body[c.REQUEST_EVENT_FIELD] == c.REQUEST_CLOSED
+    assert body[c.REQUEST_CAUSE_FIELD] == "library_rejected"
     assert body[c.REQUEST_VIA_FIELD] == "host"
     assert body[c.REQUEST_ID_FIELD] == request["id"]
     assert body["reason"] == "wrong target"
+    assert f"Publish request {request['id']} is closed: library_rejected" in err
     # The review itself is logged exactly as before.
     [entry] = accept_harness.log_entries(deployment)
     assert entry["decision"] == "rejected"
@@ -221,7 +246,7 @@ def test_a_rejected_push_declines_its_request_with_the_reason(fake, deployment, 
 def test_the_outcome_line_is_the_line_osprey_requests_writes(
     deployment, record, capsys, monkeypatch, tmp_path
 ):
-    """The same event ``filing.decide`` writes for a host answer, byte for byte in its body."""
+    """The same event ``filing.close_by_host`` writes, byte for byte in its body."""
     request = _publish()
     record(_client(request))
     _accept(deployment, capsys, monkeypatch)
@@ -229,13 +254,8 @@ def test_the_outcome_line_is_the_line_osprey_requests_writes(
 
     expected_dir = tmp_path / "expected"
     listing = submit.read_listing(_client(request), wait=c.Drain())
-    filing.decide(
-        listing.requests[0],
-        "accepted",
-        None,
-        caller_is_receiver=True,
-        via="host",
-        target=filing.Target(spool_dir=expected_dir),
+    filing.close_by_host(
+        listing.requests[0], "library_added", None, target=filing.Target(spool_dir=expected_dir)
     )
     [expected] = [
         json.loads(raw)
@@ -329,7 +349,7 @@ def test_a_failed_outcome_write_leaves_the_review_done(deployment, record, capsy
     def broken(*_a: Any, **_k: Any) -> None:
         raise OSError("spool is read-only")
 
-    monkeypatch.setattr(filing, "decide", broken)
+    monkeypatch.setattr(filing, "close_by_host", broken)
 
     code, _out, err = _accept(deployment, capsys, monkeypatch)
 
@@ -341,9 +361,9 @@ def test_a_failed_outcome_write_leaves_the_review_done(deployment, record, capsy
 
 def test_a_rejected_review_survives_a_failed_outcome_write(fake, deployment, record, capsys):
     fake.volume(PUSHER)
-    record(_client(_publish(state="declined", decided_by=HOST, reason="earlier")))
+    record(_client(_publish(**_closed("library_rejected", HOST, "earlier"))))
 
-    # The request is no longer waiting: decide refuses, the review still stands.
+    # The request is already closed: close_by_host refuses, the review still stands.
     code, _out, err = _reject(deployment, capsys)
 
     assert code == refusals.EXIT_OK
@@ -431,7 +451,7 @@ def test_a_refused_review_writes_no_outcome(deployment, record, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# A declined or withdrawn request refuses the accept
+# A closed request refuses the accept, its cause in the line
 # ---------------------------------------------------------------------------
 
 
@@ -474,7 +494,7 @@ _STAYS = f"The push stays pending; reject {PUSHER}/{RID} to close it."
     ("request_fields", "expected"),
     [
         (
-            {"state": "declined", "decided_by": "alice", "reason": "duplicates rf/main"},
+            _closed("declined", "alice", "duplicates rf/main"),
             [
                 "Not accepted: request {id} was declined by alice.",
                 "Reason: duplicates rf/main",
@@ -483,7 +503,7 @@ _STAYS = f"The push stays pending; reject {PUSHER}/{RID} to close it."
             ],
         ),
         (
-            {"state": "declined", "decided_by": "alice", "reason": None},
+            _closed("declined", "alice"),
             [
                 "Not accepted: request {id} was declined by alice.",
                 "Nothing was added to the library.",
@@ -491,15 +511,48 @@ _STAYS = f"The push stays pending; reject {PUSHER}/{RID} to close it."
             ],
         ),
         (
-            {"state": "withdrawn", "decided_by": PUSHER},
+            _closed("withdrawn", PUSHER),
             [
                 "Not accepted: request {id} was withdrawn by its sender.",
                 "Nothing was added to the library.",
                 _STAYS,
             ],
         ),
+        (
+            _closed("library_added", HOST),
+            [
+                "Not accepted: request {id} is already closed: library_added.",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
+        (
+            _closed("library_rejected", HOST, "wrong target"),
+            [
+                "Not accepted: request {id} is already closed: library_rejected.",
+                "Reason: wrong target",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
+        (
+            _closed("closed", "alice", "handled on the phone"),
+            [
+                "Not accepted: request {id} is already closed: closed.",
+                "Note: handled on the phone",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
     ],
-    ids=["declined", "declined-no-reason", "withdrawn"],
+    ids=[
+        "declined",
+        "declined-no-reason",
+        "withdrawn",
+        "library-added",
+        "library-rejected",
+        "closed",
+    ],
 )
 def test_a_closed_request_refuses_the_accept_and_changes_nothing(
     deployment, staged, record, capsys, request_fields, expected
@@ -524,14 +577,15 @@ def test_a_closed_request_refuses_the_accept_and_changes_nothing(
 @pytest.mark.parametrize(
     ("request_fields", "outcome_line"),
     [
-        ({}, "is accepted"),
-        ({"thread": [{"author": "alice", "at": FILED_AT, "text": "which ring?"}]}, "is accepted"),
-        ({"state": "accepted", "decided_by": "alice"}, "was not updated"),
-        ({"state": "live", "decided_by": "alice", "closed_at": FILED_AT}, "was not updated"),
+        ({}, "is closed: library_added"),
+        (
+            {"thread": [{"author": "alice", "at": FILED_AT, "text": "which ring?"}]},
+            "is closed: library_added",
+        ),
     ],
-    ids=["waiting", "replied", "accepted", "live"],
+    ids=["open", "replied"],
 )
-def test_an_open_or_accepted_request_lets_the_accept_go_on(
+def test_an_open_request_lets_the_accept_go_on(
     deployment, staged, record, capsys, request_fields, outcome_line
 ):
     record(_client(_publish(**request_fields)))
@@ -555,7 +609,7 @@ def test_with_no_request_the_accept_goes_on(deployment, staged, record, capsys):
 
 
 def test_another_logins_closed_request_does_not_refuse(deployment, staged, record, capsys):
-    record(_client(_publish(sender="alice", state="declined", decided_by="carol")))
+    record(_client(_publish(sender="alice", **_closed("declined", "carol", "no"))))
 
     code, _out, err = _real_accept(deployment, staged, capsys)
 
@@ -569,7 +623,7 @@ def test_with_requests_off_a_closed_request_is_not_read(
     _configure(_base_deployment, requests_on=False)
     fake.volume(PUSHER)
     digest = _stage_push(_base_deployment, monkeypatch)
-    record(_client(_publish(state="declined", decided_by="alice")))
+    record(_client(_publish(**_closed("declined", "alice", "no"))))
 
     code, _out, err = _real_accept(_base_deployment, digest, capsys)
 
@@ -598,7 +652,7 @@ def test_a_record_that_cannot_be_read_lets_the_accept_go_on(
 
 def test_reject_of_a_withdrawn_request_is_unchanged(fake, deployment, record, capsys):
     fake.volume(PUSHER)
-    record(_client(_publish(state="withdrawn", decided_by=PUSHER)))
+    record(_client(_publish(**_closed("withdrawn", PUSHER))))
 
     code, out, _err = _reject(deployment, capsys)
 

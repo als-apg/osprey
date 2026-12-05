@@ -68,3 +68,25 @@ def test_the_rule_is_unchanged_around_the_guidance():
     before, rest = with_tool.split(HEADING, 1)
     after = "## Data Integrity" + rest.split("## Data Integrity", 1)[1]
     assert (before + after).split() == _render().split()
+
+
+def _section() -> str:
+    rule = _render(**{REQUEST_TOOL_KEY: True})
+    return " ".join(rule.split(HEADING, 1)[1].split("\n## ", 1)[0].split())
+
+
+def test_the_guidance_says_what_closes_a_request():
+    """A start closes a limit request with channel and value; a receiver closes the rest."""
+    section = _section()
+    assert "A limit request needs the channel and the value" in section
+    assert "a start that admits the value closes the request on its own" in section
+    assert "stays open until a deployment admin closes it with a note" in section
+    assert "`checkable`" in section
+
+
+@pytest.mark.parametrize(
+    "retired",
+    ["until an admin answers", "accept", "answers", "decide", "waiting", "mark live", "is live"],
+)
+def test_the_guidance_uses_no_retired_request_words(retired):
+    assert retired not in _section().lower()

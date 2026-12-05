@@ -68,14 +68,17 @@ and not by the user. When the user needs one of these:
   the asked value are reason enough to offer. No refused write is needed first.
 - File only after the user says yes. The terminal then shows them the whole
   request to confirm. One request per need: kind `machine_data` for limits or
-  a missing channel (the channel as `subject_key`, the asked value in `facts`),
-  `access` for a tier or panel, `environment` for a package, `problem` for
-  something broken.
-- For a value the limits exclude, pass the channel as `subject_key` and the
-  asked value as the fact `attempted_value`, a number. With both, the limits
-  change can be prepared for the admins.
-- Never present a request as a way around a refusal. Until an admin answers,
-  the refusal stands.
+  a missing channel, `access` for a tier or panel, `environment` for a
+  package, `problem` for something broken.
+- A limit request needs the channel and the value: pass the channel as
+  `subject_key` and the asked value as the fact `attempted_value`, a number.
+  With both, the limits change can be prepared, and a start that admits the
+  value closes the request on its own.
+- Any other request stays open until a deployment admin closes it with a
+  note. The `checkable` the tool returns says which of the two it is; tell
+  the user.
+- Never present a request as a way around a refusal. While the request is
+  open, the refusal stands.
 
 {% endif %}
 ## Data Integrity

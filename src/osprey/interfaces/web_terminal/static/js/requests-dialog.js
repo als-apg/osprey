@@ -4,49 +4,58 @@
  * The list of the caller's requests (a receiver's: every request) and one
  * request read in full, on the design system's list/detail shell
  * (`/design-system/js/list-detail-dialog.js`). Rows carry the kind, title,
- * sender, age, state and the unread mark; the detail shows the origin line,
- * the facts, a Problem's session context, a Machine data request's prepared
- * limit change, the mirror line, the thread, and a foot with one sentence and
- * the actions the caller may take.
+ * sender, age, state and the unread mark, grouped Open, Closed and Notices.
+ * The detail shows the origin line, the facts, the attached session, a
+ * Machine data request's prepared limit change, the issue line, the thread,
+ * and a foot with what closes the thread (or how it closed) and the actions
+ * the caller may take.
  *
  * Load-bearing properties, each easy to undo by accident:
  *
- *   1. THE SERVER DECIDES WHO MAY ACT. Which actions show follows the list
- *      answer's `caller_is_receiver` and the request's `sender` compared with
- *      the caller's login, nothing else. The routes enforce the same rules;
+ *   1. THE SERVER DECIDES WHO MAY ACT. Which actions show is `callerMay` over
+ *      the request's fields and the list answer's `caller_is_receiver` and
+ *      `tracker_configured`, nothing else. The routes enforce the same rules;
  *      a button shown here never grants anything.
  *   2. OPENING MARKS SEEN. Selecting an unread row posts `seen` and clears
  *      the mark once the server took it.
- *   3. A LOST DECISION REDRAWS. A 409 `already_answered` carries the standing
+ *   3. A LOST ANSWER REDRAWS. A 409 `already_answered` carries the standing
  *      request; the detail redraws from it and says it was already answered.
  *   4. TYPED TEXT SURVIVES. The reply field's text is kept per request, so a
- *      failed write or a redraw does not lose it.
- *   5. THE FORM SITS IN THE DETAIL PANE. New request (every person) and New
- *      notice (a receiver only, D18) in the head open the filing form of
+ *      failed write or a redraw does not lose it. Decline takes its reason and
+ *      Close its note from the same field, and neither is sent without one.
+ *   5. A CLOSED THREAD IS READ-ONLY. It shows how it closed and takes no
+ *      reply and no action.
+ *   6. THE SESSION IS READ ON DEMAND. Only a thread whose sender attached a
+ *      session reads `/session`, once per request, when it is first drawn; a
+ *      thread without one draws no session block.
+ *   7. THE FORM SITS IN THE DETAIL PANE. New request (every person) and New
+ *      notice (a receiver only) in the head open the filing form of
  *      `requests-form.js` with no row selected; selecting a row closes it. A
- *      send opens the request that landed, or the waiting one it duplicates.
+ *      send opens the request that landed, or the open one it duplicates.
  *
- * Transport lives in `requests-client.js`; this module owns the DOM only. The
- * prepared change's block is drawn by `requests-change.js`.
+ * Transport and every line of copy live in `requests-client.js`; this module
+ * owns the DOM only. The prepared change, the issue line and the attached
+ * session are drawn by `requests-change.js`; the Draft with agent panel, shown
+ * in the body exactly when `callerMay` offers `draft`, by `requests-draft.js`.
  */
 
 import { openListDetailDialog } from '/design-system/js/list-detail-dialog.js';
-import { icon as buildIcon } from '/design-system/js/icons.js';
 import { renderState } from '/design-system/js/panel-state.js';
 
 import {
   ACTION_LABELS,
   ALREADY_ANSWERED,
-  CHANGE_PREPARED,
+  CLOSED,
   EMPTY_DETAIL,
   EMPTY_DETAIL_PERSON,
   NOTICE,
-  PRIMARY_ACTIONS,
+  OPEN,
   ORIGIN_LINES,
-  PROBLEM,
-  SAY_DECLINE_NEEDS_REASON,
-  WAITING,
+  PRIMARY_ACTIONS,
+  SAY_CLOSE,
+  SAY_DECLINE,
   callerMay,
+  causeLine,
   createRequestsClient,
   factLabel,
   factText,
@@ -56,7 +65,8 @@ import {
   stamp,
   when,
 } from './requests-client.js';
-import { changeBlock, changeMark, externalLink, openLink } from './requests-change.js';
+import { changeBlock, changeMark, issueBlock, openLink, sessionBlock } from './requests-change.js';
+import { createDraftPanel, postingLine } from './requests-draft.js';
 import { SAY_DUPLICATE, createFormSlot, headControls } from './requests-form.js';
 
 /**
@@ -86,6 +96,8 @@ import { SAY_DUPLICATE, createFormSlot, headControls } from './requests-form.js'
  * @property {() => boolean} close
  */
 
+/** @typedef {import('./requests-change.js').SessionRead} SessionRead */
+
 /** @type {RequestsDialog | null} the dialog open now, if any */
 let active = null;
 
@@ -97,6 +109,12 @@ let active = null;
 export function activeRequestsDialog() {
   return active && active.api.isOpen() ? active : null;
 }
+
+/** Foot actions whose text goes with the write, and the line each says without one. */
+const NEEDS_TEXT = /** @type {Record<string, string>} */ ({
+  decline: SAY_DECLINE,
+  close: SAY_CLOSE,
+});
 
 /**
  * Open the Requests dialog.
@@ -112,9 +130,11 @@ export function openRequestsDialog(options = {}) {
   let listing = null;
   /** @type {Map<string, Record<string, any>>} each request as last read */
   const byId = new Map();
+  /** @type {Map<string, SessionRead>} each attached session as read */
+  const sessions = new Map();
   /** @type {Map<string, string>} typed reply text per request */
   const drafts = new Map();
-  /** @type {Map<string, string>} a line that replaces the foot's sentence once */
+  /** @type {Map<string, string>} a line that replaces the foot's lines once */
   const flashes = new Map();
   /** @type {Set<string>} requests with a write in flight */
   const busy = new Set();
@@ -127,6 +147,12 @@ export function openRequestsDialog(options = {}) {
   });
   /** @type {HTMLButtonElement | null} */
   let newNotice = null;
+  const draftPanel = createDraftPanel({
+    client,
+    redraw,
+    isOpen: () => api.isOpen(),
+    onIssue: fromAnswer,
+  });
 
   const api = openListDetailDialog({
     title: 'Requests',
@@ -145,6 +171,7 @@ export function openRequestsDialog(options = {}) {
     },
     onSelect,
     onClose: () => {
+      draftPanel.dropAll();
       if (active === self) active = null;
       options.onClose?.();
     },
@@ -158,6 +185,15 @@ export function openRequestsDialog(options = {}) {
 
   function receiver() {
     return Boolean(listing && listing.caller_is_receiver === true);
+  }
+
+  /** The caller as `callerMay` reads it. */
+  function caller() {
+    return {
+      receiver: receiver(),
+      login: me(),
+      tracker_configured: Boolean(listing && listing.tracker_configured === true),
+    };
   }
 
   // ---- list ----
@@ -176,11 +212,7 @@ export function openRequestsDialog(options = {}) {
     listing = result.data ?? {};
     const requests = Array.isArray(listing.requests) ? listing.requests : [];
     for (const request of requests) {
-      if (request && typeof request.id === 'string') {
-        const known = byId.get(request.id);
-        // Keep a Problem's context read by `get`; the list never carries it.
-        byId.set(request.id, known ? { ...known, ...request } : request);
-      }
+      if (request && typeof request.id === 'string') byId.set(request.id, request);
     }
     api.setSubtitle(subtitle(requests));
     if (newNotice) newNotice.hidden = !receiver();
@@ -200,8 +232,8 @@ export function openRequestsDialog(options = {}) {
   /** @param {any[]} requests */
   function subtitle(requests) {
     if (receiver()) {
-      const waiting = requests.filter((r) => r.kind !== NOTICE && r.state === WAITING).length;
-      return `${waiting} waiting`;
+      const open = requests.filter((r) => r.kind !== NOTICE && r.state === OPEN).length;
+      return `${open} open`;
     }
     if (listing && listing.receiver_posture === 'none') {
       return 'Recorded for the host operator; nobody answers from a terminal';
@@ -214,12 +246,12 @@ export function openRequestsDialog(options = {}) {
     const valid = requests.filter((r) => r && typeof r.id === 'string');
     const notices = valid.filter((r) => r.kind === NOTICE);
     const rest = valid.filter((r) => r.kind !== NOTICE);
-    const waiting = rest.filter((r) => r.state === WAITING);
-    const answered = rest.filter((r) => r.state !== WAITING);
+    const open = rest.filter((r) => r.state === OPEN);
+    const closed = rest.filter((r) => r.state !== OPEN);
     /** @type {Array<{ label: string, items: any[], empty?: string }>} */
     const out = [
-      { label: `Waiting · ${waiting.length}`, items: waiting.map(row), empty: 'None.' },
-      { label: 'Answered', items: answered.map(row), empty: 'None.' },
+      { label: `Open · ${open.length}`, items: open.map(row), empty: 'None.' },
+      { label: 'Closed', items: closed.map(row), empty: 'None.' },
     ];
     if (notices.length > 0) out.push({ label: 'Notices', items: notices.map(row) });
     return out;
@@ -274,6 +306,25 @@ export function openRequestsDialog(options = {}) {
     if (api.selected() === id) api.refresh();
   }
 
+  /** Read `id`'s attached session once; the detail redraws when it is in. */
+  /** @param {string} id */
+  async function loadSession(id) {
+    sessions.set(id, { state: 'loading' });
+    const result = await client.session(id);
+    if (result.ok && result.data && typeof result.data === 'object') {
+      const data = result.data;
+      sessions.set(id, {
+        state: 'ok',
+        turns: Array.isArray(data.turns) ? data.turns : [],
+        truncated: data.truncated === true,
+        steps: typeof data.steps === 'number' ? data.steps : 0,
+      });
+    } else {
+      sessions.set(id, { state: 'failed', message: result.ok ? '' : result.message });
+    }
+    redraw(id);
+  }
+
   // ---- detail ----
 
   /**
@@ -306,10 +357,12 @@ export function openRequestsDialog(options = {}) {
     }
 
     body.append(...factsOf(request));
-    body.append(...contextOf(request));
+    body.append(...sessionOf(request));
     body.append(...changeBlock(request, { receiver: receiver(), login: me() }));
-    const mirror = mirrorLine(request);
-    if (mirror) body.append(mirror);
+    body.append(...issueBlock(request, now()));
+    if (callerMay(forLines(request), caller(), now()).actions.includes('draft')) {
+      body.append(draftPanel.render(request));
+    }
     body.append(section('Thread'), thread(request));
 
     fillFoot(foot, request);
@@ -332,48 +385,16 @@ export function openRequestsDialog(options = {}) {
     return [list];
   }
 
-  /** A Problem's session context, as `get` answered it for a receiver. */
-  /** @param {Record<string, any>} request */
-  function contextOf(request) {
-    if (request.kind !== PROBLEM || !Array.isArray(request.context)) return [];
-    const blocks = [];
-    for (const entry of request.context) {
-      const fields = entry && typeof entry.body === 'object' && entry.body ? entry.body : {};
-      for (const name of ['context', 'scrollback']) {
-        const text = fields[name];
-        if (typeof text === 'string' && text.trim()) {
-          const pre = document.createElement('pre');
-          pre.className = 'rq-context';
-          pre.dataset.field = name;
-          pre.textContent = text;
-          blocks.push(pre);
-        }
-      }
+  /**
+   * The attached session as read so far; the first draw starts the read.
+   *
+   * @param {Record<string, any>} request
+   */
+  function sessionOf(request) {
+    if (request.session_attached === true && !sessions.has(request.id)) {
+      void loadSession(request.id);
     }
-    return blocks.length ? [section('Session context'), ...blocks] : [];
-  }
-
-  /** @param {Record<string, any>} request */
-  function mirrorLine(request) {
-    const mirror = request.mirror;
-    if (!mirror || typeof mirror !== 'object') return null;
-    const tracker =
-      listing && typeof listing.mirror_tracker === 'string' ? listing.mirror_tracker : '';
-    const line = div('rq-mirror');
-    line.append(buildIcon('link'));
-    if (mirror.status === 'ok' && typeof mirror.url === 'string' && mirror.url) {
-      line.append(externalLink(mirror.url, mirror.url));
-      if (tracker) line.append(span(`in ${tracker}`, 'rq-mirror-where'));
-      return line;
-    }
-    if (mirror.status === 'failed') {
-      line.classList.add('failed');
-      const where = tracker ? ` to ${tracker}` : '';
-      const why = typeof mirror.error === 'string' && mirror.error ? `: ${mirror.error}` : '';
-      line.append(span(`Not copied${where}${why}`));
-      return line;
-    }
-    return null;
+    return sessionBlock(request, sessions.get(request.id) ?? null, now());
   }
 
   /** @param {Record<string, any>} request */
@@ -398,35 +419,22 @@ export function openRequestsDialog(options = {}) {
         items.push({ at: m.at ?? '', node: message(m.author, m.at, m.text, mine) });
       }
     }
-    if (request.decided_at && request.decided_by) {
-      const verb =
-        request.state === 'declined'
-          ? 'declined'
-          : request.state === 'withdrawn'
-            ? 'withdrew it'
-            : 'accepted';
-      items.push({
-        at: request.decided_at,
-        node: event(`${request.decided_by} ${verb}`, request.decided_at),
-      });
-      // The reason is the answer the sender reads: a message from the decider,
-      // not a clause of the event line.
-      if (typeof request.reason === 'string' && request.reason.trim()) {
-        items.push({
-          at: request.decided_at,
-          node: message(request.decided_by, request.decided_at, request.reason, mine),
-        });
+    if (request.state === CLOSED && request.closed_at) {
+      const said = closeText(request);
+      const by = typeof request.closed_by === 'string' ? request.closed_by : '';
+      // The reason or note is the answer the sender reads: a message from the
+      // closer, not a clause of the event line, whenever someone closed it.
+      const asMessage = Boolean(by && said);
+      const line = causeLine({ ...request, text: asMessage ? '' : said }, now());
+      items.push({ at: request.closed_at, node: event(line, request.closed_at) });
+      if (asMessage) {
+        items.push({ at: request.closed_at, node: message(by, request.closed_at, said, mine) });
       }
     }
-    if (request.state === 'live' && request.closed_at) {
-      items.push({ at: request.closed_at, node: event('marked live', request.closed_at) });
-    }
-    if (request.state === 'closed' && request.closed_at) {
-      items.push({ at: request.closed_at, node: event('closed', request.closed_at) });
-    }
+    // A stable sort keeps a close's message after its event.
     items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const host = div('rq-thread');
-    host.append(...items.map((i) => i.node));
+    host.append(...items.map((i) => i.node), ...postingLine(request));
     return host;
   }
 
@@ -459,7 +467,7 @@ export function openRequestsDialog(options = {}) {
     form.open(prefill);
   }
 
-  /** A send landed: open that request, or the waiting one it duplicates. */
+  /** A send landed: open that request, or the open one it duplicates. */
   /** @param {Record<string, any>} landed @param {boolean} duplicate */
   async function onSent(landed, duplicate) {
     byId.set(landed.id, { ...(byId.get(landed.id) ?? {}), ...landed });
@@ -469,20 +477,25 @@ export function openRequestsDialog(options = {}) {
     await reload();
   }
 
-  // ---- foot: one sentence and the caller's actions ----
+  // ---- foot: what closes the thread, and the caller's actions ----
 
   /**
    * @param {HTMLElement} foot
    * @param {Record<string, any>} request
    */
   function fillFoot(foot, request) {
-    const { say, actions, reply } = callerMay(request, { receiver: receiver(), login: me() });
+    const { lines, actions, reply } = callerMay(forLines(request), caller(), now());
     const flash = flashes.get(request.id);
-    const line = span(flash ?? say, 'rq-say');
-    line.setAttribute('role', 'status');
-    if (flash) line.classList.add('flash');
-    foot.append(line);
-    if (!reply && actions.length === 0) return;
+    const said = flash !== undefined ? [flash] : lines;
+    said.forEach((text, i) => {
+      const line = span(text, 'rq-say');
+      if (i === 0) line.setAttribute('role', 'status');
+      if (flash !== undefined) line.classList.add('flash');
+      foot.append(line);
+    });
+    // Draft with agent is drawn by its own panel, never as a foot button.
+    const shown = actions.filter((a) => a !== 'draft');
+    if (!reply && shown.length === 0) return;
     const row = div('rq-actions');
     /** @type {HTMLInputElement | null} */
     let input = null;
@@ -491,15 +504,17 @@ export function openRequestsDialog(options = {}) {
       input.type = 'text';
       input.className = 'rq-reply';
       input.setAttribute('aria-label', 'Reply');
-      input.placeholder = actions.includes('accept')
-        ? 'Reply, or the reason that goes with the answer'
-        : 'Reply';
+      input.placeholder = shown.includes('decline')
+        ? 'Reply, or the reason that goes with Decline'
+        : shown.includes('close')
+          ? 'Reply, or the note that goes with Close'
+          : 'Reply';
       input.value = drafts.get(request.id) ?? '';
       const field = input;
       input.addEventListener('input', () => drafts.set(request.id, field.value));
       row.append(input);
     }
-    for (const action of actions) {
+    for (const action of shown) {
       if (action === 'open') {
         row.append(openLink(request, PRIMARY_ACTIONS.has(action)));
         continue;
@@ -508,7 +523,7 @@ export function openRequestsDialog(options = {}) {
       button.type = 'button';
       button.className = `osprey-btn${PRIMARY_ACTIONS.has(action) ? ' primary' : ''}`;
       button.dataset.action = action;
-      button.textContent = ACTION_LABELS[action];
+      button.textContent = ACTION_LABELS[action] ?? action;
       button.disabled = busy.has(request.id);
       const field = input;
       button.addEventListener('click', () => void act(request.id, action, field));
@@ -532,8 +547,8 @@ export function openRequestsDialog(options = {}) {
       input?.focus();
       return;
     }
-    if (action === 'decline' && !text) {
-      flashes.set(id, SAY_DECLINE_NEEDS_REASON);
+    if (NEEDS_TEXT[action] && !text) {
+      flashes.set(id, NEEDS_TEXT[action]);
       redraw(id);
       const field = api.dialog.querySelector('.rq-reply');
       if (field instanceof HTMLElement) field.focus();
@@ -545,14 +560,25 @@ export function openRequestsDialog(options = {}) {
     /** @type {RequestsResult} */
     let result;
     if (action === 'reply') result = await client.reply(id, text);
-    else if (action === 'accept') result = await client.decide(id, 'accepted', text);
-    else if (action === 'decline') result = await client.decide(id, 'declined', text);
-    else if (action === 'live') result = await client.live(id);
+    else if (action === 'decline') result = await client.close(id, 'declined', text);
+    else if (action === 'close') result = await client.close(id, 'closed', text);
     else result = await client.withdraw(id);
     busy.delete(id);
     if (!api.isOpen()) return;
+    if (result.ok) drafts.delete(id);
+    await fromAnswer(id, result);
+  }
+
+  /**
+   * Redraw from a write's answer: the request it answers, or the standing one
+   * a lost race carries; else its line once in the foot.
+   *
+   * @param {string} id
+   * @param {RequestsResult} result
+   */
+  async function fromAnswer(id, result) {
+    flashes.delete(id);
     if (result.ok) {
-      drafts.delete(id);
       if (result.data && typeof result.data === 'object' && result.data.id === id) {
         byId.set(id, { ...byId.get(id), ...result.data });
       }
@@ -562,8 +588,6 @@ export function openRequestsDialog(options = {}) {
       flashes.set(id, alreadyAnswered(result.request));
     } else {
       flashes.set(id, result.message);
-      // A page drawn before the change was prepared: read the request again.
-      if (result.reason === CHANGE_PREPARED) void fetchOne(id);
     }
     redraw(id);
     await reload();
@@ -571,9 +595,7 @@ export function openRequestsDialog(options = {}) {
 
   /** @param {Record<string, any>} standing */
   function alreadyAnswered(standing) {
-    const who = standing.decided_by ? `${standing.decided_by} ` : '';
-    const what = standing.state ? `${standing.state} it` : 'answered it';
-    return `Already answered: ${who}${what} first.`;
+    return `Already answered: ${causeLine({ ...standing, text: '' }, now())}.`;
   }
 
   /** @param {string} id */
@@ -590,13 +612,32 @@ export function openRequestsDialog(options = {}) {
 }
 
 /**
- * A posted Notice has no answer to wait for, so it shows no state; a withdrawn
- * or closed one does.
+ * The reason or note a closed thread closed with.
+ *
+ * @param {Record<string, any>} request
+ */
+function closeText(request) {
+  return typeof request.close_text === 'string' ? request.close_text.trim() : '';
+}
+
+/**
+ * The request as `callerMay` reads its cause line: the line's tail is the
+ * reason or note the thread closed with, never the filing text.
+ *
+ * @param {Record<string, any>} request
+ */
+function forLines(request) {
+  return request.state === CLOSED ? { ...request, text: closeText(request) } : request;
+}
+
+/**
+ * An open Notice has no answer to wait for, so it shows no state; a closed
+ * one does.
  *
  * @param {Record<string, any>} request
  */
 function quietState(request) {
-  return request.kind === NOTICE && request.state === WAITING;
+  return request.kind === NOTICE && request.state === OPEN;
 }
 
 /** @param {string} state */

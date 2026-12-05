@@ -1,4 +1,4 @@
-"""Browser test: Requests between two and three signed-in logins over one real record.
+"""Browser test: Requests between signed-in logins over one real record.
 
 Every login runs its own in-process web terminal, reached under ``/u/<login>/``
 behind the nginx stand-in the other non-container browser suites use, so the
@@ -10,19 +10,26 @@ rules. Each login gets its own browser context.
 
 Pinned flows:
 
-  * alice's refused write (a scripted chat turn) offers a request; she sends it
-    from the form the offer opens, and carol's Requests count rises without a
-    reload, within the 10 s the count promises;
-  * a decline without a reason is refused, in the dialog and by the route; with
-    a reason it reaches alice, whose count shows the answer;
-  * accept, then Mark live; alice reads it live;
-  * a second receiver's late answer is told the request was already answered;
+  * alice's refused write offers a limit request; she sends it with her
+    session attached, and carol's count rises without a reload; carol reads
+    the session up to the filing, a decline without a reason is refused in the
+    dialog and by the route, and with one it reaches alice;
+  * a Problem with its session attached: carol drafts an issue (the completion
+    is a stub), edits it and confirms, and the record holds the ``issue``;
+  * a filing made after ``/clear`` attaches the conversation the operator is
+    in, and the receiver reads that one, not the one before the clear;
+  * with no tracker configured the receiver sees no Draft control;
+  * a Notice offers no answers, counts until opened and stops once withdrawn;
   * bob files Access from the form and can open nothing of alice's;
-  * a Notice counts until it is opened and stops counting once withdrawn;
   * one case per filing origin -- the refusal chips, the interface switch, the
-    answer report, the form, Feedback, the CANOPY share, the agent's filing and
-    the scenario seed -- each filed through its own writer and read by carol
-    with its origin line.
+    answer report, the form, the CANOPY share, the agent's filing and the
+    scenario seed -- each filed through its own writer and read by carol with
+    its origin line.
+
+The seams (D21): an attached session's record entries are appended to the
+embedded backend, as the tailer would have written them; the record service
+builds its tracker from an injected factory (a stub that posts nowhere); the
+draft's completion is a stub on the receiving terminal's ``app.state``.
 
 The dialog's 200-request wall-clock bound lives in ``test_requests_wallclock.py``
 and runs serially, outside the parallel browser lane.
@@ -36,10 +43,11 @@ import base64
 import copy
 import json
 import os
+import uuid
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -73,10 +81,10 @@ except ImportError:  # pragma: no cover
 
 needs_playwright = pytest.mark.skipif(not _PLAYWRIGHT_AVAILABLE, reason="playwright not installed")
 
-ALICE, BOB, CAROL, DAVE = "alice", "bob", "carol", "dave"
-LOGINS = (ALICE, BOB, CAROL, DAVE)
-#: carol and dave receive requests; alice and bob are persons.
-RECEIVERS = frozenset({CAROL, DAVE})
+ALICE, BOB, CAROL = "alice", "bob", "carol"
+LOGINS = (ALICE, BOB, CAROL)
+#: carol receives requests; alice and bob are persons.
+RECEIVERS = frozenset({CAROL})
 
 #: A change in one terminal shows in another within this (PLAN bound: 10 s).
 #: A bound is a time, so it is held in ``test_requests_wallclock.py``, which
@@ -86,10 +94,21 @@ COUNT_BOUND_MS = 10_000
 #: The ceiling of every other wait: a page settling, a write landing, a count
 #: reaching another terminal.
 SETTLE_MS = 20_000
+#: A first page load: a fresh terminal serves every module cold, and the
+#: parallel browser lane loads the host, so it gets more than Playwright's 30 s.
+LOAD_MS = 60_000
 
 WRITE = "mcp__controls__channel_write"
+CHANNEL = "SR:QF:SP"
 TIER_PROMPT = "Write 12.5 to SR:QF:SP."
 LIMITS_PROMPT = "Set SR:QF:SP to 12.5 now."
+#: The deployment's built limits: 12.5 is above the maximum, so a limit
+#: request for it is checkable at a start and answered with Decline.
+LIMITS = {CHANNEL: {"writable": True, "min_value": 0.0, "max_value": 10.0}}
+
+TRACKER_URL = "https://github.com/acme/requests"
+TRACKER_TOKEN_ENV = "REQUESTS_TRACKER_TOKEN"
+POSTED_URL = f"{TRACKER_URL}/issues/7"
 
 #: The detail's origin line per filing origin (requests-client.js ORIGIN_LINES).
 ORIGIN_LINES = {
@@ -104,12 +123,21 @@ ORIGIN_LINES = {
     "scenario": "Seeded by the scenario",
 }
 
-SAY_DECLINE_NEEDS_REASON = "A decline needs a reason. Write it in the reply field."
+#: requests-client.js: the attach switch, its line, the dialog's label and line.
+ATTACH_LABEL = "Attach this session (recommended)"
+ATTACH_SAYS = "Admins can read this session up to now."
+ATTACH_NONE = "No session yet."
+ATTACHED_LABEL = "Attached session"
+ATTACHED_SAYS = "Admins can read this session up to the filing."
+SAY_DECLINE = "Decline needs a reason."
+SAY_NOTICE = "Notices come from the deployment admins and go to every login."
+SAY_NOTICE_RECEIVER = "Withdraw takes this notice down for every login."
 
 DIALOG = ".osprey-list-detail"
 ROWS = f"{DIALOG} [role='option']"
 ROW_BUTTON = "#panel-requests-btn"
 BADGE = "#panel-requests-badge"
+DRAFT = f"{DIALOG} .osprey-detail .rq-draft"
 
 
 @pytest.fixture(autouse=True)
@@ -130,23 +158,51 @@ def _b64(text: str) -> str:
     return base64.b64encode(text.encode()).decode()
 
 
-def deployment_config(project_root: Path) -> dict[str, Any]:
-    """Terminals alice, bob, carol and dave; carol and dave receive requests."""
+def deployment_config(project_root: Path, *, tracker: bool) -> dict[str, Any]:
+    """Terminals alice, bob and carol; carol receives requests.
+
+    With *tracker*, ``requests.tracker`` names one and its token variable is
+    set in the service env, so drafts and issues are offered.
+    """
     config = copy.deepcopy(_identities_config(workers=1))
     config["modules"]["web_terminals"]["users"] = list(LOGINS)
     config["deployment"]["request_standing"] = {
         login: {"person": True, "request_receiver": login in RECEIVERS} for login in LOGINS
     }
+    if tracker:
+        config["requests"] = {"tracker": {"url": TRACKER_URL, "token_env": TRACKER_TOKEN_ENV}}
     config["project_root"] = str(project_root)
     return config
 
 
+class StubTracker:
+    """The tracker the record service builds (D16, D15): finds nothing, posts nowhere."""
+
+    def __init__(self) -> None:
+        self.opened: list[tuple[str, str, tuple[str, ...]]] = []
+
+    def __call__(self, _tracker: Any, _token: str) -> StubTracker:
+        return self
+
+    def search(self, _text: str, _limit: int = 5) -> list[dict[str, str]]:
+        return []
+
+    def open_item(self, title: str, body: str, labels: Any = ()) -> str:
+        self.opened.append((title, body, tuple(labels)))
+        return POSTED_URL
+
+    def close(self) -> None:
+        pass
+
+
 @dataclass(frozen=True)
 class Record:
-    """The served record service and the spool root every terminal writes under."""
+    """The served record service, its backend and the spool root every terminal writes under."""
 
     url: str
     spool_root: Path
+    backend: EmbeddedBackend
+    tracker: StubTracker | None
 
     def client(self, login: str) -> RecordClient:
         return RecordClient(self.url, login, _token(login))
@@ -177,14 +233,38 @@ class Record:
         assert answer.available, answer.unavailable
         return list(answer.data["requests"])
 
+    def session(self, login: str, session_id: str, turns: list[tuple[str, str]]) -> None:
+        """Append *login*'s transcript entries of *session_id*, as the tailer would.
+
+        *turns* are ``(role, text)`` pairs, oldest first, stamped a minute
+        before now, so every one is before a filing that follows.
+        """
+        start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=1)
+        entries = []
+        for n, (role, text) in enumerate(turns):
+            when = start + timedelta(seconds=n)
+            entries.append(
+                c.Entry(
+                    key=f"cc:{login}:{session_id}:u{n}:0",
+                    kind=c.KIND_PROMPT if role == "user" else c.KIND_ANSWER,
+                    ts=when,
+                    identity=login,
+                    body={"text": text},
+                    session_id=session_id,
+                )
+            )
+        self.backend.append(entries)
+
 
 @contextmanager
-def record_service(tmp_path: Path, seed: list[c.Entry] | None = None) -> Iterator[Record]:
+def record_service(
+    tmp_path: Path, seed: list[c.Entry] | None = None, *, tracker: bool = False
+) -> Iterator[Record]:
     """The agent-record service on the embedded backend, served over HTTP."""
     root = tmp_path / "record-service"
     root.mkdir()
     (root / "archive").mkdir(mode=0o700)
-    config = deployment_config(tmp_path / "deploy")
+    config = deployment_config(tmp_path / "deploy", tracker=tracker)
     lines = "".join(
         creds.verifier_line(login, _token(login)) + "\n" for login in ids.credential_table(config)
     )
@@ -196,12 +276,16 @@ def record_service(tmp_path: Path, seed: list[c.Entry] | None = None) -> Iterato
         service.TRANSCRIPTS_DIR_ENV: str(root / "transcripts"),
         service.ARCHIVE_DIR_ENV: str(root / "archive"),
     }
+    stub = StubTracker() if tracker else None
+    if tracker:
+        env[TRACKER_TOKEN_ENV] = "tracker-token-0123456789"
     with EmbeddedBackend(root / "record.duckdb") as backend:
         if seed:
             backend.append(seed)
-        app = service.create_app(config=config, backend=backend, env=env)
+        extra = {} if stub is None else {"tracker_factory": stub}
+        app = service.create_app(config=config, backend=backend, env=env, **extra)
         with run_app_server(app) as url:
-            yield Record(url=url, spool_root=root / "spool")
+            yield Record(url=url, spool_root=root / "spool", backend=backend, tracker=stub)
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +305,7 @@ def _limits_deny() -> str:
     from osprey_connectors.errors import ChannelLimitsViolationError
 
     exc = ChannelLimitsViolationError(
-        channel_address="SR:QF:SP",
+        channel_address=CHANNEL,
         value=12.5,
         violation_type="MAX_EXCEEDED",
         violation_reason="Value 12.5 above maximum 10.0",
@@ -229,18 +313,23 @@ def _limits_deny() -> str:
         max_value=10.0,
     )
     reason = limits_hook._deny_reason(
-        [f"  SR:QF:SP=12.5: {exc}"], [limits_hook._refused_write("SR:QF:SP", 12.5, exc)]
+        [f"  {CHANNEL}=12.5: {exc}"], [limits_hook._refused_write(CHANNEL, 12.5, exc)]
     )
     return f"PreToolUse:{WRITE} hook error: [python3 .claude/hooks/osprey_limits.py]: " + reason
+
+
+#: The transcript a ``/clear`` moves the chat child to; its result names it.
+CLEARED_TO = str(uuid.uuid4())
 
 
 def _chat_patches(home: Path) -> list[Any]:
     """The SDK seam of ``live_chat_server``, with a client that can refuse a write.
 
-    The shared fake has no tool-result step, so the scripted refusal is this
-    suite's own subclass: for the two refusal prompts it yields the write, its
-    refused result and a closing line; any other prompt replays as the shared
-    fake does.
+    The shared fake has no tool-result step, so the scripted child is this
+    suite's own subclass. Like a real child it reports the transcript it is on
+    in every result: the one it was started on, until a ``/clear`` moves it to
+    :data:`CLEARED_TO`. For the two refusal prompts it yields the write, its
+    refused result and a closing line; any other prompt answers one line.
     """
     from claude_agent_sdk import TextBlock, ToolResultBlock, ToolUseBlock
 
@@ -253,18 +342,29 @@ def _chat_patches(home: Path) -> list[Any]:
 
     denies = {TIER_PROMPT: _tier_deny(), LIMITS_PROMPT: _limits_deny()}
 
-    class RefusingClient(chat._FakeSDKClient):
+    class SessionClient(chat._FakeSDKClient):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            options = self.options
+            self.transcript = (
+                (getattr(options, "resume", None) or getattr(options, "session_id", None))
+                if options is not None
+                else None
+            ) or "sdk-session"
+
         async def receive_response(self):
             prompt = await self._pending.get()
             deny = denies.get(prompt)
-            if deny is None:
+            if prompt == "/clear":
+                self.transcript = CLEARED_TO
+            elif deny is None:
                 yield assistant_message([TextBlock("ok")])
             else:
-                use = ToolUseBlock("tu_write", WRITE, {"channel": "SR:QF:SP", "value": 12.5})
+                use = ToolUseBlock("tu_write", WRITE, {"channel": CHANNEL, "value": 12.5})
                 yield assistant_message([use])
                 yield user_message([ToolResultBlock("tu_write", deny, is_error=True)])
                 yield assistant_message([TextBlock("The write was refused.")])
-            yield result_message()
+            yield result_message(session_id=self.transcript)
 
     chat._reset_fake_state()
     seam = chat._SEAM
@@ -278,7 +378,7 @@ def _chat_patches(home: Path) -> list[Any]:
         ),
         patch(f"{seam}.HAS_SDK", True),
         patch("osprey.interfaces.web_terminal.routes.chat.HAS_SDK", True),
-        patch(chat._CLIENT, RefusingClient),
+        patch(chat._CLIENT, SessionClient),
         patch(
             f"{seam}.build_system_prompt", return_value={"type": "preset", "preset": "claude_code"}
         ),
@@ -286,16 +386,43 @@ def _chat_patches(home: Path) -> list[Any]:
     ]
 
 
+@dataclass
+class DraftStub:
+    """The draft's completion (D21): answers *answer* and keeps every prompt it was sent."""
+
+    answer: dict[str, Any]
+    prompts: list[str] = field(default_factory=list)
+
+    async def __call__(self, _system: str, user: str) -> str:
+        self.prompts.append(user)
+        return json.dumps(self.answer)
+
+
+@dataclass(frozen=True)
+class Terminal:
+    """One login's served terminal: its base URL and its project directory."""
+
+    url: str
+    project: Path
+
+
 @contextmanager
-def terminal(tmp_path: Path, record: Record, login: str) -> Iterator[str]:
-    """*login*'s web terminal, served under ``/u/<login>``; yields its base URL.
+def terminal(
+    tmp_path: Path, record: Record, login: str, *, draft: DraftStub | None = None
+) -> Iterator[Terminal]:
+    """*login*'s web terminal, served under ``/u/<login>``.
 
     The app self-addresses under the prefix (``compute_url_prefix`` answers it
     while the factory runs), so the page's ``loginFromPrefix`` names *login*.
     After start-up the app is given *login*'s record client and spool, as a host
-    that runs several logins in one process does (``_request_seams``).
+    that runs several logins in one process does (``_request_seams``), and the
+    draft completion stub when one is given. The rendered config names a
+    limits database, so a limit request is judged against built limits.
     """
-    from osprey.interfaces.web_terminal.routes.requests import count_keeper
+    from osprey.interfaces.web_terminal.routes.requests import (
+        DRAFT_COMPLETION_STATE,
+        count_keeper,
+    )
     from tests.interfaces.web_terminal._chat_server import _write_turn_hook_settings
 
     home = tmp_path / f"terminal-{login}"
@@ -303,9 +430,17 @@ def terminal(tmp_path: Path, record: Record, login: str) -> Iterator[str]:
     project.mkdir(parents=True)
     (home / "_agent_data").mkdir()
     _write_turn_hook_settings(project)
+    database = home / "channel_limits.json"
+    database.write_text(json.dumps(LIMITS))
     config = project / "config.yml"
     config.write_text(
-        yaml.safe_dump({"project_name": f"requests-{login}", "requests": {"enabled": True}})
+        yaml.safe_dump(
+            {
+                "project_name": f"requests-{login}",
+                "requests": {"enabled": True},
+                "control_system": {"limits_checking": {"database_path": str(database)}},
+            }
+        )
     )
     prefix = f"/u/{login}"
     with hub_app(
@@ -319,17 +454,41 @@ def terminal(tmp_path: Path, record: Record, login: str) -> Iterator[str]:
         with run_app_server(nginx_stand_in(app, prefix)) as server_url:
             app.state.record_client = record.client(login)
             app.state.request_spool_dir = record.spool(login)
+            if draft is not None:
+                setattr(app.state, DRAFT_COMPLETION_STATE, draft)
             count_keeper(app).poke()
-            yield f"{server_url}{prefix}"
+            yield Terminal(url=f"{server_url}{prefix}", project=project)
 
 
 @contextmanager
-def deployment(tmp_path: Path, logins: tuple[str, ...], seed: list[c.Entry] | None = None):
-    """One record and a terminal for each of *logins*: ``(record, {login: url})``."""
+def deployment(
+    tmp_path: Path,
+    logins: tuple[str, ...],
+    seed: list[c.Entry] | None = None,
+    *,
+    tracker: bool = False,
+    draft: DraftStub | None = None,
+):
+    """One record and a terminal for each of *logins*: ``(record, {login: Terminal})``.
+
+    *draft*, when given, is the receiver's draft completion. Every page
+    :func:`open_terminal` opened is closed before the servers stop.
+    """
     with ExitStack() as stack:
-        record = stack.enter_context(record_service(tmp_path, seed))
-        urls = {login: stack.enter_context(terminal(tmp_path, record, login)) for login in logins}
-        yield record, urls
+        record = stack.enter_context(record_service(tmp_path, seed, tracker=tracker))
+        terminals = {
+            login: stack.enter_context(
+                terminal(tmp_path, record, login, draft=draft if login in RECEIVERS else None)
+            )
+            for login in logins
+        }
+        try:
+            yield record, terminals
+        finally:
+            # Pages go before their servers: a page still polling, or holding
+            # the terminal's WebSocket, keeps a server's shutdown waiting.
+            while _CONTEXTS:
+                _CONTEXTS.pop().close()
 
 
 # ---------------------------------------------------------------------------
@@ -337,10 +496,16 @@ def deployment(tmp_path: Path, logins: tuple[str, ...], seed: list[c.Entry] | No
 # ---------------------------------------------------------------------------
 
 
-def open_terminal(browser: Browser, base_url: str) -> Page:
+#: The browser contexts the running deployment's pages live in.
+_CONTEXTS: list[Any] = []
+
+
+def open_terminal(browser: Browser, here: Terminal) -> Page:
     """A page of its own browser context, with the Requests row on screen."""
-    page = browser.new_context().new_page()
-    page.goto(base_url, wait_until="domcontentloaded")
+    context = browser.new_context()
+    _CONTEXTS.append(context)
+    page = context.new_page()
+    page.goto(here.url, wait_until="domcontentloaded", timeout=LOAD_MS)
     wait_for_page_ready(page)
     expect(page.locator(ROW_BUTTON)).to_be_visible(timeout=SETTLE_MS)
     page.evaluate("() => { window.__requestsNoReload = true; }")
@@ -377,6 +542,7 @@ def state_of(page: Page):
 
 
 def say(page: Page):
+    """The foot's lines; the first is the one a refused action flashes."""
     return page.locator(f"{DIALOG} .osprey-detail-foot .rq-say")
 
 
@@ -384,8 +550,20 @@ def action(page: Page, name: str):
     return page.locator(f"{DIALOG} .osprey-detail-foot button[data-action='{name}']")
 
 
+def foot_buttons(page: Page):
+    return page.locator(f"{DIALOG} .osprey-detail-foot button")
+
+
 def reply_field(page: Page):
     return page.locator(f"{DIALOG} .osprey-detail-foot input.rq-reply")
+
+
+def session_turns(page: Page):
+    return page.locator(f"{DIALOG} .osprey-detail .rq-session .rq-turn-text")
+
+
+def attach_switch(page: Page):
+    return page.locator(f"{DIALOG} .rq-form-attach input[type='checkbox']")
 
 
 def send_form(page: Page, title: str | None = None) -> None:
@@ -395,8 +573,15 @@ def send_form(page: Page, title: str | None = None) -> None:
     if title is not None:
         title_box.fill(title)
     sent_title = title_box.input_value()
-    action(page, "send").click()
+    page.locator(f"{DIALOG} .rq-form-actions button[data-action='send']").click()
     expect(page.locator(f"{DIALOG} .rq-detail-title")).to_have_text(sent_title, timeout=SETTLE_MS)
+
+
+def new_request(page: Page, kind: str) -> None:
+    """Open the filing form from the dialog's head and pick *kind*."""
+    open_requests(page)
+    page.locator(f"{DIALOG} button[data-do='new-request']").click()
+    page.locator(f"{DIALOG} .rq-kind[data-kind='{kind}']").click()
 
 
 def api(page: Page, method: str, path: str, body: Any = None) -> tuple[int, Any]:
@@ -415,12 +600,50 @@ def api(page: Page, method: str, path: str, body: Any = None) -> tuple[int, Any]
     return answer["status"], answer["body"]
 
 
+def page_module(page: Page) -> str:
+    """The prefix a page's own modules are served under, for an ``import()``
+    that must reach the same module instance the page runs."""
+    return page.evaluate("() => window.__OSPREY_PREFIX__")
+
+
 def send_prompt(page: Page, text: str) -> None:
     box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
     expect(box).to_be_enabled(timeout=SETTLE_MS)
     box.fill(text)
     box.press("Enter")
     expect(box).to_have_value("", timeout=SETTLE_MS)
+
+
+def chat_turn(page: Page, prompt: str, *, answer: str = "ok") -> None:
+    """Send *prompt* and wait until its answer is drawn."""
+    send_prompt(page, prompt)
+    expect(page.locator("#operator-container").get_by_text(answer, exact=True).last).to_be_visible(
+        timeout=SETTLE_MS
+    )
+
+
+def clear(page: Page) -> None:
+    """Send ``/clear`` as a message; Escape first closes the slash-command list,
+    which would otherwise take the Enter as picking the command."""
+    box = page.locator('#operator-container textarea[aria-label="Message the agent"]')
+    expect(box).to_be_enabled(timeout=SETTLE_MS)
+    box.fill("/clear")
+    box.press("Escape")
+    box.press("Enter")
+    expect(box).to_have_value("", timeout=SETTLE_MS)
+
+
+def session_key(page: Page) -> str:
+    """The session key the page is on: the pointer its chat sends every turn with."""
+    key = page.evaluate(
+        """async (prefix) => {
+            const m = await import(prefix + '/static/js/session-pointer.js');
+            return m.getPointer();
+        }""",
+        page_module(page),
+    )
+    assert isinstance(key, str) and key, key
+    return key
 
 
 def refused_write_offer(page: Page, prompt: str, label: str):
@@ -432,121 +655,216 @@ def refused_write_offer(page: Page, prompt: str, label: str):
 
 
 # ---------------------------------------------------------------------------
-# Flows
+# A limit request with the session attached, declined with a reason
 # ---------------------------------------------------------------------------
 
 
 @needs_playwright
-def test_a_refused_write_offers_a_request_and_the_receiver_count_rises_without_a_reload(
+def test_a_limit_request_carries_the_session_and_a_decline_needs_a_reason(
     tmp_path, chromium_browser
 ):
-    with deployment(tmp_path, (ALICE, CAROL)) as (record, urls):
-        carol = open_terminal(chromium_browser, urls[CAROL])
+    with deployment(tmp_path, (ALICE, CAROL)) as (record, terminals):
+        carol = open_terminal(chromium_browser, terminals[CAROL])
         expect(carol.locator(BADGE)).to_be_hidden()
 
-        alice = open_terminal(chromium_browser, urls[ALICE])
-        offer = refused_write_offer(alice, TIER_PROMPT, "Request access")
-        offer.click()
-        expect(alice.locator(f"{DIALOG} .rq-kind[data-kind='access']")).to_have_attribute(
-            "aria-pressed", "true"
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        offer = refused_write_offer(alice, LIMITS_PROMPT, "Request a limit change")
+        key = session_key(alice)
+        record.session(
+            ALICE, key, [("user", LIMITS_PROMPT), ("assistant", "The write was refused.")]
         )
-        expect(alice.locator(f"{DIALOG} input.rq-form-title")).to_have_value(f"Access to {WRITE}")
-        send_form(alice)
-        expect(state_of(alice)).to_have_text("waiting")
+
+        offer.click()
+        expect(alice.locator(f"{DIALOG} .rq-form-attach")).to_contain_text(ATTACH_LABEL)
+        expect(alice.locator(f"{DIALOG} .rq-form-attach-says")).to_have_text(ATTACH_SAYS)
+        expect(attach_switch(alice)).to_be_checked()
+        send_form(alice, "Raise the SR:QF:SP limit to 12.5")
+        expect(state_of(alice)).to_have_text("open")
 
         expect(carol.locator(BADGE)).to_have_text("1", timeout=SETTLE_MS)
         assert not_reloaded(carol), "the count must rise without a reload"
         [filed] = record.listed(CAROL)
         assert filed["sender"] == ALICE
-        assert filed["origin"] == "chip"
-        assert filed["facts"]["tool"] == WRITE
-
-
-@needs_playwright
-def test_a_decline_needs_a_reason_and_the_reason_reaches_the_sender(tmp_path, chromium_browser):
-    with deployment(tmp_path, (ALICE, CAROL)) as (record, urls):
-        filed = record.file(ALICE, title="Write the RF setpoint")
-        carol = open_terminal(chromium_browser, urls[CAROL])
-        alice = open_terminal(chromium_browser, urls[ALICE])
-        expect(alice.locator(BADGE)).to_be_hidden()
+        assert filed["origin"] == "limits"
+        assert filed["kind"] == st.KIND_MACHINE_DATA
+        assert filed["session_attached"] is True
+        assert filed["checkable"] == st.CHECK_START
 
         open_requests(carol)
-        select(carol, "Write the RF setpoint")
+        select(carol, "Raise the SR:QF:SP limit to 12.5")
+        expect(carol.locator(f"{DIALOG} .osprey-detail .rq-section").first).to_be_visible()
+        expect(carol.locator(f"{DIALOG} .rq-session-says")).to_have_text(ATTACHED_SAYS)
+        expect(session_turns(carol)).to_have_text(
+            [LIMITS_PROMPT, "The write was refused."], timeout=SETTLE_MS
+        )
+        expect(action(carol, "close")).to_have_count(0)
+
         action(carol, "decline").click()
-        expect(say(carol)).to_have_text(SAY_DECLINE_NEEDS_REASON)
+        expect(say(carol).first).to_have_text(SAY_DECLINE)
         status, body = api(
             carol,
             "POST",
-            f"/api/terminal/requests/{filed['id']}/decision",
-            {"outcome": "declined", "reason": ""},
+            f"/api/terminal/requests/{filed['id']}/close",
+            {"cause": "declined", "text": ""},
         )
         assert status == 409 and body["detail"]["reason"] == "reason_required", body
-        assert record.get(CAROL, filed["id"])["state"] == st.STATE_WAITING
+        assert record.get(CAROL, filed["id"])["state"] == st.STATE_OPEN
 
-        reply_field(carol).fill("RF writes stay with the RF group")
+        reply_field(carol).fill("The QF supply is rated to 10 A")
         action(carol, "decline").click()
-        expect(state_of(carol)).to_have_text("declined", timeout=SETTLE_MS)
+        expect(state_of(carol)).to_have_text("closed", timeout=SETTLE_MS)
+        standing = record.get(CAROL, filed["id"])
+        assert standing["cause"] == st.CAUSE_DECLINED
+        assert standing["closed_by"] == CAROL
+        assert standing["close_text"] == "The QF supply is rated to 10 A"
 
         expect(alice.locator(BADGE)).to_have_text("1", timeout=SETTLE_MS)
         assert not_reloaded(alice)
+        close_requests(alice)
         open_requests(alice)
-        select(alice, "Write the RF setpoint")
-        expect(state_of(alice)).to_have_text("declined")
-        expect(alice.locator(f"{DIALOG} .rq-thread .rq-ev").last).to_contain_text("carol declined")
+        select(alice, "Raise the SR:QF:SP limit to 12.5")
+        expect(state_of(alice)).to_have_text("closed")
         answer = alice.locator(f"{DIALOG} .rq-thread .rq-msg").last
-        expect(answer.locator(".rq-msg-who")).to_contain_text("carol")
-        expect(answer.locator(".rq-msg-text")).to_have_text("RF writes stay with the RF group")
+        expect(answer.locator(".rq-msg-who")).to_contain_text(CAROL)
+        expect(answer.locator(".rq-msg-text")).to_have_text("The QF supply is rated to 10 A")
+        expect(foot_buttons(alice)).to_have_count(0)
+
+
+# ---------------------------------------------------------------------------
+# A Problem drafted into a tracker issue
+# ---------------------------------------------------------------------------
+
+PROBLEM_PROMPT = "The archiver panel shows no stored current for SR:DCCT."
+PROBLEM_TITLE = "Archiver panel shows no stored current"
+DRAFTED = {
+    "title": "Archiver panel: no stored current for SR:DCCT",
+    "body": "The archiver panel shows no stored beam current.",
+    "labels": ["archiver"],
+    "duplicate_of": None,
+}
 
 
 @needs_playwright
-def test_accept_then_mark_live_reaches_the_sender(tmp_path, chromium_browser):
-    with deployment(tmp_path, (ALICE, CAROL)) as (record, urls):
-        filed = record.file(ALICE, title="Read the BPM history")
-        carol = open_terminal(chromium_browser, urls[CAROL])
+def test_a_problem_with_its_session_is_drafted_edited_and_confirmed_into_an_issue(
+    tmp_path, chromium_browser
+):
+    stub = DraftStub(DRAFTED)
+    with deployment(tmp_path, (ALICE, CAROL), tracker=True, draft=stub) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        chat_turn(alice, PROBLEM_PROMPT)
+        record.session(ALICE, session_key(alice), [("user", PROBLEM_PROMPT), ("assistant", "ok")])
+
+        new_request(alice, st.KIND_PROBLEM)
+        expect(attach_switch(alice)).to_be_checked()
+        send_form(alice, PROBLEM_TITLE)
+        [filed] = record.listed(ALICE)
+        assert filed["kind"] == st.KIND_PROBLEM and filed["session_attached"] is True
+        # The sender is offered no draft: drafting is a receiver's.
+        expect(alice.locator(DRAFT)).to_have_count(0)
+
+        carol = open_terminal(chromium_browser, terminals[CAROL])
         open_requests(carol)
-        select(carol, "Read the BPM history")
-        action(carol, "accept").click()
-        expect(state_of(carol)).to_have_text("accepted", timeout=SETTLE_MS)
-        action(carol, "live").click()
-        expect(state_of(carol)).to_have_text("live", timeout=SETTLE_MS)
-        assert record.get(ALICE, filed["id"])["state"] == st.STATE_LIVE
+        select(carol, PROBLEM_TITLE)
+        expect(session_turns(carol)).to_have_text([PROBLEM_PROMPT, "ok"], timeout=SETTLE_MS)
 
-        alice = open_terminal(chromium_browser, urls[ALICE])
-        open_requests(alice)
-        select(alice, "Read the BPM history")
-        expect(state_of(alice)).to_have_text("live")
+        draft = carol.locator(DRAFT)
+        expect(draft).to_be_visible()
+        draft.locator("textarea[data-draft-field='note']").fill("Label it for the archiver team")
+        draft.locator("button[data-draft='draft']").click()
+        title = draft.locator("input[data-draft-field='title']")
+        expect(title).to_have_value(DRAFTED["title"], timeout=SETTLE_MS)
+        expect(draft.locator("textarea[data-draft-field='body']")).to_have_value(DRAFTED["body"])
+        expect(draft.locator("input[data-draft-field='labels']")).to_have_value("archiver")
+        [prompt] = stub.prompts
+        assert "Label it for the archiver team" in prompt
+        assert PROBLEM_PROMPT in prompt, "the draft is fed the attached session"
+        assert record.get(CAROL, filed["id"])["issue"] is None, "a draft writes nothing"
+
+        title.fill("Archiver: SR:DCCT current not stored")
+        draft.locator("input[data-draft-field='labels']").fill("archiver, data")
+        draft.locator("button[data-draft='confirm']").click()
+
+        expect(carol.locator(DRAFT)).to_have_count(0, timeout=SETTLE_MS)
+        issue = record.get(CAROL, filed["id"])["issue"]
+        assert issue is not None
+        assert issue["title"] == "Archiver: SR:DCCT current not stored"
+        assert issue["body"] == DRAFTED["body"]
+        assert issue["labels"] == ["archiver", "data"]
+        assert issue["by"] == CAROL
+        assert record.get(CAROL, filed["id"])["state"] == st.STATE_OPEN
 
 
 @needs_playwright
-def test_a_second_receivers_late_answer_is_told_it_was_already_answered(tmp_path, chromium_browser):
-    with deployment(tmp_path, (CAROL, DAVE)) as (record, urls):
-        filed = record.file(ALICE, title="Open the injector panel")
-        carol = open_terminal(chromium_browser, urls[CAROL])
-        dave = open_terminal(chromium_browser, urls[DAVE])
-        for page in (carol, dave):
-            open_requests(page)
-            select(page, "Open the injector panel")
-            expect(action(page, "accept")).to_be_visible()
+def test_without_a_tracker_the_receiver_sees_no_draft_control(tmp_path, chromium_browser):
+    stub = DraftStub(DRAFTED)
+    with deployment(tmp_path, (CAROL,), draft=stub) as (record, terminals):
+        filed = record.file(ALICE, kind=st.KIND_PROBLEM, title=PROBLEM_TITLE)
+        carol = open_terminal(chromium_browser, terminals[CAROL])
+        open_requests(carol)
+        select(carol, PROBLEM_TITLE)
+        expect(action(carol, "close")).to_be_visible()
+        expect(carol.locator(DRAFT)).to_have_count(0)
+        expect(carol.locator(f"{DIALOG} [data-draft]")).to_have_count(0)
+        expect(carol.locator(f"{DIALOG} .rq-session-none")).to_be_visible()
 
-        action(carol, "accept").click()
-        expect(state_of(carol)).to_have_text("accepted", timeout=SETTLE_MS)
+        status, body = api(carol, "POST", f"/api/terminal/requests/{filed['id']}/draft", {})
+        assert status == 409 and body["detail"]["reason"] == "no_tracker", body
+        assert stub.prompts == []
 
-        reply_field(dave).fill("Not on this shift")
-        action(dave, "decline").click()
-        expect(say(dave)).to_have_text(
-            "Already answered: carol accepted it first.", timeout=SETTLE_MS
+
+# ---------------------------------------------------------------------------
+# A filing after /clear attaches the conversation the operator is in
+# ---------------------------------------------------------------------------
+
+
+@needs_playwright
+def test_a_filing_after_clear_attaches_the_conversation_after_the_clear(tmp_path, chromium_browser):
+    with deployment(tmp_path, (ALICE, CAROL)) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        chat_turn(alice, "What is the RF cavity voltage?")
+        key = session_key(alice)
+        clear(alice)
+        chat_turn(alice, "Which BPMs are noisy today?")
+        assert session_key(alice) == key, "a /clear keeps the page's key"
+        record.session(ALICE, key, [("user", "What is the RF cavity voltage?")])
+        record.session(ALICE, CLEARED_TO, [("user", "Which BPMs are noisy today?")])
+
+        new_request(alice, st.KIND_ENVIRONMENT)
+        expect(attach_switch(alice)).to_be_checked()
+        send_form(alice, "Install the BPM noise tool")
+
+        carol = open_terminal(chromium_browser, terminals[CAROL])
+        open_requests(carol)
+        select(carol, "Install the BPM noise tool")
+        expect(session_turns(carol)).to_have_text(
+            ["Which BPMs are noisy today?"], timeout=SETTLE_MS
         )
-        expect(state_of(dave)).to_have_text("accepted")
-        standing = record.get(DAVE, filed["id"])
-        assert standing["state"] == st.STATE_ACCEPTED
-        assert standing["decided_by"] == CAROL
+
+
+# ---------------------------------------------------------------------------
+# Who sees what
+# ---------------------------------------------------------------------------
+
+
+@needs_playwright
+def test_a_page_with_no_conversation_yet_files_with_nothing_attached(tmp_path, chromium_browser):
+    """Before the first turn there is no session to attach: the switch says so
+    and the request is filed without one."""
+    with deployment(tmp_path, (ALICE, CAROL)) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        new_request(alice, st.KIND_ACCESS)
+        expect(attach_switch(alice)).to_be_disabled()
+        expect(alice.locator(f"{DIALOG} .rq-form-attach-says")).to_have_text(ATTACH_NONE)
+        send_form(alice, "Read the injector BPMs")
+        [filed] = record.listed(CAROL)
+        assert filed["session_attached"] is False
 
 
 @needs_playwright
 def test_bob_files_access_and_can_open_nothing_of_alices(tmp_path, chromium_browser):
-    with deployment(tmp_path, (BOB, CAROL)) as (record, urls):
+    with deployment(tmp_path, (BOB, CAROL)) as (record, terminals):
         alices = record.file(ALICE, title="Alice needs the RF tool")
-        bob = open_terminal(chromium_browser, urls[BOB])
+        bob = open_terminal(chromium_browser, terminals[BOB])
         open_requests(bob)
         expect(bob.locator(ROWS)).to_have_count(0)
         bob.locator(f"{DIALOG} button[data-do='new-request']").click()
@@ -556,6 +874,8 @@ def test_bob_files_access_and_can_open_nothing_of_alices(tmp_path, chromium_brow
         expect(row(bob, "Alice needs the RF tool")).to_have_count(0)
 
         status, _ = api(bob, "GET", f"/api/terminal/requests/{alices['id']}")
+        assert status == 404
+        status, _ = api(bob, "GET", f"/api/terminal/requests/{alices['id']}/session")
         assert status == 404
         status, listing = api(bob, "GET", "/api/terminal/requests")
         assert status == 200
@@ -571,15 +891,23 @@ def test_bob_files_access_and_can_open_nothing_of_alices(tmp_path, chromium_brow
 
 
 @needs_playwright
-def test_a_notice_counts_until_opened_and_stops_counting_once_withdrawn(tmp_path, chromium_browser):
-    with deployment(tmp_path, (ALICE, BOB, CAROL)) as (record, urls):
-        carol = open_terminal(chromium_browser, urls[CAROL])
-        alice = open_terminal(chromium_browser, urls[ALICE])
-        bob = open_terminal(chromium_browser, urls[BOB])
+def test_a_notice_offers_no_answers_counts_until_opened_and_stops_once_withdrawn(
+    tmp_path, chromium_browser
+):
+    with deployment(tmp_path, (ALICE, BOB, CAROL)) as (record, terminals):
+        carol = open_terminal(chromium_browser, terminals[CAROL])
+        alice = open_terminal(chromium_browser, terminals[ALICE])
+        bob = open_terminal(chromium_browser, terminals[BOB])
 
         open_requests(carol)
         carol.locator(f"{DIALOG} button[data-do='new-notice']").click()
+        expect(carol.locator(f"{DIALOG} .rq-form-attach")).to_have_count(0)
         send_form(carol, "Beam studies until 18:00")
+        expect(say(carol).first).to_have_text(SAY_NOTICE_RECEIVER)
+        expect(foot_buttons(carol)).to_have_count(1)
+        expect(action(carol, "withdraw")).to_be_visible()
+        expect(reply_field(carol)).to_have_count(0)
+        expect(carol.locator(DRAFT)).to_have_count(0)
 
         for page in (alice, bob):
             expect(page.locator(BADGE)).to_have_text("1", timeout=SETTLE_MS)
@@ -587,106 +915,24 @@ def test_a_notice_counts_until_opened_and_stops_counting_once_withdrawn(tmp_path
 
         open_requests(alice)
         select(alice, "Beam studies until 18:00")
+        expect(say(alice).first).to_have_text(SAY_NOTICE)
+        expect(foot_buttons(alice)).to_have_count(0)
+        expect(reply_field(alice)).to_have_count(0)
+        [notice] = record.listed(ALICE)
+        for path, body in (("reply", {"text": "noted"}), ("withdraw", None)):
+            status, _ = api(alice, "POST", f"/api/terminal/requests/{notice['id']}/{path}", body)
+            assert status == 409, path
         close_requests(alice)
         expect(alice.locator(BADGE)).to_be_hidden(timeout=SETTLE_MS)
         expect(bob.locator(BADGE)).to_have_text("1")
 
         action(carol, "withdraw").click()
-        expect(state_of(carol)).to_have_text("withdrawn", timeout=SETTLE_MS)
+        expect(state_of(carol)).to_have_text("closed", timeout=SETTLE_MS)
         expect(bob.locator(BADGE)).to_be_hidden(timeout=SETTLE_MS)
         assert not_reloaded(bob)
         [notice] = record.listed(BOB)
-        assert notice["state"] == st.STATE_WITHDRAWN
-
-
-# ---------------------------------------------------------------------------
-# A prepared limit change (D35)
-# ---------------------------------------------------------------------------
-
-PREPARED_TITLE = "Raise the SR:HCM1:SP limit"
-PREPARED_URL = "https://github.com/acme/machine/pull/1"
-
-
-def _prepared_seed() -> list[c.Entry]:
-    """alice's waiting Machine data request and the record service's prepared change."""
-    filed_at = datetime.now(UTC).replace(microsecond=0)
-    request_id = c.spool_key(ALICE, "limitreq1")
-    filed = c.Entry(
-        key=request_id,
-        kind=c.KIND_REQUEST,
-        ts=filed_at,
-        identity=ALICE,
-        body={
-            c.REQUEST_EVENT_FIELD: c.REQUEST_FILED,
-            "kind": st.KIND_MACHINE_DATA,
-            "title": PREPARED_TITLE,
-            "text": "for the orbit correction study",
-            "origin": "limits",
-            "facts": {"channel": "SR:HCM1:SP", "attempted_value": 14.0},
-            c.REQUEST_SUBJECT_KEY_FIELD: "SR:HCM1:SP",
-            c.STANDING_FIELD: st.STANDING_PERSON,
-        },
-    )
-    change = c.Entry(
-        key=c.record_service_key("change-limitreq1"),
-        kind=c.KIND_REQUEST,
-        ts=filed_at,
-        identity=c.RECORD_SERVICE_IDENTITY,
-        body={
-            c.REQUEST_EVENT_FIELD: c.REQUEST_CHANGE,
-            c.REQUEST_ID_FIELD: request_id,
-            "prepared": PREPARED_URL,
-            "field": "max_value",
-            "old": 12.0,
-            "new": 14.0,
-        },
-    )
-    return [filed, change]
-
-
-@needs_playwright
-def test_a_prepared_change_offers_open_and_decline_not_accept(tmp_path, chromium_browser):
-    with deployment(tmp_path, (ALICE, CAROL), seed=_prepared_seed()) as (record, urls):
-        alice = open_terminal(chromium_browser, urls[ALICE])
-        open_requests(alice)
-        select(alice, PREPARED_TITLE)
-        mine = alice.locator(f"{DIALOG} .osprey-detail .rq-change")
-        expect(mine).to_contain_text("A change is prepared for the admins to review.")
-        expect(mine.locator("a[data-action='open']")).to_have_attribute("href", PREPARED_URL)
-        expect(action(alice, "withdraw")).to_be_visible()
-
-        carol = open_terminal(chromium_browser, urls[CAROL])
-        open_requests(carol)
-        expect(row(carol, PREPARED_TITLE)).to_contain_text("change prepared", timeout=SETTLE_MS)
-        select(carol, PREPARED_TITLE)
-
-        block = carol.locator(f"{DIALOG} .osprey-detail .rq-change")
-        expect(block).to_contain_text("max_value of SR:HCM1:SP: 12 → 14")
-        expect(block).to_contain_text(
-            "Merge it, then run osprey build and osprey up -d on the host. The start marks this request live."
-        )
-        open_link = carol.locator(f"{DIALOG} .osprey-detail-foot a[data-action='open']")
-        expect(open_link).to_have_attribute("href", PREPARED_URL)
-        expect(open_link).to_have_attribute("rel", "noopener noreferrer")
-        expect(open_link).to_have_attribute("target", "_blank")
-        expect(action(carol, "accept")).to_have_count(0)
-        expect(action(carol, "live")).to_have_count(0)
-
-        [request] = record.listed(CAROL)
-        status, body = api(
-            carol,
-            "POST",
-            f"/api/terminal/requests/{request['id']}/decision",
-            {"outcome": "accepted", "reason": ""},
-        )
-        assert status == 409 and body["detail"]["reason"] == "change_prepared", body
-
-        reply_field(carol).fill("Raise it in the next limits review")
-        action(carol, "decline").click()
-        expect(state_of(carol)).to_have_text("declined", timeout=SETTLE_MS)
-        standing = record.get(CAROL, request["id"])
-        assert standing["state"] == st.STATE_DECLINED
-        assert standing["reason"] == "Raise it in the next limits review"
+        assert notice["state"] == st.STATE_CLOSED
+        assert notice["cause"] == st.CAUSE_WITHDRAWN
 
 
 # ---------------------------------------------------------------------------
@@ -720,13 +966,14 @@ def _file_from_limits(page: Page, _record: Record, title: str) -> None:
 def _file_from_interface(page: Page, _record: Record, title: str) -> None:
     """The safety switch's admin offer, drawn by its own module and clicked."""
     page.evaluate(
-        """async () => {
-            const m = await import('/static/js/safety-switches.js');
+        """async (prefix) => {
+            const m = await import(prefix + '/static/js/safety-switches.js');
             const sw = { name: 'write_guard', label: 'Write guard', on: true };
             const offer = m.adminRequestOffer(m.switchPrefill(sw));
             offer.id = 'requests-test-offer';
             document.body.append(offer);
-        }"""
+        }""",
+        page_module(page),
     )
     page.locator("#requests-test-offer button").click()
     send_form(page, title)
@@ -736,28 +983,19 @@ def _file_from_turn(page: Page, _record: Record, title: str) -> None:
     """The answer report's form, as the message menu opens it."""
     key = c.spool_key(ALICE, TURN_ENTRY_ID)
     page.evaluate(
-        """async (key) => {
-            const menus = await import('/static/js/chat-menus.js');
-            const form = await import('/static/js/requests-form.js');
+        """async ([prefix, key]) => {
+            const menus = await import(prefix + '/static/js/chat-menus.js');
+            const form = await import(prefix + '/static/js/requests-form.js');
             form.openRequestForm(menus.reportPrefill(key));
         }""",
-        key,
+        [page_module(page), key],
     )
     send_form(page, title)
 
 
 def _file_from_form(page: Page, _record: Record, title: str) -> None:
-    open_requests(page)
-    page.locator(f"{DIALOG} button[data-do='new-request']").click()
-    page.locator(f"{DIALOG} .rq-kind[data-kind='environment']").click()
+    new_request(page, st.KIND_ENVIRONMENT)
     send_form(page, title)
-
-
-def _file_from_feedback(page: Page, _record: Record, title: str) -> None:
-    status, body = api(
-        page, "POST", "/api/feedback", {"text": title, "channel": "local", "include_context": False}
-    )
-    assert status == 200, body
 
 
 def _file_from_canopy(_page: Page, record: Record, title: str) -> None:
@@ -815,15 +1053,19 @@ FILERS = {
     "interface": _file_from_interface,
     "turn": _file_from_turn,
     "form": _file_from_form,
-    "feedback": _file_from_feedback,
     "canopy": _file_from_canopy,
     "agent": _file_from_agent,
     "scenario": _file_from_scenario,
 }
 
 
+#: Origins the dialog reads but no writer files: Feedback hands a Problem to
+#: the Requests form, so a ``feedback`` origin is only ever seeded.
+READ_ONLY_ORIGINS = frozenset({"feedback"})
+
+
 def test_every_filing_origin_has_a_case():
-    assert set(FILERS) == set(ORIGIN_LINES)
+    assert set(FILERS) == set(ORIGIN_LINES) - READ_ONLY_ORIGINS
 
 
 @needs_playwright
@@ -832,11 +1074,11 @@ def test_each_filing_origin_reaches_the_receiver_with_its_origin_line(
     tmp_path, chromium_browser, origin
 ):
     title = f"Panel: from {origin}" if origin == "canopy" else f"Filed from {origin}"
-    with deployment(tmp_path, (ALICE, CAROL), seed=[_turn_entry()]) as (record, urls):
-        alice = open_terminal(chromium_browser, urls[ALICE])
+    with deployment(tmp_path, (ALICE, CAROL), seed=[_turn_entry()]) as (record, terminals):
+        alice = open_terminal(chromium_browser, terminals[ALICE])
         FILERS[origin](alice, record, title)
 
-        carol = open_terminal(chromium_browser, urls[CAROL])
+        carol = open_terminal(chromium_browser, terminals[CAROL])
         expect(carol.locator(BADGE)).to_have_text("1", timeout=SETTLE_MS)
         open_requests(carol)
         select(carol, title)

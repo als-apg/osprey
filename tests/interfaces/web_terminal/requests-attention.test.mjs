@@ -275,8 +275,8 @@ describe('notification text: kind and cause only', () => {
     [{ kind: 'access', cause: 'waiting' }, 'Osprey: Access request'],
     [{ kind: 'machine_data', cause: 'waiting' }, 'Osprey: Machine data request'],
     [{ kind: 'something_new', cause: 'waiting' }, 'Osprey: Request'],
-    [{ kind: 'access', cause: 'answer' }, 'Osprey: Answer to your request'],
-    [{ kind: 'publish', cause: 'reply' }, 'Osprey: Answer to your request'],
+    [{ kind: 'access', cause: 'answer' }, 'Osprey: Your request was closed'],
+    [{ kind: 'publish', cause: 'reply' }, 'Osprey: Reply to your request'],
     [{ kind: 'notice', cause: 'notice' }, 'Osprey: Notice'],
   ];
 

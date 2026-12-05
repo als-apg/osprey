@@ -6,20 +6,28 @@
  *   npx vitest run tests/interfaces/web_terminal/requests-dialog.test.mjs
  *
  * The dialog is driven with a fake client whose answers are the route shapes
- * (`GET /api/terminal/requests` list answer, `GET /{id}`, the write answers,
- * and the 409 `already_answered` frame). The 200-row test holds no time budget.
+ * (`GET /api/terminal/requests` list answer, `GET /{id}`, `GET /{id}/session`,
+ * the write answers, and the 409 `already_answered` frame). The 200-row test holds no time budget.
  */
 
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
 import {
-  ACCEPT_SAYS,
-  SAY_DECLINE_CLOSES_CHANGE,
-  SAY_DECLINE_NEEDS_REASON,
-  SAY_LIVE,
-  SAY_MINE_WAITING,
+  ATTACHED_LABEL,
+  ATTACHED_SAYS,
+  CHANGE_NEXT_RECEIVER,
+  CHANGE_NEXT_SENDER,
+  NOT_ATTACHED,
+  SAY_CLOSE,
+  SAY_CLOSED,
+  SAY_DECLINE,
+  SAY_MINE_OPEN,
+  SAY_NOTHING_CLOSES,
   SAY_NOTICE,
   SAY_NOTICE_RECEIVER,
+  SAY_RECEIVER_CLOSES,
+  START_CLOSES,
+  START_HOW,
   when,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import { openRequestsDialog } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-dialog.js';
@@ -40,14 +48,19 @@ function request(over = {}) {
     facts: { Panel: 'Logbook' },
     subject_key: null,
     client_token: null,
-    state: 'waiting',
-    decided_by: null,
-    decided_at: null,
-    reason: null,
+    state: 'open',
+    cause: null,
+    closed_by: null,
     closed_at: null,
+    close_text: null,
+    checkable: null,
+    stale: null,
+    session_attached: false,
     thread: [],
-    mirror: null,
+    issue: null,
+    posted: null,
     seeded: false,
+    change: null,
     unread: false,
     ...over,
   };
@@ -60,7 +73,7 @@ function listing(requests, over = {}) {
     caller_is_person: true,
     caller_is_receiver: false,
     receiver_posture: 'present',
-    mirror_tracker: null,
+    tracker_configured: false,
     ...over,
   };
 }
@@ -91,10 +104,10 @@ function fakeClient(answers) {
       at += 1;
       return ok(answer);
     }),
-    get: vi.fn(async (id) => ok({ ...find(id), context: null })),
+    get: vi.fn(async (id) => ok(find(id))),
+    session: vi.fn(async () => ok({ turns: [], truncated: false, steps: 0 })),
     reply: vi.fn(async (id) => ok(find(id))),
-    decide: vi.fn(async (id) => ok(find(id))),
-    live: vi.fn(async (id) => ok(find(id))),
+    close: vi.fn(async (id) => ok(find(id))),
     withdraw: vi.fn(async (id) => ok(find(id))),
     seen: vi.fn(async () => ok({ ok: true })),
   };
@@ -139,9 +152,23 @@ function actions(dialog) {
   );
 }
 
-/** @param {any} dialog */
+/** The foot's first line. @param {any} dialog */
 function say(dialog) {
   return qs(dialog.api.dialog, '.osprey-detail-foot .rq-say').textContent;
+}
+
+/** Every line of the foot. @param {any} dialog */
+function lines(dialog) {
+  return Array.from(dialog.api.dialog.querySelectorAll('.osprey-detail-foot .rq-say')).map(
+    (l) => l.textContent
+  );
+}
+
+/** @param {any} dialog */
+function heads(dialog) {
+  return Array.from(dialog.api.dialog.querySelectorAll('.osprey-list-head')).map(
+    (h) => h.textContent
+  );
 }
 
 /** @param {any} dialog @param {string} action */
@@ -162,6 +189,17 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+/** A thread closed by `by` with `cause` and its reason or note. */
+const closed = (/** @type {object} */ over = {}) =>
+  request({
+    state: 'closed',
+    cause: 'declined',
+    closed_by: 'carol',
+    closed_at: '2026-12-03T11:40:00Z',
+    close_text: 'Not this run.',
+    ...over,
+  });
+
 describe('the list', () => {
   test('rows carry kind, title, sender, time, state and the unread mark', async () => {
     const answer = listing(
@@ -173,12 +211,7 @@ describe('the list', () => {
           title: 'Add SR01C:HCM2:SP',
           unread: true,
         }),
-        request({
-          id: 'r2',
-          state: 'declined',
-          title: 'Write tier',
-          filed_at: '2026-11-24T10:00:00Z',
-        }),
+        closed({ id: 'r2', title: 'Write tier', filed_at: '2026-11-24T10:00:00Z' }),
       ],
       { caller_is_receiver: true }
     );
@@ -188,37 +221,36 @@ describe('the list', () => {
     expect(first.classList.contains('unread')).toBe(true);
     expect(first.querySelector('.osprey-list-title')?.textContent).toBe('Add SR01C:HCM2:SP');
     expect(first.querySelector('time')?.textContent).toBe(when('2026-12-03T11:00:00Z', NOW));
-    expect(first.querySelector('.rq-state')?.textContent).toBe('waiting');
+    expect(first.querySelector('.rq-state')?.textContent).toBe('open');
+    expect(first.querySelector('.rq-state')?.getAttribute('data-s')).toBe('open');
     expect(first.querySelector('.osprey-list-meta')?.textContent).toContain('dave · Machine data');
     expect(first.querySelector('svg, .osprey-ic')).not.toBeNull();
     // The caller's own request names no sender.
-    expect(second.querySelector('.osprey-list-meta')?.textContent).toBe('declinedAccess');
+    expect(second.querySelector('.osprey-list-meta')?.textContent).toBe('closedAccess');
+    expect(second.querySelector('.rq-state')?.getAttribute('data-s')).toBe('closed');
     expect(second.classList.contains('unread')).toBe(false);
     expect(second.querySelector('time')?.textContent).toBe(when('2026-11-24T10:00:00Z', NOW));
-    const heads = Array.from(dialog.api.dialog.querySelectorAll('.osprey-list-head')).map(
-      (h) => h.textContent
-    );
-    expect(heads).toEqual(['Waiting · 1', 'Answered']);
-    expect(qs(dialog.api.dialog, '.osprey-list-detail-sub').textContent).toBe('1 waiting');
+    expect(heads(dialog)).toEqual(['Open · 1', 'Closed']);
+    expect(qs(dialog.api.dialog, '.osprey-list-detail-sub').textContent).toBe('1 open');
   });
 
   test('renders 200 rows', async () => {
     const many = Array.from({ length: 200 }, (_, i) =>
-      request({ id: `r${i}`, title: `Request ${i}`, state: i % 2 ? 'waiting' : 'accepted' })
+      i % 2 ? request({ id: `r${i}`, title: `Request ${i}` }) : closed({ id: `r${i}` })
     );
     const dialog = await open(fakeClient([listing(many)]));
     expect(rows(dialog)).toHaveLength(200);
+    expect(heads(dialog)).toEqual(['Open · 100', 'Closed']);
   });
 
-  test('Notices sit in their own group', async () => {
+  test('Notices sit in their own group, open or closed', async () => {
     const answer = listing([
       request({ id: 'n1', kind: 'notice', sender: 'carol', title: 'Rebuild Thursday' }),
+      request({ id: 'n2', kind: 'notice', sender: 'carol', state: 'closed', cause: 'expired' }),
     ]);
     const dialog = await open(fakeClient([answer]));
-    const heads = Array.from(dialog.api.dialog.querySelectorAll('.osprey-list-head')).map(
-      (h) => h.textContent
-    );
-    expect(heads).toEqual(['Waiting · 0', 'Answered', 'Notices']);
+    expect(heads(dialog)).toEqual(['Open · 0', 'Closed', 'Notices']);
+    expect(rows(dialog).map((r) => r.dataset.id)).toEqual(['n1', 'n2']);
   });
 
   test('a list that cannot be read shows an error state', async () => {
@@ -250,86 +282,141 @@ describe('the list', () => {
 });
 
 describe('the detail', () => {
-  test('shows the origin line, facts, thread and mirror link', async () => {
-    const answer = listing(
-      [
-        request({
-          id: 'r1',
-          state: 'accepted',
-          origin: 'limits',
-          facts: { Channel: 'SR01C:HCM2:SP', Turn: { text: 'hi' } },
-          decided_by: 'carol',
-          decided_at: '2026-12-03T11:30:00Z',
-          thread: [
-            {
-              author: 'carol',
-              at: '2026-12-03T11:31:00Z',
-              text: 'In Thursday rebuild.',
-              via: null,
-            },
-          ],
-          mirror: { status: 'ok', url: 'https://example.org/issues/88', error: null, noted: [] },
-        }),
-      ],
-      { mirror_tracker: 'als/osprey-deployment' }
-    );
+  test('shows the origin line, facts and thread', async () => {
+    const answer = listing([
+      request({
+        id: 'r1',
+        origin: 'limits',
+        facts: { Channel: 'SR01C:HCM2:SP', Turn: { text: 'hi' } },
+        thread: [
+          { author: 'carol', at: '2026-12-03T11:31:00Z', text: 'In Thursday rebuild.', via: null },
+        ],
+      }),
+    ]);
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
     const detail = qs(dialog.api.dialog, '.osprey-detail');
     expect(qs(detail, '.rq-detail-title').textContent).toBe('Logbook panel for login alice');
+    expect(qs(detail, '.rq-meta .rq-state').textContent).toBe('open');
     expect(qs(detail, '.rq-origin').textContent).toBe('Filed from a refused write');
     expect(qs(detail, '.rq-facts').textContent).toContain('ChannelSR01C:HCM2:SP');
     expect(qs(detail, '.rq-facts').textContent).toContain('{"text":"hi"}');
-    const link = qs(detail, '.rq-mirror a', HTMLAnchorElement);
-    expect(link.href).toBe('https://example.org/issues/88');
-    expect(qs(detail, '.rq-mirror').textContent).toContain('in als/osprey-deployment');
     const thread = qs(detail, '.rq-thread');
-    const lines = Array.from(thread.children).map((c) => c.textContent);
-    expect(lines[0]).toContain('alice filed the request');
-    expect(lines[1]).toContain('I am on owl shift');
-    expect(lines[2]).toContain('carol accepted');
-    expect(lines[3]).toContain('In Thursday rebuild.');
+    const items = Array.from(thread.children).map((c) => c.textContent);
+    expect(items[0]).toContain('alice filed the request');
+    expect(items[1]).toContain('I am on owl shift');
+    expect(items[2]).toContain('In Thursday rebuild.');
     expect(thread.querySelector('.rq-msg.mine')?.textContent).toContain('owl shift');
   });
 
-  test('a mirror that failed says so', async () => {
-    const answer = listing(
-      [
-        request({
-          id: 'r1',
-          mirror: { status: 'failed', url: null, error: 'token expired', noted: [] },
-        }),
-      ],
-      { mirror_tracker: 'als/osprey-deployment' }
+  test('an open thread nothing checks says nothing closes it on its own', async () => {
+    const answer = listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true });
+    const dialog = await open(fakeClient([answer]), { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(lines(dialog)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_CLOSE]);
+    expect(qs(dialog.api.dialog, '.osprey-detail-foot .rq-say').getAttribute('role')).toBe(
+      'status'
     );
+  });
+
+  test("a closed thread shows its cause line and the reason as the closer's message", async () => {
+    const answer = listing([closed({ id: 'r1' })]);
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
-    const line = qs(dialog.api.dialog, '.rq-mirror.failed');
-    expect(line.textContent).toContain('Not copied to als/osprey-deployment: token expired');
+    expect(lines(dialog)).toEqual(['Declined by carol: Not this run.', SAY_CLOSED]);
+    const thread = qs(dialog.api.dialog, '.rq-thread');
+    const events = [...thread.querySelectorAll('.rq-ev')].map((e) => e.textContent);
+    expect(events.at(-1)).toContain('Declined by carol');
+    const answerMsg = [...thread.querySelectorAll('.rq-msg')].at(-1);
+    expect(answerMsg?.querySelector('.rq-msg-who')?.textContent).toContain('carol');
+    expect(answerMsg?.querySelector('.rq-msg-text')?.textContent).toBe('Not this run.');
+    // The filing text is never read as the reason.
+    expect(lines(dialog).join(' ')).not.toContain('owl shift');
+  });
+
+  test("a thread a start lifted reads the start's text in its event", async () => {
+    const answer = listing([
+      closed({ id: 'r1', cause: 'lifted', closed_by: null, close_text: 'limits admit 14 on CH' }),
+    ]);
+    const dialog = await open(fakeClient([answer]));
+    await pick(dialog, 'r1');
+    expect(say(dialog)).toBe('Lifted by a start: limits admit 14 on CH');
+    const events = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-ev')];
+    expect(events.at(-1)?.textContent).toContain('Lifted by a start: limits admit 14 on CH');
+  });
+
+  test('a closed thread is read-only for its sender and a receiver', async () => {
+    const mine = await open(fakeClient([listing([closed({ id: 'r1' })])]));
+    await pick(mine, 'r1');
+    expect(actions(mine)).toEqual([]);
+    expect(mine.api.dialog.querySelector('.rq-reply')).toBeNull();
+    mine.close();
+    const theirs = await open(
+      fakeClient([listing([closed({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true })]),
+      { login: 'carol' }
+    );
+    await pick(theirs, 'r1');
+    expect(actions(theirs)).toEqual([]);
+    expect(theirs.api.dialog.querySelector('.rq-reply')).toBeNull();
+  });
+
+  test('a posted issue shows its link in a new tab', async () => {
+    const answer = listing([
+      request({
+        id: 'r1',
+        issue: {
+          key: 'k',
+          title: 't',
+          body: 'b',
+          labels: [],
+          by: 'carol',
+          at: '2026-12-03T11:50:00Z',
+        },
+        posted: { url: 'https://tracker.example/issues/88' },
+      }),
+    ]);
+    const dialog = await open(fakeClient([answer]));
+    await pick(dialog, 'r1');
+    const line = qs(dialog.api.dialog, '.rq-issue');
+    const link = qs(line, 'a', HTMLAnchorElement);
+    expect(link.href).toBe('https://tracker.example/issues/88');
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(line.textContent).toContain('posted by carol');
+  });
+
+  test('an issue the tracker refused says so, with no link', async () => {
+    const answer = listing([
+      request({
+        id: 'r1',
+        issue: { key: 'k', title: 't', body: 'b', labels: [], by: 'carol', at: null },
+        posted: { error: 'token expired', permanent: true },
+      }),
+    ]);
+    const dialog = await open(fakeClient([answer]));
+    await pick(dialog, 'r1');
+    const line = qs(dialog.api.dialog, '.rq-issue.failed');
+    expect(line.textContent).toContain('The tracker refused the issue: token expired');
     expect(line.querySelector('a')).toBeNull();
   });
 
-  test('a Problem shows the session context the request read answers', async () => {
-    const problem = request({ id: 'p1', kind: 'problem', origin: 'feedback', sender: 'erin' });
-    const client = fakeClient([listing([problem], { caller_is_receiver: true })]);
-    client.get.mockResolvedValue(
-      ok({
-        ...problem,
-        context: [
-          { key: 'k', kind: 'feedback', body: { context: 'cell 3 failed', scrollback: '$ ls' } },
-        ],
-      })
-    );
-    const dialog = await open(client);
-    await pick(dialog, 'p1');
-    expect(client.get).toHaveBeenCalledWith('p1');
-    const blocks = Array.from(dialog.api.dialog.querySelectorAll('.rq-context')).map(
-      (b) => b.textContent
-    );
-    expect(blocks).toEqual(['cell 3 failed', '$ ls']);
-    expect(dialog.api.dialog.querySelector('.osprey-detail')?.textContent).toContain(
-      'Session context'
-    );
+  test('a non-http issue URL draws no link', async () => {
+    const answer = listing([
+      request({
+        id: 'r1',
+        issue: { key: 'k', title: 't', body: 'b', labels: [], by: 'carol', at: null },
+        posted: { url: 'javascript:alert(1)' },
+      }),
+    ]);
+    const dialog = await open(fakeClient([answer]));
+    await pick(dialog, 'r1');
+    expect(dialog.api.dialog.querySelector('.osprey-detail a')).toBeNull();
+  });
+
+  test('no issue draws no issue line', async () => {
+    const dialog = await open(fakeClient([listing([request({ id: 'r1' })])]));
+    await pick(dialog, 'r1');
+    expect(dialog.api.dialog.querySelector('.rq-issue')).toBeNull();
   });
 
   test('opening an unread request marks it seen; a read one is not posted', async () => {
@@ -360,33 +447,120 @@ describe('the detail', () => {
   test('the select option opens a request once the list is in', async () => {
     const dialog = await open(
       fakeClient([listing([request({ id: 'r1' }), request({ id: 'r2' })])]),
-      {
-        select: 'r2',
-      }
+      { select: 'r2' }
     );
     expect(dialog.api.selected()).toBe('r2');
   });
 });
 
-describe('actions follow standing and sender', () => {
-  test('a receiver on a waiting request by someone else: reply, decline, accept', async () => {
-    const answer = listing([request({ id: 'r1', sender: 'dave', kind: 'machine_data' })], {
-      caller_is_receiver: true,
-    });
-    const dialog = await open(fakeClient([answer]), { login: 'carol' });
-    await pick(dialog, 'r1');
-    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
-    expect(say(dialog)).toBe(ACCEPT_SAYS.machine_data);
+describe('the attached session', () => {
+  const SESSION = {
+    turns: [
+      { role: 'user', text: 'Why is the archiver plot empty?', at: '2026-12-03T10:58:00Z' },
+      { role: 'assistant', text: 'The trace stops at 05:58.', at: '2026-12-03T10:59:00Z' },
+    ],
+    truncated: true,
+    steps: 14,
+  };
+
+  /** @param {object} over */
+  async function problem(over = {}) {
+    const p = request({ id: 'p1', kind: 'problem', session_attached: true, ...over });
+    const client = fakeClient([listing([p], { caller_is_receiver: true })]);
+    client.session.mockResolvedValue(ok(SESSION));
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'p1');
+    return { dialog, client };
+  }
+
+  test('is read on demand and rendered as the turns up to the filing', async () => {
+    const { dialog, client } = await problem();
+    expect(client.session).toHaveBeenCalledWith('p1');
+    const detail = qs(dialog.api.dialog, '.osprey-detail');
+    const heads_ = [...detail.querySelectorAll('.rq-section')].map((s) => s.textContent);
+    expect(heads_).toContain(ATTACHED_LABEL);
+    const block = qs(detail, '.rq-session');
+    expect(qs(block, '.rq-session-says').textContent).toBe(ATTACHED_SAYS);
+    expect(qs(block, '.rq-session-meta').textContent).toBe('Session attached by alice · 14 steps');
+    expect(block.textContent).toContain('Earlier turns are not shown.');
+    const turns = [...block.querySelectorAll('.rq-turn')];
+    expect(turns.map((t) => /** @type {HTMLElement} */ (t).dataset.role)).toEqual([
+      'user',
+      'assistant',
+    ]);
+    expect(qs(turns[0], '.rq-turn-who').textContent).toContain('alice');
+    expect(qs(turns[0], '.rq-turn-text').textContent).toBe('Why is the archiver plot empty?');
+    expect(qs(turns[1], '.rq-turn-who').textContent).toContain('Agent');
   });
 
-  test('a receiver on an accepted request: reply, mark live', async () => {
-    const answer = listing([request({ id: 'r1', sender: 'dave', state: 'accepted' })], {
+  test('is read once per request, not on every redraw', async () => {
+    const { dialog, client } = await problem();
+    dialog.api.refresh();
+    await settle();
+    await dialog.reload();
+    await settle();
+    expect(client.session).toHaveBeenCalledTimes(1);
+  });
+
+  test('a session the server refuses says so in the block', async () => {
+    const p = request({ id: 'p1', kind: 'problem', session_attached: true });
+    const client = fakeClient([listing([p])]);
+    client.session.mockResolvedValue({
+      ok: false,
+      status: 503,
+      reason: 'record_unavailable',
+      message: 'The record cannot be reached. Try again shortly.',
+      request: null,
+    });
+    const dialog = await open(client);
+    await pick(dialog, 'p1');
+    expect(qs(dialog.api.dialog, '.rq-session.failed').textContent).toContain(
+      'The record cannot be reached'
+    );
+  });
+
+  test('a thread without an attached session shows no session block and reads none', async () => {
+    const p = request({ id: 'p1', kind: 'problem', session_attached: false });
+    const client = fakeClient([listing([p])]);
+    const dialog = await open(client);
+    await pick(dialog, 'p1');
+    expect(client.session).not.toHaveBeenCalled();
+    expect(dialog.api.dialog.querySelector('.rq-session, .rq-turn')).toBeNull();
+    const heads_ = [...dialog.api.dialog.querySelectorAll('.osprey-detail .rq-section')].map(
+      (s) => s.textContent
+    );
+    expect(heads_).not.toContain(ATTACHED_LABEL);
+    expect(qs(dialog.api.dialog, '.rq-session-none').textContent).toBe(NOT_ATTACHED);
+  });
+});
+
+describe('actions follow standing and sender', () => {
+  test('a receiver on an open thread nothing checks: reply, close', async () => {
+    const answer = listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true });
+    const dialog = await open(fakeClient([answer]), { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(actions(dialog)).toEqual(['reply', 'close']);
+  });
+
+  test('a receiver on a thread a start checks: reply, decline', async () => {
+    const answer = listing(
+      [request({ id: 'r1', sender: 'dave', kind: 'machine_data', checkable: 'start' })],
+      { caller_is_receiver: true }
+    );
+    const dialog = await open(fakeClient([answer]), { login: 'carol' });
+    await pick(dialog, 'r1');
+    expect(actions(dialog)).toEqual(['reply', 'decline']);
+    expect(lines(dialog)).toEqual([START_CLOSES.machine_data, START_HOW, SAY_DECLINE]);
+  });
+
+  test('Draft with agent is never a foot button', async () => {
+    const answer = listing([request({ id: 'r1', sender: 'dave' })], {
       caller_is_receiver: true,
+      tracker_configured: true,
     });
     const dialog = await open(fakeClient([answer]), { login: 'carol' });
     await pick(dialog, 'r1');
-    expect(actions(dialog)).toEqual(['reply', 'live']);
-    expect(say(dialog)).toBe(SAY_LIVE);
+    expect(actions(dialog)).toEqual(['reply', 'close']);
   });
 
   test("a receiver's own request gets the sender's actions", async () => {
@@ -396,20 +570,14 @@ describe('actions follow standing and sender', () => {
     expect(actions(dialog)).toEqual(['reply', 'withdraw']);
   });
 
-  test('the sender of a waiting request: reply, withdraw', async () => {
+  test('the sender of an open thread: reply, withdraw', async () => {
     const dialog = await open(fakeClient([listing([request({ id: 'r1' })])]));
     await pick(dialog, 'r1');
     expect(actions(dialog)).toEqual(['reply', 'withdraw']);
-    expect(say(dialog)).toBe(SAY_MINE_WAITING);
+    expect(lines(dialog)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, SAY_MINE_OPEN]);
   });
 
-  test('the sender of an answered request: reply only', async () => {
-    const dialog = await open(fakeClient([listing([request({ id: 'r1', state: 'declined' })])]));
-    await pick(dialog, 'r1');
-    expect(actions(dialog)).toEqual(['reply']);
-  });
-
-  test('a non-receiver never sees a decision, even on a request not theirs', async () => {
+  test('a non-receiver never sees an answer, even on a request not theirs', async () => {
     const answer = listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: false });
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
@@ -432,7 +600,7 @@ describe('actions follow standing and sender', () => {
     expect(alice.api.dialog.querySelector('.rq-reply')).toBeNull();
   });
 
-  test('a Notice reads as its text: no state, no thread, to every login', async () => {
+  test('a Notice reads as its text: no state, no thread, no session, to every login', async () => {
     const notice = request({
       id: 'n1',
       kind: 'notice',
@@ -446,15 +614,25 @@ describe('actions follow standing and sender', () => {
     const detail = qs(dialog.api.dialog, '.osprey-detail');
     expect(detail.querySelector('.rq-state')).toBeNull();
     expect(detail.querySelector('.rq-thread')).toBeNull();
+    expect(detail.querySelector('.rq-session, .rq-session-none')).toBeNull();
     expect(qs(detail, '.rq-meta').textContent).toContain('to every login');
     expect(qs(detail, '.rq-notice-text').textContent).toBe('Rebuild at 07:00.');
   });
 
-  test('a withdrawn Notice shows that it was withdrawn', async () => {
-    const notice = request({ id: 'n1', kind: 'notice', sender: 'frank', state: 'withdrawn' });
+  test('a withdrawn Notice shows that it closed and how', async () => {
+    const notice = request({
+      id: 'n1',
+      kind: 'notice',
+      sender: 'frank',
+      state: 'closed',
+      cause: 'withdrawn',
+      closed_by: 'frank',
+      closed_at: '2026-12-03T11:30:00Z',
+    });
     const dialog = await open(fakeClient([listing([notice])]));
     await pick(dialog, 'n1');
-    expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('withdrawn');
+    expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('closed');
+    expect(say(dialog)).toBe('Withdrawn by frank');
   });
 
   test('a fact name reads as words in the detail', async () => {
@@ -466,72 +644,104 @@ describe('actions follow standing and sender', () => {
 });
 
 describe('writes', () => {
-  test('accept sends the decision with the typed reason and redraws from the answer', async () => {
-    const waiting = request({ id: 'r1', sender: 'dave' });
-    const accepted = {
-      ...waiting,
-      state: 'accepted',
-      decided_by: 'carol',
-      decided_at: '2026-12-03T11:59:00Z',
-    };
+  test('close sends the typed note and redraws read-only from the answer', async () => {
+    const open_ = request({ id: 'r1', sender: 'dave' });
+    const done = closed({
+      id: 'r1',
+      sender: 'dave',
+      cause: 'closed',
+      closed_by: 'carol',
+      close_text: 'Fixed in the rebuild.',
+    });
     const client = fakeClient([
-      listing([waiting], { caller_is_receiver: true }),
-      listing([accepted], { caller_is_receiver: true }),
+      listing([open_], { caller_is_receiver: true }),
+      listing([done], { caller_is_receiver: true }),
     ]);
-    client.decide.mockResolvedValue(ok(accepted));
+    client.close.mockResolvedValue(ok(done));
     const dialog = await open(client, { login: 'carol' });
     await pick(dialog, 'r1');
-    type(dialog, 'In the rebuild.');
-    press(dialog, 'accept');
+    type(dialog, 'Fixed in the rebuild.');
+    press(dialog, 'close');
     await settle();
-    expect(client.decide).toHaveBeenCalledWith('r1', 'accepted', 'In the rebuild.');
-    expect(actions(dialog)).toEqual(['reply', 'live']);
-    expect(qs(dialog.api.dialog, '.rq-reply', HTMLInputElement).value).toBe('');
-    expect(rows(dialog)[0].querySelector('.rq-state')?.textContent).toBe('accepted');
+    expect(client.close).toHaveBeenCalledWith('r1', 'closed', 'Fixed in the rebuild.');
+    expect(actions(dialog)).toEqual([]);
+    expect(dialog.api.dialog.querySelector('.rq-reply')).toBeNull();
+    expect(say(dialog)).toBe('Closed by carol: Fixed in the rebuild.');
+    expect(rows(dialog)[0].querySelector('.rq-state')?.textContent).toBe('closed');
+    expect(heads(dialog)).toEqual(['Open · 0', 'Closed']);
   });
 
-  test('decline without a reason sends nothing and says why', async () => {
+  test('close without a note sends nothing and says why', async () => {
     const client = fakeClient([
       listing([request({ id: 'r1', sender: 'dave' })], { caller_is_receiver: true }),
     ]);
     const dialog = await open(client, { login: 'carol' });
     await pick(dialog, 'r1');
-    press(dialog, 'decline');
+    type(dialog, '   ');
+    press(dialog, 'close');
     await settle();
-    expect(client.decide).not.toHaveBeenCalled();
-    expect(say(dialog)).toBe(SAY_DECLINE_NEEDS_REASON);
+    expect(client.close).not.toHaveBeenCalled();
+    expect(say(dialog)).toBe(SAY_CLOSE);
+    expect(lines(dialog)).toEqual([SAY_CLOSE]);
   });
 
-  test('a lost decision shows it was already answered and redraws', async () => {
-    const waiting = request({ id: 'r1', sender: 'dave' });
-    const standing = {
-      ...waiting,
-      state: 'declined',
-      decided_by: 'frank',
-      decided_at: '2026-12-03T11:58:00Z',
-      reason: 'Not now.',
-    };
+  test('decline sends the typed reason', async () => {
     const client = fakeClient([
-      listing([waiting], { caller_is_receiver: true }),
+      listing([request({ id: 'r1', sender: 'dave', checkable: 'start' })], {
+        caller_is_receiver: true,
+      }),
+    ]);
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'r1');
+    type(dialog, 'Not this run.');
+    press(dialog, 'decline');
+    await settle();
+    expect(client.close).toHaveBeenCalledWith('r1', 'declined', 'Not this run.');
+  });
+
+  test('decline without a reason sends nothing and says why', async () => {
+    const client = fakeClient([
+      listing([request({ id: 'r1', sender: 'dave', checkable: 'canopy' })], {
+        caller_is_receiver: true,
+      }),
+    ]);
+    const dialog = await open(client, { login: 'carol' });
+    await pick(dialog, 'r1');
+    press(dialog, 'decline');
+    await settle();
+    expect(client.close).not.toHaveBeenCalled();
+    expect(say(dialog)).toBe(SAY_DECLINE);
+  });
+
+  test('a lost answer shows it was already answered and redraws', async () => {
+    const open_ = request({ id: 'r1', sender: 'dave' });
+    const standing = closed({
+      id: 'r1',
+      sender: 'dave',
+      closed_by: 'frank',
+      close_text: 'Not now.',
+    });
+    const client = fakeClient([
+      listing([open_], { caller_is_receiver: true }),
       listing([standing], { caller_is_receiver: true }),
     ]);
-    client.decide.mockResolvedValue({
+    client.close.mockResolvedValue({
       ok: false,
       status: 409,
       reason: 'already_answered',
-      message: 'Already answered.',
+      message: 'Someone else answered first.',
       request: standing,
     });
     const dialog = await open(client, { login: 'carol' });
     await pick(dialog, 'r1');
     type(dialog, 'Fine by me.');
-    press(dialog, 'accept');
+    press(dialog, 'close');
     await settle();
-    expect(say(dialog)).toBe('Already answered: frank declined it first.');
-    expect(actions(dialog)).toEqual(['reply']);
-    expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('declined');
+    expect(say(dialog)).toBe('Already answered: Declined by frank.');
+    expect(actions(dialog)).toEqual([]);
+    expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('closed');
     const decided = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-ev')].at(-1);
-    expect(decided?.textContent).toContain('frank declined');
+    expect(decided?.textContent).toContain('Declined by frank');
     const answer = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-msg')].at(-1);
     expect(answer?.querySelector('.rq-msg-who')?.textContent).toContain('frank');
     expect(answer?.querySelector('.rq-msg-text')?.textContent).toBe('Not now.');
@@ -566,22 +776,13 @@ describe('writes', () => {
     expect(client.reply).not.toHaveBeenCalled();
   });
 
-  test('withdraw and mark live reach the client', async () => {
+  test('withdraw reaches the client', async () => {
     const client = fakeClient([listing([request({ id: 'r1' })])]);
     const alice = await open(client);
     await pick(alice, 'r1');
     press(alice, 'withdraw');
     await settle();
     expect(client.withdraw).toHaveBeenCalledWith('r1');
-    alice.close();
-
-    const accepted = request({ id: 'r2', sender: 'dave', state: 'accepted' });
-    const carolClient = fakeClient([listing([accepted], { caller_is_receiver: true })]);
-    const carol = await open(carolClient, { login: 'carol' });
-    await pick(carol, 'r2');
-    press(carol, 'live');
-    await settle();
-    expect(carolClient.live).toHaveBeenCalledWith('r2');
   });
 });
 
@@ -607,6 +808,7 @@ describe('a prepared limit change', () => {
       sender: 'dave',
       origin: 'limits',
       subject_key: 'SR:HCM1:SP',
+      checkable: 'start',
       facts: { channel: 'SR:HCM1:SP', attempted_value: 14 },
       change: PREPARED,
       ...over,
@@ -635,10 +837,9 @@ describe('a prepared limit change', () => {
     const { dialog } = await asReceiver();
     expect(facts(dialog)).toEqual({
       Edit: 'max_value of SR:HCM1:SP: 12 → 14',
-      Next: 'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.',
+      Next: CHANGE_NEXT_RECEIVER,
     });
     expect(actions(dialog)).toEqual(['reply', 'decline', 'open']);
-    expect(say(dialog)).toBe(SAY_DECLINE_CLOSES_CHANGE);
     const link = qs(
       dialog.api.dialog,
       '.osprey-detail-foot [data-action="open"]',
@@ -658,14 +859,25 @@ describe('a prepared limit change', () => {
     await pick(dialog, 'r1');
     expect(facts(dialog)).toEqual({
       Edit: 'max_value of SR:HCM1:SP: 12 → 14',
-      Next: 'A change is prepared for the admins to review.',
+      Next: CHANGE_NEXT_SENDER,
       Review: 'Open',
     });
     const link = qs(block(dialog), 'a', HTMLAnchorElement);
     expect(link.getAttribute('href')).toBe(URL_);
-    expect(link.target).toBe('_blank');
-    expect(link.rel).toBe('noopener noreferrer');
     expect(actions(dialog)).toEqual(['reply', 'withdraw']);
+  });
+
+  test('a closed thread keeps its change block, read-only', async () => {
+    const { dialog } = await asReceiver({
+      state: 'closed',
+      cause: 'declined',
+      closed_by: 'carol',
+      closed_at: '2026-12-03T11:40:00Z',
+      close_text: 'Not this run.',
+      change: { ...PREPARED, closed: 'closed' },
+    });
+    expect(facts(dialog).State).toBe('The prepared change was closed.');
+    expect(actions(dialog)).toEqual([]);
   });
 
   test('no change event draws no block', async () => {
@@ -681,13 +893,12 @@ describe('a prepared limit change', () => {
       });
       expect(dialog.api.dialog.querySelector('.osprey-detail a')).toBeNull();
       expect(actions(dialog)).not.toContain('open');
-      expect(actions(dialog)).not.toContain('accept');
       expect(facts(dialog).Edit).toBe('max_value of SR:HCM1:SP: 12 → 14');
       dialog.close();
     }
   });
 
-  test('the list marks a waiting request whose change is prepared', async () => {
+  test('the list marks an open request whose change is prepared', async () => {
     const answer = listing(
       [
         machine({ id: 'r1' }),
@@ -699,40 +910,9 @@ describe('a prepared limit change', () => {
     const dialog = await open(fakeClient([answer]), { login: 'carol' });
     const metas = rows(dialog).map((r) => r.querySelector('.rq-row-meta')?.textContent);
     expect(metas).toEqual([
-      'waitingdave · Machine data · change prepared',
-      'waitingdave · Machine data',
-      'waitingdave · Machine data',
+      'opendave · Machine data · change prepared',
+      'opendave · Machine data',
+      'opendave · Machine data',
     ]);
-  });
-
-  test('a stale page: a refused accept shows the detail and redraws with the change', async () => {
-    const client = fakeClient([
-      listing([machine({ change: null })], { caller_is_receiver: true }),
-      listing([machine()], { caller_is_receiver: true }),
-    ]);
-    client.decide.mockResolvedValue({
-      ok: false,
-      status: 409,
-      reason: 'change_prepared',
-      message: 'This request is answered by merging its prepared change.',
-      request: null,
-    });
-    const dialog = await open(client, { login: 'carol' });
-    await pick(dialog, 'r1');
-    expect(actions(dialog)).toEqual(['reply', 'decline', 'accept']);
-    press(dialog, 'accept');
-    await settle();
-    expect(client.decide).toHaveBeenCalledWith('r1', 'accepted', '');
-    expect(say(dialog)).toBe('This request is answered by merging its prepared change.');
-    expect(actions(dialog)).toEqual(['reply', 'decline', 'open']);
-    expect(block(dialog)).not.toBeNull();
-  });
-
-  test('declining with a reason sends the decision', async () => {
-    const { dialog, client } = await asReceiver();
-    type(dialog, 'Not this run.');
-    press(dialog, 'decline');
-    await settle();
-    expect(client.decide).toHaveBeenCalledWith('r1', 'declined', 'Not this run.');
   });
 });

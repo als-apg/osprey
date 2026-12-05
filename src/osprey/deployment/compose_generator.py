@@ -1720,9 +1720,9 @@ AGENT_RECORD_CA_ENV_NAMES = ("SSL_CERT_FILE", "REQUESTS_CA_BUNDLE")
 
 
 def _resolve_agent_record_outbound_context(config):
-    """What agent-record needs for its outbound calls: the tracker mirror and the limits repository.
+    """What agent-record needs for its outbound calls: the tracker and the limits repository.
 
-    ``None`` unless ``requests.mirror.tracker`` or
+    ``None`` unless ``requests.tracker.url`` or
     ``requests.changes.repository`` is set. Each token file joins
     agent-record's ``env_files`` through
     :func:`~osprey.agent_record.credentials.owner_files`; the proxy variables
@@ -1746,7 +1746,7 @@ def _resolve_agent_record_outbound_context(config):
     settings = requests_settings(config or {})
     targets = [
         target.display_name
-        for target in (settings.mirror, settings.changes.repository)
+        for target in (settings.tracker, settings.changes.repository)
         if target is not None
     ]
     if not targets:

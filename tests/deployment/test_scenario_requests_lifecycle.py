@@ -2,8 +2,9 @@
 
 ``_start_stack`` activates the profile's default set before ``compose up``; with
 ``demo-history`` in it, that activation seeds the scenario's requests into the
-roster's spools. Read back through the one visibility rule, carol -- the demo's
-only receiver -- sees every request, the waiting and the answered ones; alice
+roster's spools, and each scenario outcome into the host's spool as the close
+of its thread. Read back through the one visibility rule, carol -- the demo's
+only receiver -- sees every request, the open and the closed ones; alice
 sees her own and the Notice; bob sees his own and the Notice, nothing of
 alice's. A second start activates nothing and so writes nothing.
 
@@ -178,10 +179,10 @@ def test_a_fresh_start_seeds_the_requests_before_compose_up(
 
     assert seen["scenarios_activated"] is True
     assert seen["lines"], "no request reached a spool before compose up"
-    assert set(seen["lines"]) <= {ALICE, BOB, CAROL}
+    assert set(seen["lines"]) <= {ALICE, BOB, CAROL, HOST}
 
 
-def test_carol_sees_every_seeded_request_waiting_and_answered(deploy_project) -> None:
+def test_carol_sees_every_seeded_request_open_and_closed(deploy_project) -> None:
     config, project = deploy_project
     assert container_lifecycle._activate_default_scenarios(config, project)
 
@@ -191,17 +192,16 @@ def test_carol_sees_every_seeded_request_waiting_and_answered(deploy_project) ->
     assert sorted(seen) == sorted(r["title"] for r in authored)
     for request in authored:
         outcome = request.get("outcome")
-        assert seen[request["title"]].state == (
-            outcome["state"] if outcome else st.STATE_WAITING
-        ), request["title"]
+        got = seen[request["title"]]
+        assert got.cause == (outcome["state"] if outcome else None), request["title"]
+        assert got.state == (st.STATE_CLOSED if outcome else st.STATE_OPEN), request["title"]
     filed = [r for r in seen.values() if r.kind != st.KIND_NOTICE]
-    states = [r.state for r in filed]
-    assert st.STATE_WAITING in states
-    assert {st.STATE_ACCEPTED, st.STATE_LIVE, st.STATE_DECLINED} <= set(states)
+    assert st.STATE_OPEN in {r.state for r in filed}
+    assert {st.CAUSE_CLOSED, st.CAUSE_LIBRARY_ADDED} <= {r.cause for r in filed}
     assert {r.sender for r in filed} == {ALICE, BOB}
 
 
-def test_alice_sees_her_own_requests_answered_and_waiting_and_the_notice(
+def test_alice_sees_her_own_requests_open_and_closed_and_the_notice(
     deploy_project,
 ) -> None:
     config, project = deploy_project
@@ -215,8 +215,8 @@ def test_alice_sees_her_own_requests_answered_and_waiting_and_the_notice(
     )
     own = [r for r in seen.values() if r.kind != st.KIND_NOTICE]
     assert own and all(r.sender == ALICE for r in own)
-    answered = {r.state for r in own} - {st.STATE_WAITING}
-    assert {st.STATE_ACCEPTED, st.STATE_LIVE, st.STATE_DECLINED} <= answered
+    assert st.STATE_OPEN in {r.state for r in own}
+    assert {st.CAUSE_CLOSED, st.CAUSE_LIBRARY_ADDED} <= {r.cause for r in own}
     (notice,) = [r for r in seen.values() if r.kind == st.KIND_NOTICE]
     assert notice.sender == CAROL
 

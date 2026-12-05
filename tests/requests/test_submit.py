@@ -1,16 +1,20 @@
-"""The send sequence (D5, D8, D10): standing from the record, duplicates, read-back.
+"""The send sequence: standing from the record, duplicates, read-back, attachment.
 
 :class:`FoldRecord` stands in for the record service: it reads every spool line
 the test's logins wrote, stamps each with its author's standing as ingest
 would, folds them with :func:`osprey.requests.state.fold` and answers the two
 request reads under one login. The route tests reuse it.
+
+Also pins :func:`osprey.requests.submit.request_from_json` (every wire field
+round-trips) and :func:`osprey.requests.submit.classify_limit` (D8).
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +23,11 @@ import pytest
 from osprey.agent_record import contract as c
 from osprey.agent_record.client import ClientAnswer
 from osprey.agent_record.reader import _request_json
+from osprey.requests import filing, submit
 from osprey.requests import state as st
-from osprey.requests import submit
 from osprey.requests.access import visible
 from osprey.requests.errors import RequestNotWritten, RequestRefused
+from osprey_connectors.control_system import ChannelLimitsConfig
 
 ALICE = "alice"  # a person
 BOB = "bob"  # a person
@@ -116,7 +121,7 @@ class FoldRecord:
                 "caller_is_person": standing in (st.STANDING_PERSON, st.STANDING_RECEIVER),
                 "caller_is_receiver": standing == st.STANDING_RECEIVER,
                 "receiver_posture": "present",
-                "mirror_tracker": None,
+                "tracker_configured": False,
             },
             complete=True,
         )
@@ -171,7 +176,7 @@ def test_a_send_files_once_and_answers_the_request_read_back(root):
 
     assert sent.duplicate is False
     assert sent.request["sender"] == ALICE
-    assert sent.request["state"] == st.STATE_WAITING
+    assert sent.request["state"] == st.STATE_OPEN
     assert sent.request["client_token"] == "t1"
     assert sent.request["facts"] == {"tool": "channel_write"}
     [line] = spool_lines(root / ALICE)
@@ -356,3 +361,212 @@ def test_request_from_json_round_trips_the_record_shape(root):
 def test_request_from_json_refuses_what_is_no_request():
     with pytest.raises(ValueError):
         submit.request_from_json({"title": "no id"})
+
+
+def test_a_send_attaches_the_session_and_the_record_says_so(root):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, session_id="sess-42")
+    [line] = spool_lines(root / ALICE)
+    assert line["body"][c.REQUEST_SESSION_FIELD] == "sess-42"
+    assert sent.request["session_attached"] is True
+    assert submit.request_from_json(sent.request).session_id == submit.SESSION_WITHHELD
+
+
+def test_a_send_without_a_session_attaches_none(root):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root)
+    [line] = spool_lines(root / ALICE)
+    assert c.REQUEST_SESSION_FIELD not in line["body"]
+    assert sent.request["session_attached"] is False
+    assert submit.request_from_json(sent.request).session_id is None
+
+
+def _entry(login: str, entry_id: str, at: datetime, body: dict[str, Any], standing: str) -> c.Entry:
+    return c.Entry(
+        key=c.spool_key(login, entry_id),
+        kind=c.KIND_REQUEST,
+        ts=at,
+        identity=login,
+        body={**body, c.STANDING_FIELD: standing},
+    )
+
+
+def test_request_from_json_round_trips_every_wire_field():
+    """A request with every field set reads back to the same JSON."""
+    t0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    rid = c.spool_key(ALICE, "f1")
+    ev = {c.REQUEST_ID_FIELD: rid}
+    entries = [
+        _entry(
+            ALICE,
+            "f1",
+            t0,
+            {
+                c.REQUEST_EVENT_FIELD: c.REQUEST_FILED,
+                "kind": st.KIND_ACCESS,
+                "title": "Write the RF setpoint",
+                "text": "for conditioning",
+                "origin": "chip",
+                "facts": {"reason": "tier_never", "tool": "channel_write"},
+                c.REQUEST_SUBJECT_KEY_FIELD: "channel_write:tier",
+                c.REQUEST_CLIENT_TOKEN_FIELD: "tok-1",
+                c.REQUEST_SESSION_FIELD: "sess-42",
+            },
+            st.STANDING_PERSON,
+        ),
+        _entry(
+            CAROL,
+            "r1",
+            t0 + timedelta(minutes=1),
+            {**ev, c.REQUEST_EVENT_FIELD: c.REQUEST_REPLY, "text": "looking", "via": "host"},
+            st.STANDING_RECEIVER,
+        ),
+        _entry(
+            "host",
+            "s1",
+            t0 + timedelta(minutes=2),
+            {**ev, c.REQUEST_EVENT_FIELD: c.REQUEST_STALE, "reason": "alice is off the roster"},
+            st.STANDING_HOST,
+        ),
+        _entry(
+            CAROL,
+            "i1",
+            t0 + timedelta(minutes=3),
+            {
+                **ev,
+                c.REQUEST_EVENT_FIELD: c.REQUEST_ISSUE,
+                "title": "RF access",
+                "body": "b",
+                "labels": ["access"],
+            },
+            st.STANDING_RECEIVER,
+        ),
+        c.Entry(
+            key=c.spool_key(c.RECORD_SERVICE_IDENTITY, "p1"),
+            kind=c.KIND_REQUEST,
+            ts=t0 + timedelta(minutes=4),
+            identity=c.RECORD_SERVICE_IDENTITY,
+            body={
+                **ev,
+                c.REQUEST_EVENT_FIELD: c.REQUEST_POSTED,
+                c.REQUEST_ISSUE_FIELD: c.spool_key(CAROL, "i1"),
+                "url": "https://tracker/1",
+            },
+        ),
+        c.Entry(
+            key=c.spool_key(c.RECORD_SERVICE_IDENTITY, "c1"),
+            kind=c.KIND_REQUEST,
+            ts=t0 + timedelta(minutes=5),
+            identity=c.RECORD_SERVICE_IDENTITY,
+            body={**ev, c.REQUEST_EVENT_FIELD: c.REQUEST_CHANGE, "skipped": "no limits repo"},
+        ),
+        _entry(
+            CAROL,
+            "x1",
+            t0 + timedelta(minutes=6),
+            {**ev, c.REQUEST_EVENT_FIELD: c.REQUEST_CLOSED, "cause": "closed", "note": "done"},
+            st.STANDING_RECEIVER,
+        ),
+    ]
+    folded = st.fold(entries, now=t0 + timedelta(days=1))[rid]
+    assert (folded.state, folded.stale, folded.posted) == (
+        "closed",
+        "alice is off the roster",
+        {"url": "https://tracker/1"},
+    )
+    wire = json.loads(json.dumps(_request_json(folded, unread=True)))
+    assert wire["issue"] is not None and wire["change"] is not None and wire["thread"]
+    back = submit.request_from_json(wire)
+    assert _request_json(back, unread=True) == wire
+    assert back.stale == "alice is off the roster"
+    assert back.issue["at"] == t0 + timedelta(minutes=3)
+    assert back.cause == "closed" and back.closed_by == CAROL
+
+
+def test_request_from_json_of_an_open_request_round_trips(root):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, client_token="t1")
+    wire = json.loads(json.dumps(dict(sent.request)))
+    wire.pop("context", None)
+    assert _request_json(submit.request_from_json(wire), unread=wire["unread"]) == wire
+
+
+def test_a_request_read_back_from_json_takes_the_filing_rules(root):
+    """A route answers from the JSON it read: the rules hold on that request."""
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, kind=st.KIND_PROBLEM, subject_key=None, origin="form")
+    request = submit.request_from_json(sent.request)
+    with pytest.raises(RequestRefused) as err:
+        filing.close(request, "declined", "no", caller_is_receiver=True)
+    assert err.value.reason == "not_checkable"
+
+
+# -- classify_limit (D8) ---------------------------------------------------------
+
+LIMITS = {
+    "SR:RF:V": ChannelLimitsConfig(
+        "SR:RF:V", min_value=0.0, max_value=10.0, max_step=0.5, writable=True
+    ),
+    "SR:RF:RO": ChannelLimitsConfig("SR:RF:RO", min_value=0.0, max_value=10.0, writable=False),
+    "SR:RF:ENUM": ChannelLimitsConfig("SR:RF:ENUM", writable=True),
+}
+
+
+@pytest.mark.parametrize(
+    ("channel", "value", "expected"),
+    [
+        ("SR:RF:V", 12.0, "MAX_EXCEEDED"),
+        ("SR:RF:V", -1, "MIN_EXCEEDED"),
+        ("SR:RF:NEW", 1.0, "UNLISTED_CHANNEL"),
+        ("SR:RF:RO", 5.0, "READ_ONLY_CHANNEL"),
+    ],
+)
+def test_a_value_the_built_limits_refuse_classifies_liftable(channel, value, expected):
+    assert submit.classify_limit(LIMITS, channel, value) == expected
+    assert expected in st.LIFTABLE_VIOLATIONS
+
+
+@pytest.mark.parametrize("value", [0.0, 10.0, 5, 9.99])
+def test_a_value_the_built_limits_admit_is_not_liftable(value):
+    assert submit.classify_limit(LIMITS, "SR:RF:V", value) is None
+
+
+def test_a_step_size_refusal_is_not_liftable():
+    """A big jump inside the bounds is refused only by max_step, which needs a
+    live readback: the filing check never runs it."""
+    assert submit.classify_limit(LIMITS, "SR:RF:V", 9.5) is None
+
+
+def test_a_channel_with_no_numeric_limit_admits_any_number():
+    assert submit.classify_limit(LIMITS, "SR:RF:ENUM", 1e9) is None
+
+
+def test_no_limits_file_is_not_liftable():
+    assert submit.classify_limit(None, "SR:RF:V", 12.0) is None
+    assert submit.classify_limit(None, "SR:RF:NEW", 1.0) is None
+
+
+@pytest.mark.parametrize(
+    ("channel", "value"),
+    [
+        (None, 12.0),
+        ("", 12.0),
+        ("  ", 12.0),
+        ("SR:RF:V", None),
+        ("SR:RF:V", "12"),
+        ("SR:RF:V", True),
+        ("SR:RF:V", math.inf),
+        ("SR:RF:V", math.nan),
+    ],
+)
+def test_no_channel_or_no_numeric_value_is_not_liftable(channel, value):
+    assert submit.classify_limit(LIMITS, channel, value) is None
+
+
+def test_a_classified_filing_is_start_checkable(root):
+    """Facts carrying the classification fold to a thread a start checks."""
+    violation = submit.classify_limit(LIMITS, "SR:RF:V", 12.0)
+    record = FoldRecord(root, ALICE)
+    facts = {"channel": "SR:RF:V", "attempted_value": 12.0, "violation_type": violation}
+    sent = send(record, root, kind=st.KIND_MACHINE_DATA, facts=facts, subject_key="SR:RF:V")
+    assert sent.request["checkable"] == st.CHECK_START

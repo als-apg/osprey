@@ -41,14 +41,6 @@ import {
   utf8Length,
 } from './feedback-prefill.js';
 
-/**
- * Who reads a submission that files a Problem request: the deployment's
- * receivers, attached session context included. Shown by the Feedback form
- * while Requests are available, and by the Problem kind of the Requests form.
- */
-export const READERS_LINE =
-  'The people who run this deployment read this text and the session context you attach.';
-
 /** Endpoint that writes one record and returns the finished clipboard payload. */
 export const FEEDBACK_PATH = '/api/feedback';
 
@@ -178,12 +170,6 @@ const SESSION_TITLE_CHARS = 8;
  * @property {boolean} needsPaste - the draft opened in POINTER mode and the
  *   full report was put on the clipboard for the operator to paste
  * @property {string|null} contextStatus - server's `context_status`, if any
- * @property {string|null} requestId - server's `request_id`: the Problem
- *   request this send filed, null when it filed none (Requests off, or no
- *   person behind the login)
- * @property {Record<string, any>|null} request - server's `request`: the
- *   filed Problem request as the record read it back, null when it filed none
- *   or the read-back did not confirm it in time
  * @property {string|null} error - technical reason, for the caller's own use
  * @property {FeedbackNotice} notice - the one line to show the user
  */
@@ -200,44 +186,6 @@ const SESSION_TITLE_CHARS = 8;
  * @property {(payload: string) => void} [showSelectableText] - last copy rung
  * @property {(notice: FeedbackNotice) => void} [onNotice]
  */
-
-/** @type {Set<(requestId: string) => void>} */
-const requestListeners = new Set();
-
-/**
- * Be told when a send filed a Problem request, with its id.
- *
- * The dialog owns the DOM and the caller renders only the notice text, so the
- * pointer to the filed request reaches the dialog this way rather than through
- * the notice. Called after the send settles, never for a send that filed none.
- *
- * @param {(requestId: string) => void} listener
- * @returns {() => void} unsubscribe
- */
-export function onRequestFiled(listener) {
-  requestListeners.add(listener);
-  return () => {
-    requestListeners.delete(listener);
-  };
-}
-
-/**
- * Announce a filed Problem request to every listener. A listener that throws
- * does not cost the caller its result.
- *
- * @param {string|null} requestId
- * @returns {void}
- */
-function announceFiled(requestId) {
-  if (requestId === null) return;
-  for (const listener of [...requestListeners]) {
-    try {
-      listener(requestId);
-    } catch (err) {
-      console.error('Feedback request listener failed:', err);
-    }
-  }
-}
 
 /**
  * Send the user's feedback over the selected channel.
@@ -257,9 +205,7 @@ export async function sendFeedback(form, deps) {
 
   if (channel === 'local') {
     try {
-      const result = localResult(deps, await request);
-      announceFiled(result.requestId);
-      return result;
+      return localResult(deps, await request);
     } catch (err) {
       const message = messageOf(err);
       return { ...emptyResult(), error: message, notice: emit(deps, { kind: 'error', message }) };
@@ -297,7 +243,6 @@ export async function sendFeedback(form, deps) {
   const [copied, outcome] = await Promise.all([copying, settle(request)]);
   const id = readString(outcome.data, 'id');
   const contextStatus = readString(outcome.data, 'context_status');
-  const requestId = readString(outcome.data, 'request_id');
   /** @type {FeedbackResult} */
   const result = {
     ok: outcome.ok,
@@ -306,15 +251,12 @@ export async function sendFeedback(form, deps) {
     opened,
     needsPaste: link.needsPaste,
     contextStatus,
-    requestId,
-    request: readObject(outcome.data, 'request'),
     error: outcome.error,
     notice: emit(
       deps,
       outboundNotice(outcome.ok, id, contextStatus, copied, channel, link.needsPaste)
     ),
   };
-  announceFiled(requestId);
   return result;
 }
 
@@ -633,8 +575,6 @@ function localResult(deps, data) {
     ok: true,
     id,
     contextStatus,
-    requestId: readString(data, 'request_id'),
-    request: readObject(data, 'request'),
     notice: emit(deps, recordedNotice(id, contextStatus)),
   };
 }
@@ -720,8 +660,6 @@ function emptyResult() {
     opened: false,
     needsPaste: false,
     contextStatus: null,
-    requestId: null,
-    request: null,
     error: null,
     notice: { kind: 'error', message: REQUEST_FAILED },
   };
@@ -735,16 +673,6 @@ function emptyResult() {
 function readString(data, key) {
   const value = data[key];
   return typeof value === 'string' && value ? value : null;
-}
-
-/**
- * @param {Record<string, any>} data
- * @param {string} key
- * @returns {Record<string, any>|null}
- */
-function readObject(data, key) {
-  const value = data[key];
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
 /**

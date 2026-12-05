@@ -2,10 +2,11 @@
 
 The backend cases run on every backend in
 ``tests/agent_record/contract_suite/test_retention_requests.py``; these pin
-:func:`osprey.agent_record.retention.spared_keys` (a request is open while
-waiting or accepted; live, declined, withdrawn and an expired Notice are
-closed), the retention cutoff kept in the record's state, and the transcript
-tailer's floor when that state cannot be read.
+:func:`osprey.agent_record.retention.spared_keys` (a request is spared while
+open or closed inside the window, with the entries of the session it attached
+up to its filing; a feedback entry is never spared, D6), the retention cutoff
+kept in the record's state, and the transcript tailer's floor when that state
+cannot be read.
 """
 
 from __future__ import annotations
@@ -42,7 +43,14 @@ def _entry(identity: str, name: str, kind: str, day: int, body: dict) -> c.Entry
     )
 
 
-def _filed(identity: str, name: str, day: int, kind: str = "access", standing=STANDING_PERSON):
+def _filed(
+    identity: str,
+    name: str,
+    day: int,
+    kind: str = "access",
+    standing=STANDING_PERSON,
+    session: str | None = None,
+):
     body = {
         c.REQUEST_EVENT_FIELD: c.REQUEST_FILED,
         "kind": kind,
@@ -52,7 +60,29 @@ def _filed(identity: str, name: str, day: int, kind: str = "access", standing=ST
         "facts": {},
         c.STANDING_FIELD: standing,
     }
+    if session is not None:
+        body[c.REQUEST_SESSION_FIELD] = session
     return _entry(identity, name, c.KIND_REQUEST, day, body)
+
+
+def _turn(identity: str, session: str, n: int, day: int, second: int) -> c.Entry:
+    """A transcript entry of *session* at *second* past noon of *day*."""
+    when = _at(day, second)
+    return c.Entry(
+        key=f"cc:{identity}:{session}:u{n}:0",
+        kind=c.KIND_PROMPT,
+        ts=when,
+        identity=identity,
+        body={"text": "q"},
+        session_id=session,
+        inserted_at=when,
+    )
+
+
+def _closed(identity: str, name: str, day: int, request_id, standing, cause: str) -> c.Entry:
+    return _event(
+        identity, name, day, c.REQUEST_CLOSED, request_id, standing, cause=cause, text="done"
+    )
 
 
 def _event(identity: str, name: str, day: int, event: str, request_id, standing, **extra):
@@ -81,33 +111,30 @@ def _spared(backend, entries: list[c.Entry], today: int, retention_days: int = 1
     return set(retention.spared_keys(backend, _at(today), window))
 
 
-def test_waiting_and_accepted_requests_are_spared_whole(backend):
+def test_open_requests_are_spared_whole(backend):
     entries = [
         _filed(ALICE, "w", 0),
         _event(CAROL, "w-reply", 1, c.REQUEST_REPLY, _key(ALICE, "w"), STANDING_RECEIVER, text="x"),
         _filed(ALICE, "a", 0),
-        _event(
-            CAROL, "a-ok", 2, c.REQUEST_ACCEPTED, _key(ALICE, "a"), STANDING_RECEIVER, reason="y"
-        ),
+        _event(ALICE, "a-reply", 2, c.REQUEST_REPLY, _key(ALICE, "a"), STANDING_PERSON, text="y"),
         _event(ALICE, "a-seen", 3, c.REQUEST_SEEN, _key(ALICE, "a"), STANDING_PERSON),
     ]
     assert _spared(backend, entries, today=60) == {e.key for e in entries}
 
 
 @pytest.mark.parametrize(
-    "event",
-    [c.REQUEST_LIVE, c.REQUEST_DECLINED],
+    ("identity", "standing", "cause"),
+    [
+        (CAROL, STANDING_RECEIVER, "closed"),
+        (ALICE, STANDING_PERSON, "withdrawn"),
+    ],
+    ids=["closed", "withdrawn"],
 )
-def test_a_request_closed_before_the_window_is_not_spared(backend, event):
+def test_a_request_closed_before_the_window_is_not_spared(backend, identity, standing, cause):
     entries = [
         _filed(ALICE, "x", 0),
-        _event(CAROL, "x-end", 10, event, _key(ALICE, "x"), STANDING_RECEIVER, reason="r"),
+        _closed(identity, "x-end", 10, _key(ALICE, "x"), standing, cause),
     ]
-    if event == c.REQUEST_LIVE:
-        # A request goes live only once it was accepted; accepted alone it stays open.
-        entries.append(
-            _event(CAROL, "x-ok", 5, c.REQUEST_ACCEPTED, _key(ALICE, "x"), STANDING_RECEIVER)
-        )
     # Closed on day 10; a 14-day window on day 25 starts at day 11.
     assert _spared(backend, entries, today=25) == set()
 
@@ -115,7 +142,7 @@ def test_a_request_closed_before_the_window_is_not_spared(backend, event):
 def test_a_request_closed_on_the_windows_first_day_is_spared(backend):
     entries = [
         _filed(ALICE, "x", 0),
-        _event(ALICE, "x-gone", 10, c.REQUEST_WITHDRAWN, _key(ALICE, "x"), STANDING_PERSON),
+        _closed(ALICE, "x-gone", 10, _key(ALICE, "x"), STANDING_PERSON, "withdrawn"),
     ]
     assert _spared(backend, entries, today=24) == {e.key for e in entries}
 
@@ -127,22 +154,53 @@ def test_a_notice_is_spared_until_it_expired_past_the_window(backend):
     assert _spared(backend, [old, young], today=50) == {young.key}
 
 
-def test_a_problem_from_feedback_is_spared_and_plain_feedback_is_not(backend):
-    problem = _entry(
+def test_a_feedback_entry_is_never_spared(backend):
+    # A Problem files through the requests route (D6): a feedback entry stamped the
+    # old way is plain feedback to retention.
+    stamped = _entry(
         ALICE,
         "p",
         c.KIND_FEEDBACK,
         0,
-        {
-            "excerpt": "e",
-            "text": "t",
-            "context": "big",
-            c.FEEDBACK_REQUEST_KIND_FIELD: "problem",
-            c.STANDING_FIELD: STANDING_PERSON,
-        },
+        {"excerpt": "e", "text": "t", "request_kind": "problem", c.STANDING_FIELD: STANDING_PERSON},
     )
     plain = _entry(ALICE, "f", c.KIND_FEEDBACK, 0, {"excerpt": "e", "text": "t"})
-    assert _spared(backend, [problem, plain], today=60) == {problem.key}
+    assert _spared(backend, [stamped, plain], today=60) == set()
+
+
+def test_an_open_request_spares_its_session_up_to_filed_at(backend):
+    filed = _filed(ALICE, "w", 3, session="s1")  # filed at day 3, second 5
+    before = [_turn(ALICE, "s1", 1, 0, 0), _turn(ALICE, "s1", 2, 3, 5)]
+    after = [_turn(ALICE, "s1", 3, 3, 6), _turn(ALICE, "s1", 4, 9, 0)]
+    other = _turn(ALICE, "s2", 1, 0, 0)
+    spared = _spared(backend, [filed, *before, *after, other], today=60)
+    # Up to and including filed_at; later turns of that session and other sessions are not.
+    assert spared == {filed.key} | {e.key for e in before}
+
+
+def test_the_latest_filing_bounds_a_session_attached_twice(backend):
+    early = _filed(ALICE, "a", 2, session="s1")
+    late = _filed(ALICE, "b", 5, session="s1")
+    turns = [_turn(ALICE, "s1", 1, 1, 0), _turn(ALICE, "s1", 2, 4, 0), _turn(ALICE, "s1", 3, 6, 0)]
+    spared = _spared(backend, [early, late, *turns], today=60)
+    assert spared == {early.key, late.key, turns[0].key, turns[1].key}
+
+
+def test_a_closed_requests_session_is_not_spared_past_the_window(backend):
+    closed = [
+        _filed(ALICE, "x", 3, session="s1"),
+        _closed(CAROL, "x-end", 10, _key(ALICE, "x"), STANDING_RECEIVER, "closed"),
+    ]
+    turn = _turn(ALICE, "s1", 1, 1, 0)
+    assert _spared(backend, [*closed, turn], today=25) == set()
+    # Closed inside the window: the attached session stays with the request.
+    assert _spared(backend, [], today=24) == {e.key for e in closed} | {turn.key}
+
+
+def test_a_notice_attaches_no_session(backend):
+    notice = _filed(CAROL, "n", 3, kind="notice", standing=STANDING_RECEIVER, session="s1")
+    turn = _turn(CAROL, "s1", 1, 1, 0)
+    assert _spared(backend, [notice, turn], today=10) == {notice.key}
 
 
 def test_events_naming_no_kept_request_are_not_spared(backend):
@@ -150,7 +208,7 @@ def test_events_naming_no_kept_request_are_not_spared(backend):
     entries = [
         kept,
         # An event its author had no right to write still belongs to the request.
-        _event(ALICE, "w-self", 1, c.REQUEST_ACCEPTED, kept.key, STANDING_PERSON, reason="me"),
+        _closed(ALICE, "w-self", 1, kept.key, STANDING_PERSON, "lifted"),
         _event(CAROL, "orphan", 1, c.REQUEST_REPLY, _key(ALICE, "nope"), STANDING_RECEIVER),
         _event(CAROL, "odd", 1, c.REQUEST_REPLY, {"not": "an id"}, STANDING_RECEIVER),
     ]

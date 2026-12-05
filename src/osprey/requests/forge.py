@@ -2,7 +2,7 @@
 
 Two pieces. :class:`ForgeConnection` is one GitHub repository or GitLab
 project and the token to call it with: the project's API root, the headers,
-the timeout and the mapping of a failure to a short reason. The tracker mirror
+the timeout and the mapping of a failure to a short reason. The tracker client
 (:mod:`osprey.requests.tracker`) and :class:`ForgeClient` both build on it.
 The forge is picked from the value's form (see :mod:`osprey.requests.config`):
 ``owner/name`` is a GitHub repository, an ``http(s)`` project URL is a GitLab
@@ -43,7 +43,7 @@ from typing import Any, ClassVar, Self
 
 import httpx
 
-from osprey.requests.config import TRACKER_GITLAB, MirrorTracker, _parse_tracker
+from osprey.requests.config import TRACKER_GITLAB, Tracker, _parse_tracker
 
 #: Seconds an operation waits for the forge before it gives up.
 DEFAULT_TIMEOUT_S = 10.0
@@ -104,7 +104,7 @@ class ForgeConnection:
 
     def __init__(
         self,
-        project: MirrorTracker | str,
+        project: Tracker | str,
         token: str,
         *,
         timeout: float = DEFAULT_TIMEOUT_S,

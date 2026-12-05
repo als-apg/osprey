@@ -1,4 +1,4 @@
-"""The sidebar count under ``GET /api/terminal/requests/count`` (D11, D12).
+"""The sidebar count under ``GET /api/terminal/requests/count``.
 
 The count is kept in memory per terminal app and refreshed off the request
 path: by a background task on an interval, and at once after the terminal's
@@ -35,6 +35,8 @@ from tests.requests.test_submit import ALICE, BOB, CARD, CAROL, FoldRecord
 
 BASE = "/api/terminal/requests"
 COUNT = f"{BASE}/count"
+#: A receiver's close of a thread nothing checks.
+CLOSE = {"cause": "closed", "text": "done by hand"}
 
 
 class UnreadRecord(FoldRecord):
@@ -55,7 +57,7 @@ class UnreadRecord(FoldRecord):
                 "caller_is_person": standing in (st.STANDING_PERSON, st.STANDING_RECEIVER),
                 "caller_is_receiver": standing == st.STANDING_RECEIVER,
                 "receiver_posture": "present",
-                "mirror_tracker": None,
+                "tracker_configured": False,
             },
             complete=True,
         )
@@ -207,9 +209,7 @@ def test_an_own_write_refreshes_the_count_at_once_not_on_the_interval(root, conf
     carol, record = terminal(root, CAROL, config=config)
     with running(carol, interval=600):
         assert count(carol)["count"] == 1
-        response = carol.post(
-            f"{BASE}/{filed['id']}/decision", json={"outcome": "declined", "reason": "no"}
-        )
+        response = carol.post(f"{BASE}/{filed['id']}/close", json=CLOSE)
         assert response.status_code == 200, response.text
         until(lambda: count(carol)["count"] == 0, within=2)
     # The refresh after the write is drained, so the write is in it.
@@ -261,10 +261,10 @@ def test_the_app_runs_the_refresher_and_stops_it():
     assert "(reaper_task, loop_watch_task, request_count_task)" in source
 
 
-# -- what counts (D11, D12) ---------------------------------------------------
+# -- what counts --------------------------------------------------------------
 
 
-def test_a_receiver_counts_waiting_requests(root, config):
+def test_a_receiver_counts_open_threads(root, config):
     alice, _ = terminal(root, ALICE, config=config)
     bob, _ = terminal(root, BOB, config=config)
     first = _filed(alice)
@@ -273,40 +273,30 @@ def test_a_receiver_counts_waiting_requests(root, config):
     refresh(carol)
     assert count(carol) == {"count": 2, "newest": {"kind": st.KIND_PUBLISH, "cause": "waiting"}}
 
-    response = carol.post(
-        f"{BASE}/{first['id']}/decision", json={"outcome": "declined", "reason": "no"}
-    )
+    response = carol.post(f"{BASE}/{first['id']}/close", json=CLOSE)
     assert response.status_code == 200, response.text
     refresh(carol)
     assert count(carol) == {"count": 1, "newest": {"kind": st.KIND_PUBLISH, "cause": "waiting"}}
 
 
-def test_a_receiver_is_not_counted_for_a_reply_on_an_answered_request(root, config):
+def test_a_receiver_is_not_counted_for_a_closed_thread(root, config):
     alice, _ = terminal(root, ALICE, config=config)
     filed = _filed(alice)
     carol, _ = terminal(root, CAROL, config=config)
-    assert (
-        carol.post(
-            f"{BASE}/{filed['id']}/decision", json={"outcome": "declined", "reason": "no"}
-        ).status_code
-        == 200
-    )
-    assert alice.post(f"{BASE}/{filed['id']}/reply", json={"text": "why?"}).status_code == 200
+    assert carol.post(f"{BASE}/{filed['id']}/reply", json={"text": "which?"}).status_code == 200
+    assert carol.post(f"{BASE}/{filed['id']}/close", json=CLOSE).status_code == 200
     refresh(carol)
     assert count(carol) == {"count": 0, "newest": None}
 
 
-def test_a_sender_counts_an_unopened_answer_until_seen(root, config):
+def test_a_sender_counts_an_unopened_close_until_seen(root, config):
     alice, _ = terminal(root, ALICE, config=config)
     filed = _filed(alice)
     refresh(alice)
     assert count(alice) == {"count": 0, "newest": None}
 
     carol, _ = terminal(root, CAROL, config=config)
-    assert (
-        carol.post(f"{BASE}/{filed['id']}/decision", json={"outcome": "accepted"}).status_code
-        == 200
-    )
+    assert carol.post(f"{BASE}/{filed['id']}/close", json=CLOSE).status_code == 200
     refresh(alice)
     assert count(alice) == {"count": 1, "newest": {"kind": st.KIND_ACCESS, "cause": "answer"}}
 
@@ -333,6 +323,26 @@ def test_a_senders_own_reply_does_not_count(root, config):
     assert (
         alice.post(f"{BASE}/{filed['id']}/reply", json={"text": "also cavity 2"}).status_code == 200
     )
+    refresh(alice)
+    assert count(alice) == {"count": 0, "newest": None}
+
+
+def test_a_senders_own_withdrawal_does_not_count(root, config):
+    alice, _ = terminal(root, ALICE, config=config)
+    filed = _filed(alice)
+    assert alice.post(f"{BASE}/{filed['id']}/withdraw").status_code == 200
+    refresh(alice)
+    assert count(alice) == {"count": 0, "newest": None}
+    carol, _ = terminal(root, CAROL, config=config)
+    refresh(carol)
+    assert count(carol) == {"count": 0, "newest": None}
+
+
+def test_a_withdrawn_notice_does_not_count(root, config):
+    carol, _ = terminal(root, CAROL, config=config)
+    notice = _notice(carol)
+    assert carol.post(f"{BASE}/{notice['id']}/withdraw").status_code == 200
+    alice, _ = terminal(root, ALICE, config=config)
     refresh(alice)
     assert count(alice) == {"count": 0, "newest": None}
 
@@ -368,10 +378,10 @@ def test_count_of_ignores_malformed_items():
         data={
             "requests": [
                 "not a mapping",
-                {"kind": st.KIND_ACCESS, "state": st.STATE_WAITING},  # no filing time
+                {"kind": st.KIND_ACCESS, "state": st.STATE_OPEN},  # no filing time
                 {
                     "kind": st.KIND_ACCESS,
-                    "state": st.STATE_WAITING,
+                    "state": st.STATE_OPEN,
                     "sender": ALICE,
                     "filed_at": datetime(2026, 12, 1, tzinfo=UTC).isoformat(),
                 },

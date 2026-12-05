@@ -11,6 +11,10 @@
 import { test, expect, describe } from 'vitest';
 
 import {
+  CHANGE_NEXT_RECEIVER,
+  CHANGE_NEXT_SENDER,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
+import {
   changeBlock,
   changeMark,
   externalLink,
@@ -40,7 +44,7 @@ const machine = (over = {}) => ({
   id: 'r1',
   kind: 'machine_data',
   sender: 'alice',
-  state: 'waiting',
+  state: 'open',
   subject_key: 'SR:HCM1:SP',
   change: PREPARED,
   ...over,
@@ -79,7 +83,7 @@ describe('changeBlock', () => {
     const nodes = changeBlock(machine({ sender: 'dave' }), RECEIVER);
     expect(facts(nodes)).toEqual({
       Edit: EDIT,
-      Next: 'Merge it, then run osprey build and osprey up -d on the host. The start marks this request live.',
+      Next: CHANGE_NEXT_RECEIVER,
     });
     expect(nodes[1].querySelector('a')).toBeNull();
   });
@@ -88,7 +92,7 @@ describe('changeBlock', () => {
     const nodes = changeBlock(machine(), SENDER);
     expect(facts(nodes)).toEqual({
       Edit: EDIT,
-      Next: 'A change is prepared for the admins to review.',
+      Next: CHANGE_NEXT_SENDER,
       Review: 'Open',
     });
     const link = /** @type {HTMLAnchorElement} */ (nodes[1].querySelector('a'));
@@ -108,7 +112,8 @@ describe('changeBlock', () => {
     ]) {
       const request = machine({
         sender: 'dave',
-        state: 'declined',
+        state: 'closed',
+        cause: 'declined',
         change: { ...PREPARED, closed },
       });
       expect(facts(changeBlock(request, RECEIVER))).toEqual({
@@ -186,9 +191,9 @@ describe('links', () => {
 });
 
 describe('changeMark', () => {
-  test('marks a waiting request whose change is open, nothing else', () => {
+  test('marks an open request whose change is open, nothing else', () => {
     expect(changeMark(machine())).toEqual(['change prepared']);
-    expect(changeMark(machine({ state: 'accepted' }))).toEqual([]);
+    expect(changeMark(machine({ state: 'closed', cause: 'lifted' }))).toEqual([]);
     expect(changeMark(machine({ change: { ...PREPARED, closed: 'closed' } }))).toEqual([]);
     expect(changeMark(machine({ change: change({ skipped: 'why' }) }))).toEqual([]);
     expect(changeMark(machine({ change: null }))).toEqual([]);

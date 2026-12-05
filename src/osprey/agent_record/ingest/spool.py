@@ -26,8 +26,7 @@ wins). A refused line is recorded under
 ``on_behalf_of`` is kept only where the trust list allows it, else dropped.
 Every body is scrubbed against the build's secret set before it is appended.
 
-**Standing (D2).** A ``request`` entry and a feedback entry stamped
-``request_kind`` get ``standing`` from the grant of the directory's identity in
+**Standing (D2).** A ``request`` entry gets ``standing`` from the grant of the directory's identity in
 the config this consumer was given: ``host`` for the host identity,
 ``receiver`` or ``person`` for a terminal the build granted either, and no
 field at all otherwise (a shared card, a service). Whatever the line put in
@@ -72,8 +71,6 @@ from typing import Any
 
 from osprey.agent_record.contract import (
     ABANDONED_OPEN_S,
-    FEEDBACK_REQUEST_KIND_FIELD,
-    KIND_FEEDBACK,
     KIND_REQUEST,
     KIND_RUN,
     OPEN_SUFFIX,
@@ -865,7 +862,7 @@ class SpoolConsumer:
         if refusal is not None:
             return None, refusal
         body = scrub(entry.body, self._secrets)
-        if _carries_standing(entry.kind, body):
+        if entry.kind == KIND_REQUEST:
             body = {k: v for k, v in body.items() if k != STANDING_FIELD}
             standing = self._standings.get(identity)
             if standing is not None:
@@ -943,11 +940,6 @@ def _standings(config: Mapping[str, Any]) -> dict[str, str]:
     if host is not None:
         table[host] = STANDING_HOST
     return table
-
-
-def _carries_standing(kind: str, body: Mapping[str, Any]) -> bool:
-    """Whether an entry of *kind* with *body* is one the record service stamps (D2)."""
-    return kind == KIND_REQUEST or (kind == KIND_FEEDBACK and FEEDBACK_REQUEST_KIND_FIELD in body)
 
 
 def _last_line_end(path: Path, size: int) -> int:

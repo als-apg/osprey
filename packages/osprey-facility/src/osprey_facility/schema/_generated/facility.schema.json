@@ -2519,7 +2519,7 @@
             }
           ],
           "default": null,
-          "description": "`[{kind, title, text, sender, when, facts?, origin?, thread?, outcome?}]`, requests and notices people filed before the scenario starts. `kind` is one of `publish`, `access`, `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender` is a login; `facts` maps a name to a scalar; `origin` names where the request was filed from. A `thread` item is `{author, when, text}`; `outcome` is `{state, by, when?, reason?}` with `state` one of `accepted`, `live`, `declined` (which states a `reason`) or `withdrawn`, and a `notice` only ever `withdrawn`. Every `when` is `{days_ago, time}`, as in `logbook`, and none lies before the request's own.",
+          "description": "`[{kind, title, text, sender, when, facts?, origin?, thread?, outcome?}]`, requests and notices people filed before the scenario starts. `kind` is one of `publish`, `access`, `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender` is a login; `facts` maps a name to a scalar; `origin` names where the request was filed from. A `thread` item is `{author, when, text}`; `outcome` is how the thread closed, `{state, when?, reason?, note?}`, with `state` one of `declined` (which states a `reason`), `closed` (which states a `note`), `withdrawn`, `library_added` or `lifted`, and a `notice` only ever `withdrawn`; a request without one is open. An outcome names no person: the deployment's host writes it. Every `when` is `{days_ago, time}`, as in `logbook`, and none lies before the request's own.",
           "title": "Requests"
         },
         "sessions": {

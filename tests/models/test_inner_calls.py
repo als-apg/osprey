@@ -98,6 +98,29 @@ class TestWhichFeaturesAConfigTurnsOn:
         chat = [call.provider for call in calls if call.feature == "health model chat"]
         assert chat == ["anthropic", "cborg"]
 
+    TRACKER = {"tracker": {"url": "owner/name", "token_env": "TRACKER_TOKEN"}}
+
+    def test_request_drafting_is_on_with_a_tracker_on_logbook_composes_provider(self):
+        found = _features(_config(requests=self.TRACKER))
+        assert found["request drafting"] == ("anthropic", "ANTHROPIC_API_KEY", False)
+        own = _features(
+            _config(requests=self.TRACKER, logbook={"composition": {"provider": "cborg"}})
+        )
+        assert own["request drafting"][0] == own["logbook compose"][0] == "cborg"
+
+    @pytest.mark.parametrize(
+        "requests",
+        [
+            None,
+            {"tracker": {"url": "owner/name"}},
+            {"tracker": {"token_env": "TRACKER_TOKEN"}},
+            {"enabled": False, "tracker": {"url": "owner/name", "token_env": "TRACKER_TOKEN"}},
+        ],
+    )
+    def test_request_drafting_is_off_without_a_tracker_or_with_requests_off(self, requests):
+        config = _config() if requests is None else _config(requests=requests)
+        assert "request drafting" not in _features(config)
+
     def test_the_session_namer_can_find_its_own_row(self):
         assert SESSION_NAMING in FEATURES
         assert SESSION_NAMING.name in _features(_config())

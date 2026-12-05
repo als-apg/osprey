@@ -12,26 +12,27 @@
 
 import { test, expect, describe, afterEach, vi } from 'vitest';
 
-import { REQUESTS_PATH } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
+import {
+  ATTACHED_LABEL,
+  ATTACHED_SAYS,
+  ATTACH_LABEL,
+  ATTACH_NONE,
+  ATTACH_SAYS,
+  REQUESTS_PATH,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 import {
   FORM_KINDS,
   NOTHING_ATTACHED,
-  PROBLEM_ALWAYS,
-  PROBLEM_CONTEXT_HINT,
-  PROBLEM_NOT_A_REQUEST,
-  PROBLEM_NO_SESSION,
-  SAY_PROBLEM,
   SAY_DUPLICATE,
   SAY_GOES_TO_RECEIVERS,
   SAY_NO_RECEIVER,
   SAY_NOTICE_GOES,
-  fileProblem,
   fileRequest,
   formBody,
   formState,
   openRequestForm,
-  problemSend,
-  setProblemContextSource,
+  sessionHolds,
+  setSessionSource,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-form.js';
 import {
   activeRequestsDialog,
@@ -52,9 +53,8 @@ function request(over = {}) {
     filed_at: '2026-12-03T11:00:00Z',
     origin: 'form',
     facts: {},
-    state: 'waiting',
+    state: 'open',
     thread: [],
-    mirror: null,
     unread: false,
     ...over,
   };
@@ -68,7 +68,7 @@ function listing(requests = [], over = {}) {
     caller_is_person: true,
     caller_is_receiver: false,
     receiver_posture: 'present',
-    mirror_tracker: null,
+    tracker_configured: false,
     ...over,
   };
 }
@@ -99,13 +99,12 @@ function fakeClient(lists, files = []) {
     list: vi.fn(async () => ok(lists[Math.min(at++, lists.length - 1)])),
     get: vi.fn(async (/** @type {string} */ id) => {
       const answer = lists[Math.min(Math.max(at - 1, 0), lists.length - 1)];
-      return ok({ ...answer.requests.find((/** @type {any} */ r) => r.id === id), context: null });
+      return ok(answer.requests.find((/** @type {any} */ r) => r.id === id));
     }),
+    session: vi.fn(async () => ok({ turns: [], truncated: false, steps: 0 })),
     file: vi.fn(async () => files[Math.min(sent++, files.length - 1)]),
-    fileProblem: vi.fn(async () => files[Math.min(sent++, files.length - 1)]),
     reply: vi.fn(),
-    decide: vi.fn(),
-    live: vi.fn(),
+    close: vi.fn(),
     withdraw: vi.fn(),
     seen: vi.fn(async () => ok({ ok: true })),
   };
@@ -176,7 +175,7 @@ function facts(dialog) {
 }
 
 afterEach(() => {
-  setProblemContextSource({});
+  setSessionSource({});
   for (const dialog of opened) dialog.close();
   opened = [];
   document.body.replaceChildren();
@@ -241,32 +240,28 @@ describe('the form', () => {
     expect(textField(dialog).value).toBe('For the fit panel');
   });
 
-  test('"Sent with the request" lists the origin facts and the mirror tracker', async () => {
-    const dialog = await open(
-      fakeClient([listing([], { mirror_tracker: 'als/osprey-deployment' })]),
-      {
-        form: {
-          kind: 'machine_data',
-          origin: 'limits',
-          title: 'Add SR01C:HCM2:SP to the limits database',
-          facts: { Channel: 'SR01C:HCM2:SP', 'Asked value': 1.5 },
-          subject_key: 'limits:SR01C:HCM2:SP',
-        },
-      }
-    );
+  test('"Sent with the request" lists the origin facts and names no tracker', async () => {
+    const dialog = await open(fakeClient([listing([], { tracker_configured: true })]), {
+      form: {
+        kind: 'machine_data',
+        origin: 'limits',
+        title: 'Add SR01C:HCM2:SP to the limits database',
+        facts: { Channel: 'SR01C:HCM2:SP', 'Asked value': 1.5 },
+        subject_key: 'limits:SR01C:HCM2:SP',
+      },
+    });
     expect(
       qs(root(dialog), '.rq-kind[data-kind="machine_data"]').getAttribute('aria-pressed')
     ).toBe('true');
     expect(titleField(dialog).value).toBe('Add SR01C:HCM2:SP to the limits database');
     expect(facts(dialog)).toEqual({ Channel: 'SR01C:HCM2:SP', 'Asked value': '1.5' });
-    expect(qs(root(dialog), '.rq-sent-tracker').textContent).toContain('als/osprey-deployment');
+    expect(qs(root(dialog), '.rq-sent').textContent).not.toContain('A copy goes to');
     expect(say(dialog)).toBe(SAY_GOES_TO_RECEIVERS);
   });
 
   test('without facts or a tracker it says nothing else is attached', async () => {
     const dialog = await open(fakeClient([listing()]), { form: {} });
     expect(facts(dialog)).toEqual({});
-    expect(root(dialog).querySelector('.rq-sent-tracker')).toBeNull();
     expect(qs(root(dialog), '.rq-sent').textContent).toContain(NOTHING_ATTACHED);
   });
 
@@ -541,49 +536,115 @@ describe('fileRequest', () => {
 const SESSION = '11111111-2222-3333-4444-555555555555';
 
 /** @param {any} dialog */
-const contextBox = (dialog) => qs(root(dialog), '.rq-form-context input', HTMLInputElement);
+const attachBox = (dialog) => qs(root(dialog), '.rq-form-attach input', HTMLInputElement);
 
 /** @param {any} dialog */
-function tickContext(dialog) {
-  const box = contextBox(dialog);
-  box.checked = true;
-  box.dispatchEvent(new Event('change'));
-}
+const attachRow = (dialog) => qs(root(dialog), '.rq-form-attach-row');
 
-describe('the Problem kind (what the Feedback form offered)', () => {
-  test('offers the session-context switch, names what else goes, and no tracker', async () => {
-    setProblemContextSource({ sessionId: () => SESSION });
-    const dialog = await open(
-      fakeClient([listing([], { mirror_tracker: 'als/osprey-deployment' })]),
-      { form: { kind: 'problem' } }
-    );
-    const box = contextBox(dialog);
-    expect(box.checked).toBe(false);
-    expect(box.disabled).toBe(false);
-    const sent = qs(root(dialog), '.rq-sent').textContent;
-    expect(sent).toContain(PROBLEM_CONTEXT_HINT);
-    expect(sent).toContain(PROBLEM_ALWAYS);
-    expect(sent).not.toContain(NOTHING_ATTACHED);
-    expect(root(dialog).querySelector('.rq-sent-tracker')).toBeNull();
-    expect(say(dialog)).toBe(SAY_PROBLEM);
-  });
+describe('Attach this session', () => {
+  test.each(FORM_KINDS)(
+    'the %s kind offers the switch, on by default, with its line',
+    async (kind) => {
+      setSessionSource({ sessionId: () => SESSION });
+      const dialog = await open(fakeClient([listing()]), { form: { kind } });
+      const box = attachBox(dialog);
+      expect(box.checked).toBe(true);
+      expect(box.disabled).toBe(false);
+      expect(attachRow(dialog).textContent).toBe(`${ATTACH_LABEL}${ATTACH_SAYS}`);
+    }
+  );
 
-  test('with no session the switch is off and says so', async () => {
-    const dialog = await open(fakeClient([listing()]), { form: { kind: 'problem' } });
-    expect(contextBox(dialog).disabled).toBe(true);
-    expect(qs(root(dialog), '.rq-sent').textContent).toContain(PROBLEM_NO_SESSION);
-  });
-
-  test('with nobody to answer the foot says the host operator gets it', async () => {
-    const dialog = await open(fakeClient([listing([], { receiver_posture: 'none' })]), {
-      form: { kind: 'problem' },
+  test('a prefilled offer with a fixed kind offers it too', async () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const dialog = await open(fakeClient([listing()]), {
+      form: { kind: 'agent', origin: 'turn', turn_key: 'turn:1' },
     });
-    expect(say(dialog)).toBe(SAY_NO_RECEIVER);
+    expect(attachBox(dialog).checked).toBe(true);
   });
 
-  test('a send goes through the Feedback route with the ticked context, then opens the request', async () => {
-    setProblemContextSource({ sessionId: () => SESSION, scrollback: () => '$ osprey orm' });
-    const landed = request({ id: 'sp:alice:fb1', kind: 'problem', origin: 'feedback' });
+  test('the line reads as the client says it: the label and the admins line', () => {
+    expect(ATTACH_LABEL).toBe('Attach this session (recommended)');
+    expect(ATTACH_SAYS).toBe('Admins can read this session up to now.');
+  });
+
+  test("the form's line and the dialog's attached-session label say the same thing (FR6)", () => {
+    // Both are the client's constants: the same grant, the same session,
+    // read before filing ("up to now") and after it ("up to the filing").
+    expect(ATTACHED_LABEL.toLowerCase()).toContain('session');
+    expect(ATTACH_LABEL.toLowerCase()).toContain('attach this session');
+    expect(ATTACH_SAYS.replace('up to now', '')).toBe(
+      ATTACHED_SAYS.replace('up to the filing', '')
+    );
+  });
+
+  test('a New notice offers no switch', async () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const dialog = await open(fakeClient([listing([], { caller_is_receiver: true })]), {
+      form: { kind: 'notice' },
+    });
+    expect(root(dialog).querySelector('.rq-form-attach')).toBeNull();
+  });
+
+  test('with no session the switch is off, disabled, and says so', async () => {
+    const dialog = await open(fakeClient([listing()]), { form: { kind: 'problem' } });
+    expect(attachBox(dialog).checked).toBe(false);
+    expect(attachBox(dialog).disabled).toBe(true);
+    expect(attachRow(dialog).textContent).toContain(ATTACH_NONE);
+    expect(attachRow(dialog).textContent).not.toContain(ATTACH_SAYS);
+  });
+
+  test('a session with no conversation yet is no session: off, disabled, nothing sent', async () => {
+    const holds = vi.fn(async () => false);
+    setSessionSource({ sessionId: () => SESSION, holds });
+    const landed = request({ id: 'sp:alice:e7' });
+    const client = fakeClient([listing()], [ok({ request: landed, duplicate: false })]);
+    const dialog = await open(client, { form: { kind: 'access' } });
+    expect(holds).toHaveBeenCalledWith(SESSION);
+    expect(attachBox(dialog).checked).toBe(false);
+    expect(attachBox(dialog).disabled).toBe(true);
+    expect(attachRow(dialog).textContent).toContain(ATTACH_NONE);
+    typeIn(dialog, 'Read the injector BPMs');
+    await send(dialog);
+    const body = client.file.mock.calls[0][0];
+    expect(body).not.toHaveProperty('attach_session');
+    expect(body).not.toHaveProperty('session_key');
+  });
+
+  test('a session the source says holds a conversation is offered on', async () => {
+    setSessionSource({ sessionId: () => SESSION, holds: async () => true });
+    const dialog = await open(fakeClient([listing()]), { form: { kind: 'access' } });
+    expect(attachBox(dialog).checked).toBe(true);
+    expect(attachBox(dialog).disabled).toBe(false);
+    expect(attachRow(dialog).textContent).toBe(`${ATTACH_LABEL}${ATTACH_SAYS}`);
+  });
+
+  test('until the source answers, the switch is off; a source that throws is no session', async () => {
+    /** @type {(held: boolean) => void} */
+    let answer = () => {};
+    setSessionSource({
+      sessionId: () => SESSION,
+      holds: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const dialog = await open(fakeClient([listing()]), { form: { kind: 'access' } });
+    expect(attachBox(dialog).disabled).toBe(true);
+    answer(true);
+    await settle();
+    expect(attachBox(dialog).checked).toBe(true);
+
+    setSessionSource({
+      sessionId: () => SESSION,
+      holds: async () => {
+        throw new Error('down');
+      },
+    });
+    head(dialog, 'new-request').click();
+    await settle();
+    expect(attachBox(dialog).disabled).toBe(true);
+  });
+
+  test('a Problem files through the requests route with the session attached', async () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const landed = request({ id: 'sp:alice:e5', kind: 'problem' });
     const client = fakeClient(
       [listing(), listing([landed])],
       [ok({ request: landed, duplicate: false })]
@@ -591,113 +652,120 @@ describe('the Problem kind (what the Feedback form offered)', () => {
     const dialog = await open(client, { form: {} });
     qs(root(dialog), '.rq-kind[data-kind="problem"]').click();
     typeIn(dialog, 'ORM panel freezes', 'It hangs on open.');
-    tickContext(dialog);
     await send(dialog);
-    expect(client.file).not.toHaveBeenCalled();
-    expect(client.fileProblem).toHaveBeenCalledWith({
-      text: 'ORM panel freezes\n\nIt hangs on open.',
-      contextOn: true,
-      sessionId: SESSION,
-      scrollback: '$ osprey orm',
+    expect(client.file).toHaveBeenCalledTimes(1);
+    expect(client.file.mock.calls[0][0]).toMatchObject({
+      kind: 'problem',
+      title: 'ORM panel freezes',
+      text: 'It hangs on open.',
+      attach_session: true,
+      session_key: SESSION,
     });
-    expect(dialog.api.selected()).toBe('sp:alice:fb1');
+    expect(dialog.api.selected()).toBe('sp:alice:e5');
   });
 
-  test('an unticked switch sends no context and no scrollback', () => {
-    const scrollback = vi.fn(() => 'never read');
-    setProblemContextSource({ sessionId: () => SESSION, scrollback });
-    const state = formState({ kind: 'problem', title: 'Broken' });
-    expect(problemSend(state)).toEqual({
-      text: 'Broken',
-      contextOn: false,
-      sessionId: SESSION,
-      scrollback: '',
-    });
-    expect(scrollback).not.toHaveBeenCalled();
+  test('a Problem says who gets it like every other kind', async () => {
+    const dialog = await open(fakeClient([listing()]), { form: { kind: 'problem' } });
+    expect(say(dialog)).toBe(SAY_GOES_TO_RECEIVERS);
   });
 
-  test('a failed send keeps the typed text and the switch', async () => {
-    setProblemContextSource({ sessionId: () => SESSION });
-    const failed = { ok: false, status: 0, reason: null, message: 'The request was not sent.' };
+  test('switched off, the send names no session', async () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const landed = request({ id: 'sp:alice:e6' });
+    const client = fakeClient([listing()], [ok({ request: landed, duplicate: false })]);
+    const dialog = await open(client, { form: {} });
+    const box = attachBox(dialog);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    typeIn(dialog, 'Logbook panel');
+    await send(dialog);
+    const body = client.file.mock.calls[0][0];
+    expect(body).not.toHaveProperty('attach_session');
+    expect(body).not.toHaveProperty('session_key');
+  });
+
+  test('the switch survives a kind change and a failed send', async () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const failed = { ok: false, status: 0, reason: null, message: 'Nothing was sent.' };
     const client = fakeClient([listing()], [failed]);
-    const dialog = await open(client, { form: { kind: 'problem' } });
-    typeIn(dialog, 'ORM panel freezes', 'It hangs.');
-    tickContext(dialog);
+    const dialog = await open(client, { form: {} });
+    const box = attachBox(dialog);
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    qs(root(dialog), '.rq-kind[data-kind="problem"]').click();
+    expect(attachBox(dialog).checked).toBe(false);
+    typeIn(dialog, 'ORM panel freezes');
     await send(dialog);
-    expect(say(dialog)).toBe('The request was not sent.');
-    expect(titleField(dialog).value).toBe('ORM panel freezes');
-    expect(textField(dialog).value).toBe('It hangs.');
-    expect(contextBox(dialog).checked).toBe(true);
+    expect(say(dialog)).toBe('Nothing was sent.');
+    expect(attachBox(dialog).checked).toBe(false);
   });
 });
 
-describe('fileProblem', () => {
-  /** @param {number} status @param {any} payload */
-  const respond = (status, payload) =>
-    vi.fn(async () => new Response(JSON.stringify(payload), { status }));
+describe('formBody and the session', () => {
+  test('on, with a session: attach_session and the session key', () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const body = formBody(formState({ kind: 'access', title: 'Write tier' }));
+    expect(body).toMatchObject({ attach_session: true, session_key: SESSION });
+  });
 
-  const problem = {
-    text: 'ORM panel freezes\n\nIt hangs.',
-    contextOn: true,
-    sessionId: SESSION,
-    scrollback: '$ osprey orm',
-  };
+  test('the session is read at send time, not when the form opened', () => {
+    const state = formState({ kind: 'access', title: 'Write tier' });
+    setSessionSource({ sessionId: () => SESSION });
+    expect(formBody(state).session_key).toBe(SESSION);
+  });
 
-  test('posts one Local feedback submission with the context and answers the request', async () => {
-    const landed = request({ id: 'sp:alice:fb1', kind: 'problem' });
-    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: landed });
-    const result = await fileProblem(problem, { fetch });
-    expect(result).toEqual({ ok: true, status: 200, data: { request: landed, duplicate: false } });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = /** @type {any[]} */ (fetch.mock.calls[0]);
-    expect(String(url).endsWith('/api/feedback')).toBe(true);
-    expect(JSON.parse(init.body)).toEqual({
-      text: 'ORM panel freezes\n\nIt hangs.',
-      channel: 'local',
-      include_metadata: true,
-      include_context: true,
-      session_id: SESSION,
-      scrollback: '$ osprey orm',
+  test('no session: nothing attached', () => {
+    const body = formBody(formState({ kind: 'access', title: 'Write tier' }));
+    expect(body).not.toHaveProperty('attach_session');
+    expect(body).not.toHaveProperty('session_key');
+  });
+
+  test('a Notice never attaches one', () => {
+    setSessionSource({ sessionId: () => SESSION });
+    const body = formBody(formState({ kind: 'notice', title: 'Beam down at 6' }));
+    expect(body).not.toHaveProperty('attach_session');
+  });
+
+  test('a session source that throws attaches nothing', () => {
+    setSessionSource({
+      sessionId: () => {
+        throw new Error('no terminal');
+      },
     });
+    const body = formBody(formState({ kind: 'access', title: 'Write tier' }));
+    expect(body).not.toHaveProperty('session_key');
+  });
+});
+
+describe('sessionHolds', () => {
+  test('asks the attachable route for the key and answers its flag', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ attachable: true })));
+    expect(await sessionHolds(SESSION, { fetch })).toBe(true);
+    const [url] = /** @type {any[]} */ (fetch.mock.calls[0]);
+    expect(String(url)).toContain(`${REQUESTS_PATH}/attachable?session_key=${SESSION}`);
   });
 
-  test('unticked, neither the session nor the scrollback travels', async () => {
-    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: null });
-    await fileProblem({ ...problem, contextOn: false }, { fetch });
-    const body = JSON.parse(/** @type {any[]} */ (fetch.mock.calls[0])[1].body);
-    expect(body.include_context).toBe(false);
-    expect(body).not.toHaveProperty('session_id');
-    expect(body).not.toHaveProperty('scrollback');
+  test.each([
+    ['not attachable', 200, { attachable: false }],
+    ['a refused read', 404, { detail: 'Not Found' }],
+    ['a broken body', 200, '<html>'],
+  ])('%s is false', async (_name, status, payload) => {
+    const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const fetch = vi.fn(async () => new Response(body, { status }));
+    expect(await sessionHolds(SESSION, { fetch })).toBe(false);
   });
+});
 
-  test('a request that did not read back in time is named by its id', async () => {
-    const fetch = respond(200, { id: 'fb1', request_id: 'sp:alice:fb1', request: null });
-    const result = await fileProblem(problem, { fetch });
-    expect(result).toEqual({
-      ok: true,
-      status: 200,
-      data: { request: { id: 'sp:alice:fb1' }, duplicate: false },
-    });
-  });
-
-  test('a submission the server did not file as a request says so', async () => {
-    const fetch = respond(200, { id: 'fb1', request_id: null, request: null });
-    const result = await fileProblem(problem, { fetch });
-    expect(result).toMatchObject({ ok: false, message: PROBLEM_NOT_A_REQUEST });
-  });
-
-  test('a refused write is a failure carrying the server line', async () => {
-    const fetch = respond(500, { detail: 'could not record the feedback submission' });
-    const result = await fileProblem(problem, { fetch });
-    expect(result.ok).toBe(false);
-    expect(/** @type {any} */ (result).message).toContain('could not record');
-  });
-
-  test('a network failure resolves, never throws', async () => {
-    const fetch = vi.fn(async () => {
-      throw new TypeError('offline');
-    });
-    const result = await fileProblem(problem, { fetch });
-    expect(result).toMatchObject({ ok: false, status: 0 });
+describe('fileRequest and a refused session', () => {
+  test.each([
+    ['session_not_yours', 403, 'No session of yours under this key.'],
+    ['invalid_session', 422, 'This session cannot be attached.'],
+    ['session_required', 422, 'No session to attach.'],
+  ])('%s is a plain line', async (reason, status, line) => {
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify({ detail: { reason, detail: 'x' } }), { status })
+    );
+    const result = await fileRequest({ kind: 'access' }, { fetch });
+    expect(result).toMatchObject({ ok: false, status, reason, message: line });
   });
 });

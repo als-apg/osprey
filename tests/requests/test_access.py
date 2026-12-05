@@ -37,13 +37,12 @@ def _request(kind: str = "access", sender: str = ALICE) -> st.Request:
         facts={},
         subject_key=None,
         client_token=None,
-        state=st.STATE_WAITING,
-        decided_by=None,
-        decided_at=None,
-        reason=None,
+        state=st.STATE_OPEN,
+        cause=None,
+        closed_by=None,
         closed_at=None,
+        close_text=None,
         thread=(),
-        mirror=None,
         seeded=False,
     )
 

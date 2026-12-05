@@ -28,7 +28,9 @@ The same scenario carries the requests of the Requests mockup: alice and bob to
 carol, across the kinds, with one Notice from carol and one filed by the agent.
 Pinned: the block validates, every channel it names is one the facility has,
 the preset activates it by default, and a first start with carol receiving
-seeds every one of them into the states the scenario states.
+seeds every one of them open or closed with the cause the scenario states.
+Bob's write-access request from a refused write stays open, and nothing checks
+it: a start skips seeded threads.
 """
 
 from __future__ import annotations
@@ -474,7 +476,6 @@ def test_demo_history_requests_validate_and_reach_the_view(built_view, tmp_path)
     # From alice and bob to carol; one Notice, from carol.
     assert {r.sender for r in filed} == {"alice", "bob"}
     assert [n.sender for n in notices] == [RECEIVER]
-    assert all(r.outcome.by == RECEIVER for r in filed if r.outcome is not None)
     for r in requests:
         assert {r.sender, *(m.author for m in r.thread)} <= roster
     # Across the kinds a person files.
@@ -485,13 +486,18 @@ def test_demo_history_requests_validate_and_reach_the_view(built_view, tmp_path)
         "environment",
         "publish",
     }
-    # Some waiting, one accepted, one live, one declined with a reason.
-    states = [r.outcome.state if r.outcome else "waiting" for r in filed]
-    assert states.count("waiting") >= 2
-    for state in ("accepted", "live", "declined"):
-        assert states.count(state) == 1, state
-    (declined,) = [r for r in filed if r.outcome and r.outcome.state == "declined"]
-    assert declined.outcome.reason
+    # Some open; closed with a note, and one added to the library.
+    causes = [r.outcome.state if r.outcome else None for r in filed]
+    assert causes.count(None) >= 2
+    assert causes.count("closed") == 2
+    assert causes.count("library_added") == 1
+    assert all(r.outcome.note for r in filed if r.outcome and r.outcome.state == "closed")
+    # Bob's write-access request from a refused write, left open.
+    (write_access,) = [r for r in filed if r.facts.get("reason") == "tier_never"]
+    assert write_access.sender == "bob"
+    assert write_access.kind == "access"
+    assert set(write_access.facts) == {"tool", "reason"}
+    assert write_access.outcome is None
     # One filed by the agent, for alice.
     (by_agent,) = [r for r in requests if r.origin == "agent"]
     assert by_agent.sender == "alice"
@@ -531,6 +537,7 @@ def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monk
         login: st.STANDING_RECEIVER if login == RECEIVER else st.STANDING_PERSON
         for login in _request_standing()
     }
+    standing[HOST] = st.STANDING_HOST
     root = spool_identity_dir(project, OPERATOR).parent
     entries = []
     for directory in sorted(p for p in root.iterdir() if p.is_dir()):
@@ -557,10 +564,20 @@ def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monk
     for request in authored:
         got = folded[request["title"]]
         outcome = request.get("outcome")
-        assert got.state == (outcome["state"] if outcome else st.STATE_WAITING), got.title
+        assert got.state == (st.STATE_CLOSED if outcome else st.STATE_OPEN), got.title
+        assert got.cause == (outcome["state"] if outcome else None), got.title
         assert got.sender == request["sender"]
         assert got.kind == request["kind"]
         assert len(got.thread) == len(request.get("thread") or [])
         assert got.seeded
-        if outcome and outcome["state"] == st.STATE_DECLINED:
-            assert got.reason == outcome["reason"]
+        if outcome:
+            assert got.closed_by == HOST
+            assert got.close_text == (outcome.get("reason") or outcome.get("note"))
+
+    # The open tier_never thread: nothing closes it on its own.
+    from osprey.agent_record.reader import _request_json
+
+    (write_access,) = [r for r in folded.values() if r.facts.get("reason") == "tier_never"]
+    assert write_access.state == st.STATE_OPEN
+    assert st.checkable(write_access) is None
+    assert _request_json(write_access, unread=False)["checkable"] is None

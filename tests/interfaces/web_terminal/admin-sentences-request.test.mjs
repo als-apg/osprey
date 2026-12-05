@@ -50,6 +50,9 @@ const {
 } = await import(`${JS}/safety-switches.js`);
 const { STOP_NOT_TAKEN_SENTENCE } = await import(`${JS}/control-target-facts.js`);
 const { transportNotice, handoffRefusal, HANDOFF_FALLBACK } = await import(`${JS}/chat-notices.js`);
+const { SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES, callerMay } = await import(
+  `${JS}/requests-client.js`
+);
 
 const WEB_TERMINAL = join(import.meta.dirname, '../../../src/osprey/interfaces/web_terminal');
 const source = (/** @type {string} */ rel) => readFileSync(join(WEB_TERMINAL, rel), 'utf8');
@@ -304,4 +307,36 @@ test('the chat notices, sign-in and retry texts alike, stay plain strings with n
   expect(HANDOFF_FALLBACK).toEqual({ message: 'The switch failed.', action: 'retry' });
   const js = source('static/js/chat-notices.js');
   expect(js).not.toMatch(/requests-(boot|form)\.js/);
+});
+
+// --- the thread these offers file -------------------------------------------
+
+test('a thread filed from an admin sentence says nothing closes it, and a receiver closes it with a note', async () => {
+  payload = { ...REVIEW };
+  await mountReview();
+  setAvailable(true);
+  const button = /** @type {HTMLButtonElement} */ (
+    document.querySelector('.code-review-foot + .admin-request-offer button')
+  );
+  button.click();
+  const [prefill] = requests.opened;
+  // The server answers a safety-switch or code-review wish as checked by nothing.
+  const thread = {
+    ...prefill,
+    id: 'r1',
+    sender: 'dave',
+    state: 'open',
+    checkable: null,
+    stale: null,
+  };
+
+  const sender = callerMay(thread, { receiver: false, login: 'dave' });
+  expect(sender.lines.slice(0, 2)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES]);
+  expect(sender.actions).toEqual(['reply', 'withdraw']);
+
+  const receiver = callerMay(thread, { receiver: true, login: 'carol', tracker_configured: false });
+  expect(receiver.lines.slice(0, 2)).toEqual([SAY_NOTHING_CLOSES, SAY_RECEIVER_CLOSES]);
+  expect(receiver.actions).toEqual(['reply', 'close']);
+  expect(receiver.actions).not.toContain('decline');
+  expect(receiver.actions).not.toContain('accept');
 });

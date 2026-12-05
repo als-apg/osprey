@@ -1,9 +1,11 @@
 """Reading and answering the deployment's requests from the host.
 
 ``osprey requests`` is the host's door to what people send from their web
-terminals: ``list`` and ``show`` read, ``reply``, ``accept``, ``decline`` and
-``live`` answer one request, ``notice`` posts a Notice to everyone, and
-``withdraw`` takes a Notice down.
+terminals. A request is a thread, open or closed; a closed one says how it
+closed. ``list`` and ``show`` read; ``reply`` adds to a thread; ``decline``
+(with a reason) closes a thread a start or the CANOPY host review checks, and
+``close`` (with a note) one nothing checks; ``notice`` posts a Notice to
+everyone and ``withdraw`` takes one down. A Notice takes no other answer.
 
 **Reads (D6).** Every verb reads with the operator login, whose scope is the
 whole record, so the record answers every request, and waits on a drain first
@@ -22,11 +24,12 @@ counts only once it reads back from the record.
 **Limits (D35, D36).** ``prepare`` moves the bound of the deployment's limits
 source file that excludes a Machine data request's asked value
 (:func:`~osprey.requests.limit_change.prepare_limit_change`) and prints the
-commands that commit it; it runs no git. ``answered`` marks accepted and live
-each request the built limits (``data/channel_limits.json`` of the render, the
-limits the stack runs with) now admit
-(:func:`~osprey.requests.answered.admitted_requests`), and
-:func:`answer_after_start` does the same after ``osprey up`` and
+commands that commit it; it runs no git. ``answered`` closes ``lifted`` each
+open request the build now lifts, and marks ``stale`` an Access request whose
+check can no longer fire (:func:`~osprey.requests.answered.start_findings`):
+Machine data by the built limits (``data/channel_limits.json`` of the render,
+the limits the stack runs with), Access by the built roster tiers.
+:func:`answer_after_start` runs the same step after ``osprey up`` and
 ``osprey restart`` without ever failing the start.
 """
 
@@ -52,13 +55,24 @@ from osprey.cli.repo_resolver import repo_option
 from osprey.cli.styles import Styles, data_table
 from osprey.requests.config import requests_enabled
 from osprey.requests.state import (
+    CAUSE_CLOSED,
+    CAUSE_DECLINED,
+    CAUSE_EXPIRED,
+    CAUSE_LIBRARY_ADDED,
+    CAUSE_LIBRARY_REJECTED,
+    CAUSE_LIFTED,
+    CAUSE_WITHDRAWN,
     CHANGE_CLOSED,
     CHANGE_ERROR,
     CHANGE_PREPARED,
     CHANGE_SKIPPED,
+    CHECK_CANOPY,
+    CHECK_START,
+    KIND_NOTICE,
     KINDS,
-    MIRROR_FAILED,
-    STATE_WAITING,
+    NOTICE_LIFETIME,
+    STATE_CLOSED,
+    STATE_OPEN,
     STATES,
 )
 from osprey_connectors.config import load_project_config
@@ -210,22 +224,101 @@ def _when(raw: Any) -> str:
 
 
 def _marks(item: Mapping[str, Any]) -> str:
-    """The marks a listing row carries: seeded, mirror failed, change prepared."""
+    """The marks a listing row carries: seeded, stale, session, issue, change prepared."""
     marks = []
     if item.get("seeded") is True:
         marks.append("seeded")
-    mirror = item.get("mirror")
-    if isinstance(mirror, Mapping) and mirror.get("status") == MIRROR_FAILED:
-        marks.append("mirror failed")
+    if item.get("state") == STATE_OPEN and item.get("stale"):
+        marks.append("stale")
+    if item.get("session_attached") is True:
+        marks.append("session")
+    if isinstance(item.get("issue"), Mapping):
+        marks.append("issue")
     change = item.get("change")
     if (
-        item.get("state") == STATE_WAITING
+        item.get("state") == STATE_OPEN
         and isinstance(change, Mapping)
         and change.get(CHANGE_PREPARED)
         and not change.get(CHANGE_CLOSED)
     ):
         marks.append("change prepared")
     return ", ".join(marks)
+
+
+#: What a start or ``osprey requests answered`` needs to close a thread (D12).
+START_LINE = (
+    "a start that lifts the refusal: osprey up -d --build, "
+    "or osprey requests answered after a build"
+)
+#: What closes a Publish thread the CANOPY host review checks.
+CANOPY_LINE = "the CANOPY host review: accept adds it to the library, reject closes it"
+#: What closes a thread no check reads.
+NOTHING_LINE = "nothing closes this on its own; a receiver closes it with a note"
+
+
+def _by(item: Mapping[str, Any]) -> str:
+    return str(item.get("closed_by") or _UNKNOWN)
+
+
+def _with_text(line: str, item: Mapping[str, Any]) -> str:
+    text = item.get("close_text")
+    return f"{line}: {text}" if text else line
+
+
+def cause_line(item: Mapping[str, Any]) -> str:
+    """How a closed thread closed, in one line; ``""`` for an open one."""
+    if item.get("state") != STATE_CLOSED:
+        return ""
+    cause = item.get("cause")
+    if cause == CAUSE_LIFTED:
+        return _with_text("lifted by a start", item)
+    if cause == CAUSE_LIBRARY_ADDED:
+        return "added to the library in the host review"
+    if cause == CAUSE_LIBRARY_REJECTED:
+        return _with_text("rejected in the host review", item)
+    if cause == CAUSE_DECLINED:
+        return _with_text(f"declined by {_by(item)}", item)
+    if cause == CAUSE_CLOSED:
+        return _with_text(f"closed by {_by(item)}", item)
+    if cause == CAUSE_WITHDRAWN:
+        if item.get("kind") == KIND_NOTICE:
+            return f"withdrawn by {_by(item)}"
+        return "withdrawn by its sender"
+    if cause == CAUSE_EXPIRED:
+        return f"expired after {NOTICE_LIFETIME.days} days"
+    return str(cause or _UNKNOWN)
+
+
+def closes_line(item: Mapping[str, Any]) -> str:
+    """What closes an open thread, in one line; ``""`` for a closed one."""
+    if item.get("state") != STATE_OPEN:
+        return ""
+    if item.get("kind") == KIND_NOTICE:
+        return (
+            f"a receiver or the host withdraws it; it ends {NOTICE_LIFETIME.days} days "
+            "after it was posted"
+        )
+    check = item.get("checkable")
+    if check == CHECK_START:
+        return START_LINE
+    if check == CHECK_CANOPY:
+        return CANOPY_LINE
+    return NOTHING_LINE
+
+
+def _issue_line(item: Mapping[str, Any]) -> str | None:
+    """The ``Issue`` line of ``show``: the posted link, the failure, or not yet posted."""
+    issue = item.get("issue")
+    if not isinstance(issue, Mapping):
+        return None
+    posted = item.get("posted")
+    if isinstance(posted, Mapping):
+        if posted.get("url"):
+            return str(posted["url"])
+        if posted.get("error"):
+            kind = "not posted" if posted.get("permanent") is True else "not posted yet"
+            return f"{kind}: {posted['error']}"
+    return f"confirmed by {issue.get('by') or _UNKNOWN}, not posted yet"
 
 
 def _change_line(change: Any) -> str | None:
@@ -256,6 +349,13 @@ def _short(text: Any, width: int) -> str:
     return collapsed[: width - 3].rstrip() + "..."
 
 
+def _state_cell(item: Mapping[str, Any]) -> str:
+    """``open``, or ``closed`` with its cause."""
+    state = str(item.get("state") or _UNKNOWN)
+    cause = item.get("cause")
+    return f"{state} ({cause})" if state == STATE_CLOSED and cause else state
+
+
 def _render_list(rows: list[Mapping[str, Any]]) -> None:
     listing = data_table()
     listing.add_column("ID", style=Styles.ACCENT, no_wrap=True)
@@ -269,7 +369,7 @@ def _render_list(rows: list[Mapping[str, Any]]) -> None:
         listing.add_row(
             Text(str(item.get("id") or _UNKNOWN)),
             Text(str(item.get("kind") or _UNKNOWN)),
-            Text(str(item.get("state") or _UNKNOWN)),
+            Text(_state_cell(item)),
             Text(str(item.get("sender") or _UNKNOWN)),
             Text(_when(item.get("filed_at"))),
             Text(_short(item.get("title"), _TITLE_WIDTH)),
@@ -279,7 +379,7 @@ def _render_list(rows: list[Mapping[str, Any]]) -> None:
 
 
 def _render_request(item: Mapping[str, Any]) -> None:
-    """Print one request: its facts, its text and its thread."""
+    """Print one request: its facts, how it closes or closed, its text and its thread."""
     report(f"{item.get('title') or _UNKNOWN}")
     lines = [
         ("ID", item.get("id")),
@@ -289,18 +389,18 @@ def _render_request(item: Mapping[str, Any]) -> None:
         ("Filed (UTC)", _when(item.get("filed_at"))),
         ("Origin", item.get("origin")),
     ]
-    if item.get("decided_by"):
-        lines.append(("Decided by", f"{item['decided_by']} at {_when(item.get('decided_at'))}"))
-    if item.get("reason"):
-        lines.append(("Reason", item.get("reason")))
-    if item.get("closed_at"):
+    if item.get("state") == STATE_CLOSED:
+        lines.append(("Closed", cause_line(item)))
         lines.append(("Closed (UTC)", _when(item.get("closed_at"))))
-    mirror = item.get("mirror")
-    if isinstance(mirror, Mapping):
-        if mirror.get("status") == MIRROR_FAILED:
-            lines.append(("Mirror", f"failed: {mirror.get('error') or _UNKNOWN}"))
-        elif mirror.get("url"):
-            lines.append(("Mirror", str(mirror.get("url"))))
+    else:
+        if item.get("stale"):
+            lines.append(("Stale", item.get("stale")))
+        lines.append(("Closing", closes_line(item)))
+    if item.get("session_attached") is True:
+        lines.append(("Session", "attached; receivers can read it up to the filing"))
+    issue = _issue_line(item)
+    if issue is not None:
+        lines.append(("Issue", issue))
     change = _change_line(item.get("change"))
     if change is not None:
         lines.append(("Change", change))
@@ -376,21 +476,19 @@ def _write(
         raise click.Abort() from None
 
 
-def _decided(data: Mapping[str, Any]) -> bool:
-    """Read-back condition of a decision: the request is no longer waiting."""
-    return data.get("state") != "waiting"
+def _closed(data: Mapping[str, Any]) -> bool:
+    """Read-back condition of a close: the thread is no longer open."""
+    return data.get("state") != STATE_OPEN
 
 
-def _report_outcome(data: Mapping[str, Any], host: str, outcome: str) -> None:
-    """Say how the request now reads, and when another answer came first."""
-    if data.get("state") == outcome and data.get("decided_by") == host:
-        report(f"Request {data.get('id')} is {outcome}.")
+def _report_close(data: Mapping[str, Any], host: str, cause: str) -> None:
+    """Say how the thread now reads, and when another close came first."""
+    if data.get("cause") == cause and data.get("closed_by") == host:
+        report(f"Request {data.get('id')} is closed: {cause_line(data)}.")
         return
     fail(
-        f"Request {data.get('id')} was answered first",
-        f"It is {data.get('state')}"
-        + (f" by {data.get('decided_by')}" if data.get("decided_by") else "")
-        + "; this answer does not count.",
+        f"Request {data.get('id')} was closed first",
+        f"It is {cause_line(data) or data.get('state')}; this answer does not count.",
     )
     raise click.Abort()
 
@@ -414,14 +512,20 @@ def _answer_verb(repo: Path | None, request_id: str, run: Callable[..., None]) -
 def requests() -> None:
     """Read and answer the requests people send from their web terminals.
 
-    'list' and 'show' read every request in this deployment. 'reply',
-    'accept', 'decline' and 'live' answer one, under the same rules a
+    A request is a thread, open or closed. 'list' and 'show' read every
+    request in this deployment; 'show' says how a thread closed, or what
+    closes it. 'reply', 'decline' and 'close' answer one under the rules a
     receiver's terminal follows, and the answer shows in the sender's
-    terminal marked as given on the host. 'notice' posts a Notice and
-    'withdraw' takes one down.
-    'prepare' edits the limits file for a Machine data request; 'answered'
-    marks live every Machine data request the limits now admit, as
-    'osprey up' does after a start.
+    terminal marked as given on the host:
+
+    \b
+      decline  a thread a start or the CANOPY host review checks; reason required
+      close    a thread nothing checks, or one marked stale; note required
+
+    'notice' posts a Notice every person reads, and 'withdraw' takes one
+    down; a Notice takes no other answer. 'prepare' edits the limits file
+    for a Machine data request. 'answered' closes what the current build
+    lifts, the step 'osprey up -d --build' runs after a start.
 
     When no stack and no host session is up, the agent record is started on
     this machine for the verb and stopped again afterwards.
@@ -429,10 +533,10 @@ def requests() -> None:
     Examples:
 
     \b
-      $ osprey requests list --state waiting
+      $ osprey requests list --state open
       $ osprey requests show sp:alice:3f2a9c1e
-      $ osprey requests accept sp:alice:3f2a9c1e
       $ osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
+      $ osprey requests close sp:bob:91d0e2aa --note "Panel added to the shared set"
       $ osprey requests prepare sp:alice:3f2a9c1e --dry-run
       $ osprey requests answered
 
@@ -448,15 +552,21 @@ def requests() -> None:
 def list_requests(repo: Path | None, state: str | None, kind: str | None, as_json: bool) -> None:
     """Show one line per request, newest filed first.
 
-    Each row names the request id, its kind and state, who sent it, when
-    (UTC), its title, and its marks: 'seeded' for a request a scenario wrote
-    at first start, 'mirror failed' when the tracker mirror could not post it.
+    Each row names the request id, its kind, its state (a closed one with
+    its cause), who sent it, when (UTC), its title, and its marks:
+
+    \b
+      seeded           a scenario wrote it at first start
+      stale            the check on it can no longer fire
+      session          the sender attached the session they filed from
+      issue            a receiver confirmed a tracker issue for it
+      change prepared  a limits change is open for it
 
     Examples:
 
     \b
       $ osprey requests list
-      $ osprey requests list --state waiting --kind access
+      $ osprey requests list --state open --kind access
       $ osprey requests list --json
     """
     with (
@@ -485,6 +595,11 @@ def list_requests(repo: Path | None, state: str | None, kind: str | None, as_jso
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON document on stdout.")
 def show(repo: Path | None, request_id: str, as_json: bool) -> None:
     """Show one request with its thread.
+
+    A closed thread shows how it closed and who closed it. An open one shows
+    what closes it: a start that lifts the refusal, the CANOPY host review,
+    or nothing (a receiver closes it with a note). It also shows whether a
+    session is attached, the tracker issue and any limits change.
 
     Examples:
 
@@ -519,7 +634,9 @@ def show(repo: Path | None, request_id: str, as_json: bool) -> None:
 @click.argument("request_id", metavar="ID")
 @click.argument("text")
 def reply(repo: Path | None, request_id: str, text: str) -> None:
-    """Add a message to a request's thread, as the host.
+    """Add a message to an open thread, as the host.
+
+    A Notice takes no reply.
 
     Examples:
 
@@ -544,43 +661,28 @@ def reply(repo: Path | None, request_id: str, text: str) -> None:
     _answer_verb(repo, request_id, run)
 
 
-def _decision_verb(repo: Path | None, request_id: str, outcome: str, reason: str | None) -> None:
+def _close_verb(repo: Path | None, request_id: str, cause: str, text: str) -> None:
     from osprey.requests import filing
 
     def run(client: Any, request: Any, target: Any, host: str) -> None:
         data = _write(
             client,
             request.id,
-            lambda: filing.decide(
+            lambda: filing.close(
                 request,
-                outcome,
-                reason,
+                cause,
+                text,
                 # The host has a receiver's rights for every event (D2).
                 caller_is_receiver=True,
+                caller=host,
                 via=filing.VIA_HOST,
                 target=target,
             ),
-            _decided,
+            _closed,
         )
-        _report_outcome(data, host, outcome)
+        _report_close(data, host, cause)
 
     _answer_verb(repo, request_id, run)
-
-
-@requests.command("accept")
-@repo_option
-@click.argument("request_id", metavar="ID")
-@click.option("--reason", help="A note the sender reads with the acceptance.")
-def accept(repo: Path | None, request_id: str, reason: str | None) -> None:
-    """Accept a waiting request.
-
-    Examples:
-
-    \b
-      $ osprey requests accept sp:alice:3f2a9c1e
-      $ osprey requests accept sp:alice:3f2a9c1e --reason "Granted until Friday"
-    """
-    _decision_verb(repo, request_id, "accepted", reason)
 
 
 @requests.command("decline")
@@ -588,45 +690,36 @@ def accept(repo: Path | None, request_id: str, reason: str | None) -> None:
 @click.argument("request_id", metavar="ID")
 @click.option("--reason", required=True, help="Why; the sender reads it. Required.")
 def decline(repo: Path | None, request_id: str, reason: str) -> None:
-    """Decline a waiting request, saying why.
+    """Decline an open thread a start or the CANOPY host review checks.
+
+    Refused on a thread nothing checks: close that one with a note.
 
     Examples:
 
     \b
       $ osprey requests decline sp:alice:3f2a9c1e --reason "Use the test lane"
     """
-    _decision_verb(repo, request_id, "declined", reason)
+    _close_verb(repo, request_id, CAUSE_DECLINED, reason)
 
 
-@requests.command("live")
+@requests.command("close")
 @repo_option
 @click.argument("request_id", metavar="ID")
-def live(repo: Path | None, request_id: str) -> None:
-    """Say an accepted request is now in effect.
+@click.option(
+    "--note", "note_text", required=True, help="What was done; the sender reads it. Required."
+)
+def close(repo: Path | None, request_id: str, note_text: str) -> None:
+    """Close an open thread nothing checks, or one marked stale.
+
+    Refused on a thread a start or the CANOPY host review checks: decline
+    that one, or let the check close it.
 
     Examples:
 
     \b
-      $ osprey requests live sp:alice:3f2a9c1e
+      $ osprey requests close sp:bob:91d0e2aa --note "Panel added to the shared set"
     """
-    from osprey.requests import filing
-
-    def run(client: Any, request: Any, target: Any, _host: str) -> None:
-        _write(
-            client,
-            request.id,
-            lambda: filing.mark_live(
-                request,
-                # The host has a receiver's rights for every event (D2).
-                caller_is_receiver=True,
-                via=filing.VIA_HOST,
-                target=target,
-            ),
-            lambda data: data.get("state") == "live",
-        )
-        report(f"Request {request.id} is live.")
-
-    _answer_verb(repo, request_id, run)
+    _close_verb(repo, request_id, CAUSE_CLOSED, note_text)
 
 
 @requests.command("withdraw")
@@ -644,7 +737,6 @@ def withdraw(repo: Path | None, request_id: str) -> None:
       $ osprey requests withdraw sp:host:7c1d02ab
     """
     from osprey.requests import filing
-    from osprey.requests.state import KIND_NOTICE, STATE_WITHDRAWN
 
     def run(client: Any, request: Any, target: Any, host: str) -> None:
         if request.kind != KIND_NOTICE:
@@ -652,7 +744,7 @@ def withdraw(repo: Path | None, request_id: str) -> None:
                 f"Request {request.id} is not a Notice",
                 "A person's request is withdrawn by its sender.",
             )
-        _write(
+        data = _write(
             client,
             request.id,
             lambda: filing.withdraw(
@@ -660,11 +752,12 @@ def withdraw(repo: Path | None, request_id: str) -> None:
                 caller=host,
                 # The host has a receiver's rights for every event (D2).
                 caller_is_receiver=True,
+                via=filing.VIA_HOST,
                 target=target,
             ),
-            lambda data: data.get("state") == STATE_WITHDRAWN,
+            _closed,
         )
-        report(f"Notice {request.id} is withdrawn.")
+        _report_close(data, host, CAUSE_WITHDRAWN)
 
     _answer_verb(repo, request_id, run)
 
@@ -676,8 +769,9 @@ def withdraw(repo: Path | None, request_id: str) -> None:
 def notice(repo: Path | None, title: str, text: str) -> None:
     """Post a Notice every person reads, from the host.
 
-    A Notice stays open for 30 days unless a receiver withdraws it, or the
-    host with 'osprey requests withdraw'.
+    A Notice takes no reply, decline or close. It ends 30 days after it is
+    posted, or when a receiver withdraws it, or the host with 'osprey
+    requests withdraw'.
 
     Examples:
 
@@ -685,7 +779,6 @@ def notice(repo: Path | None, title: str, text: str) -> None:
       $ osprey requests notice "Beam studies Tuesday" --text "No writes 08:00-16:00."
     """
     from osprey.requests import filing
-    from osprey.requests.state import KIND_NOTICE
 
     if not title.strip():
         raise click.BadParameter("a Notice needs a title", param_hint="TITLE")
@@ -754,11 +847,6 @@ def _shown_path(path: Path, base: Path) -> str:
         return path.as_posix()
 
 
-def _listed_json(listing: Any, request_id: str) -> Mapping[str, Any]:
-    """The listed JSON of *request_id*: it carries ``change``, which the folded request does not."""
-    return next((item for item in _rows(listing) if item.get("id") == request_id), {})
-
-
 def _refuse(summary: str, cause: str | None = None) -> NoReturn:
     fail(summary, cause)
     raise click.Abort()
@@ -774,14 +862,14 @@ def prepare(repo: Path | None, request_id: str, dry_run: bool) -> None:
     The bound of the request's channel that excludes the asked value moves
     to that value, in the limits file this deployment builds from. Every
     other line of the file is kept. Prints the change and the commands that
-    commit it; runs no git. After the commit, 'osprey build' and 'osprey up -d'
-    mark the request live.
+    commit it; runs no git. After the commit, 'osprey up -d --build' (or
+    'osprey requests answered' after a build) closes the request, lifted.
 
     With a machine repository mounted (machine: in profile.yml), the file is
     the machine repository's: it is edited there, and the commit belongs in
     that repository, then the submodule commit in this one.
 
-    Refused when the request is not a waiting Machine data request, names no
+    Refused when the request is not an open Machine data request, names no
     channel or numeric value, the limits already admit the value, or the
     record service has already prepared a change for it.
 
@@ -806,11 +894,9 @@ def prepare(repo: Path | None, request_id: str, dry_run: bool) -> None:
                 f"Request {request.id} is not a Machine data request",
                 f"Its kind is {request.kind}.",
             )
-        if request.state != STATE_WAITING:
-            _refuse(
-                f"Request {request.id} is {request.state}", "Only a waiting request is prepared."
-            )
-        change = _listed_json(listing, request.id).get("change")
+        if request.state != STATE_OPEN:
+            _refuse(f"Request {request.id} is closed", "Only an open request is prepared.")
+        change = request.change
         prepared = change.get(CHANGE_PREPARED) if isinstance(change, Mapping) else None
         if prepared and requests_settings(deployment.config).changes.repository is not None:
             _refuse(f"A change is already prepared for request {request.id}", str(prepared))
@@ -877,48 +963,8 @@ def _commit_epilogue(
             bump = shlex.quote(f"Update {source.repository.name}: {commit_message(channel, edit)}")
             report(f"  git -C {deployment} add -- {mount}")
             report(f"  git -C {deployment} commit -m {bump} -- {mount}")
-    report("then: osprey build, then osprey up -d")
-    report(f"osprey up -d marks request {request_id} live once the limits admit {edit.new}")
-
-
-def _answer_one(client: Any, admitted: Any, target: Any) -> str | None:
-    """Mark one admitted request accepted (when waiting) and live; why not, or ``None``."""
-    from osprey.requests import filing
-    from osprey.requests.errors import RequestNotWritten, RequestRefused
-    from osprey.requests.state import LIVE_CAUSE_LIMITS, STATE_ACCEPTED, STATE_LIVE
-    from osprey.requests.submit import NotConfirmed, read_back, request_from_json
-
-    request = admitted.request
-    try:
-        if request.state == STATE_WAITING:
-            filing.decide(
-                request,
-                STATE_ACCEPTED,
-                f"The limits now admit {admitted.value} on {admitted.channel}.",
-                # The host has a receiver's rights for every event (D2).
-                caller_is_receiver=True,
-                via=filing.VIA_HOST,
-                target=target,
-            )
-            data = read_back(client, request.id, _decided)
-            if data.get("state") != STATE_ACCEPTED:
-                return f"it is now {data.get('state')}"
-            request = request_from_json(data)
-        filing.mark_live(
-            request,
-            caller_is_receiver=True,
-            via=filing.VIA_HOST,
-            cause=LIVE_CAUSE_LIMITS,
-            target=target,
-        )
-        read_back(client, request.id, lambda data: data.get("state") == STATE_LIVE)
-    except RequestRefused as exc:
-        return f"refused: {exc.reason}"
-    except RequestNotWritten as exc:
-        return f"not written: {exc}"
-    except NotConfirmed:
-        return "the answer did not show in the agent record in time"
-    return None
+    report("then: osprey up -d --build, or osprey requests answered after a build")
+    report(f"that closes request {request_id}, lifted, once the built limits admit {edit.new}")
 
 
 class _LimitsUnreadable(Exception):
@@ -954,48 +1000,156 @@ def _built_limits(root: Path) -> Mapping[str, Any] | None:
     return loaded[0]
 
 
-def _answer_admitted(
-    limits: Mapping[str, Any], client: Any, spool: Path, *, say: Callable[[str], None]
-) -> int:
-    """Answer every request *limits* admit; the number answered.
+def _write_finding(client: Any, finding: Any, target: Any) -> str | None:
+    """Write one start finding as the host and read it back; why not, or ``None``."""
+    from osprey.requests import filing
+    from osprey.requests.answered import FINDING_LIFTED
+    from osprey.requests.errors import RequestNotWritten, RequestRefused
+    from osprey.requests.state import CAUSE_LIFTED, STATE_OPEN
+    from osprey.requests.submit import NotConfirmed, read_back
 
-    Each request answered is one line through *say*; each that could not be
-    is one warning, and the others are still answered.
+    request = finding.request
+    try:
+        if finding.outcome == FINDING_LIFTED:
+            filing.close_by_host(request, CAUSE_LIFTED, finding.text, target=target)
+            data = read_back(client, request.id, lambda data: data.get("state") != STATE_OPEN)
+            if data.get("cause") != CAUSE_LIFTED:
+                by = f" by {data.get('closed_by')}" if data.get("closed_by") else ""
+                return f"it is now closed {data.get('cause')}{by}"
+        else:
+            filing.mark_stale(request, finding.text, target=target)
+            read_back(
+                client,
+                request.id,
+                lambda data: bool(data.get("stale")) or data.get("state") != STATE_OPEN,
+            )
+    except RequestRefused as exc:
+        return f"refused: {exc.reason}"
+    except RequestNotWritten as exc:
+        return f"not written: {exc}"
+    except NotConfirmed:
+        return "the answer did not show in the agent record in time"
+    return None
+
+
+def _built_roster(root: Path, config: Mapping[str, Any]) -> Any:
+    """The built deployment's roster facts the Access check reads (D7).
+
+    The login tiers are ``build_login_tiers`` of the published build, the
+    tiers the started stack enforces; who is on the roster and whose tier a
+    sign-in decides are read from the rendered roster directly, never from
+    absence in the tier map.
+    """
+    from osprey.deployment.web_terminals.login_tiers import build_login_tiers
+    from osprey.deployment.web_terminals.roster import (
+        as_dict,
+        authored_people,
+        is_app_entry,
+        roster_entries,
+        sign_in_decides_tier,
+    )
+    from osprey.requests.answered import Roster
+
+    web_terminals = as_dict(as_dict(config.get("modules")).get("web_terminals"))
+    people = {
+        entry["name"]
+        for entry in roster_entries(web_terminals, strict=False)
+        if not is_app_entry(entry) and isinstance(entry.get("name"), str)
+    }
+    signed_in: set[str] = set()
+    for raw in authored_people(web_terminals):
+        name = raw if isinstance(raw, str) else raw.get("name") if isinstance(raw, dict) else None
+        if not isinstance(name, str) or not name:
+            continue
+        # A card the lenient normalizer drops is still authored: never stale for that.
+        people.add(name)
+        if sign_in_decides_tier(raw, web_terminals):
+            signed_in.add(name)
+    tiers = build_login_tiers(dict(config), root, layer_root=None)
+    return Roster(tiers=dict(tiers), people=frozenset(people), signed_in=frozenset(signed_in))
+
+
+@dataclass(frozen=True)
+class _StepOutcome:
+    """What the start step did: threads written, and the built limits' read failure."""
+
+    written: int
+    limits_unreadable: str | None
+
+
+def _start_step(
+    root: Path,
+    config: Mapping[str, Any],
+    client: Any,
+    spool: Path,
+    *,
+    say: Callable[[str], None],
+) -> _StepOutcome:
+    """Check every open, start-checkable request against the build; one step (D12).
+
+    The one step ``osprey up``, ``osprey restart`` and ``osprey requests
+    answered`` run. Machine data is judged by the built limits and Access by
+    the built roster (:func:`~osprey.requests.answered.start_findings`); a
+    build with no limits file still has its Access threads checked, and a
+    fact that cannot be read is one warning that leaves its threads as they
+    are. Each thread closed ``lifted`` or marked ``stale`` is one line through
+    *say*; each write that did not land is one warning, and the others are
+    still written.
 
     Raises:
         RecordUnavailable: The record could not be read.
     """
     from osprey.agent_record.contract import Drain
-    from osprey.requests.answered import admitted_requests
+    from osprey.requests.answered import FINDING_LIFTED, start_findings
     from osprey.requests.filing import Target
     from osprey.requests.submit import read_listing
 
+    unreadable: str | None = None
+    try:
+        limits = _built_limits(root)
+    except _LimitsUnreadable as exc:
+        limits, unreadable = None, str(exc)
+        warn(f"limit requests not checked: the built limits could not be read ({exc})")
+    try:
+        roster = _built_roster(root, config)
+    except Exception as exc:  # an unreadable roster leaves Access threads checkable
+        roster = None
+        warn(f"access requests not checked: the built roster could not be read ({exc})")
+
     listing = read_listing(client, wait=Drain())
-    answered = 0
-    for admitted in admitted_requests(limits, listing.requests):
-        why_not = _answer_one(client, admitted, Target(spool_dir=spool))
-        if why_not is not None:
-            warn(f"request {admitted.request.id}: not marked live: {why_not}")
-            continue
-        say(
-            f"request {admitted.request.id}: limits now admit {admitted.value} "
-            f"on {admitted.channel}; marked live"
-        )
-        answered += 1
-    return answered
+    target = Target(spool_dir=spool)
+    written = 0
+    for finding in start_findings(listing.requests, limits=limits, roster=roster):
+        request_id = finding.request.id
+        why_not = _write_finding(client, finding, target)
+        if finding.outcome == FINDING_LIFTED:
+            if why_not is not None:
+                warn(f"request {request_id}: not closed lifted: {why_not}")
+                continue
+            say(f"request {request_id}: {finding.text}; closed lifted")
+        else:
+            if why_not is not None:
+                warn(f"request {request_id}: not marked stale: {why_not}")
+                continue
+            say(f"request {request_id}: {finding.text}; marked stale")
+        written += 1
+    return _StepOutcome(written=written, limits_unreadable=unreadable)
 
 
 @requests.command("answered")
 @repo_option
 def answered(repo: Path | None) -> None:
-    """Mark live every Machine data request the limits now admit.
+    """Close every request the current build lifts, as a start does.
 
-    Reads the built limits (data/channel_limits.json, written by 'osprey
-    build'), the limits the stack runs with; an edit to limits.yaml counts
-    once it is built. Each waiting or accepted Machine data request whose
-    asked value lies on or between its channel's min_value and max_value is
-    marked accepted (when waiting) and live, as the host. 'osprey up' and
-    'osprey restart' run the same check after a start.
+    The same step 'osprey up -d --build' and 'osprey restart' run after a
+    start. It reads what 'osprey build' wrote, never the source files: an
+    edit to limits.yaml or the roster counts once it is built. A Machine
+    data request refused by the limits closes 'lifted' once the built limits
+    admit its value on its channel. An Access request refused for its tier
+    closes 'lifted' once the sender's built tier writes; it is marked stale,
+    so a receiver closes it with a note, when the sender is off the roster
+    or their tier is decided at sign-in. Access requests are checked with or
+    without a limits file.
 
     Examples:
 
@@ -1004,22 +1158,16 @@ def answered(repo: Path | None) -> None:
     """
     from osprey.requests.submit import RecordUnavailable
 
-    with _requests_session(repo) as deployment:
+    with _requests_session(repo) as deployment, _record_client(deployment) as client:
+        spool = _host_spool(deployment)
         try:
-            limits = _built_limits(deployment.root)
-        except _LimitsUnreadable as exc:
-            _refuse("The built limits could not be read", str(exc))
-        if limits is None:
-            note("No request is answered: the build holds no data/channel_limits.json.")
-            return
-        with _record_client(deployment) as client:
-            spool = _host_spool(deployment)
-            try:
-                count = _answer_admitted(limits, client, spool, say=report)
-            except RecordUnavailable as exc:
-                _refuse("The agent record did not answer", str(exc))
-            if not count:
-                note("No request is answered by the limits.")
+            outcome = _start_step(deployment.root, deployment.config, client, spool, say=report)
+        except RecordUnavailable as exc:
+            _refuse("The agent record did not answer", str(exc))
+        if outcome.limits_unreadable is not None:
+            _refuse("The built limits could not be read", outcome.limits_unreadable)
+        if not outcome.written:
+            note("No request is closed by this build.")
 
 
 @contextmanager
@@ -1047,13 +1195,14 @@ def _start_record_client(root: Path, config: Mapping[str, Any]) -> Iterator[Any]
 
 
 def answer_after_start(root: Path) -> None:
-    """After a successful start, mark live what the built limits now admit. Never raises.
+    """After a successful start, close what the build lifts (D12). Never raises.
 
-    Only where Requests are on. The built limits (the render's
-    ``data/channel_limits.json``) are read, never the limits source: they are
-    what the started stack enforces. Prints one line per request answered and
-    nothing when there is none; any failure is one line on stderr naming
-    ``osprey requests answered``, and the start's exit status is unchanged.
+    Only where Requests are on. Runs the step ``osprey requests answered``
+    runs (:func:`_start_step`) against the build the stack was started from:
+    its limits database and its roster, never the source files. Prints one
+    line per thread closed or marked stale and nothing when there is none;
+    any failure is one line on stderr naming ``osprey requests answered``,
+    and the start's exit status is unchanged.
     """
     try:
         from osprey.agent_record.identities import host_identity
@@ -1069,15 +1218,12 @@ def answer_after_start(root: Path) -> None:
         identity = host_identity(config)
         if identity is None:
             raise LookupError("the build recorded no host identity")
-        limits = _built_limits(root)
-        if limits is None:
-            return
         spool = Path(spool_identity_dir(root, identity))
         spool.mkdir(parents=True, exist_ok=True)
         with _start_record_client(root, config) as client:
-            _answer_admitted(limits, client, spool, say=report)
+            _start_step(root, config, client, spool, say=report)
     except Exception as exc:  # the start never fails on its requests
         warn(
-            f"requests not checked against the limits ({type(exc).__name__}: {exc}); "
+            f"requests not checked against the build ({type(exc).__name__}: {exc}); "
             "run `osprey requests answered`"
         )

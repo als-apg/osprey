@@ -142,9 +142,9 @@ The framework declares one confirm tool of its own there: the agent's request
 filing tool (`mcp__osprey_workspace__request_file`). Its declaration names a
 `builder` instead of a template, because a template can neither list the
 call's facts nor show a long value whole. The prompt lists the kind, title,
-text, subject, one line per fact and the mirror tracker when one is set, with
-no application header, and the call is bound to its whole input, each field
-the agent left out at the tool's default. Input the prompt could not show whole
+text, subject and one line per fact, with no application header, and the call
+is bound to its whole input, each field the agent left out at the tool's
+default. Input the prompt could not show whole
 is refused before anyone is asked; the tool's caps are derived from the same
 limits, so a call the tool accepts is never refused here.
 
@@ -4315,17 +4315,15 @@ def _request_confirm(entry, kept):
     """The request filing call's whole input and its prompt, or :class:`_AppRefused`.
 
     The prompt is the framework's own (no application header): every field the
-    call files, one line per fact, and the mirror tracker the declaration names.
+    call files and one line per fact. Filing posts nothing to a tracker, so
+    the prompt names none.
     """
     kinds = entry.get("kinds")
     if not isinstance(kinds, list) or not all(isinstance(k, str) for k in kinds):
         raise _AppRefused("refused", "the declaration names no request kinds")
-    tracker = entry.get("mirror_tracker")
-    if tracker is not None and not isinstance(tracker, str):
-        raise _AppRefused("refused", "the declaration's mirror tracker is not text")
     try:
         request = _prompt_render.request_confirm_input(kept, kinds)
-        return request, _prompt_render.render_request_prompt(request, mirror_tracker=tracker)
+        return request, _prompt_render.render_request_prompt(request)
     except _prompt_render.PromptTemplateError as exc:
         raise _AppRefused("refused", str(exc)) from exc
 

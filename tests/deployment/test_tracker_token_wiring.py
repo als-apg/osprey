@@ -1,11 +1,11 @@
-"""The tracker mirror's wiring: the token, the CA bundles and the proxy reach agent-record alone.
+"""The tracker's wiring: the token, the CA bundles and the proxy reach agent-record alone.
 
 What is load-bearing:
 
 **The token travels in one file only agent-record lists.** With
-``requests.mirror.tracker`` set, ``osprey up`` copies the value of the variable
-``requests.mirror.token_env`` names, from the environment of the person
-starting the stack, into ``.env.agent-record.mirror-token`` (mode 0600). Only
+``requests.tracker.url`` set, ``osprey up`` copies the value of the variable
+``requests.tracker.token_env`` names, from the environment of the person
+starting the stack, into ``.env.agent-record.tracker-token`` (mode 0600). Only
 agent-record's ``env_file`` names it, its recreate digest covers it, and the
 ingest secret set scrubs it. No other service, dispatch workers and terminals
 included, is handed the file or the variable.
@@ -53,9 +53,9 @@ from tests.deployment.web_terminals.test_golden_render import EXAMPLE_CONFIG
 TEMPLATE = "services/agent_record/docker-compose.yml.j2"
 DISPATCH_TEMPLATE = "services/dispatch_worker/docker-compose.yml.j2"
 SERVICE_KEY = "agent-record"
-TOKEN_ENV = "OSPREY_TEST_MIRROR_TOKEN"
-TOKEN = "mirror-token-0123456789"
-TRACKER = {"tracker": "als-apg/requests", "token_env": TOKEN_ENV}
+TOKEN_ENV = "OSPREY_TEST_TRACKER_TOKEN"
+TOKEN = "tracker-token-0123456789"
+TRACKER = {"url": "als-apg/requests", "token_env": TOKEN_ENV}
 
 
 def _config(tmp_path: Path, *, tracker: bool = True, **extra: Any) -> dict[str, Any]:
@@ -74,7 +74,7 @@ def _config(tmp_path: Path, *, tracker: bool = True, **extra: Any) -> dict[str, 
         "deploy": copy.deepcopy(EXAMPLE_CONFIG["deploy"]),
     }
     if tracker:
-        config["requests"] = {"mirror": dict(TRACKER)}
+        config["requests"] = {"tracker": dict(TRACKER)}
     config.update(extra)
     return config
 
@@ -111,7 +111,7 @@ def test_start_copies_the_token_into_an_owner_only_file(tmp_path: Path) -> None:
     config = _config(tmp_path)
     _start(tmp_path, config)
 
-    path = tmp_path / creds.MIRROR_TOKEN_FILE
+    path = tmp_path / creds.TRACKER_TOKEN_FILE
     assert path.read_text(encoding="utf-8") == f"{TOKEN_ENV}={TOKEN}\n"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert creds.credential_file_problems(tmp_path, config) == []
@@ -120,8 +120,8 @@ def test_start_copies_the_token_into_an_owner_only_file(tmp_path: Path) -> None:
 def test_the_record_service_lists_the_token_file(tmp_path: Path) -> None:
     config = _config(tmp_path)
 
-    assert creds.MIRROR_TOKEN_FILE in creds.owner_files(config)[creds.RECORD_SERVICE]
-    assert _record(config)["env_file"] == [creds.SERVICE_FILE, creds.MIRROR_TOKEN_FILE]
+    assert creds.TRACKER_TOKEN_FILE in creds.owner_files(config)[creds.RECORD_SERVICE]
+    assert _record(config)["env_file"] == [creds.SERVICE_FILE, creds.TRACKER_TOKEN_FILE]
 
 
 def test_the_recreate_digest_covers_the_token(tmp_path: Path) -> None:
@@ -147,7 +147,7 @@ def test_no_other_service_lists_the_token_file(tmp_path: Path) -> None:
     config = _config(tmp_path)
     owners = creds.owner_files(config)
 
-    holders = [service for service, files in owners.items() if creds.MIRROR_TOKEN_FILE in files]
+    holders = [service for service, files in owners.items() if creds.TRACKER_TOKEN_FILE in files]
     assert holders == [creds.RECORD_SERVICE]
     assert any(service.startswith("dispatch") for service in owners), owners
 
@@ -159,7 +159,7 @@ def test_dispatch_workers_and_terminals_cannot_receive_the_token(tmp_path: Path)
     dispatch = _render(config, DISPATCH_TEMPLATE)
     terminals = "\n".join(render_web_terminals(copy.deepcopy(config)).values())
     for text in (dispatch, terminals):
-        assert creds.MIRROR_TOKEN_FILE not in text
+        assert creds.TRACKER_TOKEN_FILE not in text
         assert TOKEN_ENV not in text
         assert TOKEN not in text
     record = _render(config)
@@ -171,7 +171,7 @@ def test_a_build_copies_no_token(tmp_path: Path) -> None:
     config = _config(tmp_path)
     creds.ensure_agent_record_credentials(tmp_path, config, reader_keys=False)
 
-    path = tmp_path / creds.MIRROR_TOKEN_FILE
+    path = tmp_path / creds.TRACKER_TOKEN_FILE
     # The env_file agent-record lists exists, and holds nothing.
     assert path.read_text(encoding="utf-8") == ""
 
@@ -182,13 +182,13 @@ def test_a_start_without_the_variable_says_so_and_keeps_an_earlier_token(
     config = _config(tmp_path)
 
     first = _start(tmp_path, config, {})
-    assert first.mirror_token_missing == TOKEN_ENV
-    assert (tmp_path / creds.MIRROR_TOKEN_FILE).read_text(encoding="utf-8") == ""
+    assert first.tracker_token_missing == TOKEN_ENV
+    assert (tmp_path / creds.TRACKER_TOKEN_FILE).read_text(encoding="utf-8") == ""
 
     _start(tmp_path, config)
     again = _start(tmp_path, config, {})
-    assert again.mirror_token_missing is None
-    assert creds.mirror_token(tmp_path, config) == TOKEN
+    assert again.tracker_token_missing is None
+    assert creds.tracker_token(tmp_path, config) == TOKEN
 
 
 @pytest.mark.parametrize("shared", [".env", ".env.shared", ".env.users"])
@@ -198,7 +198,7 @@ def test_start_refuses_the_token_in_a_shared_environment_file(tmp_path: Path, sh
 
     _start(tmp_path, config)
 
-    assert creds.mirror_token(tmp_path, config) is None
+    assert creds.tracker_token(tmp_path, config) is None
     problems = creds.credential_file_problems(tmp_path, config)
     assert len(problems) == 1
     problem, remedy = problems[0]
@@ -264,7 +264,7 @@ def test_nothing_is_rendered_when_the_tracker_is_unset(tmp_path: Path) -> None:
     assert service["env_file"] == [creds.SERVICE_FILE]
     assert "SSL_CERT_FILE" not in service["environment"]
     assert all(isinstance(m, str) for m in service["volumes"])
-    assert creds.MIRROR_TOKEN_FILE not in {
+    assert creds.TRACKER_TOKEN_FILE not in {
         name for files in creds.owner_files(config).values() for name in files
     }
 
@@ -277,9 +277,9 @@ def test_no_token_file_is_written_and_a_stale_one_removed_when_the_tracker_is_un
 
     report = _start(tmp_path, config)
 
-    assert not (tmp_path / creds.MIRROR_TOKEN_FILE).exists()
-    assert creds.MIRROR_TOKEN_FILE in report.purged
-    assert report.mirror_token_missing is None
+    assert not (tmp_path / creds.TRACKER_TOKEN_FILE).exists()
+    assert creds.TRACKER_TOKEN_FILE in report.purged
+    assert report.tracker_token_missing is None
     (tmp_path / ".env").write_text(f"{TOKEN_ENV}={TOKEN}\n", encoding="utf-8")
     assert creds.credential_file_problems(tmp_path, config) == []
 
@@ -346,8 +346,8 @@ def test_start_copies_the_changes_token_into_an_owner_only_file(tmp_path: Path) 
     assert creds.changes_token(tmp_path, config) == CHANGES_TOKEN
     assert report.changes_token_missing is None
     assert creds.credential_file_problems(tmp_path, config) == []
-    # No mirror is set, so no mirror token file is written.
-    assert not (tmp_path / creds.MIRROR_TOKEN_FILE).exists()
+    # No tracker is set, so no tracker token file is written.
+    assert not (tmp_path / creds.TRACKER_TOKEN_FILE).exists()
 
 
 def test_the_record_service_alone_lists_the_changes_token_file(tmp_path: Path) -> None:
@@ -358,7 +358,7 @@ def test_the_record_service_alone_lists_the_changes_token_file(tmp_path: Path) -
     assert holders == [creds.RECORD_SERVICE]
     assert _record(config)["env_file"] == [
         creds.SERVICE_FILE,
-        creds.MIRROR_TOKEN_FILE,
+        creds.TRACKER_TOKEN_FILE,
         creds.CHANGES_TOKEN_FILE,
     ]
 
@@ -416,7 +416,7 @@ def test_a_start_without_the_changes_variable_says_so(tmp_path: Path) -> None:
     report = _start_changes(tmp_path, config, {})
 
     assert report.changes_token_missing == CHANGES_ENV
-    assert report.mirror_token_missing is None
+    assert report.tracker_token_missing is None
     assert (tmp_path / creds.CHANGES_TOKEN_FILE).read_text(encoding="utf-8") == ""
 
 

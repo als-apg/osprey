@@ -1353,16 +1353,17 @@ def _staged_summary(
     return target_dir, files
 
 
-# --- the Publish request (D21) -----------------------------------------------------------------
+# --- the Publish request (D19) -----------------------------------------------------------------
 #
 # A push a person confirmed in a login's terminal filed a Publish request in that
-# login's spool, with the push id as its subject key. The review's outcome is
-# written on that one request, under the host identity and marked ``via: host``,
-# as ``osprey requests accept|decline`` writes an answer. Nothing here may cost
-# the review: the library and the push log are already written when this runs.
+# login's spool, with the push id as its subject key. The review closes that one
+# request under the host identity, marked ``via: host``, through
+# ``osprey.requests.filing.close_by_host`` (D24). Nothing here may cost the
+# review: the library and the push log are already written when this runs.
 
-#: The request outcome of each review decision.
-OUTCOMES = {"accept": "accepted", "reject": "declined"}
+#: The close cause each review verb writes on the push's Publish request (D19):
+#: ``osprey.requests.state.CAUSE_LIBRARY_ADDED`` and ``CAUSE_LIBRARY_REJECTED``.
+OUTCOMES = {"accept": "library_added", "reject": "library_rejected"}
 
 
 @contextlib.contextmanager
@@ -1402,16 +1403,34 @@ def _publish_requests(client: Any, user: str, rid: str) -> list[Any]:
     ]
 
 
-def _refuse_closed_request(deployment: Deployment, user: str, rid: str) -> None:
-    """Refuse the accept of a push whose Publish request was declined or withdrawn.
+def _closed_lines(request: Any) -> list[str]:
+    """Why a closed Publish *request* refuses the accept: its cause, and the text it carried."""
+    from osprey.requests.state import CAUSE_CLOSED, CAUSE_DECLINED, CAUSE_WITHDRAWN
 
-    A waiting request (replied to or not), an accepted one and a live one let the
-    accept go on, as do no request and more than one. So does a record that
-    cannot be read: the accept then goes on as it did before this check, and the
-    outcome write after it reports the record the same way.
+    if request.cause == CAUSE_DECLINED:
+        lines = [f"Not accepted: request {request.id} was declined by {request.closed_by}."]
+    elif request.cause == CAUSE_WITHDRAWN:
+        return [f"Not accepted: request {request.id} was withdrawn by its sender."]
+    else:
+        lines = [f"Not accepted: request {request.id} is already closed: {request.cause}."]
+    if request.close_text:
+        label = "Note" if request.cause == CAUSE_CLOSED else "Reason"
+        lines.append(f"{label}: {request.close_text}")
+    return lines
+
+
+def _refuse_closed_request(deployment: Deployment, user: str, rid: str) -> None:
+    """Refuse the accept of a push whose Publish request is closed (D19).
+
+    Declined and withdrawn threads say who closed them; any other close is
+    already final and is refused with its cause in the line. An open request
+    (replied to or not) lets the accept go on, as do no request and more than
+    one. So does a record that cannot be read: the accept then goes on as it
+    did before this check, and the outcome write after it reports the record
+    the same way.
     """
     from osprey.registry.mcp import request_tool_offered
-    from osprey.requests.state import STATE_DECLINED, STATE_WITHDRAWN
+    from osprey.requests.state import STATE_CLOSED
 
     if not request_tool_offered(deployment.config):
         return
@@ -1424,21 +1443,16 @@ def _refuse_closed_request(deployment: Deployment, user: str, rid: str) -> None:
     if len(found) != 1:
         return
     request = found[0]
-    if request.state == STATE_DECLINED:
-        lines = [f"Not accepted: request {request.id} was declined by {request.decided_by}."]
-        if request.reason:
-            lines.append(f"Reason: {request.reason}")
-    elif request.state == STATE_WITHDRAWN:
-        lines = [f"Not accepted: request {request.id} was withdrawn by its sender."]
-    else:
+    if request.state != STATE_CLOSED:
         return
+    lines = _closed_lines(request)
     lines.append("Nothing was added to the library.")
     lines.append(f"The push stays pending; reject {user}/{rid} to close it.")
     raise Refusal(EXIT_REQUEST_CLOSED, *lines)
 
 
 def _write_publish_outcome(
-    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
+    deployment: Deployment, user: str, rid: str, cause: str, reason: str | None
 ) -> None:
     from osprey.requests import filing
 
@@ -1448,22 +1462,20 @@ def _write_publish_outcome(
             many = f"{len(found)} Publish requests name" if found else "no Publish request names"
             _say(f"{many} {user}/{rid}; no request outcome written")
             return
-        filing.decide(
-            found[0],
-            outcome,
-            reason,
-            # The host has a receiver's rights for every event (D2).
-            caller_is_receiver=True,
-            via=filing.VIA_HOST,
-            target=filing.Target(spool_dir=_host_spool(deployment)),
+        # A host-only cause (D24), written via=host under the host identity.
+        filing.close_by_host(
+            found[0], cause, reason, target=filing.Target(spool_dir=_host_spool(deployment))
         )
-        _say(f"Publish request {found[0].id} is {outcome}")
+        _say(f"Publish request {found[0].id} is closed: {cause}")
 
 
 def publish_outcome(
-    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
+    deployment: Deployment, user: str, rid: str, cause: str, reason: str | None
 ) -> None:
-    """Write the review's *outcome* on the Publish request of ``user/rid``. Never raises.
+    """Close the Publish request of ``user/rid`` with the review's *cause*. Never raises.
+
+    *cause* is :data:`OUTCOMES` of the verb: ``library_added`` for an accept,
+    ``library_rejected`` (with *reason*) for a reject.
 
     Only where a confirmed push files a request at all: Requests on and a
     person behind the login (:func:`osprey.registry.mcp.request_tool_offered`,
@@ -1477,7 +1489,7 @@ def publish_outcome(
 
         if not request_tool_offered(deployment.config):
             return
-        _write_publish_outcome(deployment, user, rid, outcome, reason)
+        _write_publish_outcome(deployment, user, rid, cause, reason)
     except Exception as exc:  # the review never fails on its request
         _say(f"the Publish request of {user}/{rid} was not updated: {type(exc).__name__}: {exc}")
 

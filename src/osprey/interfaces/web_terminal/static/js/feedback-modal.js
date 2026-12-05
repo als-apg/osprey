@@ -39,9 +39,7 @@ import {
   removeFocusTrap,
 } from '/design-system/js/focus-trap.js';
 
-import { READERS_LINE, onRequestFiled } from './feedback-client.js';
 import { isOpen as isPaletteOpen } from './palette.js';
-import { onRequestsChange, openRequests, requestsAvailable } from './requests-boot.js';
 
 // ---- Module state ----
 
@@ -113,21 +111,6 @@ export const FEEDBACK_DISCLOSURE_PARAGRAPHS = Object.freeze([
   'Nothing leaves this page until you click an action button.',
   'Whichever channel you choose, every submission is also recorded on this ' + 'deployment.',
 ]);
-
-/**
- * Who reads a submission, shown when Requests are available
- * (`requestsAvailable()`): a send is then a Problem request that the
- * deployment's receivers read, attached session context included. Without
- * Requests the form shows no such line. Defined beside the transport, which
- * the Requests form's Problem kind shares.
- */
-export { READERS_LINE };
-
-/** The pointer shown after a send that filed a Problem request. */
-export const REQUEST_POINTER_TEXT = 'Filed as a Problem request.';
-
-/** The pointer's button: opens the Requests dialog on the filed request. */
-export const REQUEST_POINTER_ACTION = 'Open in Requests';
 
 /** Per-channel-kind caveat shown under the channel picker. */
 const CHANNEL_HINTS = Object.freeze({
@@ -271,9 +254,6 @@ export class FeedbackModal {
     this._stepsEl = null;
     /** @type {HTMLElement|null} */
     this._actionsEl = null;
-    // Per-open: `_readersEl` (the readers line) and `_pointerEl` (the pointer
-    // to a filed Problem request) are set while open and nulled on close;
-    // `_unsubscribe` holds the open dialog's Requests and filing listeners.
   }
 
   /**
@@ -363,10 +343,6 @@ export class FeedbackModal {
 
     const overlay = this._build();
     document.body.appendChild(overlay);
-    this._unsubscribe = [
-      onRequestsChange(() => this._syncReaders()),
-      onRequestFiled((requestId) => this._showRequestPointer(requestId)),
-    ];
     installFocusTrap(this._dialogEl ?? overlay);
     document.addEventListener('keydown', this._onKeydown, true);
 
@@ -394,7 +370,6 @@ export class FeedbackModal {
     this._opened = false;
     _openModals.delete(this);
     document.removeEventListener('keydown', this._onKeydown, true);
-    for (const stop of this._unsubscribe ?? []) stop();
 
     if (this._dialogEl) removeFocusTrap(this._dialogEl);
     if (this._overlayEl) this._overlayEl.remove();
@@ -408,7 +383,7 @@ export class FeedbackModal {
     this._channelHintEl = null;
     this._channelGroupEl = null;
     this._stepsEl = null;
-    this._actionsEl = this._readersEl = this._pointerEl = null;
+    this._actionsEl = null;
 
     this._restoreFocus();
     if (this._options.onClose) this._options.onClose();
@@ -487,7 +462,6 @@ export class FeedbackModal {
 
     body.appendChild(this._buildChannels());
     body.appendChild(this._buildAttachments());
-    this._readersEl = body.appendChild(el('p', 'feedback-channel-hint feedback-readers'));
     body.appendChild(this._buildSteps());
 
     const actions = el('div', 'feedback-actions');
@@ -495,38 +469,6 @@ export class FeedbackModal {
     body.appendChild(actions);
 
     this._syncControls();
-  }
-
-  /**
-   * The readers line, shown exactly while Requests are available (an empty,
-   * hidden line otherwise, so the form reads as it does without Requests).
-   * Re-run on every availability change while the dialog is open.
-   *
-   * @returns {void}
-   */
-  _syncReaders() {
-    if (!this._readersEl) return;
-    this._readersEl.textContent = requestsAvailable() ? READERS_LINE : '';
-    this._readersEl.toggleAttribute('hidden', !requestsAvailable());
-  }
-
-  /**
-   * After a send that filed a Problem request: one line naming it, with a
-   * button that makes way for the Requests dialog opened on that request.
-   * The feedback dialog closes first — two stacked focus traps would fight —
-   * and synchronously, so the click's activation reaches the Requests dialog.
-   *
-   * @param {string} requestId
-   * @returns {void}
-   */
-  _showRequestPointer(requestId) {
-    const line = el('p', 'feedback-channel-hint feedback-request-pointer');
-    const open = this._actionButton('feedback-request-open', REQUEST_POINTER_ACTION, () => {
-      this.close();
-      openRequests({ select: requestId });
-    });
-    line.append(`${REQUEST_POINTER_TEXT} `, open);
-    this._pointerEl = this._bodyEl?.appendChild(line) ?? null;
   }
 
   /**
@@ -740,7 +682,6 @@ export class FeedbackModal {
     const kind = this._channelKind();
 
     if (this._channelHintEl) this._channelHintEl.textContent = CHANNEL_HINTS[kind];
-    this._syncReaders();
 
     if (this._contextCheckEl) {
       this._contextCheckEl.disabled = sessionId === null;
@@ -838,8 +779,6 @@ export class FeedbackModal {
    * @returns {void}
    */
   _emit(handler) {
-    // A new action makes the previous send's pointer stale.
-    this._pointerEl?.remove();
     if (handler) handler(this.formState());
   }
 

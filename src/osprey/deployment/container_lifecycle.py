@@ -6098,7 +6098,7 @@ def _ensure_agent_record_credentials(config: dict, repo_root: Path | str) -> Non
     )
 
     try:
-        # The mirror's and the limits repository's tokens are read from the
+        # The tracker's and the limits repository's tokens are read from the
         # environment of the person who starts the stack, and copied into
         # files only agent-record lists.
         report = ensure_agent_record_credentials(
@@ -6106,10 +6106,10 @@ def _ensure_agent_record_credentials(config: dict, repo_root: Path | str) -> Non
         )
     except ValueError as exc:
         raise RuntimeError(str(exc)) from exc
-    if report.mirror_token_missing is not None:
-        named = report.mirror_token_missing or "(requests.mirror.token_env is unset)"
+    if report.tracker_token_missing is not None:
+        named = report.tracker_token_missing or "(requests.tracker.token_env is unset)"
         _warn_fact(
-            f"requests are not mirrored: no token in {named} in this shell; "
+            f"drafts are not posted to the tracker: no token in {named} in this shell; "
             "export it and run `osprey up` again"
         )
     if report.changes_token_missing is not None:

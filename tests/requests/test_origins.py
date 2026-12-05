@@ -148,3 +148,78 @@ def test_offer_kind_reads_the_table():
     assert origins.offer_kind("tier_never") == rs.KIND_ACCESS
     assert origins.offer_kind("switching") is None
     assert origins.offer_kind("no_such_reason") is None
+
+
+# -- an offer feeds checkability -------------------------------------------------
+
+
+def _offered_request(offered: dict) -> rs.Request:
+    """The open request a person files from *offered*, as the record folds it."""
+    from datetime import UTC, datetime
+
+    return rs.Request(
+        id="sp:alice:e1",
+        kind=offered["kind"],
+        title="t",
+        text="",
+        sender="alice",
+        filed_at=datetime(2026, 12, 1, tzinfo=UTC),
+        origin="refusal",
+        facts=offered["facts"],
+        subject_key=offered["subject_key"],
+        client_token=None,
+        state=rs.STATE_OPEN,
+        cause=None,
+        closed_by=None,
+        closed_at=None,
+        close_text=None,
+        thread=(),
+        seeded=False,
+    )
+
+
+def test_offered_facts_are_named_as_checkable_reads_them():
+    assert origins._VIOLATION_FIELDS == (
+        rs.FACT_CHANNEL,
+        rs.FACT_ASKED_VALUE,
+        rs.FACT_VIOLATION,
+    )
+    offered = origins.offer({"reason": rs.ACCESS_TIER_NEVER}, tool="t")
+    assert offered["facts"][rs.FACT_REASON] == rs.ACCESS_TIER_NEVER
+
+
+@pytest.mark.parametrize("violation", sorted(rs.LIFTABLE_VIOLATIONS))
+def test_a_liftable_limit_refusal_offers_a_start_checkable_request(violation):
+    refusal = {
+        "reason": origins.LIMITS_REASON,
+        "violations": [{"channel": "SR:Q1", "attempted_value": 12.5, "violation_type": violation}],
+    }
+    offered = origins.offer(refusal, tool="mcp__controls__channel_write")
+    assert rs.checkable(_offered_request(offered)) == rs.CHECK_START
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"channel": "SR:Q1", "attempted_value": 12.5, "violation_type": "MAX_STEP_EXCEEDED"},
+        {"channel": "SR:Q1", "attempted_value": 12.5, "violation_type": None},
+        {"channel": "SR:Q1", "attempted_value": "12.5", "violation_type": "MAX_EXCEEDED"},
+        {"channel": "SR:Q1", "violation_type": "MAX_EXCEEDED"},
+    ],
+    ids=["step-size", "no-violation-type", "text-value", "no-value"],
+)
+def test_a_limit_refusal_a_start_cannot_lift_offers_a_request_a_receiver_closes(item):
+    refusal = {"reason": origins.LIMITS_REASON, "violations": [item]}
+    offered = origins.offer(refusal, tool=None)
+    assert offered is not None
+    assert rs.checkable(_offered_request(offered)) is None
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [(rs.ACCESS_TIER_NEVER, rs.CHECK_START), ("readonly_run", None), ("owner_unknown", None)],
+)
+def test_only_a_tier_never_access_offer_is_start_checkable(reason, expected):
+    offered = origins.offer({"reason": reason}, tool="mcp__controls__channel_write")
+    assert offered["kind"] == rs.KIND_ACCESS
+    assert rs.checkable(_offered_request(offered)) == expected

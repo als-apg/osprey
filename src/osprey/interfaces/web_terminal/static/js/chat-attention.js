@@ -118,7 +118,9 @@ function titleLabel(kinds, requests) {
  */
 function requestsText(newest) {
   const cause = newest?.cause;
-  if (cause === 'answer' || cause === 'reply') return 'Osprey: Answer to your request';
+  // `answer`: someone else closed the caller's thread; `reply`: someone else wrote in it.
+  if (cause === 'answer') return 'Osprey: Your request was closed';
+  if (cause === 'reply') return 'Osprey: Reply to your request';
   if (cause === 'notice' || newest?.kind === 'notice') return 'Osprey: Notice';
   const label = /** @type {Record<string, { label: string }>} */ (KINDS)[newest?.kind ?? '']?.label;
   return label ? `Osprey: ${label} request` : 'Osprey: Request';

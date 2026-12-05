@@ -1,13 +1,14 @@
 # ruff: noqa: F811 - the forge tests' stub fixture is imported, then requested by name
 """The limit change pass (D31, D34).
 
-A pass reads the record's ``request`` entries and, for each waiting Machine
-data request whose channel the limits file holds and whose asked value lies
-outside its bounds, makes one branch, one commit and one pull or merge request
-on the limits repository, then appends a ``change`` event under the record
-service's own identity. A request that is not preparable gets one ``skipped``
-event; a failure is recorded once per distinct reason and retried; a declined
-or withdrawn request's change is closed once. The forge is the stateful stub of
+A pass reads the record's ``request`` entries and, for each open Machine data
+request a start can check whose channel the limits file holds and whose asked
+value lies outside its bounds, makes one branch, one commit and one pull or
+merge request on the limits repository, then appends a ``change`` event under
+the record service's own identity. A request the limits file cannot serve gets
+one ``skipped`` event; one a start cannot check gets nothing; a failure is
+recorded once per distinct reason and retried; a change is closed once its
+thread closes, with one note per cause (D11). The forge is the stateful stub of
 ``tests/requests/test_forge.py``, for GitLab and GitHub.
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -26,13 +28,12 @@ from osprey.requests.config import (
     TRACKER_GITHUB,
     TRACKER_GITLAB,
     ChangesSettings,
-    MirrorTracker,
     RequestsSettings,
+    Tracker,
 )
 from osprey.requests.forge import ForgeClient
 from osprey.requests.state import (
-    LIVE_CAUSE_FIELD,
-    LIVE_CAUSE_LIMITS,
+    STANDING_HOST,
     STANDING_PERSON,
     STANDING_RECEIVER,
     fold,
@@ -72,9 +73,9 @@ records:
 def _settings(stub: Stub, forge: str) -> RequestsSettings:
     stub.kind = forge
     if forge == "gitlab":
-        repository = MirrorTracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/machine")
+        repository = Tracker(kind=TRACKER_GITLAB, target=f"{stub.url}/group/machine")
     else:
-        repository = MirrorTracker(kind=TRACKER_GITHUB, target="acme/machine")
+        repository = Tracker(kind=TRACKER_GITHUB, target="acme/machine")
     return RequestsSettings(changes=ChangesSettings(repository=repository, token_env=TOKEN_ENV))
 
 
@@ -92,7 +93,7 @@ def record(tmp_path):
 
 
 def _factory(stub: Stub):
-    def build(repository: MirrorTracker, token: str) -> ForgeClient:
+    def build(repository: Tracker, token: str) -> ForgeClient:
         assert token == TOKEN
         return ForgeClient(repository, token, github_api=stub.url, timeout=2.0)
 
@@ -122,11 +123,14 @@ def _file(
     minutes: int = 0,
     channel: str | None = CHANNEL,
     value: object = 14.0,
+    violation: str | None = "MAX_EXCEEDED",
     **extra,
 ) -> str:
     facts: dict = {"channel": channel} if channel else {}
     if value is not None:
         facts["attempted_value"] = value
+    if violation is not None:
+        facts["violation_type"] = violation
     body = {
         c.REQUEST_EVENT_FIELD: c.REQUEST_FILED,
         "kind": "machine_data",
@@ -143,23 +147,95 @@ def _file(
     return c.spool_key(sender, name)
 
 
-def _answer(record, request_id: str, event: str, name: str, minutes: int, **extra) -> None:
+def _event(
+    record, request_id: str, event: str, name: str, minutes: int, *, by: str, standing: str, **extra
+) -> None:
     body = {
         c.REQUEST_EVENT_FIELD: event,
         c.REQUEST_ID_FIELD: request_id,
-        c.STANDING_FIELD: STANDING_RECEIVER,
+        c.STANDING_FIELD: standing,
         **extra,
     }
-    record.append([_entry(CAROL, name, minutes, body)])
+    record.append([_entry(by, name, minutes, body)])
+
+
+def _decline(record, request_id: str, name: str, minutes: int, reason: str) -> None:
+    _event(
+        record,
+        request_id,
+        c.REQUEST_CLOSED,
+        name,
+        minutes,
+        by=CAROL,
+        standing=STANDING_RECEIVER,
+        **{c.REQUEST_CAUSE_FIELD: "declined", "reason": reason},
+    )
 
 
 def _withdraw(record, request_id: str, name: str = "w1", sender: str = ALICE) -> None:
-    body = {
-        c.REQUEST_EVENT_FIELD: c.REQUEST_WITHDRAWN,
-        c.REQUEST_ID_FIELD: request_id,
-        c.STANDING_FIELD: STANDING_PERSON,
-    }
-    record.append([_entry(sender, name, 5, body)])
+    _event(
+        record,
+        request_id,
+        c.REQUEST_CLOSED,
+        name,
+        5,
+        by=sender,
+        standing=STANDING_PERSON,
+        **{c.REQUEST_CAUSE_FIELD: "withdrawn"},
+    )
+
+
+def _lift(record, request_id: str, name: str = "l1", minutes: int = 6) -> None:
+    """The host's close after a start found the built limits admit the value."""
+    _event(
+        record,
+        request_id,
+        c.REQUEST_CLOSED,
+        name,
+        minutes,
+        by="host",
+        standing=STANDING_HOST,
+        **{c.REQUEST_CAUSE_FIELD: "lifted"},
+    )
+
+
+def _stale(record, request_id: str, name: str = "st1", minutes: int = 4) -> None:
+    _event(
+        record,
+        request_id,
+        c.REQUEST_STALE,
+        name,
+        minutes,
+        by="host",
+        standing=STANDING_HOST,
+        reason="the sender left the roster",
+    )
+
+
+def _close(record, request_id: str, note: str, name: str = "c1", minutes: int = 5) -> None:
+    _event(
+        record,
+        request_id,
+        c.REQUEST_CLOSED,
+        name,
+        minutes,
+        by=CAROL,
+        standing=STANDING_RECEIVER,
+        **{c.REQUEST_CAUSE_FIELD: "closed", "note": note},
+    )
+
+
+def _reply(record, request_id: str, name: str = "rp1", minutes: int = 5) -> None:
+    _event(
+        record,
+        request_id,
+        c.REQUEST_REPLY,
+        name,
+        minutes,
+        by=CAROL,
+        standing=STANDING_RECEIVER,
+        text="Looking at it.",
+    )
 
 
 def _events(record) -> list[c.Entry]:
@@ -176,7 +252,7 @@ def _request(record, request_id: str):
 # Off unless repository and token are set
 # ---------------------------------------------------------------------------
 
-REPO = MirrorTracker(kind=TRACKER_GITHUB, target="acme/machine")
+REPO = Tracker(kind=TRACKER_GITHUB, target="acme/machine")
 
 
 @pytest.mark.parametrize(
@@ -285,8 +361,8 @@ def test_a_second_pass_does_nothing(record, stub, forge):
     assert len(_events(record)) == 1
 
 
-def test_a_numeric_string_value_and_an_integer_bound(record, stub, forge):
-    r1 = _file(record, channel="SR:RF:TAP:01:SP", value=" -3 ")
+def test_a_value_below_an_integer_bound(record, stub, forge):
+    r1 = _file(record, channel="SR:RF:TAP:01:SP", value=-3, violation="MIN_EXCEEDED")
     assert _pass(record, stub, forge) == 1
     change = _request(record, r1).change
     assert (change["field"], change["old"], change["new"]) == ("min_value", 0, -3)
@@ -316,14 +392,13 @@ def test_a_pass_stopped_after_the_forge_is_finished_without_a_second_request(rec
 @pytest.mark.parametrize(
     ("filing", "reason"),
     [
-        ({"channel": "SR:UNKNOWN:SP"}, "no record for SR:UNKNOWN:SP"),
+        (
+            {"channel": "SR:UNKNOWN:SP", "violation": "UNLISTED_CHANNEL"},
+            "no record for SR:UNKNOWN:SP",
+        ),
         ({"value": 11.0}, "already admit"),
-        ({"value": "fourteen"}, "no numeric asked value"),
-        ({"value": True}, "no numeric asked value"),
-        ({"value": None}, "no numeric asked value"),
-        ({"channel": None}, "names no channel"),
     ],
-    ids=["unlisted-channel", "inside-bounds", "text-value", "bool-value", "no-value", "no-channel"],
+    ids=["unlisted-channel", "inside-bounds"],
 )
 def test_a_request_that_is_not_preparable_is_skipped_once(record, stub, forge, filing, reason):
     r1 = _file(record, **filing)
@@ -336,13 +411,57 @@ def test_a_request_that_is_not_preparable_is_skipped_once(record, stub, forge, f
     assert change["skipped"] == event.body["skipped"]
     assert change["prepared"] is None
     assert stub.writes == []
-    assert _request(record, r1).state == "waiting"
+    assert _request(record, r1).state == "open"
 
 
-def test_other_kinds_answered_and_seeded_requests_are_left_alone(record, stub, forge):
+def test_a_value_admitted_at_filing_gets_no_change(record, stub, forge):
+    """Filing found the limits admit the value: no liftable refusal, so no pull request."""
+    r1 = _file(record, value=11.0, violation=None)
+    assert _pass(record, stub, forge) == 0
+    assert stub.seen == []
+    assert _events(record) == []
+    assert _request(record, r1).change is None
+
+
+@pytest.mark.parametrize(
+    "filing",
+    [
+        {"violation": None},
+        {"violation": "MAX_STEP_EXCEEDED"},
+        {"value": "14"},
+        {"value": "fourteen"},
+        {"value": True},
+        {"value": None},
+        {"channel": None},
+    ],
+    ids=[
+        "no-refusal",
+        "step-refusal",
+        "string-value",
+        "text-value",
+        "bool-value",
+        "no-value",
+        "no-channel",
+    ],
+)
+def test_a_request_a_start_cannot_check_gets_nothing(record, stub, forge, filing):
+    _file(record, **filing)
+    assert _pass(record, stub, forge) == 0
+    assert stub.seen == []
+    assert _events(record) == []
+
+
+def test_a_stale_request_gets_no_change(record, stub, forge):
+    r1 = _file(record)
+    _stale(record, r1)
+    assert _pass(record, stub, forge) == 0
+    assert stub.seen == []
+
+
+def test_other_kinds_closed_and_seeded_requests_are_left_alone(record, stub, forge):
     _file(record, "a1", kind="access")
     answered = _file(record, "r2", minutes=1)
-    _answer(record, answered, c.REQUEST_DECLINED, "d1", 2, reason="not this week")
+    _decline(record, answered, "d1", 2, "not this week")
     _file(record, "s1", minutes=3, **{c.REQUEST_SEEDED_FIELD: True})
     assert _pass(record, stub, forge) == 0
     assert stub.seen == []
@@ -366,7 +485,7 @@ def test_a_second_request_for_the_same_channel_opens_no_second_change(record, st
     assert _pass(record, stub, forge) == 0  # held still: the skips stand
 
 
-@pytest.mark.parametrize("release", ["declined", "withdrawn", "live"])
+@pytest.mark.parametrize("release", ["declined", "withdrawn", "lifted"])
 def test_a_request_skipped_for_a_held_channel_is_prepared_once_the_holder_lets_go(
     record, stub, forge, release
 ):
@@ -375,12 +494,11 @@ def test_a_request_skipped_for_a_held_channel_is_prepared_once_the_holder_lets_g
     r3 = _file(record, "r3", sender=BOB, minutes=2, value=16.0)
     assert _pass(record, stub, forge) == 3
     if release == "declined":
-        _answer(record, r1, c.REQUEST_DECLINED, "d1", 5, reason="not this week")
+        _decline(record, r1, "d1", 5, "not this week")
     elif release == "withdrawn":
         _withdraw(record, r1)
     else:
-        _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-        _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+        _lift(record, r1)
 
     # r1's change is closed; r2, the earlier of the two, takes the channel; r3 waits on r2.
     assert _pass(record, stub, forge) == 3
@@ -403,8 +521,7 @@ def test_a_skip_for_a_held_channel_reports_the_new_reason_when_retried(record, s
         {PATH: LIMITS.replace("max_value: 12.0 ", "max_value: 14.0 ")}
     )
     stub.repo.requests[0]["state"] = "merged"
-    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    _lift(record, r1)
     assert _pass(record, stub, forge) == 2
     assert _request(record, r1).change["closed"] == "was_merged"
     change = _request(record, r2).change
@@ -416,7 +533,7 @@ def test_a_skip_for_a_held_channel_reports_the_new_reason_when_retried(record, s
 def test_a_channel_is_free_again_once_its_change_is_closed(record, stub, forge):
     r1 = _file(record, "r1")
     _pass(record, stub, forge)
-    _answer(record, r1, c.REQUEST_DECLINED, "d1", 2, reason="not this week")
+    _decline(record, r1, "d1", 2, "not this week")
     _pass(record, stub, forge)
     r2 = _file(record, "r2", sender=BOB, minutes=3)
     assert _pass(record, stub, forge) == 1
@@ -434,7 +551,7 @@ def test_an_unreachable_forge_leaves_the_request_and_is_retried(record, stub, fo
     stub.status = 503
     assert _pass(record, stub, forge) == 1
     request = _request(record, r1)
-    assert request.state == "waiting"
+    assert request.state == "open"
     assert request.change["prepared"] is None and request.change["skipped"] is None
     assert "HTTP 503" in request.change["error"]
     assert TOKEN not in request.change["error"]
@@ -454,7 +571,7 @@ def test_an_unreachable_forge_with_no_answer_is_recorded(record):
     r1 = _file(record)
     settings = RequestsSettings(
         changes=ChangesSettings(
-            repository=MirrorTracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:9/g/m"),
+            repository=Tracker(kind=TRACKER_GITLAB, target="http://127.0.0.1:9/g/m"),
             token_env=TOKEN_ENV,
         )
     )
@@ -528,7 +645,7 @@ def test_an_unexpected_error_is_recorded_without_its_text(record, stub, forge, m
 
 
 # ---------------------------------------------------------------------------
-# Closing on decline and withdraw
+# Closing with the thread (D11)
 # ---------------------------------------------------------------------------
 
 
@@ -539,15 +656,16 @@ def _notes(stub: Stub) -> list[str]:
 def test_a_decline_closes_the_change_with_the_reason(record, stub, forge):
     r1 = _file(record)
     _pass(record, stub, forge)
-    _answer(record, r1, c.REQUEST_DECLINED, "d1", 5, reason="Beam studies need the old limit")
+    _decline(record, r1, "d1", 5, "Beam studies need the old limit")
     assert _pass(record, stub, forge) == 1
     opened = stub.repo.requests[0]
     assert opened["state"] == "closed"
     [note] = _notes(stub)
-    assert "declined by carol" in note and "Beam studies need the old limit" in note
+    assert note == f"declined: Beam studies need the old limit\n\nRequest: {r1}"
     assert changes.branch_for(r1) in stub.repo.branches  # the branch stays
     assert _request(record, r1).change["closed"] == "closed"
-    assert _request(record, r1).state == "declined"
+    request = _request(record, r1)
+    assert (request.state, request.cause) == ("closed", "declined")
 
     assert _pass(record, stub, forge) == 0
     assert len(_notes(stub)) == 1
@@ -559,7 +677,7 @@ def test_a_withdrawal_closes_the_change(record, stub, forge):
     _withdraw(record, r1)
     assert _pass(record, stub, forge) == 1
     [note] = _notes(stub)
-    assert "withdrawn by the sender" in note
+    assert note == f"withdrawn by its sender\n\nRequest: {r1}"
     assert _request(record, r1).change["closed"] == "closed"
 
 
@@ -567,7 +685,7 @@ def test_a_change_already_merged_is_recorded_as_merged(record, stub, forge):
     r1 = _file(record)
     _pass(record, stub, forge)
     stub.repo.requests[0]["state"] = "merged"
-    _answer(record, r1, c.REQUEST_DECLINED, "d1", 5, reason="late")
+    _decline(record, r1, "d1", 5, "late")
     assert _pass(record, stub, forge) == 1
     assert _request(record, r1).change["closed"] == "was_merged"
     assert _notes(stub) == []
@@ -596,48 +714,66 @@ def test_a_failed_close_is_recorded_and_retried(record, stub, forge):
     assert change["closed"] == "closed" and change["error"] is None
 
 
-def test_a_live_request_closes_its_open_change(record, stub, forge):
+def test_a_closed_note_closes_the_change_with_the_note(record, stub, forge):
+    """A stale thread is closed by a receiver with a note; the change follows."""
     r1 = _file(record)
     _pass(record, stub, forge)
-    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-    _answer(record, r1, c.REQUEST_LIVE, "l1", 6, **{LIVE_CAUSE_FIELD: LIVE_CAUSE_LIMITS})
+    _stale(record, r1)
+    _close(record, r1, "Handled through the vendor instead.")
     assert _pass(record, stub, forge) == 1
     assert stub.repo.requests[0]["state"] == "closed"
     [note] = _notes(stub)
-    assert note == f"Closed: request {r1} is live: the deployed limits admit the asked value."
+    assert note == f"closed: Handled through the vendor instead.\n\nRequest: {r1}"
+    assert _request(record, r1).change["closed"] == "closed"
+
+
+def test_a_lifted_request_notes_the_built_limits_on_a_change_still_open(record, stub, forge):
+    r1 = _file(record)
+    _pass(record, stub, forge)
+    _lift(record, r1)
+    assert _pass(record, stub, forge) == 1
+    [note] = _notes(stub)
+    assert note == f"the built limits admit 14.0\n\nRequest: {r1}"
     assert _request(record, r1).change["closed"] == "closed"
     assert _pass(record, stub, forge) == 0
     assert len(_notes(stub)) == 1
 
 
-def test_a_request_marked_live_by_hand_claims_no_limits_check(record, stub, forge):
-    r1 = _file(record)
-    _pass(record, stub, forge)
-    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
-    assert _pass(record, stub, forge) == 1
-    [note] = _notes(stub)
-    assert note == f"Closed: request {r1} was marked live by {CAROL}."
-
-
-def test_a_live_request_whose_change_was_merged_records_the_merge(record, stub, forge):
+def test_a_lifted_request_whose_change_was_merged_posts_nothing(record, stub, forge):
     r1 = _file(record)
     _pass(record, stub, forge)
     stub.repo.requests[0]["state"] = "merged"
-    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
-    _answer(record, r1, c.REQUEST_LIVE, "l1", 6)
+    _lift(record, r1)
     assert _pass(record, stub, forge) == 1
     assert _request(record, r1).change["closed"] == "was_merged"
     assert _notes(stub) == []
     assert _pass(record, stub, forge) == 0
 
 
-def test_an_accepted_request_keeps_its_change_open(record, stub, forge):
+def test_an_open_thread_keeps_its_change_open(record, stub, forge):
     r1 = _file(record)
     _pass(record, stub, forge)
-    _answer(record, r1, c.REQUEST_ACCEPTED, "a1", 5)
+    _reply(record, r1)
     assert _pass(record, stub, forge) == 0
     assert stub.repo.requests[0]["state"] != "closed"
+    assert _notes(stub) == []
+
+
+def test_no_note_speaks_of_a_live_request(record, stub, forge):
+    for cause in ("declined", "withdrawn", "lifted"):
+        name = f"r-{cause}"
+        request_id = _file(record, name)
+        _pass(record, stub, forge)
+        if cause == "declined":
+            _decline(record, request_id, f"d-{name}", 5, "no")
+        elif cause == "withdrawn":
+            _withdraw(record, request_id, f"w-{name}")
+        else:
+            _lift(record, request_id, f"l-{name}")
+        _pass(record, stub, forge)
+    notes = [n for r in stub.repo.requests for n in r.get("notes", [])]
+    assert len(notes) == 3
+    assert not any(re.search(r"\blive\b", note) for note in notes)
 
 
 # ---------------------------------------------------------------------------

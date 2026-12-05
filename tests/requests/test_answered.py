@@ -1,4 +1,4 @@
-"""Which Machine data requests the built limits now admit (``osprey.requests.answered``)."""
+"""What a start finds about the requests it checks (``osprey.requests.answered``)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,12 @@ from typing import Any
 
 import pytest
 
-from osprey.requests.answered import admitted_requests
+from osprey.requests.answered import (
+    FINDING_LIFTED,
+    FINDING_STALE,
+    Roster,
+    start_findings,
+)
 from osprey.requests.state import Request
 from osprey.requests.submit import request_from_json
 from osprey_connectors.control_system import ChannelLimitsConfig
@@ -25,142 +30,204 @@ LIMITS = {
     CHANNEL: _entry(CHANNEL, -5, 10),
     OTHER: _entry(OTHER, 0.0, 2.5),
     "SR:ONLY:MAX": _entry("SR:ONLY:MAX", None, 3),
-    "SR:ONLY:MIN": _entry("SR:ONLY:MIN", 0, None),
     "SR:LOCKED": _entry("SR:LOCKED", 0, 100, writable=False),
 }
 
+ROSTER = Roster(
+    tiers={"alice": "never", "bob": "allowed", "dana": "asked"},
+    people=frozenset({"alice", "bob", "dana", "erin", "frank"}),
+    signed_in=frozenset({"frank"}),
+)
 
-def _request(value: Any = 10, **fields: Any) -> Request:
+
+def _limit(value: Any = 7, violation: Any = "MAX_EXCEEDED", **fields: Any) -> Request:
+    facts = {
+        "channel": fields.pop("channel", CHANNEL),
+        "attempted_value": value,
+        "violation_type": violation,
+    }
     data: dict[str, Any] = {
         "id": f"sp:alice:{fields.pop('entry', 'e1')}",
         "kind": "machine_data",
         "title": "Raise the quadrupole limit",
         "sender": "alice",
         "filed_at": "2026-12-01T09:00:00+00:00",
-        "origin": "agent",
-        "facts": {"attempted_value": value},
-        "subject_key": CHANNEL,
-        "state": "waiting",
+        "origin": "limits",
+        "facts": facts,
+        "subject_key": facts["channel"],
+        "state": "open",
         "seeded": False,
     }
     data.update(fields)
     return request_from_json(data)
 
 
-def _ids(limits: Any, *requests: Request) -> list[str]:
-    return [a.request.id for a in admitted_requests(limits, requests)]
+def _access(sender: str = "bob", reason: str = "tier_never", **fields: Any) -> Request:
+    data: dict[str, Any] = {
+        "id": f"sp:{sender}:{fields.pop('entry', 'a1')}",
+        "kind": "access",
+        "title": "Write access",
+        "sender": sender,
+        "filed_at": "2026-12-01T09:00:00+00:00",
+        "origin": "refused_write",
+        "facts": {"tool": "channel_write", "reason": reason},
+        "subject_key": None,
+        "state": "open",
+        "seeded": False,
+    }
+    data.update(fields)
+    return request_from_json(data)
 
 
-def test_a_value_inside_the_bounds_is_admitted_with_its_channel_and_value() -> None:
-    (admitted,) = admitted_requests(LIMITS, [_request(7)])
-    assert admitted.channel == CHANNEL
-    assert admitted.value == 7
-    assert admitted.request.id == "sp:alice:e1"
+def _found(*requests: Request, limits: Any = LIMITS, roster: Any = ROSTER) -> list[tuple]:
+    return [
+        (f.request.id, f.outcome, f.text)
+        for f in start_findings(requests, limits=limits, roster=roster)
+    ]
 
 
-@pytest.mark.parametrize("value", [-5, 10, 10.0, "10", " -5 "])
+# ---------------------------------------------------------------------------
+# Machine data
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "violation", ["MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"]
+)
+def test_a_limit_refusal_closes_lifted_once_the_built_limits_admit_the_value(
+    violation: str,
+) -> None:
+    assert _found(_limit(7, violation)) == [
+        ("sp:alice:e1", FINDING_LIFTED, f"limits admit 7 on {CHANNEL}")
+    ]
+
+
+@pytest.mark.parametrize("value", [-5, 10, 10.0])
 def test_the_bounds_are_inclusive(value: Any) -> None:
-    assert _ids(LIMITS, _request(value)) == ["sp:alice:e1"]
+    assert [outcome for _, outcome, _ in _found(_limit(value))] == [FINDING_LIFTED]
 
 
-@pytest.mark.parametrize("value", [10.5, 11, -5.01, "12"])
-def test_a_value_outside_the_bounds_is_not_admitted(value: Any) -> None:
-    assert _ids(LIMITS, _request(value)) == []
+@pytest.mark.parametrize("value", [10.5, 11, -5.01])
+def test_a_value_outside_the_bounds_stays_open(value: Any) -> None:
+    assert _found(_limit(value)) == []
 
 
 def test_a_float_bound_is_read() -> None:
-    assert _ids(LIMITS, _request(2.5, subject_key=OTHER)) == ["sp:alice:e1"]
+    assert len(_found(_limit(2.5, channel=OTHER))) == 1
+
+
+def test_a_missing_bound_does_not_exclude_the_value() -> None:
+    assert len(_found(_limit(-1000, channel="SR:ONLY:MAX"))) == 1
+
+
+def test_a_channel_still_read_only_stays_open() -> None:
+    assert _found(_limit(5, "READ_ONLY_CHANNEL", channel="SR:LOCKED")) == []
+
+
+def test_an_unlisted_channel_stays_open_and_is_never_stale_while_absent() -> None:
+    # Absent until its change is built: still checkable, nothing written.
+    assert _found(_limit(5, "UNLISTED_CHANNEL", channel="SR:NOT:LISTED")) == []
 
 
 @pytest.mark.parametrize(
-    ("state", "admitted"),
-    [
-        ("waiting", True),
-        ("accepted", True),
-        ("live", False),
-        ("declined", False),
-        ("withdrawn", False),
-        ("closed", False),
-    ],
+    "violation",
+    ["MAX_STEP_EXCEEDED", "STEP_CHECK_FAILED", "LIMITS_DATABASE_UNAVAILABLE", "NEW", None],
 )
-def test_only_waiting_and_accepted_requests_are_answered(state: str, admitted: bool) -> None:
-    assert bool(_ids(LIMITS, _request(5, state=state))) is admitted
+def test_a_refusal_the_bounds_did_not_cause_stays_open_when_the_value_is_admitted(
+    violation: Any,
+) -> None:
+    assert _found(_limit(7, violation)) == []
 
 
-def test_a_seeded_request_is_left_alone() -> None:
-    assert _ids(LIMITS, _request(5, seeded=True)) == []
+def test_a_value_admitted_at_filing_never_closes_lifted() -> None:
+    # Filing classified it with nothing liftable, so it carries no violation.
+    request = _limit(7, None)
+    assert _found(request) == []
 
 
-@pytest.mark.parametrize("kind", ["access", "problem", "environment", "notice"])
-def test_only_machine_data_requests_are_answered(kind: str) -> None:
-    assert _ids(LIMITS, _request(5, kind=kind)) == []
+@pytest.mark.parametrize("value", ["7", None, True, float("nan"), [7]])
+def test_a_request_without_a_numeric_value_stays_open(value: Any) -> None:
+    assert _found(_limit(value)) == []
 
 
-def test_a_request_without_a_channel_is_left_alone() -> None:
-    assert _ids(LIMITS, _request(5, subject_key=None)) == []
-
-
-@pytest.mark.parametrize("value", ["high", None, True, float("nan"), "inf", [5]])
-def test_a_request_without_a_numeric_value_is_left_alone(value: Any) -> None:
-    assert _ids(LIMITS, _request(value)) == []
-
-
-def test_a_request_without_the_fact_is_left_alone() -> None:
-    assert _ids(LIMITS, _request(5, facts={})) == []
-
-
-@pytest.mark.parametrize(
-    "channel",
-    ["SR:ONLY:MAX", "SR:ONLY:MIN", "SR:LOCKED", "SR:NOT:LISTED"],
-    ids=["max-only", "min-only", "not-writable", "unlisted"],
-)
-def test_an_entry_that_does_not_state_admitting_bounds_admits_nothing(channel: str) -> None:
-    assert _ids(LIMITS, _request(1, subject_key=channel)) == []
+def test_no_limits_file_leaves_every_limit_thread_open() -> None:
+    assert _found(_limit(7), limits=None) == []
 
 
 def test_several_requests_keep_their_order() -> None:
-    requests = [
-        _request(9, entry="e1"),
-        _request(99, entry="e2"),
-        _request(1.0, entry="e3", subject_key=OTHER, state="accepted"),
+    requests = [_limit(9, entry="e1"), _limit(99, entry="e2"), _limit(1.0, entry="e3")]
+    assert [rid for rid, _, _ in _found(*requests)] == ["sp:alice:e1", "sp:alice:e3"]
+
+
+# ---------------------------------------------------------------------------
+# Access
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sender", ["bob", "dana"])
+def test_a_tier_never_thread_closes_lifted_once_the_built_tier_writes(sender: str) -> None:
+    assert _found(_access(sender)) == [
+        (f"sp:{sender}:a1", FINDING_LIFTED, f"tier of {sender} now writes")
     ]
-    assert _ids(LIMITS, *requests) == ["sp:alice:e1", "sp:alice:e3"]
 
 
-def test_no_limits_admit_nothing() -> None:
-    assert _ids({}, _request(5)) == []
+def test_a_tier_never_thread_closes_without_a_limits_file() -> None:
+    assert [outcome for _, outcome, _ in _found(_access("bob"), limits=None)] == [FINDING_LIFTED]
 
 
-def _refused(value: Any, violation_type: Any, **fields: Any) -> Request:
-    facts = {"channel": CHANNEL, "attempted_value": value, "violation_type": violation_type}
-    return _request(value, facts=facts, origin="limits", **fields)
+def test_a_sender_still_at_never_stays_open() -> None:
+    assert _found(_access("alice")) == []
+
+
+def test_a_sender_off_the_roster_is_marked_stale() -> None:
+    assert _found(_access("gina")) == [("sp:gina:a1", FINDING_STALE, "gina is not on the roster")]
+
+
+def test_a_sender_whose_tier_a_sign_in_decides_is_marked_stale() -> None:
+    assert _found(_access("frank")) == [
+        ("sp:frank:a1", FINDING_STALE, "the tier of frank is decided at sign-in")
+    ]
+
+
+def test_a_sender_on_the_roster_whose_render_could_not_be_read_stays_checkable() -> None:
+    # erin is on the roster but absent from the tier map: no guess, no stale.
+    assert _found(_access("erin")) == []
+
+
+def test_a_login_the_build_tiers_but_the_roster_does_not_name_is_never_stale() -> None:
+    roster = Roster(tiers={"builder": "never"}, people=frozenset(), signed_in=frozenset())
+    assert _found(_access("builder"), roster=roster) == []
+
+
+def test_an_unreadable_roster_leaves_access_threads_open() -> None:
+    assert _found(_access("gina"), roster=None) == []
+
+
+def test_a_readonly_run_access_thread_stays_open() -> None:
+    assert _found(_access("bob", reason="readonly_run")) == []
+
+
+# ---------------------------------------------------------------------------
+# What is never checked
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    "violation_type", ["MIN_EXCEEDED", "MAX_EXCEEDED", "UNLISTED_CHANNEL", "READ_ONLY_CHANNEL"]
-)
-def test_a_refusal_the_limits_database_caused_is_answered_once_the_value_is_admitted(
-    violation_type: str,
-) -> None:
-    assert _ids(LIMITS, _refused(7, violation_type)) == ["sp:alice:e1"]
-
-
-@pytest.mark.parametrize(
-    "violation_type",
+    "request_",
     [
-        "MAX_STEP_EXCEEDED",
-        "STEP_CHECK_FAILED",
-        "LIMITS_DATABASE_UNAVAILABLE",
-        "SOMETHING_NEW",
-        None,
+        _limit(7, state="closed", cause="declined"),
+        _access("bob", state="closed", cause="withdrawn"),
+        _limit(7, seeded=True),
+        _access("bob", seeded=True),
+        _limit(7, stale="the channel left the facility"),
+        _access("gina", stale="gina is not on the roster"),
     ],
+    ids=["closed-limit", "closed-access", "seeded-limit", "seeded-access", "stale", "stale-access"],
 )
-def test_a_refusal_the_bounds_did_not_cause_is_never_answered(violation_type: Any) -> None:
-    # The value was already inside the bounds when the write was refused, so
-    # the bounds admitting it says nothing about the refusal being lifted.
-    assert _ids(LIMITS, _refused(7, violation_type)) == []
-    assert _ids(LIMITS, _refused(7, violation_type, state="accepted")) == []
+def test_a_closed_seeded_or_stale_thread_is_left_alone(request_: Request) -> None:
+    assert _found(request_) == []
 
 
-def test_a_bound_refusal_still_needs_the_value_inside_the_bounds() -> None:
-    assert _ids(LIMITS, _refused(99, "MAX_EXCEEDED")) == []
+@pytest.mark.parametrize("kind", ["problem", "environment", "publish", "agent"])
+def test_other_kinds_are_left_alone(kind: str) -> None:
+    assert _found(_limit(7, kind=kind)) == []
