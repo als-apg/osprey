@@ -4601,8 +4601,16 @@ def _build_repo(
         # render's image installs what a full build's venv does, and a plan
         # that refuses the build leaves the existing venv exactly as it was.
         # Only an installing build judges the workspace-member spec, which only
-        # the venv install reads.
-        plan = _plan_project_venv(build_profile, deployment_packages, install=not skip_deps)
+        # the venv install reads. The CANOPY wheels pre_build staged join the
+        # venv's install only: the image installs them from its context root.
+        from osprey.integrations.canopy.stage import staged_wheels
+
+        plan = _plan_project_venv(
+            build_profile,
+            deployment_packages,
+            install=not skip_deps,
+            staged_wheels=staged_wheels(zones.stage),
+        )
         project_deps = plan.extra_deps
         # The venv the post_build and validate steps run on: the one installed
         # below, at the path it is used from; none when no install runs.

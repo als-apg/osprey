@@ -1985,6 +1985,15 @@ class ConnectorHostManager:
             # payload; its own write verdict is the only thing that ever
             # allows them.
             kwargs["execution_mode"] = "readonly"
+        # The type to build, when the application registry added it here: the
+        # child loads no registry. An osprey-connectors without the export
+        # hands on nothing, and such a name stays unknown in the child.
+        from osprey_connectors.factory import ConnectorFactory
+
+        export = getattr(ConnectorFactory, "registered_control_system_paths", None)
+        registered = export([connector_type]) if export is not None else {}
+        if registered:
+            kwargs["connectors"] = registered
         return kwargs
 
     # -- retirement --------------------------------------------------------
