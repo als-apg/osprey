@@ -1575,8 +1575,8 @@ JS needs neither.</p>
 </section>
 <section id="osprey-facility">
 <span id="cli-osprey-facility"></span><h2>osprey facility<a class="headerlink" href="#osprey-facility" title="Link to this heading">#</a></h2>
-<p>Check and show the facility description under <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and import
-an export into it. See <a class="reference internal" href="../how-to/import-mml-export.html"><span class="doc">Import a MATLAB Middle Layer export</span></a> for the import end to end.
+<p>Check and show the facility description under <code class="docutils literal notranslate"><span class="pre">facility/</span></code>, import
+an export into it and write another program’s configuration from it. See <a class="reference internal" href="../how-to/import-mml-export.html"><span class="doc">Import a MATLAB Middle Layer export</span></a> for the import end to end.
 The operator screens drawn from the built facility are written by
 <code class="docutils literal notranslate"><span class="pre">osprey-panels</span></code>, a command of its own that is installed from a checkout: see
 <a class="reference internal" href="osprey-panels.html#reference-osprey-panels"><span class="std std-ref">osprey-panels</span></a>.</p>
@@ -1771,6 +1771,25 @@ import never writes is refused. A refused name, directory or row prints one
 <code class="docutils literal notranslate"><span class="pre">facility:</span> <span class="pre">source-invalid:</span></code> line per problem; the import writes nothing
 and exits 1. A profile that does not resolve prints a one-line failure and
 exits 1. A profile that states <code class="docutils literal notranslate"><span class="pre">machine:</span></code> imports into that machine root.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">export</span></code></dt><dd><p>Group for the writers of another program’s configuration from the facility
+description; the one writer is <code class="docutils literal notranslate"><span class="pre">mml</span></code>.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">export</span> <span class="pre">mml</span> <span class="pre">--ring</span> <span class="pre">TEXT</span> <span class="pre">--mode</span> <span class="pre">TEXT</span> <span class="pre">--out</span> <span class="pre">DIRECTORY</span> <span class="pre">[--part</span> <span class="pre">&lt;A|B|C|D&gt;]...</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a configuration in the mml format into <code class="docutils literal notranslate"><span class="pre">DIRECTORY</span></code>, which is
+created when absent. Every value is formed from the model alone: the
+command needs no MATLAB and writes nothing into the facility. <code class="docutils literal notranslate"><span class="pre">--ring</span></code>
+and <code class="docutils literal notranslate"><span class="pre">--mode</span></code> name the ownership table read under the machine root,
+<code class="docutils literal notranslate"><span class="pre">mml-export/ownership/&lt;ring&gt;-&lt;mode&gt;-&lt;part&gt;.csv</span></code>, which states the owner
+and the fact of each value. <code class="docutils literal notranslate"><span class="pre">--part</span></code> names a part to write and may be
+repeated; without it all four are written: <code class="docutils literal notranslate"><span class="pre">A</span></code>, the state a start-up
+leaves, <code class="docutils literal notranslate"><span class="pre">B</span></code>, the data files it reads, <code class="docutils literal notranslate"><span class="pre">C</span></code>, the values its functions
+read at their sites, and <code class="docutils literal notranslate"><span class="pre">D</span></code>, the files of the hardware set-up writes.
+<code class="docutils literal notranslate"><span class="pre">config.json</span></code> in <code class="docutils literal notranslate"><span class="pre">DIRECTORY</span></code> is the manifest of
+what was written, and each part comes with a table of its values’ owners.
+Two runs on one model write the same bytes. The command writes no file and
+exits 1 when the model does not state a value (each value path and its
+fact path are named), when a guarded value disagrees with its guard, when
+a table is absent, or while the profile does not resolve.</p>
 </dd>
 </dl>
 </section>
