@@ -97,7 +97,9 @@ unattended, so the measurement is asked for directly instead. Each block's
 a model, which is not the same question as whether a file answered, since a
 facility may keep a computed matrix in a file like any other. A matrix computed
 from a model says nothing about the machine: ``osprey facility validate`` then
-compares a deck against a deck.
+compares a deck against a deck. It holds such a matrix against the model as
+designed, every slice ``factor`` taken as 1, and a measured matrix against the
+model as wired, each magnet's ``factor`` included.
 
 The ``<stem>.model.json`` file is not imported: it is what a check of OSPREY's
 model against the MML's reads.
