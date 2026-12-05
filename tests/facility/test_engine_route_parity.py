@@ -108,8 +108,8 @@ def _host_argv(site: Path, mode: str) -> list[str]:
         f"""
         import sys
         sys.path.insert(0, {str(site)!r})
-        from osprey_connectors.simulation.engine_host import main
-        sys.exit(main([{mode!r}]))
+        from osprey_connectors.simulation.engine_host import _main
+        sys.exit(_main([{mode!r}]))
         """
     )
     return [sys.executable, "-c", program]
@@ -401,7 +401,7 @@ def test_a_model_whose_faults_the_engine_refuses_stops_the_build_on_both_sides(
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "a plain ValueError crosses back as an EngineHostError whose text is prefixed "
+        "a plain ValueError crosses back as an _EngineHostError whose text is prefixed "
         "with the engine call and carries the host's traceback, so a refusal's stop "
         "line on the route is not the in-process line"
     ),

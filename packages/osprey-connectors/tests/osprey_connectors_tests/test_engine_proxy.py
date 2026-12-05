@@ -24,12 +24,12 @@ import pytest
 
 from osprey_connectors.simulation import engine_runtime
 from osprey_connectors.simulation.engine_proxy import (
-    EngineHostError,
     EngineHostSession,
     RemoteEngine,
-    RemoteRefusal,
-    RemoteSolveError,
-    rebuild_error,
+    _EngineHostError,
+    _rebuild_error,
+    _RemoteRefusal,
+    _RemoteSolveError,
 )
 from osprey_connectors.simulation.engine_runtime import (
     EngineRoute,
@@ -43,7 +43,7 @@ from osprey_connectors.simulation.engines import (
     EnginePlugin,
     FacilityDefectError,
     PrepareContractError,
-    PreparedFacts,
+    _PreparedFacts,
 )
 
 ENGINE = "pxfix"
@@ -141,8 +141,8 @@ def _host_argv(site: Path, mode: str) -> list[str]:
         f"""
         import sys
         sys.path.insert(0, {str(site)!r})
-        from osprey_connectors.simulation.engine_host import main
-        sys.exit(main([{mode!r}]))
+        from osprey_connectors.simulation.engine_host import _main
+        sys.exit(_main([{mode!r}]))
         """
     )
     return [sys.executable, "-c", program]
@@ -196,8 +196,8 @@ def test_a_declared_engine_is_a_module_stating_exactly_the_inventory_names(
     assert {n for n in vars(engine) if not n.startswith("_")} == set(names)
     assert getattr(engine, "response_matrix", None) is None
     assert engine.deckless_start_values is True
-    assert engine.REFUSAL_ERRORS == (RemoteRefusal,)
-    assert engine.SOLVE_ERRORS == (RemoteSolveError,)
+    assert engine.REFUSAL_ERRORS == (_RemoteRefusal,)
+    assert engine.SOLVE_ERRORS == (_RemoteSolveError,)
 
 
 def test_the_lookup_on_a_route_is_kept_for_the_block(route: EngineRoute) -> None:
@@ -216,7 +216,7 @@ def test_a_call_runs_in_the_host_and_returns_its_value(engine: Any) -> None:
 def test_prepare_returns_the_prepared_facts(engine: Any) -> None:
     facts = engine.prepare(Path("deck.lat"), None, model="ring")
 
-    assert facts == PreparedFacts(solve="periodic", length_m=196.0)
+    assert facts == _PreparedFacts(solve="periodic", length_m=196.0)
     assert facts.length_m == 196.0
 
 
@@ -252,9 +252,9 @@ def test_a_refusal_that_is_a_value_error_is_caught_by_except_value_error(engine:
     else:
         pytest.fail("the refusal did not raise")
 
-    assert isinstance(refusal, RemoteRefusal)
+    assert isinstance(refusal, _RemoteRefusal)
     assert isinstance(refusal, engine.REFUSAL_ERRORS)
-    assert not isinstance(refusal, EngineHostError)
+    assert not isinstance(refusal, _EngineHostError)
     assert str(refusal) == "BPM1 is not served"
     assert engine.error_text(refusal) == "pxfix says: BPM1 is not served"
     assert type(refusal).__name__ == "Refused"
@@ -265,14 +265,14 @@ def test_a_plain_value_error_is_an_engine_host_error_and_a_value_error(engine: A
         engine.fault_variables("deck")
 
     error = caught.value
-    assert isinstance(error, EngineHostError)
+    assert isinstance(error, _EngineHostError)
     assert isinstance(error, RuntimeError)
-    assert not isinstance(error, RemoteRefusal | RemoteSolveError | FacilityDefectError)
+    assert not isinstance(error, _RemoteRefusal | _RemoteSolveError | FacilityDefectError)
     assert "Traceback" in str(error) and "in fault_variables" in str(error)
 
 
 def test_a_solve_failure_is_the_proxy_solve_error(engine: Any) -> None:
-    with pytest.raises(RemoteSolveError, match="no closed orbit") as caught:
+    with pytest.raises(_RemoteSolveError, match="no closed orbit") as caught:
         engine.build("m", {}, "deck", {})
 
     assert isinstance(caught.value, engine.SOLVE_ERRORS)
@@ -346,8 +346,8 @@ def test_a_declared_engine_whose_prepare_lacks_length_stops_engine_invalid(
 def test_a_rebuilt_class_is_one_class_per_remote_class_and_memberships() -> None:
     body = {"class": "pkg.Refused", "is": ["refusal", "value"], "attrs": {}, "text": "no"}
 
-    first = rebuild_error(body, engine="e", fn="describe")
-    second = rebuild_error(body, engine="e", fn="describe")
+    first = _rebuild_error(body, engine="e", fn="describe")
+    second = _rebuild_error(body, engine="e", fn="describe")
 
     assert type(first) is type(second)
     assert type(first).__module__ == "pkg"
@@ -363,9 +363,9 @@ def test_every_transported_attribute_is_set_on_the_instance() -> None:
         "traceback": "Traceback (most recent call last):\n  pkg.Odd: odd\n",
     }
 
-    error = rebuild_error(body, engine="e", fn="locate")
+    error = _rebuild_error(body, engine="e", fn="locate")
 
-    assert isinstance(error, EngineHostError) and not isinstance(error, ValueError)
+    assert isinstance(error, _EngineHostError) and not isinstance(error, ValueError)
     assert error.where == ("QF", 3)  # type: ignore[attr-defined]
     assert error.count == 2  # type: ignore[attr-defined]
     assert error.remote_traceback == body["traceback"]  # type: ignore[attr-defined]
@@ -383,7 +383,7 @@ def test_without_osprey_facility_a_build_stop_is_a_facility_defect(
         "text": "stop",
     }
 
-    error = rebuild_error(body, engine="e", fn="start_values")
+    error = _rebuild_error(body, engine="e", fn="start_values")
 
     assert isinstance(error, FacilityDefectError)
     assert isinstance(error, ValueError)
@@ -420,7 +420,7 @@ def test_a_host_that_dies_is_an_engine_host_error(site: Path, inventory: dict[st
         )
     )
     try:
-        with pytest.raises(EngineHostError, match="gone"):
+        with pytest.raises(_EngineHostError, match="gone"):
             session.call(ENGINE, "locate", ("a", "b"), {})
     finally:
         session.stop()

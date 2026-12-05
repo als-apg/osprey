@@ -180,7 +180,7 @@ def registered(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("registered")
 def test_inventory_lists_a_duplicate_registration_under_both_distributions(tmp_path: Path) -> None:
-    found = engine_host.inventory(record=tmp_path / "absent.json")
+    found = engine_host._inventory(record=tmp_path / "absent.json")
 
     assert found["registrants"] == {"bare": ["dist-a"], "dup": ["dist-a", "dist-b"]}
     engines = found["engines"]
@@ -221,7 +221,7 @@ def test_inventory_carries_the_declaration_the_install_layer_recorded(tmp_path: 
     record = tmp_path / "engine-packages.json"
     record.write_text(json.dumps({"distributions": ["dist-b"], "digest": "abc123"}))
 
-    found = engine_host.inventory(record=record)
+    found = engine_host._inventory(record=record)
 
     assert found["declared_distributions"] == ["dist-b"]
     assert found["declaration_digest"] == "abc123"
@@ -236,9 +236,9 @@ def test_inventory_reads_the_default_record_path(
 ) -> None:
     record = tmp_path / "engine-packages.json"
     record.write_text(json.dumps({"distributions": [], "digest": "d"}))
-    monkeypatch.setattr(engine_host, "DECLARATION_RECORD", record)
+    monkeypatch.setattr(engine_host, "_DECLARATION_RECORD", record)
 
-    assert engine_host.inventory()["declaration_digest"] == "d"
+    assert engine_host._inventory()["declaration_digest"] == "d"
 
 
 @pytest.mark.usefixtures("registered")
@@ -247,7 +247,7 @@ def test_a_malformed_declaration_record_is_refused(tmp_path: Path) -> None:
     record.write_text(json.dumps({"distributions": "dist-b", "digest": "d"}))
 
     with pytest.raises(ValueError, match="distributions"):
-        engine_host.inventory(record=record)
+        engine_host._inventory(record=record)
 
 
 def test_an_engine_that_cannot_import_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -257,7 +257,7 @@ def test_an_engine_that_cannot_import_is_named(monkeypatch: pytest.MonkeyPatch) 
     )
 
     with pytest.raises(ImportError, match="'ghost' registered by dist-g"):
-        engine_host.inventory(record=Path("/nonexistent/engine-packages.json"))
+        engine_host._inventory(record=Path("/nonexistent/engine-packages.json"))
 
 
 # -- Inventory, as a process -------------------------------------------------
@@ -279,9 +279,9 @@ _INVENTORY_SCRIPT = textwrap.dedent(
         )
 
     metadata.entry_points = entry_points
-    from osprey_connectors.simulation.engine_host import main
+    from osprey_connectors.simulation.engine_host import _main
 
-    sys.exit(main(["--inventory"]))
+    sys.exit(_main(["--inventory"]))
     """
 ).format(group=ENGINE_GROUP)
 
@@ -383,7 +383,7 @@ def test_prepare_answers_with_prepared_facts(host: _Host) -> None:
 
     assert reply["ok"] == {
         "$record": {
-            "type": "osprey_connectors.simulation.engines.PreparedFacts",
+            "type": "osprey_connectors.simulation.engines._PreparedFacts",
             "fields": {"solve": "periodic", "length_m": 196.0},
         }
     }

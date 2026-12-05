@@ -27,7 +27,7 @@ from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engines import (
     ENGINE_GROUP,
     EnginePlugin,
-    PreparedFacts,
+    _PreparedFacts,
     prepared_facts,
 )
 from osprey_facility.engine_packages import read_declaration
@@ -164,7 +164,7 @@ def plugin(site: Path):  # noqa: ARG001
 def test_the_plugin_states_the_engine_contract(plugin) -> None:
     assert isinstance(plugin, EnginePlugin)
     facts = prepared_facts(plugin.prepare(str(DECK), None, model=MODEL), engine=ENGINE, model=MODEL)
-    assert facts == PreparedFacts(solve="single_pass", length_m=6.4)
+    assert facts == _PreparedFacts(solve="single_pass", length_m=6.4)
     assert plugin.locate(str(DECK), "BPM2", model=MODEL) == (pytest.approx(4.9), 0.0)
 
 
