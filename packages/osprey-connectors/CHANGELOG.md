@@ -20,6 +20,57 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-05
+
+### Added
+
+- The EPICS Archiver Appliance connector has `instance_status()`, which reads
+  `getInstanceMetrics` from the management interface and returns each
+  instance's name, status and channel counts.
+- An owner can decline a program's write request with `decline_request()`, so
+  the program stops waiting at once instead of at the request's expiry. The grant
+  the holder waits for is written already revoked: `approved_grant()` raises
+  `auth_revoked` with the detail `Declined by <login>.`, a write named under it
+  is refused the same way, and the request can no longer be approved. A listing
+  keeps the declined grant until the request's expiry, so the request is not
+  shown as waiting again. A decline only reads the owner's control-context
+  record: it creates none and changes none. `approved_grant()` and
+  `start_lease()` now say who stopped a revoked grant (`Stopped by <login>.`).
+- Simulation engines can come from an installed package: the engine lookup finds an engine by name, an engine host runs it, and an engine's `prepare` step has a defined contract.
+- The EPICS Archiver Appliance connector asks the appliance what it holds when
+  `archiver.settings.management_url` names its management interface:
+  `get_metadata` and `check_availability` say whether a channel is archived and
+  whether the appliance still reaches it, and `store_extent` lists the channels
+  the appliance holds. Without the key every one of those answers stays unknown,
+  as before.
+- The simulator reads a command that states `momentary` at a written value for `for_s` seconds after each write, then at its nominal.
+- A simulation engine can state that a built model has readings with no value:
+  the optional `undefined(model)` returns `None`, or a reason and the addresses.
+  The composite serves those addresses with the `udf` condition, takes every
+  write, and puts the reason on the model's status until a write brings the
+  values back. A reason of `None` says the model serves what it is configured
+  to serve all the same: the addresses carry the condition and the status stays
+  the model's own. An engine without the name has no such state.
+
+### Changed
+
+- An EPICS connector built for one control target refuses to connect (`CaContextInUseError`) while a connector for another target is still connected in the same process: the connect used to repoint the process's one Channel Access context and move the first connector to the second machine. A gateway change within one target repoints as before.
+- A model input that names a channel no model wires is delivered the value the texture serves for it.
+- The simulator holds a `string` channel to its length: short text takes at
+  most 39 bytes, and a channel that states `shape: [<length>]` takes one byte
+  less than that length. A text that does not fit is refused whole. Before, a
+  text of any length was held.
+
+### Fixed
+
+- A process that holds every login's record and has none bound when it connects (an application backend, a lane's worker) chooses its Channel Access gateway by run mode, tier and target, so a write a later login is allowed is no longer refused `switching`; each write is still judged under the login bound for it. `posture_store.serves_any_owner` and `posture_store.unowned_verdict` state the two questions.
+- A connector-host child selects its gateway for the owner its pool key names, or as refused when the key names none. A child for no owner under a bound tree had selected the write gateway, and the pool refused it as disagreeing with its own verdict.
+- A connector-host child now builds a control-system connector its parent registered
+  under a short name, instead of failing with "Unknown control system type".
+- The in-process simulator sends the writes of a batch together instead of one
+  after the other, so a batch takes about as long as one write, and a write the
+  simulator refuses at the send is still refused alone.
+
 ## [2026.12.0] - 2026-12-01
 
 ### Added

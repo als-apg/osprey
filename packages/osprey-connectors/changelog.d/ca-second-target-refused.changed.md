@@ -1,1 +1,0 @@
-An EPICS connector built for one control target refuses to connect (`CaContextInUseError`) while a connector for another target is still connected in the same process: the connect used to repoint the process's one Channel Access context and move the first connector to the second machine. A gateway change within one target repoints as before.
