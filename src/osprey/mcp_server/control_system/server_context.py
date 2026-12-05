@@ -72,6 +72,8 @@ of what was done as ``recovery``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import inspect
 import logging
 import os
@@ -348,6 +350,8 @@ class ControlSystemContext:
         self._handles: dict[str, _SupervisedConnector] = {}
         #: The latest recovery each key ran, with the instance or child it was for.
         self._recoveries: dict[str, tuple[Any, asyncio.Task[Recovery | None]]] = {}
+        #: The creation each in-process connector is being built by, by key, while it runs.
+        self._creating: dict[str, asyncio.Task[ControlSystemConnector | ArchiverConnector]] = {}
 
     def initialize(self) -> None:
         """Load config and register connector types.
@@ -462,9 +466,11 @@ class ControlSystemContext:
         and a switch replaces the child. On every other deployment it reaches
         the in-process connector, built once and cached.
 
-        The connector is resolved here too, so the first tool call brings the
-        first child up, and a call that finds the child dead is refused here
-        with the restart named (see :meth:`ConnectorHostManager.serving_proxy`).
+        The connector is resolved here too, so a call that arrives before the
+        server's warm-up has resolved it (:meth:`warm_control_system`) waits on
+        that resolution or, after a warm-up that failed, runs its own; and a
+        call that finds the child dead is refused here with the restart named
+        (see :meth:`ConnectorHostManager.serving_proxy`).
 
         Raises:
             NoConnectorHostError: No child was live to serve this call.
@@ -663,6 +669,20 @@ class ControlSystemContext:
         if entry.instance is not None:
             return entry.instance
 
+        # One creation however many calls ask together: the warm-up and every
+        # call that arrives during it wait on the same task. It is shielded, so
+        # a caller that gives up does not cancel what the others wait on.
+        task = self._creating.get(name)
+        if task is None:
+            task = asyncio.ensure_future(self._create(name, entry))
+            self._creating[name] = task
+            task.add_done_callback(functools.partial(self._created, name))
+        return await asyncio.shield(task)
+
+    async def _create(
+        self, name: str, entry: ConnectorEntry
+    ) -> ControlSystemConnector | ArchiverConnector:
+        """Build and connect the in-process connector for *name*, and cache it."""
         from osprey_connectors.factory import ConnectorFactory
 
         instance: ControlSystemConnector | ArchiverConnector
@@ -683,6 +703,43 @@ class ControlSystemContext:
 
         logger.info("ControlSystemContext: created %s connector", name)
         return instance
+
+    def _created(self, name: str, task: asyncio.Task[Any]) -> None:
+        """Forget a finished creation. Nothing is kept from one that failed.
+
+        The next call after a failure therefore runs its own creation and
+        reports its own error. The failure is read here so that one nobody was
+        waiting on is not reported a second time when the task is collected.
+        """
+        if self._creating.get(name) is task:
+            del self._creating[name]
+        if not task.cancelled():
+            task.exception()
+
+    async def warm_control_system(self) -> None:
+        """Resolve the control-system connector ahead of the first tool call.
+
+        The same resolution a tool call runs: the in-process connector is built
+        and connected, or the deployment's first connector-host child is
+        started. A call that arrives meanwhile waits on this one. It connects
+        and nothing else; no channel is read or written.
+
+        Never raises. A warm-up that fails is logged and keeps nothing, so the
+        first call resolves the connector itself and fails, if it does, as it
+        would have with no warm-up.
+        """
+        from osprey.mcp_server.startup import startup_timer
+
+        logger.info("ControlSystemContext: warming the control_system connector")
+        try:
+            with startup_timer("connector_warm_up"):
+                await self._get_connector("control_system")
+        except Exception as exc:
+            logger.warning(
+                "ControlSystemContext: warming the control_system connector failed; "
+                "the first call builds it: %s",
+                exc,
+            )
 
     async def _connector_host(self) -> ConnectorHostProxy:
         """The live child's proxy, or the no-child refusal that names its restart.
@@ -883,6 +940,12 @@ class ControlSystemContext:
 
     async def shutdown(self) -> None:
         """Disconnect all connectors. Called on server shutdown."""
+        # A creation still in flight is stopped first: finishing after this
+        # returned, it would cache a connector nothing will disconnect.
+        for task in list(self._creating.values()):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         if self._connector_hosts is not None:
             await self._connector_hosts.shutdown()
         for name in list(self._connectors):
