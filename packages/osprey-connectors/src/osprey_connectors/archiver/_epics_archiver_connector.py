@@ -10,6 +10,8 @@ its channels) is a question for its management interface, which the connector
 asks only when ``management_url`` names it.
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import ssl
@@ -18,9 +20,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from datetime import datetime
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors.archiver._base import ArchiveExtent, ArchiverConnector, ArchiverMetadata
@@ -34,6 +35,9 @@ from osprey_connectors.archiver._timerange import (
 from osprey_connectors.connection import read_connection_settings, urllib_opener
 from osprey_connectors.errors import ConnectorUnavailableError
 from osprey_connectors.logger import get_logger
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = get_logger("epics_archiver_connector")
 
@@ -324,6 +328,8 @@ class EPICSArchiverConnector(ArchiverConnector):
                 sample lacks a numeric ``secs``, ``nanos`` or a ``val``
             ConnectorUnavailableError: If the HTTP request fails
         """
+        import pandas as pd
+
         params = urllib.parse.urlencode(
             {"pv": pv, "from": start_str, "to": end_str, "fetchLatestMetadata": "true"}
         )
