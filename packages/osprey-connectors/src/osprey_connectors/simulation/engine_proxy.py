@@ -20,9 +20,9 @@ membership             base
                        :class:`~osprey_connectors.simulation.engines.FacilityDefectError`
                        where ``osprey_facility`` is not installed
 ``facility_defect``    :class:`~osprey_connectors.simulation.engines.FacilityDefectError`
-``refusal``            :class:`RemoteRefusal`, the proxy's ``REFUSAL_ERRORS``
-``solve``              :class:`RemoteSolveError`, the proxy's ``SOLVE_ERRORS``
-none of the above      :class:`EngineHostError`, with the remote traceback
+``refusal``            :class:`_RemoteRefusal`, the proxy's ``REFUSAL_ERRORS``
+``solve``              :class:`_RemoteSolveError`, the proxy's ``SOLVE_ERRORS``
+none of the above      :class:`_EngineHostError`, with the remote traceback
 ``value``              :class:`ValueError`, beside whichever base the rest give
 =====================  ========================================================
 
@@ -52,12 +52,8 @@ if TYPE_CHECKING:
     from osprey_connectors.simulation.engine_runtime import EngineRoute
 
 __all__ = [
-    "EngineHostError",
     "EngineHostSession",
     "RemoteEngine",
-    "RemoteRefusal",
-    "RemoteSolveError",
-    "rebuild_error",
 ]
 
 # A frame is a JSON object; its values are whatever the engine call carries.
@@ -72,7 +68,7 @@ _STDERR_TAIL = 40
 _STOP_TIMEOUT = 30.0
 
 
-class EngineHostError(RuntimeError):
+class _EngineHostError(RuntimeError):
     """An engine call that failed with no meaning the caller reads.
 
     The engine raised an error that is not a refusal, a solve failure or a
@@ -81,11 +77,11 @@ class EngineHostError(RuntimeError):
     """
 
 
-class RemoteRefusal(Exception):
+class _RemoteRefusal(Exception):
     """A request the engine refused (one of its ``REFUSAL_ERRORS``)."""
 
 
-class RemoteSolveError(Exception):
+class _RemoteSolveError(Exception):
     """A request the engine could not solve (one of its ``SOLVE_ERRORS``)."""
 
 
@@ -110,11 +106,11 @@ def _bases(memberships: frozenset[str]) -> tuple[type[Exception], ...]:
     if "facility_defect" in memberships:
         bases.append(FacilityDefectError)
     if "refusal" in memberships:
-        bases.append(RemoteRefusal)
+        bases.append(_RemoteRefusal)
     if "solve" in memberships:
-        bases.append(RemoteSolveError)
+        bases.append(_RemoteSolveError)
     if not bases:
-        bases.append(EngineHostError)
+        bases.append(_EngineHostError)
     if "value" in memberships:
         bases.append(ValueError)
     # A base another one already derives from adds nothing, and would break the MRO.
@@ -146,14 +142,14 @@ def _remote_class(name: str, memberships: frozenset[str]) -> type[Exception]:
         return found
 
 
-def rebuild_error(body: Mapping[str, Any], *, engine: str, fn: str) -> Exception:  # type: ignore[explicit-any]
+def _rebuild_error(body: Mapping[str, Any], *, engine: str, fn: str) -> Exception:  # type: ignore[explicit-any]
     """The local exception for a result frame's ``error`` body.
 
     Args:
         body: ``{"class", "is", "attrs", "text", "error_text", "traceback"}``,
-            as :func:`~osprey_connectors.simulation.engine_host.error_body`
+            as :func:`~osprey_connectors.simulation.engine_host._error_body`
             writes it.
-        engine: The engine called, for the message of an :class:`EngineHostError`.
+        engine: The engine called, for the message of an :class:`_EngineHostError`.
         fn: The engine function called.
 
     Returns:
@@ -162,13 +158,13 @@ def rebuild_error(body: Mapping[str, Any], *, engine: str, fn: str) -> Exception
         class, the engine's ``error_text`` for it and the remote traceback are
         kept as ``remote_class``, ``remote_error_text`` and ``remote_traceback``.
     """
-    name = str(body.get("class") or "EngineHostError")
+    name = str(body.get("class") or "_EngineHostError")
     memberships = frozenset(str(m) for m in body.get("is", ()) or ())
     cls = _remote_class(name, memberships)
     text = str(body.get("text", ""))
     traceback = str(body.get("traceback", ""))
     message = text
-    if issubclass(cls, EngineHostError):
+    if issubclass(cls, _EngineHostError):
         message = f"engine {engine} {fn}() raised {name}: {text}"
         if traceback:
             message = f"{message}\n--- engine host traceback ---\n{traceback.rstrip()}"
@@ -224,7 +220,7 @@ class EngineHostSession:
 
     def _start(self) -> subprocess.Popen[bytes]:
         if self._stopped:
-            raise EngineHostError(
+            raise _EngineHostError(
                 f"the engine host of route {self.route.image} is stopped: its route's block exited"
             )
         if self._process is None:
@@ -234,7 +230,7 @@ class EngineHostSession:
                     argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
                 )
             except OSError as exc:
-                raise EngineHostError(
+                raise _EngineHostError(
                     f"the engine host of route {self.route.image} cannot start ({argv[0]}): {exc}"
                 ) from exc
             self._drainer = threading.Thread(
@@ -250,7 +246,7 @@ class EngineHostSession:
         for line in iter(stream.readline, b""):
             self._stderr.append(line.decode("utf-8", "replace").rstrip("\n"))
 
-    def _died(self, process: subprocess.Popen[bytes], what: str) -> EngineHostError:
+    def _died(self, process: subprocess.Popen[bytes], what: str) -> _EngineHostError:
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -261,7 +257,7 @@ class EngineHostSession:
         message = (
             f"the engine host of route {self.route.image} {what} (exit status {process.returncode})"
         )
-        return EngineHostError(
+        return _EngineHostError(
             f"{message}\n--- engine host stderr ---\n{tail}" if tail else message
         )
 
@@ -287,13 +283,13 @@ class EngineHostSession:
             The decoded result.
 
         Raises:
-            Exception: The error the engine raised, rebuilt by :func:`rebuild_error`;
+            Exception: The error the engine raised, rebuilt by :func:`_rebuild_error`;
                 the exception a callback raised here, when the call failed after it.
-            EngineHostError: The host cannot start, or stops during the call.
+            _EngineHostError: The host cannot start, or stops during the call.
             EngineWireError: An argument the wire cannot carry.
         """
         if getattr(self._calling, "active", False):
-            raise EngineHostError(
+            raise _EngineHostError(
                 f"engine {engine} {fn}() was called from inside another engine call's callback"
             )
         callbacks: list[_Callback] = []
@@ -322,7 +318,7 @@ class EngineHostSession:
                 raise self._died(process, f"stopped during {engine} {fn}()")
             reply = json.loads(line)
             if not isinstance(reply, dict) or reply.get("id") != call_id:
-                raise EngineHostError(
+                raise _EngineHostError(
                     f"the engine host answered {engine} {fn}() with a frame not its own: {reply!r}"
                 )
             if "callback" in reply:
@@ -338,7 +334,7 @@ class EngineHostSession:
                 continue
             if "ok" in reply:
                 return decode(reply["ok"], fn=fn)
-            error = rebuild_error(reply.get("error") or {}, engine=engine, fn=fn)
+            error = _rebuild_error(reply.get("error") or {}, engine=engine, fn=fn)
             if failed is not None:
                 raise failed from error
             raise error
@@ -417,8 +413,8 @@ class RemoteEngine(ModuleType):
     Its attributes are exactly the names the route's inventory states for the
     engine: each function a callable that crosses to the host;
     ``deckless_start_values`` the stated value; ``REFUSAL_ERRORS`` and
-    ``SOLVE_ERRORS`` the proxy's :class:`RemoteRefusal` and
-    :class:`RemoteSolveError`; ``error_text`` the engine's text for an error
+    ``SOLVE_ERRORS`` the proxy's :class:`_RemoteRefusal` and
+    :class:`_RemoteSolveError`; ``error_text`` the engine's text for an error
     it raised, carried with the error.
 
     Args:
@@ -437,9 +433,9 @@ class RemoteEngine(ModuleType):
             if attr == "deckless_start_values":
                 value: object = bool(values.get(attr, False))
             elif attr == "REFUSAL_ERRORS":
-                value = (RemoteRefusal,)
+                value = (_RemoteRefusal,)
             elif attr == "SOLVE_ERRORS":
-                value = (RemoteSolveError,)
+                value = (_RemoteSolveError,)
             elif attr == "error_text":
                 value = _error_text
             else:

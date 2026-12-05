@@ -12,7 +12,7 @@ JSON object stating what this Python registers and exits:
 ``registrants`` lists every distribution registering each engine name, so a
 name two distributions register is visible; ``declared_distributions`` and
 ``declaration_digest`` are what the image's install layer recorded in
-:data:`DECLARATION_RECORD` (``[]`` and ``null`` without one).
+:data:`_DECLARATION_RECORD` (``[]`` and ``null`` without one).
 
 ``python -m osprey_connectors.simulation.engine_host --serve`` answers engine
 calls: one JSON frame per line, requests on stdin, replies on the original
@@ -32,7 +32,7 @@ result                 ``{"id", "ok": value}``, or ``{"id", "error": {"class",
 Values travel through :mod:`osprey_connectors.simulation._engine_wire`.
 ``prepare`` answers with its return checked by
 :func:`~osprey_connectors.simulation.engines.prepared_facts`, so it arrives as
-a ``PreparedFacts`` record. An error states every membership that holds of it
+a ``_PreparedFacts`` record. An error states every membership that holds of it
 (``prepare_contract``, ``facility_build``, ``facility_defect``, ``value``,
 ``refusal``, ``solve``), every public instance attribute of the exception, the
 engine's ``error_text`` for it and the host's traceback. Every call gets a
@@ -69,15 +69,7 @@ from osprey_connectors.simulation.engines import (
     prepared_facts,
 )
 
-__all__ = [
-    "CONTRACT_NAMES",
-    "DECLARATION_RECORD",
-    "EngineHostFault",
-    "error_body",
-    "inventory",
-    "main",
-    "serve",
-]
+__all__ = []
 
 # A frame is a JSON object; its values are whatever the engine call carries.
 _Frame: TypeAlias = dict[str, Any]  # type: ignore[explicit-any]
@@ -86,10 +78,10 @@ _Callback: TypeAlias = Callable[..., object]  # type: ignore[explicit-any]
 
 #: Where the image's install layer records the declared engine distributions
 #: and the declaration's digest: ``{"distributions": [...], "digest": str}``.
-DECLARATION_RECORD = Path("/opt/osprey/engine-packages.json")
+_DECLARATION_RECORD = Path("/opt/osprey/engine-packages.json")
 
 #: Every name a plug-in may state: :class:`EnginePlugin`'s, then the optional ones.
-CONTRACT_NAMES: tuple[str, ...] = (
+_CONTRACT_NAMES: tuple[str, ...] = (
     *(name for name in vars(EnginePlugin) if not name.startswith("_")),
     *OPTIONAL_NAMES,
 )
@@ -98,7 +90,7 @@ _CALLBACK = "$callback"
 _FACILITY_BUILD = ("osprey_facility.errors", "FacilityBuildError")
 
 
-class EngineHostFault(RuntimeError):
+class _EngineHostFault(RuntimeError):
     """A request the host cannot serve: a malformed frame, an unknown engine or name."""
 
 
@@ -127,13 +119,13 @@ def _declaration(record: Path) -> tuple[list[str], str | None]:
     return distributions, digest
 
 
-def inventory(*, record: Path | None = None) -> dict[str, object]:
+def _inventory(*, record: Path | None = None) -> dict[str, object]:
     """What this Python registers, as the inventory JSON states it.
 
     Every registered engine is imported, to read the names it states.
 
     Args:
-        record: The install layer's declaration record; :data:`DECLARATION_RECORD`
+        record: The install layer's declaration record; :data:`_DECLARATION_RECORD`
             when ``None``. An absent record declares nothing.
 
     Returns:
@@ -156,12 +148,12 @@ def inventory(*, record: Path | None = None) -> dict[str, object]:
             "distribution": distribution,
             "version": _version(distribution),
             "module": engine_module_name(name) or "",
-            "names": [n for n in CONTRACT_NAMES if hasattr(plugin, n)],
+            "names": [n for n in _CONTRACT_NAMES if hasattr(plugin, n)],
             "values": {
                 "deckless_start_values": bool(getattr(plugin, "deckless_start_values", False))
             },
         }
-    declared, digest = _declaration(DECLARATION_RECORD if record is None else record)
+    declared, digest = _declaration(_DECLARATION_RECORD if record is None else record)
     return {
         "protocol": ENGINE_HOST_PROTOCOL,
         "osprey": _version("osprey-framework"),
@@ -220,7 +212,7 @@ def _error_text(exc: BaseException, plugin: object) -> str:
     return str(exc)
 
 
-def error_body(exc: BaseException, plugin: object = None, *, fn: str | None = None) -> _Frame:
+def _error_body(exc: BaseException, plugin: object = None, *, fn: str | None = None) -> _Frame:
     """The ``error`` body of a result frame for ``exc``.
 
     Args:
@@ -269,19 +261,19 @@ class _Session:
         try:
             frame = json.loads(line)
             if not isinstance(frame, dict):
-                raise EngineHostFault("an engine call frame is not a JSON object")
+                raise _EngineHostFault("an engine call frame is not a JSON object")
             call_id = frame.get("id")
             engine, fn = frame.get("engine"), frame.get("fn")
             if not isinstance(engine, str) or not isinstance(fn, str):
-                raise EngineHostFault("an engine call frame names no `engine` and `fn` strings")
+                raise _EngineHostFault("an engine call frame names no `engine` and `fn` strings")
             plugin = self._plugin(engine)
-            target = getattr(plugin, fn, None) if fn in CONTRACT_NAMES else None
+            target = getattr(plugin, fn, None) if fn in _CONTRACT_NAMES else None
             if not callable(target):
-                raise EngineHostFault(f"engine {engine!r} states no function {fn!r}")
+                raise _EngineHostFault(f"engine {engine!r} states no function {fn!r}")
             args = self._arguments(frame.get("args", []), call_id, fn)
             kwargs = self._arguments(frame.get("kwargs", {}), call_id, fn)
             if not isinstance(args, list) or not isinstance(kwargs, dict):
-                raise EngineHostFault(
+                raise _EngineHostFault(
                     "an engine call frame's `args` is not a list or `kwargs` not an object"
                 )
             value = target(*args, **kwargs)
@@ -292,14 +284,14 @@ class _Session:
                 )
             reply: _Frame = {"id": call_id, "ok": encode(value, fn=fn)}
         except Exception as exc:
-            reply = {"id": call_id, "error": error_body(exc, plugin, fn=fn)}
+            reply = {"id": call_id, "error": _error_body(exc, plugin, fn=fn)}
         self._send(reply)
 
     def _plugin(self, engine: str) -> object:
         if engine not in self._plugins:
             plugin = lookup_engine(engine)
             if plugin is None:
-                raise EngineHostFault(f"no simulation engine {engine!r} is registered here")
+                raise _EngineHostFault(f"no simulation engine {engine!r} is registered here")
             self._plugins[engine] = plugin
         return self._plugins[engine]
 
@@ -321,14 +313,14 @@ class _Session:
             self._send({"id": call_id, "callback": key, "args": [encode(a, fn=fn) for a in args]})
             line = self._requests.readline()
             if not line:
-                raise EngineHostFault(f"the caller closed the channel during callback {key!r}")
+                raise _EngineHostFault(f"the caller closed the channel during callback {key!r}")
             reply = json.loads(line)
             if not isinstance(reply, dict) or reply.get("id") != call_id:
-                raise EngineHostFault(
+                raise _EngineHostFault(
                     f"callback {key!r} of call {call_id!r} got no reply of its own"
                 )
             if "result" not in reply:
-                raise EngineHostFault(
+                raise _EngineHostFault(
                     f"callback {key!r} failed on the caller's side: {reply.get('error')}"
                 )
             return decode(reply["result"], fn=fn)
@@ -336,7 +328,7 @@ class _Session:
         return callback
 
 
-def serve(requests: IO[bytes], send: Callable[[_Frame], None]) -> None:
+def _serve(requests: IO[bytes], send: Callable[[_Frame], None]) -> None:
     """Answer every engine call read from ``requests`` until it ends.
 
     Args:
@@ -363,7 +355,7 @@ def _writer(fd: int) -> Callable[[_Frame], None]:
             payload = json.dumps(
                 {
                     "id": frame.get("id"),
-                    "error": error_body(EngineHostFault(f"reply cannot be sent: {exc}")),
+                    "error": _error_body(_EngineHostFault(f"reply cannot be sent: {exc}")),
                 }
             )
         view = memoryview((payload + "\n").encode("utf-8"))
@@ -373,7 +365,7 @@ def _writer(fd: int) -> Callable[[_Frame], None]:
     return send
 
 
-def main(argv: list[str] | None = None) -> int:
+def _main(argv: list[str] | None = None) -> int:
     """Entry point for ``python -m osprey_connectors.simulation.engine_host``."""
     parser = argparse.ArgumentParser(prog="python -m osprey_connectors.simulation.engine_host")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -383,15 +375,15 @@ def main(argv: list[str] | None = None) -> int:
     send = _writer(_claim_frame_channel())
     if options.inventory:
         try:
-            found = inventory()
+            found = _inventory()
         except (ImportError, ValueError, OSError) as exc:
             sys.stderr.write(f"engine host: {exc}\n")
             return 1
         send(found)
         return 0
-    serve(sys.stdin.buffer, send)
+    _serve(sys.stdin.buffer, send)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())

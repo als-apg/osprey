@@ -20,8 +20,8 @@ import pytest
 from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation import engine_runtime
 from osprey_connectors.simulation.engine_runtime import (
-    EngineEntry,
     EngineRoute,
+    _EngineEntry,
     available_engines,
     bound_route,
     engine_module_name,
@@ -239,7 +239,7 @@ def test_an_inventory_is_parsed() -> None:
     inventory = parse_inventory(INVENTORY)
 
     assert inventory.protocol == 1
-    assert inventory.engines == {"stub": EngineEntry("stub", "stub-engine", "0.1", STUB_MODULE)}
+    assert inventory.engines == {"stub": _EngineEntry("stub", "stub-engine", "0.1", STUB_MODULE)}
     assert inventory.names["stub"] == ("build", "describe")
     assert inventory.values["stub"] == {"deckless_start_values": True}
     assert inventory.registrants == {"stub": ("stub-engine",)}

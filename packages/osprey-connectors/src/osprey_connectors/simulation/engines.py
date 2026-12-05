@@ -64,7 +64,6 @@ __all__ = [
     "Linear",
     "NoInverse",
     "PrepareContractError",
-    "PreparedFacts",
     "Table",
     "brho",
     "check_inverse",
@@ -304,7 +303,7 @@ class EnginePlugin(Protocol):
 
 
 @dataclass(frozen=True)
-class PreparedFacts:
+class _PreparedFacts:
     """What every caller reads of a ``prepare`` return.
 
     Attributes:
@@ -335,7 +334,7 @@ class PrepareContractError(ValueError):
         self.reason = reason
 
 
-def prepared_facts(prepared: object, *, engine: str, model: str) -> PreparedFacts:
+def prepared_facts(prepared: object, *, engine: str, model: str) -> _PreparedFacts:
     """The facts a ``prepare`` return states, checked against the contract.
 
     Args:
@@ -368,7 +367,7 @@ def prepared_facts(prepared: object, *, engine: str, model: str) -> PreparedFact
         raise broken("length_m", f"`length_m` {length_m!r}, which is not a number of metres")
     if not math.isfinite(length_m) or length_m <= 0:
         raise broken("length_m", f"`length_m` {length_m!r}, which is not a finite number > 0")
-    return PreparedFacts(solve=solve, length_m=float(length_m))
+    return _PreparedFacts(solve=solve, length_m=float(length_m))
 
 
 # -- Calibration -------------------------------------------------------------
