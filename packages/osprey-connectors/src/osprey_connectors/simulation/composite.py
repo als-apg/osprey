@@ -138,10 +138,9 @@ import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from importlib import metadata
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Protocol, overload
+from typing import TYPE_CHECKING, Protocol, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -154,6 +153,7 @@ from osprey_connectors.config import default_config_path
 from osprey_connectors.logger import get_logger
 from osprey_connectors.simulation import values
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
+from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.servers import server_addresses
 from osprey_connectors.simulation.state import (
@@ -570,15 +570,14 @@ class Composite(LUMEModel):
 
     @staticmethod
     def _engine(name: str) -> _Engine:
-        """The plug-in module registered for engine ``name``.
+        """The plug-in registered for engine ``name``, through the one engine lookup.
 
         Raises:
             LookupError: No plug-in is registered under that name.
         """
-        found = metadata.entry_points(group=ENGINE_GROUP, name=name)
-        for entry in found:
-            engine: _Engine = entry.load()
-            return engine
+        engine = lookup_engine(name)
+        if engine is not None:
+            return cast("_Engine", engine)
         raise LookupError(f"no simulation engine {name!r} is registered in {ENGINE_GROUP}")
 
     def _build(self, child: _Child) -> None:
