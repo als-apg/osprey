@@ -781,12 +781,24 @@ class ControlSystemContext:
 
         return MCPServerConfig(raw=raw, config_path=config_path)
 
-    @staticmethod
-    def _register_connector_types() -> None:
-        """Register all connector types with ConnectorFactory."""
+    def _register_connector_types(self) -> None:
+        """Register the built-in connectors and the ones the application registry names.
+
+        Only the registry's connectors are loaded, not the rest of it. A registry
+        that fails to load leaves the built-ins, and the failure is in the log,
+        as in the executor sandbox and the kernel.
+        """
+        from osprey.registry import register_registry_connectors
         from osprey_connectors.factory import register_builtin_connectors
 
         register_builtin_connectors()
+        config_path = self.config.config_path
+        try:
+            register_registry_connectors(
+                config_path=str(config_path) if config_path and config_path.exists() else None
+            )
+        except Exception:  # the server still starts; the cause is logged
+            logger.warning("Registry connectors were not loaded", exc_info=True)
 
     def _validate(self) -> None:
         """Warn about common misconfigurations, and refuse the one that lies.
