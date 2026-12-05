@@ -34,7 +34,7 @@ functions.
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
@@ -2526,39 +2526,100 @@ def _without_roster_passwords(node: Any, path: str) -> Any:
     return stripped if changed else node
 
 
-def drop_roster_passwords(config: Any) -> bool:
-    """Delete every roster entry's ``password`` from ``config``, in place.
+def profile_text_without_roster_passwords(text: str) -> str:
+    """A profile file's text with every roster entry's ``password`` cut out.
 
-    :func:`without_roster_passwords` for a document that is edited and written
-    back with its comments: the copy of a profile an image is built from. The
-    same three spellings of the roster are covered.
+    :func:`without_roster_passwords` for a file that is copied rather than
+    rendered: the copy of a profile an image is built from. Only the key and
+    its value are removed; every other byte stays, so comments, key order and
+    anything a round trip through a YAML writer would normalize are untouched.
+    A profile may repeat a key, which the build reads as its last value, and a
+    writer would keep only one of them. A text with no roster password is
+    returned as it was passed.
+
+    The same three spellings of the roster are covered, under the top-level
+    ``config:`` key a profile, a variant overlay and a login file all use.
 
     Args:
-        config: A profile's ``config:`` block, as a mutable mapping.
+        text: The file's text.
 
     Returns:
-        Whether anything was deleted.
+        The text without the passwords.
+
+    Raises:
+        ValueError: The text is not YAML, or what was cut does not leave
+            exactly the same document minus the passwords (a roster reached
+            only through an alias or a merge key).
     """
-    return _drop_roster_passwords(config, "")
+    import yaml
+
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    cuts: list[tuple[int, int, str]] = []
+    if isinstance(root, yaml.MappingNode):
+        for key, value in root.value:
+            if isinstance(key, yaml.ScalarNode) and key.value == "config":
+                _collect_password_cuts(value, "", cuts)
+    if not cuts:
+        return text
+    stripped = text
+    for start, end, replacement in sorted(cuts, reverse=True):
+        stripped = stripped[:start] + replacement + stripped[end:]
+
+    try:
+        before = yaml.safe_load(text)
+        after = yaml.safe_load(stripped)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    expected = dict(before)
+    expected["config"] = without_roster_passwords(before.get("config"))
+    if after != expected or published_in_config(after.get("config")):
+        raise ValueError(
+            "a roster entry's `password` could not be removed cleanly; declare "
+            f"`{_USERS_PATH}` without aliases or merge keys"
+        )
+    return stripped
 
 
-def _drop_roster_passwords(node: Any, path: str) -> bool:
-    """:func:`drop_roster_passwords` for the node at dotted ``path``."""
+def published_in_config(config: Any) -> bool:
+    """Whether any roster entry in ``config`` still carries a ``password`` key."""
+    return without_roster_passwords(config) is not config
+
+
+def _collect_password_cuts(node: Any, path: str, cuts: list[tuple[int, int, str]]) -> None:
+    """Record the text span of each roster ``password`` pair under ``node``."""
+    import yaml
+
     if path == _USERS_PATH:
-        dropped = False
-        for entry in node if isinstance(node, list) else ():
-            if isinstance(entry, MutableMapping) and ROSTER_PASSWORD_KEY in entry:
-                del entry[ROSTER_PASSWORD_KEY]
-                dropped = True
-        return dropped
-    if not isinstance(node, Mapping):
-        return False
-    dropped = False
-    for key, value in node.items():
-        child = f"{path}.{key}" if path else str(key)
+        if not isinstance(node, yaml.SequenceNode):
+            return
+        for entry in node.value:
+            if not isinstance(entry, yaml.MappingNode):
+                continue
+            pairs = entry.value
+            for position, (key, value) in enumerate(pairs):
+                if not (isinstance(key, yaml.ScalarNode) and key.value == ROSTER_PASSWORD_KEY):
+                    continue
+                start, end = key.start_mark.index, value.end_mark.index
+                if position + 1 < len(pairs):
+                    # Up to the next key, which then sits where this one did.
+                    cuts.append((start, pairs[position + 1][0].start_mark.index, ""))
+                elif position:
+                    # The last key: from the end of the value before it.
+                    cuts.append((min(pairs[position - 1][1].end_mark.index, start), end, ""))
+                else:
+                    cuts.append((start, end, "" if entry.flow_style else "{}"))
+        return
+    if not isinstance(node, yaml.MappingNode):
+        return
+    for key, value in node.value:
+        if not isinstance(key, yaml.ScalarNode):
+            continue
+        child = f"{path}.{key.value}" if path else key.value
         if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
-            dropped = _drop_roster_passwords(value, child) or dropped
-    return dropped
+            _collect_password_cuts(value, child, cuts)
 
 
 def roster_people(web_terminals: Any, *, strict: bool = True) -> list[dict[str, Any]]:

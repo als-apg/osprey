@@ -3656,19 +3656,27 @@ def _strip_published_passwords(image_root: Path) -> None:
 
     Covers every file that can declare the roster: ``profile.yml``, each
     variant overlay under ``profiles/`` whether or not this host selects it,
-    and each login file under ``tiers/``. A file with no roster password is
-    left byte for byte as it was copied. Run before the manifest is stamped
-    (:func:`_relocate_container_manifest`), so the fingerprint the container
-    recomputes is the one taken over the file it holds.
+    and each login file under ``tiers/``. Only the key and its value are cut
+    from the text
+    (:func:`~osprey.deployment.web_terminals.roster.profile_text_without_roster_passwords`);
+    a file with no roster password is left byte for byte as it was copied.
+
+    Run before the manifest is stamped (:func:`_relocate_container_manifest`),
+    so the fingerprint the container recomputes is the one taken over the file
+    it holds. That stamp is the image's own: it differs from the host's
+    fingerprint exactly when a roster publishes a password.
 
     The saved copy of the presets under ``.osprey/`` is not a declaration of
     this deployment's roster and keeps the demo logins OSPREY ships.
 
     Raises:
-        BuildProfileError: A file that mentions a password cannot be parsed, so
-            it cannot be shown to carry none.
+        BuildProfileError: A password cannot be cut from a file cleanly, so the
+            copy cannot be shown to carry none.
     """
-    from osprey.deployment.web_terminals.roster import ROSTER_PASSWORD_KEY, drop_roster_passwords
+    from osprey.deployment.web_terminals.roster import (
+        ROSTER_PASSWORD_KEY,
+        profile_text_without_roster_passwords,
+    )
     from osprey.utils.workspace import TIERS_DIRNAME
 
     from .variant_selection import VARIANT_DIRNAME
@@ -3679,18 +3687,18 @@ def _strip_published_passwords(image_root: Path) -> None:
     for path in candidates:
         if not path.is_file():
             continue
-        if ROSTER_PASSWORD_KEY not in path.read_text(encoding="utf-8"):
+        text = path.read_text(encoding="utf-8")
+        if ROSTER_PASSWORD_KEY not in text:
             continue
         try:
-            document = load_config_document(path)
-        except Exception as exc:
+            stripped = profile_text_without_roster_passwords(text)
+        except ValueError as exc:
             raise BuildProfileError(
-                f"{path.relative_to(image_root).as_posix()} cannot be parsed, so the copy an "
-                f"image is built from cannot be cleared of roster passwords: {exc}"
+                f"{path.relative_to(image_root).as_posix()}: the copy an image is built from "
+                f"cannot be cleared of roster passwords: {exc}"
             ) from exc
-        config = document.get("config") if isinstance(document, Mapping) else None
-        if drop_roster_passwords(config):
-            save_config_document(path, document)
+        if stripped != text:
+            path.write_text(stripped, encoding="utf-8")
 
 
 def _write_image_context_dockerignore(image_root: Path) -> list[str]:

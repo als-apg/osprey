@@ -19,6 +19,7 @@ from osprey.cli.build_persistence import _apply_config_overrides
 from osprey.cli.init_cmd import init
 from osprey.cli.profile_cmd import profile as profile_group
 from osprey.cli.validate_cmd import validate
+from osprey.deployment.dotenv import parse_dotenv_text
 from osprey.deployment.web_terminals.auth_credentials import published_passwords
 from osprey_connectors.errors import BuildProfileError
 from tests.cli._lifecycle_build import invoke_build
@@ -71,7 +72,16 @@ def test_init_declares_the_demo_passwords_on_the_roster_and_nowhere_else(materia
     assert [key for key in defaults if key.startswith("OSPREY_AUTH_PW")] == []
     for name in (".env", ".env.example"):
         path = materialized / name
-        assert not path.exists() or "OSPREY_AUTH_PW" not in path.read_text()
+        lines = path.read_text().splitlines() if path.exists() else []
+        assert [line for line in lines if line.lstrip("# ").startswith("OSPREY_AUTH_PW_A")] == []
+
+
+def test_init_gives_the_demo_an_env_file_that_sets_nothing(materialized: Path):
+    """The demo starts as written, and `osprey up` refuses a repo with no `.env`."""
+    env = materialized / ".env"
+    assert env.is_file()
+    assert env.stat().st_mode & 0o777 == 0o600
+    assert parse_dotenv_text(env.read_text()) == {}
 
 
 # --------------------------------------------------------------------------- #
@@ -245,8 +255,56 @@ def test_an_image_context_carries_no_roster_password_in_any_profile_file(tmp_pat
     assert untouched.read_text() == untouched_text
 
 
-def test_an_unparseable_profile_copy_that_mentions_a_password_fails_the_build(tmp_path: Path):
-    (tmp_path / "profile.yml").write_text("config: {password: [unclosed\n")
+def test_an_image_context_profile_keeps_every_byte_but_the_password(tmp_path: Path):
+    """A profile may repeat a key, which the build reads as its last value; a
+    YAML writer would refuse or drop one. Only the key and its value go."""
+    profile = tmp_path / "profile.yml"
+    profile.write_text(
+        "name: demo\n"
+        "agent_record: {backend: embedded}\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - name: alice   # first\n"
+        f"        password: {SECRET}\n"
+        "        index: 0\n"
+        f"      - password: '{SECRET}'\n"
+        "        name: bob\n"
+        f"      - {{name: carol, password: {SECRET}, index: 2}}\n"
+        f'      - {{name: dave, index: 3, password: "{SECRET}"}}\n'
+        "agent_record: {backend: clickhouse}\n"
+    )
 
-    with pytest.raises(BuildProfileError, match="profile.yml cannot be parsed"):
+    _strip_published_passwords(tmp_path)
+
+    assert profile.read_text() == (
+        "name: demo\n"
+        "agent_record: {backend: embedded}\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - name: alice   # first\n"
+        "        index: 0\n"
+        "      - name: bob\n"
+        "      - {name: carol, index: 2}\n"
+        "      - {name: dave, index: 3}\n"
+        "agent_record: {backend: clickhouse}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("config: {password: [unclosed\n", id="not-yaml"),
+        pytest.param(
+            f"base: &entry {{name: alice, index: 0, password: {SECRET}}}\n"
+            "config:\n  modules.web_terminals.users:\n    - *entry\n",
+            id="through-an-alias",
+        ),
+    ],
+)
+def test_a_profile_copy_that_cannot_be_cleared_fails_the_build(tmp_path: Path, body: str):
+    (tmp_path / "profile.yml").write_text(body)
+
+    with pytest.raises(BuildProfileError, match="profile.yml: the copy an image is built from"):
         _strip_published_passwords(tmp_path)

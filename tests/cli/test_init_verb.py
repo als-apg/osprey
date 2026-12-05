@@ -61,6 +61,7 @@ from osprey.cli.profile_conventions import unknown_root_entries
 from osprey.cli.styles import osprey_theme
 from osprey.repo_layout import display_path
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
+from osprey_connectors.dotenv import parse_dotenv_file
 from tests._scoped_stdlib import scoped
 from tests.cli._reporters import installed
 from tests.fixtures.lifecycle_repo import (
@@ -990,13 +991,15 @@ def test_env_is_seeded_from_the_shell(
     assert stat.S_IMODE((target / ".env").stat().st_mode) == 0o600
 
 
-def test_a_shell_with_no_keys_writes_no_env_and_no_login_password(
+def test_a_shell_with_no_keys_writes_an_env_that_sets_nothing(
     exemplar_repo: Path,
 ) -> None:
-    """With nothing exported, no ``.env`` appears: the preset declares no
-    ``env.defaults``, and its demo login passwords are on the roster entries,
-    so ``init`` writes none of them into any env file."""
-    assert not (exemplar_repo / ".env").exists()
+    """With nothing exported, ``.env`` holds its header alone: the preset
+    declares no ``env.defaults``, and its demo login passwords are on the
+    roster entries, so ``init`` writes none of them into any env file. The
+    file is still there, because a start refuses a project without one."""
+    assert parse_dotenv_file(exemplar_repo / ".env") == {}
+    assert stat.S_IMODE((exemplar_repo / ".env").stat().st_mode) == 0o600
     for name in (".env.example", ".env.shared"):
         assert "OSPREY_AUTH_PW_" not in (exemplar_repo / name).read_text(encoding="utf-8")
     profile = (exemplar_repo / "profile.yml").read_text(encoding="utf-8")

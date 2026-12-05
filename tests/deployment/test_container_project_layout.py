@@ -51,6 +51,7 @@ from osprey.cli.build_cmd import build as build_command
 from osprey.cli.profile_conventions import REPO_CLAUDE_CODE_ENTRIES
 from osprey.cli.repo_resolver import PROFILE_FILENAME, RepoNotFoundError, find_repo_root
 from osprey.deployment.staleness import profile_fingerprint
+from osprey.deployment.web_terminals.roster import profile_text_without_roster_passwords
 from osprey.port_layout import DEFAULT_PORT_BASE, layout_ports
 from osprey.registry.mcp import RENDERED_CONFIG_ENV_VALUE
 from osprey.utils.workspace import APPS_DIRNAME, IMAGE_DIR_NAME, STATE_DIR_NAME, TIERS_DIRNAME
@@ -840,6 +841,13 @@ def test_a_repos_own_dockerignore_leaves_the_stamp_equal_to_the_repos_fingerprin
 
     repo = build_exemplar_repo(tmp_path_factory.mktemp("own-ignore") / EXEMPLAR_DIRNAME)
     (repo / ".dockerignore").write_text("notebooks/\n*.h5\n", encoding="utf-8")
+    # A roster password is the one thing an image's copy of the profile drops,
+    # which gives the image a stamp of its own; this repo publishes none.
+    profile = repo / PROFILE_FILENAME
+    profile.write_text(
+        profile_text_without_roster_passwords(profile.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
     (repo / "notebooks").mkdir()
     (repo / "notebooks" / "scan.ipynb").write_text("{}\n", encoding="utf-8")
     (repo / "x.h5").write_bytes(b"\x00large")
