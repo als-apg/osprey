@@ -10,7 +10,15 @@ The expected values are module constants so other tests can import them.
 
 from __future__ import annotations
 
-from osprey_facility import combine, knowledge_links, layers, roots, sources, validate
+from osprey_facility import (
+    combine,
+    engine_packages,
+    knowledge_links,
+    layers,
+    roots,
+    sources,
+    validate,
+)
 from osprey_facility.layers import list as list_layer
 from osprey_facility.layers import relations as relations_layer
 from osprey_facility.layers.mml import decks as mml_decks
@@ -41,6 +49,8 @@ TOP_SLOT_FILES: tuple[tuple[str, str], ...] = (
 )
 
 FIXES_FILE = "provenance/fixes.yaml"
+
+ENGINE_DECLARATION_FILE = "simulation/engines.yaml"
 
 KNOWLEDGE_DIR = "knowledge"
 
@@ -143,6 +153,10 @@ def test_the_relations_layer_record_files_in_order() -> None:
 
 def test_the_relations_layer_table_files_in_order() -> None:
     assert tuple(relations_layer.TABLE_FILES.items()) == RELATIONS_TABLE_FILES
+
+
+def test_the_engine_declaration_file() -> None:
+    assert engine_packages.DECLARATION_FILE == ENGINE_DECLARATION_FILE
 
 
 def test_the_deployment_content_directories_in_order() -> None:
