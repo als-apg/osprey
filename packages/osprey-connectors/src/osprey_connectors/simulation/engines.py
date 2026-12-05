@@ -37,6 +37,7 @@ calibration math pays for nothing else.
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, runtime_checkable
@@ -52,6 +53,7 @@ _EngineAny: TypeAlias = Any  # type: ignore[explicit-any]
 
 __all__ = [
     "ENGINE_GROUP",
+    "ENGINE_HOST_PROTOCOL",
     "OPTIONAL_NAMES",
     "REST_MASS_GEV",
     "RIGIDITY_PER_MOMENTUM",
@@ -61,6 +63,8 @@ __all__ = [
     "FacilityDefectError",
     "Linear",
     "NoInverse",
+    "PrepareContractError",
+    "PreparedFacts",
     "Table",
     "brho",
     "check_inverse",
@@ -68,6 +72,7 @@ __all__ = [
     "energy_factor",
     "evaluate",
     "field",
+    "prepared_facts",
     "shifted",
     "to_hardware",
     "to_physics",
@@ -77,6 +82,10 @@ __all__ = [
 #: after this module, which owns it; every reader and every entry-point table
 #: takes the name from here.
 ENGINE_GROUP = "osprey_connectors.simulation.engines"
+
+#: The version of the frame protocol an engine host speaks. A host and its
+#: caller agree on it before any call crosses between them.
+ENGINE_HOST_PROTOCOL: int = 1
 
 #: The optional functions by which time and client writes reach a model.
 TIME_CONTRACT = ("advance", "next_deadline", "emitted", "client_write")
@@ -245,7 +254,21 @@ class EnginePlugin(Protocol):
     def prepare(
         self, deck: _EngineAny, settings: _EngineAny, *, model: str | None = None
     ) -> _EngineAny:
-        """The model's settings, checked against the deck and normalised once."""
+        """The model's settings, checked against the deck and normalised once.
+
+        Called only for a model that names a deck; a deckless model is never
+        prepared. The return is any object that states, by attribute:
+
+        - ``solve``: a ``str``, ``"periodic"`` when the deck's path closes on
+          itself, any other word for a path that does not;
+        - ``length_m``: a ``float``, the length of the deck's path in metres,
+          finite and above 0.
+
+        It may carry more, which only the engine reads. :func:`prepared_facts`
+        is the one check of this shape: a return that breaks it raises
+        :class:`PrepareContractError` naming the engine, the model and the
+        field.
+        """
         ...
 
     def start_values(
@@ -275,6 +298,77 @@ class EnginePlugin(Protocol):
     ) -> LUMEModel:
         """The LUME model that serves one model's wiring over its deck."""
         ...
+
+
+# -- The prepare contract ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PreparedFacts:
+    """What every caller reads of a ``prepare`` return.
+
+    Attributes:
+        solve: ``"periodic"`` for a deck whose path closes on itself, another
+            word otherwise.
+        length_m: The length of the deck's path in metres, finite and above 0.
+    """
+
+    solve: str
+    length_m: float
+
+
+class PrepareContractError(ValueError):
+    """A ``prepare`` return that does not state the facts the contract asks for.
+
+    Attributes:
+        engine: The engine whose ``prepare`` returned it.
+        model: The model it was prepared for.
+        field: The field missing or ill-typed: ``solve`` or ``length_m``.
+        reason: What is wrong with the field, as a phrase.
+    """
+
+    def __init__(self, *, engine: str, model: str, field: str, reason: str) -> None:
+        super().__init__(f"the prepare of engine {engine} for model {model} returns {reason}")
+        self.engine = engine
+        self.model = model
+        self.field = field
+        self.reason = reason
+
+
+def prepared_facts(prepared: object, *, engine: str, model: str) -> PreparedFacts:
+    """The facts a ``prepare`` return states, checked against the contract.
+
+    Args:
+        prepared: What the engine's ``prepare`` returned.
+        engine: The engine's name, for the error.
+        model: The model's name, for the error.
+
+    Returns:
+        Its ``solve`` and its ``length_m`` as a ``float``.
+
+    Raises:
+        PrepareContractError: ``solve`` is absent or not a ``str``, or
+            ``length_m`` is absent, not a real number, not finite or not
+            above 0.
+    """
+
+    def broken(name: str, reason: str) -> PrepareContractError:
+        return PrepareContractError(engine=engine, model=model, field=name, reason=reason)
+
+    missing = object()
+    solve = getattr(prepared, "solve", missing)
+    if solve is missing:
+        raise broken("solve", "no `solve`")
+    if not isinstance(solve, str):
+        raise broken("solve", f"`solve` {solve!r}, which is not a str")
+    length_m = getattr(prepared, "length_m", missing)
+    if length_m is missing:
+        raise broken("length_m", "no `length_m`")
+    if isinstance(length_m, bool) or not isinstance(length_m, numbers.Real):
+        raise broken("length_m", f"`length_m` {length_m!r}, which is not a number of metres")
+    if not math.isfinite(length_m) or length_m <= 0:
+        raise broken("length_m", f"`length_m` {length_m!r}, which is not a finite number > 0")
+    return PreparedFacts(solve=solve, length_m=float(length_m))
 
 
 # -- Calibration -------------------------------------------------------------
