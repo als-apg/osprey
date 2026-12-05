@@ -824,13 +824,14 @@ that names an environment variable (<code class="docutils literal notranslate"><
 place OSPREY takes it from: the agent quotes times in it, and each page that
 shows times is stamped with it.</p>
 <p>While you are in the <code class="docutils literal notranslate"><span class="pre">modules.web_terminals:</span></code> block, note the <code class="docutils literal notranslate"><span class="pre">auth:</span></code>
-stanza the preset ships: the terminals ask for a login, with demo passwords
-that <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> seeded into this repository’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>
+stanza the preset ships: the terminals ask for a login, with a demo password
+published as <code class="docutils literal notranslate"><span class="pre">password:</span></code> on each roster entry
 (<code class="docutils literal notranslate"><span class="pre">alice</span></code>/<code class="docutils literal notranslate"><span class="pre">alice</span></code>, <code class="docutils literal notranslate"><span class="pre">bob</span></code>/<code class="docutils literal notranslate"><span class="pre">bob</span></code>, and <code class="docutils literal notranslate"><span class="pre">carol</span></code>/<code class="docutils literal notranslate"><span class="pre">carol</span></code>, the admin
 card) and <code class="docutils literal notranslate"><span class="pre">allow_insecure_http:</span> <span class="pre">true</span></code> keeping the login flow on plain HTTP.
 That is a demo posture: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> refuses to start once <code class="docutils literal notranslate"><span class="pre">deploy.fqdn</span></code>
-names a real host while any of these passwords is still set. For a facility
-host, set real passwords in <code class="docutils literal notranslate"><span class="pre">.env</span></code> (or rotate with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span></code>)
+names a real host while any login still accepts its published password. For a
+facility host, delete <code class="docutils literal notranslate"><span class="pre">password:</span></code> from the entries you keep, set real
+passwords in <code class="docutils literal notranslate"><span class="pre">.env</span></code> (or rotate with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span></code>)
 and serve TLS — <a class="reference internal" href="web-terminal/multi-user/login.html"><span class="doc">Require a Login</span></a> walks through both, and through single
 sign-on if your site runs one.</p>
 <p>Nothing else in the block needs editing. Each tier a user names and each name

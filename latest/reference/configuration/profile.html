@@ -2265,10 +2265,14 @@ match <code class="docutils literal notranslate"><span class="pre">^[A-Z_][A-Z0-
 the profile starts with them in force. Seeding is append-only: a value already
 in the file — set by the operator, or minted by a deploy — always wins, and
 later <code class="docutils literal notranslate"><span class="pre">init</span></code> runs never rewrite one. Declare a default only for a value the
-profile’s author can honestly choose for every deployment (the
-<code class="docutils literal notranslate"><span class="pre">demo</span></code> preset’s login passwords, say); values a <em>site</em>
+profile’s author can honestly choose for every deployment; values a <em>site</em>
 should share across hosts belong in <code class="docutils literal notranslate"><span class="pre">.env.shared</span></code>, which is committed with
 the repository and read by every host (see <a class="reference internal" href="../../how-to/deploy-project/env-chain.html#deployment-env-chain"><span class="std std-ref">Environment Variables (the .env chain)</span></a>).</p>
+<p>A login password is not such a default. A web-terminal login’s published
+starting password is declared as <code class="docutils literal notranslate"><span class="pre">password:</span></code> on its roster entry (see
+<a class="reference internal" href="../../how-to/web-terminal/multi-user/login.html"><span class="doc">Require a Login</span></a>), and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse a profile that declares an <code class="docutils literal notranslate"><span class="pre">OSPREY_AUTH_PW_&lt;USER&gt;</span></code>
+here.</p>
 </section>
 <section id="dependencies">
 <h2>Dependencies<a class="headerlink" href="#dependencies" title="Link to this heading">#</a></h2>

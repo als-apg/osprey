@@ -1477,17 +1477,50 @@ or another tool’s format, is kept as well, and <code class="docutils literal n
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">web-terminals</span> <span class="pre">lint</span></code> and the service’s startup log each
 name the user. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code> replaces it.</p></li>
 <li><p>Otherwise a plaintext <code class="docutils literal notranslate"><span class="pre">OSPREY_AUTH_PW_&lt;USER&gt;</span></code> in <code class="docutils literal notranslate"><span class="pre">.env</span></code> is hashed in —
-the way to set a password you chose. <code class="docutils literal notranslate"><span class="pre">&lt;USER&gt;</span></code> is the name uppercased with
-<code class="docutils literal notranslate"><span class="pre">-</span></code> turned into <code class="docutils literal notranslate"><span class="pre">_</span></code>.</p></li>
+the way to set a password you chose without committing it. <code class="docutils literal notranslate"><span class="pre">&lt;USER&gt;</span></code> is the
+name uppercased with <code class="docutils literal notranslate"><span class="pre">-</span></code> turned into <code class="docutils literal notranslate"><span class="pre">_</span></code>.</p></li>
+<li><p>Otherwise the <code class="docutils literal notranslate"><span class="pre">password:</span></code> on the user’s roster entry is hashed in.</p></li>
 <li><p>Otherwise a password is generated, hashed, and printed once. Capture it.</p></li>
 </ol>
-<p>A password <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> publishes under <code class="docutils literal notranslate"><span class="pre">env.defaults</span></code> (the preset’s
-demo logins are one example) is refused by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> once browsers reach
-the deployment anywhere but this machine: <code class="docutils literal notranslate"><span class="pre">external_origin</span></code>, or
-<code class="docutils literal notranslate"><span class="pre">deploy.fqdn</span></code> when that is unset, names a host other than <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code> or
-<code class="docutils literal notranslate"><span class="pre">localhost</span></code>. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code> for each login it
-names; for a shared card, delete its <code class="docutils literal notranslate"><span class="pre">OSPREY_AUTH_PW_HASH_&lt;CARD&gt;</span></code> line from
-<code class="docutils literal notranslate"><span class="pre">.env.auth</span></code> and run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>. HTTPS does not lift the refusal.</p>
+<p>A roster entry’s <code class="docutils literal notranslate"><span class="pre">password:</span></code> is that login’s starting password, and it is
+published: <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> is a tracked file, so everyone who can read the
+repository knows it. The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset’s three logins carry one each:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">modules.web_terminals</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">users</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">alice</span>
+<span class="w">        </span><span class="nt">index</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<span class="w">        </span><span class="nt">tier</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">readwrite</span>
+<span class="w">        </span><span class="nt">password</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">alice</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> prints these logins when it finishes, and the key reaches
+nothing a container reads: the build leaves it out of every <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> and
+out of the copy of <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, its variants and login files that each
+image is built from. It is read
+only under <code class="docutils literal notranslate"><span class="pre">auth.method:</span> <span class="pre">password</span></code> and only for a login that has no hash
+yet, so editing or deleting it later changes nothing for an existing login.
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> warns when the key sits on a shared card or under another
+method, where nothing checks it, and refuses a value that is empty or not a
+string (quote a password YAML would read as a number).</p>
+<p>A login that still accepts its published password is refused by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
+once browsers reach the deployment anywhere but this machine:
+<code class="docutils literal notranslate"><span class="pre">external_origin</span></code>, or <code class="docutils literal notranslate"><span class="pre">deploy.fqdn</span></code> when that is unset, names a host other
+than <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code> or <code class="docutils literal notranslate"><span class="pre">localhost</span></code>. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code> for
+each login it names; for a shared card, delete its
+<code class="docutils literal notranslate"><span class="pre">OSPREY_AUTH_PW_HASH_&lt;CARD&gt;</span></code> line from <code class="docutils literal notranslate"><span class="pre">.env.auth</span></code> and run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.
+HTTPS does not lift the refusal. For a real person, leave <code class="docutils literal notranslate"><span class="pre">password:</span></code> off
+the entry.</p>
+<p>A password equal to the username is refused on such an origin as well,
+published or not: it is the pair every OSPREY demo shipped.</p>
+<p>A profile made before the roster key existed declares its demo passwords as
+<code class="docutils literal notranslate"><span class="pre">env.defaults.OSPREY_AUTH_PW_&lt;USER&gt;</span></code>, which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> copied into
+<code class="docutils literal notranslate"><span class="pre">.env</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse such a profile.
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">.</span> <span class="pre">--revalidate</span></code> deletes the defaults for you and leaves the
+roster and <code class="docutils literal notranslate"><span class="pre">.env</span></code> as they are, since both are yours. The <code class="docutils literal notranslate"><span class="pre">.env</span></code> lines keep
+working as the second rule above, so no existing login changes; give each one a
+password of its own with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code> before the deployment
+leaves this machine.</p>
 <p>To change one later, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">alice</span></code> prompts, rewrites that hash
 and ends alice’s sessions — her own card’s, and every
 <a class="reference internal" href="#multi-user-shared-card"><span class="std std-ref">shared-card</span></a> session she opened, since those
