@@ -351,8 +351,8 @@ class _Host:
         return self.receive()
 
     def close(self) -> str:
-        assert self.process.stdin is not None
-        self.process.stdin.close()
+        # communicate() closes stdin itself; closing it first makes Python 3.11's
+        # communicate() flush a closed pipe.
         _, stderr = self.process.communicate(timeout=60)
         self._guard.cancel()
         return stderr
