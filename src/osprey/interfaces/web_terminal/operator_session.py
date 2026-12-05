@@ -1246,10 +1246,9 @@ class OperatorSession:
             logger.warning(
                 "Claude Code is ignoring the permissions.allow list of %s because it is "
                 "not a trusted workspace, so every read-only tool will ask for approval. "
-                'Set projects["%s"].hasTrustDialogAccepted: true in Claude Code\'s '
-                ".claude.json (the web terminal does this at startup on a host).",
+                "The directory to trust is the one the CLI names: %s",
                 self._cwd,
-                Path(self._cwd).resolve(),
+                line,
             )
             return
         logger.debug("Claude Code stderr: %s", line)
