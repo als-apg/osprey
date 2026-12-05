@@ -251,7 +251,7 @@ dependencies = [
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.11.2",
+    "osprey-facility>=2026.12.1",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -1326,9 +1326,9 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.kinds` | kind plug-in
 #   `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled`
 #   `osprey_facility.layers.list` | framework job: `osprey.cli.facility_cmd`
-#   `osprey_facility.layers.mml.configuration` | fork/tool
+#   `osprey_facility.layers.mml.configuration` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.family` | framework job: `osprey.services.channel_finder`
-#   `osprey_facility.layers.mml.generate` | fork/tool
+#   `osprey_facility.layers.mml.generate` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.importer` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.lattice` | fork/tool
 #   `osprey_facility.layers.mml.mapping` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled`
