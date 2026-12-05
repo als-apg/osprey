@@ -634,7 +634,9 @@ Sessions and artifacts
 
 The **Sessions** row lists your sessions, newest first. A session is named
 from your first prompt ("naming…" until the name arrives); ``/clear`` starts a
-new one. Under a session, its artifacts are grouped by day; **Artifacts by** ▸ **Kind**
+new one. The naming model is told the facility's ``name`` and ``description``
+from ``facility/identity.yaml`` (:doc:`/how-to/describe-your-facility`), and
+nothing else about the domain. Under a session, its artifacts are grouped by day; **Artifacts by** ▸ **Kind**
 sorts them into **Runs**, **Plots**, **Trends**, **Tables**, **Documents**,
 **Dashboards**, **Images**, **Data**, plus any kind the deployment registers.
 A script run is one row with a dot for **succeeded**, **failed** or **not
