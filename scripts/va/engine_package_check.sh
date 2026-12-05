@@ -623,7 +623,7 @@ else:
         argv = [runtime, "run", "--rm", "-i", "--network", "none"]
         for mount in route.mounts:
             argv += ["-v", f"{mount}:{mount}:ro"]
-        return argv + [route.image, "python", "-m", "osprey_connectors.simulation.engine_host", "--serve"]
+        return argv + [route.image, "python", "-m", "osprey_connectors.simulation._engine_host", "--serve"]
 
     route = EngineRoute(key=f"{image}@lane-parity", image=image, inventory=inventory,
                         declared={"full_hook": "full-hook-engine"},

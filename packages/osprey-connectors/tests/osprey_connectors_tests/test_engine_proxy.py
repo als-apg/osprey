@@ -43,7 +43,7 @@ from osprey_connectors.simulation.engines import (
     EnginePlugin,
     FacilityDefectError,
     PrepareContractError,
-    _PreparedFacts,
+    PreparedFacts,
 )
 
 ENGINE = "pxfix"
@@ -141,8 +141,8 @@ def _host_argv(site: Path, mode: str) -> list[str]:
         f"""
         import sys
         sys.path.insert(0, {str(site)!r})
-        from osprey_connectors.simulation.engine_host import _main
-        sys.exit(_main([{mode!r}]))
+        from osprey_connectors.simulation._engine_host import main
+        sys.exit(main([{mode!r}]))
         """
     )
     return [sys.executable, "-c", program]
@@ -216,7 +216,7 @@ def test_a_call_runs_in_the_host_and_returns_its_value(engine: Any) -> None:
 def test_prepare_returns_the_prepared_facts(engine: Any) -> None:
     facts = engine.prepare(Path("deck.lat"), None, model="ring")
 
-    assert facts == _PreparedFacts(solve="periodic", length_m=196.0)
+    assert facts == PreparedFacts(solve="periodic", length_m=196.0)
     assert facts.length_m == 196.0
 
 

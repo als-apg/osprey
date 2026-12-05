@@ -5,7 +5,7 @@ answers a declared engine with a :class:`RemoteEngine`: a module whose
 attributes are exactly the names the route's inventory states for it, so
 ``getattr(plugin, name, None)`` and ``isinstance(plugin, EnginePlugin)`` read
 it as they read an engine module. Each function call crosses to the route's
-engine host (:mod:`osprey_connectors.simulation.engine_host`) as one frame,
+engine host (:mod:`osprey_connectors.simulation._engine_host`) as one frame,
 through :class:`EngineHostSession`: one host process per bound route, started
 by the first call and stopped when the route's block exits.
 
@@ -147,7 +147,7 @@ def _rebuild_error(body: Mapping[str, Any], *, engine: str, fn: str) -> Exceptio
 
     Args:
         body: ``{"class", "is", "attrs", "text", "error_text", "traceback"}``,
-            as :func:`~osprey_connectors.simulation.engine_host._error_body`
+            as :func:`~osprey_connectors.simulation._engine_host.error_body`
             writes it.
         engine: The engine called, for the message of an :class:`_EngineHostError`.
         fn: The engine function called.

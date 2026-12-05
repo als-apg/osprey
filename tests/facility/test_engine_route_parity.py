@@ -108,8 +108,8 @@ def _host_argv(site: Path, mode: str) -> list[str]:
         f"""
         import sys
         sys.path.insert(0, {str(site)!r})
-        from osprey_connectors.simulation.engine_host import _main
-        sys.exit(_main([{mode!r}]))
+        from osprey_connectors.simulation._engine_host import main
+        sys.exit(main([{mode!r}]))
         """
     )
     return [sys.executable, "-c", program]

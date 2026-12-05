@@ -345,7 +345,7 @@ declaration, and reads its inventory of registered engines; an image missing a
 declared engine is refused. The build then binds an engine route, and every
 engine call it makes -- the model description, the response check, the fault
 roster -- crosses to one host process in that image
-(``python -m osprey_connectors.simulation.engine_host --serve``), which
+(``python -m osprey_connectors.simulation._engine_host --serve``), which
 exchanges JSON frames over its standard input and output. The image the build
 used is recorded in ``build/engine-packages.json`` beside the render, and
 ``osprey facility`` commands reach the engines in that image through the

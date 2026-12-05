@@ -622,7 +622,7 @@ def test_refuses_a_failed_install_with_its_tail(fake: _FakeRuntime, repo) -> Non
 def test_refuses_an_image_without_an_engine_host(fake: _FakeRuntime, repo) -> None:
     profile = _override(
         fake,
-        (1, "/usr/local/bin/python: No module named osprey_connectors.simulation.engine_host"),
+        (1, "/usr/local/bin/python: No module named osprey_connectors.simulation._engine_host"),
     )
 
     with pytest.raises(EngineImageError) as caught:

@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "OSPREY_DISTRIBUTIONS",
+    "EngineEntry",
     "EngineInventory",
     "EngineRoute",
     "available_engines",
@@ -58,7 +59,7 @@ OSPREY_DISTRIBUTIONS = frozenset({"osprey-framework", "osprey-connectors", "ospr
 
 
 @dataclass(frozen=True)
-class _EngineEntry:
+class EngineEntry:
     """One engine an engine runtime registers.
 
     Attributes:
@@ -96,7 +97,7 @@ class EngineInventory:
     protocol: int
     osprey: str
     connectors: str
-    engines: Mapping[str, _EngineEntry]
+    engines: Mapping[str, EngineEntry]
     names: Mapping[str, tuple[str, ...]]
     values: Mapping[str, Mapping[str, object]]
     registrants: Mapping[str, tuple[str, ...]]
@@ -143,13 +144,13 @@ def parse_inventory(data: Mapping[str, object]) -> EngineInventory:
     protocol = cast("int", _field(data, "protocol", int, where))
     osprey = cast("str", _field(data, "osprey", str, where))
     connectors = cast("str", _field(data, "connectors", str, where))
-    engines: dict[str, _EngineEntry] = {}
+    engines: dict[str, EngineEntry] = {}
     names: dict[str, tuple[str, ...]] = {}
     values: dict[str, Mapping[str, object]] = {}
     for name, raw in _mapping(data.get("engines"), f"{where}: `engines`").items():
         at = f"{where}: engine `{name}`"
         entry = _mapping(raw, at)
-        engines[name] = _EngineEntry(
+        engines[name] = EngineEntry(
             name,
             cast("str", _field(entry, "distribution", str, at)),
             cast("str", _field(entry, "version", str, at)),

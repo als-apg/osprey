@@ -594,7 +594,7 @@ def test_the_routes_host_runs_the_image_offline_with_the_roots_read_only(
         "podman", "run", "--rm", "-i", "--network", "none", "--platform", "linux/amd64",
         "-v", f"{machine}:{machine}:ro",
         "proj-va:latest-engines-x", "python", "-m",
-        "osprey_connectors.simulation.engine_host", "--serve",
+        "osprey_connectors.simulation._engine_host", "--serve",
     ]  # fmt: skip
     assert dict(route.declared) == {ENGINE: DISTRIBUTION}
     assert route.declared_packages == (DISTRIBUTION,)

@@ -30,8 +30,8 @@ from osprey_connectors.simulation.engines import (
     Linear,
     NoInverse,
     PrepareContractError,
+    PreparedFacts,
     Table,
-    _PreparedFacts,
     brho,
     check_inverse,
     curve_from_record,
@@ -354,7 +354,7 @@ def test_prepared_facts_read_solve_and_length():
         engine="pyat",
         model="SR",
     )
-    assert facts == _PreparedFacts(solve="periodic", length_m=12.5)
+    assert facts == PreparedFacts(solve="periodic", length_m=12.5)
 
 
 def test_an_int_length_becomes_a_float():
@@ -364,7 +364,7 @@ def test_an_int_length_becomes_a_float():
 
 
 def test_prepared_facts_are_frozen():
-    facts = _PreparedFacts(solve="periodic", length_m=1.0)
+    facts = PreparedFacts(solve="periodic", length_m=1.0)
     with pytest.raises(AttributeError):
         facts.solve = "single_pass"  # type: ignore[misc]
 

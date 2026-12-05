@@ -275,7 +275,7 @@ def va_image_identity_for_context(
 ENGINE_IMAGE_CONTEXT = Path("var") / "engine-image" / "virtual_accelerator"
 
 #: The module an image runs to answer for the engines it carries.
-_ENGINE_HOST_MODULE = "osprey_connectors.simulation.engine_host"
+_ENGINE_HOST_MODULE = "osprey_connectors.simulation._engine_host"
 
 #: What an image's Python says when it carries no engine host.
 _NO_ENGINE_HOST = re.compile(r"No module named '?osprey_connectors")
@@ -429,7 +429,7 @@ def read_inventory(
     """What *image* registers, as its engine host states it.
 
     Runs ``<runtime> run --rm --network none [--platform p] <image> python -m
-    osprey_connectors.simulation.engine_host --inventory``.
+    osprey_connectors.simulation._engine_host --inventory``.
 
     :param image: The image reference.
     :param platform: The platform to run it under; ``None`` runs natively.
