@@ -129,9 +129,10 @@ Both decisions are logged in ``var/canopy/push-log.jsonl``. Each also answers
 the Publish request the share filed: ``accept`` accepts it, ``reject``
 declines it with your reason, and a line such as
 ``Publish request sp:bob:3f2a9c1e is accepted`` names it.
-A request already answered in the terminal keeps that answer. An answer in the
-terminal does not touch the push, so after declining there, reject the push
-here too. Mark the request live once the rebuilt deployment serves the screen.
+A request already accepted in the terminal keeps that answer. If the request
+was declined in the terminal or withdrawn by its sender, ``accept`` refuses the
+push, names who answered, and adds nothing; reject the push to close it. Mark
+the request live once the rebuilt deployment serves the screen.
 From another directory, put ``--repo ~/my-assistant`` before the verb.
 
 .. note::

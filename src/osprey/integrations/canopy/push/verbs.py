@@ -88,6 +88,7 @@ from .refusals import (
     EXIT_NO_STAGE,
     EXIT_OK,
     EXIT_REPLACED_EXISTS,
+    EXIT_REQUEST_CLOSED,
     EXIT_REVIEWER,
     EXIT_STREAM_CAP,
     EXIT_STREAM_LINK,
@@ -1233,6 +1234,7 @@ def _accept(deployment: Deployment, args: argparse.Namespace, host_ids: tuple[in
     _check_reviewer(deployment, args.reviewer)
     if not _HEX64.fullmatch(args.digest):
         raise Refusal(EXIT_DIGEST_MISMATCH, "--digest is not the 64-hex digest show printed")
+    _refuse_closed_request(deployment, user, rid)
     with deployment_module._ExclusiveLibraryLock(deployment.library):
         deployment_module._check_fresh(deployment)
         stage, request = _load_stage(deployment, user, rid)
@@ -1386,23 +1388,62 @@ def _host_spool(deployment: Deployment) -> Path:
     return directory
 
 
-def _write_publish_outcome(
-    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
-) -> None:
+def _publish_requests(client: Any, user: str, rid: str) -> list[Any]:
+    """The Publish requests *user* filed for the push *rid*: normally one, or none."""
     from osprey.agent_record.contract import Drain
-    from osprey.requests import filing
     from osprey.requests.state import KIND_PUBLISH
     from osprey.requests.submit import read_listing
 
+    listing = read_listing(client, wait=Drain())
+    return [
+        request
+        for request in listing.requests
+        if request.kind == KIND_PUBLISH and request.sender == user and request.subject_key == rid
+    ]
+
+
+def _refuse_closed_request(deployment: Deployment, user: str, rid: str) -> None:
+    """Refuse the accept of a push whose Publish request was declined or withdrawn.
+
+    A waiting request (replied to or not), an accepted one and a live one let the
+    accept go on, as do no request and more than one. So does a record that
+    cannot be read: the accept then goes on as it did before this check, and the
+    outcome write after it reports the record the same way.
+    """
+    from osprey.registry.mcp import request_tool_offered
+    from osprey.requests.state import STATE_DECLINED, STATE_WITHDRAWN
+
+    if not request_tool_offered(deployment.config):
+        return
+    try:
+        with _outcome_record(deployment) as client:
+            found = _publish_requests(client, user, rid)
+    except Exception as exc:  # the record down: accept as before
+        _say(f"the Publish request of {user}/{rid} was not read: {type(exc).__name__}: {exc}")
+        return
+    if len(found) != 1:
+        return
+    request = found[0]
+    if request.state == STATE_DECLINED:
+        lines = [f"Not accepted: request {request.id} was declined by {request.decided_by}."]
+        if request.reason:
+            lines.append(f"Reason: {request.reason}")
+    elif request.state == STATE_WITHDRAWN:
+        lines = [f"Not accepted: request {request.id} was withdrawn by its sender."]
+    else:
+        return
+    lines.append("Nothing was added to the library.")
+    lines.append(f"The push stays pending; reject {user}/{rid} to close it.")
+    raise Refusal(EXIT_REQUEST_CLOSED, *lines)
+
+
+def _write_publish_outcome(
+    deployment: Deployment, user: str, rid: str, outcome: str, reason: str | None
+) -> None:
+    from osprey.requests import filing
+
     with _outcome_record(deployment) as client:
-        listing = read_listing(client, wait=Drain())
-        found = [
-            request
-            for request in listing.requests
-            if request.kind == KIND_PUBLISH
-            and request.sender == user
-            and request.subject_key == rid
-        ]
+        found = _publish_requests(client, user, rid)
         if len(found) != 1:
             many = f"{len(found)} Publish requests name" if found else "no Publish request names"
             _say(f"{many} {user}/{rid}; no request outcome written")

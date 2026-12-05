@@ -27,9 +27,9 @@ host, brought up with a single ``osprey up``.
    want Docker (or Podman) and your model-provider credentials — the
    ``demo`` preset ships the whole block pre-wired.
 
-Two subjects have pages of their own:
+Three subjects have pages of their own:
 
-.. grid:: 1 1 2 2
+.. grid:: 1 1 3 3
    :gutter: 3
 
    .. grid-item-card:: Privilege Tiers
@@ -47,6 +47,14 @@ Two subjects have pages of their own:
 
       Token, open, passwords OSPREY manages or your facility's single sign-on,
       HTTPS, and what happens when someone leaves.
+
+   .. grid-item-card:: Receive and Answer Requests
+      :link: requests
+      :link-type: doc
+      :shadow: md
+
+      Who receives the requests people file, what each answer does, the host
+      command, and the tracker and limits repository.
 
 Single-user is the front door
 =============================
@@ -762,13 +770,6 @@ Related pages
 
       The terminal itself — running it single-user, operating sessions,
       companion panels, and theming.
-
-   .. grid-item-card:: Receive and Answer Requests
-      :link: requests
-      :link-type: doc
-
-      Who receives the requests people file, the host command, the config
-      keys and the tracker mirror.
 
    .. grid-item-card:: Deploy a Project
       :link: ../../deploy-project/index

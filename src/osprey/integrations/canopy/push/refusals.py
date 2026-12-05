@@ -63,6 +63,8 @@ EXIT_EMIT_DIGEST = 61
 EXIT_REPLACED_EXISTS = 62
 EXIT_BAD_REASON = 63
 EXIT_WRITE_FAILED = 64
+#: ``accept`` of a push whose Publish request was declined or withdrawn.
+EXIT_REQUEST_CLOSED = 65
 
 #: The exit code of each grammar code (the names ``request_push`` uses).
 GRAMMAR_EXIT = {

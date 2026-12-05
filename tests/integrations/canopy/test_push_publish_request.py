@@ -428,3 +428,180 @@ def test_a_refused_review_writes_no_outcome(deployment, record, monkeypatch):
     assert code == refusals.EXIT_USAGE
     assert record.opened == []
     assert _host_lines(deployment) == []
+
+
+# ---------------------------------------------------------------------------
+# A declined or withdrawn request refuses the accept
+# ---------------------------------------------------------------------------
+
+
+def _stage_push(deployment: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A checked stage of the push with its report emit stubbed; the digest ``accept`` takes."""
+    _stage, request = accept_harness.stage_bundle(deployment, harness.simple_files())
+    judged = verbs.judge(verbs.scan(harness.library_of(deployment)))
+    report = {
+        "generator": {"schema": "canopy-library-report/1", "canopy_version": "0"},
+        "files": {"digest": verbs._overlay_digest(judged, request), "list": []},
+    }
+    monkeypatch.setattr(verbs, "_emit_report", lambda *_a, **_k: (report, "# md\n"))
+    return accept_harness.digest_for(deployment, request)
+
+
+@pytest.fixture
+def staged(fake, deployment, monkeypatch) -> str:
+    """The real ``_accept`` runs against this stage."""
+    fake.volume(PUSHER)
+    return _stage_push(deployment, monkeypatch)
+
+
+def _real_accept(deployment: Path, digest: str, capsys) -> tuple[int, str, str]:
+    return harness.run(
+        deployment,
+        "accept",
+        f"{PUSHER}/{RID}",
+        "--reviewer",
+        REVIEWER,
+        "--digest",
+        digest,
+        capsys=capsys,
+    )
+
+
+_STAYS = f"The push stays pending; reject {PUSHER}/{RID} to close it."
+
+
+@pytest.mark.parametrize(
+    ("request_fields", "expected"),
+    [
+        (
+            {"state": "declined", "decided_by": "alice", "reason": "duplicates rf/main"},
+            [
+                "Not accepted: request {id} was declined by alice.",
+                "Reason: duplicates rf/main",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
+        (
+            {"state": "declined", "decided_by": "alice", "reason": None},
+            [
+                "Not accepted: request {id} was declined by alice.",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
+        (
+            {"state": "withdrawn", "decided_by": PUSHER},
+            [
+                "Not accepted: request {id} was withdrawn by its sender.",
+                "Nothing was added to the library.",
+                _STAYS,
+            ],
+        ),
+    ],
+    ids=["declined", "declined-no-reason", "withdrawn"],
+)
+def test_a_closed_request_refuses_the_accept_and_changes_nothing(
+    deployment, staged, record, capsys, request_fields, expected
+):
+    request = _publish(**request_fields)
+    record(_client(request))
+    library = harness.library_of(deployment)
+    before = accept_harness.library_files(library)
+
+    code, out, err = _real_accept(deployment, staged, capsys)
+
+    assert code == refusals.EXIT_REQUEST_CLOSED
+    assert err.splitlines() == [f"push: {line.format(id=request['id'])}" for line in expected]
+    assert out == ""
+    # Nothing in the library, nothing logged, nothing written to the request.
+    assert accept_harness.library_files(library) == before
+    assert accept_harness.log_entries(deployment) == []
+    assert accept_harness.replaced_dirs(deployment, PUSHER) == []
+    assert _host_lines(deployment) == []
+
+
+@pytest.mark.parametrize(
+    ("request_fields", "outcome_line"),
+    [
+        ({}, "is accepted"),
+        ({"thread": [{"author": "alice", "at": FILED_AT, "text": "which ring?"}]}, "is accepted"),
+        ({"state": "accepted", "decided_by": "alice"}, "was not updated"),
+        ({"state": "live", "decided_by": "alice", "closed_at": FILED_AT}, "was not updated"),
+    ],
+    ids=["waiting", "replied", "accepted", "live"],
+)
+def test_an_open_or_accepted_request_lets_the_accept_go_on(
+    deployment, staged, record, capsys, request_fields, outcome_line
+):
+    record(_client(_publish(**request_fields)))
+
+    code, _out, err = _real_accept(deployment, staged, capsys)
+
+    assert code == refusals.EXIT_OK, err
+    assert accept_harness.accepted_pairs(deployment) == [(PUSHER, RID)]
+    assert outcome_line in err
+    assert "Not accepted" not in err
+
+
+def test_with_no_request_the_accept_goes_on(deployment, staged, record, capsys):
+    record(_client())
+
+    code, _out, err = _real_accept(deployment, staged, capsys)
+
+    assert code == refusals.EXIT_OK, err
+    assert accept_harness.accepted_pairs(deployment) == [(PUSHER, RID)]
+    assert _host_lines(deployment) == []
+
+
+def test_another_logins_closed_request_does_not_refuse(deployment, staged, record, capsys):
+    record(_client(_publish(sender="alice", state="declined", decided_by="carol")))
+
+    code, _out, err = _real_accept(deployment, staged, capsys)
+
+    assert code == refusals.EXIT_OK, err
+    assert accept_harness.accepted_pairs(deployment) == [(PUSHER, RID)]
+
+
+def test_with_requests_off_a_closed_request_is_not_read(
+    _base_deployment, fake, record, capsys, monkeypatch
+):
+    _configure(_base_deployment, requests_on=False)
+    fake.volume(PUSHER)
+    digest = _stage_push(_base_deployment, monkeypatch)
+    record(_client(_publish(state="declined", decided_by="alice")))
+
+    code, _out, err = _real_accept(_base_deployment, digest, capsys)
+
+    assert code == refusals.EXIT_OK, err
+    assert accept_harness.accepted_pairs(_base_deployment) == [(PUSHER, RID)]
+    assert record.opened == []
+
+
+def test_a_record_that_cannot_be_read_lets_the_accept_go_on(
+    deployment, staged, capsys, monkeypatch
+):
+    @contextmanager
+    def unavailable(_deployment: Any) -> Iterator[Any]:
+        raise RuntimeError("the record did not answer")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(verbs, "_outcome_record", unavailable)
+
+    code, _out, err = _real_accept(deployment, staged, capsys)
+
+    assert code == refusals.EXIT_OK, err
+    assert accept_harness.accepted_pairs(deployment) == [(PUSHER, RID)]
+    assert f"the Publish request of {PUSHER}/{RID} was not read" in err
+    assert f"the Publish request of {PUSHER}/{RID} was not updated" in err
+
+
+def test_reject_of_a_withdrawn_request_is_unchanged(fake, deployment, record, capsys):
+    fake.volume(PUSHER)
+    record(_client(_publish(state="withdrawn", decided_by=PUSHER)))
+
+    code, out, _err = _reject(deployment, capsys)
+
+    assert code == refusals.EXIT_OK
+    assert f"rejected {PUSHER}/{RID}" in out
+    assert accept_harness.log_entries(deployment)[0]["decision"] == "rejected"
