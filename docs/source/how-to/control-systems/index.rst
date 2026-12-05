@@ -37,6 +37,15 @@ real hardware for production.
       with PyAT physics behind the storage-ring lattice channels, so correctors
       move and BPMs respond.
 
+   .. grid-item-card:: Declare an Engine Your Machine Depends On
+      :link: declare-an-engine
+      :link-type: doc
+      :shadow: md
+
+      Install a physics engine OSPREY does not ship into the virtual
+      accelerator's image from ``simulation/engines.yaml``: the three forms,
+      compiled dependencies, the 7-day rule and the trust boundary.
+
    .. grid-item-card:: Switch the Control Target at Run Time
       :link: switch-control-target
       :link-type: doc
@@ -67,6 +76,7 @@ real hardware for production.
    use-connectors
    use-connectors-standalone
    use-virtual-accelerator
+   declare-an-engine
    switch-control-target
    phoebus-bridge
    code-review

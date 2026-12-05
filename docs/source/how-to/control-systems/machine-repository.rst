@@ -19,6 +19,7 @@ What goes where
      facility/                   the machine facts
        identity.yaml  records/  limits.yaml  imported/<layer>/
        vocabulary/  provenance/  simulation/
+       simulation/engines.yaml   the engine packages it declares (optional)
 
    my-deployment/                a deployment
      profile.yml                 states machine: vendor/example-machine/facility
@@ -73,6 +74,53 @@ With ``machine:`` set, ``osprey facility import`` writes into the machine root,
 except the knowledge index, which goes under the deployment's
 ``facility/knowledge/``. Commit the change in the machine repository, then
 the new submodule commit in the deployment.
+
+.. _machine-repository-engine-packages:
+
+Engine packages: the machine's own code
+=======================================
+
+A machine whose models run on an engine OSPREY does not ship declares that
+engine's Python packages in ``simulation/engines.yaml``, under the machine
+root. Each entry is a source directory in the tree (``path:``), a wheel in the
+tree (``wheel:``) or one exact pin from the package index (``requirement:``),
+and may name the Debian packages it needs to compile and to run:
+
+.. code-block:: yaml
+   :caption: facility/simulation/engines.yaml
+
+   packages:
+     - path: engines/tao              # a source directory in the tree
+       system:
+         build: [gfortran]
+         run: [libgfortran5]
+     - requirement: pytao==0.4.1      # one exact pin from the index
+
+The declaration is a machine fact like any other: a mounting deployment needs no
+profile edit to use it, and a change to it, or to a declared package's
+sources, reports the build out of date. ``osprey build`` installs the declared
+packages into the virtual accelerator image and runs every engine call, at
+build time and while serving, inside that image; the ``model_solver`` service
+answers model requests from it (:ref:`compose-model-solver`). The image is the
+one engine runtime: OSPREY never installs a declared engine into the Python
+``osprey`` itself runs in. ``osprey facility`` commands reach the engines in
+the image the last ``osprey build`` recorded, so build once after a declaration
+appears or changes.
+
+**A machine repository with a declaration is no longer data-only.** Without one,
+the repository holds facts that OSPREY reads. With one, ``osprey build`` compiles
+and runs the repository's code and installs the system packages it names, on
+the deploy host and in the image every deployment of the machine serves. The
+trust boundary is the machine repository commit the deployment pins: review a
+change to ``simulation/engines.yaml`` or to a declared source directory as you
+would a change to the deployment's own code, before moving the submodule to
+it.
+
+``osprey build`` refuses, naming ``simulation/engines.yaml``, the entry and the
+fix, a declared path that is missing, not a Python package or outside the
+machine root; a requirement that is not one exact ``==`` pin; a declaration
+whose packages register no engine; and an engine name that collides with one
+OSPREY ships or another declared package registers.
 
 Stops
 =====

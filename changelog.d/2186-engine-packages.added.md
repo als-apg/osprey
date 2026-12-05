@@ -1,0 +1,1 @@
+A deployment declares its own simulation engine packages in `simulation/engines.yaml`. OSPREY installs them into the virtual accelerator image and runs build-time engine calls and model requests there, through the `model_solver` service.
