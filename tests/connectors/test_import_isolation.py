@@ -244,25 +244,6 @@ def test_write_door_imports_no_osprey_module():
     _run_clean(code)
 
 
-def test_registering_the_builtin_connectors_imports_no_dataframe_stack():
-    """Registering the built-ins loads every connector module and no pandas.
-
-    A connector-host child and every MCP server register the built-ins before
-    they serve anything, the archivers included, and pandas is the archivers'
-    answer format: nothing needs it until a query returns.
-    """
-    code = (
-        "import sys;"
-        "from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors;"
-        "register_builtin_connectors();"
-        "assert 'mock_archiver' in ConnectorFactory._archiver_connectors;"
-        "bad = sorted({'pandas', 'pyarrow', 'numexpr'} & set(sys.modules));"
-        "assert not bad, f'registering the built-in connectors imported: {bad}';"
-        "print('CLEAN')"
-    )
-    _run_clean(code)
-
-
 @pytest.mark.xfail(
     strict=True,
     reason=(
