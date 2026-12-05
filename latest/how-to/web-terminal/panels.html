@@ -638,7 +638,7 @@ how it presents itself. <code class="docutils literal notranslate"><span class="
 <strong>+ Add panel</strong> menu, its <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> row and the profile card all show
 it. For a panel you declare, it is the name you give it; for a built-in panel
 it replaces OSPREY’s own wording (<code class="docutils literal notranslate"><span class="pre">LOGBOOK</span></code>, <code class="docutils literal notranslate"><span class="pre">CHANNELS</span></code>, <code class="docutils literal notranslate"><span class="pre">KNOWLEDGE</span></code>,
-<code class="docutils literal notranslate"><span class="pre">CANOPY</span></code>, <code class="docutils literal notranslate"><span class="pre">JUPYTER</span></code>, <code class="docutils literal notranslate"><span class="pre">Health</span></code>), so a facility that calls its logbook
+<code class="docutils literal notranslate"><span class="pre">SCREENS</span></code>, <code class="docutils literal notranslate"><span class="pre">JUPYTER</span></code>, <code class="docutils literal notranslate"><span class="pre">Health</span></code>), so a facility that calls its logbook
 something else says so once:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">web</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">panels</span><span class="p">:</span>
@@ -684,7 +684,7 @@ underneath is left exactly as it was, stays readable, and can still be
 scrolled and clicked, because a slow backend often still serves what is
 loaded. Both clear on the next answer. A panel that has not answered since
 the page loaded keeps its greyed-out entry and does not open.</p>
-<p>This applies to panels that have a health check: Jupyter, CANOPY, Health, and any
+<p>This applies to panels that have a health check: Jupyter, Screens, Health, and any
 URL-backed panel whose entry names a <code class="docutils literal notranslate"><span class="pre">health_endpoint</span></code>.</p>
 <p>Clicking a dimmed entry closes its tile as usual, but the panel cannot be
 opened again until its backend answers.

@@ -88,7 +88,7 @@ how it presents itself. ``label`` is its name: the sidebar row, the tile, the
 **+ Add panel** menu, its ``osprey health`` row and the profile card all show
 it. For a panel you declare, it is the name you give it; for a built-in panel
 it replaces OSPREY's own wording (``LOGBOOK``, ``CHANNELS``, ``KNOWLEDGE``,
-``CANOPY``, ``JUPYTER``, ``Health``), so a facility that calls its logbook
+``SCREENS``, ``JUPYTER``, ``Health``), so a facility that calls its logbook
 something else says so once:
 
 .. code-block:: yaml
@@ -141,7 +141,7 @@ scrolled and clicked, because a slow backend often still serves what is
 loaded. Both clear on the next answer. A panel that has not answered since
 the page loaded keeps its greyed-out entry and does not open.
 
-This applies to panels that have a health check: Jupyter, CANOPY, Health, and any
+This applies to panels that have a health check: Jupyter, Screens, Health, and any
 URL-backed panel whose entry names a ``health_endpoint``.
 
 Clicking a dimmed entry closes its tile as usual, but the panel cannot be

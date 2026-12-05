@@ -1090,7 +1090,7 @@ baked config image each carry their own name.</p></td>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">web.sidecar_ready_timeout_s</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
 <td><p>Seconds the terminal waits for a panel that runs its own server (the
-<strong>JUPYTER</strong> and <strong>CANOPY</strong> tabs) to answer before it greys that tab. The terminal starts
+<strong>JUPYTER</strong> and <strong>SCREENS</strong> tabs) to answer before it greys that tab. The terminal starts
 serving once the panel answers or the wait passes, so a larger value also
 lengthens a start in which the panel fails. A value that is not a
 positive number is refused with a warning, and 60 applies.</p></td>
@@ -1260,8 +1260,9 @@ watcher that can go blind without saying so.</p>
 </section>
 <section id="web-panels-canopy-the-canopy-panel">
 <span id="config-web-panels-canopy"></span><h3><code class="docutils literal notranslate"><span class="pre">web.panels.canopy</span></code> — the CANOPY panel<a class="headerlink" href="#web-panels-canopy-the-canopy-panel" title="Link to this heading">#</a></h3>
-<p>The CANOPY tab is a built-in panel that each web terminal serves from two
-processes of its own, one CANOPY per user (<a class="reference internal" href="../../how-to/web-terminal/canopy.html"><span class="doc">CANOPY</span></a>).
+<p>The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
+two processes of its own, one CANOPY per user
+(<a class="reference internal" href="../../how-to/web-terminal/canopy.html"><span class="doc">CANOPY</span></a>).
 Besides the <code class="docutils literal notranslate"><span class="pre">enabled</span></code> switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel’s processes, so an edit takes effect at the next

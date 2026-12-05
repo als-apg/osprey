@@ -6,7 +6,7 @@ CANOPY
 **CANOPY** shows the machine the way a control-room display does: screens with
 live readbacks, setpoints and buttons, plus **Trace** for archived history, a
 correlation plot and a waveform view. In an OSPREY deployment it is the
-**Canopy** panel in the web terminal's sidebar, and the agent works in it with you: it
+**SCREENS** panel in the web terminal's sidebar, and the agent works in it with you: it
 opens the screen you ask for, arranges tabs, and builds new screens.
 
 .. dropdown:: What You'll Learn
@@ -98,7 +98,7 @@ with CANOPY's Python packages and web pages, built from the canopy repository.
             timeout: 30
             run: '"{python}" -m osprey.integrations.canopy.stage'
 
-4. Run ``osprey build`` and ``osprey up``. The **Canopy** panel is in the
+4. Run ``osprey build`` and ``osprey up``. The **SCREENS** panel is in the
    sidebar.
 
 If ``OSPREY_CANOPY_PAYLOAD`` is unset, the build leaves the panel and its
