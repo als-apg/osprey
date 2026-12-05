@@ -1365,6 +1365,7 @@ as_packages = false
 protected_modules = [
     "osprey_facility.combine",
     "osprey_facility.compute",
+    "osprey_facility.engine_packages",
     "osprey_facility.knowledge_links",
     "osprey_facility.places",
     "osprey_facility.provenance",

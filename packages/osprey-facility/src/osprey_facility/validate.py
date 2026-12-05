@@ -37,7 +37,7 @@ from dataclasses import fields as dataclass_fields
 from functools import cache, cached_property
 from importlib import resources
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from osprey_connectors.settle import declared_tolerance
 from osprey_connectors.simulation import GATED_TYPES, LABELLED_TYPES
@@ -47,6 +47,7 @@ from osprey_facility import (
     DEFAULT_ROLE,
     RECORD_FACTS,
     STILL_ALL,
+    TEXTURE,
     fold_code,
     source_tree,
     wiring_addresses,
@@ -78,6 +79,9 @@ from osprey_facility.seed_files import NOMINAL_FILE, read_numbers, tree_file
 from osprey_facility.sources import Sources, group_families, load_sources
 from osprey_facility.start import START_SPELLINGS, start_error
 
+if TYPE_CHECKING:
+    from osprey_connectors.simulation.engine_runtime import EngineRoute
+
 __all__ = [
     "FACILITY_HEADER",
     "LIMIT_BOUNDS",
@@ -91,6 +95,8 @@ __all__ = [
     "check_records",
     "check_references",
     "check_schema",
+    "engine_missing",
+    "engine_missing_stop",
     "known_classes",
     "limit_records",
     "missing_text",
@@ -784,6 +790,59 @@ def stating_files(
     return every or [fallback]
 
 
+def engine_missing(model: Mapping[str, Any]) -> FacilityBuildError | None:
+    """The ``engine-missing`` stop of a model whose engine the bound route lacks.
+
+    Only while an engine route is bound: with none bound, a reader that finds
+    no engine keeps its own answer. A model naming no engine, or the
+    ``texture`` kind, never stops here.
+
+    Args:
+        model: The model record.
+
+    Returns:
+        The stop; ``None`` when no route is bound, the model names no engine
+        or the ``texture`` kind, or the engine is found.
+    """
+    from osprey_connectors.simulation.engine_runtime import bound_route, lookup_engine
+
+    route = bound_route()
+    name = model.get("engine")
+    if route is None or not isinstance(name, str) or not name or name == TEXTURE:
+        return None
+    if lookup_engine(name) is not None:
+        return None
+    return engine_missing_stop(model, route)
+
+
+def engine_missing_stop(model: Mapping[str, Any], route: EngineRoute | None) -> FacilityBuildError:
+    """The ``engine-missing`` stop of a model whose engine is not found.
+
+    Args:
+        model: The model record.
+        route: The bound engine route; with one, the stop names what it offers.
+    """
+    from osprey_connectors.simulation.engine_runtime import routed_engines
+    from osprey_connectors.simulation.engines import ENGINE_GROUP
+
+    detail = f"engine {model.get('engine')} is not registered under {ENGINE_GROUP}"
+    if route is not None:
+        available = ", ".join(routed_engines(route)) or "none"
+        declared = ", ".join(route.declared_packages) or "none"
+        detail = (
+            f"{detail} on the engine route {route.image}; engines available: {available}; "
+            f"packages declared: {declared}"
+        )
+    return FacilityBuildError(
+        "engine-missing",
+        str(model.get("name")),
+        stating_files(model, None, fallback=source_tree.path("models")),
+        "install the engine's package, or name an engine the environment registers",
+        record_kind="model",
+        detail=detail,
+    )
+
+
 # --- the combined file, indexed ------------------------------------------------------
 
 
@@ -1461,6 +1520,8 @@ class _Records:
         # cannot be coerced, so no value rule runs on them.
         self.broken: set[str] = set()
         self.rosters: dict[str, FaultRoster | None] = {}
+        # Models already stopped as engine-missing by a scenario fault.
+        self.engine_missing: set[str] = set()
 
     def run(self) -> Iterator[FacilityBuildError]:
         from osprey_connectors.simulation.values import coerce
@@ -3487,6 +3548,11 @@ class _Records:
             roster = self._roster(model)
             if roster is not None and roster.refusal is None:
                 yield from map_fault_errors(name, files, model, address, value, roster)
+            elif roster is None and model not in self.engine_missing:
+                missing = engine_missing(self.index.models[model])
+                if missing is not None:
+                    self.engine_missing.add(model)
+                    yield missing
             return
         refused = list(self._value("scenario", name, files, slot, address, value))
         if refused:
