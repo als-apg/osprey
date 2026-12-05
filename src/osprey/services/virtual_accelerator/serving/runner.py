@@ -101,10 +101,12 @@ from pathlib import Path
 from queue import Empty
 from typing import TYPE_CHECKING, Any
 
-from lume.variables import StrVariable
+from lume.variables import NDVariable, StrVariable
 from lume_pva_apg.runner import Runner
+from p4p import Value
 from p4p.server.thread import SharedPV
 
+from osprey.services.virtual_accelerator.serving.array_put import filled, miscount
 from osprey.services.virtual_accelerator.serving.health import write_document
 from osprey.services.virtual_accelerator.serving.model_rpc import REPLY_TYPE, RPC_PV
 from osprey.services.virtual_accelerator.serving.model_rpc_handler import (
@@ -1046,7 +1048,57 @@ class ModelRunner(Runner):
         """Queue an item; a put the driver is handing on is closed in the record by its pass."""
         if self._put_recorder is not None:
             done = self._put_recorder.enqueue(values, done)
+        cause = self._array_miscount(values)
+        if cause is not None:
+            # Refused here: the pass gives a PVAccess array its channel's shape
+            # before the model sees it, and one that cannot take it ends the pass.
+            LOG.warning("Put refused: %s", cause)
+            if done is not None:
+                done(cause)
+            return
         super()._enqueue(values, done, reset, **kwargs)
+
+    def _array_miscount(self, values: dict[str, Any]) -> str | None:
+        """Why a PVAccess array among ``values`` cannot be held by its channel, if one cannot."""
+        for name, item in values.items():
+            value = item.get("value") if isinstance(item, dict) else item
+            if not isinstance(value, Value):
+                continue
+            variable = self.model.supported_variables.get(name)
+            shape = getattr(variable, "shape", None)
+            if not isinstance(variable, NDVariable) or shape is None or len(shape) != 1:
+                continue
+            try:
+                raw = value["value"]
+            except (KeyError, TypeError):
+                continue
+            cause = miscount(raw, shape[0])
+            if cause is not None:
+                return f"{name}: {cause}"
+        return None
+
+    def _clamp_write(self, variable: Any, value: Any) -> Any:
+        """The stock clamp, after a short put to a numeric array is filled to its length.
+
+        Both wires call this where a put enters the server, before it is
+        queued and before it is echoed, so the model and the client are given
+        the one value. A PVAccess put is filled through its ``value`` field,
+        in place, as the stock clamp works.
+        """
+        shape = getattr(variable, "shape", None)
+        if isinstance(variable, NDVariable) and shape is not None and len(shape) == 1:
+            if isinstance(value, Value):
+                try:
+                    raw = value["value"]
+                except (KeyError, TypeError):
+                    raw = None
+                else:
+                    whole = filled(raw, shape[0], variable.dtype)
+                    if whole is not raw:
+                        value["value"] = whole
+            else:
+                value = filled(value, shape[0], variable.dtype)
+        return super()._clamp_write(variable, value)
 
     def _ca_native_type(self, reason: str) -> dict[str, Any] | None:
         """The type and element count the Channel Access record ``reason`` is served with."""
