@@ -27,7 +27,9 @@ from osprey.deployment.wheel_build import (
     DEPLOYMENT_PACKAGES_DIRNAME,
     FRAMEWORK_DISTRIBUTION,
     DeploymentPackage,
+    refuse_dependency_engines_static,
     refuse_named_twice,
+    refuse_unfit_engine_wheels,
     refuse_unshipped_apps,
     refuse_unshipped_kinds,
 )
@@ -1089,6 +1091,35 @@ def _plan_project_venv(
         deployment_packages=packages,
         lock_constraints=source_lock_constraints(osprey_spec) if osprey_spec is not None else None,
     )
+
+
+def refuse_declared_engine_inputs(profile: Any, declaration: Any, root: Path) -> None:
+    """Refuse what is statically wrong with the environment beside declared engines.
+
+    Judged with the project environment's other inputs and before the build
+    touches a container runtime: a declared wheel the virtual-accelerator image
+    cannot install, and a local ``dependencies`` entry that registers an engine
+    (the engine image is the one engine runtime). Nothing runs; an index entry
+    is judged once the venv has resolved it
+    (:func:`~osprey.deployment.wheel_build.refuse_dependency_engines_installed`).
+
+    Args:
+        profile: The parsed build profile.
+        declaration: The machine's engine declaration
+            (:class:`osprey_facility.engine_packages.EngineDeclaration`); ``None``
+            refuses nothing.
+        root: The deployment root a relative ``dependencies`` entry is read from.
+
+    Raises:
+        FacilityBuildError: A declared wheel unfit for the image.
+        BuildProfileError: A local ``dependencies`` entry registering an engine.
+    """
+    if declaration is None:
+        return
+    from .build_profile_load import config_image_platform
+
+    refuse_unfit_engine_wheels(declaration, config_image_platform(profile.config))
+    refuse_dependency_engines_static(list(profile.dependencies or []), root)
 
 
 def source_lock_constraints(osprey_spec: str) -> str | None:

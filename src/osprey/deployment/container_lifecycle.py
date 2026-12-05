@@ -83,6 +83,7 @@ from osprey.deployment.errors import (
     DeploymentRecordError,
     DeployStepFailedError,
     DevModeUnavailableError,
+    EngineImageError,
     NoRenderedBuildError,
     ServicesNotRunningError,
 )
@@ -2312,6 +2313,98 @@ def _compose_build_selection(
             if str(name) not in build:
                 build.append(str(name))
     return ComposeBuildSelection(build=tuple(build), held=held)
+
+
+#: The variable every service on the virtual accelerator's image reads its image from.
+_VA_IMAGE_VAR = "OSPREY_VA_IMAGE"
+
+#: A rendered ``image:`` compose refuses to start without: ``${NAME:?message}``.
+_IMAGE_REQUIRED_LINE = re.compile(r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*):\?[^}]*\}")
+
+
+def _check_engine_images(
+    config: dict, compose_files: Sequence[str | Path], repo_root: Path | str, env: Mapping[str, str]
+) -> None:
+    """Refuse a start whose VA-image services run an image without the declared engines.
+
+    A deployment that declares engine packages runs them in the virtual
+    accelerator's image alone, and its build records the engines in
+    ``build/engine-packages.json``. Every service whose rendered ``image:`` reads
+    ``OSPREY_VA_IMAGE`` — the virtual accelerator and live stand-in instances, the
+    archiver recorder, ``model_solver`` — runs that image or an override of it,
+    resolved here as compose resolves it: the start environment first, then the
+    ``.env`` chain, an empty value counting as unset.
+
+    The image a buildable service builds under its own rendered default is the
+    build's to answer for, and so is every service running that same image;
+    every other one — an override, an instance's own image, anything on a
+    prebuilt host — is pulled when absent and checked once
+    (:func:`~osprey.deployment.engine_image.check_declared_engines`). Without a
+    record nothing is checked.
+
+    :param config: Loaded deploy config.
+    :param compose_files: The rendered compose documents handed to compose.
+    :param repo_root: The compose project directory, holding ``build/`` and ``.env``.
+    :param env: The environment the start hands compose.
+    :raises EngineImageError: When the record is unreadable, or an image cannot
+        be had or does not carry a declared engine.
+    """
+    from osprey.deployment.engine_image import ENGINE_RECORD_FILE, check_declared_engines
+
+    root = Path(repo_root)
+    record_file = root / BUILD_DIRNAME / ENGINE_RECORD_FILE
+    if not record_file.exists():
+        return
+    try:
+        record = json.loads(record_file.read_text(encoding="utf-8"))
+        declared = {str(name): str(dist) for name, dist in record["engines"].items()}
+        source = str(record.get("source") or "the engine declaration")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise EngineImageError(
+            f"{BUILD_DIRNAME}/{ENGINE_RECORD_FILE}, which names the engines this "
+            "deployment's images must carry, is unreadable",
+            "run `osprey build`, then re-run `osprey up`",
+        ) from None
+
+    value = env.get(_VA_IMAGE_VAR) or merge_chain(root).get(_VA_IMAGE_VAR) or ""
+    prebuilt = _resolve_prebuilt_images(config)
+    built: set[str] = set()
+    others: list[str] = []
+    for compose_file in compose_files:
+        path = Path(compose_file)
+        services = rendered_compose_services(path if path.is_absolute() else root / path)
+        for service in (services or {}).values():
+            line = service.get("image") if isinstance(service, Mapping) else None
+            if not isinstance(line, str):
+                continue
+            defaulted = _IMAGE_OVERRIDE_LINE.fullmatch(line)
+            if defaulted is not None and defaulted["name"] == _VA_IMAGE_VAR:
+                image = value or defaulted["default"]
+                if (
+                    not prebuilt
+                    and isinstance(service.get("build"), Mapping)
+                    and image == defaulted["default"]
+                ):
+                    built.add(image)
+                    continue
+            elif (required := _IMAGE_REQUIRED_LINE.fullmatch(line)) is not None and required[
+                "name"
+            ] == _VA_IMAGE_VAR:
+                if not value:
+                    continue  # compose refuses the start itself, naming the variable
+                image = value
+            else:
+                continue
+            if image not in others:
+                others.append(image)
+
+    checked = [image for image in others if image not in built]
+    if not checked:
+        return
+    runtime = get_runtime_command(config)[0]
+    platform = resolve_image_platform(config)
+    for image in checked:
+        check_declared_engines(image, declared, platform=platform, runtime=runtime, source=source)
 
 
 #: Env-var spellings for "on" and "off", matching the other framework switches.
@@ -6849,6 +6942,11 @@ def _start_stack(
         web_terminals_enabled=web_terminals_enabled,
         compose_files=compose_files,
     )
+
+    # Every service on the virtual accelerator's image must run one that carries
+    # the engines this deployment declares. Ahead of the branch below, so the
+    # web-terminal start is checked as the plain one is, and ahead of any build.
+    _check_engine_images(config, compose_files, repo_root, env)
 
     # Fail-fast web-terminal preflight (render + credential gate)
     # BEFORE the minutes-long image build below: a deploy that is doomed to

@@ -85,7 +85,8 @@ command body, so ``osprey --help`` does not load them.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -97,6 +98,7 @@ from .phase_reporter import current_reporter
 from .repo_resolver import PROFILE_FILENAME, repo_option
 
 if TYPE_CHECKING:
+    from osprey.deployment.engine_image import BoundEngines
     from osprey.facility.bundled import Classification
     from osprey_facility.records import FacilityRecords
     from osprey_facility.roots import FacilityRoots
@@ -110,6 +112,10 @@ def facility() -> None:
 
     A profile that states machine: reads machine facts from that root and keeps
     only knowledge/, ariel/ and benchmarks/ under facility/.
+
+    A machine that declares engine packages in simulation/engines.yaml has its
+    engine calls made in the virtual accelerator image the last osprey build
+    recorded; run osprey build first, and again after the declaration changes.
     """
 
 
@@ -229,7 +235,6 @@ def _build_in_memory(
     import tempfile
 
     from osprey.registry.scenario_servers import check_scenario_servers
-    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
     from osprey_facility.build import LATER_STAGES
     from osprey_facility.layers.mml.response_check import check_responses
@@ -258,7 +263,7 @@ def _build_in_memory(
     )
     from .templates.manager import TemplateManager
 
-    repo_root = deployment_root(repo)
+    repo_root = _deployment_root(ctx, repo)
     profile_path = repo_root / PROFILE_FILENAME
 
     # The mirror guard checks the deployment's project/ before anything is
@@ -291,76 +296,81 @@ def _build_in_memory(
 
     facility_dir = roots.machine
     content_dir = _content_dir(roots)
-    result = run_stages(
-        facility_dir,
-        project_name=name,
-        later=LATER_STAGES,
-        content_dir=content_dir,
-        judges_kinds=_judges_kinds(build_profile, content_dir),
-        extra_checks=(check_scenario_servers,),
-    )
-    if not result.ok:
-        report_errors(result.errors)
-        ctx.exit(1)
-    report_warnings(result.validated.warnings)
-    document = result.validated.document
-    if document is None:
-        raise RuntimeError("the stages ran clean without producing the document")
+    # Every engine call below — the stages, the response check and the views —
+    # reaches a declared engine in the image the last build recorded; nothing is
+    # built here. With nothing declared this binds nothing and calls no container.
+    with _recorded_engines(ctx, repo_root, resolved, roots, project_name=name) as engines:
+        result = run_stages(
+            facility_dir,
+            project_name=name,
+            later=LATER_STAGES,
+            content_dir=content_dir,
+            judges_kinds=_judges_kinds(build_profile, content_dir),
+            extra_checks=(check_scenario_servers,),
+        )
+        if not result.ok:
+            report_errors(result.errors)
+            ctx.exit(1)
+        report_warnings(result.validated.warnings)
+        document = result.validated.document
+        if document is None:
+            raise RuntimeError("the stages ran clean without producing the document")
 
-    try:
-        responses = check_responses(facility_dir, document)
-    except (OSError, ValueError) as error:
-        fail("The response check cannot run.", str(error))
-        ctx.exit(1)
-    if not report_responses(responses):
-        ctx.exit(1)
+        try:
+            responses = check_responses(facility_dir, document)
+        except (OSError, ValueError) as error:
+            fail("The response check cannot run.", str(error))
+            ctx.exit(1)
+        if not report_responses(responses):
+            ctx.exit(1)
 
-    build_dir = _render_zones(repo_root, name).build_dir
-    shared = _SharedRenderInputs(
-        repo_root=repo_root,
-        build_dir=build_dir,
-        runtime_root=None,
-        # No wheel is built here, so a listed package's kind is found in its
-        # project file.
-        project_deps=list(
-            _plan_project_venv(
-                build_profile,
-                install=False,
-                listed_kinds=_listed_kinds(build_profile, repo_root),
-            ).extra_deps
-        ),
-        skip_deps=True,
-        manager=TemplateManager(),
-        graph_indexes={},
-        graph_facts_reported=set(),
-        model_facts_reported=set(),
-        facility=document,
-        facility_sha256=facility_digest(facility_dir, content_dir=content_dir),
-        profile_overlays=overlays,
-        facility_roots=roots,
-    )
-    # The render narrates what it builds on stdout; that narration is the
-    # build's, so it is captured and dropped here and only trouble, which goes
-    # to stderr, is printed.
-    try:
-        with (
-            current_reporter().out().capture(),
-            tempfile.TemporaryDirectory(prefix="osprey-facility-") as scratch,
-        ):
-            render_dir = _render_project(
-                shared,
-                resolved,
-                profile_path=profile_path,
-                project_name=name,
-                output_dir=Path(scratch),
-                deployment=False,
-                progress=lambda *_args: None,
-                repair=False,
-            )
-            rendered = _rendered_config(render_dir) if read_config else {}
-    except (BuildProfileError, ValueError) as error:
-        fail("The profile does not render.", str(error))
-        ctx.exit(1)
+        build_dir = _render_zones(repo_root, name).build_dir
+        shared = _SharedRenderInputs(
+            repo_root=repo_root,
+            build_dir=build_dir,
+            runtime_root=None,
+            # No wheel is built here, so a listed package's kind is found in its
+            # project file.
+            project_deps=list(
+                _plan_project_venv(
+                    build_profile,
+                    install=False,
+                    listed_kinds=_listed_kinds(build_profile, repo_root),
+                ).extra_deps
+            ),
+            skip_deps=True,
+            manager=TemplateManager(),
+            graph_indexes={},
+            graph_facts_reported=set(),
+            model_facts_reported=set(),
+            facility=document,
+            facility_sha256=facility_digest(facility_dir, content_dir=content_dir),
+            profile_overlays=overlays,
+            facility_roots=roots,
+            engines=engines,
+        )
+        # The render narrates what it builds on stdout; that narration is the
+        # build's, so it is captured and dropped here and only trouble, which goes
+        # to stderr, is printed.
+        try:
+            with (
+                current_reporter().out().capture(),
+                tempfile.TemporaryDirectory(prefix="osprey-facility-") as scratch,
+            ):
+                render_dir = _render_project(
+                    shared,
+                    resolved,
+                    profile_path=profile_path,
+                    project_name=name,
+                    output_dir=Path(scratch),
+                    deployment=False,
+                    progress=lambda *_args: None,
+                    repair=False,
+                )
+                rendered = _rendered_config(render_dir) if read_config else {}
+        except (BuildProfileError, ValueError) as error:
+            fail("The profile does not render.", str(error))
+            ctx.exit(1)
     return _InMemoryBuild(
         repo_root=repo_root,
         document=document,
@@ -657,6 +667,96 @@ def import_group() -> None:
 
     A profile that states machine: imports into that machine root instead.
     """
+
+
+def _deployment_root(ctx: click.Context, repo: Path | None) -> Path:
+    """The deployment repo *repo* selects, as :func:`osprey.repo_retired.deployment_root` finds it.
+
+    A directory outside every deployment that holds an engine declaration —
+    a machine repository's checkout, or a facility tree with no profile beside
+    it — is refused naming the declaration: its engines run in the image a
+    deployment's build records, so only a deployment can reach them. Without
+    a declaration the repo-not-found error stands.
+    """
+    from osprey.repo_retired import deployment_root
+
+    from .repo_resolver import RepoNotFoundError
+
+    try:
+        return deployment_root(repo)
+    except RepoNotFoundError as error:
+        declaration = _declaration_outside(error.searched_from)
+        if declaration is None:
+            raise
+        fail(
+            "No deployment profile reaches these engines.",
+            f"{declaration} declares engine packages, and no {PROFILE_FILENAME} encloses it: "
+            "a declared engine runs in the image a deployment's build records.",
+            "run inside a deployment directory (the one holding "
+            f"{PROFILE_FILENAME}), or point --repo at it",
+        )
+        ctx.exit(1)
+        raise  # pragma: no cover - ctx.exit raises
+
+
+def _declaration_outside(searched_from: Path) -> Path | None:
+    """The engine declaration at or above *searched_from*, or ``None``.
+
+    Each directory from *searched_from* up is read as a machine root, then as
+    a repo holding a ``facility/`` tree; the first declaration found is the one.
+    """
+    from osprey import repo_layout
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    facility = repo_layout.entry("facility").path
+    for candidate in (searched_from, *searched_from.parents):
+        for root in (candidate, candidate / facility):
+            if (root / DECLARATION_FILE).is_file():
+                return root / DECLARATION_FILE
+    return None
+
+
+@contextmanager
+def _recorded_engines(
+    ctx: click.Context,
+    repo_root: Path,
+    resolved: LoadedProfile,
+    roots: FacilityRoots,
+    *,
+    project_name: str | None = None,
+) -> Iterator[BoundEngines | None]:
+    """Bind the declared engines to the image the last build recorded, for the block.
+
+    Through :func:`~osprey.deployment.engine_image.bind_declared_engines` with
+    ``use_recorded_image``: nothing is built. With nothing declared under the
+    machine root this yields ``None`` and calls no container runtime, and the
+    profile's ``project_name`` is not read. A record that is missing, or that
+    was made for another declaration, is refused with its remedy and exits 1
+    through *ctx*.
+    """
+    from osprey.deployment.engine_image import bind_declared_engines
+    from osprey.deployment.errors import EngineImageError
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    from .precondition_refusal import render_precondition_refusal
+
+    if not (roots.machine / DECLARATION_FILE).is_file():
+        yield None
+        return
+    name = project_name if project_name is not None else _project_name(resolved, repo_root)
+    try:
+        with bind_declared_engines(
+            repo_root,
+            resolved.profile,
+            roots,
+            project_name=name,
+            dev_mode=False,
+            use_recorded_image=True,
+        ) as engines:
+            yield engines
+    except EngineImageError as refusal:
+        render_precondition_refusal(refusal)
+        ctx.exit(1)
 
 
 def _main_profile(repo_root: Path) -> tuple[LoadedProfile, tuple[Path, ...]]:
@@ -992,25 +1092,27 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
       - The sub-machine's simulator model loaded, so THERING holds its
         lattice; the export refuses without it.
     """
-    from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
     from osprey_facility.errors import FacilityUsageError, MappingProblems
     from osprey_facility.layers.mml.importer import import_mml as run_import
     from osprey_facility.layers.mml.mapping import MAPPING_FILE, MappingError
 
-    repo_root = deployment_root(repo)
+    repo_root = _deployment_root(ctx, repo)
     try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
+        resolved = _main_profile(repo_root)[0]
+        roots = _facility_roots(resolved, repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
-
-    _replace_or_refuse(ctx, "mml", roots, repo_root)
     facility_dir = roots.machine
 
+    # The seeds reach a declared engine in the image the last build recorded;
+    # it is bound before the tree is touched, so a refusal changes nothing.
     try:
-        for path in run_import(list(exports), facility_dir, echo=click.echo):
-            report(f"wrote {_shown(path, repo_root)}")
+        with _recorded_engines(ctx, repo_root, resolved, roots):
+            _replace_or_refuse(ctx, "mml", roots, repo_root)
+            for path in run_import(list(exports), facility_dir, echo=click.echo):
+                report(f"wrote {_shown(path, repo_root)}")
     except MappingProblems as stop:
         raise MappingProblems(Path(_shown(stop.path, repo_root)), stop.problems) from None
     except FacilityUsageError as error:
