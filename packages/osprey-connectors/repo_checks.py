@@ -113,6 +113,33 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.composite.WriteRefusedError": (
         "a caller reads which channel a refused write names"
     ),
+    "osprey_connectors.simulation.engine_runtime.EngineEntry": (
+        "a caller of EngineInventory builds it from entries of this type"
+    ),
+    "osprey_connectors.simulation.engine_runtime.EngineInventory": (
+        "the coming framework engine-image code reads an engine runtime's inventory "
+        "in this type; the epic removes this entry once that code lands"
+    ),
+    "osprey_connectors.simulation.engine_runtime.OSPREY_DISTRIBUTIONS": (
+        "the coming framework wheel build tells OSPREY's own distributions from an "
+        "engine's with it; the epic removes this entry once that code lands"
+    ),
+    "osprey_connectors.simulation.engine_runtime.bound_route": (
+        "the coming osprey-facility and framework engine code reads the bound route "
+        "with it; the epic removes this entry once that code lands"
+    ),
+    "osprey_connectors.simulation.engine_runtime.engine_route": (
+        "the coming framework engine-image code binds an engine runtime's route with "
+        "it; the epic removes this entry once that code lands"
+    ),
+    "osprey_connectors.simulation.engine_runtime.parse_inventory": (
+        "the coming framework engine-image code reads an image's inventory with it; "
+        "the epic removes this entry once that code lands"
+    ),
+    "osprey_connectors.simulation.engine_runtime.routed_engines": (
+        "the coming osprey-facility engine code names the engines a route serves "
+        "with it; the epic removes this entry once that code lands"
+    ),
     "osprey_connectors.simulation.engines.Calibration": (
         "an engine names a wiring record's curve in this type"
     ),
@@ -130,6 +157,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
         "an out-of-tree engine reads the optional names it may add"
+    ),
+    "osprey_connectors.simulation.engines.PreparedFacts": (
+        "prepared_facts returns this type; a caller reads its solve and length"
     ),
     "osprey_connectors.simulation.engines.REST_MASS_GEV": (
         "an out-of-tree engine reads the electron rest mass it computes rigidity with"

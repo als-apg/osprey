@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +25,6 @@ import pytest
 from lume.model import LUMEModel
 from lume.variables import ScalarVariable, Variable
 
-from osprey_connectors.simulation import composite as composite_module
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.view import SCHEMAS
 from tests._simulator_view import view_channel, write_scenarios_view
@@ -89,18 +89,21 @@ def _build(model: str, wiring: Any, deck: Any, settings: Any, active: Any = None
 
 
 _STUB = SimpleNamespace(build=_build)
+#: The module name the ``stub`` engine's entry point loads :data:`_STUB` from.
+_STUB_MODULE = "_osprey_cli_stub_engine"
 
 
 def register_stub_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Serve engine ``stub`` from this module in the composite's entry-point lookup."""
+    """Register this module's ``stub`` engine beside every engine this Python registers."""
+    monkeypatch.setitem(sys.modules, _STUB_MODULE, _STUB)
     real = importlib.metadata.entry_points
+    stub = importlib.metadata.EntryPoint(name="stub", value=_STUB_MODULE, group=ENGINE_GROUP)
 
     def entry_points(**selection: Any) -> Any:
-        if selection == {"group": ENGINE_GROUP, "name": "stub"}:
-            return [SimpleNamespace(load=lambda: _STUB)]
-        return real(**selection)
+        found = importlib.metadata.EntryPoints((*real(), stub))
+        return found.select(**selection) if selection else found
 
-    monkeypatch.setattr(composite_module, "metadata", SimpleNamespace(entry_points=entry_points))
+    monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
 
 def write_simulator_view(
