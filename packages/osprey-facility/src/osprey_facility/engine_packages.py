@@ -144,7 +144,7 @@ class EngineDeclaration:
         for package in self.packages:
             where = self.root / package.spec
             if package.form == "path":
-                for rel, file in _package_files(where):
+                for rel, file in package_files(where):
                     _fold(sha, f"path:{package.spec}:{rel}", file.read_bytes())
             elif package.form == "wheel":
                 _fold(sha, f"wheel:{package.spec}", where.read_bytes())
@@ -427,7 +427,7 @@ def _pairs(root: Path, specs: list[str]) -> tuple[tuple[str, Path], ...]:
     return tuple(seen.items())
 
 
-def _package_files(where: Path) -> Iterator[tuple[str, Path]]:
+def package_files(where: Path) -> Iterator[tuple[str, Path]]:
     """Every file of a source package, sorted, VCS metadata and bytecode left out."""
     found: list[tuple[str, Path]] = []
     for directory, dirnames, filenames in os.walk(where):
