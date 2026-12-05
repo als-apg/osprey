@@ -2331,7 +2331,15 @@ LANES: tuple[Lane, ...] = (
             )
         ),
     ),
-    Lane("deploy-e2e", "containers", ("src/osprey/**",)),
+    Lane(
+        "deploy-e2e",
+        "containers",
+        (
+            "src/osprey/**",
+            "scripts/va/engine_package_check.sh",
+            "tests/e2e/test_engine_package_lane.py",
+        ),
+    ),
     *(
         _e2e(
             "dispatch-stack-e2e",

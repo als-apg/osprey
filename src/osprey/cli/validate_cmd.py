@@ -57,6 +57,26 @@ def profile_file_at(target: Path) -> Path:
     return target.resolve()
 
 
+def _refuse_engine_declaration(build_profile: Any, machine: Path, root: Path) -> None:
+    """Refuse what is statically wrong with the machine's engine declaration.
+
+    Nothing is refused when the machine declares no engine package.
+
+    Raises:
+        FacilityBuildError: A malformed declaration or entry, or an unfit wheel.
+        click.UsageError: A local ``dependencies`` entry registers an engine.
+    """
+    from osprey_facility.engine_packages import read_declaration
+
+    from .build_environment import refuse_declared_engine_inputs
+
+    declaration = read_declaration(machine)
+    try:
+        refuse_declared_engine_inputs(build_profile, declaration, root)
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
+
+
 def _reject_unknown_layer_keys(profile_file: Path) -> None:
     """Refuse a login file spelling a key not legal in its kind.
 
@@ -191,6 +211,12 @@ def check_profile_file(profile_file: Path) -> None:
         from osprey_facility.retired import refuse_retired
 
         refuse_retired(facility_roots.machine, facility_roots.content)
+
+    # The engine packages the machine declares, judged as the build judges them
+    # before it runs any engine: the declaration's own refusals, a declared wheel
+    # the VA image cannot install, and a local dependency smuggling an engine into
+    # the project image. Static only — no engine is called and no container started.
+    _refuse_engine_declaration(build_profile, facility_roots.machine, root_dir)
 
     # The multi-user web stack the profile declares, judged on the config the
     # build would render — the `config:` block with the `deploy:` block's

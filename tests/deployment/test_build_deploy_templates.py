@@ -153,3 +153,34 @@ def test_every_referenced_render_is_a_host_side_build_unit(
         # A tier render is built from its own file in the repo's `tiers/`.
         assert unit["build_profile"] == f"tiers/{unit['render']}.yml"
         assert (EXEMPLAR_DIR / unit["build_profile"]).is_file()
+
+
+def test_a_declaring_pipeline_builds_only_the_engine_image(
+    exemplar: dict[str, Any], exemplar_deploy: DeployConfig, tmp_path: Path
+) -> None:
+    """Declaring engine packages adds the VA engine image, and no render image.
+
+    The images stage then builds the virtual accelerator's image the render
+    recorded; the web-terminal renders stay the deploy host's to build.
+    """
+    import shutil
+
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    profile_dir = tmp_path / PROJECT_NAME
+    shutil.copytree(EXEMPLAR_DIR, profile_dir)
+    declaration = profile_dir / "facility" / DECLARATION_FILE
+    declaration.parent.mkdir(parents=True, exist_ok=True)
+    declaration.write_text("packages:\n  - pyat==0.6.1\n", encoding="utf-8")
+    context = build_ci_context(exemplar, exemplar_deploy, profile_dir, PROJECT_NAME, FROZEN_VERSION)
+    jobs = {
+        name: body
+        for name, body in yaml.safe_load(render(CI_TEMPLATES[exemplar_deploy.ci], context)).items()
+        if isinstance(body, dict)
+    }
+    engine_job = jobs["image:virtual_accelerator"]
+    text = yaml.safe_dump(engine_job)
+    for token in ["web-terminal", *_exemplar_tiers()]:
+        assert token not in text, f"the engine image job references {token!r}"
+    # The render job builds the engine image, never a render image.
+    assert "web-terminal" not in yaml.safe_dump(jobs["render-build"])

@@ -19,7 +19,9 @@ column is exactly ``corrector_delta``.
 The engine solves in a child process launched by the executor's sandbox runner,
 so a solve holding the interpreter neither blocks the server nor outlives the
 executor's timeout: the child is killed at the timeout and the call is refused
-naming the model.
+naming the model. A model whose engine the deployment declares in
+``simulation/engines.yaml`` is solved by the deployment's ``model_solver``
+service; the child asks it, under the same timeout.
 """
 
 from __future__ import annotations
@@ -61,6 +63,9 @@ TOOL_NAME = "model_response_matrix"
 
 #: The solve reads the machine's model only.
 _EXECUTION_MODE = "readonly"
+
+#: The remedy for a model solver the child could not ask.
+_START_SOLVER = "Start the deployment with `osprey up` so model_solver runs."
 
 #: The unit statement every result carries.
 _UNIT = "each entry is a readback change in its hardware unit per setpoint change in its own"
@@ -169,8 +174,10 @@ async def model_response_matrix(
         When the engine refuses the request, the call is refused with the
         engine's text; when the facility file is defective, it is refused
         with the rebuild remedy; when the whole request has no solve, it
-        fails with the engine's text. Any other engine error is a failure
-        carrying its stderr.
+        fails with the engine's text; when the ``model_solver`` that solves a
+        declared engine's model cannot be asked, it fails naming the service
+        and ``osprey up``. Any other engine error is a failure carrying its
+        stderr.
     """
     from osprey.mcp_server.python_executor import executor
     from osprey.mcp_server.python_executor.tools._execution_gates import (
@@ -187,8 +194,17 @@ async def model_response_matrix(
         _refuse("no rendered config.yml to read the model from", "Run `osprey build`.")
     request = resolve_model_request(model, correctors, render_root=Path(config_dir), kind=kind)
 
+    try:
+        timeout_s = executor._read_config()["timeout"]
+    except ValueError as exc:
+        make_error(
+            "execution_error",
+            f"the solve of {request.model} could not start: {exc}",
+            ["Fix the python_executor settings in config.yml."],
+            details={"model": request.model},
+        )
     result = await executor.execute_code(
-        code=_child_script(request),
+        code=_child_script(request, timeout_s=timeout_s),
         execution_mode=_EXECUTION_MODE,
         description=f"{TOOL_NAME} {request.model}",
         tool=TOOL_NAME,
@@ -218,6 +234,13 @@ async def model_response_matrix(
             "execution_error",
             f"the response of {request.model} has no solve: {line['refused']}",
             [],
+            details={"model": request.model},
+        )
+    if line.get("cause") == "service":
+        make_error(
+            "execution_error",
+            f"the response of {request.model} was not solved: {line['refused']}",
+            [_START_SOLVER],
             details={"model": request.model},
         )
     if "refused" in line:

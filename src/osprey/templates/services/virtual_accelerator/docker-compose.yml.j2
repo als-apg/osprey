@@ -13,10 +13,6 @@
     way. With none declared it emits nothing and this file renders exactly
     as it did before the axis existed. -#}
 {%- import "services/_env_axis.j2" as hostenv -%}
-{#- The site's build settings — a proxy CA, pip's bypass list, an internal
-    package index — are rendered by the shared macro rather than spelled out
-    per template, so every image OSPREY builds is handed the same set. -#}
-{%- import "services/_site_image_args.j2" as site -%}
 {#- The own-image build gate, elected once across the instances below. -#}
 {%- import "services/_own_image.j2" as own -%}
 {#- The INSTANCE axis. An instance is one soft-IOC container — one simulated
@@ -122,7 +118,7 @@ services:
 {%- if not loop.first %}
 {% endif %}
   {{ instance }}:
-    image: ${OSPREY_VA_IMAGE:-{{ svc.image | default(osprey_images.va) }}}
+    image: ${OSPREY_VA_IMAGE:-{{ svc.image | default(va_image.tag) }}}
 {#- ONE instance owns the build, the first whose own image is the one OSPREY
     builds: two services building one tag race each other. An instance naming
     any other image carries no build, so compose pulls and runs it as named
@@ -140,14 +136,17 @@ services:
       context: ./build/services/virtual_accelerator
       dockerfile: Dockerfile
       args:
-        OSPREY_VERSION: "{{ osprey_version | default('') }}"
-        OSPREY_PROJECT_NAME: "{{ osprey_labels.project_name }}"
-{{- site.build_args(site_image_build_args | default({})) }}
-{% if dev_mode | default(false) %}
-        OSPREY_DEV: "1"
+{#- The VA image's build args, one `NAME: "VALUE"` line each, in the order
+    the identity holds them: osprey.deployment.engine_image.VAImageIdentity is
+    their one home, shared with the builds that run outside compose. #}
+{%- for name, value in va_image.build_args.items() if name not in ("OSPREY_DEV", "OSPREY_PIP_PRE") %}
+        {{ name }}: {{ value | string | tojson }}
+{%- endfor %}
+{% if "OSPREY_DEV" in va_image.build_args %}
+        OSPREY_DEV: {{ va_image.build_args.OSPREY_DEV | tojson }}
 {% endif %}
-{%- if osprey_pip_pre | default(false) %}
-        OSPREY_PIP_PRE: "1"
+{%- if "OSPREY_PIP_PRE" in va_image.build_args %}
+        OSPREY_PIP_PRE: {{ va_image.build_args.OSPREY_PIP_PRE | tojson }}
 {%- endif %}
 {%- endif %}
 {%- if loop.first %}

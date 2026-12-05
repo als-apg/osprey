@@ -1390,3 +1390,80 @@ def _parse_env_var_name(value: Any, label: str, problems: list[str]) -> str | No
         )
         return None
     return value
+
+
+def declared_engine_serving_errors(
+    config: Mapping[str, Any], records: Any, declared: Mapping[str, str]
+) -> list[str]:
+    """Refuse a served model on a declared engine that the simulator runs in process.
+
+    A declared engine runs only in the virtual accelerator's image, so a model
+    on one cannot be served by the simulator in the agent's own Python. Each
+    connector target the rendered ``control_system:`` section configures is
+    typed as the factory types it (:func:`osprey_connectors.types.resolve_target`
+    and :func:`osprey_connectors.types.resolve_serving`): a section stating no
+    type is the simulator in process, and a target that selects the virtual
+    accelerator is in process when its ``serving`` leaf says so.
+
+    Args:
+        config: The rendered ``config.yml``, as a mapping.
+        records: The build's facility records
+            (:class:`osprey_facility.records.FacilityRecords`).
+        declared: Each declared engine name, with the distribution declaring it.
+
+    Returns:
+        One message per served model on a declared engine, when any target
+        serves the simulator in process; empty otherwise.
+    """
+    from osprey_connectors.honesty import target_section
+    from osprey_connectors.types import (
+        configured_targets,
+        resolve_control_system_type,
+        resolve_serving,
+        resolve_target,
+    )
+    from osprey_facility.engine_packages import DECLARATION_FILE
+    from osprey_facility.served import resolve_served
+
+    if not declared:
+        return []
+    section = config.get(_CONTROL_SYSTEM_KEY)
+    section = section if isinstance(section, dict) else {}
+    in_process: list[str] = []
+    for target in configured_targets(section):
+        try:
+            connector_type = resolve_target(section, target)
+        except ValueError:
+            continue
+        if connector_type != VIRTUAL_ACCELERATOR:
+            continue
+        own = resolve_control_system_type(section) == VIRTUAL_ACCELERATOR
+        typed = section if own else target_section(section, VIRTUAL_ACCELERATOR)
+        try:
+            venue = resolve_serving(typed)
+        except ValueError:
+            continue
+        if venue != IN_PROCESS:
+            continue
+        if not section.get("type"):
+            in_process.append(f"`{target}` (control_system states no type)")
+        else:
+            in_process.append(f"`{target}` ({SERVING_KEY}: {IN_PROCESS})")
+    if not in_process:
+        return []
+
+    served = set(resolve_served(config, records))
+    errors: list[str] = []
+    for model in records.of_kind("model"):
+        name = str(model.get("id"))
+        engine = model.get("engine")
+        if name not in served or engine not in declared:
+            continue
+        errors.append(
+            f"model {name!r} runs on engine {engine!r}, which {declared[engine]} declares in "
+            f"{DECLARATION_FILE}, and control target {', '.join(in_process)} runs the simulator "
+            "in process, in the agent's own Python, where a declared engine never runs.\n"
+            "        Serve the virtual accelerator: deploy it (a `virtual_accelerator:` block) "
+            f"and set `{SERVING_KEY}: served`, or leave the model out of `simulation.models`."
+        )
+    return errors

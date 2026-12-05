@@ -76,7 +76,9 @@ def model_response_matrix(
     is resolved as the ``model_response_matrix`` tool resolves it (each
     corrector stepped by the model's measurement-file ``corrector_delta``,
     converted to its hardware unit) and solved by the same child script, run
-    in a child interpreter that is killed at ``timeout_s``.
+    in a child interpreter that is killed at ``timeout_s``. A model whose
+    engine the deployment declares in ``simulation/engines.yaml`` is solved
+    by the deployment's ``model_solver`` service, which the child asks.
 
     Args:
         model: A served deck model.
@@ -101,8 +103,9 @@ def model_response_matrix(
             names the kind, the argument, the model or the file), or by the
             engine.
         TimeoutError: The solve did not finish within ``timeout_s``.
-        RuntimeError: The request has no solve, or the child ended without a
-            result.
+        RuntimeError: The request has no solve, the child ended without a
+            result, or the ``model_solver`` that solves a declared engine's
+            model cannot be reached (start it with ``osprey up``).
     """
     from osprey.simulation.model_request import (
         UNSOLVED_KEY,
@@ -116,7 +119,7 @@ def model_response_matrix(
     request = resolve_model_request(model, correctors, render_root=root, kind=kind)
     try:
         done = subprocess.run(
-            [sys.executable, "-c", child_script(request)],
+            [sys.executable, "-c", child_script(request, timeout_s=timeout_s)],
             capture_output=True,
             text=True,
             timeout=timeout_s,
@@ -138,6 +141,11 @@ def model_response_matrix(
         )
     if line.get("cause") == "solve":
         raise RuntimeError(f"the response of {request.model} has no solve: {line['refused']}")
+    if line.get("cause") == "service":
+        raise RuntimeError(
+            f"the response of {request.model} was not solved: {line['refused']}; "
+            "start the deployment's model_solver with `osprey up`"
+        )
     if "refused" in line:
         raise ValueError(f"the response of {request.model} was refused: {line['refused']}")
     row_positions, column_positions = line_positions(line)

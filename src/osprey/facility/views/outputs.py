@@ -6,6 +6,9 @@ receives the same outputs through :func:`render_facility_outputs`, the only
 writer of them::
 
     <render root>/facility.json    the facility file, byte-equal in every render
+    <render root>/engine-packages.json
+                                   the engine image record, when the machine
+                                   declares engine packages
     <render root>/data/<view>/     each view of :data:`osprey.facility.views.VIEWS`
                                    the render's config asks for
 
@@ -33,6 +36,7 @@ from osprey_facility.build import FacilityDocument
 from osprey_facility.render import copy_checked, write_facility_file
 
 if TYPE_CHECKING:
+    from osprey.deployment.engine_image import BoundEngines
     from osprey.facility.views import View, ViewInputs
 
 #: What one build's renders have written of each view, keyed on what the view
@@ -55,6 +59,7 @@ def render_facility_outputs(
     built_databases: dict[str, Path] | None = None,
     views_written: WrittenViews | None = None,
     content_dir: Path | None = None,
+    engines: BoundEngines | None = None,
 ) -> list[Path]:
     """Write the facility outputs of one render.
 
@@ -80,6 +85,9 @@ def render_facility_outputs(
             file nor the files a view copies, which a build does not change.
         content_dir: The content root when mounted, the source of the
             deployment's files a view copies; ``None`` means ``facility_dir``.
+        engines: The declared engines the build bound; their record
+            (:func:`osprey.deployment.engine_image.write_engine_record`) is
+            written beside the facility file. ``None`` writes none.
 
     Each view whose predicate is false is named on stderr, one line each, once
     per build, unless a selector picks it from among its alternatives: a view
@@ -109,6 +117,11 @@ def render_facility_outputs(
     target = render_dir / FACILITY_FILE
     write_facility_file(target, doc)
     written = [target]
+    if engines is not None:
+        from osprey.deployment.engine_image import ENGINE_RECORD_FILE, write_engine_record
+
+        write_engine_record(render_dir, engines.image, engines.declaration, dict(rendered_config))
+        written.append(render_dir / ENGINE_RECORD_FILE)
     for view in views.VIEWS:
         carried, reason = view.written_when(inputs)
         if carried:
@@ -128,8 +141,8 @@ def _write_view(
     """Write one view into a render, or copy it from an earlier render of the build.
 
     The writer is handed the config keys it reads and nothing else, and a view
-    written from the same keys, the same served models and the same engine
-    registry is the same bytes; its notes were printed by the render that wrote
+    written from the same keys, the same served models, the same engine
+    registry and the same bound engine route is the same bytes; its notes were printed by the render that wrote
     it, and the build prints each once. A copy writes the files, and makes their
     directories, in the order the writer did: a directory lists its entries in
     the order they were made on some filesystems, and the build manifest takes
@@ -138,6 +151,7 @@ def _write_view(
     from importlib import metadata
 
     from osprey.facility.views import VIEWS_DIR, config_read
+    from osprey_connectors.simulation.engine_runtime import bound_route
 
     inputs = replace(inputs, rendered_config=config_read(inputs.rendered_config, view.reads))
     root = render_dir / VIEWS_DIR / view.path
@@ -148,6 +162,7 @@ def _write_view(
         tuple(inputs.served),
         json.dumps(inputs.rendered_config, default=repr),
         metadata.entry_points,
+        bound_route(),
     )
     files = views_written.get(key)
     if files is not None:

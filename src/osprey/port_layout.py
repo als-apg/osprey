@@ -218,6 +218,9 @@ LAYOUT: tuple[PortSlot, ...] = (
     # The server fleet service: serves each target's liveness snapshot, read-only,
     # on loopback (``osprey.server_fleet_connection`` resolves its URL).
     PortSlot("server_fleet", 84, "services", "services.server_fleet.port"),
+    # The model solver: a declared engine's model responses, solved on the VA
+    # image, on loopback (``osprey.services.model_solver`` resolves its URLs).
+    PortSlot("model_solver", 85, "services", "services.model_solver.port"),
     # Virtual-accelerator instance n >= 2, at index n - 2. Instance 1 is the
     # Channel Access exception and is not in the block at all.
     PortSlot("va_standin", 90, "services", "services.live_standin.port"),
