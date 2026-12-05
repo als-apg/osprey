@@ -201,9 +201,62 @@ The chat and the terminal run the same Claude Code version, the one
 is not installed, the server log says which one to install; see
 :doc:`/getting-started/installation`.
 
-While a turn runs in the chat, **Send** becomes **Stop**. A message entered
-meanwhile waits above the composer and is sent when the turn ends; **Interrupt
-and ask now** ends the turn and sends it at once.
+.. _web-terminal-chat-queue:
+
+Sending a message while the agent works
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+While a turn runs in the chat, **Send** becomes **Stop** and the composer
+stays open. A message entered meanwhile is queued: it waits above the
+composer, one row per message, until the agent takes it in.
+
+- **When it is sent.** The agent takes a queued message in after the tool
+  calls it is running, inside the same turn. If the turn makes no further
+  tool call, the agent answers the message in a turn of its own right after.
+- **While a card waits.** A question, an approval or a plan card holds the
+  turn, so a queued message is sent after the decision on the card. Enter in
+  the composer queues the message; it never answers the card.
+- **Taking it back.** The **x** on a row returns that message to the composer,
+  until the agent has it.
+- **Sending it now.** The button on the first row ends the turn and has the
+  agent answer the queue next. It names what that does to a waiting card:
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 30 35 35
+
+     * - The turn waits on
+       - The row reads
+       - The button
+     * - nothing (the agent works)
+       - *Queued · sent after the current step*
+       - **Interrupt and ask now**
+     * - a question
+       - *Queued · sent after the question is answered*
+       - **Interrupt and ask now** (declines the question)
+     * - an approval
+       - *Queued · sent after the decision on the card*
+       - **Deny and send**
+     * - a plan
+       - *Queued · sent after the decision on the plan*
+       - **Keep planning and send**
+
+- **Stop.** **Stop** ends the turn without sending the queue: the queued
+  messages return to the composer.
+- **Slash commands.** A slash command is not queued. It stays in the composer
+  and a notice says it runs between turns; send it when the agent has
+  finished.
+
+The queue belongs to the session, not to the browser tab. It survives a
+reload, shows in every tab you have on that session, and a message can be
+taken back from any of them. Another operator's queue is never shown to you.
+
+A message the agent never took in is kept and shown as *Not sent · the turn
+ended first*, with **Send** and the **x**. That happens when the agent
+process ends or is restarted with messages still queued: a switch to the
+terminal, a logout, a restart of the web terminal. The message is still
+there when you come back to the session. It is not sent on its own: it goes
+out when you press **Send**.
 
 Clearing a conversation
 ~~~~~~~~~~~~~~~~~~~~~~~

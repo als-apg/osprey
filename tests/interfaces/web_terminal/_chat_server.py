@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from claude_agent_sdk import TextBlock, ThinkingBlock, ToolUseBlock
+from claude_agent_sdk import TextBlock, ThinkingBlock, ToolUseBlock, UserMessage
 from fastapi import Request
 
 from osprey.agent_runner.project_paths import claude_project_dir
@@ -63,6 +63,11 @@ ASK_RESULTS: list = []
 # it) so it never leaks a previous test's event loop.
 _RELEASE_GATE = asyncio.Event()
 
+# Every prompt the fake agent took in, in the order it took them in. A prompt
+# queued behind a running response is in ``OBSERVED_PROMPTS`` from the moment it
+# is written and here only once the response reaches a point where it reads it.
+DELIVERED_PROMPTS: list[str] = []
+
 # Default reply for an unregistered prompt: one line of text, then terminate.
 _DEFAULT_PLAN: list[tuple] = [("text", "ok"), ("result",)]
 
@@ -82,6 +87,7 @@ def _reset_fake_state() -> None:
     global _RELEASE_GATE
     PLANS.clear()
     OBSERVED_PROMPTS.clear()
+    DELIVERED_PROMPTS.clear()
     ASK_RESULTS.clear()
     _PTY_SPAWNS.clear()
     _CLIENTS.clear()
@@ -104,12 +110,22 @@ class _FakeSDKClient:
                         until the operator answers the card, and records the
                         answer in ``ASK_RESULTS``
       ("system", sub)   a system message
-      ("gate",)         block until POST /__test__/release
+      ("gate",)         block until POST /__test__/release, as a running tool
+                        call does until its result
+      ("wait",)         block until POST /__test__/release with no tool call
+                        behind it, as the agent does while it writes its answer
       ("hang",)         block until the reader is cancelled (Stop tests)
       ("await_interrupt") block until interrupt() (Stop → clean terminal)
       ("result",)       a terminal ResultMessage; ("result", is_error, sid)
                         names the transcript it reports, as a ``/clear``
                         turn's result names the conversation the child moved to
+
+    A prompt written while a response is in flight waits, as it does in the
+    CLI. The response takes every waiting prompt in after an ``ask`` or a
+    ``gate`` step, the two that stand for a tool call ending, and echoes each as
+    the CLI does under ``--replay-user-messages``. Prompts still waiting at the
+    result are answered by a response of their own, which replays the plan of
+    the last of them. ``cancel_async_message`` takes a waiting prompt back.
 
     The real ``ClaudeAgentOptions`` the client was constructed with are kept as
     ``options``: they are what ``OperatorSession.start`` chose between
@@ -123,7 +139,12 @@ class _FakeSDKClient:
         # Bound to the server loop (constructed inside session.start()).
         self._interrupted = asyncio.Event()
         # The session-long reader calls receive_response before any prompt is sent.
-        self._pending: asyncio.Queue[str] = asyncio.Queue()
+        self._pending: asyncio.Queue[list[tuple[str | None, str]]] = asyncio.Queue()
+        # Prompts written while a response is in flight: (uuid, text), oldest first.
+        self._waiting: list[tuple[str | None, str]] = []
+        self._responding = False
+        # The control channel the runner reaches for the CLI's own requests.
+        self._query = SimpleNamespace(_send_control_request=self._control)
         _CLIENTS.append(self)
 
     async def __aenter__(self):
@@ -134,19 +155,49 @@ class _FakeSDKClient:
         self.open = False
         return False
 
-    async def query(self, prompt: str) -> None:
-        OBSERVED_PROMPTS.append(prompt)
-        self._interrupted.clear()
-        self._pending.put_nowait(prompt)
+    async def query(self, prompt) -> None:
+        if isinstance(prompt, str):
+            sent: list[tuple[str | None, str]] = [(None, prompt)]
+        else:
+            sent = [(m.get("uuid"), m["message"]["content"]) async for m in prompt]
+        for message_id, text in sent:
+            OBSERVED_PROMPTS.append(text)
+            if self._responding:
+                self._waiting.append((message_id, text))
+            else:
+                self._responding = True
+                self._interrupted.clear()
+                self._pending.put_nowait([(message_id, text)])
+
+    async def _control(self, request: dict) -> dict:
+        if request.get("subtype") != "cancel_async_message":
+            return {}
+        kept = [entry for entry in self._waiting if entry[0] != request.get("message_uuid")]
+        cancelled = len(kept) != len(self._waiting)
+        self._waiting = kept
+        return {"cancelled": cancelled}
+
+    def _take_in(self, prompts: list[tuple[str | None, str]]) -> list:
+        """The echoes of *prompts*, each now taken in by the agent."""
+        DELIVERED_PROMPTS.extend(text for _id, text in prompts)
+        return [UserMessage(content=text, uuid=message_id) for message_id, text in prompts]
 
     async def interrupt(self) -> None:
         self._interrupted.set()
 
     async def receive_response(self):
-        prompt = await self._pending.get()
-        plan = PLANS.get(prompt, _DEFAULT_PLAN)
+        prompts = await self._pending.get()
+        for echo in self._take_in(prompts):
+            yield echo
+        plan = PLANS.get(prompts[-1][1], _DEFAULT_PLAN)
         for step in plan:
             kind = step[0]
+            if kind == "result" and self._waiting:
+                # The CLI answers what still waits in a response of its own.
+                self._pending.put_nowait(self._waiting)
+                self._waiting = []
+            elif kind == "result":
+                self._responding = False
             if kind == "text":
                 yield assistant_message([TextBlock(step[1])])
             elif kind == "thinking":
@@ -162,9 +213,17 @@ class _FakeSDKClient:
                     tool_use_id=tool_use_id, suggestions=[], decision_reason=None
                 )
                 ASK_RESULTS.append(await self.options.can_use_tool(tool, tool_input, context))
+                waiting, self._waiting = self._waiting, []
+                for echo in self._take_in(waiting):
+                    yield echo
             elif kind == "system":
                 yield system_message(step[1])
             elif kind == "gate":
+                await _RELEASE_GATE.wait()
+                waiting, self._waiting = self._waiting, []
+                for echo in self._take_in(waiting):
+                    yield echo
+            elif kind == "wait":
                 await _RELEASE_GATE.wait()
             elif kind == "hang":
                 await asyncio.Event().wait()  # blocks until the task is cancelled
