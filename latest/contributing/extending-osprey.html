@@ -483,7 +483,11 @@ compare what you read back against what was sent. That way your connector
 confirms a write exactly as every other one does. Register it with
 <code class="docutils literal notranslate"><span class="pre">ConnectorFactory.register_control_system</span></code>, or ship it as an
 <code class="docutils literal notranslate"><span class="pre">osprey.registry.base.ConnectorRegistration</span></code> passed to
-<code class="docutils literal notranslate"><span class="pre">osprey.registry.helpers.extend_framework_registry</span></code>. Pinning test:
+<code class="docutils literal notranslate"><span class="pre">osprey.registry.helpers.extend_framework_registry</span></code>. A deployment then
+selects it by that name in <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code>. The controls server loads
+the registry’s connectors and passes their names to its connector-host child,
+which imports each class by its module path, so the module must be installed
+where the child runs. Pinning test:
 <code class="docutils literal notranslate"><span class="pre">tests/connectors/test_connector_factory.py</span></code>. What every connector owes its
 callers is <a class="reference internal" href="../reference/contracts/connectors.html"><span class="doc">Connector Contracts</span></a>; deployers point a project
 at yours in <a class="reference internal" href="../how-to/control-systems/use-connectors.html"><span class="doc">Use Connectors</span></a>.</p>

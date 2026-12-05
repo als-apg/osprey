@@ -851,6 +851,38 @@ converges, so every create call can afford to.</p>
 </dl>
 </dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.factory.ConnectorFactory.registered_control_system_paths">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">registered_control_system_paths</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.registered_control_system_paths"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.registered_control_system_paths" title="Link to this definition">#</a></dt>
+<dd><p>Those of <em>names</em> this process registered beyond the built-ins, by dotted class path.</p>
+<p>Built-in names are left out, whatever class holds them here, and so are
+dotted names and names not registered here: any process resolves those
+itself, or fails on them alike.</p>
+<p>A connector-host child registers only the built-ins, so its parent
+hands it the name it is to build this way in the init frame
+(see <code class="xref py py-mod docutils literal notranslate"><span class="pre">osprey_connectors.ipc._host</span></code>). Only that name: another
+registration of the parent’s may not import in the child.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict[str, str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.factory.ConnectorFactory.register_control_system_paths">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">register_control_system_paths</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">paths</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/factory.html#ConnectorFactory.register_control_system_paths"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.factory.ConnectorFactory.register_control_system_paths" title="Link to this definition">#</a></dt>
+<dd><p>Register each control-system name in <em>paths</em> to the class its dotted path names.</p>
+<p>The inverse of <a class="reference internal" href="#osprey_connectors.factory.ConnectorFactory.registered_control_system_paths" title="osprey_connectors.factory.ConnectorFactory.registered_control_system_paths"><code class="xref py py-meth docutils literal notranslate"><span class="pre">registered_control_system_paths()</span></code></a>, run by a
+connector-host child. A name already registered is replaced.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – An entry is not a short name and a dotted path, or the
+    path names no <code class="docutils literal notranslate"><span class="pre">ControlSystemConnector</span></code> subclass.</p>
+</dd>
+</dl>
+</dd></dl>
+
 </dd></dl>
 
 <dl class="py function">
@@ -2413,6 +2445,8 @@ block are both covered.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.ConnectorFactory.create_service"><code class="docutils literal notranslate"><span class="pre">ConnectorFactory.create_service()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.ConnectorFactory.list_control_systems"><code class="docutils literal notranslate"><span class="pre">ConnectorFactory.list_control_systems()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.ConnectorFactory.list_archivers"><code class="docutils literal notranslate"><span class="pre">ConnectorFactory.list_archivers()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.ConnectorFactory.registered_control_system_paths"><code class="docutils literal notranslate"><span class="pre">ConnectorFactory.registered_control_system_paths()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.ConnectorFactory.register_control_system_paths"><code class="docutils literal notranslate"><span class="pre">ConnectorFactory.register_control_system_paths()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.factory.register_builtin_connectors"><code class="docutils literal notranslate"><span class="pre">register_builtin_connectors()</span></code></a></li>

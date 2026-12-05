@@ -1564,6 +1564,13 @@
             <span class="n">init</span><span class="p">[</span><span class="s2">&quot;config_file&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_config_file</span>
         <span class="k">if</span> <span class="n">readonly</span><span class="p">:</span>
             <span class="n">init</span><span class="p">[</span><span class="s2">&quot;execution_mode&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">READONLY</span>
+        <span class="c1"># The type to build, when this process&#39;s registry added it: the child</span>
+        <span class="c1"># loads no registry.</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.factory</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConnectorFactory</span>
+
+        <span class="n">registered</span> <span class="o">=</span> <span class="n">ConnectorFactory</span><span class="o">.</span><span class="n">registered_control_system_paths</span><span class="p">([</span><span class="n">connector_type</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">registered</span><span class="p">:</span>
+            <span class="n">init</span><span class="p">[</span><span class="s2">&quot;connectors&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">registered</span>
 
         <span class="k">def</span><span class="w"> </span><span class="nf">failure</span><span class="p">(</span><span class="n">stage</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ConnectorHostStartError</span><span class="p">:</span>
             <span class="n">phases</span> <span class="o">=</span> <span class="n">marks</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">spawned_at</span><span class="p">)</span> <span class="k">if</span> <span class="n">stage</span> <span class="o">==</span> <span class="n">STAGE_INIT</span> <span class="k">else</span> <span class="p">()</span>

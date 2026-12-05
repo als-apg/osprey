@@ -442,7 +442,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">importlib</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Mapping</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Literal</span><span class="p">,</span> <span class="n">TypeVar</span>
 
@@ -1021,6 +1021,52 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">list_archivers</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;List available archiver connector types.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_archiver_connectors</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span></div>
+
+
+<div class="viewcode-block" id="ConnectorFactory.registered_control_system_paths">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.factory.ConnectorFactory.registered_control_system_paths">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">registered_control_system_paths</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Those of *names* this process registered beyond the built-ins, by dotted class path.</span>
+
+<span class="sd">        Built-in names are left out, whatever class holds them here, and so are</span>
+<span class="sd">        dotted names and names not registered here: any process resolves those</span>
+<span class="sd">        itself, or fails on them alike.</span>
+
+<span class="sd">        A connector-host child registers only the built-ins, so its parent</span>
+<span class="sd">        hands it the name it is to build this way in the init frame</span>
+<span class="sd">        (see :mod:`osprey_connectors.ipc._host`). Only that name: another</span>
+<span class="sd">        registration of the parent&#39;s may not import in the child.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">registered</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_control_system_connectors</span>
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="n">name</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">registered</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="vm">__module__</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">registered</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">registered</span> <span class="ow">and</span> <span class="s2">&quot;.&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">name</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_BUILTIN_CONTROL_SYSTEMS</span>
+        <span class="p">}</span></div>
+
+
+<div class="viewcode-block" id="ConnectorFactory.register_control_system_paths">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.factory.ConnectorFactory.register_control_system_paths">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">register_control_system_paths</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">paths</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Register each control-system name in *paths* to the class its dotted path names.</span>
+
+<span class="sd">        The inverse of :meth:`registered_control_system_paths`, run by a</span>
+<span class="sd">        connector-host child. A name already registered is replaced.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: An entry is not a short name and a dotted path, or the</span>
+<span class="sd">                path names no ``ControlSystemConnector`` subclass.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">paths</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">name</span> <span class="ow">or</span> <span class="s2">&quot;.&quot;</span> <span class="ow">in</span> <span class="n">name</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;registered control system name </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> is not a short name&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="s2">&quot;.&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">path</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;registered control system </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">: </span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2"> is not a dotted path&quot;</span>
+                <span class="p">)</span>
+            <span class="bp">cls</span><span class="o">.</span><span class="n">register_control_system</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">_dotted_class</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">_control_system_class</span><span class="p">))</span></div>
 </div>
 
 
