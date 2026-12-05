@@ -25,7 +25,9 @@ this deployment is pointed at:
   whose prober will not start is a server whose roster reports fewer rows, and
   one whose reconciler will not start is a server the header chip's buttons do
   not reach — either is a far better outcome than a controls server that will
-  not start at all, and neither may cost the other.
+  not start at all, and neither may cost the other. The lifespan also starts
+  the **connector warm-up**: the control-system connector is resolved in the
+  background, so the first tool call does not wait for a connector to be built.
 
 Usage:
     python -m osprey.mcp_server.control_system
@@ -33,6 +35,8 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -51,6 +55,12 @@ _prober: Any = None
 #: started. Held beside the prober, for the same reason and with the same
 #: lifetime: both belong to this server process's lifespan.
 _reconciler: Any = None
+
+
+#: The connector warm-up, or ``None`` when none is running. Held beside the
+#: other two for the same reason: it needs a running loop, so the lifespan
+#: starts it and :func:`stop_connector_warm_up` ends it.
+_warm_up: asyncio.Task[None] | None = None
 
 
 def get_endpoint_prober() -> Any:
@@ -151,19 +161,65 @@ async def stop_session_control() -> None:
         logger.debug("Error stopping the session-control reconciler (ignored)", exc_info=True)
 
 
+def start_connector_warm_up() -> asyncio.Task[None] | None:
+    """Start resolving the control-system connector, without waiting for it.
+
+    The first tool call otherwise pays for building the connector: the imports
+    of a control-system client or of the simulator's model stack, and the
+    connect. Started here, that runs while the client is still listing tools,
+    and a call that arrives before it is done waits on the same creation (see
+    :meth:`ControlSystemContext.warm_control_system`, which never raises).
+
+    Returns:
+        The running warm-up, or ``None`` when it could not be started. Guarded
+        like the prober and the reconciler: a server with no warm-up builds its
+        connector on the first call, as it always did.
+    """
+    global _warm_up
+
+    if _warm_up is not None:
+        return _warm_up
+    try:
+        from osprey.mcp_server.control_system.server_context import get_server_context
+
+        _warm_up = asyncio.create_task(get_server_context().warm_control_system())
+    except Exception:
+        logger.warning(
+            "Could not start the connector warm-up; the first tool call builds the connector",
+            exc_info=True,
+        )
+        return None
+    return _warm_up
+
+
+async def stop_connector_warm_up() -> None:
+    """End the warm-up, if it is still running. Never raises."""
+    global _warm_up
+
+    warm_up, _warm_up = _warm_up, None
+    if warm_up is None:
+        return
+    warm_up.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await warm_up
+
+
 @asynccontextmanager
 async def _lifespan(_server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     """Own the things that need a running event loop.
 
-    The connector-host child is deliberately NOT started here: a deployment
-    that never switches targets serves its tools from the in-process connector
-    and spawns nothing, and the supervisor is created on first use.
+    The connector is resolved here as the first tool call would resolve it,
+    without being waited for. A deployment that never switches targets serves
+    its tools from the in-process connector and spawns nothing; one that does
+    brings its first connector-host child up.
     """
     await start_background()
     await start_session_control()
+    start_connector_warm_up()
     try:
         yield {}
     finally:
+        await stop_connector_warm_up()
         await stop_session_control()
         await stop_background()
         try:

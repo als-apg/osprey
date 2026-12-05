@@ -7,11 +7,12 @@ active scenario set. An address outside the view is refused.
 
 """
 
+from __future__ import annotations
+
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors._contract_types import ContractAny
@@ -33,6 +34,8 @@ from osprey_connectors.simulation.series import epoch_seconds_array
 from osprey_connectors.simulation.view import SimulatorView, ViewSchemaError
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from osprey_connectors.simulation.archive import ArchiveComposite
 
 logger = get_logger("mock_archiver_connector")
@@ -145,7 +148,7 @@ class MockArchiverConnector(ArchiverConnector):
         self._archive = archive
         self._state_signature = signature
 
-    def _current(self) -> "ArchiveComposite":
+    def _current(self) -> ArchiveComposite:
         """The archive composite, rebuilt when the active set changed since the last read."""
         if self._archive is None:
             raise RuntimeError("mock archiver is not connected")
@@ -154,7 +157,7 @@ class MockArchiverConnector(ArchiverConnector):
         assert self._archive is not None
         return self._archive
 
-    def _require(self, channels: list[str]) -> "ArchiveComposite":
+    def _require(self, channels: list[str]) -> ArchiveComposite:
         archive = self._current()
         served = set(archive.addresses)
         for channel in channels:
@@ -205,6 +208,8 @@ class MockArchiverConnector(ArchiverConnector):
             ValueError: ``processing`` other than ``"raw"`` is requested for a
                 channel holding non-numeric values.
         """
+        import pandas as pd
+
         archive = self._require(list(channels))
 
         # long_frame requires a UTC-aware index; a naive start/end means
