@@ -75,7 +75,7 @@ import asyncio
 import inspect
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, overload
@@ -89,6 +89,9 @@ from osprey.mcp_server.control_system.connector_host_manager import (
 )
 from osprey.mcp_server.control_system.connector_host_manager import (
     RecoveryRecord as Recovery,
+)
+from osprey.mcp_server.control_system.connector_host_manager import (
+    configured_targets as deployment_targets,
 )
 from osprey_connectors import control_context
 from osprey_connectors.archiver import ArchiverConnector
@@ -142,7 +145,7 @@ def launch_target_from_record() -> str | None:
 
 
 def claim_control_context(
-    *, baseline: str, server_pid: int | None = None
+    *, baseline: str, targets: Collection[str], server_pid: int | None = None
 ) -> control_context.ControlContext | None:
     """Own the control-context record when nothing alive already owns it.
 
@@ -158,6 +161,9 @@ def claim_control_context(
     of a record somebody has switched. A record nobody has switched follows the
     deployment's baseline; every applied switch mints ``generation + 1``, so
     generation 0 is a claim and never a switch (:func:`control_context.claimed`).
+    A switched record on a target that is not one of *targets* names a machine
+    the deployment was rebuilt without, and moves to *baseline* at a new
+    generation.
     A record that is absent or too degraded to read at all starts one, at
     *baseline*, generation 0, every switch off.
 
@@ -172,6 +178,7 @@ def claim_control_context(
     Args:
         baseline: The deployment's own configured target. It starts an absent
             record, and it is what an unswitched (generation 0) record follows.
+        targets: The targets the deployment configures, *baseline* among them.
         server_pid: The PID to claim as. Defaults to this process, which is the
             only value production uses.
 
@@ -200,7 +207,7 @@ def claim_control_context(
         claimed = (
             control_context.ControlContext(target=baseline, generation=0, owner=owner)
             if record is None
-            else replace(control_context.claimed(record, baseline), owner=owner)
+            else replace(control_context.claimed(record, baseline, targets), owner=owner)
         )
         control_context.write_record(claimed)
 
@@ -438,6 +445,11 @@ class ControlSystemContext:
         is a property of the file it was built from either way.
         """
         return baseline_target(self.config.raw)
+
+    @property
+    def targets(self) -> list[str]:
+        """The targets this deployment's own config configures."""
+        return deployment_targets(self.config.raw)
 
     @property
     def switch_capable(self) -> bool:

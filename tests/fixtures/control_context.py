@@ -18,6 +18,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from osprey_connectors.types import CONTROL_TARGETS
+
 
 def context_for(manager: Any) -> Any:
     """A server context wired to *manager*, without touching a real config.yml.
@@ -59,7 +61,7 @@ def claim_the_record(manager: Any) -> Any:
     """
     from osprey.mcp_server.control_system.server_context import claim_control_context
 
-    return claim_control_context(baseline=manager.active_target())
+    return claim_control_context(baseline=manager.active_target(), targets=CONTROL_TARGETS)
 
 
 async def move_the_deployment(manager: Any, target: str) -> dict[str, Any]:
