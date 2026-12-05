@@ -692,7 +692,11 @@ above **Sessions**; right-click its heading to rename or hide it. **Show pinned
 sessions**, on the **Sessions** menu or on empty sidebar space, brings it back.
 
 A reload, a new tab or another device resumes your last session and its
-layout. Its last-open artifact is shown in the Artifacts panel if that panel
+layout. So does the first login after ``osprey build``: the session is kept,
+and its sidebar row and the Agent tile's header read **rebuilt** until the
+agent's next turn in it. At that turn the agent is told once that the
+deployment was rebuilt. The conversation still holds what was said under the
+earlier build; start a new session to leave that behind. Its last-open artifact is shown in the Artifacts panel if that panel
 is docked, otherwise revealed in the tree. The tree highlights only the
 artifact the Artifacts panel shows. The command
 palette finds your sessions and artifacts (by name, kind, or session name);

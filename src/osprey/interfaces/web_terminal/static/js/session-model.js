@@ -70,6 +70,7 @@ export const NEW_SESSION_TITLE = 'New session';
  * @property {string|null} [title_source] - null until the listing has a title
  * @property {string|null} [last_artifact_id]
  * @property {string|null} [pinned]
+ * @property {boolean} [rebuilt] - rebuilt since its last turn; `session_rebuilt` clears it
  * @property {string} [state]
  * @property {boolean} [truncated]
  * @property {boolean} [synthesized]
@@ -259,13 +260,14 @@ function onHubFrame(data) {
     forgetSession(data.transcript_id);
   } else if (data?.type === 'session_pinned') {
     onPinFrame(data.transcript_id, data.pinned ?? null);
-  } else if (data?.type === 'session_named') {
-    const named = [...loaded, ...pinnedListed].filter(
-      (r) => r.transcript_id === data.transcript_id
-    );
+  } else if (data?.type === 'session_named' || data?.type === 'session_rebuilt') {
+    const id = data.transcript_id;
+    const named = [...loaded, ...pinnedListed].filter((r) => r.transcript_id === id);
     if (!named.length) return;
-    for (const row of named) Object.assign(row, { title: data.title, naming: data.naming });
-    notify('named');
+    const told = data.type === 'session_rebuilt';
+    const patch = told ? { rebuilt: false } : { title: data.title, naming: data.naming };
+    for (const row of named) Object.assign(row, patch);
+    notify(told ? 'rows' : 'named');
   }
 }
 
