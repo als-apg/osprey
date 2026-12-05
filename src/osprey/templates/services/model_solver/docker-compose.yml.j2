@@ -1,0 +1,59 @@
+{#- This file's RENDER is pinned byte for byte by the suites below. Any
+    edit — a reworded comment included — reddens their goldens until they
+    are regenerated in the same change. One command per suite that pins
+    THIS template:
+
+      PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_defaults_golden.py
+-#}
+{#- The model solver: a served model's response, solved on the engine image
+    (`python -m osprey.services.model_solver`, `POST /v1/response-matrix`).
+    Rendered only when the build injected it, which it does exactly when the
+    deployment declares engine packages (`simulation/engines.yaml`) and deploys
+    the virtual accelerator; it is then a `deployed_services` entry like the
+    virtual accelerator.
+-#}
+{%- import "services/_env_axis.j2" as hostenv -%}
+{%- set va = (services | default({}, true)).virtual_accelerator | default({}, true) %}
+{%- set svc = (services | default({}, true)).model_solver | default({}, true) %}
+{%- set solver_port = svc.port | default(osprey_ports.model_solver, true) %}
+
+services:
+  model-solver:
+    # The VIRTUAL ACCELERATOR's image, elected as its first instance's is, so
+    # an image named in services.virtual_accelerator.image (or
+    # OSPREY_VA_IMAGE) is the one that solves here too: the declared engines
+    # are installed in that image and nowhere else.
+    # No `build:` block: the virtual accelerator owns that tag, and two
+    # services building one tag race each other.
+    image: ${OSPREY_VA_IMAGE:-{{ va.image | default(va_image.tag) }}}
+    container_name: {{ osprey_labels.project_name }}-model-solver
+    # Replaces the VA image's CMD outright (the image declares no ENTRYPOINT).
+    # The render root is `/`: the render's `data` is mounted at `/data` below.
+    command: ["python", "-u", "-m", "osprey.services.model_solver", "--host", "0.0.0.0", "--port", "{{ solver_port }}", "--render-root", "/"]
+    # An init process is PID 1, not the solver: it reaps the processes an
+    # engine started that outlive a killed solve, and forwards SIGTERM.
+    init: true
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    # Published on the host's loopback only. In-network callers dial the
+    # compose name, `model-solver`, on the same port.
+    ports:
+      - "127.0.0.1:{{ solver_port }}:{{ solver_port }}/tcp"
+    environment:
+      TZ: {{ system.timezone }}
+{{- hostenv.passthrough(svc) }}
+    # The simulator view the virtual accelerator serves, read-only, at the
+    # path the VA reads it: the solver answers for the models the VA serves.
+    volumes:
+      - ./build/data:/data:ro
+    networks:
+      - osprey-network
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:{{ solver_port }}/v1/health').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  osprey-network:
