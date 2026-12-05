@@ -1,0 +1,61 @@
+"""A put of fewer elements than a numeric array channel holds.
+
+A channel served as a numeric array has one fixed length. A client may put
+fewer elements than that: an array record takes such a put, and a client that
+then reads the channel's full element count over Channel Access reads the put
+elements with zeros after them. :func:`filled` gives a put that form, so the
+model takes it and the client reads it back as that read would show it.
+
+Two things are left as they were. A put of no element and a put of more
+elements than the channel holds are handed on unchanged, and the model refuses
+each whole. And the array keeps its fixed length: a client that reads the
+element count a short put left reads the full length here, zeros included.
+
+The module imports no server library, so it is tested wherever the suite runs.
+"""
+
+from __future__ import annotations
+
+import numbers
+from typing import Any
+
+import numpy as np
+
+__all__ = ["filled"]
+
+
+def filled(value: Any, length: int, dtype: Any) -> Any:
+    """``value`` as a put to a numeric array of ``length`` elements.
+
+    Args:
+        value: What the client put: a sequence, an array, or one bare number,
+            which counts as a put of one element.
+        length: The element count of the channel.
+        dtype: The dtype of the channel's array.
+
+    Returns:
+        A new array of ``length`` elements and ``dtype``, the put elements
+        first and zeros after them, when ``value`` is one to ``length - 1``
+        numbers in one dimension. Otherwise ``value`` itself, unchanged: the
+        model judges it as it judges any put.
+    """
+    if isinstance(value, bool | str | bytes):
+        return value
+    if isinstance(value, numbers.Real):
+        items = np.asarray([value])
+    elif isinstance(value, list | tuple | np.ndarray):
+        try:
+            items = np.asarray(value)
+        except ValueError:  # a ragged sequence is no array
+            return value
+    else:
+        return value
+    if items.ndim != 1 or not 0 < items.size < length:
+        return value
+    if not (
+        np.issubdtype(items.dtype, np.integer) or np.issubdtype(items.dtype, np.floating)
+    ) or not np.can_cast(items.dtype, dtype, casting="same_kind"):
+        return value
+    out = np.zeros(length, dtype=dtype)
+    out[: items.size] = items
+    return out

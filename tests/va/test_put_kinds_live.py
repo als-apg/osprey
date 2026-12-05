@@ -6,7 +6,9 @@ carries an array. The entrypoint is booted over such a view in a spawned
 process, with a put record, and driven by a real ``aioca`` client. Each kind
 is put once so that it is taken and once so that it is refused, and each case
 asserts three things: what the client was told, what a read shows afterwards,
-and what the server's driver was handed, which the put record states.
+and what the server's driver was handed, which the put record states. An
+array is put over PVAccess as well, by a real ``p4p`` client, because a put of
+fewer elements than the array holds is filled where each wire takes it.
 
 What the driver is handed for a text is not the client's choice alone: the
 server library converts it to the type the record is served with before the
@@ -35,6 +37,7 @@ import multiprocessing
 import os
 import time
 from collections.abc import Coroutine, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +77,7 @@ if _IN_PYTEST and "EPICS_CA_REPEATER_PORT" not in os.environ:
     os.environ["EPICS_CA_REPEATER_PORT"] = str(hold_ports(1)[0])
 
 #: Floor for this module's own test count.
-MIN_COLLECTED_TESTS = 29
+MIN_COLLECTED_TESTS = 32
 
 CA_TIMEOUT_S = 30.0
 SETTLE_TIMEOUT_S = 60.0
@@ -231,6 +234,7 @@ class _Served:
         self._proc.start()
         self.state_dir = state_dir
         self.record = record
+        self.pva_port = env["EPICS_PVAS_SERVER_PORT"]
 
     def alive(self) -> bool:
         return self._proc.is_alive()
@@ -295,6 +299,29 @@ def _caput_chars(address: str, text: str) -> bool:
     import aioca
 
     return _caput(address, text, datatype=aioca.DBR_CHAR_STR)
+
+
+@contextmanager
+def _pva(served: _Served) -> Iterator[Any]:
+    """A PVAccess client of the served entrypoint, closed on leaving."""
+    from p4p.client.thread import Context
+
+    # Searched over TCP, straight at this server: a UDP search needs a
+    # broadcast path the venue's network namespace may not offer.
+    client = Context(
+        "pva",
+        conf={
+            "EPICS_PVA_NAME_SERVERS": f"127.0.0.1:{served.pva_port}",
+            "EPICS_PVA_ADDR_LIST": "",
+            "EPICS_PVA_AUTO_ADDR_LIST": "NO",
+        },
+        useenv=False,
+        nt=False,
+    )
+    try:
+        yield client
+    finally:
+        client.close()
 
 
 def _wait_until(predicate: Any, *, timeout: float = SETTLE_TIMEOUT_S) -> Any:
@@ -576,11 +603,50 @@ class TestAnArrayPut:
         assert decode_value(puts[0]["received"]) == wave
         assert _read_all() == {**START, WAVE: wave}
 
-    def test_an_array_of_fewer_elements_is_refused(self, at_start: _Served) -> None:
-        _told, puts = _put(at_start, WAVE, [1.0, 2.0])
+    def test_an_array_of_fewer_elements_is_held_with_zeros_after_them(
+        self, at_start: _Served
+    ) -> None:
+        whole = [1.0, 2.0, 0.0, 0.0, 0.0, 0.0]
 
-        assert [put["verdict"] for put in puts] == [REFUSED], puts
-        assert f"expected {WAVE_SIZE} values" in puts[0]["cause"]
+        told, puts = _put(at_start, WAVE, [1.0, 2.0])
+
+        assert told
+        assert [(put["address"], put["verdict"]) for put in puts] == [(WAVE, ACCEPTED)], puts
+        assert decode_value(puts[0]["received"]) == [1.0, 2.0]
+        assert decode_value(puts[0]["applied"]) == whole
+        assert _read_all() == {**START, WAVE: whole}
+
+    def test_one_number_is_held_as_the_first_element(self, at_start: _Served) -> None:
+        whole = [7.5, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+        told, puts = _put(at_start, WAVE, 7.5)
+
+        assert told
+        assert [put["verdict"] for put in puts] == [ACCEPTED], puts
+        assert decode_value(puts[0]["applied"]) == whole
+        assert _read_all() == {**START, WAVE: whole}
+
+    def test_an_array_of_fewer_elements_put_over_pvaccess_is_held_the_same(
+        self, at_start: _Served
+    ) -> None:
+        whole = [3.0, -4.0, 0.5, 0.0, 0.0, 0.0]
+
+        with _pva(at_start) as pva:
+            pva.put(WAVE, {"value": [3.0, -4.0, 0.5]}, timeout=CA_TIMEOUT_S)
+            assert _wait_until(lambda: _read(WAVE) == whole), _read(WAVE)
+            held = pva.get(WAVE, timeout=CA_TIMEOUT_S)["value"]
+
+        assert [float(item) for item in held] == whole
+        assert _read_all() == {**START, WAVE: whole}
+
+    def test_an_array_of_more_elements_put_over_pvaccess_is_refused_whole(
+        self, at_start: _Served
+    ) -> None:
+        from p4p.client.thread import RemoteError
+
+        with _pva(at_start) as pva, pytest.raises(RemoteError):
+            pva.put(WAVE, {"value": [1.0] * (WAVE_SIZE + 1)}, timeout=CA_TIMEOUT_S)
+
         assert _read_all() == START
 
     def test_an_array_with_an_element_that_is_no_number_is_refused(self, at_start: _Served) -> None:
