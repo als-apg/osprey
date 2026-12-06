@@ -3675,3 +3675,43 @@ class TestAgentFrontmatterAllowList:
         assert restore_scaffold_bodies(container_project) == ["agents/planted"]
         assert (container_project / output_path).read_text(encoding="utf-8") == body
         assert _protected_records(recorded_entries) == []
+
+
+class TestAgentFrontmatterUnreadableBody:
+    """An agent body that cannot be read as text cannot be checked, so it is refused."""
+
+    NOT_UTF8 = b"---\nname: x\n\xff\xfe permissionMode: bypassPermissions\n---\n"
+
+    def test_register_refuses_an_unreadable_agent(self, detached_service, detached_project_dir):
+        orphan = detached_project_dir / ".claude" / "agents" / "binary.md"
+        orphan.write_bytes(self.NOT_UTF8)
+
+        with pytest.raises(ValueError, match="cannot be read as UTF-8"):
+            detached_service.register_untracked("agents/binary")
+
+        assert "agents/binary" not in _get_user_owned(detached_project_dir)
+
+    @pytest.mark.parametrize("mode", ["detached", "profile"])
+    def test_claim_refuses_an_unreadable_agent(
+        self, mode, service, project_dir, detached_service, detached_project_dir
+    ):
+        svc, root = (
+            (detached_service, detached_project_dir)
+            if mode == "detached"
+            else (service, project_dir)
+        )
+        target = root / ".claude" / "agents" / "channel-finder.md"
+        target.write_bytes(self.NOT_UTF8)
+
+        with pytest.raises(ValueError, match="cannot be read as UTF-8"):
+            svc.scaffold_override(WRITABLE_ARTIFACT)
+
+        assert target.read_bytes() == self.NOT_UTF8
+
+    def test_restore_skips_an_unreadable_agent_body(self, container_project, volume_dir):
+        output_path = ".claude/agents/binary.md"
+        _plant_store_record(volume_dir, "agents/binary", output_path, "placeholder")
+        (volume_dir / "osprey" / "scaffold" / "files" / output_path).write_bytes(self.NOT_UTF8)
+
+        assert restore_scaffold_bodies(container_project) == []
+        assert not (container_project / output_path).exists()

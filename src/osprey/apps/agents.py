@@ -121,6 +121,14 @@ def _landing(rel_path: str, project_dir: Path) -> str | None:
         return None
 
 
+def is_agent_target(rel_path: str, project_dir: Path | None = None) -> bool:
+    """Whether a write to ``rel_path`` lands on an agent file, as written or through a link."""
+    if is_agent_file(rel_path):
+        return True
+    landing = _landing(rel_path, project_dir) if project_dir is not None else None
+    return landing is not None and is_agent_file(landing)
+
+
 def agent_frontmatter_refusal(
     rel_path: str, text: str, project_dir: Path | None = None
 ) -> str | None:
@@ -143,10 +151,8 @@ def agent_frontmatter_refusal(
     """
     from osprey.cli.validate_claude_artifacts import _parse_frontmatter, _unreadable_frontmatter
 
-    if not is_agent_file(rel_path):
-        landing = _landing(rel_path, project_dir) if project_dir is not None else None
-        if landing is None or not is_agent_file(landing):
-            return None
+    if not is_agent_target(rel_path, project_dir):
+        return None
     allowed = ", ".join(sorted(AGENT_FRONTMATTER_KEYS))
     normalised = text.removeprefix("﻿").replace("\r\n", "\n")
     if _unreadable_frontmatter(normalised):
