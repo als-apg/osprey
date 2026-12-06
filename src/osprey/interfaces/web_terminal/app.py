@@ -769,8 +769,8 @@ def _launch_panel_server(app: FastAPI, key: str) -> None:
 #: Onboarding-tour invite policy (``web.tour``, per-user override via the
 #: ``OSPREY_WEB_TOUR`` environment variable — the ``web.theme`` /
 #: ``OSPREY_WEB_THEME`` shape, so a roster can arm the invite per user).
-#: ``once``: the invite shows until this browser dismisses it ("Don't show
-#: this again", or completing the tour). ``always``: the invite shows on
+#: ``once``: the invite shows until this browser answers it (Skip, or
+#: taking the tour). ``always``: the invite shows on
 #: every load and offers no permanent dismissal — the shared read-only
 #: screen case. ``never``: no automatic invite; the tour stays reachable
 #: from the sidebar's More menu and the command palette.
