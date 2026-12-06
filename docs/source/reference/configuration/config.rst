@@ -683,8 +683,9 @@ screen. ``web.tour`` decides who is offered it, and how often:
    * - Value
      - What the visitor sees
    * - ``once``
-     - The default. The invite card appears until this browser dismisses it —
-       "Don't show this again", or finishing the tour — and then stops.
+     - The default. The invite card appears on each page load until it is
+       answered in this browser, with **Skip** or by taking the tour, and then
+       stops. Starting a new session does not bring it back.
    * - ``always``
      - The invite appears on every load and offers no permanent dismissal.
        This is the shared-screen posture: a wall display nobody owns should
