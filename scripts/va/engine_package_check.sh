@@ -696,7 +696,7 @@ from osprey.deployment.engine_image import va_image_identity, va_image_identity_
 
 repo, project, ctx = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 identity = va_image_identity(load_profile(repo / "profile.yml"), project)
-stage_va_image_context(identity, ctx, dev_mode=True, declaration=None,
+stage_va_image_context(ctx, dev_mode=True, declaration=None,
                        source_dir=str(bundled_services_dir() / VA_CONTEXT_NAME))
 for name, value in va_image_identity_for_context(identity, ctx).build_args.items():
     print(f"ARG {name}={value}")
