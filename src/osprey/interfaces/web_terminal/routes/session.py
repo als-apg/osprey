@@ -183,6 +183,7 @@ def _session_row(
         "naming": naming,
         "last_artifact_id": meta["last_artifact_id"],
         "pinned": meta["pinned"],
+        "rebuilt": session_meta.rebuilt(app, transcript_id),
         "state": "live" if current and key in live else "idle",
         "message_count": message_count if isinstance(message_count, int) else 0,
         "first_ts": record_row.get("first_ts"),
@@ -420,9 +421,21 @@ def _uuid_id(value: str, name: str) -> str:
 
 @router.get("/api/sessions/last-active")
 async def get_last_active(request: Request):
-    """The key the operator was last on: ``{session_key, at}``, or nulls."""
-    last = await asyncio.to_thread(session_meta.get_last_active, request.app)
-    return last or {"session_key": None, "at": None}
+    """The key the operator was last on: ``{session_key, at, rebuilt}``, or nulls.
+
+    ``rebuilt`` says the key's session was last run under another build than
+    this hub's. The key is answered all the same: the page resumes it.
+    """
+    return await asyncio.to_thread(_last_active, request.app)
+
+
+def _last_active(app) -> dict[str, Any]:
+    last = session_meta.get_last_active(app)
+    if last is None:
+        return {"session_key": None, "at": None, "rebuilt": False}
+    key = last["session_key"]
+    ledger = session_ledger.load(session_meta.ledger_state_dir())
+    return {**last, "rebuilt": session_meta.rebuilt(app, ledger.current(key) or key)}
 
 
 @router.put("/api/sessions/last-active")

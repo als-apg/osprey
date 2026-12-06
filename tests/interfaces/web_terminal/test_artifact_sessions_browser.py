@@ -1151,3 +1151,71 @@ def test_deleting_a_past_session_drops_its_row_and_its_artifacts(hub, page):
         "data-session-id", _RF_AFTER_CLEAR.transcript_id, timeout=_TIMEOUT_MS
     )
     expect(_session(page, sid)).to_have_count(0)
+
+
+# --- a session that outlives a rebuild ------------------------------------------------
+
+
+def _build(project_dir: Path, fingerprint: str) -> None:
+    """``osprey build``: the render's manifest carries *fingerprint* from now on."""
+    manifest = {"creation": {"preset_hash": fingerprint}}
+    (project_dir / ".osprey-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _first_build(project_dir: Path, session_dir: Path) -> None:  # noqa: ARG001
+    _build(project_dir, "sha256:first")
+
+
+@pytest.fixture
+def built_hub():
+    with hermetic_hub(e2e=True, seed=_first_build) as running:
+        yield running
+
+
+def _turn_starts(hub, transcript_id: str) -> bool:
+    """The agent's turn start in *transcript_id*, as the prompt hook reports it."""
+    from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
+    from osprey.interfaces.web_auth import get_web_credentials
+
+    answer = httpx.post(
+        f"{hub.base_url}/api/agent-build",
+        json={"session_id": transcript_id},
+        headers={OPERATOR_SECRET_HEADER: get_web_credentials().operator_secret},
+        timeout=30.0,
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()["rebuilt"]
+
+
+def test_a_session_from_before_a_rebuild_says_rebuilt_until_its_next_turn(built_hub, page):
+    sid = _PROFILE.transcript_id
+    assert _turn_starts(built_hub, sid) is False  # a turn under the first build stamps it
+    _build(built_hub.project_dir, "sha256:second-variant")
+
+    _boot(page, built_hub)
+    row = _session(page, sid)
+    mark = row.locator(".osprey-tree-rebuilt")
+    expect(mark).to_have_text("rebuilt", timeout=_TIMEOUT_MS)
+    expect(mark).to_have_attribute(
+        "data-tip-detail", "Deployment rebuilt since this session's last turn."
+    )
+    # A session with no turn under the first build carries no mark.
+    expect(
+        _session(page, _RF_AFTER_CLEAR.transcript_id).locator(".osprey-tree-rebuilt")
+    ).to_have_count(0)
+
+    # In the session itself: the Agent tile's header says so too.
+    row.locator(".osprey-tree-title").click()
+    expect(row).to_have_class(_re(r"\bactive\b"), timeout=_TIMEOUT_MS)
+    header = page.locator("span.op-session-label .session-switcher-rebuilt")
+    expect(header).to_have_text("rebuilt", timeout=_TIMEOUT_MS)
+
+    # The agent's next turn takes the notice; the mark comes off live, and stays off.
+    assert _turn_starts(built_hub, sid) is True
+    expect(header).to_have_count(0, timeout=_TIMEOUT_MS)
+    expect(mark).to_have_count(0, timeout=_TIMEOUT_MS)
+    assert _turn_starts(built_hub, sid) is False
+    page.reload(wait_until="domcontentloaded")
+    wait_for_page_ready(page)
+    expect(_session(page, sid)).to_be_visible(timeout=_TIMEOUT_MS)
+    expect(page.locator(f"{_TREE} .osprey-tree-rebuilt")).to_have_count(0)
