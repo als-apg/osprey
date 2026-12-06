@@ -42,7 +42,8 @@ the per-channel limits, and at *asked* a human approval prompt.
 **May this session change the deployment it runs in?** That is a different
 capability altogether — the ability to rewrite the ``config.yml`` every terminal
 of this tier runs under, through the agent's ``setup_patch`` tool, the web
-Config panel, or the scaffold gallery's editors. The preset's base profile
+Config panel, or the scaffold gallery's editors — or to reach it from a raw
+shell, through the terminal beside the agent. The preset's base profile
 takes this away from every tier built on it, and hands it back to exactly one.
 
 Put the two side by side and the tiers name themselves:
@@ -87,8 +88,8 @@ permissions, because permissions are a property of a project's ``config.yml``
      - What the screen looks like
    * - **readonly** (bob)
      - ``never``. Every write surface refuses
-     - No. The ``setup_patch`` tool is denied, the Config panel is off, and
-       the scaffold gallery is readable but not writable
+     - No. The ``setup_patch`` tool is denied, the Config panel and the raw
+       terminal are off, and the scaffold gallery is readable but not writable
      - Operator chat, without the EVENTS and BLUESKY panels
    * - **readwrite** (alice)
      - ``asked``. Alice writes to a machine once she moves its switch to
@@ -100,8 +101,8 @@ permissions, because permissions are a property of a project's ``config.yml``
    * - **admin** (carol)
      - ``allowed``: as above, and the switch may also go to *allowed*
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
-       tool, the web Config panel, and the gallery's edit, create and delete
-       surfaces
+       tool, the web Config panel, the gallery's edit, create and delete
+       surfaces, and the raw terminal
      - Operator chat, with the EVENTS and BLUESKY panels, plus
        the Config panel
 
@@ -177,6 +178,11 @@ read-only tier.
         - 403 (read OK)
         - enabled
         - 403 (read OK)
+      * - Raw terminal (``/ws/terminal``)
+        - refused (4403)
+        - refused (4403)
+        - enabled
+        - refused (4403)
       * - Control-target chip: move a machine to *asked*
         - locked (*kept read-only by the deployment*)
         - confirm modal
@@ -416,9 +422,9 @@ the remedy.
    :icon: shield-check
 
    ``osprey profile validate`` and ``osprey build`` refuse any shared card
-   that resolves to a tier holding any of the three deployment-editing
-   surfaces — the agent's ``setup_patch`` tool, the web Config panel or the
-   scaffold gallery's editors — naming the user.
+   that resolves to a tier holding any of the four deployment-editing
+   surfaces — the agent's ``setup_patch`` tool, the web Config panel, the
+   scaffold gallery's editors or the raw terminal — naming the user.
    Shared means the card's ``access:`` admits anybody but its own login,
    whether that is ``any``, one ``domain:`` or a single ``user:``; the
    question the rule asks is how far the card reaches, not which words say
@@ -428,7 +434,7 @@ the remedy.
    version of this rather than an exempt one. The remedy is the card's own
    key — ``access: own``, or dropping the key — or pointing the entry at a
    tier that holds none of them. A ``shared:`` card never reaches this rule:
-   the build closes all three surfaces on every shared login, whatever the
+   the build closes all four surfaces on every shared login, whatever the
    host sets.
 
    A privileged ``default_tier`` is refused too, in a deployment that draws

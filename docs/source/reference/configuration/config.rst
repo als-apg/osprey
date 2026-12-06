@@ -729,12 +729,16 @@ reported in the log and ``true`` is used.
 Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
-``web.terminal: false`` removes **Open terminal** from the Agent pane's session
-switcher on every login the render serves, and ``/ws/terminal`` closes with code
-``4403`` before any process starts. The default is ``true``. A value that is
-not a boolean is reported in the log and ``true`` is used; a config file that
-cannot be read closes it. ``osprey build`` refuses a profile that still states
-``expert_view``, the key this one replaced.
+A shell beside the agent reaches everything the container can, so the terminal
+is off unless the render turns it on. ``web.terminal: true`` puts **Open
+terminal** in the Agent pane's session switcher; with it off or absent the entry
+is gone and ``/ws/terminal`` closes with code ``4403`` before any process
+starts. The ``admin`` tier and the ``hello-world`` preset turn it on. A value
+that is not a boolean is reported in the log and the terminal stays off, as it
+does when the config file cannot be read. It counts as a deployment-editing
+door, like the Config panel (:doc:`/how-to/web-terminal/multi-user/tiers`).
+``osprey build`` refuses a profile that still states ``expert_view``, the key
+this one replaced.
 
 .. _config-file-watch-reconcile:
 
@@ -1719,7 +1723,12 @@ agent, whichever surface the write arrives through: the rendered
 safety hooks, rules and skills, the limits and plan-device tables — and, inside
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
-``approval.*``, ``hooks.*``, ``claude_code.*``, among others). These artifacts
+``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
+that decide who gets a shell, where the terminal listens and who reaches the
+deployment-editing surfaces (``web_terminal.*`` except its port,
+``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
+``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
+panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under

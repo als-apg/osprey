@@ -801,6 +801,9 @@ config:
   # skill library is ordinary work. What this turns off is writing to it: the
   # gallery's edit, create and delete surfaces are shared deployment state.
   web.scaffold_gallery.write_enabled: false
+  # The raw terminal beside the chat is a shell next to the agent, so it is a
+  # privilege too: off here, on in the admin tier.
+  web.terminal: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.

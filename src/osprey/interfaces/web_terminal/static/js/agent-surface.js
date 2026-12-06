@@ -29,7 +29,7 @@ const listeners = new Set();
 
 /**
  * Whether the Agent tile is showing the terminal. A page that offers no
- * terminal (`web.terminal: false`) never does.
+ * terminal (`web.terminal` not on) never does.
  * @returns {boolean}
  */
 export function isTerminalSurface() {

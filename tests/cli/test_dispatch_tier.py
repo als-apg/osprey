@@ -38,6 +38,7 @@ config:
     - mcp__osprey_workspace__setup_patch
   web.config_panel.enabled: true
   web.scaffold_gallery.write_enabled: true
+  web.terminal: true
 """
 
 
@@ -138,6 +139,7 @@ def test_headless_refused_flags_are_the_switch_doors_of_the_door_table() -> None
     assert headless_refused_flags() == (
         "web.config_panel.enabled",
         "web.scaffold_gallery.write_enabled",
+        "web.terminal",
     )
 
 
@@ -153,6 +155,7 @@ def test_headless_refused_flags_are_the_switch_doors_of_the_door_table() -> None
             "config:\n  web.scaffold_gallery.write_enabled: true\n",
             "web.scaffold_gallery.write_enabled",
         ),
+        ("config:\n  web.terminal: true\n", "web.terminal"),
         # Nested spelling names the same key.
         ("config:\n  web:\n    config_panel:\n      enabled: true\n", "web.config_panel.enabled"),
         (

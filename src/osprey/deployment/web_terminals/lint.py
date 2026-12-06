@@ -2541,7 +2541,8 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel and gallery writes off. Every
+    the tier key included), the Config panel, gallery writes and raw terminal
+    off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
     checked; the tier key must be present, and only the literal ``never``

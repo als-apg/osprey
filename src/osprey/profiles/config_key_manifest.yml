@@ -1139,8 +1139,8 @@ keys:
       by the dispatch injector from the profile's `dispatch.tier`, and only
       when that is set; never an image string. demo sets
       `dispatch.tier`, so its deploying render carries the key. A tier that lifts a base deny
-      or enables `web.config_panel.enabled` /
-      `web.scaffold_gallery.write_enabled` is refused at build, because a
+      or enables `web.config_panel.enabled`,
+      `web.scaffold_gallery.write_enabled` or `web.terminal` is refused at build, because a
       headless run has no approver. Unset means the workers run the
       deployment's own render.
     default: null
@@ -3726,15 +3726,16 @@ keys:
   # ── Web UI / CLI ────────────────────────────────────────────────────
   web: {evidence: 'config\.get\("web", \{\}\)', default: {}}
   web.terminal:
-    rendered: false
-    evidence: '\.flag\(\s*"web\.terminal",\s*True\s*\)'
+    evidence: '\.flag\(\s*"web\.terminal",\s*False\s*\)'
     note: >-
-      Whether the deployment offers the terminal on the Agent tile. False
+      Whether the deployment offers the raw terminal on the Agent tile. Off
       removes the Agent bar's "Open terminal" entry, and `/ws/terminal` refuses
-      before anything is spawned. Read like the privilege gates — a file that
-      exists but cannot be read closes it — because the server refuses a route
-      on it. No preset states it.
-    default: true
+      before anything is spawned. A shell beside the agent is a privilege, so
+      it is off when the key is absent and counted with the deployment-editing
+      doors at build: demo pins it false, the `admin` tier and hello-world turn
+      it on. Read like the privilege gates — a file that exists but cannot be
+      read closes it — because the server refuses a route on it.
+    default: false
   web.theme:
     evidence: 'get_config_value\("web\.theme", DEFAULT_WEB_THEME\)'
     note: >-
@@ -3990,19 +3991,19 @@ keys:
       has none, so this is deliberately not all-templates.
     default: {}
   web.config_panel.enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*False'
     note: >-
       Tier gate for the Config panel, and a SERVER-side one: false makes
       /api/config and /api/claude-setup refuse every verb with 403 and takes
       the panel out of the GET /api/panels payload. config.yml and .claude/
       are what the agent's permission surface is rendered from, so a
-      client-only gate would be undone by typing the route's URL. Shipped
-      true — the panel every single-user deployment has always had — and
-      pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is the posture
-      for a key the file does not mention; a config file that exists but
-      cannot be read closes the gate instead.
-    default: true
+      client-only gate would be undone by typing the route's URL. Off when
+      the key is absent, so a preset that offers the panel says so:
+      hello-world turns it on, demo pins it false and its `admin` tier lifts
+      it. The default is spelled in the evidence because it is the posture for
+      a key the file does not mention; a config file that exists but cannot be
+      read closes the gate too.
+    default: false
   web.scaffold_gallery:
     evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.'
     note: >-
@@ -4014,21 +4015,22 @@ keys:
       `web.config_panel`.
     default: {}
   web.scaffold_gallery.write_enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*False'
     note: >-
       Tier gate for the Scaffold gallery, and a SERVER-side one: false makes
       every write and delete verb under /api/scaffold refuse with 403 (create,
       claim, save, unoverride, register, delete-untracked) while the read
       routes stay open. The gallery authors `.claude/rules|skills|agents`
       content, which the agent loads at PROJECT scope, so a client-only gate
-      would be undone by curl — a client-only gate is no gate. Shipped true — the gallery every single-user deployment has
-      always had — and pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is
-      the posture for a key the file does not mention; a config file that
-      exists but cannot be read closes the gate instead. The `\s*` between the
+      would be undone by curl — a client-only gate is no gate. Off when the
+      key is absent, so a preset that offers gallery writes says so:
+      hello-world turns them on, demo pins them false and its `admin` tier
+      lifts them. The default is spelled in the evidence because it is the
+      posture for a key the file does not mention; a config file that exists
+      but cannot be read closes the gate too. The `\s*` between the
       call's parts is load-bearing for the same reason `web.docs_url` carries
       it: the formatter wraps this call across lines on length alone.
-    default: true
+    default: false
   web.feedback:
     rendered: false
     evidence: 'get_config_value\("web\.feedback\.'
@@ -5224,7 +5226,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 445
+  expected_union_size: 446
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

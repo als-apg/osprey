@@ -169,8 +169,8 @@ tab opens on the chat.
 
 The chat and the terminal are two windows onto one conversation. They share
 one session, one write state and one transcript, and only the one you are
-looking at runs the agent. A deployment can leave the terminal out; see
-:ref:`config-web-terminal`.
+looking at runs the agent. The terminal is offered only where the profile
+turns it on; see :ref:`config-web-terminal`.
 
 Handing the agent over waits for the work in flight. What you see depends on
 what the agent on the other side is doing when you switch:
