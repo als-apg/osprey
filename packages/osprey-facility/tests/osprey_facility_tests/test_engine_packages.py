@@ -17,13 +17,13 @@ import pytest
 
 from osprey_facility import source_tree
 from osprey_facility.engine_packages import (
+    _DECLARATION_SLOT,
     DECLARATION_FILE,
-    DECLARATION_SLOT,
     DeclaredPackage,
     EngineDeclaration,
+    _with_engine_paths,
     enumerate_engine_inputs,
     read_declaration,
-    with_engine_paths,
 )
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.roots import FacilityRoots, is_machine_entry
@@ -63,11 +63,11 @@ def _refusal(root: Path) -> FacilityBuildError:
 
 
 def test_the_slot_is_a_machine_fact_at_simulation_engines_yaml() -> None:
-    assert DECLARATION_SLOT == "engine_packages"
-    row = source_tree.slot(DECLARATION_SLOT)
+    assert _DECLARATION_SLOT == "engine_packages"
+    row = source_tree.slot(_DECLARATION_SLOT)
     assert row.kind == source_tree.FILE
     assert not row.content
-    assert DECLARATION_FILE == source_tree.path(DECLARATION_SLOT) == "simulation/engines.yaml"
+    assert DECLARATION_FILE == source_tree.path(_DECLARATION_SLOT) == "simulation/engines.yaml"
 
 
 # --- accepted declarations ---------------------------------------------------------------
@@ -429,7 +429,7 @@ def test_enumeration_normalises_and_dedupes_paths(tmp_path: Path) -> None:
 def test_with_engine_paths_fills_the_roots_from_the_machine_root(tmp_path: Path) -> None:
     machine = tmp_path / "machine"
     _declare(machine, "packages:\n  - path: engines/tao\n  - wheel: w/e-1-py3-none-any.whl\n")
-    roots = with_engine_paths(FacilityRoots(machine=machine, content=tmp_path / "facility"))
+    roots = _with_engine_paths(FacilityRoots(machine=machine, content=tmp_path / "facility"))
     assert roots.engine_paths == (
         PurePosixPath("engines/tao"),
         PurePosixPath("w/e-1-py3-none-any.whl"),
@@ -441,4 +441,4 @@ def test_with_engine_paths_fills_the_roots_from_the_machine_root(tmp_path: Path)
 
 def test_with_engine_paths_leaves_an_undeclared_tree_alone(tmp_path: Path) -> None:
     roots = FacilityRoots.single(tmp_path)
-    assert with_engine_paths(roots) == roots
+    assert _with_engine_paths(roots) == roots
