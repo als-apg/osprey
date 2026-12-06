@@ -103,15 +103,13 @@ def is_agent_file(rel_path: str) -> bool:
     """Whether a project-relative path is an agent file Claude Code loads.
 
     Claude Code reads ``.claude/agents/`` recursively, so a Markdown file at any
-    depth below it counts; the suffix is compared without case, because a
-    case-insensitive file system serves ``x.MD`` as ``x.md``.
+    depth below it counts. Every part is compared without case, because a
+    case-insensitive file system (a developer's macOS host) serves
+    ``.Claude/Agents/x.MD`` as ``.claude/agents/x.md``; on a case-sensitive one
+    the wider match only checks a path Claude Code would not load.
     """
-    parts = PurePosixPath(rel_path.replace("\\", "/")).parts
-    return (
-        len(parts) >= 3
-        and parts[:2] == (".claude", AGENTS_DIR)
-        and parts[-1].lower().endswith(".md")
-    )
+    parts = [part.casefold() for part in PurePosixPath(rel_path.replace("\\", "/")).parts]
+    return len(parts) >= 3 and parts[:2] == [".claude", AGENTS_DIR] and parts[-1].endswith(".md")
 
 
 def _landing(rel_path: str, project_dir: Path) -> str | None:

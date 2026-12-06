@@ -107,6 +107,7 @@ def test_a_path_that_is_not_an_agent_file_is_never_refused(rel_path):
         ".claude/agents/review/helper.md",  # Claude Code reads the directory recursively
         ".claude/agents/a/b/helper.md",
         ".claude/agents/HELPER.MD",  # a case-insensitive file system serves it as .md
+        ".Claude/Agents/helper.md",  # and the directory under any spelling
     ],
 )
 def test_every_file_claude_code_loads_as_an_agent_is_checked(rel_path):
