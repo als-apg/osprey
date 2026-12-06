@@ -70,6 +70,41 @@
         }
       }
     },
+    "proposal": {
+      "release": null,
+      "themes": {
+        "dark": {
+          "duration_s": 57.52,
+          "mp4": {
+            "name": "panel-proposal-dark.mp4",
+            "sha256": "95be42397a7ad4210cf0810507f155227f0aab2be28bb566101c3e89c2e55b88"
+          },
+          "osprey_version": "2026.11.1.post1068+g8e2634273.d20261206",
+          "poster": {
+            "name": "panel-proposal-dark-poster.jpg",
+            "sha256": "aaa28e90f68ecfbe3554c5f0124ae8eae9ad2ab398c23b34523db10d4f799070"
+          },
+          "real_session_s": 158.3,
+          "recorded_at": "2026-12-06T21:43:15.059567+00:00",
+          "speed": 4.95
+        },
+        "light": {
+          "duration_s": 57.52,
+          "mp4": {
+            "name": "panel-proposal-light.mp4",
+            "sha256": "15dd738c984dbbbe493636fd6b9becc6870422efe8ac6b57c1bf9127a79949c5"
+          },
+          "osprey_version": "2026.11.1.post1068+g8e2634273.d20261206",
+          "poster": {
+            "name": "panel-proposal-light-poster.jpg",
+            "sha256": "432903a17a586e67ff9f3906cfc99d4817b0c94c112de2ed2381423edc065229"
+          },
+          "real_session_s": 133.2,
+          "recorded_at": "2026-12-06T21:52:10.692982+00:00",
+          "speed": 3.85
+        }
+      }
+    },
     "watchdog": {
       "release": "docs-media-v2026.11.0",
       "themes": {

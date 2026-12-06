@@ -15,15 +15,17 @@ entry here and its embed on the page.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from docs.screenshots import video_layout
+from docs.screenshots import video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
 from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS, acknowledge_settings
 from docs.screenshots.video_landing import LANDING
 from docs.screenshots.video_layout import Layout
+from docs.screenshots.video_proposal import PROPOSAL
 
 if TYPE_CHECKING:
     from docs.screenshots.video_take import Take, TakeContext
@@ -75,6 +77,12 @@ class DocVideo:
 
     write_switch: tuple[str, str] | None = None
     """(target, position) the login's write switch is moved to before ``history``."""
+
+    environment: Callable[[], AbstractContextManager[Mapping[str, str]]] | None = None
+    """What the take's deployment needs beside it: a context that is entered
+    before the stack is built and left after it is torn down, and yields the
+    variables the deployment is started with. A stand-in for a service the
+    video cannot depend on runs here; the note under the video must name it."""
 
     before_record: Callable[[TakeContext], None] | None = None
     """Off-camera setup run on the take after ``history``, just before recording:
@@ -155,6 +163,18 @@ VIDEOS: tuple[DocVideo, ...] = (
         window_s=(50.0, 90.0),
         init_sets=INIT_SETS,
         before_record=acknowledge_settings,
+    ),
+    DocVideo(
+        name="proposal",
+        stem="panel-proposal",
+        storyboard=PROPOSAL,
+        # The operator chat beside the Proposals panel, which starts empty.
+        layout=Layout(surface="chat", active="proposals", tiles=("proposals",)),
+        pages=("how-to/apps/proposals.rst",),
+        poster_step="result",
+        window_s=(40.0, 90.0),
+        init_sets=video_proposal.INIT_SETS,
+        environment=video_forge.environment,
     ),
 )
 

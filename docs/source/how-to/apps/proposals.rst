@@ -17,6 +17,35 @@ described in :doc:`/how-to/web-terminal/canopy-library` and stays as it is. Use
 this app where the library lives in a repository and changes to it are reviewed
 there.
 
+.. raw:: html
+
+   <div class="osprey-demo">
+     <video id="panel-proposal-demo" preload="metadata" muted loop playsinline controls
+            poster="../../_static/demo/panel-proposal-light-poster.jpg"
+            aria-label="Demo video of a screen built by chat and proposed for the library"
+            aria-describedby="panel-proposal-demo-note">
+       <source src="../../_static/demo/panel-proposal-light.mp4" type="video/mp4">
+       <img src="../../_static/demo/panel-proposal-light-poster.jpg"
+            alt="The Proposals panel listing one request, beside the chat that opened it.">
+     </video>
+     <p class="osprey-demo-note" id="panel-proposal-demo-note">
+       The operator asks for a screen and for it to be proposed. Draft edits are allowed once
+       for the session; the proposal itself asks again, and the request then shows under
+       Proposals. One unedited session; the agent's working time is sped up (marked
+       ⏩&nbsp;with its factor), and the clock in the corner shows the real elapsed time. The
+       forge in the recording is a stand-in that runs beside the recorder and speaks GitLab's
+       API; the app and the agent are the shipped ones.
+     </p>
+     <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
+       <span>Speed</span>
+       <button type="button" data-rate="1">1×</button>
+       <button type="button" data-rate="1.5">1.5×</button>
+       <button type="button" data-rate="2">2×</button>
+       <button type="button" data-rate="3">3×</button>
+     </div>
+   </div>
+   <script src="../../_static/js/doc-video.js"></script>
+
 What a proposal is
 ==================
 
@@ -177,6 +206,10 @@ From the panel and the agent
 
 The *Proposals* tab lists the open proposals: title, login, branch and a link
 to the request. The agent reads the same list with ``panel_proposals`` and does
-not propose a screen that is already waiting under another name. The app's
-``canopy-panel-design`` skill says how a screen is laid out, coloured and
-checked before it is proposed.
+not propose a screen that is already waiting under another name.
+
+The app brings two skills. ``canopy-panel-design`` says how a screen is laid
+out, coloured and checked. ``propose-panel`` is what the agent follows when a
+person asks for a screen to be shared, proposed or pushed to the library: it
+names ``propose_panel`` as the way there, so a deployment that also has
+``request_push`` does not get a host-side request by mistake.
