@@ -72,7 +72,6 @@ point.
 
 from __future__ import annotations
 
-import functools
 import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -703,14 +702,25 @@ def _family_records(
 # -- the model ---------------------------------------------------------------
 
 
-@functools.cache
-def _engine(name: str) -> Any:
-    """The simulation engine registered as ``name``."""
-    from importlib import metadata
+def _engine(model: Mapping[str, Any]) -> Any:
+    """The simulation engine ``model`` names.
 
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    Raises:
+        FacilityBuildError: ``engine-missing`` when an engine route is bound
+            and the engine is not found on it.
+        KeyError: No route is bound and nothing is registered as the engine.
+    """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_facility.validate import engine_missing
 
-    return metadata.entry_points(group=ENGINE_GROUP)[name].load()
+    name = str(model["engine"])
+    engine = lookup_engine(name)
+    if engine is None:
+        stop = engine_missing(model)
+        if stop is not None:
+            raise stop
+        raise KeyError(name)
+    return engine
 
 
 def _physics_span(record: Mapping[str, Any], held: float, width: float) -> float:
@@ -913,7 +923,7 @@ def compare(
             return None
         record = {"element": family, "direction": direction, "engine": wired.engine.words()}
         try:
-            stated: str | None = _engine(str(model["engine"])).describe(record)["plane"]
+            stated: str | None = _engine(model).describe(record)["plane"]
         except ValueError:
             return None
         return stated
@@ -973,7 +983,7 @@ def compare(
         if not sweeps:
             continue
         measured_by[designed] = _responses(
-            _engine(str(model["engine"])),
+            _engine(model),
             facility_dir / model["deck"],
             _as_designed(as_wired) if designed else as_wired,
             model.get("settings"),

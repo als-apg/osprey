@@ -10,13 +10,15 @@ Without the key the one tree plays both roles: :meth:`FacilityRoots.single`.
 Everything here is path arithmetic on relative paths; nothing touches the disk.
 Every copy, hash and fold of the machine root filters its entries through
 :func:`is_machine_entry`, so the digest, the profile-input fold, the render copy
-and image staging agree on what a machine fact is.
+and image staging agree on what a machine fact is. The engine packages a tree
+declares (``simulation/engines.yaml``) are not machine entries: they reach the
+engine image only through its build context, never a render or a digest.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath
 
 from osprey_facility import source_tree
 
@@ -55,11 +57,14 @@ class FacilityRoots:
 
     ``machine`` holds the machine facts; ``content`` holds the deployment's
     :data:`DEPLOYMENT_CONTENT_DIRS`. They are the same directory for a
-    single-tree deployment.
+    single-tree deployment. ``engine_paths`` are the source directories and
+    wheels the machine root declares as engine packages, relative to it; they
+    are filled once by :func:`osprey_facility.engine_packages.with_engine_paths`.
     """
 
     machine: Path
     content: Path
+    engine_paths: tuple[PurePosixPath, ...] = ()
 
     @property
     def mounted(self) -> bool:
@@ -67,9 +72,9 @@ class FacilityRoots:
         return self.machine != self.content
 
     @classmethod
-    def single(cls, path: Path) -> FacilityRoots:
+    def single(cls, path: Path, engine_paths: tuple[PurePosixPath, ...] = ()) -> FacilityRoots:
         """One facility tree playing both roles, as every deployment without ``machine:``."""
-        return cls(machine=path, content=path)
+        return cls(machine=path, content=path, engine_paths=engine_paths)
 
 
 def is_vcs_metadata(rel: PurePath) -> bool:
@@ -88,8 +93,12 @@ def is_machine_entry(roots: FacilityRoots, rel: PurePath) -> bool:
     VCS metadata never is. When mounted, a top-level content directory is not
     either, because the deployment's own copy in the content root is the one
     read; a content name deeper down (``imported/x/knowledge/a.yaml``) stays a
-    machine entry. A single tree keeps its content directories, as today.
+    machine entry. A single tree keeps its content directories, as today. A
+    declared engine path or wheel, and everything under it, never is, mounted or
+    not.
     """
     if is_vcs_metadata(rel):
+        return False
+    if any(rel.parts[: len(declared.parts)] == declared.parts for declared in roots.engine_paths):
         return False
     return not (roots.mounted and rel.parts and rel.parts[0] in DEPLOYMENT_CONTENT_DIRS)
