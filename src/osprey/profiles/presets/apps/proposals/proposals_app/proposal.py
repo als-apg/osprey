@@ -233,7 +233,10 @@ def author_slug(login: Any) -> str:
     """The branch part for the login the terminal named; refused when it names none.
 
     A login is letters, digits, ``.``, ``_`` and ``-``. A dot is not allowed in
-    this part of a branch name here, so it becomes ``-``.
+    this part of a branch name here, so it becomes ``-``. Two logins that differ
+    only in that share a branch namespace: the second proposal of one screen
+    name is refused by the forge, which never moves an existing branch. The
+    request and the result name the login as the terminal gave it.
     """
     slug = str(login).replace(".", "-") if isinstance(login, str) else ""
     if not SLUG.fullmatch(slug):
@@ -493,7 +496,7 @@ def build_proposal(
     if not cleaned_title:
         raise ProposalError("a title is needed")
     return Proposal(
-        author=slug,
+        author=str(author),
         screen=name,
         area=area,
         title=cleaned_title,

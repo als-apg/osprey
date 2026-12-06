@@ -147,6 +147,20 @@ def test_a_body_over_the_bound_is_refused(
     assert project.commits_created == []
 
 
+def test_a_body_sent_in_chunks_is_counted_while_it_arrives(
+    project: FakeForge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "MAX_BODY_BYTES", 64)
+
+    def chunks() -> Any:
+        for _ in range(8):
+            yield b"x" * 32
+
+    answer = client(project).post(PROPOSALS_ROUTE, content=chunks(), headers=HEADERS)
+    assert answer.status_code == 413
+    assert project.commits_created == []
+
+
 def test_a_forge_refusal_is_a_502_and_carries_no_token() -> None:
     class Refusing(FakeForge):
         name = "GitHub"

@@ -78,6 +78,18 @@ def test_a_failed_merge_request_removes_the_branch() -> None:
     assert project.branches_deleted == ["panels/ada/rf-overview"]
 
 
+def test_a_branch_the_forge_refuses_to_create_is_never_removed() -> None:
+    class Taken(FakeForge):
+        def commit(self, **_: Any) -> None:
+            raise RuntimeError("400 a branch of that name exists")
+
+    project = Taken()
+    with pytest.raises(RuntimeError):
+        pp.propose(project, SETTINGS, read())
+    assert project.branches_deleted == []
+    assert project.requests_created == []
+
+
 def test_the_deployment_values_come_from_the_environment() -> None:
     settings = pp.Settings.from_env(
         {
@@ -95,7 +107,7 @@ def test_the_deployment_values_come_from_the_environment() -> None:
     assert project.commits_created[0]["start_branch"] == "trunk"
 
 
-def test_an_empty_environment_is_the_als_library() -> None:
+def test_an_empty_environment_is_the_default_library() -> None:
     assert pp.Settings.from_env({}) == SETTINGS
 
 
@@ -121,7 +133,13 @@ def test_a_draft_with_no_folder_is_proposed_under_the_login() -> None:
 
 
 def test_a_dotted_login_is_one_branch_segment() -> None:
-    assert read(author="ada.lovelace").branch == "panels/ada-lovelace/rf-overview"
+    proposal = read(author="ada.lovelace")
+    assert proposal.branch == "panels/ada-lovelace/rf-overview"
+    # The request names the login as the terminal gave it, not the branch part.
+    assert proposal.author == "ada.lovelace"
+    assert "`ada.lovelace`" in pp.describe(
+        proposal, replaces=False, noun="merge request", absent=[], menu_note=""
+    )
 
 
 @pytest.mark.parametrize("author", [None, "", "  ", "a/b", "../x", "ada\n/merge", 7, "-ada"])

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import logging
 import os
 from collections.abc import Callable, Mapping
@@ -160,11 +161,14 @@ def create_app(
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
             raise HTTPException(status_code=413, detail="the draft is too large to propose")
-        raw = await request.body()
-        if len(raw) > MAX_BODY_BYTES:
-            raise HTTPException(status_code=413, detail="the draft is too large to propose")
+        # Counted while it arrives: a body sent in chunks declares no length.
+        received = bytearray()
+        async for chunk in request.stream():
+            received += chunk
+            if len(received) > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail="the draft is too large to propose")
         try:
-            body = await request.json()
+            body = json.loads(bytes(received))
         except ValueError:
             raise HTTPException(status_code=400, detail="the request is not JSON") from None
         if not isinstance(body, dict):

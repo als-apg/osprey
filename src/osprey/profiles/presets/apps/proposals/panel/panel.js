@@ -64,7 +64,7 @@ export function proposalElement(doc, proposal) {
 
 /**
  * @param {ParentNode} root
- * @param {string} part
+ * @param {string} name
  * @returns {HTMLElement}
  */
 function part(root, name) {
