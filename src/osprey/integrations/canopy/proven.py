@@ -56,7 +56,7 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
     "canopy-screen-runtime": "d17ecc8762b01cb96bdd1b6eb7e56a3d07c3fad9",
-    "react-trace": "bcf4335f65ded10822aa5110b6234a971929d33a",
+    "react-trace": "c6565fd5e303609b91e860bfa71de0d62217e391",
     "canopy-sdk-js": "5c107d2aff6a023c69fcb2b2ce5ecaef9600cc46",
     "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
 }
