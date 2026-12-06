@@ -107,6 +107,12 @@ def test_the_deployment_values_come_from_the_environment() -> None:
     assert project.commits_created[0]["start_branch"] == "trunk"
 
 
+def test_a_variable_that_arrives_empty_is_the_default() -> None:
+    # Compose hands a container every listed name; one the host leaves unset is "".
+    names = ("LIBRARY_PATH", "TARGET_DIR", "BRANCH_PREFIX", "BASE_BRANCH", "MENU_GROUP")
+    assert pp.Settings.from_env({f"PROPOSALS_{name}": "" for name in names}) == pp.Settings()
+
+
 def test_an_empty_environment_is_the_default_library() -> None:
     assert pp.Settings.from_env({}) == SETTINGS
 
@@ -658,8 +664,8 @@ def test_a_menu_that_is_no_list_is_left_alone_and_the_screen_is_still_proposed()
     assert "left as it is" in result["menu"] and result["web_url"]
 
 
-def test_an_empty_menu_group_leaves_the_menu_alone() -> None:
-    settings = pp.Settings.from_env({"PROPOSALS_MENU_GROUP": ""})
+def test_a_menu_group_of_none_leaves_the_menu_alone() -> None:
+    settings = pp.Settings.from_env({"PROPOSALS_MENU_GROUP": "none"})
     project = FakeForge(contents={NAVIGATION: b"[]"})
     result = pp.propose(project, settings, read(settings=settings))
     assert len(project.commits_created[0]["actions"]) == 1 and result["menu"] == ""

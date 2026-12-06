@@ -2,11 +2,15 @@
    colours and spacing are its tokens. The root scrolls. */
 
 .proposals {
-  display: flex;
-  flex-direction: column;
+  /* A grid, not a flex column: rows keep their height and the root scrolls. */
+  display: grid;
+  align-content: start;
   gap: var(--space-3);
+  box-sizing: border-box;
   padding: var(--space-4);
-  min-height: 100vh;
+  /* base.css pins html and body to the tile and hides their overflow, so the
+     panel's root is what scrolls. */
+  height: 100%;
   overflow-y: auto;
 }
 

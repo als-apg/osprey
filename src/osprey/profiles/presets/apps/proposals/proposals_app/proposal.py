@@ -37,7 +37,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -114,7 +114,8 @@ class Settings:
         branch_prefix: The first part of a proposal's branch name.
         base_branch: The branch a proposal asks to be merged into.
         menu_group: The label of the menu group a proposed screen is added
-            under; empty leaves the library's menu alone.
+            under; empty leaves the library's menu alone (``none`` in the
+            environment, where an unset variable arrives empty).
     """
 
     library_path: str = "web/canopy/library"
@@ -125,13 +126,19 @@ class Settings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
+        def stated(name: str, default: str) -> str:
+            # A variable the host leaves unset reaches the container empty.
+            return env.get(name, "").strip() or default
+
         settings = cls(
-            library_path=env.get("PROPOSALS_LIBRARY_PATH", cls.library_path).strip("/"),
-            target_dir=env.get("PROPOSALS_TARGET_DIR", cls.target_dir).strip("/"),
-            branch_prefix=env.get("PROPOSALS_BRANCH_PREFIX", cls.branch_prefix).strip("/"),
-            base_branch=env.get("PROPOSALS_BASE_BRANCH", cls.base_branch),
-            menu_group=clean_line(env.get("PROPOSALS_MENU_GROUP", cls.menu_group), 80),
+            library_path=stated("PROPOSALS_LIBRARY_PATH", cls.library_path).strip("/"),
+            target_dir=stated("PROPOSALS_TARGET_DIR", cls.target_dir).strip("/"),
+            branch_prefix=stated("PROPOSALS_BRANCH_PREFIX", cls.branch_prefix).strip("/"),
+            base_branch=stated("PROPOSALS_BASE_BRANCH", cls.base_branch),
+            menu_group=clean_line(stated("PROPOSALS_MENU_GROUP", cls.menu_group), 80),
         )
+        if settings.menu_group.lower() == "none":
+            settings = replace(settings, menu_group="")
         for name in (settings.target_dir, settings.branch_prefix):
             if not SLUG.fullmatch(name):
                 raise ProposalError(

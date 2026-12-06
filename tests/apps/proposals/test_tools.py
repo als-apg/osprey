@@ -17,16 +17,8 @@ import httpx
 import proposals_app
 import pytest
 import yaml
-
-from tests.apps.proposals.fakes import PNG, FakeForge, screen
-
-pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
-sdk = pytest.importorskip("osprey.apps.sdk")
-if not hasattr(sdk, "read_canopy_draft"):
-    pytest.skip("this osprey has no CANOPY draft reader", allow_module_level=True)
-
-from fastmcp.exceptions import ToolError  # noqa: E402
-from proposals_app import (  # noqa: E402
+from fastmcp.exceptions import ToolError
+from proposals_app import (
     APP_NAME,
     APPROVED_FIELD,
     BOUND_ARGUMENTS,
@@ -34,10 +26,11 @@ from proposals_app import (  # noqa: E402
     PROPOSE_TOOL,
     tools,
 )
-from proposals_app.forge import OpenRequest  # noqa: E402
+from proposals_app.forge import OpenRequest
 
-from osprey.apps.sdk import ApprovalRefused, CanopyDraft, CanopyDraftUnavailable  # noqa: E402
-from tests.apps.proposals.test_server import HEADERS, OWNER, client  # noqa: E402
+from osprey.apps.sdk import ApprovalRefused, CanopyDraft, CanopyDraftUnavailable
+from tests.apps.proposals.fakes import PNG, FakeForge, screen
+from tests.apps.proposals.test_server import HEADERS, OWNER, client
 
 pytestmark = pytest.mark.no_auth_seam
 

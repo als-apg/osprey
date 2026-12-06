@@ -100,7 +100,7 @@ committed file.
      - The branch a proposal asks to be merged into. Default ``main``.
    * - ``PROPOSALS_MENU_GROUP``
      - The label of the menu group proposed screens are added under. Default
-       ``Panels``. Empty leaves ``navigation.json`` alone.
+       ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
 The container reaches the forge through the deployment's proxy variables. With
 no forge configured the panel says so, ``propose_panel`` is refused with the
