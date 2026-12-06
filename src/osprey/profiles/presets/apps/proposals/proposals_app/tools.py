@@ -138,6 +138,9 @@ async def propose_panel(
 ) -> dict[str, Any]:
     """Propose one CANOPY draft of this login for the shared screen library.
 
+    Where this tool is offered it is how a screen is shared, proposed or
+    pushed to the library from a chat: use it, not ``request_push``.
+
     Reads the draft as it is saved now and opens a request on the forge (a
     merge request or a pull request) that adds it to the library, in the
     folder for *area* under the deployment's proposals folder. The drafts

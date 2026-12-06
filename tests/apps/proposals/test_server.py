@@ -74,14 +74,14 @@ def test_a_proposal_is_authored_by_the_login_the_gate_names(project: FakeForge) 
 
 def test_an_author_in_the_request_is_ignored(project: FakeForge) -> None:
     answer = client(project).post(
-        PROPOSALS_ROUTE, json=body(author="thellert", owner="thellert"), headers=HEADERS
+        PROPOSALS_ROUTE, json=body(author="alice", owner="alice"), headers=HEADERS
     )
     assert answer.json()["author"] == OWNER
 
 
 def test_an_owner_header_from_outside_is_not_believed(project: FakeForge) -> None:
     answer = client(project).post(
-        PROPOSALS_ROUTE, json=body(), headers=HEADERS | {"X-Osprey-Owner": "thellert"}
+        PROPOSALS_ROUTE, json=body(), headers=HEADERS | {"X-Osprey-Owner": "alice"}
     )
     assert answer.json()["author"] == OWNER
 

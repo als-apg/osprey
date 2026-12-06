@@ -319,9 +319,15 @@ committed.
 
 ## Push to the shared library
 
-Use `request_push` when the server offers push and the user asks for a screen
-to be shared. The call files a request. It publishes nothing. An administrator
-reviews the request and accepts or rejects it outside this session.
+A deployment whose library is reviewed on its forge offers a `propose_panel`
+tool (the proposals application). Where that tool is offered, it is how a
+screen is shared: use it, as the canopy-panel-design skill describes, and do
+not call `request_push`.
+
+Otherwise use `request_push` when the server offers push and the user asks for
+a screen to be shared. The call files a request. It publishes nothing. An
+administrator reviews the request and accepts or rejects it outside this
+session.
 
 - `id` is your draft. `target_dir` is the library directory it should land
   in, in id form, such as `sr/rf`. `note` tells the reviewer in plain words

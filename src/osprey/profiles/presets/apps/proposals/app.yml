@@ -72,4 +72,4 @@ tools:
     refused: >-
       The proposal was refused and nothing was proposed. The reason is in the
       answer; fix the draft id, the area or the title and ask the person again.
-skills: [canopy-panel-design]
+skills: [canopy-panel-design, propose-panel]

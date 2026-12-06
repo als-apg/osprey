@@ -133,8 +133,8 @@ def test_the_branch_carries_the_login_not_the_name_in_the_draft_id() -> None:
 
 
 def test_a_draft_with_no_folder_is_proposed_under_the_login() -> None:
-    proposal = read(draft_id="rf-overview", author="thellert")
-    assert proposal.branch == "panels/thellert/rf-overview"
+    proposal = read(draft_id="rf-overview", author="alice")
+    assert proposal.branch == "panels/alice/rf-overview"
     assert proposal.screen_path.endswith("/panels/rf/rf-overview.screen.json")
 
 
