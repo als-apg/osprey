@@ -98,7 +98,7 @@ def test_a_limit_refusal_closes_lifted_once_the_built_limits_admit_the_value(
     violation: str,
 ) -> None:
     assert _found(_limit(7, violation)) == [
-        ("sp:alice:e1", FINDING_LIFTED, f"limits admit 7 on {CHANNEL}")
+        ("sp:alice:e1", FINDING_LIFTED, f"the limits now admit 7 on {CHANNEL}")
     ]
 
 
@@ -167,7 +167,7 @@ def test_several_requests_keep_their_order() -> None:
 @pytest.mark.parametrize("sender", ["bob", "dana"])
 def test_a_tier_never_thread_closes_lifted_once_the_built_tier_writes(sender: str) -> None:
     assert _found(_access(sender)) == [
-        (f"sp:{sender}:a1", FINDING_LIFTED, f"tier of {sender} now writes")
+        (f"sp:{sender}:a1", FINDING_LIFTED, f"login {sender} may now write")
     ]
 
 
@@ -217,15 +217,21 @@ def test_a_readonly_run_access_thread_stays_open() -> None:
     [
         _limit(7, state="closed", cause="declined"),
         _access("bob", state="closed", cause="withdrawn"),
-        _limit(7, seeded=True),
-        _access("bob", seeded=True),
+        _limit(7, seeded=True, state="closed", cause="closed"),
         _limit(7, stale="the channel left the facility"),
         _access("gina", stale="gina is not on the roster"),
     ],
-    ids=["closed-limit", "closed-access", "seeded-limit", "seeded-access", "stale", "stale-access"],
+    ids=["closed-limit", "closed-access", "closed-seeded", "stale", "stale-access"],
 )
-def test_a_closed_seeded_or_stale_thread_is_left_alone(request_: Request) -> None:
+def test_a_closed_or_stale_thread_is_left_alone(request_: Request) -> None:
     assert _found(request_) == []
+
+
+def test_an_open_seeded_thread_is_checked_as_a_filed_one() -> None:
+    assert _found(_limit(7, seeded=True), _access("bob", seeded=True)) == [
+        ("sp:alice:e1", FINDING_LIFTED, f"the limits now admit 7 on {CHANNEL}"),
+        ("sp:bob:a1", FINDING_LIFTED, "login bob may now write"),
+    ]
 
 
 @pytest.mark.parametrize("kind", ["problem", "environment", "publish", "agent"])

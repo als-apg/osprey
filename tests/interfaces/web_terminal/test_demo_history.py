@@ -492,8 +492,10 @@ def test_demo_history_requests_validate_and_reach_the_view(built_view, tmp_path)
     assert causes.count("closed") == 2
     assert causes.count("library_added") == 1
     assert all(r.outcome.note for r in filed if r.outcome and r.outcome.state == "closed")
-    # Bob's write-access request from the form, left open, carrying no facts.
-    (write_access,) = [r for r in filed if r.title == "Write access for login bob"]
+    # Bob's write-access request from the form, left open, carrying no facts:
+    # its subject, not a title, says what it asks for.
+    (write_access,) = [r for r in filed if r.subject == "write_access"]
+    assert write_access.title is None
     assert write_access.sender == "bob"
     assert write_access.kind == "access"
     assert write_access.origin == "form"
@@ -561,9 +563,15 @@ def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monk
     folded = {r.title: r for r in st.fold(entries, now=datetime.now(UTC)).values()}
 
     authored = _authored_requests()
-    assert sorted(folded) == sorted(r["title"] for r in authored)
+
+    def title(request: dict) -> str:
+        if request.get("subject") == st.SUBJECT_WRITE_ACCESS:
+            return f"Write access for login {request['sender']}"
+        return request["title"]
+
+    assert sorted(folded) == sorted(title(r) for r in authored)
     for request in authored:
-        got = folded[request["title"]]
+        got = folded[title(request)]
         outcome = request.get("outcome")
         assert got.state == (st.STATE_CLOSED if outcome else st.STATE_OPEN), got.title
         assert got.cause == (outcome["state"] if outcome else None), got.title
@@ -575,10 +583,18 @@ def test_demo_history_first_start_seeds_every_request(built_view, tmp_path, monk
             assert got.closed_by == HOST
             assert got.close_text == (outcome.get("reason") or outcome.get("note"))
 
-    # The open write-access thread is seeded: nothing closes it on its own.
+    # The open write-access thread reads and is checked like a filed one: it
+    # carries the subject, and a start closes it once bob's login writes.
     from osprey.agent_record.reader import _request_json
+    from osprey.requests.answered import FINDING_LIFTED, Roster, start_findings
 
-    (write_access,) = [r for r in folded.values() if r.title == "Write access for login bob"]
+    (write_access,) = [r for r in folded.values() if r.subject_key == st.SUBJECT_WRITE_ACCESS]
+    assert write_access.title == "Write access for login bob"
+    assert write_access.sender == "bob"
     assert write_access.state == st.STATE_OPEN
-    assert st.checkable(write_access) is None
-    assert _request_json(write_access, unread=False)["checkable"] is None
+    assert st.checkable(write_access) == st.CHECK_START
+    assert _request_json(write_access, unread=False)["checkable"] == st.CHECK_START
+    roster = Roster(tiers={"bob": "allowed"}, people=frozenset({"bob"}), signed_in=frozenset())
+    (finding,) = list(start_findings(folded.values(), limits=None, roster=roster))
+    assert finding.request.id == write_access.id
+    assert (finding.outcome, finding.text) == (FINDING_LIFTED, "login bob may now write")

@@ -426,11 +426,13 @@ the sidebar footer counts what is new for her:
 
 Click **Requests**. carol's list holds every request in the deployment, under
 **Open**, **Closed** and **Notices**. Select an open request to read it: its
-facts, its thread, and one line saying what closes it. The seeded requests
-say nothing closes them on their own, so carol answers each with **Reply**,
-or with **Close request** and a note saying what was done. A request a start
-or the CANOPY host review checks offers **Decline**, with a reason, in place
-of **Close request**. The demo names no tracker, so **Draft with agent** is not offered
+facts, its thread, and one line saying what closes it. A seeded request is
+checked as a filed one: bob's *Write access for login bob* says ``A start
+closes this when login bob may write.``, and alice's request to widen the
+HCM01 limit says a start closes it when the limits admit the asked value.
+carol can **Decline** those with a reason. The other open requests say
+nothing closes them on their own, so carol answers each with **Reply**, or
+with **Close request** and a note saying what was done. The demo names no tracker, so **Draft with agent** is not offered
 (:ref:`multi-user-requests-draft`).
 
 .. figure:: /_static/screenshots/requests_dialog_light.png

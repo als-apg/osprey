@@ -1150,12 +1150,15 @@ classes:
         multivalued: true
         list_elements_ordered: true
         description: >-
-          `[{kind, title, text, sender, when, facts?, origin?, thread?,
-          outcome?}]`, requests and notices people filed before the scenario
-          starts. `kind` is one of `publish`, `access`, `machine_data`,
-          `environment`, `problem`, `agent`, `notice`; `sender` is a login;
-          `facts` maps a name to a scalar; `origin` names where the request was
-          filed from. A `thread` item is `{author, when, text}`; `outcome` is
+          `[{kind, title, text, sender, when, facts?, origin?, subject?,
+          thread?, outcome?}]`, requests and notices people filed before the
+          scenario starts. `kind` is one of `publish`, `access`,
+          `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender`
+          is a login; `facts` maps a name to a scalar; `origin` names where the
+          request was filed from. `subject: write_access`, on an `access`
+          request, asks for write access on the sender's own login, as one
+          filed live does; it states no `title`, since the framework titles it
+          by the login. A `thread` item is `{author, when, text}`; `outcome` is
           how the thread closed, `{state, when?, reason?, note?}`, with `state`
           one of `declined` (which states a `reason`), `closed` (which states a
           `note`), `withdrawn`, `library_added` or `lifted`, and a `notice` only

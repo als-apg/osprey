@@ -285,12 +285,18 @@ REQUEST_MAX_FACTS = 12
 #: A call is bound to all of them: one the agent left out is bound as its default.
 REQUEST_FIELDS: tuple[str, ...] = ("kind", "title", "text", "subject_key", "facts")
 
-_REQUEST_DEFAULTS: Mapping[str, object] = {"text": "", "subject_key": None, "facts": None}
+_REQUEST_DEFAULTS: Mapping[str, object] = {
+    "title": "",
+    "text": "",
+    "subject_key": None,
+    "facts": None,
+}
 
 #: Subject keys that are codes, in the words the Requests dialog shows them
 #: (``osprey.requests.state.SUBJECT_WRITE_ACCESS``); any other subject is a
 #: channel or a name and is shown as written.
-_SUBJECT_LABELS: Mapping[str, str] = {"write_access": "Write access"}
+_WRITE_ACCESS = "write_access"
+_SUBJECT_LABELS: Mapping[str, str] = {_WRITE_ACCESS: "Write access"}
 _FACT_NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 
 
@@ -385,13 +391,15 @@ def render_request_prompt(request: Mapping[str, object]) -> str:
 
     *request* is :func:`request_confirm_input`'s answer. Filing posts nothing
     to a tracker, so the prompt names none. No value is cut; one that would
-    not fit raises :class:`PromptTemplateError`.
+    not fit raises :class:`PromptTemplateError`. Write access shows no title:
+    the server titles it by the login, whatever the call carries.
     """
     lines = [
         "The agent files this request for you.",
         f"Kind: {_shown('kind', str(request['kind']))}",
-        f"Title: {_shown('title', str(request['title']))}",
     ]
+    if request.get("subject_key") != _WRITE_ACCESS:
+        lines.append(f"Title: {_shown('title', str(request['title']))}")
     text = request.get("text")
     lines.append(f"Text: {_shown('text', str(text))}" if text else "Text: (none)")
     subject = request.get("subject_key")

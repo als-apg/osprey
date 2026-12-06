@@ -6,11 +6,13 @@ scenarios on the history target, and Requests are on for its roster, every
 request of the activated set is written as the events a person would have
 written: the ``filed`` event by its sender and each thread message by its
 author. Its outcome, how the thread closed, is written by the host identity
-(``via: host``) as one ``closed`` event with the outcome's cause (D24): a
-seeded thread is never checkable, so the record counts the host's close of it
-whatever the cause, and a scenario names no person for it. A request without
-an outcome stays open, and nothing closes it on its own: a start skips seeded
-threads. Nothing else seeds requests: a later start finds the set already
+(``via: host``) as one ``closed`` event with the outcome's cause (D24): the
+outcome is the scenario's account of how the thread ended, so the record
+counts the host's close of it whatever the cause, and a scenario names no
+person for it. A request without an outcome stays open and is checked as a
+filed one with the same facts and subject: a start closes a seeded
+write-access thread once the sender's login writes, and a seeded Machine data
+thread once the built limits admit its value. Nothing else seeds requests: a later start finds the set already
 active and activates nothing, and ``osprey sim apply`` never calls this
 module, so neither adds nor removes a seeded request.
 
@@ -19,8 +21,10 @@ into the spool of the login that authored it, provisioned first, so the record
 attributes it to that login exactly as a live write. The :class:`~osprey.requests.filing.Target`
 carries the time the scenario states (resolved against the persisted scenario
 anchor), an entry id derived stably from scenario, position and event, and the
-``seeded`` mark on the ``filed`` event. A seeded request has no subject key, so
-it is never the duplicate of what a person files later.
+``seeded`` mark on the ``filed`` event. A request whose scenario states a
+``subject`` carries it as its subject key, and is titled the way a live filing
+of that subject is (:func:`~osprey.requests.submit.write_access_title`); like
+any open thread with that subject, it is what a later filing of it finds.
 
 **A request is checked whole.** Before any of its events is written, every
 login it names must be on the roster (or be the host identity), a Notice's
@@ -43,7 +47,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.requests import filing
 from osprey.requests.errors import RequestNotWritten, RequestRefused
-from osprey.requests.state import KIND_NOTICE, STATE_OPEN, Request
+from osprey.requests.state import KIND_NOTICE, STATE_OPEN, SUBJECT_WRITE_ACCESS, Request
 
 if TYPE_CHECKING:
     from osprey_facility.scenario_requests import ScenarioRequest
@@ -117,6 +121,15 @@ def _refusal(request: ScenarioRequest, standing: _Standing) -> str | None:
     return None
 
 
+def _title(request: ScenarioRequest) -> str:
+    """The seeded request's title: its scenario's, or its subject's."""
+    if request.subject == SUBJECT_WRITE_ACCESS:
+        from osprey.requests.submit import write_access_title
+
+        return write_access_title(request.sender)
+    return request.title or ""
+
+
 def _spool(project_dir: Path, login: str, provisioned: dict[str, Path]) -> Path:
     """*login*'s spool directory under *project_dir*, provisioned on first use.
 
@@ -168,24 +181,26 @@ def _seed_one(
     def via(login: str) -> str | None:
         return filing.VIA_HOST if login == standing.host else None
 
+    title = _title(request)
     request_id = filing.file(
         request.kind,
-        request.title,
+        title,
         request.text,
         origin=request.origin or ORIGIN_SCENARIO,
         facts=request.facts,
+        subject_key=request.subject,
         target=target(request.sender, filed_at, "filed", seeded=True),
     )
     folded = Request(
         id=request_id,
         kind=request.kind,
-        title=request.title,
+        title=title,
         text=request.text,
         sender=request.sender,
         filed_at=filed_at,
         origin=request.origin or ORIGIN_SCENARIO,
         facts=MappingProxyType(dict(request.facts)),
-        subject_key=None,
+        subject_key=request.subject,
         client_token=None,
         state=STATE_OPEN,
         cause=None,

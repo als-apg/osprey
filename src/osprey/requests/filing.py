@@ -17,7 +17,8 @@ close is one ``closed`` event with a cause:
   ``withdrawn`` (the sender while open; for a Notice, a receiver or the host);
 * :func:`close_by_host` writes what the host observed (D24): ``lifted`` on a
   thread a start checks, ``library_added`` / ``library_rejected`` on one the
-  CANOPY review checks; on a seeded thread, which nothing checks, any cause.
+  CANOPY review checks; on a seeded thread any cause, since the scenario
+  narrates how it closed.
 
 :func:`mark_stale` (the host: a check can no longer fire, D7) and
 :func:`confirm_issue` (a receiver's confirmed tracker draft, D15) complete the
@@ -36,7 +37,7 @@ that name and the entry id.
 
 **Seeding.** A :class:`Target` also carries, for seeding only, the time to
 back-date the entry to, a stable entry id and the ``seeded`` mark, which is
-written on a ``filed`` event only. A seeded filing has no subject key.
+written on a ``filed`` event only.
 
 **A write that did not land.** The writer never raises; it answers ``None``
 when the record is off or the write failed. Filing turns that into
@@ -100,6 +101,7 @@ from osprey.requests.state import (
     KIND_NOTICE,
     KINDS,
     STATE_OPEN,
+    VIA_HOST,
     WRITTEN_CAUSES,
     Request,
     checkable,
@@ -124,10 +126,6 @@ __all__ = [
     "withdraw",
 ]
 
-#: The ``via`` mark on an event the host identity writes: an answer from
-#: ``osprey requests``, a start's close, a CANOPY review outcome, a seeded
-#: host event.
-VIA_HOST = "host"
 
 #: The ``seen`` body field naming the last entry the reader had on screen. The
 #: fold judges a ``seen`` event by its own time; this field is informational.
@@ -281,13 +279,10 @@ def file(
     Raises:
         RequestRefused: ``unknown_kind``.
         RequestNotWritten: the spool did not store the entry.
-        ValueError: a bad target, a subject key on a seeded filing or a
-            session attached to a Notice.
+        ValueError: a bad target or a session attached to a Notice.
     """
     if kind not in KINDS:
         raise RequestRefused(REASON_UNKNOWN_KIND, repr(kind))
-    if target.seeded and subject_key is not None:
-        raise ValueError("a seeded filing carries no subject key")
     if session_id and kind == KIND_NOTICE:
         raise ValueError("a Notice attaches no session")
     body: dict[str, Any] = {
@@ -415,9 +410,9 @@ def close_by_host(
     """Close an open *request* with what the host observed (D24).
 
     ``lifted`` needs a thread a start checks; ``library_added`` and
-    ``library_rejected`` one the CANOPY review checks. A seeded thread, which
-    nothing checks, takes any cause from the host; ``declined`` and ``closed``
-    then still need their reason or note. *text* says what the host observed
+    ``library_rejected`` one the CANOPY review checks. A seeded thread takes
+    any cause from the host, the scenario's account of how it closed;
+    ``declined`` and ``closed`` then still need their reason or note. *text* says what the host observed
     (written as ``reason`` for ``library_rejected`` and ``declined``, as
     ``note`` otherwise). The event is marked ``via: host``.
 

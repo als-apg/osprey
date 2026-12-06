@@ -86,7 +86,7 @@ kind, a title, a text, a list headed **Sent with the request**, and the
      - Nothing. Pick one of **Publish**, **Access**, **Machine data**,
        **Environment** or **Problem**; each has a one-line hint. Where your
        login writes nothing, **Access** offers a **Write access for this
-       login** switch; turned on, it titles the request
+       login** switch; turned on, the request is titled
        ``Write access for login <you>``.
    * - **Request access** on a tool call the terminal refused
      - Access
@@ -116,7 +116,8 @@ kind, a title, a text, a list headed **Sent with the request**, and the
      - What the agent wrote. It offers a request when you need something only
        a deployment admin can change, and it shows you the whole request to
        confirm before it files, every time. Asked for write access, it files
-       the same request as **Write access for this login**.
+       the same request as **Write access for this login**, under the same
+       title, and puts no channel, value or tier in it.
 
 A refusal for any other reason offers no request: a write you were asked to
 approve, a call that can be retried, a scheduled run.
@@ -230,11 +231,14 @@ What the states mean
      - Filed and not closed yet. Either side can reply; the reply joins the
        thread. **Withdraw** takes it back.
    * - ``closed``
-     - Done, declined or taken back. The thread says how in one line, for
-       example ``Lifted by a start``, ``Declined by carol: <reason>`` or
-       ``Withdrawn by alice``. An answer given on the deploy host reads
-       ``the host``, for example ``Closed by the host``. A closed thread takes
-       no reply; file a new request instead.
+     - Done, declined or taken back. The thread ends with one entry saying
+       how. A close nobody wrote is one line, for example
+       ``Lifted by a start · login alice may now write`` or
+       ``Withdrawn by alice``. An admin's decline or close is their message,
+       headed ``Declined by carol`` or ``Closed by carol``, with the reason or
+       note under it. An answer given on the deploy host reads ``the host``,
+       for example ``Closed by the host``. Under the thread:
+       ``Closed threads take no reply. File a new request instead.``
 
 The first close stands. An admin who closes a request someone else already
 closed is told so, and the dialog shows the request as it stands.
@@ -244,8 +248,9 @@ What closes a request
 
 Some requests close on their own, when the deployment can see the change in
 place. The others are closed by a deployment admin. An open request says
-which, for example ``A start closes this once the built limits admit the
-asked value.`` or ``Nothing closes this on its own.``
+which, for example ``A start closes this when the limits admit the asked
+value.``, ``A start closes this when login alice may write.`` or ``Nothing
+closes this on its own.``
 
 .. list-table::
    :header-rows: 1
@@ -257,14 +262,15 @@ asked value.`` or ``Nothing closes this on its own.``
        channel they do not hold or mark not writable, with the value you
        asked for
      - The next start whose built limits admit the value. It closes with
-       ``Lifted by a start``.
+       ``Lifted by a start · the limits now admit <value> on <channel>``.
    * - Access for write access on your login, from the form's switch, from
        **Request access** on a write your login may not make, or from the
        agent
      - The next start whose built roster gives your login a tier that
-       writes. It closes with ``Lifted by a start``. Filed twice, from two
-       places, it is one request. A login whose roster tier already writes
-       cannot file it: ``This login already writes.``
+       writes. It closes with ``Lifted by a start · login <you> may now
+       write``. Filed twice, from two places, it is one request. A login whose
+       tier in the deployment already writes cannot file it: ``This login
+       already writes.``
    * - Publish for a CANOPY screen sent in a push
      - The CANOPY review on the host: accept closes it ``Added to the library
        in the host review``, reject closes it ``Rejected in the host review``.
@@ -330,7 +336,8 @@ What the admins see
 A deployment admin reads the request, its thread, and the attached session
 under **Attached session**, with ``Admins can read this session up to the
 filing.`` The section is collapsed; opening it shows the turns. A request
-filed without one says ``No session attached.``
+filed from the form or a button without one says ``No session attached.``; a
+request the agent filed shows no session section.
 
 .. figure:: /_static/screenshots/requests_session_light.png
    :class: only-light

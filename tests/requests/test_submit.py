@@ -28,6 +28,7 @@ from osprey.requests import state as st
 from osprey.requests.access import visible
 from osprey.requests.errors import RequestNotWritten, RequestRefused
 from osprey_connectors.control_system import ChannelLimitsConfig
+from tests.fixtures.web_terminal_render import terminal_render
 
 ALICE = "alice"  # a person
 BOB = "bob"  # a person
@@ -629,7 +630,7 @@ def test_write_access_is_refused_for_a_login_whose_roster_tier_writes(root, tier
             root,
             facts={},
             subject_key=st.SUBJECT_WRITE_ACCESS,
-            control_system={"login_tiers": {ALICE: tier}},
+            config={"control_system": {"login_tiers": {ALICE: tier}}},
         )
     assert exc.value.reason == "already_writes"
     assert exc.value.detail == "This login already writes."
@@ -637,27 +638,67 @@ def test_write_access_is_refused_for_a_login_whose_roster_tier_writes(root, tier
 
 
 @pytest.mark.parametrize(
-    "control_system",
-    [{"login_tiers": {ALICE: "never"}}, {"login_tiers": {"bob": "allowed"}}, None],
-    ids=["never", "decided-at-sign-in", "no-section"],
+    "config",
+    [
+        {"control_system": {"login_tiers": {ALICE: "never"}}},
+        {"control_system": {"login_tiers": {"bob": "allowed"}}},
+        None,
+    ],
+    ids=["never", "decided-at-sign-in", "no-render"],
 )
-def test_write_access_files_for_a_login_whose_roster_tier_does_not_write(root, control_system):
-    """Tier never, a tier a sign-in decides (not on the map), no section: filed."""
+def test_write_access_files_for_a_login_whose_roster_tier_does_not_write(root, config):
+    """Tier never, a tier a sign-in decides (not on the map), no render: filed."""
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS, config=config)
+    assert sent.request["checkable"] == st.CHECK_START
+
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+def test_a_terminal_whose_own_tier_writes_refuses_write_access(root, tier):
+    """A terminal's render has no roster map: its own tier is the login's."""
+    record = FoldRecord(root, ALICE)
+    with pytest.raises(RequestRefused) as exc:
+        send(
+            record,
+            root,
+            facts={},
+            subject_key=st.SUBJECT_WRITE_ACCESS,
+            config=terminal_render(tier),
+        )
+    assert exc.value.reason == "already_writes"
+    assert spool_lines(root / ALICE) == []
+
+
+def test_a_terminal_whose_own_tier_writes_nothing_files_write_access(root):
     record = FoldRecord(root, ALICE)
     sent = send(
-        record,
-        root,
-        facts={},
-        subject_key=st.SUBJECT_WRITE_ACCESS,
-        control_system=control_system,
+        record, root, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS, config=terminal_render("never")
     )
     assert sent.request["checkable"] == st.CHECK_START
 
 
+def test_a_terminal_login_whose_tier_a_sign_in_decides_files_write_access(root):
+    """Its terminal may write now, but a start cannot check it: filed as before."""
+    record = FoldRecord(root, ALICE)
+    config = terminal_render("asked", oidc=True, roles={"bob": "operator"})
+    sent = send(record, root, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS, config=config)
+    assert sent.request["state"] == st.STATE_OPEN
+
+
+@pytest.mark.parametrize("title", ["Write access for this login", "", "please"])
+def test_write_access_is_titled_by_the_login_whatever_the_caller_sends(root, title):
+    record = FoldRecord(root, ALICE)
+    sent = send(record, root, title=title, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert sent.request["title"] == "Write access for login alice"
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["title"] == "Write access for login alice"
+
+
 def test_another_access_request_files_whatever_the_tier(root):
     record = FoldRecord(root, ALICE)
-    sent = send(record, root, control_system={"login_tiers": {ALICE: "allowed"}})
+    sent = send(record, root, config=terminal_render("allowed"))
     assert sent.duplicate is False
+    assert sent.request["title"] == "Write the RF setpoint"
 
 
 def test_the_refusal_and_the_start_check_read_the_same_tiers():

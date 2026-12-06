@@ -237,6 +237,15 @@ def _seed() -> list[c.Entry]:
         c.REQUEST_CAUSE_FIELD: "closed",
         "note": "granted for a week",
         c.STANDING_FIELD: STANDING_RECEIVER,
+        # A receiver's own word that the host wrote it: never honoured.
+        c.REQUEST_VIA_FIELD: "host",
+    }
+    reply = {
+        c.REQUEST_EVENT_FIELD: c.REQUEST_REPLY,
+        c.REQUEST_ID_FIELD: A1,
+        "text": "looking at it",
+        c.STANDING_FIELD: STANDING_RECEIVER,
+        c.REQUEST_VIA_FIELD: "host",
     }
     feedback = {
         "excerpt": "the orbit plot is blank",
@@ -254,6 +263,7 @@ def _seed() -> list[c.Entry]:
         _entry(ALICE, c.spool_key(ALICE, "fb1"), c.KIND_FEEDBACK, 11, feedback),
         _filed(BOB, "r2", 12, "machine_data", STANDING_PERSON),
         _filed(CAROL, "n1", 13, "notice", STANDING_RECEIVER),
+        _entry(CAROL, c.spool_key(CAROL, "m1"), c.KIND_REQUEST, 15, reply),
         _entry(CAROL, c.spool_key(CAROL, "d1"), c.KIND_REQUEST, 20, closed),
     ]
 
@@ -286,6 +296,13 @@ async def test_a_person_reads_her_own_requests_and_the_notices(tmp_path, backend
     assert data["tracker_configured"] is True
     closed = next(r for r in data["requests"] if r["id"] == A1)
     assert closed["state"] == "closed" and closed["unread"] is True
+
+
+async def test_a_receiver_writing_via_host_is_not_read_as_the_host(tmp_path, backend):
+    async with _serving(tmp_path, backend) as client:
+        data = await _read(client, ALICE, "request_get", id=A1)
+    assert data["closed_by"] == CAROL and data["closed_via"] is None
+    assert [(m["author"], m["via"]) for m in data["thread"]] == [(CAROL, None)]
 
 
 async def test_a_receiver_and_the_operator_read_every_request(tmp_path, backend):

@@ -99,7 +99,8 @@ function requestView(input) {
   const row = (name, value) =>
     list.append(elem('dt', 'op-kv-key', name), elem('dd', 'op-kv-value', value));
   row('Kind', kindLabel(String(request.kind ?? '')));
-  row('Title', String(request.title ?? ''));
+  // Write access is titled by the server, by the login: the call's title is not filed.
+  if (request.subject_key !== 'write_access') row('Title', String(request.title ?? ''));
   if (request.text) row('Text', request.text);
   if (request.subject_key) row('About', subjectText(request.subject_key));
   const facts = request.facts && typeof request.facts === 'object' ? request.facts : {};

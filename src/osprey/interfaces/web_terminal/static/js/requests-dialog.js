@@ -435,10 +435,9 @@ export function openRequestsDialog(options = {}) {
     if (request.state === CLOSED && request.closed_at) {
       const at = request.closed_at;
       const { line, message: said } = closeEntry(request, mine, now());
-      items.push({ at, node: event(line, at) });
+      if (line) items.push({ at, node: event(line, at) });
       if (said) items.push({ at, node: message(said.by, at, said.text, said.own) });
     }
-    // A stable sort keeps a close's message after its event.
     items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     const host = div('rq-thread');
     host.append(...items.map((i) => i.node), ...postingLine(request, posts.overdue(request)));

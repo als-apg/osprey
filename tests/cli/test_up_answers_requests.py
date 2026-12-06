@@ -239,8 +239,11 @@ def test_a_successful_start_closes_an_admitted_request_lifted(
     assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
     (line,) = _host_lines(repo)
     assert line["body"][c.REQUEST_VIA_FIELD] == "host"
-    assert line["body"]["note"] == f"limits admit 14 on {CHANNEL}"
-    assert f"request {REQUEST_ID}: limits admit 14 on {CHANNEL}; closed lifted" in result.output
+    assert line["body"]["note"] == f"the limits now admit 14 on {CHANNEL}"
+    assert (
+        f"request {REQUEST_ID}: the limits now admit 14 on {CHANNEL}; closed lifted"
+        in result.output
+    )
 
 
 def test_a_start_as_built_closes_by_the_built_limits(repo: Path, record) -> None:
@@ -347,7 +350,7 @@ def test_a_start_closes_an_access_request_once_the_built_tier_writes(
 
     assert result.exit_code == 0, result.output
     assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
-    assert f"request {ACCESS_ID}: tier of bob now writes; closed lifted" in result.output
+    assert f"request {ACCESS_ID}: login bob may now write; closed lifted" in result.output
 
 
 def test_without_a_limits_file_a_start_still_closes_an_access_request(
@@ -496,7 +499,7 @@ def test_the_answered_verb_closes_a_tier_never_thread_without_a_limits_file(
 
     assert result.exit_code == 0, result.output
     assert _events(repo) == [(c.REQUEST_CLOSED, "lifted")]
-    assert f"request {ACCESS_ID}: tier of bob now writes; closed lifted" in result.output
+    assert f"request {ACCESS_ID}: login bob may now write; closed lifted" in result.output
 
 
 def test_the_answered_verb_closes_what_the_built_limits_admit(repo: Path, record) -> None:

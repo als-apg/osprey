@@ -206,9 +206,9 @@ test('a filing call shows its subject and refusal codes in plain words', () => {
     dt.textContent,
     dt.nextElementSibling?.textContent,
   ]);
+  // The server titles write access by the login: the call's title is not shown.
   expect(rows).toEqual([
     ['Kind', 'Access'],
-    ['Title', 'Write access for this login'],
     ['About', 'Write access'],
     ['Refused because', 'Write tier of the login allows no writes'],
     ['Refused because', 'Above the upper limit'],

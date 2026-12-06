@@ -81,7 +81,15 @@ def deploy_project(built_view: Path, tmp_path: Path):  # noqa: F811 - the import
 
 
 def _authored() -> list[dict[str, Any]]:
-    return yaml.safe_load(DEMO_HISTORY.read_text())["requests"]
+    """The demo's requests, each with the title it is seeded under.
+
+    A write-access request states no title; it is titled by its login.
+    """
+    authored = yaml.safe_load(DEMO_HISTORY.read_text())["requests"]
+    for request in authored:
+        if request.get("subject") == st.SUBJECT_WRITE_ACCESS:
+            request["title"] = f"Write access for login {request['sender']}"
+    return authored
 
 
 def _lines(project: Path) -> dict[str, list[dict[str, Any]]]:

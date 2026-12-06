@@ -3,8 +3,8 @@
 ``activate_default_scenarios`` on the history target is the one path that
 seeds, and only when Requests are on for the roster. Each event lands in the
 spool of the login that authored it, back-dated against the persisted anchor,
-with a stable entry id; the ``filed`` event carries ``seeded`` and no subject
-key. An outcome is one ``closed`` event with its cause, written by the host
+with a stable entry id; the ``filed`` event carries ``seeded``, and a subject
+key only when the scenario states a ``subject``. An outcome is one ``closed`` event with its cause, written by the host
 identity with ``via: host`` (D24), and the record counts it whatever the cause.
 A request that names a login off the roster, a Notice from someone who
 receives none, or an outcome on a deployment without a host identity is
@@ -272,7 +272,7 @@ def test_first_start_folds_to_the_scenarios_states(tmp_path):
     assert all(r.subject_key is None for r in requests.values())
 
 
-def test_first_start_marks_only_the_filed_event_seeded_and_sets_no_subject_key(tmp_path):
+def test_first_start_marks_only_the_filed_event_seeded_and_sets_no_unstated_subject(tmp_path):
     project, _ = _first_start(tmp_path)
 
     for line in _all_lines(project):
@@ -416,14 +416,31 @@ def test_each_cause_seeds_a_thread_the_record_closes(tmp_path, request_, cause, 
     assert seeded.seeded
 
 
-def test_a_seeded_open_tier_never_thread_is_checked_by_nothing(tmp_path):
-    """A start skips seeded threads, so the dialog says nothing closes it on its own."""
+def test_a_seeded_access_thread_without_a_subject_is_checked_by_nothing(tmp_path):
+    """Its facts alone do not make it checkable, exactly as for a filed one."""
     tier_never = {**_OPEN, "facts": {"tool": "channel_write", "reason": "tier_never"}}
     project, _ = _first_start(tmp_path, [tier_never])
 
     (seeded,) = _fold(project).values()
     assert seeded.state == st.STATE_OPEN
     assert st.checkable(seeded) is None
+
+
+def test_a_seeded_write_access_thread_reads_and_is_checked_like_a_filed_one(tmp_path):
+    """The subject is carried, the title is the login's, and a start can lift it."""
+    from osprey.requests.answered import FINDING_LIFTED, Roster, start_findings
+
+    write_access = {k: v for k, v in _OPEN.items() if k != "title"}
+    project, _ = _first_start(tmp_path, [{**write_access, "subject": "write_access"}])
+
+    (seeded,) = _fold(project).values()
+    assert seeded.subject_key == st.SUBJECT_WRITE_ACCESS
+    assert seeded.title == f"Write access for login {ALICE}"
+    assert seeded.state == st.STATE_OPEN
+    assert st.checkable(seeded) == st.CHECK_START
+    roster = Roster(tiers={ALICE: "allowed"}, people=frozenset({ALICE}), signed_in=frozenset())
+    (finding,) = start_findings([seeded], limits=None, roster=roster)
+    assert (finding.outcome, finding.text) == (FINDING_LIFTED, f"login {ALICE} may now write")
 
 
 # ---------------------------------------------------------------------------

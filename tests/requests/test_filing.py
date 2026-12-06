@@ -656,10 +656,21 @@ def test_time_and_entry_id_reach_the_default_spool_too(_spool):
     assert rid == c.spool_key(ALICE, "fixed-1")
 
 
-def test_a_seeded_filing_carries_no_subject_key(tmp_path):
-    target = filing.Target(spool_dir=tmp_path / BOB, seeded=True)
-    with pytest.raises(ValueError):
-        filing.file("access", "t", "x", origin="scenario", facts={}, subject_key="k", target=target)
+def test_a_seeded_filing_carries_its_subject_key(tmp_path):
+    login = tmp_path / BOB
+    target = filing.Target(spool_dir=login, seeded=True)
+    filing.file(
+        "access",
+        "t",
+        "x",
+        origin="scenario",
+        facts={},
+        subject_key=st.SUBJECT_WRITE_ACCESS,
+        target=target,
+    )
+    body = only_line(login)["body"]
+    assert body[c.REQUEST_SUBJECT_KEY_FIELD] == st.SUBJECT_WRITE_ACCESS
+    assert body[c.REQUEST_SEEDED_FIELD] is True
 
 
 def test_seeded_marks_only_a_filing(tmp_path):

@@ -17,6 +17,8 @@ import {
   DRAFTING,
   DUPLICATE_PREFIX,
   POSTING,
+  POSTING_WHEN,
+  POST_LATE,
   SAY_DRAFTING,
   createDraftPanel,
   labelsOf,
@@ -352,8 +354,10 @@ describe('the panel alone', () => {
   test('postingLine shows only between Confirm and the posted answer', () => {
     expect(postingLine(request())).toEqual([]);
     const line = postingLine(request({ issue: { title: 't' }, posted: null }));
-    expect(line).toHaveLength(1);
-    expect(line[0].textContent).toBe(POSTING);
+    expect(line.map((n) => n.textContent)).toEqual([POSTING, POSTING_WHEN]);
+    // Past the dialog's wait, one line says the link did not arrive.
+    const late = postingLine(request({ issue: { title: 't' }, posted: null }), true);
+    expect(late.map((n) => n.textContent)).toEqual([POST_LATE]);
     expect(postingLine(request({ issue: { title: 't' }, posted: { url: 'https://x/1' } }))).toEqual(
       []
     );

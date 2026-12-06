@@ -325,12 +325,23 @@ export const READ_ONLY = 'read-only';
 
 export const SAY_NOTHING_CLOSES = 'Nothing closes this on its own.';
 export const SAY_RECEIVER_CLOSES = 'A receiver closes it with a note.';
-/** What a start checks, per checkable kind. */
-export const START_CLOSES = /** @type {Record<string, string>} */ ({
-  machine_data: 'A start closes this once the built limits admit the asked value.',
-  access: "A start closes this once the sender's roster tier writes.",
-});
-export const START_CLOSES_ANY = 'A start closes this once the built deployment allows it.';
+/** What a start checks on a Machine data thread. */
+export const START_CLOSES_LIMIT = 'A start closes this when the limits admit the asked value.';
+export const START_CLOSES_ANY = 'A start closes this when the built deployment allows it.';
+
+/**
+ * What a start checks on a start-checked thread, in the thread's own words.
+ *
+ * @param {Record<string, any>} request
+ */
+export function startCloses(request) {
+  if (request.kind === 'machine_data') return START_CLOSES_LIMIT;
+  if (request.kind === 'access') {
+    const login = typeof request.sender === 'string' ? request.sender : '';
+    return login ? `A start closes this when login ${login} may write.` : START_CLOSES_ANY;
+  }
+  return START_CLOSES_ANY;
+}
 /** Which start it is; the receiver's next step. */
 export const START_HOW =
   'The start is osprey up -d --build, or osprey requests answered after a build.';
@@ -432,7 +443,7 @@ export function closesLines(request, receiver) {
   }
   const check = checkedBy(request);
   if (check === CHECK_START) {
-    const what = START_CLOSES[request.kind] ?? START_CLOSES_ANY;
+    const what = startCloses(request);
     return receiver ? [what, START_HOW] : [what];
   }
   if (check === CHECK_CANOPY) return [CANOPY_CLOSES];
@@ -445,7 +456,9 @@ export function closesLines(request, receiver) {
  * and the list answer's standing and tracker, nothing else. The routes enforce
  * the same rules.
  *
- *   - A closed thread is read-only: its cause line, no action, no reply.
+ *   - A closed thread is read-only: no action, no reply. Its thread says how
+ *     it closed; the foot says only that it takes no reply. A closed Notice
+ *     has no thread, so its foot keeps the cause line.
  *   - A Notice takes no reply, decline or close; a receiver withdraws it.
  *   - The sender replies and withdraws while open.
  *   - A receiver replies, and declines a checked thread or closes any other;
@@ -465,11 +478,7 @@ export function callerMay(request, caller, now = new Date()) {
     if (isReceiver) return { lines: [SAY_NOTICE_RECEIVER], actions: ['withdraw'], reply: false };
     return { lines: [SAY_NOTICE], actions: [], reply: false };
   }
-  if (!open) {
-    const lines = [causeLine(request, now)];
-    if (mine || isReceiver) lines.push(SAY_CLOSED);
-    return { lines, actions: [], reply: false };
-  }
+  if (!open) return { lines: mine || isReceiver ? [SAY_CLOSED] : [], actions: [], reply: false };
   if (mine) {
     const lines = [...closesLines(request, false), SAY_MINE_OPEN];
     if (changeOpen(request)) lines.push(SAY_MINE_OPEN_CHANGE);
@@ -548,15 +557,16 @@ export function closedByAnswer(request) {
 }
 
 /**
- * A closed thread's close as the thread draws it, said once. A person's reason
- * or note is the answer the sender reads: a message from the closer under the
- * event line. What a start or the CANOPY review observed is no one's message:
- * the event line carries its reason.
+ * A closed thread's close as the thread draws it: one entry, said once. A
+ * person's decline or close with its reason or note is one message headed by
+ * who and the verb ("Declined by carol"). What a start or the CANOPY review
+ * observed, a withdrawal and an expiry are one event line, carrying any
+ * reason after a dot.
  *
  * @param {Record<string, any>} request
  * @param {string} mine the caller's login
  * @param {Date} [now]
- * @returns {{ line: string, message: { by: string, text: string, own: boolean } | null }}
+ * @returns {{ line: string | null, message: { by: string, text: string, own: boolean } | null }}
  */
 export function closeEntry(request, mine, now = new Date()) {
   const said = typeof request.close_text === 'string' ? request.close_text.trim() : '';
@@ -564,7 +574,7 @@ export function closeEntry(request, mine, now = new Date()) {
   if (!said) return { line, message: null };
   if (!closedByAnswer(request)) return { line: `${line} · ${said}`, message: null };
   const own = request.closed_via !== 'host' && request.closed_by === mine;
-  return { line, message: { by: closerName(request), text: said, own } };
+  return { line: null, message: { by: line, text: said, own } };
 }
 
 /**

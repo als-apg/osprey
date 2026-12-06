@@ -92,7 +92,7 @@ from pydantic import BaseModel, Field
 
 from osprey.agent_record.contract import TRANSCRIPT_KEY_PREFIX, Drain, is_token
 from osprey.interfaces.web_terminal import transcript_map
-from osprey.interfaces.web_terminal.config_view import UNREADABLE, section_of, terminal_config
+from osprey.interfaces.web_terminal.config_view import UNREADABLE, terminal_config
 from osprey.requests import drafting, filing, submit
 from osprey.requests.config import requests_enabled
 from osprey.requests.errors import (
@@ -568,7 +568,7 @@ def file_request(body: FileBody, request: Request) -> dict[str, Any]:
             client_token=body.client_token,
             session_id=session_id,
             listing=listing,
-            control_system=section_of(terminal_config(request.app).render()),
+            config=terminal_config(request.app).render(),
         )
     _after_write(request)
     return {"request": dict(sent.request), "duplicate": sent.duplicate}

@@ -30,6 +30,7 @@ from osprey.requests import filing, submit
 from osprey.requests import state as st
 from osprey.requests.errors import RequestNotWritten
 from tests._approval_stamp_fixture import ApprovalStamps, use_stamp_dir
+from tests.fixtures.web_terminal_render import terminal_render
 from tests.requests.test_submit import ALICE, CARD, CAROL, FoldRecord, spool_lines
 
 
@@ -40,6 +41,8 @@ def _record_on(monkeypatch, tmp_path):
     use_stamp_dir(monkeypatch, tmp_path / "state")
     # No limits file unless a test writes one: nothing is liftable (D8).
     monkeypatch.setattr(tool, "built_limits", lambda: None)
+    # No render unless a test gives one: no tier is read, so nothing writes.
+    monkeypatch.setattr(tool, "rendered_config", lambda: None)
 
 
 @pytest.fixture
@@ -64,6 +67,10 @@ _CALLS = iter(range(1_000_000))
 _BUILT_LIMITS = tool.built_limits
 
 
+#: A keyword :func:`_file` leaves out of the call, so the tool's default applies.
+_OMIT = object()
+
+
 async def _file(**kwargs):
     """Call the tool as a person confirmed it: the hook's stamp for exactly this input.
 
@@ -72,7 +79,8 @@ async def _file(**kwargs):
     """
     args = {"kind": st.KIND_MACHINE_DATA, "title": "Archive SR:BPM1:X"}
     args.update(kwargs)
-    received = {"text": "", "subject_key": None, "facts": None, **args}
+    args = {name: value for name, value in args.items() if value is not _OMIT}
+    received = {"title": "", "text": "", "subject_key": None, "facts": None, **args}
     try:
         digest = input_digest(received, tool.CONFIRM_OVER)
     except (TypeError, ValueError):
@@ -694,10 +702,60 @@ def test_closes_line_per_check(request_json, expected):
 
 
 def _tiers(monkeypatch, tiers: dict[str, str]) -> None:
-    """The deployment's ``control_system`` as this process reads it: *tiers* staged."""
-    import osprey.audit.posture as posture
+    """A render carrying the roster map, *tiers* staged (a host service's shape)."""
+    render = {"control_system": {"login_tiers": tiers}}
+    monkeypatch.setattr(tool, "rendered_config", lambda: render)
 
-    monkeypatch.setattr(posture, "control_system_section", lambda: {"login_tiers": tiers})
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+@pytest.mark.asyncio
+async def test_write_access_on_a_terminal_whose_own_tier_writes_is_refused(monkeypatch, root, tier):
+    """A terminal's render has no roster map; its own tier is the login's."""
+    _as(monkeypatch, root, ALICE)
+    monkeypatch.setattr(tool, "rendered_config", lambda: terminal_render(tier))
+    with pytest.raises(ToolError) as exc:
+        await _write_access()
+    error = _error(exc)
+    assert error["error_type"] == "already_writes"
+    assert "control context" not in json.dumps(error)
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.asyncio
+async def test_write_access_on_a_terminal_that_writes_nothing_is_filed(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+    monkeypatch.setattr(tool, "rendered_config", lambda: terminal_render("never"))
+    answer = await _write_access()
+    assert answer["state"] == st.STATE_OPEN
+
+
+@pytest.mark.parametrize("title", [None, "", "Write access for this login"])
+@pytest.mark.asyncio
+async def test_write_access_is_titled_by_the_login_whatever_the_agent_sends(
+    monkeypatch, root, title
+):
+    """The agent need not name the login: the server titles write access."""
+    _as(monkeypatch, root, ALICE)
+    if title is None:
+        answer = await _file(
+            kind=st.KIND_ACCESS,
+            title=_OMIT,
+            text="For the study shift.",
+            subject_key=tool.WRITE_ACCESS,
+        )
+    else:
+        answer = await _write_access(title=title)
+    assert answer["title"] == "Write access for login alice"
+    [line] = spool_lines(root / ALICE)
+    assert line["body"]["title"] == "Write access for login alice"
+
+
+@pytest.mark.asyncio
+async def test_any_other_request_still_needs_a_title(monkeypatch, root):
+    _as(monkeypatch, root, ALICE)
+    with pytest.raises(ToolError) as exc:
+        await _file(kind=st.KIND_PROBLEM, title="", text="The plot is blank.")
+    assert _error(exc)["error_type"] == "invalid_input"
 
 
 @pytest.mark.parametrize("tier", ["asked", "allowed"])

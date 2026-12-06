@@ -280,6 +280,12 @@ describe('sessionBlock', () => {
     expect(line.className).toBe('rq-session-none');
     expect(line.textContent).toBe(NOT_ATTACHED);
   });
+
+  test('an agent-filed thread draws nothing there: the agent never attaches one', () => {
+    expect(
+      sessionBlock({ ...request, session_attached: false, origin: 'agent' }, null, NOW)
+    ).toEqual([]);
+  });
 });
 
 describe('factsBlock', () => {

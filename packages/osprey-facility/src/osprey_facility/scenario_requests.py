@@ -6,9 +6,13 @@ owns that block's shape; :func:`parse_requests` turns the YAML list into frozen
 :class:`ScenarioRequest` records and refuses a malformed block with a
 :class:`ValueError` naming the offending path.
 
-An item is ``{kind, title, text, sender, when, facts?, origin?, thread?,
-outcome?}``. ``kind`` is one of :data:`REQUEST_KINDS`; ``sender`` and every
-other person are named by login. ``facts`` maps a name to a scalar, ``origin``
+An item is ``{kind, title, text, sender, when, facts?, origin?, subject?,
+thread?, outcome?}``. ``kind`` is one of :data:`REQUEST_KINDS`; ``sender`` and
+every other person are named by login. ``subject`` is one of
+:data:`REQUEST_SUBJECTS` and says what the request is about, as a filed one
+does: ``write_access``, on an ``access`` request only, asks for write access on
+the sender's own login. Such a request states no ``title``: the framework
+titles it by the login, as it titles one filed live. ``facts`` maps a name to a scalar, ``origin``
 names where the request was filed from. A ``thread`` item is ``{author, when,
 text}``. ``outcome`` is ``{state, when?, reason?, note?}``: how the thread
 closed, ``state`` one of :data:`OUTCOME_STATES`. A ``declined`` outcome states
@@ -36,6 +40,7 @@ from osprey_connectors.relative_time import RelativeTimestamp
 __all__ = [
     "OUTCOME_STATES",
     "REQUEST_KINDS",
+    "REQUEST_SUBJECTS",
     "RequestMessage",
     "RequestOutcome",
     "ScenarioRequest",
@@ -44,6 +49,13 @@ __all__ = [
 
 #: The kinds a request may be; ``notice`` is posted, not decided.
 REQUEST_KINDS = ("publish", "access", "machine_data", "environment", "problem", "agent", "notice")
+
+#: What a request may be about, stated as ``subject``: write access on the
+#: sender's own login, on an ``access`` request.
+REQUEST_SUBJECTS = ("write_access",)
+
+#: The kind each subject belongs to.
+_SUBJECT_KIND = {"write_access": "access"}
 
 #: How a scenario may say a request closed: declined with a reason, closed
 #: with a note, withdrawn, added to the library in the host review, or lifted
@@ -56,8 +68,19 @@ _NOTICE = "notice"
 #: The outcomes a ``notice`` may have.
 _NOTICE_STATES = ("withdrawn",)
 
-_REQUEST_KEYS = ("kind", "title", "text", "sender", "when", "facts", "origin", "thread", "outcome")
-_REQUEST_REQUIRED = ("kind", "title", "text", "sender", "when")
+_REQUEST_KEYS = (
+    "kind",
+    "title",
+    "text",
+    "sender",
+    "when",
+    "facts",
+    "origin",
+    "subject",
+    "thread",
+    "outcome",
+)
+_REQUEST_REQUIRED = ("kind", "text", "sender", "when")
 _MESSAGE_KEYS = ("author", "when", "text")
 _OUTCOME_KEYS = ("state", "when", "reason", "note")
 
@@ -104,23 +127,27 @@ class ScenarioRequest:
 
     Attributes:
         kind: One of :data:`REQUEST_KINDS`.
-        title: The request's title.
+        title: The request's title; ``None`` for a request with a ``subject``,
+            which the framework titles.
         text: What the sender wrote.
         sender: The login that filed it.
         when: When it was filed, relative to the scenario anchor.
         facts: What was sent with the request, name to scalar.
         origin: Where it was filed from; ``None`` when not stated.
+        subject: What it is about, one of :data:`REQUEST_SUBJECTS`; ``None``
+            when not stated.
         thread: The replies, in block order.
         outcome: How it closed; ``None`` while it is open.
     """
 
     kind: str
-    title: str
+    title: str | None
     text: str
     sender: str
     when: RelativeTimestamp
     facts: Mapping[str, Any] = field(default_factory=dict)
     origin: str | None = None
+    subject: str | None = None
     thread: tuple[RequestMessage, ...] = ()
     outcome: RequestOutcome | None = None
 
@@ -168,17 +195,40 @@ def _parse_request(where: str, raw: Any) -> ScenarioRequest:
                 f"its only outcome is {list(_NOTICE_STATES)}"
             )
     origin = raw.get("origin")
+    subject = _subject(where, raw, kind)
     return ScenarioRequest(
         kind=kind,
-        title=_text(f"{where}.title", raw["title"]),
+        title=None if subject is not None else _text(f"{where}.title", raw["title"]),
         text=_text(f"{where}.text", raw["text"]),
         sender=_text(f"{where}.sender", raw["sender"]),
         when=when,
         facts=_facts(f"{where}.facts", raw.get("facts", {})),
         origin=None if origin is None else _text(f"{where}.origin", origin),
+        subject=subject,
         thread=thread,
         outcome=outcome,
     )
+
+
+def _subject(where: str, raw: Mapping[str, Any], kind: str) -> str | None:
+    """The item's ``subject``; a request without one states its ``title``."""
+    subject = raw.get("subject")
+    if subject is None:
+        if "title" not in raw:
+            raise ValueError(f"{where}: missing keys ['title']")
+        return None
+    if subject not in REQUEST_SUBJECTS:
+        raise ValueError(
+            f"{where}.subject: must be one of {list(REQUEST_SUBJECTS)}, got {subject!r}"
+        )
+    if kind != _SUBJECT_KIND[subject]:
+        raise ValueError(
+            f"{where}.subject: {subject} is the subject of an {_SUBJECT_KIND[subject]} "
+            f"request, not of {kind}"
+        )
+    if "title" in raw:
+        raise ValueError(f"{where}.title: a {subject} request is titled by its login; state none")
+    return subject
 
 
 def _parse_message(where: str, raw: Any, filed: RelativeTimestamp) -> RequestMessage:

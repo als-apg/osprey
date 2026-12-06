@@ -88,16 +88,24 @@ def test_write_access_is_asked_for_by_its_subject_alone():
     """The rule names the request the tool files for write access, and nothing else in it."""
     section = _section()
     assert "you cannot write on this login" in section
-    assert "kind `access`, `subject_key` `write_access`, no facts" in section
-    assert "no channel, value or tier goes in it" in section
-    assert '"Write access for login bob"' in section
+    assert "kind `access`, `subject_key` `write_access`, no facts and no title" in section
+    assert "no channel, value or tier goes in the request" in section
+    assert '"This login cannot write."' in section
 
 
 def test_the_guidance_names_no_internal_word_for_the_user():
     """The rule forbids internal words and does not teach them itself."""
     section = _section()
-    assert "never name a tool id, a refusal code" in section
-    for internal in ("checkable", "tier_never", "mcp__"):
+    assert "never name a tool id, a refusal code, a tier word" in section
+    assert "do not put them in a request's text either" in section
+    for internal in (
+        "checkable",
+        "tier_never",
+        "mcp__",
+        "control context",
+        "readwrite",
+        "tier never",
+    ):
         assert internal not in section
 
 

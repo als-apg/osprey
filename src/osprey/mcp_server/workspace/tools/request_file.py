@@ -40,7 +40,9 @@ Bounds:
       refused write and the filing form file, which a start closes once the
       sender's roster tier writes
       (:data:`osprey.requests.state.SUBJECT_WRITE_ACCESS`). One carrying facts
-      (a channel, a value, a tier) is refused, never filed with them.
+      (a channel, a value, a tier) is refused, never filed with them. Its
+      title is the server's, ``Write access for login <login>``; a title the
+      agent passes for it is not filed.
     * A person confirms every call (D20). The approval hook puts the call's
       whole input to the person and stamps the answer; the tool recomputes the
       digest over the input it received and files nothing unless the stamp for
@@ -59,8 +61,10 @@ Contract:
       person (:func:`say_line`): what was filed, or that the same request was
       already open, and what closes it, the record's
       :func:`osprey.requests.state.checkable` read per kind (:func:`closes_line`).
-    * Write access for a login whose roster tier already writes is refused
-      (``already_writes``), never filed: a start would close it at once.
+    * Write access for a login that already writes is refused
+      (``already_writes``), never filed: a start would close it at once. The
+      tier is the one this terminal's render gives its login
+      (:func:`osprey.requests.submit.roster_writes`).
     * A request that does not show in the record within the read-back bound is
       an error the agent must relay: the person is told it was not confirmed.
 """
@@ -394,8 +398,6 @@ def _file(
     """
     if kind == KIND_MACHINE_DATA:
         facts = _classified(facts, subject_key)
-    from osprey.audit.posture import control_system_section
-
     return submit.submit(
         record_client(),
         spool_dir=spool_dir(),
@@ -405,13 +407,24 @@ def _file(
         origin=ORIGIN_AGENT,
         facts=facts,
         subject_key=subject_key,
-        control_system=control_system_section(),
+        config=rendered_config(),
     )
+
+
+def rendered_config() -> Any:
+    """The render this process reads, or ``None`` when it cannot be read."""
+    try:
+        from osprey_connectors.config import get_full_configuration
+
+        return get_full_configuration()
+    except Exception:  # an unreadable render is a login that does not write
+        logger.debug("The rendered config could not be read", exc_info=True)
+        return None
 
 
 async def request_file(
     kind: str,
-    title: str,
+    title: str = "",
     text: str = "",
     facts: dict[str, str | int | float | bool | None] | None = None,
     subject_key: str | None = None,
@@ -427,8 +440,9 @@ async def request_file(
     withdraw it, or post a Notice, and no session is attached to it.
 
     For write access on this login (the person's tier does not write), file
-    kind access with subject_key "write_access", no facts, a title such as
-    "Write access for login <login>", and what they need it for in the text.
+    kind access with subject_key "write_access", no facts and no title (the
+    server names it by the login), and in the text what the person needs it
+    for, in their words.
     It asks for write access, not for one value: never put a channel, a value
     or a tier in it. A start that gives this login write access closes it. A
     login that already writes cannot ask for it: the call is refused.
@@ -443,7 +457,8 @@ async def request_file(
 
     Args:
         kind: One of publish, access, machine_data, environment, problem, agent.
-        title: One line naming what is needed (at most 200 characters).
+        title: One line naming what is needed (at most 200 characters). Not
+            needed for write access: the server titles it.
         text: What you were trying to do and why it needs a person (at most
             4000 characters).
         facts: At most 12 facts of what you were trying to do, each a name
@@ -473,15 +488,16 @@ async def request_file(
     }
     del approved_request_sha256  # the stamp, not the call, holds what was confirmed
     kind = _checked_kind(kind)
-    title = _checked_text("title", title, MAX_TITLE, required=True)
-    text = _checked_text("text", text, MAX_TEXT, required=False)
     if subject_key is not None:
         subject_key = _checked_text("subject_key", subject_key, MAX_SUBJECT_KEY, required=False)
         subject_key = subject_key or None
+    write_access = kind == KIND_ACCESS and subject_key == WRITE_ACCESS
+    title = _checked_text("title", title, MAX_TITLE, required=not write_access)
+    text = _checked_text("text", text, MAX_TEXT, required=False)
     checked_facts = _checked_facts(facts)
     if kind == KIND_MACHINE_DATA:
         _checked_machine_data(checked_facts, subject_key)
-    if kind == KIND_ACCESS and subject_key == WRITE_ACCESS:
+    if write_access:
         _checked_write_access(checked_facts)
     refusal = confirmation_refusal(received)
     if refusal is not None:
@@ -517,9 +533,8 @@ async def request_file(
                 "already_writes",
                 "This login already writes, so no write access request was filed.",
                 [
-                    "Tell the person their login already has write access; a write the "
-                    "control context refuses is refused for another reason, and that "
-                    "refusal says which.",
+                    "Tell the person this login already writes; a write that is refused "
+                    "is refused for another reason, and that refusal says which.",
                 ],
             )
         make_error("refused", f"The request was refused: {exc}.", [_RELAY])

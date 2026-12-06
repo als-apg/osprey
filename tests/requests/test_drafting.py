@@ -110,6 +110,16 @@ def test_the_prompt_without_session_or_duplicates_says_so():
 def test_the_system_prompt_asks_for_json_and_forbids_pasting_the_session():
     assert '"duplicate_of"' in drafting.SYSTEM_PROMPT
     assert "Do not quote it" in drafting.SYSTEM_PROMPT
+    assert "retell its turns" in drafting.SYSTEM_PROMPT
+    assert "never the session" in drafting.SYSTEM_PROMPT
+
+
+def test_the_system_prompt_asks_for_control_room_words_and_the_facts_to_reproduce():
+    prompt = " ".join(drafting.SYSTEM_PROMPT.split())
+    assert '"channel" for a process variable (never "PV")' in prompt
+    assert '"setpoint" for a value written, "readback" for a value read' in prompt
+    assert "State the problem or the change asked for" in prompt
+    assert "the facts needed to reproduce it" in prompt
 
 
 # -- the answer ----------------------------------------------------------------

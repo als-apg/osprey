@@ -42,7 +42,11 @@ sender's own login, and that subject alone is what a start checks. It is filed
 with no facts whoever files it, so a request from a refused call, from the form
 and from the agent are one and the same request. A login whose roster tier
 already writes (:func:`roster_writes`) cannot file it: a start would close it at
-once. A login whose tier a sign-in decides is not on that map and files it.
+once. On the host the roster map says so; a web terminal serves one login and
+reads its own render's tier. A login whose tier a sign-in decides files it.
+
+**The title of write access** is the server's: :func:`write_access_title`
+names the sender's login, whatever title the caller sent.
 
 **A record that cannot be asked** raises :class:`RecordUnavailable`; a route
 answers 503 for it.
@@ -87,7 +91,9 @@ __all__ = [
     "read_listing",
     "read_request",
     "request_from_json",
+    "roster_writes",
     "submit",
+    "write_access_title",
 ]
 
 #: How many times a write is read back before the send is reported as failed.
@@ -329,18 +335,55 @@ def read_back(
 WRITING_TIERS = frozenset({"asked", "allowed"})
 
 
-def roster_writes(control_system: Any, login: str) -> bool:
-    """Whether *login*'s roster tier writes, in the deployment's ``control_system``.
+def write_access_title(login: str) -> str:
+    """The title of a write access request: the one thing it asks, by login."""
+    return f"Write access for login {login}"
 
-    The tier is the login's entry in ``control_system.login_tiers``
-    (:func:`~osprey_connectors.posture_store.owner_tier_term`), the map a build
-    stages from the roster: the one a start checks. A login whose tier a
-    sign-in decides, a section with no map, and one that cannot be read do not
-    write here. Never raises.
+
+def roster_writes(config: Any, login: str) -> bool:
+    """Whether *login*'s tier writes, read from the rendered *config*.
+
+    Where the ``control_system`` section carries the roster map
+    ``control_system.login_tiers`` (the host's service renders; the map a start
+    checks), the login's entry there decides
+    (:func:`~osprey_connectors.posture_store.owner_tier_term`). A web terminal's
+    render carries no map: it serves one login, and its own write tier decides,
+    the one the control-target chip shows
+    (:func:`~osprey.interfaces.web_terminal.config_view.login_tier`). A login
+    whose tier a sign-in decides never writes here, in either case: a start
+    cannot check it. A render that cannot be read does not write. Never raises.
     """
-    from osprey_connectors.posture_store import owner_tier_term
+    try:
+        from osprey.interfaces.web_terminal.config_view import UNREADABLE, login_tier
+        from osprey_connectors.posture_store import owner_tier_term
 
-    return owner_tier_term(control_system, login) in WRITING_TIERS
+        if config is UNREADABLE or not isinstance(config, Mapping):
+            return False
+        section = config.get("control_system")
+        if isinstance(section, Mapping) and "login_tiers" in section:
+            return owner_tier_term(dict(section), login) in WRITING_TIERS
+        if _sign_in_decides(config, login):
+            return False
+        return login_tier(section, login) in WRITING_TIERS
+    except Exception:  # a tier that cannot be read does not write
+        return False
+
+
+def _sign_in_decides(config: Mapping[str, Any], login: str) -> bool:
+    from osprey.deployment.web_terminals.roster import (
+        as_dict,
+        authored_people,
+        sign_in_decides_tier,
+    )
+
+    web_terminals = as_dict(as_dict(config.get("modules")).get("web_terminals"))
+    for raw in authored_people(web_terminals):
+        name = (
+            raw if isinstance(raw, str) else raw.get("name") if isinstance(raw, Mapping) else None
+        )
+        if name == login:
+            return sign_in_decides_tier(raw, web_terminals)
+    return False
 
 
 def _json_of(listing: Listing, request: Request) -> Mapping[str, Any]:
@@ -363,7 +406,7 @@ def submit(
     client_token: str | None = None,
     session_id: str | None = None,
     listing: Listing | None = None,
-    control_system: Any = None,
+    config: Any = None,
 ) -> Sent:
     """Send one request for the login whose spool is *spool_dir*.
 
@@ -371,9 +414,10 @@ def submit(
         client: The record client of the caller's login.
         spool_dir: The caller's spool; its name is the sender.
         session_id: The transcript the sender attached, or ``None``.
-        control_system: The deployment's ``control_system`` section as this
-            process reads it; a write access request is refused when the
-            sender's roster tier in it writes (:func:`roster_writes`).
+        config: The rendered config this process reads; a write access
+            request is refused when the sender's tier in it writes
+            (:func:`roster_writes`), and its title is always
+            :func:`write_access_title`.
         listing: The caller's list when the caller has just read it with
             ``wait=Drain()``; read here, drained, otherwise. An undrained list
             can miss a request still in the spool and file it twice.
@@ -404,9 +448,10 @@ def submit(
     if kind == KIND_NOTICE and not listing.caller_is_receiver:
         raise RequestRefused(REASON_NOT_RECEIVER, "a Notice is posted by a receiver")
     if kind == KIND_ACCESS and subject_key == SUBJECT_WRITE_ACCESS:
-        if roster_writes(control_system, sender):
+        if roster_writes(config, sender):
             raise RequestRefused(REASON_ALREADY_WRITES, "This login already writes.")
         facts = {}
+        title = write_access_title(sender)
     request_id = filing.file(
         kind,
         title,

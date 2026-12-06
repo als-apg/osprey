@@ -1055,9 +1055,10 @@ def _turn_entry() -> c.Entry:
     )
 
 
-def _file_from_chip(page: Page, _record: Record, title: str) -> None:
+def _file_from_chip(page: Page, _record: Record, _title: str) -> None:
+    """Write access for this login: the server titles it by the login."""
     refused_write_offer(page, TIER_PROMPT, "Request access").click()
-    send_form(page, title)
+    send_form(page)
 
 
 def _file_from_limits(page: Page, _record: Record, title: str) -> None:
@@ -1176,6 +1177,9 @@ def test_each_filing_origin_reaches_the_receiver_with_its_origin_line(
     tmp_path, chromium_browser, origin
 ):
     title = f"Panel: from {origin}" if origin == "canopy" else f"Filed from {origin}"
+    # The chip's offer asks write access for this login, which the server
+    # titles by the login whatever title the form sends.
+    shown = f"Write access for login {ALICE}" if origin == "chip" else title
     with deployment(tmp_path, (ALICE, CAROL), seed=[_turn_entry()]) as (record, terminals):
         alice = open_terminal(chromium_browser, terminals[ALICE])
         FILERS[origin](alice, record, title)
@@ -1183,8 +1187,8 @@ def test_each_filing_origin_reaches_the_receiver_with_its_origin_line(
         carol = open_terminal(chromium_browser, terminals[CAROL])
         expect(carol.locator(BADGE)).to_have_text("1", timeout=SETTLE_MS)
         open_requests(carol)
-        select(carol, title)
+        select(carol, shown)
         expect(carol.locator(f"{DIALOG} .rq-origin")).to_have_text(ORIGIN_LINES[origin])
-        [filed] = [r for r in record.listed(CAROL) if r["title"] == title]
+        [filed] = [r for r in record.listed(CAROL) if r["title"] == shown]
         assert filed["sender"] == ALICE
         assert filed["origin"] == origin

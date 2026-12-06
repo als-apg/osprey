@@ -258,7 +258,19 @@ def test_the_write_access_subject_shows_in_words_and_others_as_written() -> None
 
     assert "Subject: Write access\n" in prompt(st.SUBJECT_WRITE_ACCESS)
     assert st.SUBJECT_WRITE_ACCESS not in prompt(st.SUBJECT_WRITE_ACCESS)
+    # The server titles write access by the login: the call's title is not shown.
+    assert "Title:" not in prompt(st.SUBJECT_WRITE_ACCESS)
+    assert "Title: Write access for this login\n" in prompt("SR01C:HCM1:Current")
     assert "Subject: SR01C:HCM1:Current\n" in prompt("SR01C:HCM1:Current")
+
+
+def test_a_write_access_call_without_a_title_is_confirmable() -> None:
+    render = _render()
+    request = render.request_confirm_input(
+        {"kind": "access", "subject_key": st.SUBJECT_WRITE_ACCESS}, tool.AGENT_KINDS
+    )
+    assert request["title"] == ""
+    assert "Subject: Write access" in render.render_request_prompt(request)
 
 
 # ---------------------------------------------------------------------------

@@ -123,14 +123,14 @@ def _limit_finding(request: Request, limits: Mapping[str, ChannelLimitsConfig]) 
         return None
     if classify_limit(limits, channel, value) is not None:
         return None
-    return Finding(request, FINDING_LIFTED, f"limits admit {value} on {channel}")
+    return Finding(request, FINDING_LIFTED, f"the limits now admit {value} on {channel}")
 
 
 def _access_finding(request: Request, roster: Roster) -> Finding | None:
     sender = request.sender
     tier = roster.tiers.get(sender)
     if tier in WRITING_TIERS:
-        return Finding(request, FINDING_LIFTED, f"tier of {sender} now writes")
+        return Finding(request, FINDING_LIFTED, f"login {sender} may now write")
     if tier is not None:
         # The build decides this login's tier; a later build can still lift it.
         return None

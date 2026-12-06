@@ -57,6 +57,8 @@ export const SAY_REVIEW = 'Nothing is posted until you confirm.';
 export const DUPLICATE_PREFIX = 'Possibly a duplicate of ';
 /** The thread's line between Confirm and the posted issue. */
 export const POSTING = 'Posting…';
+/** Under it while waiting: the record service's issue pass runs once a minute. */
+export const POSTING_WHEN = 'The record service posts it on its next pass, once a minute.';
 /** That line once the dialog stopped waiting for the post. */
 export const POST_LATE = 'Not posted yet. Reopen the request later for the link.';
 /** The button labels of the panel. */
@@ -322,7 +324,11 @@ export function postPending(request) {
  */
 export function postingLine(request, overdue = false) {
   if (!postPending(request)) return [];
-  return [element('div', 'rq-ev rq-posting', overdue ? POST_LATE : POSTING)];
+  if (overdue) return [element('div', 'rq-ev rq-posting', POST_LATE)];
+  return [
+    element('div', 'rq-ev rq-posting', POSTING),
+    element('div', 'rq-ev rq-posting-when', POSTING_WHEN),
+  ];
 }
 
 /** How often a confirmed issue's request is read again until it is posted. */

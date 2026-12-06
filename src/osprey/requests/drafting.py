@@ -64,15 +64,21 @@ Answer with one JSON object and nothing else:
 {"title": "...", "body": "...", "labels": ["..."], "duplicate_of": "<url or null>"}
 
 - title: one line naming the problem or the change asked for, at most 200 characters.
-- body: Markdown. What was asked or what went wrong, what the thread settled, \
-what is still open. Plain engineering words; no greeting, no sign-off.
+- body: Markdown. State the problem or the change asked for, then the facts \
+needed to reproduce it or act on it: what was done, what was expected, what \
+happened. Then what the thread settled and what is still open. Plain \
+engineering words; no greeting, no sign-off.
+- Use control-room words: "channel" for a process variable (never "PV"), \
+"setpoint" for a value written, "readback" for a value read, "limit" for a \
+bound.
 - labels: a few short lowercase labels, or an empty list.
 - duplicate_of: the URL of one listed tracker item that reports the same thing, \
 copied exactly; null when none does.
 
-The session excerpt is context for you only. Do not quote it, link it or paste \
-any of it into the body: only what you write is posted. Follow the admin's note \
-when there is one.
+The session excerpt is context for you only. Do not quote it, link it, paste \
+any of it or retell its turns in the body: state the facts it establishes in \
+your own words. Only what you write is posted, never the session. Follow the \
+admin's note when there is one.
 """
 
 

@@ -30,3 +30,10 @@ def test_every_scenario_outcome_is_a_close_cause_the_framework_writes() -> None:
 
     assert set(OUTCOME_STATES) <= set(state.WRITTEN_CAUSES)
     assert state.CAUSE_EXPIRED not in OUTCOME_STATES
+
+
+def test_every_scenario_subject_is_a_subject_the_framework_checks() -> None:
+    """A scenario's ``subject`` is written as the filing's subject key unchanged."""
+    from osprey_facility.scenario_requests import REQUEST_SUBJECTS
+
+    assert REQUEST_SUBJECTS == (state.SUBJECT_WRITE_ACCESS,)

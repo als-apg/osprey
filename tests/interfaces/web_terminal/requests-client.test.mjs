@@ -20,12 +20,13 @@ import {
   REASON_LINES,
   REQUESTS_PATH,
   SAY_CLOSE,
+  SAY_CLOSED,
   SAY_DECLINE,
   SAY_MINE_OPEN,
   SAY_MINE_OPEN_CHANGE,
   SAY_NOTHING_CLOSES,
   SAY_RECEIVER_CLOSES,
-  START_CLOSES,
+  START_CLOSES_LIMIT,
   START_HOW,
   callerMay,
   causeLine,
@@ -38,6 +39,7 @@ import {
   issueLine,
   issueUrl,
   stamp,
+  startCloses,
   when,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
 
@@ -328,14 +330,16 @@ describe('the caller on a two-state thread', () => {
   test('a receiver declines a start-checked limit thread, and is told which start', () => {
     const may = callerMay(thread({ kind: 'machine_data', checkable: 'start' }), carol);
     expect(may.actions).toEqual(['reply', 'decline', 'draft']);
-    expect(may.lines).toEqual([START_CLOSES.machine_data, START_HOW]);
+    expect(may.lines).toEqual([START_CLOSES_LIMIT, START_HOW]);
     expect(START_HOW).toContain('osprey up -d --build');
     expect(START_HOW).toContain('osprey requests answered');
   });
 
-  test('a start-checked access thread names the roster tier', () => {
+  test('a start-checked access thread says, in plain words, which login must write', () => {
     const may = callerMay(thread({ kind: 'access', checkable: 'start' }), carol);
-    expect(may.lines[0]).toBe(START_CLOSES.access);
+    expect(may.lines[0]).toBe('A start closes this when login dave may write.');
+    expect(may.lines[0]).toBe(startCloses({ kind: 'access', sender: 'dave' }));
+    expect(may.lines.join(' ')).not.toContain('roster');
     expect(may.actions).toContain('decline');
   });
 
@@ -393,7 +397,7 @@ describe('the caller on a two-state thread', () => {
       reply: true,
     });
     const limit = callerMay(thread({ kind: 'machine_data', checkable: 'start' }), dave);
-    expect(limit.lines).toEqual([START_CLOSES.machine_data, SAY_MINE_OPEN]);
+    expect(limit.lines).toEqual([START_CLOSES_LIMIT, SAY_MINE_OPEN]);
     expect(limit.actions).not.toContain('draft');
   });
 
@@ -401,7 +405,7 @@ describe('the caller on a two-state thread', () => {
     expect(callerMay(thread(), erin)).toEqual({ lines: [], actions: [], reply: false });
   });
 
-  test('a closed thread is read-only for everyone and says how it closed', () => {
+  test('a closed thread is read-only, and its foot does not repeat how it closed', () => {
     const closed = thread({
       state: 'closed',
       cause: 'declined',
@@ -412,8 +416,10 @@ describe('the caller on a two-state thread', () => {
       const may = callerMay(closed, caller);
       expect(may.actions).toEqual([]);
       expect(may.reply).toBe(false);
-      expect(may.lines[0]).toBe('Declined by carol: Not on this run.');
+      // The thread says how it closed, once; the foot says only what is left.
+      expect(may.lines).toEqual([SAY_CLOSED]);
     }
+    expect(callerMay(closed, erin).lines).toEqual([]);
   });
 
   test('a Notice takes no reply, decline or close; a receiver withdraws it', () => {

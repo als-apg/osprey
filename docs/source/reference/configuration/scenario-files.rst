@@ -156,14 +156,20 @@ filed before the scenario starts:
      facts:
        channel: SR:MAG:HCM:01:CURRENT:SP
        attempted_value: 14.0
+       violation_type: MAX_EXCEEDED
      thread:
        - author: carol
          when: {days_ago: 1, time: "10:05:00"}
          text: For how long, and does the magnet group agree?
      outcome:
        state: declined
-       by: carol
        reason: Not during the study shifts.
+   - kind: access
+     subject: write_access
+     text: I run the orbit response measurement on the study shift.
+     sender: bob
+     when: {days_ago: 1, time: "16:10:00"}
+     origin: form
 
 - ``kind``: ``publish``, ``access``, ``machine_data``, ``environment``,
   ``problem``, ``agent`` or ``notice``.
@@ -171,10 +177,16 @@ filed before the scenario starts:
   named by login. ``when`` is ``{days_ago, time}``, as in ``logbook``.
 - ``facts``: ``{<name>: <scalar>}``, what was sent with the request.
 - ``origin``: where it was filed from.
+- ``subject``: ``write_access``, on an ``access`` request only: write access
+  on the sender's login, as filed from the form's **Write access for this
+  login**. It states no ``title``; the request is titled
+  ``Write access for login <sender>``.
 - ``thread``: the replies, each ``{author, when, text}``.
-- ``outcome``: ``{state, by, when?, reason?}``, left out while the request
-  waits. ``state`` is ``accepted``, ``live``, ``declined`` or ``withdrawn``;
-  ``declined`` needs a ``reason``. A Notice's only outcome is ``withdrawn``.
+- ``outcome``: ``{state, when?, reason?, note?}``, left out while the request
+  is open. ``state`` is ``declined``, ``closed``, ``withdrawn``,
+  ``library_added`` or ``lifted``; ``declined`` needs a ``reason`` and
+  ``closed`` a ``note``. A Notice's only outcome is ``withdrawn``. An outcome
+  names no person: the deployment's host writes it.
 
 No ``when`` lies before the request's own. The build stops on a malformed
 entry and names its path.
@@ -182,11 +194,13 @@ entry and names its path.
 On a deployment's first start, the requests of its default scenarios are
 written as if each person had sent them, with their times counted back from
 the start. Seeding checks each request whole against the deployment: every
-login it names must be on the roster, and the sender of a Notice and the
-author of an outcome must receive requests. A withdrawal, except of a
-Notice, must be by its sender. The host identity may stand in for any login
-and receives. A request that fails is skipped
-and logged. A later start and ``osprey sim apply`` seed nothing. See
+login it names must be on the roster, the sender of a Notice must receive
+requests, and a request with an outcome needs the deployment's host identity,
+which writes it. A request that fails is skipped and logged. An open seeded
+request is checked as a filed one: a start closes a ``write_access`` request
+once the sender's login writes, and a Machine data request naming a channel,
+an asked value and a liftable ``violation_type`` once the built limits admit
+the value. A later start and ``osprey sim apply`` seed nothing. See
 :doc:`/how-to/web-terminal/multi-user/requests`.
 
 .. _scenario-channel-faults:

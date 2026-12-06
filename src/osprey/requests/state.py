@@ -19,8 +19,9 @@ can close it on its own: ``"start"`` (a limit refusal naming a channel and an
 asked value, or an Access request for write access on the sender's login,
 :data:`SUBJECT_WRITE_ACCESS`), ``"canopy"`` (a Publish
 request naming its push) or ``None`` (nothing; a receiver closes it with a
-note). A seeded request and one marked ``stale`` (the host: the check can no
-longer fire) are never checkable.
+note). A seeded request is checkable as a filed one with the same facts and
+subject would be; one marked ``stale`` (the host: the check can no longer
+fire) never is.
 
 **Authority (D2, D24).** A spool proves only who wrote a line, never that the
 writer was allowed to. So the record service stamps each arriving entry with
@@ -35,8 +36,8 @@ absent for none), and the fold reads only that stamp, never a roster. A
 * ``closed``: a receiver or the host, on a thread nothing checks (or stale);
 * ``withdrawn``: the sender of a request; a receiver or the host for a Notice.
 
-A seeded thread is never checkable, so the host's close of it counts whatever
-the cause. A Notice takes only ``withdrawn``. Checkability is judged as of the
+The host's close of a seeded thread is the scenario's account of how it ended,
+so it counts whatever the cause. A Notice takes only ``withdrawn``. Checkability is judged as of the
 close: a ``stale`` that arrived after it does not change it. Further rules:
 
 * a filing whose author had no standing (a shared card, a service) is ignored,
@@ -120,6 +121,7 @@ __all__ = [
     "STANDINGS",
     "STATES",
     "SUBJECT_WRITE_ACCESS",
+    "VIA_HOST",
     "WRITTEN_CAUSES",
     "Message",
     "Request",
@@ -182,6 +184,12 @@ STANDING_RECEIVER = "receiver"
 STANDING_HOST = "host"
 #: The standings the record service stamps at ingest; an absent stamp is none.
 STANDINGS: tuple[str, ...] = (STANDING_PERSON, STANDING_RECEIVER, STANDING_HOST)
+
+#: The ``via`` mark on an event the host identity writes: an answer from
+#: ``osprey requests``, a start's close, a CANOPY review outcome, a seeded
+#: host event. The fold honours it only on an entry stamped with the host's
+#: standing (:func:`_via`).
+VIA_HOST = "host"
 
 #: How long a Notice stays open without a withdrawal.
 NOTICE_LIFETIME = timedelta(days=30)
@@ -281,6 +289,17 @@ def _standing(entry: Entry) -> str | None:
     return value if value in STANDINGS else None
 
 
+def _via(entry: Entry) -> str | None:
+    """:data:`VIA_HOST` when *entry* says it and its stamped standing is the host's.
+
+    The body is the writer's own word; the standing is the record service's
+    stamp. A receiver who writes ``via: host`` is not shown as the host.
+    """
+    if entry.body.get(REQUEST_VIA_FIELD) == VIA_HOST and _standing(entry) == STANDING_HOST:
+        return VIA_HOST
+    return None
+
+
 def _str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
@@ -338,12 +357,8 @@ def _asked_value(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def _check_of(
-    kind: str, facts: Mapping[str, Any], subject_key: str | None, *, seeded: bool
-) -> str | None:
+def _check_of(kind: str, facts: Mapping[str, Any], subject_key: str | None) -> str | None:
     """What can close a request of *kind* with *facts* on its own, before any ``stale``."""
-    if seeded:
-        return None
     if kind == KIND_MACHINE_DATA:
         channel = facts.get(FACT_CHANNEL)
         if (
@@ -369,12 +384,13 @@ def checkable(request: Request) -> str | None:
     (:data:`LIFTABLE_VIOLATIONS`), and for Access about write access on the
     sender's login (``subject_key`` :data:`SUBJECT_WRITE_ACCESS`);
     ``"canopy"`` for Publish naming its push (``subject_key``); ``None`` for
-    everything else, for a seeded request and once the host marked it stale.
+    everything else, and once the host marked it stale. A seeded request is
+    judged by the same facts and subject as a filed one.
     A channel absent from the built limits is not a reason to stop checking.
     """
     if request.stale is not None:
         return None
-    return _check_of(request.kind, request.facts, request.subject_key, seeded=request.seeded)
+    return _check_of(request.kind, request.facts, request.subject_key)
 
 
 # ---------------------------------------------------------------------------
@@ -495,7 +511,7 @@ def _issue_of(entry: Entry) -> Mapping[str, Any]:
 def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime) -> Request:
     allowed = [(n, e) for n, e in events if _authorised(e, n, filing)]
     by_arrival = sorted(allowed, key=lambda item: arrival_order(item[1]))
-    base = _check_of(filing.kind, filing.facts, filing.subject_key, seeded=filing.seeded)
+    base = _check_of(filing.kind, filing.facts, filing.subject_key)
 
     # The close: the earliest that agrees with the thread as it stood then.
     stales: list[Entry] = []
@@ -517,7 +533,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
         state, cause = STATE_CLOSED, close.body.get(REQUEST_CAUSE_FIELD)
         closed_by, closed_at = close.identity, close.ts
         close_text = _opt_str(close.body.get("reason")) or _opt_str(close.body.get("note"))
-        closed_via = _opt_str(close.body.get(REQUEST_VIA_FIELD))
+        closed_via = _via(close)
 
     filed_at = filing.entry.ts
     if filing.kind == KIND_NOTICE:
@@ -553,7 +569,7 @@ def _request(filing: _Filing, events: Iterable[tuple[str, Entry]], now: datetime
             author=e.identity,
             at=e.ts,
             text=_str(e.body.get("text")),
-            via=_opt_str(e.body.get(REQUEST_VIA_FIELD)),
+            via=_via(e),
         )
         for e in replies
     )

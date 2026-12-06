@@ -423,7 +423,7 @@ requests:
       time: '10:20:00'
     text: The two study shifts this week only. The magnet group rates HCM01 for 15 A.
 - kind: access
-  title: Write access for login bob
+  subject: write_access
   text: My login cannot write. I run the orbit response measurement on the study shift this week
     and need to write the corrector setpoints.
   sender: bob

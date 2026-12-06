@@ -28,7 +28,7 @@ import {
   SAY_NOTICE,
   SAY_NOTICE_RECEIVER,
   SAY_RECEIVER_CLOSES,
-  START_CLOSES,
+  START_CLOSES_LIMIT,
   START_HOW,
   when,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/requests-client.js';
@@ -340,19 +340,37 @@ describe('the detail', () => {
     );
   });
 
-  test("a closed thread shows its cause line and the reason as the closer's message", async () => {
+  test("a person's decline is one entry: who, the verb and the reason together", async () => {
     const answer = listing([closed({ id: 'r1' })]);
     const dialog = await open(fakeClient([answer]));
     await pick(dialog, 'r1');
-    expect(lines(dialog)).toEqual(['Declined by carol: Not this run.', SAY_CLOSED]);
+    // The foot does not repeat how it closed.
+    expect(lines(dialog)).toEqual([SAY_CLOSED]);
     const thread = qs(dialog.api.dialog, '.rq-thread');
     const events = [...thread.querySelectorAll('.rq-ev')].map((e) => e.textContent);
-    expect(events.at(-1)).toContain('Declined by carol');
+    expect(events.join(' ')).not.toContain('Declined');
     const answerMsg = [...thread.querySelectorAll('.rq-msg')].at(-1);
-    expect(answerMsg?.querySelector('.rq-msg-who')?.textContent).toContain('carol');
+    expect(answerMsg?.querySelector('.rq-msg-who')?.textContent).toBe(
+      `Declined by carol · ${when('2026-12-03T11:40:00Z', NOW)}`
+    );
     expect(answerMsg?.querySelector('.rq-msg-text')?.textContent).toBe('Not this run.');
+    expect(dialog.api.dialog.textContent.split('Declined').length - 1).toBe(1);
     // The filing text is never read as the reason.
-    expect(lines(dialog).join(' ')).not.toContain('owl shift');
+    expect(answerMsg?.textContent).not.toContain('owl shift');
+  });
+
+  test('a withdrawal is one event line, and the foot does not repeat it', async () => {
+    const answer = listing([
+      closed({ id: 'r1', cause: 'withdrawn', closed_by: 'bob', close_text: null }),
+    ]);
+    const dialog = await open(fakeClient([answer]));
+    await pick(dialog, 'r1');
+    expect(lines(dialog)).toEqual([SAY_CLOSED]);
+    const thread = qs(dialog.api.dialog, '.rq-thread');
+    expect([...thread.querySelectorAll('.rq-ev')].at(-1)?.textContent).toBe(
+      `Withdrawn by bob · ${when('2026-12-03T11:40:00Z', NOW)}`
+    );
+    expect(dialog.api.dialog.textContent.split('Withdrawn').length - 1).toBe(1);
   });
 
   test("a start's close is one event line with its reason, and no one's message", async () => {
@@ -363,17 +381,18 @@ describe('the detail', () => {
           cause: 'lifted',
           closed_by: closer,
           closed_via: 'host',
-          close_text: 'limits admit 14 on CH',
+          close_text: 'login bob may now write',
         }),
       ]);
       const dialog = await open(fakeClient([answer]));
       await pick(dialog, 'r1');
-      expect(say(dialog)).toBe('Lifted by a start: limits admit 14 on CH');
+      expect(lines(dialog)).toEqual([SAY_CLOSED]);
       const thread = qs(dialog.api.dialog, '.rq-thread');
       const events = [...thread.querySelectorAll('.rq-ev')];
       expect(events.at(-1)?.textContent).toBe(
-        `Lifted by a start · limits admit 14 on CH · ${when('2026-12-03T11:40:00Z', NOW)}`
+        `Lifted by a start · login bob may now write · ${when('2026-12-03T11:40:00Z', NOW)}`
       );
+      expect(dialog.api.dialog.textContent.split('Lifted').length - 1).toBe(1);
       // Only the filing text is a message; the host account is named nowhere.
       expect(thread.querySelectorAll('.rq-msg')).toHaveLength(1);
       expect(dialog.api.dialog.textContent).not.toContain('thellert');
@@ -413,10 +432,12 @@ describe('the detail', () => {
     ]);
     const dialog = await open(fakeClient([answer]), { login: 'thellert' });
     await pick(dialog, 'r1');
-    expect(say(dialog)).toBe('Declined by the host: Not this run.');
+    // Neither sender nor receiver: the foot says nothing; the thread says it once.
+    expect(lines(dialog)).toEqual([]);
     const thread = qs(dialog.api.dialog, '.rq-thread');
     const who = [...thread.querySelectorAll('.rq-msg-who')].map((w) => w.textContent);
-    expect(who.slice(1).every((w) => w?.startsWith('the host ·'))).toBe(true);
+    expect(who[1]?.startsWith('the host ·')).toBe(true);
+    expect(who.at(-1)?.startsWith('Declined by the host ·')).toBe(true);
     expect(thread.querySelectorAll('.rq-msg.mine')).toHaveLength(0);
     expect(dialog.api.dialog.textContent).not.toContain('thellert');
   });
@@ -640,7 +661,7 @@ describe('actions follow standing and sender', () => {
     const dialog = await open(fakeClient([answer]), { login: 'carol' });
     await pick(dialog, 'r1');
     expect(actions(dialog)).toEqual(['reply', 'decline']);
-    expect(lines(dialog)).toEqual([START_CLOSES.machine_data, START_HOW]);
+    expect(lines(dialog)).toEqual([START_CLOSES_LIMIT, START_HOW]);
   });
 
   test('Draft with agent is never a foot button', async () => {
@@ -773,7 +794,10 @@ describe('writes', () => {
     expect(client.close).toHaveBeenCalledWith('r1', 'closed', 'Fixed in the rebuild.');
     expect(actions(dialog)).toEqual([]);
     expect(dialog.api.dialog.querySelector('.rq-reply')).toBeNull();
-    expect(say(dialog)).toBe('Closed by carol: Fixed in the rebuild.');
+    expect(say(dialog)).toBe(SAY_CLOSED);
+    const note = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-msg')].at(-1);
+    expect(note?.querySelector('.rq-msg-who')?.textContent).toContain('Closed by carol ·');
+    expect(note?.querySelector('.rq-msg-text')?.textContent).toBe('Fixed in the rebuild.');
     expect(rows(dialog)[0].querySelector('.rq-state')?.textContent).toBe('closed');
     expect(heads(dialog)).toEqual(['Open · 0', 'Closed']);
   });
@@ -847,10 +871,8 @@ describe('writes', () => {
     expect(say(dialog)).toBe('Already answered: Declined by frank.');
     expect(actions(dialog)).toEqual([]);
     expect(qs(dialog.api.dialog, '.osprey-detail .rq-state').textContent).toBe('closed');
-    const decided = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-ev')].at(-1);
-    expect(decided?.textContent).toContain('Declined by frank');
     const answer = [...dialog.api.dialog.querySelectorAll('.rq-thread .rq-msg')].at(-1);
-    expect(answer?.querySelector('.rq-msg-who')?.textContent).toContain('frank');
+    expect(answer?.querySelector('.rq-msg-who')?.textContent).toContain('Declined by frank ·');
     expect(answer?.querySelector('.rq-msg-text')?.textContent).toBe('Not now.');
     expect(client.list).toHaveBeenCalledTimes(2);
   });

@@ -202,7 +202,9 @@ export function issueBlock(request, now) {
  * The attached session, the turns up to the filing, as `read` holds it: one
  * collapsed block whose summary counts the turns, opened on demand, each turn
  * drawn as the chat draws it (the agent's text as rendered Markdown, the
- * sender's as plain text). A thread filed without one draws one muted line.
+ * sender's as plain text). A thread filed without one draws one muted line,
+ * except one the agent filed: the agent never attaches one, so its absence
+ * says nothing and nothing is drawn.
  *
  * @param {Record<string, any>} request
  * @param {SessionRead | null} read null before the read starts
@@ -213,6 +215,7 @@ export function issueBlock(request, now) {
  */
 export function sessionBlock(request, read, now, view = {}) {
   if (request.session_attached !== true) {
+    if (request.origin === 'agent') return [];
     return [element('span', 'rq-session-none', NOT_ATTACHED)];
   }
   const sender = String(request.sender ?? '');

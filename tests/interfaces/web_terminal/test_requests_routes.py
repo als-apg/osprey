@@ -29,6 +29,7 @@ from osprey.interfaces.web_terminal.routes import router as composite_router
 from osprey.requests import filing, submit
 from osprey.requests import state as st
 from osprey.requests.access import visible
+from tests.fixtures.web_terminal_render import terminal_render
 from tests.requests.test_submit import ALICE, BOB, CARD, CAROL, STANDINGS, FoldRecord, spool_lines
 
 BASE = "/api/terminal/requests"
@@ -854,6 +855,29 @@ def test_write_access_is_refused_for_a_login_that_already_writes(root, tmp_path,
         "detail": "This login already writes.",
     }
     assert spool_lines(root / ALICE) == []
+
+
+def _render_config(tmp_path: Path, writes: str) -> Path:
+    path = tmp_path / "terminal-render.yml"
+    path.write_text(yaml.safe_dump(terminal_render(writes)))
+    return path
+
+
+@pytest.mark.parametrize("tier", ["asked", "allowed"])
+def test_write_access_is_refused_on_a_terminal_whose_own_tier_writes(root, tmp_path, tier):
+    """A terminal's render carries no roster map: its own tier is its login's."""
+    alice, _ = terminal(root, ALICE, config=_render_config(tmp_path, tier))
+    response = _file(alice, facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["reason"] == "already_writes"
+    assert spool_lines(root / ALICE) == []
+
+
+def test_write_access_files_on_a_terminal_that_writes_nothing(root, tmp_path):
+    alice, _ = terminal(root, ALICE, config=_render_config(tmp_path, "never"))
+    request = _filed(alice, title="anything", facts={}, subject_key=st.SUBJECT_WRITE_ACCESS)
+    assert request["checkable"] == "start"
+    assert request["title"] == f"Write access for login {ALICE}"
 
 
 def test_write_access_files_for_a_login_whose_tier_a_sign_in_decides(root, tmp_path):

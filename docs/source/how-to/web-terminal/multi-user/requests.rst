@@ -227,8 +227,9 @@ The sender may **Reply** and **Withdraw** while the thread is open.
    :figclass: only-light
    :alt: alice's open Machine data request for HCM01 as she sees it: its
          facts, carol's question and alice's reply in the thread, the
-         lines saying nothing closes it on its own and Withdraw takes it
-         back, a reply field, and Reply and Withdraw
+         lines saying a start closes it when the limits admit the asked
+         value and Withdraw takes it back, a reply field, and Reply and
+         Withdraw
    :width: 100%
 
    alice's view of her open Machine data request.
@@ -239,23 +240,31 @@ The sender may **Reply** and **Withdraw** while the thread is open.
    :figclass: only-dark
    :alt: alice's open Machine data request for HCM01 as she sees it: its
          facts, carol's question and alice's reply in the thread, the
-         lines saying nothing closes it on its own and Withdraw takes it
-         back, a reply field, and Reply and Withdraw
+         lines saying a start closes it when the limits admit the asked
+         value and Withdraw takes it back, a reply field, and Reply and
+         Withdraw
    :width: 100%
 
    alice's view of her open Machine data request.
    Captured with OSPREY |captured_requests_answer|.
 
-A closed thread shows its cause in one line and offers no answer. A close
-written on the host, from ``osprey requests`` or a scenario's seed, reads
-``the host``: for example ``Closed by the host`` over the note ``lmfit is in
-the python executor from the next terminal rebuild``.
+A closed thread ends with one entry saying how it closed, and offers no
+answer: ``Closed threads take no reply. File a new request instead.`` A close
+nobody wrote, a start's or a withdrawal, is one line, for example ``Lifted by
+a start · login bob may now write``. A decline or close is the closer's
+message, headed ``Declined by carol`` or ``Closed by carol`` over the reason
+or note. A close written on the host, from ``osprey requests`` or a
+scenario's seed, reads ``the host``: for example ``Closed by the host`` over
+the note ``lmfit is in the python executor from the next terminal
+rebuild``.
 
 .. figure:: /_static/screenshots/requests_closed_light.png
    :class: only-light
    :figclass: only-light
-   :alt: alice's closed Environment request for lmfit: the closing line
-         naming the host and its note, the thread, and no reply field
+   :alt: alice's closed Access request for the write tier allowed on the
+         storage ring: the thread ending in the host's message headed
+         Closed by the host with its reason, the line saying closed threads
+         take no reply, and no reply field
    :width: 100%
 
    A closed thread. Captured with OSPREY |captured_requests_closed|.
@@ -263,8 +272,10 @@ the python executor from the next terminal rebuild``.
 .. figure:: /_static/screenshots/requests_closed_dark.png
    :class: only-dark
    :figclass: only-dark
-   :alt: alice's closed Environment request for lmfit: the closing line
-         naming the host and its note, the thread, and no reply field
+   :alt: alice's closed Access request for the write tier allowed on the
+         storage ring: the thread ending in the host's message headed
+         Closed by the host with its reason, the line saying closed threads
+         take no reply, and no reply field
    :width: 100%
 
    A closed thread. Captured with OSPREY |captured_requests_closed|.
@@ -298,8 +309,12 @@ where it was filed or who filed it:
    * - Access: write access on the sender's login. The form offers it as
        **Write access for this login** to a login that writes nothing; a
        write refused for that reason offers it on **Request access**; the
-       agent files it when asked. Filed from two places, it is one thread.
-       A login whose built roster tier already writes cannot file it.
+       agent files it when asked, titled ``Write access for login
+       <sender>`` whatever title is sent. Filed from two places, it is one
+       thread. A login whose tier in the deployment already writes cannot
+       file it: the host reads it from the roster tiers it holds, a web
+       terminal from its own write tier, and a login whose tier is decided at
+       sign-in files it.
      - A start whose built roster gives the sender a tier that writes: closed
        ``lifted``. When the sender leaves the roster or their tier is decided
        at sign-in, the start marks it ``stale`` with the reason; from then
@@ -326,8 +341,9 @@ where it was filed or who filed it:
      - **Withdraw**. A Notice takes no reply, decline or close.
 
 Every kind except a Notice may get one tracker issue
-(:ref:`multi-user-requests-draft`). A request a scenario seeded is never
-checked: a receiver or the host closes it with a note.
+(:ref:`multi-user-requests-draft`). A request a scenario seeded is checked as
+a filed one with the same facts and subject; the scenario's outcome, when it
+states one, is written by the host whatever its cause.
 
 A Machine data request for a value outside the limits, with a limits
 repository and without one:
@@ -545,8 +561,8 @@ against them:
   with a note.
 
 Each thread closed or marked prints one line, for example
-``request sp:alice:3f2a9c1e: limits admit 14.0 on SR:MAG:HCM:02:CURRENT:SP;
-closed lifted``. The close is the host's.
+``request sp:alice:3f2a9c1e: the limits now admit 14.0 on
+SR:MAG:HCM:02:CURRENT:SP; closed lifted``. The close is the host's.
 
 An edit answers nothing until it is built, so make the change, then run:
 
@@ -566,7 +582,7 @@ returns, so it closes nothing. ``osprey requests answered`` runs the same
 step on demand against the current build, and prints ``No request is closed
 by this build.`` when nothing changed. A failure after a start prints one
 warning naming ``osprey requests answered`` and does not fail the start. A
-request a scenario seeded is never closed by a start.
+request a scenario seeded is checked like any other.
 
 Answer from the host
 ====================
@@ -684,8 +700,10 @@ provider). It carries:
   and link;
 - the receiver's instructions.
 
-The model is told the session is context only and not to quote or link it.
-It answers a title, a body, labels, and, when one of the listed items reports
+The model is told the session is context only: not to quote, link or retell
+it, but to state the problem, the facts needed to reproduce it or act on it,
+and what the thread settled, in control-room words (channel, setpoint,
+readback, limit). It answers a title, a body, labels, and, when one of the listed items reports
 the same thing, that item's link. A link the search did not return is
 dropped. A failure, an answer that is not a draft, or no answer within 120
 seconds shows one line in the dialog, and nothing is posted.
@@ -693,7 +711,9 @@ seconds shows one line in the dialog, and nothing is posted.
 **Confirm.** The dialog shows the draft for editing, with **Confirm**,
 **Draft again** and **Discard**. Only **Confirm** sends anything: it records
 the title, body and labels the receiver confirmed, and the record service
-posts that as an issue within a minute. Nothing else is posted: no session,
+posts that as an issue on its next pass, once a minute. Until then the
+dialog shows ``Posting…`` and ``The record service posts it on its next pass,
+once a minute.`` Nothing else is posted: no session,
 no transcript, no request text the receiver did not keep in the body, no link
 into the deployment. The thread then shows the issue's link, who confirmed
 it and when, and **Draft with agent** is no longer offered.
@@ -909,5 +929,7 @@ On a deployment's first start the default scenarios' requests are written as
 if each person had sent them. A later ``osprey up`` and ``osprey sim apply``
 add none. The demo facility's ``demo-history`` scenario seeds open and
 closed requests from ``alice`` and ``bob`` into ``carol``'s list. A seeded
-request is marked ``seeded`` in ``osprey requests list``. No start and no
-host review checks it: a receiver or the host closes it with a note.
+request is marked ``seeded`` in ``osprey requests list``. An open one is
+checked as a filed one: bob's seeded **Write access for login bob** closes
+``lifted`` on the first start whose built roster gives bob a tier that
+writes.

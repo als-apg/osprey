@@ -24,7 +24,7 @@ REQUESTS = [
         "thread": [
             {"author": "carol", "when": {"days_ago": 3, "time": "09:00:00"}, "text": "Which?"}
         ],
-        "outcome": {"state": "declined", "by": "carol", "reason": "Not this week."},
+        "outcome": {"state": "declined", "reason": "Not this week."},
     },
     {
         "kind": "notice",

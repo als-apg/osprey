@@ -392,6 +392,12 @@
   flex-wrap: wrap;
 }
 
+/* The kind is a label in the list rows' type, not a code: no mono face. */
+.rq-kind-chip {
+  font-family: inherit;
+  font-size: var(--text-xs);
+}
+
 /* The kind is a label, not a status: no status dot. */
 .rq-kind-chip::before {
   display: none;

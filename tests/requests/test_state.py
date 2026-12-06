@@ -337,9 +337,9 @@ def test_other_kinds_are_never_checkable(kind):
 
 
 @pytest.mark.parametrize("thread", [limit_thread, tier_thread, publish_thread])
-def test_a_seeded_thread_is_never_checkable(thread):
-    assert st.checkable(fold_one(thread())) is not None
-    assert st.checkable(fold_one(thread(seeded=True))) is None
+def test_a_seeded_thread_is_checked_as_a_filed_one(thread):
+    assert st.checkable(fold_one(thread(seeded=True))) == st.checkable(fold_one(thread()))
+    assert st.checkable(fold_one(thread(seeded=True))) is not None
 
 
 def test_checkable_reads_no_limits_so_an_unlisted_channel_stays_checkable():
@@ -400,6 +400,18 @@ def test_a_receivers_close_names_no_via():
     f = filed(ALICE, "person", kind="problem")
     r = fold_one(f, close(f, CAROL, "receiver", 5, "closed", note="fixed"))
     assert r.closed_via is None
+
+
+def test_via_host_counts_only_on_a_host_stamped_entry():
+    f = filed(ALICE, "person", kind="problem")
+    r = fold_one(
+        f,
+        event(f, "reply", CAROL, "receiver", at=at(2), text="as the host", via="host"),
+        close(f, CAROL, "receiver", 5, "closed", note="fixed", via="host"),
+    )
+    assert r.state == "closed" and r.closed_by == CAROL
+    assert r.closed_via is None
+    assert r.thread == (st.Message(author=CAROL, at=at(2), text="as the host", via=None),)
 
 
 def test_a_receiver_written_lift_is_ignored():
@@ -530,11 +542,17 @@ def test_a_seeded_host_close_of_each_cause_lands(cause, thread):
     assert (r.state, r.cause, r.closed_by, r.close_text) == ("closed", cause, HOST, "seed")
 
 
-def test_a_seeded_thread_is_closed_by_a_receiver_with_a_note_not_declined():
+def test_a_receiver_answers_a_seeded_checkable_thread_as_a_filed_one():
     f = tier_thread(seeded=True)
-    assert fold_one(f, close(f, CAROL, "receiver", 4, "declined", reason="x")).state == "open"
-    assert fold_one(f, close(f, CAROL, "receiver", 4, "closed", note="x")).cause == "closed"
+    assert fold_one(f, close(f, CAROL, "receiver", 4, "declined", reason="x")).cause == "declined"
+    assert fold_one(f, close(f, CAROL, "receiver", 4, "closed", note="x")).state == "open"
     assert fold_one(f, close(f, CAROL, "receiver", 4, "lifted")).state == "open"
+
+
+def test_a_start_lifts_a_seeded_write_access_thread():
+    f = tier_thread(seeded=True)
+    r = fold_one(f, close(f, HOST, "host", 4, "lifted", note="login alice may now write"))
+    assert (r.state, r.cause, r.closed_by) == ("closed", "lifted", HOST)
 
 
 # -- order (D3) ----------------------------------------------------------------
