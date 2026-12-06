@@ -27,6 +27,7 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -1219,3 +1220,48 @@ def test_a_session_from_before_a_rebuild_says_rebuilt_until_its_next_turn(built_
     wait_for_page_ready(page)
     expect(_session(page, sid)).to_be_visible(timeout=_TIMEOUT_MS)
     expect(page.locator(f"{_TREE} .osprey-tree-rebuilt")).to_have_count(0)
+
+
+def test_a_listing_answered_after_the_turn_does_not_put_rebuilt_back(built_hub, page):
+    """The server read the listing before the turn cleared the mark; the page gets it after."""
+    sid = _PROFILE.transcript_id
+    other = _RF_AFTER_CLEAR.transcript_id
+    assert _turn_starts(built_hub, sid) is False
+    _build(built_hub.project_dir, "sha256:second-variant")
+    _boot(page, built_hub)
+    mark = _session(page, sid).locator(".osprey-tree-rebuilt")
+    expect(mark).to_have_text("rebuilt", timeout=_TIMEOUT_MS)
+
+    # Hold the next listing once the server has answered it.
+    held: list = []
+
+    def hold(route):
+        if held or urlsplit(route.request.url).path != "/api/sessions":
+            route.fallback()
+            return
+        held.append((route, route.fetch()))
+
+    page.route("**/api/sessions*", hold)
+    page.locator("span.op-session-label").click()  # opening the switcher re-lists
+    deadline = time.monotonic() + _TIMEOUT_MS / 1000
+    while not held:
+        assert time.monotonic() < deadline, "the switcher asked for no listing"
+        page.wait_for_timeout(50)
+    page.keyboard.press("Escape")
+    route, answered = held[0]
+    listing = answered.json()
+    by_id = {row["transcript_id"]: row for row in listing["sessions"]}
+    assert by_id[sid]["rebuilt"] is True
+
+    # The turn clears the mark while that answer is still on its way.
+    assert _turn_starts(built_hub, sid) is True
+    expect(mark).to_have_count(0, timeout=_TIMEOUT_MS)
+
+    # The late answer lands (a title of its own shows that it did) and undoes nothing.
+    by_id[other]["title"] = "Listed before the turn"
+    route.fulfill(response=answered, json=listing)
+    expect(_session(page, other).locator(".osprey-tree-title")).to_have_text(
+        "Listed before the turn", timeout=_TIMEOUT_MS
+    )
+    expect(mark).to_have_count(0)
+    expect(page.locator("span.op-session-label .session-switcher-rebuilt")).to_have_count(0)
