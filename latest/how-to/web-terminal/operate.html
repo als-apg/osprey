@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 05, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 06, 2026"/>
   </head>
   
   
@@ -718,9 +718,71 @@ the card offers <strong>Retry</strong>.</p></li>
 <code class="docutils literal notranslate"><span class="pre">claude_code.cli_version</span></code> names. If the chat is refused because that version
 is not installed, the server log says which one to install; see
 <a class="reference internal" href="../../getting-started/installation.html"><span class="doc">Installation</span></a>.</p>
-<p>While a turn runs in the chat, <strong>Send</strong> becomes <strong>Stop</strong>. A message entered
-meanwhile waits above the composer and is sent when the turn ends; <strong>Interrupt
-and ask now</strong> ends the turn and sends it at once.</p>
+<section id="sending-a-message-while-the-agent-works">
+<span id="web-terminal-chat-queue"></span><h3>Sending a message while the agent works<a class="headerlink" href="#sending-a-message-while-the-agent-works" title="Link to this heading">#</a></h3>
+<p>While a turn runs in the chat, <strong>Send</strong> becomes <strong>Stop</strong> and the composer
+stays open. A message entered meanwhile is queued: it waits above the
+composer, one row per message, until the agent takes it in.</p>
+<ul>
+<li><p><strong>When it is sent.</strong> The agent takes a queued message in after the tool
+calls it is running, inside the same turn. If the turn makes no further
+tool call, the agent answers the message in a turn of its own right after.</p></li>
+<li><p><strong>While a card waits.</strong> A question, an approval or a plan card holds the
+turn, so a queued message is sent after the decision on the card. Enter in
+the composer queues the message; it never answers the card.</p></li>
+<li><p><strong>Taking it back.</strong> The <strong>x</strong> on a row returns that message to the composer,
+until the agent has it.</p></li>
+<li><p><strong>Sending it now.</strong> The button on the first row ends the turn and has the
+agent answer the queue next. It names what that does to a waiting card:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 35.0%" />
+<col style="width: 35.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>The turn waits on</p></th>
+<th class="head"><p>The row reads</p></th>
+<th class="head"><p>The button</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>nothing (the agent works)</p></td>
+<td><p><em>Queued · sent after the current step</em></p></td>
+<td><p><strong>Interrupt and ask now</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p>a question</p></td>
+<td><p><em>Queued · sent after the question is answered</em></p></td>
+<td><p><strong>Interrupt and ask now</strong> (declines the question)</p></td>
+</tr>
+<tr class="row-even"><td><p>an approval</p></td>
+<td><p><em>Queued · sent after the decision on the card</em></p></td>
+<td><p><strong>Deny and send</strong></p></td>
+</tr>
+<tr class="row-odd"><td><p>a plan</p></td>
+<td><p><em>Queued · sent after the decision on the plan</em></p></td>
+<td><p><strong>Keep planning and send</strong></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</li>
+<li><p><strong>Stop.</strong> <strong>Stop</strong> ends the turn without sending the queue: the queued
+messages return to the composer.</p></li>
+<li><p><strong>Slash commands.</strong> A slash command is not queued. It stays in the composer
+and a notice says it runs between turns; send it when the agent has
+finished.</p></li>
+</ul>
+<p>The queue belongs to the session, not to the browser tab. It survives a
+reload, shows in every tab you have on that session, and a message can be
+taken back from any of them. Another operator’s queue is never shown to you.</p>
+<p>A message the agent never took in is kept and shown as <em>Not sent · the turn
+ended first</em>, with <strong>Send</strong> and the <strong>x</strong>. That happens when the agent
+process ends or is restarted with messages still queued: a switch to the
+terminal, a logout, a restart of the web terminal. The message is still
+there when you come back to the session. It is not sent on its own: it goes
+out when you press <strong>Send</strong>.</p>
+</section>
 <section id="clearing-a-conversation">
 <h3>Clearing a conversation<a class="headerlink" href="#clearing-a-conversation" title="Link to this heading">#</a></h3>
 <p>Run <code class="docutils literal notranslate"><span class="pre">/clear</span></code> in the terminal to start a new conversation under the same
@@ -1242,8 +1304,8 @@ program. To hide or show the labels in this state, click the toggle.</p>
 </div>
 <p>You can also press Tab, also after a click inside a panel. Tab does not hide
 or show the labels when the cursor is in a text field, in the message box, in
-the terminal, or in an open menu or dialog. In those places, Tab does its
-usual work. Shift+Tab moves the focus back, as usual. To turn the Tab key off,
+the terminal, in an open menu or dialog, or on a chat card that waits for your
+answer. In those places, Tab does its usual work. Shift+Tab moves the focus back, as usual. To turn the Tab key off,
 open <strong>More</strong> and clear <strong>Tab shows or hides the sidebar</strong>.</p>
 </section>
 <section id="open-a-pane-in-a-new-window">
@@ -1487,6 +1549,7 @@ verbs that read the results back.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-you-get">What you get</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tiles">Tiles</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-chat-and-the-terminal">The chat and the terminal</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending-a-message-while-the-agent-works">Sending a message while the agent works</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#clearing-a-conversation">Clearing a conversation</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#attaching-a-file">Attaching a file</a></li>
 </ul>
