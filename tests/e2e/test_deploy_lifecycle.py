@@ -597,7 +597,10 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         assert tarfile.is_tarfile(claude_tarball)
         with tarfile.open(claude_tarball) as tf:
             names = {Path(n).name for n in tf.getnames()}
-        assert "CLAUDE.md" in names, f"archived claude-config tarball missing CLAUDE.md: {names}"
+        # The volume's content: the transcript store's mount point. The seeded
+        # context lives in the render zone, not here.
+        assert "projects" in names, f"archived claude-config tarball missing projects/: {names}"
+        assert "CLAUDE.md" not in names, f"retired user-scope CLAUDE.md archived: {names}"
 
         assert not volume_exists(dave_claude_vol), "archive must remove the volume after archiving"
         assert not volume_exists(dave_agent_vol), "archive must remove the volume after archiving"
