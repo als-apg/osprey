@@ -409,7 +409,7 @@ def matrix_tool(monkeypatch):
 
     monkeypatch.setattr("osprey.utils.config_paths.resolve_config_dir", lambda: Path.cwd())
     monkeypatch.setattr(tool, "resolve_model_request", lambda *a, **k: _Request())
-    monkeypatch.setattr(tool, "_child_script", lambda request: "print(1)\n")
+    monkeypatch.setattr(tool, "_child_script", lambda request, **_: "print(1)\n")
     return tool
 
 

@@ -196,6 +196,50 @@ The project image (dispatch worker, ARIEL sync, record archive, history page) ha
 is prebuilt or every one of those services it deploys names another image
 (``OSPREY_WORKER_IMAGE`` or ``services.<name>.image``).
 
+.. _compose-model-solver:
+
+The model solver runs the virtual accelerator's image
+-----------------------------------------------------
+
+A deployment whose machine declares engine packages in
+``simulation/engines.yaml`` (:ref:`machine-repository-engine-packages`) and
+deploys the virtual accelerator gets one more service, ``model_solver``. The
+build writes its ``services.model_solver`` block and template; no profile
+declares it, and a deployment that declares no engine renders without it. It
+answers the model requests of the agent's Python executor and of applications
+(the response matrix of a served model) by solving them on the declared
+engines, which are installed in the virtual accelerator's image and nowhere
+else.
+
+.. code-block:: yaml
+   :caption: build/services/model_solver/docker-compose.yml.j2 (excerpt)
+
+   services:
+     model-solver:
+       image: ${OSPREY_VA_IMAGE:-{{ va.image | default(osprey_images.va) }}}
+       command: ["python", "-u", "-m", "osprey.services.model_solver", "--host", "0.0.0.0", "--port", "{{ solver_port }}", "--render-root", "/"]
+       ports:
+         - "127.0.0.1:{{ solver_port }}:{{ solver_port }}/tcp"
+       volumes:
+         - ./build/data:/data:ro
+
+- **Image.** It runs the virtual accelerator's image, elected the way the
+  virtual accelerator's first instance elects it: ``OSPREY_VA_IMAGE``, then
+  ``services.virtual_accelerator.image``, then the image OSPREY builds. It has
+  no image key of its own and no ``build:`` block; the virtual accelerator owns
+  that tag and builds it.
+- **Network.** The port is published on the host's loopback only. Containers on
+  the deployment's network reach it by its compose name, ``model-solver``, on
+  the same port; the port is the ``model_solver`` slot of the port layout
+  (:ref:`reference-ports`) unless ``services.model_solver.port`` says
+  otherwise.
+- **Data.** It mounts the render's ``build/data`` read-only, the simulator view
+  the virtual accelerator serves, so it answers for exactly the models the
+  virtual accelerator serves.
+
+Claim the template (``osprey scaffold claim services/model_solver``) to change
+it, as any other.
+
 .. _deployment-one-registry-one-tag:
 
 One registry and one tag for the whole deployment

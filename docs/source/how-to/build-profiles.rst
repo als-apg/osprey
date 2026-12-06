@@ -1061,6 +1061,10 @@ to ``profile.yml`` and renders the whole ``build/`` zone from it.
    * - ``--dev``
      - Render a dev build: bake the local OSPREY checkout into the service
        images instead of the published release.
+   * - ``--force-engine-build``
+     - Build the virtual-accelerator image carrying the declared engine
+       packages even where a registry or prebuilt one would be pulled (also
+       ``OSPREY_FORCE_ENGINE_BUILD=1``).
    * - ``--repo DIRECTORY``
      - Deployment repository to act on (default: the nearest ``profile.yml``
        at or above the working directory).

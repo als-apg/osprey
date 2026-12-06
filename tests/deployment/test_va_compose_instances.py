@@ -147,7 +147,24 @@ def _context(
     }
     if dev_mode is not None:
         context["dev_mode"] = dev_mode
+    context["va_image"] = _va_image(instances, dev_mode=bool(dev_mode))
     return context
+
+
+def _va_image(instances: dict[str, dict[str, Any]], *, dev_mode: bool) -> Any:
+    """The VA image identity ``_inject_project_metadata`` injects, for hand-built ctx.
+
+    Taken from the production constructor at this context's pinned version, so
+    the rendered tag and build args are the generator's own.
+    """
+    from osprey.deployment.engine_image import va_image_identity_from_config
+
+    return va_image_identity_from_config(
+        {"project_name": "proj", "services": dict(instances)},
+        dev_wheel_staged=dev_mode,
+        site_build_args={},
+        osprey_version="2026.8.1",
+    )
 
 
 def _render_text(context: dict[str, Any]) -> str:

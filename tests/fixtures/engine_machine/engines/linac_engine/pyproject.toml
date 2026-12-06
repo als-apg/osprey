@@ -1,0 +1,18 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling"]
+
+[project]
+name = "linac-engine"
+version = "1.0.0"
+description = "The linac simulation engine: a thin OSPREY engine plug-in over linac-kernel."
+requires-python = ">=3.10"
+# The framework packages the engine imports (osprey-connectors, lume-base) are
+# carried by the engine image, so only the kernel is a dependency.
+dependencies = ["linac-kernel"]
+
+[project.entry-points."osprey_connectors.simulation.engines"]
+linac = "linac_engine"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/linac_engine"]

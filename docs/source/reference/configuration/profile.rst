@@ -1482,6 +1482,18 @@ On a laptop the second container is a real cost — a second simulator runs
 beside the first — and deleting the line is the remedy; the how-to above says
 when that is worth it.
 
+The model solver
+----------------
+
+A deployment that declares this block and whose machine declares engine
+packages in ``simulation/engines.yaml``
+(:ref:`machine-repository-engine-packages`) also gets the ``model_solver``
+service, which solves model requests on those engines in the virtual
+accelerator's image. Nothing in the profile declares it: the build writes
+``services.model_solver`` and lists it in ``deployed_services``
+(:ref:`the model solver keys <config-model-solver>`). Its port is the port layout's ``model_solver``
+slot; ``services.model_solver.port`` under ``config:`` moves it.
+
 .. _profile-va-archiver:
 
 The ``va_archiver`` block

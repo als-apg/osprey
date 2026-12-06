@@ -864,12 +864,12 @@ def test_final_stage_chain_drops_args_at_a_from():
 
 
 def test_python_services_share_one_deps_layer__mutation_va_final_stage_from_va_base():
-    """A VA final stage built FROM va-base no longer counts as sharing the deps layer."""
+    """A VA runtime stage built FROM va-base no longer counts as sharing the deps layer."""
     path = TEMPLATES_DIR / "services" / "virtual_accelerator" / "Dockerfile"
     text = path.read_text(encoding="utf-8")
-    final = text.rindex("\nFROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim\n")
-    deps = text.index('ARG OSPREY_VERSION=""', final)
-    mutated = text[:final] + "\nFROM va-base\n" + text[deps:]
+    runtime = text.index("\nFROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-runtime\n")
+    deps = text.index('ARG OSPREY_VERSION=""', runtime)
+    mutated = text[:runtime] + "\nFROM va-base AS va-runtime\n" + text[deps:]
     reference = TEMPLATES_DIR / "services" / "bluesky_web" / "Dockerfile"
     chain = _final_stage_chain(mutated)
     end = next(i for i, line in enumerate(chain) if MANIFEST_INSTALL in line)

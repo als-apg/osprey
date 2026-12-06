@@ -2972,6 +2972,18 @@ def _inject_project_metadata(config):
     # service recipes take this as OSPREY_PIP_PRE=1 and resolve their deps
     # layer with --pre.
     config_with_labels["osprey_pip_pre"] = is_prerelease(osprey_version)
+    # The VA image's tag and build args, which its compose fragment renders
+    # (see osprey.deployment.engine_image). Derived from this render's own
+    # facts: the pinned version above, the context's dev flag (true only when
+    # a dev wheel staged) and the context's site build args.
+    from osprey.deployment.engine_image import va_image_identity_from_config
+
+    config_with_labels["va_image"] = va_image_identity_from_config(
+        config,
+        dev_wheel_staged=bool(config.get("dev_mode")),
+        site_build_args=config.get("site_image_build_args") or {},
+        osprey_version=osprey_version,
+    )
 
     # Which env-chain files this deployment repo has, for the templates that
     # deliver them to a container. A service reads the chain through an
@@ -4344,12 +4356,26 @@ def _site_image_args_for_context(config, out_dir):
         is not offline.
     :rtype: dict[str, str]
     """
+    if not os.path.isfile(os.path.join(out_dir, "Dockerfile")):
+        return {}
+    return context_site_build_args(config)
+
+
+def context_site_build_args(config):
+    """The site build args a build context carrying a ``Dockerfile`` receives.
+
+    :func:`resolve_site_build_args`, with ``OSPREY_SITE_CA`` as the fixed
+    context filename the bundle is staged under rather than the host path the
+    operator configured (see :func:`_site_image_args_for_context`).
+
+    :param config: The deployment's raw config.
+    :type config: dict
+    :return: ARG name -> value.
+    :rtype: dict[str, str]
+    """
     # Function-local: container_lifecycle imports this module at module level,
     # and the same import back would close the cycle.
     from osprey.deployment.container_lifecycle import SITE_CA_CONTEXT_FILENAME
-
-    if not os.path.isfile(os.path.join(out_dir, "Dockerfile")):
-        return {}
 
     return {
         arg_name: SITE_CA_CONTEXT_FILENAME if arg_name == "OSPREY_SITE_CA" else value
@@ -4433,6 +4459,106 @@ def _stage_dev_wheel_for_context(out_dir, dev_mode):
     )
     logger.debug("Development mode: Osprey override prepared")
     return True
+
+
+#: The service directory whose build context is the virtual accelerator's image.
+VA_CONTEXT_NAME = "virtual_accelerator"
+
+
+def _is_va_context(source_dir):
+    """Whether *source_dir* is the virtual accelerator's service directory."""
+    return _service_key(source_dir) == VA_CONTEXT_NAME
+
+
+def _copy_service_files(source_dir, out_dir, *, refresh=False):
+    """Copy a service directory's files, templates excepted, into its context.
+
+    :param source_dir: The service directory.
+    :param out_dir: The build context.
+    :param refresh: Update a context that may already hold the files, logging
+        what cannot be updated instead of raising (the incremental fallback
+        of :func:`setup_build_dir`).
+    """
+    for file in os.listdir(source_dir):
+        if file == TEMPLATE_FILENAME or file.endswith(".j2"):
+            continue  # inputs, rendered separately
+        src_path = os.path.join(source_dir, file)
+        dst_path = os.path.join(out_dir, file)
+        if not refresh:
+            if os.path.isdir(src_path):
+                shutil.copytree(src_path, dst_path)
+            else:
+                shutil.copy2(src_path, dst_path)
+            continue
+        try:
+            if os.path.isdir(src_path):
+                shutil.copytree(src_path, dst_path, dirs_exist_ok=True)
+            else:
+                shutil.copy2(src_path, dst_path)
+        except (OSError, shutil.Error) as e:
+            logger.warning(f"Could not update {dst_path}: {e}")
+
+
+def stage_va_image_context(out_dir, *, dev_mode, declaration, source_dir=None, refresh=False):
+    """Stage the virtual accelerator's image build context; the one producer of it.
+
+    Copies the VA service directory's files (its ``Dockerfile`` among them,
+    templates excepted) into *out_dir*, then stages the dev wheel when
+    *dev_mode* asks for one (:func:`_stage_dev_wheel_for_context`). Whether a
+    wheel landed is read back off the returned context
+    (:func:`va_context_dev_wheel_staged`), which is what the image's
+    ``OSPREY_DEV`` arg follows.
+
+    The site CA is not staged here: a start stages it into the context just
+    before compose builds and clears it after
+    (:func:`osprey.deployment.container_lifecycle.stage_service_site_ca`).
+
+    :param out_dir: The build context directory.
+    :type out_dir: str or pathlib.Path
+    :param dev_mode: Whether ``--dev`` asks for the local wheel.
+    :type dev_mode: bool
+    :param declaration: The deployment's engine declaration
+        (:class:`osprey_facility.engine_packages.EngineDeclaration`), whose
+        packages are staged under ``engine-packages/``
+        (:func:`osprey.deployment.engine_context.stage_engine_packages`);
+        ``None`` stages none and clears an earlier staging.
+    :param source_dir: The VA service directory the files come from; ``None``
+        when the context already holds them (a render in place) — the packaged
+        directory is not consulted then.
+    :type source_dir: str or None
+    :param refresh: Update a context that may already hold the files rather
+        than populate an empty one (see :func:`_copy_service_files`).
+    :type refresh: bool
+    :return: The staged context.
+    :rtype: pathlib.Path
+    :raises FacilityBuildError: If a declared package cannot be staged.
+    :raises DevModeUnavailableError: If *dev_mode* cannot be honoured.
+    """
+    from osprey.deployment.engine_context import stage_engine_packages
+
+    context = Path(out_dir)
+    context.mkdir(parents=True, exist_ok=True)
+    if source_dir is not None:
+        _copy_service_files(source_dir, str(context), refresh=refresh)
+    _stage_dev_wheel_for_context(str(context), dev_mode)
+    stage_engine_packages(context, declaration)
+    return context
+
+
+def va_context_dev_wheel_staged(context):
+    """Whether a staged VA build context holds the dev wheel.
+
+    The staging result :func:`stage_va_image_context` leaves on disk: staging
+    clears an earlier run's artifacts before it stages, and removes what it
+    staged when it cannot stage all of it, so a wheel present afterwards is
+    one this staging put there.
+
+    :param context: The staged build context.
+    :type context: str or pathlib.Path
+    :return: True iff a wheel is staged in *context*.
+    :rtype: bool
+    """
+    return any(Path(context).glob("*.whl"))
 
 
 #: Bits a shared corpus directory must carry: ``rwxrws---``, ORed onto whatever
@@ -6949,6 +7075,8 @@ def setup_build_dir(
     layer_root=None,
     login_tiers=None,
     service_key=None,
+    *,
+    declaration=None,
 ):
     """Create complete build environment for service deployment.
 
@@ -6990,6 +7118,9 @@ def setup_build_dir(
         template directory (every Bluesky lane does), so
         :func:`prepare_compose_files` names it.
     :type service_key: str or None
+    :param declaration: The deployment's engine declaration, staged into the
+        virtual accelerator's build context (:func:`stage_va_image_context`);
+        ``None`` when nothing is declared.
     :return: Path to the rendered Docker Compose file
     :rtype: str
 
@@ -7094,6 +7225,7 @@ def setup_build_dir(
                         layer_root,
                         login_tiers=login_tiers,
                         service_key=service_key,
+                        declaration=declaration,
                     )
             else:
                 raise
@@ -7114,19 +7246,22 @@ def setup_build_dir(
         # when the output IS the source (see `renders_in_place` above): the
         # files are already at the destination, and copying a file onto itself
         # raises rather than no-opping.
-        for file in [] if renders_in_place else os.listdir(source_dir):
-            src_path = os.path.join(source_dir, file)
-            dst_path = os.path.join(out_dir, file)
-            # Skip template files: they are inputs, rendered separately
-            if file != TEMPLATE_FILENAME and not file.endswith(".j2"):
-                if os.path.isdir(src_path):
-                    shutil.copytree(src_path, dst_path)
-                else:
-                    shutil.copy2(src_path, dst_path)
-
-        # Copy local osprey for development override (only in dev mode).
-        # This will override the PyPI osprey after standard installation.
-        wheel_staged = _stage_dev_wheel_for_context(out_dir, dev_mode)
+        if _is_va_context(source_dir):
+            # The VA image's context has one producer, shared with the builds
+            # that run outside compose.
+            context = stage_va_image_context(
+                out_dir,
+                dev_mode=dev_mode,
+                declaration=declaration,
+                source_dir=None if renders_in_place else source_dir,
+            )
+            wheel_staged = va_context_dev_wheel_staged(context)
+        else:
+            if not renders_in_place:
+                _copy_service_files(source_dir, out_dir)
+            # Copy local osprey for development override (only in dev mode).
+            # This will override the PyPI osprey after standard installation.
+            wheel_staged = _stage_dev_wheel_for_context(out_dir, dev_mode)
 
         # The site's build settings, as the fragment rendered into this context
         # names them (see the helper).
@@ -7295,6 +7430,8 @@ def _incremental_setup_build_dir(
     layer_root=None,
     login_tiers=None,
     service_key=None,
+    *,
+    declaration=None,
 ):
     """Setup build directory using incremental updates when full cleanup fails.
 
@@ -7314,6 +7451,8 @@ def _incremental_setup_build_dir(
             :func:`setup_build_dir`; added to a shared container's
             ``config.yml`` left in place from the previous render
         service_key (str | None): The ``services.<k>`` key, as in
+            :func:`setup_build_dir`
+        declaration (EngineDeclaration | None): The engine declaration, as in
             :func:`setup_build_dir`
 
     Returns:
@@ -7335,30 +7474,18 @@ def _incremental_setup_build_dir(
     wheel_staged = False
     site_image_build_args: dict[str, str] = {}
     if source_dir != SERVICES_DIR:
-        for file in os.listdir(source_dir):
-            src_path = os.path.join(source_dir, file)
-            dst_path = os.path.join(out_dir, file)
-
-            # Skip template files
-            if file != TEMPLATE_FILENAME and not file.endswith(".j2"):
-                try:
-                    if os.path.isdir(src_path):
-                        # For directories, use copytree with dirs_exist_ok (Python 3.8+)
-                        if (
-                            hasattr(shutil, "copytree")
-                            and "dirs_exist_ok" in shutil.copytree.__code__.co_varnames
-                        ):
-                            shutil.copytree(src_path, dst_path, dirs_exist_ok=True)
-                        else:
-                            # Fallback for older Python versions
-                            if not os.path.exists(dst_path):
-                                shutil.copytree(src_path, dst_path)
-                    else:
-                        shutil.copy2(src_path, dst_path)
-                except (OSError, shutil.Error) as e:
-                    logger.warning(f"Could not update {dst_path}: {e}")
-
-        wheel_staged = _stage_dev_wheel_for_context(out_dir, dev_mode)
+        if _is_va_context(source_dir):
+            context = stage_va_image_context(
+                out_dir,
+                dev_mode=dev_mode,
+                declaration=declaration,
+                source_dir=source_dir,
+                refresh=True,
+            )
+            wheel_staged = va_context_dev_wheel_staged(context)
+        else:
+            _copy_service_files(source_dir, out_dir, refresh=True)
+            wheel_staged = _stage_dev_wheel_for_context(out_dir, dev_mode)
         site_image_build_args = _site_image_args_for_context(config, out_dir)
 
     # Create/update the docker compose file from the template (dev_mode,
@@ -7636,6 +7763,8 @@ def prepare_compose_files(
     output_root=None,
     deployed_config_dir=None,
     layer_root=None,
+    *,
+    declaration=None,
 ):
     """Prepare compose files from configuration.
 
@@ -7698,6 +7827,9 @@ def prepare_compose_files(
 
         ``None`` reads the published build zone.
     :type layer_root: str or None
+    :param declaration: The deployment's engine declaration, whose packages
+        the virtual accelerator's build context carries; ``None`` when nothing
+        is declared.
     :return: Tuple of (config dict, list of compose file paths). Each path
         appears once, in first-rendered order, however many deployed services
         share its template (:func:`_dedupe_compose_files`).
@@ -7852,6 +7984,7 @@ def prepare_compose_files(
                 layer_root=layer_root,
                 login_tiers=login_tiers,
                 service_key=service_name,
+                declaration=declaration,
             )
             compose_files.append(out)
         else:

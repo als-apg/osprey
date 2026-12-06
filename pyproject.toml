@@ -251,7 +251,7 @@ dependencies = [
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.1",
+    "osprey-facility>=2026.12.2",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -1321,6 +1321,7 @@ name = "The framework reaches the facility description only through its public m
 # Public:
 #   `osprey_facility` | framework job: `osprey.apps.sdk`, `osprey.channel_roster`, `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.mcp_server.python_executor`, `osprey.simulation.model_request`, `osprey.utils.facility`
 #   `osprey_facility.build` | framework job: `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views`
+#   `osprey_facility.engine_packages` | framework job: `osprey.cli`, `osprey.deployment`
 #   `osprey_facility.errors` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.integrations.canopy`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.runtime`, `osprey.services.ariel_search`, `osprey.simulation`, `osprey.utils.facility`
 #   `osprey_facility.frontmatter` | framework job: `osprey.services.facility_knowledge`
 #   `osprey_facility.kinds` | kind plug-in
@@ -1365,7 +1366,6 @@ as_packages = false
 protected_modules = [
     "osprey_facility.combine",
     "osprey_facility.compute",
-    "osprey_facility.engine_packages",
     "osprey_facility.knowledge_links",
     "osprey_facility.places",
     "osprey_facility.provenance",

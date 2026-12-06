@@ -281,11 +281,15 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
             the profile keys it changed.
 
     Returns:
-        Digests keyed by :data:`MATERIAL_PREFIX` plus the input's key. Inputs
-        the profile does not have are absent, so creating or deleting one reads
-        as a change to that key.
+        Digests keyed by :data:`MATERIAL_PREFIX` plus the input's key, or plus
+        its label for an engine input, which :func:`_display_key` names as the
+        engine declaration or the engine package it is. Inputs the profile does
+        not have are absent, so creating or deleting one reads as a change to
+        that key.
     """
     import hashlib
+
+    from osprey.cli.build_profile_merge import ProfileInputRole
 
     digests: dict[str, str] = {}
     for entry in inputs:
@@ -293,7 +297,8 @@ def _material_input_digests(inputs: Iterable[ProfileInput]) -> dict[str, str]:
             continue
         digest = hashlib.sha256()
         entry.fold(digest)
-        digests[f"{MATERIAL_PREFIX}{entry.key}"] = digest.hexdigest()
+        name = entry.label if entry.role is ProfileInputRole.ENGINE else entry.key
+        digests[f"{MATERIAL_PREFIX}{name}"] = digest.hexdigest()
     return digests
 
 
@@ -361,13 +366,26 @@ def _display_key(name: str) -> str:
     Profile keys are digested under the name the profile spells, so they print
     as they are. Material keys carry :data:`MATERIAL_PREFIX`, an internal
     marker that has no business in a message; underneath it they are already
-    the paths the operator edited.
+    the paths the operator edited, except an engine input's, which is named
+    as the engine declaration or the engine package it is.
     """
     if name == MATERIAL_KEY:
         return MATERIAL_DISPLAY
-    if _is_material(name):
-        return name[len(MATERIAL_PREFIX) :]
-    return name
+    if not _is_material(name):
+        return name
+    material = name[len(MATERIAL_PREFIX) :]
+    from osprey.cli.build_profile_merge import (
+        ENGINE_DECLARATION_LABEL,
+        ENGINE_PACKAGE_LABEL_PREFIX,
+    )
+
+    if material == ENGINE_DECLARATION_LABEL:
+        from osprey_facility.engine_packages import DECLARATION_FILE
+
+        return f"the engine declaration ({DECLARATION_FILE})"
+    if material.startswith(ENGINE_PACKAGE_LABEL_PREFIX):
+        return f"engine package {material[len(ENGINE_PACKAGE_LABEL_PREFIX) :]}"
+    return material
 
 
 def _changed_keys(current: dict[str, str], stamped: Any) -> tuple[str, ...]:

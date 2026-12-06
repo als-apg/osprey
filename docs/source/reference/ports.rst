@@ -40,6 +40,11 @@ per-user config keys are built from (``modules.web_terminals.<family>_base_port`
 Two rows share a key on purpose. The second Bluesky lane sits directly above
 the first and is derived from it, so ``services.bluesky.port`` moves both.
 
+The ``model_solver`` row is spent only by a deployment that declares engine
+packages in ``simulation/engines.yaml`` and deploys the virtual accelerator.
+It is published on loopback alone; containers on the deployment's network
+reach the solver by its compose name, ``model-solver``, on the same port.
+
 .. _reference-ports-resolution:
 
 Which value wins
