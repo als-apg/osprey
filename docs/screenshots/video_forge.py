@@ -33,7 +33,7 @@ BASE_BRANCH = "main"
 #: Where the take's containers find the recording machine.
 CONTAINER_HOST = "host.docker.internal"
 #: Not a credential: the stand-in accepts any token.
-STAND_IN_TOKEN = "stand-in-forge"  # noqa: S105
+STAND_IN_TOKEN = "stand-in-forge"  # noqa: S105 -- the stand-in accepts any token
 
 #: The menu the library starts with, so the proposal has a file to add its entry to.
 NAVIGATION_PATH = "web/canopy/library/navigation.json"
