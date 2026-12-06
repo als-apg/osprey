@@ -3620,6 +3620,35 @@ class TestAgentFrontmatterAllowList:
 
         assert "agents/hand-wide" not in _get_user_owned(detached_project_dir)
 
+    def test_register_into_the_profile_refuses_and_moves_nothing(self, service, project_dir):
+        """The claim-into-profile path answers to the check before it moves the file."""
+        orphan = project_dir / ".claude" / "agents" / "hand-wide.md"
+        orphan.write_text(self.WIDENING.format(name="hand-wide"), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            service.register_untracked("agents/hand-wide")
+
+        assert orphan.is_file()
+        assert "agents/hand-wide" not in ScaffoldGalleryService(project_dir)._user_owned
+
+    @pytest.mark.parametrize("mode", ["detached", "profile"])
+    def test_claim_refuses_a_widening_body_on_disk(
+        self, mode, service, project_dir, detached_service, detached_project_dir
+    ):
+        svc, root = (
+            (detached_service, detached_project_dir)
+            if mode == "detached"
+            else (service, project_dir)
+        )
+        target = root / ".claude" / "agents" / "channel-finder.md"
+        target.write_text(self.WIDENING.format(name="channel-finder"), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            svc.scaffold_override(WRITABLE_ARTIFACT)
+
+        assert target.is_file()
+        assert WRITABLE_ARTIFACT not in ScaffoldGalleryService(root)._user_owned
+
     def test_restore_skips_a_widening_agent_and_audits_it(
         self, container_project, volume_dir, recorded_entries
     ):

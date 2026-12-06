@@ -257,12 +257,9 @@ class ClaudeCodeFileService:
 
     def _validate_content(self, path: Path, content: str, rel_path: str) -> None:
         """Syntax-check JSON and YAML files, and an agent file's frontmatter, before writing."""
-        # Asked of the path as typed and as resolved, so a link cannot carry an
-        # agent body past the check under another name.
-        for name in (rel_path, path.relative_to(self.project_dir).as_posix()):
-            refusal = agent_frontmatter_refusal(name, content)
-            if refusal is not None:
-                raise ValueError(refusal)
+        refusal = agent_frontmatter_refusal(rel_path, content, self.project_dir)
+        if refusal is not None:
+            raise ValueError(refusal)
 
         suffix = path.suffix.lower()
 

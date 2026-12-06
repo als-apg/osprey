@@ -1132,16 +1132,8 @@ def rehydrate(
             continue
         # The same frontmatter check every writer of an agent file asks: the
         # store is on the agent-writable volume, so a body that holds a key no
-        # agent may carry is skipped and audited like a reserved path. Asked of
-        # the path as recorded and as a link in the tree resolves it.
-        try:
-            landing = (project_dir / relative).resolve().relative_to(project_dir.resolve())
-        except (OSError, ValueError):
-            landing = relative
-        if any(
-            agent_frontmatter_refusal(str(path), durable) is not None
-            for path in (relative, landing)
-        ):
+        # agent may carry is skipped and audited like a reserved path.
+        if agent_frontmatter_refusal(str(relative), durable, project_dir) is not None:
             _audit_restore_refusal(
                 str(relative),
                 channel="the agent frontmatter allow-list",

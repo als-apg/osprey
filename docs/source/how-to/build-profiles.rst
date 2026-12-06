@@ -475,8 +475,9 @@ The web terminal offers the same move from the browser: its scaffold gallery
 overrides a framework-generated artifact by claiming it for you (see
 :doc:`web-terminal/operate`).
 
-An agent file (``.claude/agents/<name>.md``) written from the browser — the
-gallery or the Claude-setup panel — and one restored when the container starts
+An agent file (any Markdown file under ``.claude/agents/``) written or claimed
+from the browser — the gallery or the Claude-setup panel — and one restored
+when the container starts
 may carry only the frontmatter keys OSPREY's own agents use: ``name``,
 ``description``, ``summary``, ``tools``, ``disallowedTools``, ``maxTurns``,
 ``model``, ``delegation`` and ``delegates``. Keys such as ``permissionMode``,

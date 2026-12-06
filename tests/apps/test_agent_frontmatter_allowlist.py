@@ -93,13 +93,33 @@ def test_an_agent_without_frontmatter_is_not_refused():
 
 
 @pytest.mark.parametrize(
-    "rel_path",
-    [".claude/rules/helper.md", ".claude/agents/sub/helper.md", ".claude/agents/helper.json"],
+    "rel_path", [".claude/rules/helper.md", ".claude/agents/helper.json", "agents/helper.md"]
 )
 def test_a_path_that_is_not_an_agent_file_is_never_refused(rel_path):
     assert not is_agent_file(rel_path)
     assert agent_frontmatter_refusal(rel_path, _agent(hooks="x")) is None
 
 
-def test_a_dotted_path_is_still_an_agent_file():
-    assert is_agent_file("./.claude/agents/helper.md")
+@pytest.mark.parametrize(
+    "rel_path",
+    [
+        "./.claude/agents/helper.md",
+        ".claude/agents/review/helper.md",  # Claude Code reads the directory recursively
+        ".claude/agents/a/b/helper.md",
+        ".claude/agents/HELPER.MD",  # a case-insensitive file system serves it as .md
+    ],
+)
+def test_every_file_claude_code_loads_as_an_agent_is_checked(rel_path):
+    assert is_agent_file(rel_path)
+    assert "remove hooks." in agent_frontmatter_refusal(rel_path, _agent(hooks="x"))
+
+
+def test_a_link_onto_an_agent_file_is_checked_where_it_lands(tmp_path):
+    agents = tmp_path / ".claude" / "agents"
+    agents.mkdir(parents=True)
+    (tmp_path / ".claude" / "commands").mkdir()
+    (tmp_path / ".claude" / "commands" / "alias.md").symlink_to(agents / "helper.md")
+
+    text = _agent(hooks="x")
+    assert agent_frontmatter_refusal(".claude/commands/alias.md", text) is None
+    assert "remove hooks." in agent_frontmatter_refusal(".claude/commands/alias.md", text, tmp_path)

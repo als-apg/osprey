@@ -10,7 +10,7 @@ refused with what to do instead.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from pydantic import (
@@ -100,21 +100,45 @@ AGENT_FRONTMATTER_KEYS: frozenset[str] = frozenset(
 
 
 def is_agent_file(rel_path: str) -> bool:
-    """Whether a project-relative path is an agent file Claude Code loads."""
+    """Whether a project-relative path is an agent file Claude Code loads.
+
+    Claude Code reads ``.claude/agents/`` recursively, so a Markdown file at any
+    depth below it counts; the suffix is compared without case, because a
+    case-insensitive file system serves ``x.MD`` as ``x.md``.
+    """
     parts = PurePosixPath(rel_path.replace("\\", "/")).parts
-    return len(parts) == 3 and parts[:2] == (".claude", AGENTS_DIR) and parts[2].endswith(".md")
+    return (
+        len(parts) >= 3
+        and parts[:2] == (".claude", AGENTS_DIR)
+        and parts[-1].lower().endswith(".md")
+    )
 
 
-def agent_frontmatter_refusal(rel_path: str, text: str) -> str | None:
+def _landing(rel_path: str, project_dir: Path) -> str | None:
+    """Where a write to ``rel_path`` lands once links are followed, project-relative."""
+    try:
+        root = project_dir.resolve()
+        return (root / rel_path).resolve().relative_to(root).as_posix()
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def agent_frontmatter_refusal(
+    rel_path: str, text: str, project_dir: Path | None = None
+) -> str | None:
     """Why the agent file at ``rel_path`` may not hold ``text``, or ``None`` when it may.
 
     The one check every writer of an agent file asks: the Claude-setup panel,
-    the scaffold gallery and the restore from the claude-config volume. A path
-    that is not an agent file is never refused here.
+    the scaffold gallery's create, save, claim and register, and the restore
+    from the claude-config volume. A path that is not an agent file is never
+    refused here. Given the project, the path is asked both as written and as
+    the write would land through a link, so a link cannot carry an agent body
+    past the check under another name.
 
     Args:
         rel_path: The project-relative path the text would land at.
         text: The file's whole text.
+        project_dir: The project the path is relative to, when it is on disk.
 
     Returns:
         The refusal sentence, naming the keys to remove, or ``None``.
@@ -122,7 +146,9 @@ def agent_frontmatter_refusal(rel_path: str, text: str) -> str | None:
     from osprey.cli.validate_claude_artifacts import _parse_frontmatter, _unreadable_frontmatter
 
     if not is_agent_file(rel_path):
-        return None
+        landing = _landing(rel_path, project_dir) if project_dir is not None else None
+        if landing is None or not is_agent_file(landing):
+            return None
     allowed = ", ".join(sorted(AGENT_FRONTMATTER_KEYS))
     normalised = text.removeprefix("﻿").replace("\r\n", "\n")
     if _unreadable_frontmatter(normalised):
