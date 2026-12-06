@@ -41,6 +41,7 @@ from osprey.deployment.errors import (
 from osprey_connectors.simulation.engine_runtime import parse_inventory
 from osprey_connectors.simulation.engines import ENGINE_HOST_PROTOCOL
 from osprey_facility.engine_packages import DECLARATION_FILE, read_declaration
+from tests._scoped_stdlib import scoped
 
 PROJECT = "proj"
 REGISTRY_URL = "reg.example.org:5050/facility/profiles"
@@ -456,7 +457,7 @@ def test_a_hung_runtime_command_is_refused_naming_it(monkeypatch: pytest.MonkeyP
     def hang(argv: Sequence[str], **kwargs: Any) -> None:
         raise subprocess.TimeoutExpired(list(argv), kwargs["timeout"])
 
-    monkeypatch.setattr(subprocess, "run", hang)
+    scoped(monkeypatch, engine_image, "subprocess", run=hang)
 
     with pytest.raises(EngineImageError) as caught:
         engine_image._run(["podman", "pull", "reg/x:y"])

@@ -216,7 +216,7 @@ else.
 
    services:
      model-solver:
-       image: ${OSPREY_VA_IMAGE:-{{ va.image | default(va_image.tag) }}}
+       image: ${OSPREY_VA_IMAGE:-{{ va.image | default(osprey_images.va) }}}
        command: ["python", "-u", "-m", "osprey.services.model_solver", "--host", "0.0.0.0", "--port", "{{ solver_port }}", "--render-root", "/"]
        ports:
          - "127.0.0.1:{{ solver_port }}:{{ solver_port }}/tcp"

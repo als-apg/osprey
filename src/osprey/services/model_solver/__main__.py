@@ -68,7 +68,7 @@ def _stop(_signum: int, _frame: Any) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     """Bind the server and serve until stopped."""
-    from osprey.services.model_solver.server import create_server
+    from osprey.services.model_solver.server import bind_server
 
     parser = _parser()
     args = parser.parse_args(argv)
@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> None:
     if not math.isfinite(args.max_deadline_s) or args.max_deadline_s <= 0:
         parser.error("--max-deadline-s must be a positive number of seconds")
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
-    server = create_server(
+    server = bind_server(
         args.host,
         args.port,
         render_root=args.render_root,

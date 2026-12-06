@@ -118,7 +118,7 @@ services:
 {%- if not loop.first %}
 {% endif %}
   {{ instance }}:
-    image: ${OSPREY_VA_IMAGE:-{{ svc.image | default(va_image.tag) }}}
+    image: ${OSPREY_VA_IMAGE:-{{ svc.image | default(osprey_images.va) }}}
 {#- ONE instance owns the build, the first whose own image is the one OSPREY
     builds: two services building one tag race each other. An instance naming
     any other image carries no build, so compose pulls and runs it as named

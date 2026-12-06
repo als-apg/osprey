@@ -33,7 +33,7 @@ from osprey.services.model_solver import (
     model_solver_endpoints,
     solver_port,
 )
-from osprey.services.model_solver.server import RequestError, create_server, parse_request
+from osprey.services.model_solver.server import RequestError, bind_server, parse_request
 from osprey_connectors.simulation import engine_runtime
 
 pytest.importorskip("at")
@@ -83,7 +83,7 @@ def serve() -> Iterator[Any]:
     started: list[Any] = []
 
     def start(render_root: Path, *, max_children: int = 2, **options: Any) -> _Running:
-        server = create_server(
+        server = bind_server(
             "127.0.0.1", 0, render_root=render_root, max_children=max_children, **options
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()

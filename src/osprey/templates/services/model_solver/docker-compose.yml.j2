@@ -25,7 +25,7 @@ services:
     # are installed in that image and nowhere else.
     # No `build:` block: the virtual accelerator owns that tag, and two
     # services building one tag race each other.
-    image: ${OSPREY_VA_IMAGE:-{{ va.image | default(va_image.tag) }}}
+    image: ${OSPREY_VA_IMAGE:-{{ va.image | default(osprey_images.va) }}}
     container_name: {{ osprey_labels.project_name }}-model-solver
     # Replaces the VA image's CMD outright (the image declares no ENTRYPOINT).
     # The render root is `/`: the render's `data` is mounted at `/data` below.

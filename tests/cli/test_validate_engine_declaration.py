@@ -10,7 +10,6 @@ starts no container and calls no engine either way.
 from __future__ import annotations
 
 import shutil
-import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -25,13 +24,11 @@ from osprey.deployment.image_facts import IMAGE_PYTHON, VA_IMAGE_PYTHON
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_facility.engine_packages import DECLARATION_FILE
 from tests._builds import init_project
+from tests._scoped_stdlib import no_child_process
 
 pytestmark = [pytest.mark.slow]
 
 PROJECT = "demo"
-
-#: The executables a container call would start.
-_CONTAINER_TOOLS = ("docker", "podman", "nerdctl", "colima")
 
 
 @pytest.fixture(scope="module")
@@ -47,21 +44,10 @@ def repo(initialised: Path, tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def container_calls(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
-    """Every subprocess a container tool would run, recorded and refused."""
-    calls: list[Any] = []
-    real_popen = subprocess.Popen
-
-    class _Guarded(real_popen):  # type: ignore[misc,valid-type]
-        def __init__(self, args: Any, *rest: Any, **kwargs: Any) -> None:
-            argv = [args] if isinstance(args, str) else list(args)
-            if argv and Path(str(argv[0]).split()[0]).name in _CONTAINER_TOOLS:
-                calls.append(argv)
-                raise AssertionError(f"osprey validate started a container tool: {argv}")
-            super().__init__(args, *rest, **kwargs)
-
-    monkeypatch.setattr(subprocess, "Popen", _Guarded)
-    yield calls
+def child_processes() -> Iterator[list[Any]]:
+    """Every child process osprey validate would start, recorded and refused."""
+    with no_child_process() as started:
+        yield started
 
 
 def _machine(repo: Path) -> Path:
@@ -94,7 +80,7 @@ def _validate(repo: Path) -> Result:
 
 
 def test_a_sound_declaration_validates_without_a_container_call(
-    repo: Path, container_calls: list[Any]
+    repo: Path, child_processes: list[Any]
 ) -> None:
     _engine_source(_machine(repo) / "engines" / "tao", "tao")
     _declare(repo, "path: engines/tao", "requirement: pytao==0.4.1")
@@ -103,11 +89,11 @@ def test_a_sound_declaration_validates_without_a_container_call(
 
     assert result.exit_code == 0, result.output
     assert "Profile is valid" in result.output
-    assert container_calls == []
+    assert child_processes == []
 
 
 def test_a_missing_declared_path_is_refused_by_entry_with_a_remedy(
-    repo: Path, container_calls: list[Any]
+    repo: Path, child_processes: list[Any]
 ) -> None:
     _declare(repo, "path: engines/absent")
 
@@ -118,11 +104,11 @@ def test_a_missing_declared_path_is_refused_by_entry_with_a_remedy(
     assert "packages[0]" in text
     assert "'engines/absent' does not exist" in text
     assert "add the source directory at engines/absent" in text
-    assert container_calls == []
+    assert child_processes == []
 
 
 def test_a_declared_wheel_unfit_for_the_va_image_is_refused(
-    repo: Path, container_calls: list[Any]
+    repo: Path, child_processes: list[Any]
 ) -> None:
     project = f"cp{IMAGE_PYTHON[0]}{IMAGE_PYTHON[1]}"
     name = f"eng-1.0-{project}-{project}-manylinux_2_17_x86_64.whl"
@@ -139,11 +125,11 @@ def test_a_declared_wheel_unfit_for_the_va_image_is_refused(
     assert "packages[0]" in text
     assert f"does not fit the virtual-accelerator image (CPython {python}" in text
     assert f"build the wheel for CPython {python}" in text
-    assert container_calls == []
+    assert child_processes == []
 
 
 def test_a_dependency_registering_an_engine_is_refused_toward_the_declaration(
-    repo: Path, container_calls: list[Any]
+    repo: Path, child_processes: list[Any]
 ) -> None:
     _engine_source(_machine(repo) / "engines" / "tao", "tao")
     _declare(repo, "path: engines/tao")
@@ -155,7 +141,7 @@ def test_a_dependency_registering_an_engine_is_refused_toward_the_declaration(
     assert result.exit_code == 2, result.output
     assert "'./pkgs/rogue' (engine 'rogue')" in result.output
     assert f"facility/{DECLARATION_FILE}" in result.output
-    assert container_calls == []
+    assert child_processes == []
 
 
 def test_with_nothing_declared_an_engine_dependency_is_not_judged(repo: Path) -> None:

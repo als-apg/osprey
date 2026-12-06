@@ -41,7 +41,7 @@ __all__ = [
     "RequestError",
     "ModelSolverServer",
     "SolveOutcome",
-    "create_server",
+    "bind_server",
     "parse_request",
 ]
 
@@ -387,7 +387,7 @@ class ModelSolverServer(ThreadingHTTPServer):
         self.solver.stop_children()
 
 
-def create_server(
+def bind_server(
     host: str,
     port: int,
     *,

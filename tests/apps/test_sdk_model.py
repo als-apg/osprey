@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import subprocess
 import sys
 import threading
@@ -446,12 +445,6 @@ def solver() -> Iterator[Any]:
     yield from solver_processes()
 
 
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
 @pytest.mark.usefixtures("on_host")
 class TestRoute:
     def test_a_render_without_an_engine_record_resolves_locally_as_before(self, ring):
@@ -611,9 +604,9 @@ class TestRoundTrip:
 
         assert time.monotonic() - started < 20
 
-    def test_a_solver_that_is_down_raises_a_runtime_error_naming_it(self, tmp_path):
+    def test_a_solver_that_is_down_raises_a_runtime_error_naming_it(self, tmp_path, reserve_port):
         declared = _ring_render(tmp_path / "declared")
-        _record(declared, host_url=f"http://127.0.0.1:{_free_port()}")
+        _record(declared, host_url=f"http://127.0.0.1:{reserve_port()}")
 
         with pytest.raises(RuntimeError, match="model_solver") as raised:
             sdk.model_response_matrix(RING, render_root=declared, timeout_s=30)
