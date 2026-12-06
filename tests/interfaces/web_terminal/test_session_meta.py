@@ -72,6 +72,7 @@ class TestMetaRoundTrip:
             "pinned": None,
             "deleted": None,
             "scenario": None,
+            "build": None,
         }
         assert session_meta.get_last_active(app) is None
 
@@ -97,6 +98,7 @@ class TestMetaRoundTrip:
             "pinned": None,
             "deleted": None,
             "scenario": None,
+            "build": None,
         }
         t2 = session_meta.get(fresh, T2)
         assert (t2["title"], t2["title_source"], t2["naming"]) == ("My session", "user", "failed")
@@ -310,6 +312,7 @@ class TestSeededMarker:
             "pinned": None,
             "deleted": None,
             "scenario": "rf-thermal",
+            "build": None,
         }
         assert session_meta.get(app, T1) == record
 

@@ -50,6 +50,9 @@ const transport = {
   followChat: vi.fn(),
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
+  queuePrompt: vi.fn(),
+  fetchQueue: vi.fn(),
+  takeBackQueued: vi.fn(),
 };
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
@@ -58,7 +61,13 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
   fetchHistory: (/** @type {any} */ key) => transport.fetchHistory(key),
   sendPrompt: (/** @type {any} */ key, /** @type {any} */ prompt, /** @type {any} */ cb) =>
     transport.sendPrompt(key, prompt, cb),
-  interrupt: (/** @type {any} */ key) => transport.interrupt(key),
+  interrupt: (/** @type {any} */ key, /** @type {any} */ options = { sendQueued: false }) =>
+    transport.interrupt(key, options),
+  queuePrompt: (/** @type {any} */ key, /** @type {any} */ prompt) =>
+    transport.queuePrompt(key, prompt),
+  fetchQueue: (/** @type {any} */ key) => transport.fetchQueue(key),
+  takeBackQueued: (/** @type {any} */ key, /** @type {any} */ id) =>
+    transport.takeBackQueued(key, id),
   requestHandoff: (/** @type {any} */ key, /** @type {any} */ options) =>
     transport.requestHandoff(key, options),
   fetchCommands: () => transport.fetchCommands(),
@@ -202,6 +211,9 @@ beforeEach(() => {
       type: file.type,
     }));
   transport.removeChatAttachment.mockReset().mockResolvedValue(undefined);
+  transport.queuePrompt.mockReset().mockResolvedValue({});
+  transport.fetchQueue.mockReset().mockResolvedValue([]);
+  transport.takeBackQueued.mockReset().mockRejectedValue(transportError(404, 'not_queued'));
 });
 
 afterEach(() => {
@@ -748,9 +760,10 @@ describe('a prompt that never reached the agent', () => {
   });
 });
 
-describe('a follow-up typed during a turn', () => {
+describe('a message sent during a turn', () => {
   const textarea = () => /** @type {HTMLTextAreaElement} */ (one('textarea'));
-  const bubble = () => /** @type {HTMLElement} */ (one('.op-queued'));
+  const queueRows = () =>
+    /** @type {HTMLElement[]} */ ([...container.querySelectorAll('.op-queued')]);
   const action = () => /** @type {HTMLButtonElement} */ (one('.op-queued-action'));
   /** @param {string} text - type *text* and press Enter */
   const type = (text) => {
@@ -762,167 +775,226 @@ describe('a follow-up typed during a turn', () => {
   const settle = async () => {
     for (let i = 0; i < 5; i += 1) await Promise.resolve();
   };
+  /** @param {string} id @param {string} text @param {string} [state] */
+  const item = (id, text, state = 'queued') => ({ id, text, state });
+  /** The queue as the server sends it on the running turn's stream. */
+  const serverQueue = (/** @type {any[]} */ items, /** @type {any} */ delivered = null) =>
+    turn(0).onEvent({ type: 'queue', items, ...(delivered ? { delivered } : {}) });
+  /** @param {string} kind - a card of *kind* opens on the running turn */
+  const card = (kind) =>
+    turn(0).onEvent({
+      type: 'permission_request',
+      request_id: 'req-1',
+      kind,
+      tool_name: 'Channel write',
+      tool_name_raw: 'mcp__controls__channel_write',
+      tool_use_id: 't1',
+      input: kind === 'question' ? { questions: [] } : { channel: 'SR:C01:HCM1', value: 1 },
+      reason: null,
+      can_allow_session: false,
+    });
 
-  /** Mount on K1 with a turn running, then queue *follow*. */
-  async function queuedDuringTurn(follow = 'and the tunes?') {
+  // A card left waiting keeps its count in the page title, which the next
+  // test's console would then take for the title's base.
+  afterEach(() => transport.sendPrompt.mock.calls[0]?.[2].onClose());
+
+  /** Mount on K1 with a turn running, then press Enter on *follow*. */
+  async function sentDuringTurn(follow = 'and the tunes?') {
     await mountChat({ pointer: 'K1' });
     type('read the orbit');
     turn(0).onEvent({ type: 'turn_start', prompt: 'read the orbit', seq: 1 });
     type(follow);
+    await settle();
   }
 
-  test('the box stays open while a turn runs, and Enter queues instead of sending', async () => {
-    await queuedDuringTurn();
+  test('the box stays open while a turn runs, and Enter queues on the server', async () => {
+    await sentDuringTurn();
 
     expect(textarea().disabled).toBe(false);
     expect(/** @type {HTMLButtonElement} */ (one('.op-session-new')).disabled).toBe(true);
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
-    expect(bubble().hidden).toBe(false);
-    expect(textOf('.op-queued-text')).toBe('and the tunes?');
-    expect(textOf('.op-queued-label')).toBe('Queued · sends when the agent finishes');
+    expect(transport.queuePrompt).toHaveBeenCalledWith('K1', 'and the tunes?');
     expect(textarea().value).toBe('');
-    // Not in the conversation until it is sent.
+    // Not in the conversation until the agent has it.
     expect(logEntries()).toEqual(['read the orbit']);
   });
 
-  test('a second message joins the first in the one slot', async () => {
-    await queuedDuringTurn('and the tunes?');
-    type('and the chromaticity');
+  test('the queue the server sends is drawn above the composer, a row per message', async () => {
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?'), item('b', 'and the chromaticity')]);
 
-    expect(container.querySelectorAll('.op-queued')).toHaveLength(1);
-    expect(textOf('.op-queued-text')).toBe('and the tunes?\nand the chromaticity');
+    expect(queueRows().map((row) => row.querySelector('.op-queued-text')?.textContent)).toEqual([
+      'and the tunes?',
+      'and the chromaticity',
+    ]);
+    expect(textOf('.op-queued-label')).toBe('Queued · sent after the current step');
+    expect(one('.op-queue')?.nextElementSibling).toBe(one('.op-input-area'));
   });
 
-  test('the queued message goes by itself when the turn ends', async () => {
-    await queuedDuringTurn();
+  test('a message the agent takes in joins the log where it reached it, and the turn goes on', async () => {
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
+    turn(0).onEvent({ type: 'text', content: 'Reading the orbit.' });
+    serverQueue([], { id: 'a', text: 'and the tunes?' });
+    turn(0).onEvent({ type: 'text', content: 'And the tunes.' });
+
+    expect(queueRows()).toHaveLength(0);
+    expect(logEntries()).toEqual([
+      'read the orbit',
+      'Reading the orbit.',
+      'and the tunes?',
+      'And the tunes.',
+    ]);
+    // One turn throughout: nothing was sent as a prompt of its own.
+    expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(one('.op-stop-btn')).not.toBeNull();
+  });
+
+  test('the end of the turn sends nothing from this tab', async () => {
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
     turn(0).onClose();
     await settle();
 
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
-    expect(transport.sendPrompt.mock.calls[1].slice(0, 2)).toEqual(['K1', 'and the tunes?']);
-    expect(bubble().hidden).toBe(true);
-    expect(logEntries()).toEqual(['read the orbit', 'and the tunes?']);
+    expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
   });
 
-  test('"Interrupt and ask now" interrupts the turn, then sends once its stream has closed', async () => {
+  test.each([
+    ['question', 'Queued · sent after the question is answered', 'Interrupt and ask now'],
+    ['tool', 'Queued · sent after the decision on the card', 'Deny and send'],
+    ['plan', 'Queued · sent after the decision on the plan', 'Keep planning and send'],
+  ])('while a %s card waits, Enter queues and the labels say what holds it', async (kind, l, a) => {
+    await mountChat({ pointer: 'K1' });
+    type('correct the orbit');
+    turn(0).onEvent({ type: 'turn_start', prompt: 'correct the orbit', seq: 1 });
+    card(kind);
+    type('use the slow correctors');
+    await settle();
+    serverQueue([item('a', 'use the slow correctors')]);
+
+    // Enter in the composer answered nothing: the card still waits.
+    expect(transport.queuePrompt).toHaveBeenCalledWith('K1', 'use the slow correctors');
+    expect(container.querySelector('.op-card[data-state="pending"]')).not.toBeNull();
+    expect(textOf('.op-queued-label')).toBe(l);
+    expect(action().textContent).toBe(a);
+  });
+
+  test('the interrupt asks the server to stop the turn and answer the queue', async () => {
     const abort = vi.fn();
     transport.sendPrompt.mockReturnValue({ abort, aborted: false });
-    await queuedDuringTurn();
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
 
-    expect(action().textContent).toBe('Interrupt and ask now');
     action().click();
     expect(action().disabled).toBe(true);
     expect(action().textContent).toBe('Interrupting…');
     await settle();
-    expect(transport.interrupt).toHaveBeenCalledWith('K1');
-    // The stream is left to close by itself: it closes once the server has let
-    // the turn go, so the send that follows is not refused as still running.
+
+    expect(transport.interrupt).toHaveBeenCalledWith('K1', { sendQueued: true });
+    // The stream is left to close by itself, and the agent has the message:
+    // this tab sends nothing more.
     expect(abort).not.toHaveBeenCalled();
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
-
-    turn(0).onClose();
-    await settle();
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
-    expect(transport.sendPrompt.mock.calls[1][1]).toBe('and the tunes?');
   });
 
   test('a failed interrupt leaves the message waiting and the button usable', async () => {
     transport.interrupt.mockRejectedValue(new Error('network down'));
-    await queuedDuringTurn();
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
     action().click();
     await settle();
 
     expect(action().disabled).toBe(false);
     expect(action().textContent).toBe('Interrupt and ask now');
     expect(textOf('.op-queued-text')).toBe('and the tunes?');
-    turn(0).onClose();
-    await settle();
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
   });
 
-  test('remove puts the text back in the box, ahead of what was typed since', async () => {
-    await queuedDuringTurn();
+  test('take-back puts the text back in the box, ahead of what was typed since', async () => {
+    transport.takeBackQueued.mockResolvedValue(item('a', 'and the tunes?'));
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
     textarea().value = 'half a thought';
     /** @type {HTMLButtonElement} */ (one('.op-queued-remove')).click();
-
-    expect(bubble().hidden).toBe(true);
-    expect(textarea().value).toBe('and the tunes?\nhalf a thought');
-    turn(0).onClose();
     await settle();
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
+
+    expect(transport.takeBackQueued).toHaveBeenCalledWith('K1', 'a');
+    expect(textarea().value).toBe('and the tunes?\nhalf a thought');
   });
 
-  test('Stop gives the queued text back to the box and sends nothing', async () => {
-    await queuedDuringTurn();
+  test('Stop holds the queue back and returns what was waiting to the box', async () => {
+    transport.takeBackQueued.mockResolvedValue(item('a', 'and the tunes?', 'held'));
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
     /** @type {HTMLButtonElement} */ (one('.op-stop-btn')).click();
     await settle();
     turn(0).onClose();
     await settle();
 
-    expect(transport.interrupt).toHaveBeenCalledWith('K1');
+    // A plain interrupt: the server holds the queue back.
+    expect(transport.interrupt).toHaveBeenCalledWith('K1', { sendQueued: false });
+    expect(transport.takeBackQueued).toHaveBeenCalledWith('K1', 'a');
     expect(textarea().value).toBe('and the tunes?');
-    expect(bubble().hidden).toBe(true);
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
   });
 
-  test('a stop asked for from outside (a session switch) also gives the text back', async () => {
-    await queuedDuringTurn();
-    void chat.stopTurn();
+  test('a held message stays listed as not sent, and Send sends it', async () => {
+    transport.takeBackQueued.mockResolvedValue(item('a', 'and the tunes?', 'held'));
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?', 'held')]);
     turn(0).onClose();
     await settle();
 
-    expect(textarea().value).toBe('and the tunes?');
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
+    expect(queueRows()[0].dataset.state).toBe('held');
+    expect(textOf('.op-queued-label')).toBe('Not sent · the turn ended first');
+    expect(action().textContent).toBe('Send');
+    action().click();
+    await settle();
+
+    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
+    expect(transport.sendPrompt.mock.calls[1].slice(0, 2)).toEqual(['K1', 'and the tunes?']);
   });
 
-  test('a switch to another session returns the text and never sends it there', async () => {
-    await queuedDuringTurn();
+  test('a turn that ended while the message was on its way gets it as its next prompt', async () => {
+    transport.queuePrompt.mockRejectedValue(transportError(409, 'no_turn_running'));
+    await sentDuringTurn();
+
+    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
+    expect(transport.sendPrompt.mock.calls[1].slice(0, 2)).toEqual(['K1', 'and the tunes?']);
+  });
+
+  test('a message the server could not queue returns to the box with a notice', async () => {
+    transport.queuePrompt.mockRejectedValue(transportError(503));
+    await sentDuringTurn();
+
+    expect(textarea().value).toBe('and the tunes?');
+    expect(textOf('.op-system')).toBe(transportNotice(transportError(503)));
+  });
+
+  test("a prompt another tab's turn got ahead of is queued, not drawn as sent", async () => {
+    await mountChat({ pointer: 'K1' });
+    type('read the orbit');
+    turn(0).onQueued(item('a', 'read the orbit'));
+    turn(0).onClose();
+    await settle();
+
+    expect(logEntries()).toEqual([]);
+    expect(textarea().value).toBe('');
+  });
+
+  test('a switch to another session clears the view: the queue stays with its session', async () => {
+    await sentDuringTurn();
+    serverQueue([item('a', 'and the tunes?')]);
     const pointer =
       await import('../../../src/osprey/interfaces/web_terminal/static/js/session-pointer.js');
     pointer.setPointer('K2');
     await settle();
-    turn(0).onClose();
-    await settle();
 
-    expect(textarea().value).toBe('and the tunes?');
-    expect(bubble().hidden).toBe(true);
+    expect(queueRows()).toHaveLength(0);
+    expect(textarea().value).toBe('');
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
   });
 
-  test('a hand-off returns the text to the box it keeps', async () => {
-    transport.requestHandoff.mockReturnValue(new Promise(() => {}));
-    await queuedDuringTurn();
-    void chat.enterFromTerminal();
-
-    expect(textarea().disabled).toBe(true);
-    expect(textarea().value).toBe('and the tunes?');
-    expect(bubble().hidden).toBe(true);
-  });
-
-  test('a queued send that never reached the agent stays queued with a retry', async () => {
-    await queuedDuringTurn();
-    turn(0).onClose();
-    await settle();
-    turn(1).onError(transportError(503));
-    turn(1).onClose();
-    await settle();
-
-    expect(bubble().hidden).toBe(false);
-    expect(bubble().dataset.state).toBe('failed');
-    expect(textOf('.op-queued-label')).toBe('Not sent.');
-    expect(textOf('.op-queued-text')).toBe('and the tunes?');
-    expect(textarea().value).toBe('');
-    expect(logEntries()).not.toContain('and the tunes?');
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(2);
-
-    expect(action().textContent).toBe('Retry');
-    action().click();
-    expect(transport.sendPrompt).toHaveBeenCalledTimes(3);
-    expect(transport.sendPrompt.mock.calls[2][1]).toBe('and the tunes?');
-    expect(bubble().hidden).toBe(true);
-  });
-
-  test('a file attached during a turn waits in the tray and goes with the queued message', async () => {
+  test('a file attached during a turn goes with the queued message', async () => {
     await mountChat({ pointer: 'K1' });
     type('read the orbit');
     turn(0).onEvent({ type: 'turn_start', prompt: 'read the orbit', seq: 1 });
@@ -932,34 +1004,70 @@ describe('a follow-up typed during a turn', () => {
     picker.dispatchEvent(new Event('change'));
     await settle();
     type('what is in this?');
-
-    expect(container.querySelectorAll('.op-attach-chip')).toHaveLength(1);
-    turn(0).onClose();
     await settle();
 
-    expect(transport.sendPrompt.mock.calls[1][1]).toContain('what is in this?');
-    expect(transport.sendPrompt.mock.calls[1][1]).toContain('/store/b1-shot.png');
+    const queued = transport.queuePrompt.mock.calls[0][1];
+    expect(queued).toContain('what is in this?');
+    expect(queued).toContain('/store/b1-shot.png');
     expect(container.querySelectorAll('.op-attach-chip')).toHaveLength(0);
+    // The files are not drawn on the bubble of the prompt before it.
+    expect(logEntries()).toEqual(['read the orbit']);
   });
 
-  test('a slash command typed during a turn is not queued: it stays in the box', async () => {
-    await queuedDuringTurn('/diagnose');
+  test('a slash command sent during a turn stays in the box, with the reason', async () => {
+    await sentDuringTurn('/diagnose');
 
-    expect(bubble().hidden).toBe(true);
+    expect(transport.queuePrompt).not.toHaveBeenCalled();
     expect(textarea().value).toBe('/diagnose');
+    expect(textOf('.op-system')).toBe(
+      'A slash command runs between turns. Send it when the agent has finished.'
+    );
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
   });
+});
 
-  test('the bubble is a labelled group with a polite status line and real buttons', async () => {
-    await queuedDuringTurn();
+describe('the queue on the live feed', () => {
+  const feed = (/** @type {Record<string, any>} */ frame) =>
+    transport.followChat.mock.calls.at(-1)?.[1].onEvent(frame);
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  };
+  const labels = () =>
+    [...container.querySelectorAll('.op-queued-label')].map((el) => el.textContent);
 
-    expect(bubble().getAttribute('role')).toBe('group');
-    expect(bubble().getAttribute('aria-label')).toBe('Queued message');
-    expect(one('.op-queued-label')?.getAttribute('aria-live')).toBe('polite');
-    expect(action().tagName).toBe('BUTTON');
-    expect(one('.op-queued-remove')?.getAttribute('aria-label')).toMatch(/back to the input/);
-    // Just above the composer, outside the log.
-    expect(bubble().nextElementSibling).toBe(one('.op-input-area'));
+  test('a tab that opens on a session shows the queue its snapshot carries', async () => {
+    await mountChat({ pointer: 'K1' });
+    feed({
+      type: 'hello',
+      seq: 3,
+      in_flight: true,
+      pending: [],
+      queued: [{ id: 'a', text: 'and the tunes?', state: 'queued' }],
+    });
+
+    expect(textOf('.op-queued-text')).toBe('and the tunes?');
+    expect(labels()).toEqual(['Queued · sent after the current step']);
+  });
+
+  test('a queue frame from another tab is drawn here, and its take-back there empties it', async () => {
+    await mountChat({ pointer: 'K1' });
+    feed({ type: 'hello', seq: 3, in_flight: true, pending: [], queued: [] });
+    feed({ type: 'queue', seq: 4, items: [{ id: 'a', text: 'and the tunes?', state: 'queued' }] });
+    expect(textOf('.op-queued-text')).toBe('and the tunes?');
+
+    feed({ type: 'queue', seq: 5, items: [] });
+    expect(container.querySelectorAll('.op-queued')).toHaveLength(0);
+  });
+
+  test('with no agent running, a message the last one never took in is shown as not sent', async () => {
+    transport.fetchQueue.mockResolvedValue([{ id: 'a', text: 'and the tunes?', state: 'held' }]);
+    await mountChat({ pointer: 'K1' });
+    transport.followChat.mock.calls.at(-1)?.[1].onNoAgent(null);
+    await settle();
+
+    expect(transport.fetchQueue).toHaveBeenCalledWith('K1');
+    expect(labels()).toEqual(['Not sent · the turn ended first']);
+    expect(textOf('.op-queued-action')).toBe('Send');
   });
 });
 

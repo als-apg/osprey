@@ -60,6 +60,7 @@ from osprey.agent_runner.primitives import (
     _ready_mcp,
     _record_event,
     _send_turn,
+    _withdraw_prompt,
     build_agent_options,
 )
 from osprey.agent_runner.runner import WATCHDOG_SKIP_ENV_VAR
@@ -162,15 +163,24 @@ class AgentSession:
         """True once the cumulative cost has reached a finite budget cap."""
         return self._max_budget_usd is not None and self._cumulative_cost >= self._max_budget_usd
 
-    async def submit(self, message: str | Sequence[Mapping[str, Any]]) -> None:
+    async def submit(
+        self, message: str | Sequence[Mapping[str, Any]], *, message_id: str | None = None
+    ) -> None:
         """Send one operator turn without reading its response.
 
         Read the response with :meth:`events`. The message joins the same
         conversation as all prior turns, so the agent keeps their context.
 
+        A message sent while a response is in flight waits in the CLI's queue.
+        The agent takes it in after the tool calls then running, within that
+        response, or as a response of its own when no tool call follows.
+
         Args:
             message: The turn's text, or a sequence of content blocks (text,
                 images, …) sent as one user message.
+            message_id: A uuid to send the message under. It comes back on the
+                message's :class:`~osprey.agent_runner.events.PromptTakenEvent`
+                and names the message to :meth:`withdraw`.
 
         Raises:
             AgentSessionBudgetExceeded: When the budget is already spent; the
@@ -184,7 +194,25 @@ class AgentSession:
                 f"session budget ${cap:.2f} reached (spent ${spent:.4f}); refusing further turns"
             )
         try:
-            await _send_turn(self._client, message)
+            await _send_turn(self._client, message, message_id=message_id)
+        except ClaudeSDKError as exc:
+            raise from_sdk_error(exc) from exc
+
+    async def withdraw(self, message_id: str) -> bool:
+        """Take back a submitted message the agent has not taken in yet.
+
+        Args:
+            message_id: The uuid the message was submitted under.
+
+        Returns:
+            True when the message was withdrawn and will never reach the agent;
+            False when the agent already has it.
+
+        Raises:
+            AgentRunError: When the agent SDK fails to deliver the request.
+        """
+        try:
+            return await _withdraw_prompt(self._client, message_id)
         except ClaudeSDKError as exc:
             raise from_sdk_error(exc) from exc
 
@@ -432,6 +460,7 @@ async def agent_session(
     stderr: Callable[[str], None] | None = None,
     await_mcp_servers: Collection[str] | None = None,
     include_partial_messages: bool = False,
+    replay_user_messages: bool = False,
     env_overlay: Mapping[str, str] | None = None,
 ) -> AsyncIterator[AgentSession]:
     """Open a multi-turn :class:`AgentSession` for *project_dir*.
@@ -456,6 +485,8 @@ async def agent_session(
             ``None`` for the project's declared ones, empty to skip the wait.
         include_partial_messages: Stream text and reasoning deltas ahead of
             each whole block.
+        replay_user_messages: Report each prompt at the point where the agent
+            takes it in.
         env_overlay: Variables added over the run's built environment. Unlike
             ``env``, which replaces it and so leaves routing to the caller, this
             keeps the builder's provider routing.
@@ -491,6 +522,7 @@ async def agent_session(
         pre_tool_use_hooks=pre_tool_use_hooks,
         stderr=stderr,
         include_partial_messages=include_partial_messages,
+        replay_user_messages=replay_user_messages,
     )
     if env_overlay:
         options.env.update(env_overlay)

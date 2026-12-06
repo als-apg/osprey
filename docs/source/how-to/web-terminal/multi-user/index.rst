@@ -618,10 +618,10 @@ Logging out and switching users
 
 To log out, use the **Sign out** row in the sidebar footer, as described in
 :ref:`web-terminal-sign-out`. It returns you to the landing page.
-From there, pick another card to open a different user. Logging out ends the
-session for real — the terminal drops its running processes, so the next login
-starts **fresh**. Simply navigating away (without logout) keeps the session
-warm, and returning to the same user reconnects to it.
+From there, pick another card to open a different user. Logging out stops the
+terminal's running processes. The next login resumes your last session: the
+same conversation, in a new process. Simply navigating away (without logout)
+keeps the session warm, and returning to the same user reconnects to it.
 
 
 What the stack records

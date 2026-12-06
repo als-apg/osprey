@@ -69,6 +69,9 @@ logger = logging.getLogger(__name__)
 #: The Claude Code flag that keeps a run's transcript off disk.
 NO_SESSION_PERSISTENCE_FLAG = "no-session-persistence"
 
+#: The Claude Code flag that echoes each prompt where the agent takes it in.
+REPLAY_USER_MESSAGES_FLAG = "replay-user-messages"
+
 # ---------------------------------------------------------------------------
 # Internal support: provider / spec resolution
 # ---------------------------------------------------------------------------
@@ -638,6 +641,7 @@ def build_agent_options(
     pre_tool_use_hooks: Sequence[HookCallback] = (),
     stderr: Callable[[str], None] | None = None,
     include_partial_messages: bool = False,
+    replay_user_messages: bool = False,
     tools: Sequence[str] | None = None,
     cwd: Path | None = None,
     env_overrides: Mapping[str, str] | None = None,
@@ -699,6 +703,8 @@ def build_agent_options(
         stderr: Sink for each line the agent process writes to stderr.
         include_partial_messages: Stream text and reasoning as it is generated
             (``DeltaEvent`` records) ahead of each whole block.
+        replay_user_messages: Have the CLI echo each prompt at the point where
+            the agent takes it in (``PromptTakenEvent`` records).
         tools: The toolset the agent is offered; empty for none. ``None`` leaves
             the CLI's default set.
         cwd: The agent process's working directory, when it is not *project_dir*.
@@ -799,6 +805,8 @@ def build_agent_options(
         extra_args["thinking-display"] = thinking.value
     if not persist_session:
         extra_args[NO_SESSION_PERSISTENCE_FLAG] = None
+    if replay_user_messages:
+        extra_args[REPLAY_USER_MESSAGES_FLAG] = None
 
     options = ClaudeAgentOptions(
         model=resolved_model,
@@ -853,22 +861,52 @@ def _absorb_message(
             _record_event(event, workflow.text_blocks, workflow.tool_traces, pending_tools)
 
 
-async def _send_turn(client: ClaudeSDKClient, prompt: str | Sequence[Mapping[str, Any]]) -> None:
+async def _send_turn(
+    client: ClaudeSDKClient,
+    prompt: str | Sequence[Mapping[str, Any]],
+    *,
+    message_id: str | None = None,
+) -> None:
     """Send one user turn on *client*.
 
     A string is sent as the turn's text. A sequence of content blocks (text,
-    images, …) is sent as the content of a single user message.
+    images, …) is sent as the content of a single user message. *message_id*
+    is the uuid the message goes out under: the CLI echoes it when the agent
+    takes the message in, and it names the message to :func:`_withdraw_prompt`.
     """
-    if isinstance(prompt, str):
+    if isinstance(prompt, str) and message_id is None:
         await client.query(prompt)
         return
 
-    content = list(prompt)
+    content = prompt if isinstance(prompt, str) else list(prompt)
+    message: dict[str, Any] = {"type": "user", "message": {"role": "user", "content": content}}
+    if message_id is not None:
+        message["parent_tool_use_id"] = None
+        message["uuid"] = message_id
 
     async def _one_user_message() -> AsyncIterator[dict[str, Any]]:
-        yield {"type": "user", "message": {"role": "user", "content": content}}
+        yield message
 
     await client.query(_one_user_message())
+
+
+async def _withdraw_prompt(client: ClaudeSDKClient, message_id: str) -> bool:
+    """Take a prompt the agent has not taken in yet back out of the CLI's queue.
+
+    The SDK has no method for the CLI's ``cancel_async_message`` control
+    request, so it is sent on the client's control channel directly.
+
+    Returns:
+        True when the CLI dropped the prompt; False when it was no longer
+        waiting (the agent has it, or the CLI never held it).
+    """
+    query = getattr(client, "_query", None)
+    if query is None:
+        return False
+    response = await query._send_control_request(
+        {"subtype": "cancel_async_message", "message_uuid": message_id}
+    )
+    return bool(isinstance(response, dict) and response.get("cancelled"))
 
 
 # ---------------------------------------------------------------------------

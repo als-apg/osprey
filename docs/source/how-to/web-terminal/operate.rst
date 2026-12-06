@@ -201,9 +201,62 @@ The chat and the terminal run the same Claude Code version, the one
 is not installed, the server log says which one to install; see
 :doc:`/getting-started/installation`.
 
-While a turn runs in the chat, **Send** becomes **Stop**. A message entered
-meanwhile waits above the composer and is sent when the turn ends; **Interrupt
-and ask now** ends the turn and sends it at once.
+.. _web-terminal-chat-queue:
+
+Sending a message while the agent works
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+While a turn runs in the chat, **Send** becomes **Stop** and the composer
+stays open. A message entered meanwhile is queued: it waits above the
+composer, one row per message, until the agent takes it in.
+
+- **When it is sent.** The agent takes a queued message in after the tool
+  calls it is running, inside the same turn. If the turn makes no further
+  tool call, the agent answers the message in a turn of its own right after.
+- **While a card waits.** A question, an approval or a plan card holds the
+  turn, so a queued message is sent after the decision on the card. Enter in
+  the composer queues the message; it never answers the card.
+- **Taking it back.** The **x** on a row returns that message to the composer,
+  until the agent has it.
+- **Sending it now.** The button on the first row ends the turn and has the
+  agent answer the queue next. It names what that does to a waiting card:
+
+  .. list-table::
+     :header-rows: 1
+     :widths: 30 35 35
+
+     * - The turn waits on
+       - The row reads
+       - The button
+     * - nothing (the agent works)
+       - *Queued · sent after the current step*
+       - **Interrupt and ask now**
+     * - a question
+       - *Queued · sent after the question is answered*
+       - **Interrupt and ask now** (declines the question)
+     * - an approval
+       - *Queued · sent after the decision on the card*
+       - **Deny and send**
+     * - a plan
+       - *Queued · sent after the decision on the plan*
+       - **Keep planning and send**
+
+- **Stop.** **Stop** ends the turn without sending the queue: the queued
+  messages return to the composer.
+- **Slash commands.** A slash command is not queued. It stays in the composer
+  and a notice says it runs between turns; send it when the agent has
+  finished.
+
+The queue belongs to the session, not to the browser tab. It survives a
+reload, shows in every tab you have on that session, and a message can be
+taken back from any of them. Another operator's queue is never shown to you.
+
+A message the agent never took in is kept and shown as *Not sent · the turn
+ended first*, with **Send** and the **x**. That happens when the agent
+process ends or is restarted with messages still queued: a switch to the
+terminal, a logout, a restart of the web terminal. The message is still
+there when you come back to the session. It is not sent on its own: it goes
+out when you press **Send**.
 
 Clearing a conversation
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -692,8 +745,13 @@ above **Sessions**; right-click its heading to rename or hide it. **Show pinned
 sessions**, on the **Sessions** menu or on empty sidebar space, brings it back.
 
 A reload, a new tab or another device resumes your last session and its
-layout. Its last-open artifact is shown in the Artifacts panel if that panel
-is docked, otherwise revealed in the tree. The tree highlights only the
+layout. So does the first login after ``osprey build``: the session is kept,
+and its sidebar row and the Agent tile's header read **rebuilt** until the
+agent's next turn in it. At that turn the agent is told once that the
+deployment was rebuilt. The conversation still holds what was said under the
+earlier build; start a new session to leave that behind. The session's
+last-open artifact is shown in the Artifacts panel if that panel is docked,
+otherwise revealed in the tree. The tree highlights only the
 artifact the Artifacts panel shows. The command
 palette finds your sessions and artifacts (by name, kind, or session name);
 opening a result enters its session. The Artifacts panel has no sidebar row;
@@ -753,8 +811,8 @@ or press the same keys.
 
 You can also press Tab, also after a click inside a panel. Tab does not hide
 or show the labels when the cursor is in a text field, in the message box, in
-the terminal, or in an open menu or dialog. In those places, Tab does its
-usual work. Shift+Tab moves the focus back, as usual. To turn the Tab key off,
+the terminal, in an open menu or dialog, or on a chat card that waits for your
+answer. In those places, Tab does its usual work. Shift+Tab moves the focus back, as usual. To turn the Tab key off,
 open **More** and clear **Tab shows or hides the sidebar**.
 
 .. _web-terminal-pop-out:

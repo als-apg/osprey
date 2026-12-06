@@ -462,6 +462,18 @@ describe('listing and refresh', () => {
     expect(listings()).toHaveLength(0);
   });
 
+  test('session_rebuilt takes the mark off the row without a listing', async () => {
+    await boot();
+    model.rows()[1].rebuilt = true;
+    const seen = vi.fn();
+    model.subscribe(seen);
+    for (const fn of mocks.hubHandlers) fn({ type: 'session_rebuilt', transcript_id: T2 });
+    expect(model.rows()[1].rebuilt).toBe(false);
+    expect(seen).toHaveBeenCalledWith({ reason: 'rows' });
+    await vi.advanceTimersByTimeAsync(model.REFRESH_THROTTLE_MS + 10);
+    expect(listings()).toHaveLength(0);
+  });
+
   test('session_deleted drops the row without a listing', async () => {
     await boot();
     const seen = vi.fn();

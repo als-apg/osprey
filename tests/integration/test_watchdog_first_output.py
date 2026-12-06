@@ -54,6 +54,8 @@ class _SleepingAgent(_FakeSDKClient):
         await self._pending.get()
         await asyncio.sleep(AGENT_SLEEP_SECONDS)
         yield assistant_message([TextBlock("first output")])
+        # The response is over: the next prompt starts one, it does not wait behind this.
+        self._responding = False
         yield result_message()
 
 

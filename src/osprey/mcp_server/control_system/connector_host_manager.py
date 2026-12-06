@@ -151,6 +151,7 @@ from osprey_connectors.types import (
     TARGET_VA,
 )
 from osprey_connectors.types import baseline_target as types_baseline_target
+from osprey_connectors.types import configured_targets as types_configured_targets
 from osprey_connectors.types import switch_capable as types_switch_capable
 from osprey_connectors.write_target import KIND_BANNERS
 
@@ -441,6 +442,14 @@ def baseline_target(config: Any) -> str:
     section.
     """
     return types_baseline_target(_control_system_section(config))
+
+
+def configured_targets(config: Any) -> list[str]:
+    """The targets a session on this deployment can be pointed at.
+
+    The whole-config spelling of :func:`osprey_connectors.types.configured_targets`.
+    """
+    return list(types_configured_targets(_control_system_section(config)))
 
 
 def switch_capable(config: Any) -> bool:

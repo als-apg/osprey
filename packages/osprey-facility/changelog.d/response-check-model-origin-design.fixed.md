@@ -1,0 +1,1 @@
+`osprey facility validate` holds a response block of origin `model` against the model as designed, every slice `factor` taken as 1, so a facility that states a magnet's own `factor` no longer fails the response check of a matrix computed from the design deck; a measured block is still held against the model as wired, factors included.

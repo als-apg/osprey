@@ -151,9 +151,23 @@ class ToolStartEvent:
     parent_tool_use_id: str | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PromptTakenEvent:
+    """The agent took in a prompt it was sent: the CLI's echo of that user message.
+
+    Produced only for a run opened with ``replay_user_messages``. It marks the
+    point in the stream where the prompt reached the model: at the start of a
+    response, or between two tool calls of one already running.
+    """
+
+    message_id: str | None
+    text: str
+
+
 AgentEvent = (
     TextEvent
     | ThinkingEvent
+    | PromptTakenEvent
     | ToolUseEvent
     | ToolResultEvent
     | ApiErrorEvent
@@ -232,7 +246,10 @@ def translate_message(message: object) -> list[AgentEvent]:
                 if tool_event is not None:
                     events.append(tool_event)
     elif isinstance(message, UserMessage):
-        if isinstance(message.content, list):
+        if isinstance(message.content, str):
+            if message.parent_tool_use_id is None:
+                events.append(PromptTakenEvent(message_id=message.uuid, text=message.content))
+        elif isinstance(message.content, list):
             for block in message.content:
                 tool_event = _tool_block_event(block, message.parent_tool_use_id)
                 if tool_event is not None:
