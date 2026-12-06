@@ -679,7 +679,7 @@ def test_of_two_correctors_only_the_one_with_no_solve_is_left_out(
 
     def responses() -> dict[tuple[str, float], dict[str, float] | None]:
         return response_check._responses(
-            response_check._engine("pyat"),
+            response_check._engine(model),
             facility / model["deck"],
             list(model["wiring"]),
             model.get("settings"),
@@ -716,7 +716,7 @@ def test_a_corrector_the_engine_refuses_stays_loud(
         ValueError, match="corrector NOT:A:SETPOINT is not a wired setpoint on an element"
     ):
         response_check._responses(
-            response_check._engine("pyat"),
+            response_check._engine(model),
             facility / model["deck"],
             list(model["wiring"]),
             model.get("settings"),
