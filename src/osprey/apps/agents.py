@@ -10,6 +10,7 @@ refused with what to do instead.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import PurePosixPath
 from typing import Any
 
 from pydantic import (
@@ -84,6 +85,63 @@ class AppAgent(BaseModel):
     def brief_note(self) -> str:
         """``delegation`` with the delegated tools in place of ``{delegated_tools}``."""
         return self.delegation.replace(DELEGATED_TOOLS, delegated_tools_phrase(self.delegates))
+
+
+#: Every frontmatter key an agent file of a render may carry: the keys an
+#: application's agent may (:class:`AppAgent`, by the name the file spells) and
+#: the ``model:`` line the build adds. Derived, so the framework's agents, the
+#: applications' and the ones written in the browser answer to one list. Claude
+#: Code reads more keys than these, and some of them (``permissionMode``,
+#: ``mcpServers``, ``hooks``) widen what the agent may do past the settings the
+#: deployment renders; none is one OSPREY has decided on.
+AGENT_FRONTMATTER_KEYS: frozenset[str] = frozenset(
+    {field.alias or name for name, field in AppAgent.model_fields.items()} | {"model"}
+)
+
+
+def is_agent_file(rel_path: str) -> bool:
+    """Whether a project-relative path is an agent file Claude Code loads."""
+    parts = PurePosixPath(rel_path.replace("\\", "/")).parts
+    return len(parts) == 3 and parts[:2] == (".claude", AGENTS_DIR) and parts[2].endswith(".md")
+
+
+def agent_frontmatter_refusal(rel_path: str, text: str) -> str | None:
+    """Why the agent file at ``rel_path`` may not hold ``text``, or ``None`` when it may.
+
+    The one check every writer of an agent file asks: the Claude-setup panel,
+    the scaffold gallery and the restore from the claude-config volume. A path
+    that is not an agent file is never refused here.
+
+    Args:
+        rel_path: The project-relative path the text would land at.
+        text: The file's whole text.
+
+    Returns:
+        The refusal sentence, naming the keys to remove, or ``None``.
+    """
+    from osprey.cli.validate_claude_artifacts import _parse_frontmatter, _unreadable_frontmatter
+
+    if not is_agent_file(rel_path):
+        return None
+    allowed = ", ".join(sorted(AGENT_FRONTMATTER_KEYS))
+    normalised = text.removeprefix("﻿").replace("\r\n", "\n")
+    if _unreadable_frontmatter(normalised):
+        return (
+            f"Refused: nothing was written to {rel_path}. Its frontmatter must be a YAML "
+            f"mapping between two lines that are exactly ---, holding only: {allowed}."
+        )
+    extra = sorted(
+        str(key)
+        for key in (_parse_frontmatter(normalised) or {})
+        if key not in AGENT_FRONTMATTER_KEYS
+    )
+    if not extra:
+        return None
+    return (
+        f"Refused: nothing was written to {rel_path}. An agent file's frontmatter may hold "
+        f"only {allowed}; remove {', '.join(extra)}. What an agent may do beyond its tools "
+        f"is set by the deployment's settings in the profile."
+    )
 
 
 def parse_agent(text: str, *, app: str, name: str, source: str | None = None) -> AppAgent:

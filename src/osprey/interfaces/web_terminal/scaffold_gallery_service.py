@@ -30,6 +30,7 @@ from osprey.agent_runner.build_artifacts.ownership import (
     update_manifest_add_user_owned,
     update_manifest_remove_user_owned,
 )
+from osprey.apps.agents import agent_frontmatter_refusal
 from osprey.audit.envelope import POSTURE_SOURCE_APP
 from osprey.audit.protected import SURFACE_SCAFFOLD_GALLERY, record_protected_refusal
 from osprey.cli.profile_conventions import NOT_PROJECT_RELATIVE_CHANNEL
@@ -118,6 +119,21 @@ def restore_scaffold_bodies(project_dir: Path) -> list[str]:
             ", ".join(sorted(restored)),
         )
     return restored
+
+
+def _refuse_agent_frontmatter(output_path: str, content: str) -> None:
+    """Refuse an agent body whose frontmatter holds a key no agent may carry.
+
+    Asked by every gallery writer before either surface is touched, with the
+    same check the Claude-setup panel and the restore ask
+    (:func:`~osprey.apps.agents.agent_frontmatter_refusal`).
+
+    Raises:
+        ValueError: The refusal, naming the keys to remove.
+    """
+    refusal = agent_frontmatter_refusal(output_path, content)
+    if refusal is not None:
+        raise ValueError(refusal)
 
 
 # Language inference from file extension
@@ -796,6 +812,7 @@ class ScaffoldGalleryService:
 
         if not content:
             content = self._starter_content(category, name)
+        _refuse_agent_frontmatter(output_path, content)
 
         if self._delegates_claims:
             return self._create_in_profile(target, output_path, content)
@@ -911,6 +928,7 @@ class ScaffoldGalleryService:
 
         if name not in self._user_owned:
             raise FileNotFoundError(f"'{name}' is not user-owned — claim first")
+        _refuse_agent_frontmatter(out, content)
 
         # The write happened either way; ``applies_on_restart`` says whether it
         # reached the tree the agent reads or only the volume that outlives the
@@ -1102,11 +1120,9 @@ class ScaffoldGalleryService:
         # Carry the body into the store too: registering an untracked file in a
         # container that never persists it would lose the very file being
         # registered on the next container recreation.
-        self._record_claim(
-            canonical_name,
-            self._safe_read(full_path),
-            output_path=output_path,
-        )
+        body = self._safe_read(full_path)
+        _refuse_agent_frontmatter(output_path, body or "")
+        self._record_claim(canonical_name, body, output_path=output_path)
 
         return {"status": "registered", "canonical_name": canonical_name}
 
