@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey.cli.phase_reporter import report_step as _report_step
+from osprey.cli.profile_conventions import CONTEXT_RULE_PATH
 from osprey.deployment.compose_generator import resolve_project_name, resolve_repo_root
 from osprey.deployment.runtime_helper import get_runtime_command, runtime_env
 from osprey.deployment.web_terminals.naming import web_container_name
@@ -67,7 +68,7 @@ _CONTEXT_RELPATH = Path("docker/web-terminal-context")
 #: Where a user's context lands, relative to the project the agent runs in.
 #: A rule file without ``paths:`` frontmatter is part of the project's
 #: instructions in every session, and project scope is what every launch loads.
-CONTEXT_RULE_RELPATH = Path(".claude") / "rules" / "web-terminal-context.md"
+CONTEXT_RULE_RELPATH = Path(CONTEXT_RULE_PATH)
 
 #: The user-scope file older seeds wrote. Claude Code reads it only with the
 #: ``user`` setting source, which no launch turns on; the seed removes it.

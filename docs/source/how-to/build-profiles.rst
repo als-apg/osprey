@@ -349,7 +349,9 @@ Three layers stack, in this order:
   written into their terminal's project as
   ``.claude/rules/web-terminal-context.md``, part of the instructions every
   session in that terminal loads. A plain CLI session of the same project
-  does not get it.
+  does not get it. The name is the seed's: a build refuses a profile rule
+  called ``web-terminal-context.md``. The Settings gallery shows the file
+  read-only.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,

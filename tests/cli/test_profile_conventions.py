@@ -23,6 +23,7 @@ from osprey.cli.build_profile import BuildProfile, McpServerDef
 from osprey.cli.profile_conventions import (
     BUILD_OUTPUT_DIR,
     CONTEXT_BASELINE_FILENAME,
+    CONTEXT_RULE_PATH,
     CONVENTION_DIRS,
     KNOWN_ROOT_ENTRIES,
     NOT_PROJECT_RELATIVE_CHANNEL,
@@ -547,6 +548,28 @@ def test_profile_shipped_hook_config_is_rejected(profile_dir: Path):
     assert "control_system.write_tools" in message
 
 
+def test_a_profile_rule_named_like_the_seeded_context_is_rejected(profile_dir: Path):
+    """Seeding writes each user's context to that rule path; a profile rule of
+    the same name would be overwritten in every web terminal, so the build
+    refuses it and says which files feed the path."""
+    _write(profile_dir / "agent" / "rules" / "web-terminal-context.md", "# Mine\n")
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        validate_convention_sources(profile_dir)
+
+    message = str(excinfo.value)
+    assert "rules/web-terminal-context.md" in message
+    assert "web-terminal seeding" in message
+    assert "base.md" in message and "extra.md" in message
+
+
+def test_the_seed_writes_the_path_the_build_reserves():
+    from osprey.deployment.web_terminals.seeding import CONTEXT_RULE_RELPATH
+
+    assert CONTEXT_RULE_RELPATH.as_posix() == CONTEXT_RULE_PATH
+    assert reserved_path_channel(CONTEXT_RULE_PATH) is not None
+
+
 def test_a_normal_hook_beside_it_is_still_accepted(profile_dir: Path):
     """The refusal is one generated path, not a retreat from the channel."""
     _write(profile_dir / "agent" / "hooks" / "facility_guard.py", "print('guard')\n")
@@ -1062,7 +1085,7 @@ def test_reserved_exact_table_is_unchanged_by_the_pattern_table():
     """
     assert RESERVED_EXACT_PATHS == frozenset(r.path for r in RESERVED_PROJECT_PATHS)
     assert RESERVED_PATH_CHANNELS == {r.path: r.channel for r in RESERVED_PROJECT_PATHS}
-    assert len(RESERVED_PROJECT_PATHS) == 9
+    assert len(RESERVED_PROJECT_PATHS) == 10
 
 
 @pytest.mark.parametrize(

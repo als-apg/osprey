@@ -237,13 +237,19 @@ _PER_USER_CONVENTION: ConventionDir = next(c for c in CONVENTION_DIRS if c.per_u
 PER_USER_CONTEXT_DIRNAME: str = _PER_USER_CONVENTION.key
 
 #: The one loose file the per-user convention directory accepts: the shared
-#: baseline every seeded user's ``CLAUDE.md`` starts from. It rides the same
+#: baseline every seeded user's context starts from. It rides the same
 #: channel as the per-user directories (landing beside them at the convention's
 #: destination) but is roster-independent — a profile that ships it overrides
 #: the framework's fallback for every user at once. Public because ``osprey
 #: init`` materializes it and seeding documents it, and all three must spell
 #: the same filename.
 CONTEXT_BASELINE_FILENAME: str = "base.md"
+
+#: Where seeding writes each web-terminal user's context (baseline plus their
+#: ``extra.md``), relative to the project the agent runs in: a rule every
+#: session of that terminal loads. Reserved below, so a profile rule of the
+#: same name is refused at build instead of being overwritten at seed time.
+CONTEXT_RULE_PATH: str = ".claude/rules/web-terminal-context.md"
 
 
 def context_baseline_slot(root: Path) -> Path:
@@ -403,6 +409,13 @@ RESERVED_PROJECT_PATHS: tuple[ReservedPath, ...] = (
         "docker/web-terminal-context/base.md",
         f"the profile's `{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}` "
         "slot — the shared baseline sits beside the per-user directories, not in the mirror",
+    ),
+    ReservedPath(
+        CONTEXT_RULE_PATH,
+        "web-terminal seeding — it writes each user's "
+        f"`{display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)}` and "
+        f"`{display_path(PER_USER_CONTEXT_DIRNAME, '<user>', 'extra.md')}` there; "
+        "give a profile rule another name",
     ),
 )
 
