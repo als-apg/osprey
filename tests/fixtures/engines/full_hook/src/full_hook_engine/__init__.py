@@ -274,6 +274,12 @@ def readout(model: Any, values: Mapping[str, Any], t_ms: int) -> Mapping[str, An
     return read
 
 
+def undefined(model: Any) -> tuple[str | None, frozenset[str]] | None:
+    """Why the built model has no value as it stands, and where, as pyat states it."""
+    stated: tuple[str | None, frozenset[str]] | None = _pyat().undefined(model)
+    return stated
+
+
 def response_matrix(
     deck: Any,
     wiring: Iterable[Any],

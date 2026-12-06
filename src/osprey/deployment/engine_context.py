@@ -80,6 +80,9 @@ _WHEELS_DIR = "wheels"
 #: The cutoff's text form: what ``uv --exclude-newer`` reads.
 _CUTOFF_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
+#: A cutoff stamp's mode: the host's own cache file, readable by the host.
+_STAMP_FILE_MODE = 0o644
+
 _GIT_TIMEOUT_SECONDS = 30
 
 #: ``git describe`` output: tag, distance, abbreviated node.
@@ -314,6 +317,8 @@ def _described_version(where: Path) -> str | None:
 
 
 def _cutoff(declaration, stamps: Path | None) -> tuple[str, CutoffSource]:
+    from osprey_connectors.safety_file import atomic_replace
+
     committed, why = _committed_at(declaration.root, declaration.source)
     if committed is not None:
         return (committed - CUTOFF_AGE).strftime(_CUTOFF_FORMAT), "commit"
@@ -325,9 +330,7 @@ def _cutoff(declaration, stamps: Path | None) -> tuple[str, CutoffSource]:
     except (OSError, ValueError):
         stamped = (datetime.now(UTC) - CUTOFF_AGE).strftime(_CUTOFF_FORMAT)
         folder.mkdir(parents=True, exist_ok=True)
-        partial = stamp.with_name(f".{stamp.name}.{os.getpid()}")
-        partial.write_text(stamped)
-        os.replace(partial, stamp)
+        atomic_replace(stamp, stamped.encode("utf-8"), mode=_STAMP_FILE_MODE)
     logger.warning(
         "%s: %s, so its dependency cutoff is the one stamped on this host (%s) in %s; "
         "another host stages a different one and rebuilds the engines",

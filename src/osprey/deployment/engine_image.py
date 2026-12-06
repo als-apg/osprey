@@ -294,7 +294,7 @@ _warned_skews: set[tuple[str, str, str]] = set()
 ENGINE_RECORD_FILE = "engine-packages.json"
 
 #: Set to ``1`` to build the engine image where a registry or prebuilt one would
-#: be pulled; ``osprey build --force-engine-build`` says the same.
+#: be pulled; the ``--force-engine-build`` flag of ``osprey build`` says the same.
 FORCE_ENGINE_BUILD_ENV = "OSPREY_FORCE_ENGINE_BUILD"
 
 
@@ -997,8 +997,7 @@ def _runtime(config: Mapping[str, Any] | None, declaration: EngineDeclaration | 
         )
         variable, job = _PIPELINE_JOB
         remedy = (
-            "re-run the deploy scaffold (`osprey scaffold ci`) so the render-build job "
-            "can run a container runtime"
+            "re-run `osprey scaffold ci` so the render-build job can run a container runtime"
             if os.environ.get(variable) == job
             else "install Docker or Podman on this host (or set container_runtime), "
             "then re-run `osprey build`"

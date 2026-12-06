@@ -675,7 +675,7 @@ def test_in_the_scaffolded_pipeline_no_runtime_asks_for_the_scaffold(
     with pytest.raises(EngineImageError) as caught:
         _ensure(repo)
 
-    assert "re-run the deploy scaffold" in caught.value.remedy
+    assert "re-run `osprey scaffold ci`" in caught.value.remedy
 
 
 def test_an_osprey_version_skew_warns_once(

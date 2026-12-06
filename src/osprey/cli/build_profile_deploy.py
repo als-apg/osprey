@@ -1400,10 +1400,11 @@ def declared_engine_serving_errors(
     A declared engine runs only in the virtual accelerator's image, so a model
     on one cannot be served by the simulator in the agent's own Python. Each
     connector target the rendered ``control_system:`` section configures is
-    typed as the factory types it (:func:`osprey_connectors.types.resolve_target`
-    and :func:`osprey_connectors.types.resolve_serving`): a section stating no
-    type is the simulator in process, and a target that selects the virtual
-    accelerator is in process when its ``serving`` leaf says so.
+    built as the factory builds it (:func:`osprey_connectors.types.resolve_target`)
+    and asked its transport (:func:`osprey_connectors.types.connector_transport`):
+    a section stating no type is the simulator in process, and a target that
+    selects the virtual accelerator is in process when its ``serving`` leaf
+    says so.
 
     Args:
         config: The rendered ``config.yml``, as a mapping.
@@ -1417,9 +1418,10 @@ def declared_engine_serving_errors(
     """
     from osprey_connectors.honesty import target_section
     from osprey_connectors.types import (
+        TRANSPORT_IN_PROCESS,
         configured_targets,
+        connector_transport,
         resolve_control_system_type,
-        resolve_serving,
         resolve_target,
     )
     from osprey_facility.engine_packages import DECLARATION_FILE
@@ -1435,15 +1437,16 @@ def declared_engine_serving_errors(
             connector_type = resolve_target(section, target)
         except ValueError:
             continue
-        if connector_type != VIRTUAL_ACCELERATOR:
-            continue
-        own = resolve_control_system_type(section) == VIRTUAL_ACCELERATOR
-        typed = section if own else target_section(section, VIRTUAL_ACCELERATOR)
+        typed = (
+            section
+            if resolve_control_system_type(section) == connector_type
+            else target_section(section, connector_type)
+        )
         try:
-            venue = resolve_serving(typed)
+            transport = connector_transport(typed, connector_type)
         except ValueError:
             continue
-        if venue != IN_PROCESS:
+        if transport != TRANSPORT_IN_PROCESS:
             continue
         if not section.get("type"):
             in_process.append(f"`{target}` (control_system states no type)")
