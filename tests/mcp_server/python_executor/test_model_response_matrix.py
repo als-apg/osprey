@@ -41,7 +41,7 @@ from osprey_connectors.simulation.view import VARIABLES_SCHEMA
 from osprey_facility.records import FacilityRecords
 from tests._facility_file import write_facility_v4
 from tests._simulator_view import view_channel
-from tests.apps.test_sdk_model import _free_port, _record, solver_processes
+from tests.apps.test_sdk_model import _record, solver_processes
 from tests.mcp_server.conftest import assert_raises_error
 
 CORRECTOR_X = "SR:MAG:HCM:01:CURRENT:SP"
@@ -912,9 +912,11 @@ class TestModelSolver:
         assert seen["code"] == model_request.child_script(request, timeout_s=42)
         assert '"deadline_s": 47.0' in seen["code"]
 
-    def test_a_solver_that_is_down_is_an_execution_error_naming_it(self, sandbox, tmp_path):
+    def test_a_solver_that_is_down_is_an_execution_error_naming_it(
+        self, sandbox, tmp_path, reserve_port
+    ):
         declared = _line_render(tmp_path / "declared", corrector_delta=1.0e-5)
-        _record(declared, host_url=f"http://127.0.0.1:{_free_port()}")
+        _record(declared, host_url=f"http://127.0.0.1:{reserve_port()}")
         sandbox["render"] = declared
 
         with assert_raises_error(error_type="execution_error") as raised:
