@@ -22,6 +22,7 @@ from fastmcp.exceptions import ToolError
 from osprey.agent_record import contract as c
 from osprey.apps.sdk import input_digest
 from osprey.audit.call import call_scope
+from osprey.interfaces.web_terminal.config_view import TerminalConfigView
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.workspace import server as workspace_server
 from osprey.mcp_server.workspace.tools import request_file as tool
@@ -30,7 +31,8 @@ from osprey.requests import filing, submit
 from osprey.requests import state as st
 from osprey.requests.errors import RequestNotWritten
 from tests._approval_stamp_fixture import ApprovalStamps, use_stamp_dir
-from tests.fixtures.web_terminal_render import terminal_render
+from tests._config_lookup import reset_config_caches  # noqa: F401 (fixture)
+from tests.fixtures.web_terminal_render import terminal_render, write_terminal_render
 from tests.requests.test_submit import ALICE, CARD, CAROL, FoldRecord, spool_lines
 
 
@@ -65,6 +67,8 @@ _CALLS = iter(range(1_000_000))
 
 #: The real limits loader, taken before the autouse fixture stubs it per test.
 _BUILT_LIMITS = tool.built_limits
+#: The real render reader, taken before the autouse fixture stubs it per test.
+_RENDERED_CONFIG = tool.rendered_config
 
 
 #: A keyword :func:`_file` leaves out of the call, so the tool's default applies.
@@ -725,6 +729,51 @@ async def test_write_access_on_a_terminal_whose_own_tier_writes_is_refused(monke
 async def test_write_access_on_a_terminal_that_writes_nothing_is_filed(monkeypatch, root):
     _as(monkeypatch, root, ALICE)
     monkeypatch.setattr(tool, "rendered_config", lambda: terminal_render("never"))
+    answer = await _write_access()
+    assert answer["state"] == st.STATE_OPEN
+
+
+def _terminal_process(monkeypatch, tmp_path: Path, writes: str) -> Path:
+    """The tool as a terminal's MCP server runs it: ``CONFIG_FILE`` names the render."""
+    path = write_terminal_render(tmp_path / "build", writes)
+    monkeypatch.setenv("CONFIG_FILE", str(path))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tool, "rendered_config", _RENDERED_CONFIG)
+    return path
+
+
+@pytest.mark.usefixtures("reset_config_caches")
+@pytest.mark.parametrize("writes", ["never", "asked", "allowed"])
+def test_the_tool_reads_the_render_the_terminal_routes_read(monkeypatch, tmp_path, writes):
+    """Same file, same reader: a direct filing and the agent's agree on the tier."""
+    path = _terminal_process(monkeypatch, tmp_path, writes)
+    render = tool.rendered_config()
+    assert render == TerminalConfigView(path).render()
+    assert render["control_system"]["writes"] == writes
+    assert submit.roster_writes(render, ALICE) is (writes != "never")
+
+
+@pytest.mark.usefixtures("reset_config_caches")
+@pytest.mark.parametrize("writes", ["asked", "allowed"])
+@pytest.mark.asyncio
+async def test_write_access_from_a_terminal_process_that_writes_is_refused(
+    monkeypatch, root, tmp_path, writes
+):
+    _as(monkeypatch, root, ALICE)
+    _terminal_process(monkeypatch, tmp_path, writes)
+    with pytest.raises(ToolError) as exc:
+        await _write_access()
+    assert _error(exc)["error_type"] == "already_writes"
+    assert spool_lines(root / ALICE) == []
+
+
+@pytest.mark.usefixtures("reset_config_caches")
+@pytest.mark.asyncio
+async def test_write_access_from_a_terminal_process_that_writes_nothing_is_filed(
+    monkeypatch, root, tmp_path
+):
+    _as(monkeypatch, root, ALICE)
+    _terminal_process(monkeypatch, tmp_path, "never")
     answer = await _write_access()
     assert answer["state"] == st.STATE_OPEN
 

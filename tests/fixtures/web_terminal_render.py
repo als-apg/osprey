@@ -8,7 +8,10 @@ nesting follow a built terminal's ``config.yml``; the names are made up.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+import yaml
 
 
 def terminal_render(
@@ -68,3 +71,15 @@ def terminal_render(
         },
         "modules": {"web_terminals": web_terminals},
     }
+
+
+def write_terminal_render(directory: Path, writes: str, **options: Any) -> Path:
+    """Write :func:`terminal_render` as the ``config.yml`` a terminal's processes read.
+
+    The MCP servers inside a terminal get this file's path in ``CONFIG_FILE``
+    (the build's ``.mcp.json``); the terminal server resolves the same file.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "config.yml"
+    path.write_text(yaml.safe_dump(terminal_render(writes, **options), sort_keys=False))
+    return path

@@ -412,11 +412,22 @@ def _file(
 
 
 def rendered_config() -> Any:
-    """The render this process reads, or ``None`` when it cannot be read."""
-    try:
-        from osprey_connectors.config import get_full_configuration
+    """This process's rendered config, read as the terminal's routes read theirs.
 
-        return get_full_configuration()
+    The file is the one every lookup here resolves (``CONFIG_FILE``, else the
+    project's render); it is parsed by
+    :func:`osprey.interfaces.web_terminal.config_view.rendered_config`, the
+    reader behind the routes' render, so :func:`osprey.requests.submit.roster_writes`
+    answers the same here as on a direct filing. ``get_full_configuration()`` is
+    not that render: it is the framework's projection (models, services,
+    execution) and carries no ``control_system`` or ``modules`` section.
+    ``None`` or ``UNREADABLE`` when it cannot be read.
+    """
+    try:
+        from osprey.interfaces.web_terminal.config_view import rendered_config as read_render
+        from osprey_connectors.config import get_config_builder
+
+        return read_render(get_config_builder().config_path)
     except Exception:  # an unreadable render is a login that does not write
         logger.debug("The rendered config could not be read", exc_info=True)
         return None
