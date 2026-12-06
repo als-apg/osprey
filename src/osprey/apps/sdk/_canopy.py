@@ -32,6 +32,9 @@ from typing import Any
 PANEL_ID = "canopy"
 #: The draft store, below the terminal's agent data.
 PERSONAL_SUBPATH = ("canopy", "drafts")
+#: Where a CANOPY store keeps its screens and their images: ``<store>/screens/``,
+#: as a library does. A draft id and an image path are both read below it.
+SCREENS_DIRNAME = "screens"
 #: The suffix of a screen document.
 SCREEN_SUFFIX = ".screen.json"
 #: The suffixes of an image the viewer serves, compared on the lower-cased name.
@@ -105,7 +108,7 @@ class CanopyDraft:
 
 
 def _drafts_dir() -> Path:
-    """The calling login's draft store, refusing a login that does not show CANOPY."""
+    """Where the calling login's drafts are, refusing a login that does not show CANOPY."""
     from osprey.profiles.web_panels import panel_spec_enabled
     from osprey_connectors.workspace import load_osprey_config, resolve_shared_data_root
 
@@ -118,7 +121,7 @@ def _drafts_dir() -> Path:
             CANOPY_NOT_SHOWN,
             "this login does not show CANOPY, so it has no drafts to read",
         )
-    return resolve_shared_data_root(config).joinpath(*PERSONAL_SUBPATH)
+    return resolve_shared_data_root(config).joinpath(*PERSONAL_SUBPATH, SCREENS_DIRNAME)
 
 
 def _read_capped(root: Path, relative: PurePosixPath, cap: int) -> bytes | None:
