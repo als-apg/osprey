@@ -250,10 +250,6 @@ yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
 each login, so its renders stay as they were.
 
-Sessions start in the output style their render holds. If it holds several,
-yours wins over OSPREY's, and among yours the first by file name wins. A
-render with no output style keeps Claude Code's default.
-
 A ``hooks:`` list names a ``hooks/<file>`` only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
 ``claude_code.hooks`` declaration (see :ref:`profile-custom-hooks`).
