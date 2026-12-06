@@ -1302,6 +1302,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
      - The control targets refreshed, a list of ``live``, ``va`` and
        ``standin``; each must be configured. Default: the deployment's own
        target. A virtual accelerator served in process is never refreshed.
+       Each target is read through its own connector block and probe
+       channel, whatever ``control_system.type`` is: ``live`` on a
+       deployment that runs on the stand-in or the simulator reads the
+       facility's machine through its gateways.
    * - ``channel_directory.fleet.period_s``
      - Seconds between refreshes. At least ``5`` and at least twice the
        longest ``timeout_s`` of a refreshed target's connector, or the build

@@ -1782,7 +1782,11 @@ present (<code class="docutils literal notranslate"><span class="pre">fleet:</sp
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel_directory.fleet.targets</span></code></p></td>
 <td><p>The control targets refreshed, a list of <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> and
 <code class="docutils literal notranslate"><span class="pre">standin</span></code>; each must be configured. Default: the deployment’s own
-target. A virtual accelerator served in process is never refreshed.</p></td>
+target. A virtual accelerator served in process is never refreshed.
+Each target is read through its own connector block and probe
+channel, whatever <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> is: <code class="docutils literal notranslate"><span class="pre">live</span></code> on a
+deployment that runs on the stand-in or the simulator reads the
+facility’s machine through its gateways.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel_directory.fleet.period_s</span></code></p></td>
 <td><p>Seconds between refreshes. At least <code class="docutils literal notranslate"><span class="pre">5</span></code> and at least twice the
