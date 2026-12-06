@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey_connectors.relative_time import RelativeTimestamp
+from osprey_connectors.simulation.engines import EnginePlugin
 from osprey_connectors.simulation.logbook import ScenarioLogEntry, parse_log_attachments
 from osprey_facility import source_tree
 from osprey_facility.errors import FacilityBuildError, exact_number, quoted_slots
@@ -62,6 +63,7 @@ __all__ = [
     "check_scenario_engines",
     "check_scenario_events",
     "check_scenario_sessions",
+    "engine_plugin",
     "fault_roster",
     "map_fault_errors",
     "scenario_logbook",
@@ -234,6 +236,24 @@ class FaultRoster:
             ):
                 return str(slot.address)
         return None
+
+
+def engine_plugin(name: str) -> EnginePlugin | None:
+    """The engine plug-in registered under ``name``.
+
+    Resolved by :func:`osprey_connectors.simulation.engine_runtime.lookup_engine`,
+    the one reader of the engines entry-point group; no engine code is imported
+    by name.
+
+    Args:
+        name: The engine name, a model record's ``engine``.
+
+    Returns:
+        The plug-in; ``None`` when nothing is registered under ``name``.
+    """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
+    return lookup_engine(name)
 
 
 def fault_roster(

@@ -59,7 +59,7 @@ class FacilityRoots:
     :data:`DEPLOYMENT_CONTENT_DIRS`. They are the same directory for a
     single-tree deployment. ``engine_paths`` are the source directories and
     wheels the machine root declares as engine packages, relative to it; they
-    are filled once by :func:`osprey_facility.engine_packages._with_engine_paths`.
+    are filled once by :func:`osprey_facility.engine_packages.with_engine_paths`.
     """
 
     machine: Path

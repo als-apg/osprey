@@ -45,18 +45,20 @@ from osprey_facility.roots import FacilityRoots, is_vcs_metadata
 
 __all__ = [
     "DECLARATION_FILE",
+    "DECLARATION_SLOT",
     "DeclaredPackage",
     "EngineDeclaration",
     "enumerate_engine_inputs",
     "package_files",
     "read_declaration",
+    "with_engine_paths",
 ]
 
 #: The facility slot of the declaration.
-_DECLARATION_SLOT = "engine_packages"
+DECLARATION_SLOT = "engine_packages"
 
 #: Where the declaration is authored, relative to the machine root.
-DECLARATION_FILE: str = source_tree.path(_DECLARATION_SLOT)
+DECLARATION_FILE: str = source_tree.path(DECLARATION_SLOT)
 
 #: The three forms of a declared package, in the order an entry is read.
 _FORMS: tuple[str, ...] = ("path", "wheel", "requirement")
@@ -214,7 +216,7 @@ def enumerate_engine_inputs(root: Path) -> tuple[tuple[str, Path], ...]:
     return ((DECLARATION_FILE, file), *_pairs(root, specs))
 
 
-def _with_engine_paths(roots: FacilityRoots) -> FacilityRoots:
+def with_engine_paths(roots: FacilityRoots) -> FacilityRoots:
     """*roots* carrying the paths and wheels its machine root declares.
 
     The one place :attr:`FacilityRoots.engine_paths` is filled, from

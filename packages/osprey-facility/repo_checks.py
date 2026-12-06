@@ -47,8 +47,14 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "a fork or tool reads which channel slots a further address states for itself"
     ),
     "osprey_facility.__version__": "a deployment or tool reads the installed release",
+    "osprey_facility.engine_packages.DECLARATION_SLOT": (
+        "a tool names the source-tree slot of the engine declaration with it"
+    ),
     "osprey_facility.engine_packages.DeclaredPackage": (
         "EngineDeclaration.packages holds entries of this type; a caller reads them"
+    ),
+    "osprey_facility.engine_packages.with_engine_paths": (
+        "a tool fills a FacilityRoots with the paths a machine root declares"
     ),
     "osprey_facility.kinds.CHROMATICITY_MONITOR_NAME": "a kind plug-in names a built-in kind",
     "osprey_facility.kinds.CRM_FILE": "a kind plug-in names a built-in kind's view file",
@@ -147,6 +153,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_facility.scenarios.REQUEST_KINDS": (
         "the framework reads the kinds a scenario's requests may be"
+    ),
+    "osprey_facility.scenarios.engine_plugin": (
+        "a framework release that predates the engine runtime resolves an engine with it"
     ),
     "osprey_facility.schema.Facility": (
         "a fork or tool validates a facility file against the generated model"
