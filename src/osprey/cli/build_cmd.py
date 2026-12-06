@@ -3664,6 +3664,62 @@ def _strip_secrets(image_root: Path) -> None:
             path.unlink()
 
 
+def _strip_published_passwords(image_root: Path) -> None:
+    """Delete every roster entry's ``password:`` from the container repo's profile files.
+
+    A published starting password is a deploy input: ``osprey up`` reads it from
+    the host's ``profile.yml`` and stores its hash in ``.env.auth``. Nothing in
+    a container reads it, so the copy of the profile an image is built from
+    does not carry it, as no rendered ``config.yml`` does
+    (:func:`~osprey.cli.build_persistence._apply_config_overrides`).
+
+    Covers every file that can declare the roster: ``profile.yml``, each
+    variant overlay under ``profiles/`` whether or not this host selects it,
+    and each login file under ``tiers/``. Only the key and its value are cut
+    from the text
+    (:func:`~osprey.deployment.web_terminals.roster.profile_text_without_roster_passwords`);
+    a file with no roster password is left byte for byte as it was copied.
+
+    Run before the manifest is stamped (:func:`_relocate_container_manifest`),
+    so the fingerprint the container recomputes is the one taken over the file
+    it holds. That stamp is the image's own: it differs from the host's
+    fingerprint exactly when a roster publishes a password.
+
+    The saved copy of the presets under ``.osprey/`` is not a declaration of
+    this deployment's roster and keeps the demo logins OSPREY ships.
+
+    Raises:
+        BuildProfileError: A password cannot be cut from a file cleanly, so the
+            copy cannot be shown to carry none.
+    """
+    from osprey.deployment.web_terminals.roster import (
+        ROSTER_PASSWORD_KEY,
+        profile_text_without_roster_passwords,
+    )
+    from osprey.utils.workspace import TIERS_DIRNAME
+
+    from .variant_selection import VARIANT_DIRNAME
+
+    candidates = [image_root / PROFILE_FILENAME]
+    for directory in (VARIANT_DIRNAME, TIERS_DIRNAME):
+        candidates.extend(sorted((image_root / directory).glob("*.yml")))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if ROSTER_PASSWORD_KEY not in text:
+            continue
+        try:
+            stripped = profile_text_without_roster_passwords(text)
+        except ValueError as exc:
+            raise BuildProfileError(
+                f"{path.relative_to(image_root).as_posix()}: the copy an image is built from "
+                f"cannot be cleared of roster passwords: {exc}"
+            ) from exc
+        if stripped != text:
+            path.write_text(stripped, encoding="utf-8")
+
+
 def _write_image_context_dockerignore(image_root: Path) -> list[str]:
     """Emit the ``.dockerignore`` that governs the image's build context.
 
@@ -4051,6 +4107,7 @@ def _render_container_project(
         )
     _stage_canopy_into_image(zones.stage, image_root)
     _strip_secrets(image_root)
+    _strip_published_passwords(image_root)
     # Written, then applied to the tree, and only then is the manifest stamped:
     # the fingerprint has to be taken over the tree the image will actually
     # receive, or the container recomputes a different one and reports drift.
@@ -4263,6 +4320,7 @@ def _build_repo(
     """
     from osprey.deployment.errors import CapturedProcessError
     from osprey.deployment.subprocess_capture import diagnose_captured_failure
+    from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
     from osprey.integrations.canopy.stage import SCREEN_SETS_ENV, screen_sets_env
 
     from .build_profile import resolve_build_document
@@ -4422,6 +4480,7 @@ def _build_repo(
             *web_errors,
             *limits_block_errors(build_profile.config),
             *system_timezone_errors(build_profile.config),
+            *retired_password_default_errors(build_profile.env.defaults),
             *repo_home_screen_errors(build_profile, repo_root, profile_overlays),
         ]
         if web_errors:
@@ -4655,8 +4714,16 @@ def _build_repo(
         # render's image installs what a full build's venv does, and a plan
         # that refuses the build leaves the existing venv exactly as it was.
         # Only an installing build judges the workspace-member spec, which only
-        # the venv install reads.
-        plan = _plan_project_venv(build_profile, deployment_packages, install=not skip_deps)
+        # the venv install reads. The CANOPY wheels pre_build staged join the
+        # venv's install only: the image installs them from its context root.
+        from osprey.integrations.canopy.stage import staged_wheels
+
+        plan = _plan_project_venv(
+            build_profile,
+            deployment_packages,
+            install=not skip_deps,
+            staged_wheels=staged_wheels(zones.stage),
+        )
         project_deps = plan.extra_deps
         # The venv the post_build and validate steps run on: the one installed
         # below, at the path it is used from; none when no install runs.

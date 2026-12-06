@@ -23,7 +23,10 @@ markdown/sanitiser globals and the SSE transport against a live event stream:
  11. a second tab holding the session gets the refusal in words;
  12. a panel citation in a streamed answer opens the KNOWLEDGE tile on the
      cited concept — the one companion panel this module serves for real, the
-     okf panel over its own fixture bundle.
+     okf panel over its own fixture bundle;
+ 13. an approval card, for a tool call or a plan, is answered by its buttons
+     alone: Enter on the card or in the composer posts no answer, and the Allow
+     button answers by a click and from the keyboard.
 
 Harness: the panels-browser ``_live_server`` machinery (a real uvicorn server on
 a background thread, with ``_load_web_config``/``_load_panel_config``/
@@ -54,6 +57,7 @@ Skips cleanly when the chromium headless binary is not installed.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
@@ -69,6 +73,8 @@ from tests.interfaces._browser import (
     wait_for_pointer,
 )
 from tests.interfaces.web_terminal._chat_server import (
+    ASK_RESULTS,
+    DELIVERED_PROMPTS,
     OBSERVED_PROMPTS,
     PLANS,
     live_chat_server,
@@ -486,43 +492,114 @@ def test_stop_mid_stream_reenables_and_next_prompt_works(tmp_path, chromium_brow
 
 
 # ---------------------------------------------------------------------------
-# 4a. A follow-up typed during a turn waits, or interrupts and asks now
+# 4a. A message sent during a turn is queued on the session
 # ---------------------------------------------------------------------------
 
+_QUEUED = f"{_OP} .op-queued"
 
-def test_follow_up_typed_during_a_turn_is_sent_when_the_turn_ends(tmp_path, chromium_browser):
-    """Enter mid-turn queues the message above the composer; the turn's end sends it."""
+#: The prompt whose turn runs a tool call until ``/__test__/release``.
+_LONG = "long task"
+
+_QUESTION = {
+    "questions": [
+        {
+            "question": "Which plane?",
+            "header": "Plane",
+            "multiSelect": False,
+            "options": [
+                {"label": "Horizontal", "description": "x only"},
+                {"label": "Vertical", "description": "y only"},
+            ],
+        }
+    ]
+}
+
+
+def _start_long_turn(page: Page) -> None:
+    """Send the prompt whose turn waits in a tool call, and wait until it is there."""
+    PLANS[_LONG] = [("text", "starting…"), ("gate",), ("text", "done."), ("result",)]
+    _send(page, _LONG)
+    expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text("starting…", timeout=10_000)
+
+
+def _log(page: Page) -> list[tuple[str, str]]:
+    """The conversation as drawn: who said each entry, and its text."""
+    entries: list[list[str]] = page.evaluate(
+        """(root) => [...document.querySelectorAll(`${root} .op-messages > .op-entry`)].map((e) => [
+          e.classList.contains('operator') ? 'operator' : 'agent',
+          (e.querySelector('.op-bubble, .op-entry-body') ?? e).textContent.trim(),
+        ])""",
+        _OP,
+    )
+    return [(who, text) for who, text in entries]
+
+
+def test_a_message_sent_during_a_turn_reaches_the_agent_after_its_tool_call(
+    tmp_path, chromium_browser
+):
+    """Enter while the agent works queues; the agent takes the message in inside the same turn."""
     with live_chat_server(tmp_path) as (base_url, _app):
-        PLANS["long task"] = [("text", "starting…"), ("gate",), ("text", "done."), ("result",)]
-        PLANS["and the tunes?"] = [("text", "tunes nominal"), ("result",)]
         page = _open_chat_page(chromium_browser, base_url)
-        _send(page, "long task")
-        expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
-            "starting…", timeout=10_000
-        )
+        _start_long_turn(page)
 
         _send(page, "and the tunes?")
-        queued = page.locator(f"{_OP} .op-queued")
+        queued = page.locator(_QUEUED)
         expect(queued).to_be_visible()
-        expect(queued).to_contain_text("and the tunes?")
-        assert OBSERVED_PROMPTS == ["long task"]
+        expect(queued.locator(".op-queued-text")).to_have_text("and the tunes?")
+        expect(queued.locator(".op-queued-label")).to_have_text(
+            "Queued · sent after the current step"
+        )
+        expect(queued.locator(".op-queued-action")).to_have_text("Interrupt and ask now")
+        # With the agent process, not yet with the agent; and not in the log.
+        assert DELIVERED_PROMPTS == [_LONG]
+        assert _log(page) == [("operator", _LONG), ("agent", "starting…")]
 
         requests.post(f"{base_url}/__test__/release")
         expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
-            "tunes nominal", timeout=10_000
+            "done.", timeout=10_000
         )
-        expect(queued).to_be_hidden()
+        expect(queued).to_have_count(0)
         expect(page.locator(f"{_OP} .op-system")).to_have_count(0)
-        assert OBSERVED_PROMPTS == ["long task", "and the tunes?"]
+        assert DELIVERED_PROMPTS == [_LONG, "and the tunes?"]
+        # Where it reached the agent: after the tool call, before the rest of that turn.
+        assert _log(page) == [
+            ("operator", _LONG),
+            ("agent", "starting…"),
+            ("operator", "and the tunes?"),
+            ("agent", "done."),
+        ]
+
+        page.close()
+
+
+def test_a_queued_message_is_taken_back_into_the_composer(tmp_path, chromium_browser):
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        _start_long_turn(page)
+        _send(page, "and the tunes?")
+        expect(page.locator(_QUEUED)).to_be_visible()
+
+        page.locator(f"{_QUEUED} .op-queued-remove").click()
+
+        expect(page.locator(_QUEUED)).to_have_count(0)
+        expect(page.locator(f"{_OP} .op-input-area textarea")).to_have_value("and the tunes?")
+        requests.post(f"{base_url}/__test__/release")
+        expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
+            "done.", timeout=10_000
+        )
+        assert DELIVERED_PROMPTS == [_LONG]
 
         page.close()
 
 
 def test_interrupt_and_ask_now_ends_the_turn_and_sends(tmp_path, chromium_browser):
-    """The queued bubble's button interrupts the turn, and the message is not refused after."""
+    """The queued row's button interrupts the turn, and the agent answers the message next."""
     with live_chat_server(tmp_path) as (base_url, _app):
         PLANS["long task"] = [("text", "starting…"), ("await_interrupt",), ("result",)]
-        PLANS["ask this now"] = [("text", "asked and answered"), ("result",)]
+        # The answer starts at the release and then stays open, so it is read from
+        # the live feed: this tab follows a turn it did not send over the feed,
+        # which it opens once its own turn has ended.
+        PLANS["ask this now"] = [("wait",), ("text", "asked and answered"), ("hang",)]
         page = _open_chat_page(chromium_browser, base_url)
         _send(page, "long task")
         expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
@@ -530,15 +607,197 @@ def test_interrupt_and_ask_now_ends_the_turn_and_sends(tmp_path, chromium_browse
         )
 
         _send(page, "ask this now")
-        page.locator(f"{_OP} .op-queued-action").click()
+        with page.expect_response(lambda response: response.url.endswith("/events")):
+            page.locator(f"{_QUEUED} .op-queued-action").click()
 
+        expect(page.locator(f"{_OP} .op-entry.operator").last).to_have_text(
+            "ask this now", timeout=10_000
+        )
+        expect(page.locator(_QUEUED)).to_have_count(0)
+        assert DELIVERED_PROMPTS == ["long task", "ask this now"]
+        requests.post(f"{base_url}/__test__/release")
         expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
             "asked and answered", timeout=10_000
         )
-        expect(page.locator(f"{_OP} .op-queued")).to_be_hidden()
         expect(page.locator(f"{_OP} .op-system")).to_have_count(0)
-        assert OBSERVED_PROMPTS == ["long task", "ask this now"]
 
+        page.close()
+
+
+def test_stop_returns_the_queued_message_to_the_composer(tmp_path, chromium_browser):
+    with live_chat_server(tmp_path) as (base_url, _app):
+        PLANS["long task"] = [("text", "starting…"), ("await_interrupt",), ("result",)]
+        page = _open_chat_page(chromium_browser, base_url)
+        _send(page, "long task")
+        expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
+            "starting…", timeout=10_000
+        )
+        _send(page, "and the tunes?")
+        expect(page.locator(_QUEUED)).to_be_visible()
+
+        page.locator(f"{_OP} .op-stop-btn").click()
+
+        expect(page.locator(f"{_OP} .op-input-area textarea")).to_have_value(
+            "and the tunes?", timeout=10_000
+        )
+        expect(page.locator(_QUEUED)).to_have_count(0)
+        _wait_chat_idle(base_url)
+        assert DELIVERED_PROMPTS == ["long task"]
+
+        page.close()
+
+
+def test_enter_in_the_composer_queues_behind_a_pending_question(tmp_path, chromium_browser):
+    """A question card holds the turn: the message is sent after its answer, and is not the answer."""
+    with live_chat_server(tmp_path) as (base_url, _app):
+        PLANS["correct the orbit"] = [
+            ("ask", "AskUserQuestion", _QUESTION),
+            ("text", "after the question"),
+            ("result",),
+        ]
+        page = _open_chat_page(chromium_browser, base_url)
+        _send(page, "correct the orbit")
+        card = page.locator(f'{_OP} .op-question[data-state="pending"]')
+        expect(card).to_be_visible(timeout=10_000)
+
+        _send(page, "use the slow correctors")
+        queued = page.locator(_QUEUED)
+        expect(queued.locator(".op-queued-label")).to_have_text(
+            "Queued · sent after the question is answered"
+        )
+        expect(queued.locator(".op-queued-action")).to_have_text("Interrupt and ask now")
+        page.wait_for_timeout(500)
+        assert ASK_RESULTS == []
+        expect(card).to_be_visible()
+        assert DELIVERED_PROMPTS == ["correct the orbit"]
+
+        card.locator(".op-option").first.click()
+        card.locator(".op-btn-primary").click()
+
+        expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
+            "after the question", timeout=10_000
+        )
+        expect(queued).to_have_count(0)
+        assert [type(result).__name__ for result in ASK_RESULTS] == ["PermissionResultAllow"]
+        assert DELIVERED_PROMPTS == ["correct the orbit", "use the slow correctors"]
+
+        page.close()
+
+
+def test_a_slash_command_sent_during_a_turn_stays_in_the_composer_with_its_reason(
+    tmp_path, chromium_browser
+):
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        _start_long_turn(page)
+
+        # A command with its argument: the suggestion list is closed, so Enter sends.
+        _send(page, "/compact keep the orbit data")
+
+        expect(page.locator(f"{_OP} .op-system")).to_have_text(
+            "A slash command runs between turns. Send it when the agent has finished."
+        )
+        expect(page.locator(f"{_OP} .op-input-area textarea")).to_have_value(
+            "/compact keep the orbit data"
+        )
+        expect(page.locator(_QUEUED)).to_have_count(0)
+        assert OBSERVED_PROMPTS == [_LONG]
+
+        page.close()
+
+
+def test_the_queue_survives_a_reload_and_shows_in_a_second_tab(tmp_path, chromium_browser):
+    """The queue is the session's: a reloaded tab and a second tab show it, and either takes back."""
+    with live_chat_server(tmp_path) as (base_url, _app):
+        context = chromium_browser.new_context()
+        page = _open_chat_page(context, base_url)
+        _start_long_turn(page)
+        _send(page, "and the tunes?")
+        expect(page.locator(f"{_QUEUED} .op-queued-text")).to_have_text("and the tunes?")
+        key = wait_for_pointer(page)
+
+        page.reload(wait_until="domcontentloaded")
+        wait_for_page_ready(page)
+        expect(page.locator(f"{_QUEUED} .op-queued-text")).to_have_text(
+            "and the tunes?", timeout=10_000
+        )
+        expect(page.locator(f"{_QUEUED} .op-queued-label")).to_have_text(
+            "Queued · sent after the current step"
+        )
+
+        second = _open_chat_page(context, base_url)
+        assert wait_for_pointer(second) == key
+        expect(second.locator(f"{_QUEUED} .op-queued-text")).to_have_text(
+            "and the tunes?", timeout=10_000
+        )
+
+        second.locator(f"{_QUEUED} .op-queued-remove").click()
+
+        expect(second.locator(f"{_OP} .op-input-area textarea")).to_have_value("and the tunes?")
+        expect(second.locator(_QUEUED)).to_have_count(0)
+        # The first tab hears of it on the feed.
+        expect(page.locator(_QUEUED)).to_have_count(0, timeout=10_000)
+        requests.post(f"{base_url}/__test__/release")
+        _wait_chat_idle(base_url)
+        assert DELIVERED_PROMPTS == [_LONG]
+
+        context.close()
+
+
+def _go_to_session(page: Page, key: str) -> None:
+    """Move this tab's console to the session *key*."""
+    page.evaluate(
+        "(key) => import('/static/js/session-pointer.js').then((m) => m.setPointer(key))", key
+    )
+    wait_for_pointer(page)
+
+
+def test_a_message_never_sent_is_kept_for_its_operator_alone(
+    tmp_path, chromium_browser, monkeypatch
+):
+    """A restart keeps a queued message, shown as not sent; another operator never sees it.
+
+    Each operator's web terminal runs as that operator, and the queue is stored
+    under the acting operator's own state directory.
+    """
+    # The rung that names who acts without moving the hub under a per-user path.
+    from osprey_connectors.identity import AUDIT_IDENTITY_ENV as acting
+
+    monkeypatch.setenv(acting, "alice")
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        _start_long_turn(page)
+        _send(page, "and the tunes?")
+        expect(page.locator(_QUEUED)).to_be_visible()
+        key = wait_for_pointer(page)
+        (item,) = requests.get(f"{base_url}/api/chat/{key}/queue").json()["items"]
+        page.close()
+    # The server went down with the message still queued.
+
+    monkeypatch.setenv(acting, "bob")
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        _go_to_session(page, key)
+        page.wait_for_timeout(700)
+        expect(page.locator(_QUEUED)).to_have_count(0)
+        assert requests.get(f"{base_url}/api/chat/{key}/queue").json() == {"items": []}
+        refused = requests.delete(f"{base_url}/api/chat/{key}/queue/{item['id']}")
+        assert refused.status_code == 404
+        page.close()
+
+    monkeypatch.setenv(acting, "alice")
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        _go_to_session(page, key)
+        held = page.locator(f'{_QUEUED}[data-state="held"]')
+        expect(held.locator(".op-queued-text")).to_have_text("and the tunes?", timeout=10_000)
+        expect(held.locator(".op-queued-label")).to_have_text("Not sent · the turn ended first")
+        expect(held.locator(".op-queued-action")).to_have_text("Send")
+
+        held.locator(".op-queued-remove").click()
+        expect(page.locator(f"{_OP} .op-input-area textarea")).to_have_value("and the tunes?")
+        assert requests.get(f"{base_url}/api/chat/{key}/queue").json() == {"items": []}
+        assert DELIVERED_PROMPTS == []
         page.close()
 
 
@@ -1186,5 +1445,217 @@ def test_replayed_turns_show_their_thinking_collapsed(tmp_path, chromium_browser
         expect(hidden).to_have_class(re.compile(r"\bempty\b"))
         expect(hidden.locator(".op-row-head")).to_be_disabled()
         expect(page.locator(f"{_OP} .op-tools")).to_have_count(0)
+
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# 13. An approval card is answered by its buttons alone
+# ---------------------------------------------------------------------------
+
+#: Per card kind: the prompt that raises it, the tool the agent asks for and its
+#: input, the card text an operator clicks to read or select, and the label of
+#: the button that allows.
+_APPROVALS = {
+    "tool": (
+        "set the corrector",
+        "mcp__controls__channel_write",
+        {"channel": "SR:C01:HCM1:SP", "value": 9.5},
+        ".op-card-input",
+        "Allow",
+    ),
+    "plan": (
+        "plan the correction",
+        "ExitPlanMode",
+        {"plan": "1. Read the orbit.\n2. Set the corrector."},
+        ".op-card-plan",
+        "Approve plan",
+    ),
+}
+
+
+def _arm_writes(tmp_path) -> None:
+    """Give the project the server is about to serve a render that allows writes.
+
+    Without one a channel write is refused by the tier and no card is raised.
+    """
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    (project / "config.yml").write_text("control_system:\n  writes: allowed\n", encoding="utf-8")
+
+
+def _raise_approval(page: Page, kind: str):
+    """Send the prompt whose turn asks for approval; return the pending card and its posts.
+
+    The posts list fills with the decision of every ``POST …/permission`` the
+    page sends from here on: the body without the id of the request it answers.
+    """
+    prompt, tool, tool_input, _text, _label = _APPROVALS[kind]
+    PLANS[prompt] = [
+        ("ask", tool, tool_input),
+        ("text", "after the approval"),
+        ("result",),
+    ]
+    posts: list[dict] = []
+
+    def note(request) -> None:
+        if request.method == "POST" and urlsplit(request.url).path.endswith("/permission"):
+            body = json.loads(request.post_data or "{}")
+            body.pop("request_id", None)
+            posts.append(body)
+
+    page.on("request", note)
+    _send(page, prompt)
+    card = page.locator(f'{_OP} .op-approval[data-state="pending"]')
+    expect(card).to_be_visible(timeout=10_000)
+    return card, posts
+
+
+def _expect_unanswered(page: Page, card, posts: list[dict]) -> None:
+    """The card is still waiting and the page has posted no answer."""
+    # Long enough for a keydown handler's fetch to leave the page.
+    page.wait_for_timeout(500)
+    assert posts == []
+    assert ASK_RESULTS == []
+    expect(card).to_be_visible()
+
+
+def _expect_allowed(page: Page, posts: list[dict]) -> None:
+    """One plain allow was posted, the agent got it, and the turn went on."""
+    expect(page.locator(f"{_OP} .op-entry.assistant").last).to_contain_text(
+        "after the approval", timeout=10_000
+    )
+    assert posts == [{"allow": True}]
+    assert [type(result).__name__ for result in ASK_RESULTS] == ["PermissionResultAllow"]
+
+
+def _focused(page: Page) -> str:
+    """The focused element, as its tag and — for a button — its label."""
+    return page.evaluate(
+        """() => {
+          const el = document.activeElement;
+          if (!el) return '';
+          return el.tagName === 'BUTTON' ? `BUTTON ${el.textContent.trim()}` : el.tagName;
+        }"""
+    )
+
+
+#: Per card kind: what the queued row reads while that card waits, and its button.
+_QUEUED_BEHIND = {
+    "tool": ("Queued · sent after the decision on the card", "Deny and send"),
+    "plan": ("Queued · sent after the decision on the plan", "Keep planning and send"),
+}
+
+
+@pytest.mark.parametrize("kind", ["tool", "plan"])
+def test_a_message_queued_behind_an_approval_is_sent_after_the_decision(
+    tmp_path, chromium_browser, kind
+):
+    """The queued row says what holds it; its button denies the card, by name, and sends."""
+    label, action = _QUEUED_BEHIND[kind]
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        # The answer stays open until the release, so what is read is the live log.
+        PLANS["use the slow correctors"] = [("text", "on it"), ("wait",), ("result",)]
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+
+        _send(page, "use the slow correctors")
+        queued = page.locator(f"{_OP} .op-queued")
+        expect(queued.locator(".op-queued-label")).to_have_text(label)
+        expect(queued.locator(".op-queued-action")).to_have_text(action)
+        _expect_unanswered(page, card, posts)
+        assert DELIVERED_PROMPTS == [_APPROVALS[kind][0]]
+
+        queued.locator(".op-queued-action").click()
+
+        expect(queued).to_have_count(0, timeout=10_000)
+        expect(page.locator(f"{_OP} .op-entry.operator").last).to_have_text(
+            "use the slow correctors", timeout=10_000
+        )
+        # The card was declined by the interrupt, never allowed.
+        assert posts == []
+        assert [type(result).__name__ for result in ASK_RESULTS] == ["PermissionResultDeny"]
+        assert DELIVERED_PROMPTS == [_APPROVALS[kind][0], "use the slow correctors"]
+        requests.post(f"{base_url}/__test__/release")
+        _wait_chat_idle(base_url)
+
+        page.close()
+
+
+@pytest.mark.parametrize("kind", ["tool", "plan"])
+def test_enter_on_an_approval_card_answers_nothing(tmp_path, chromium_browser, kind):
+    """Enter with focus on the card or its text posts no answer; a click on Allow does.
+
+    An operator who clicks the card's text to read or select it has moved focus
+    to the card. What they type next, and the Enter that ends it, is not a
+    decision.
+    """
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+        _prompt, _tool, _input, text, label = _APPROVALS[kind]
+
+        card.locator(text).click()
+        assert _focused(page) == "SECTION"
+        page.keyboard.type("no wait")
+        page.keyboard.press("Enter")
+        _expect_unanswered(page, card, posts)
+
+        card.get_by_role("button", name=label, exact=True).click()
+        _expect_allowed(page, posts)
+
+        page.close()
+
+
+@pytest.mark.parametrize("kind", ["tool", "plan"])
+def test_enter_in_the_composer_leaves_a_pending_approval_unanswered(
+    tmp_path, chromium_browser, kind
+):
+    """A card that appears while the operator types takes no focus and no Enter.
+
+    Focus stays in the composer, so the message typed there is queued and the
+    card keeps waiting.
+    """
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+
+        assert _focused(page) == "TEXTAREA"
+        _send(page, "yes go ahead")
+        expect(page.locator(f"{_OP} .op-queued")).to_be_visible()
+        _expect_unanswered(page, card, posts)
+        assert _focused(page) == "TEXTAREA"
+
+        page.close()
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("tool", "Enter"), ("tool", "Space"), ("plan", "Enter")],
+)
+def test_allow_button_answers_from_the_keyboard(tmp_path, chromium_browser, kind, key):
+    """Tab reaches the card's buttons in visual order, and the focused Allow allows."""
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        card, posts = _raise_approval(page, kind)
+        _prompt, _tool, _input, text, label = _APPROVALS[kind]
+        buttons = card.locator("button").all_inner_texts()
+        assert buttons[-1] == label
+
+        # From the card, Tab walks its buttons in order and ends on Allow.
+        card.locator(text).click()
+        walked = []
+        for _ in buttons:
+            page.keyboard.press("Tab")
+            walked.append(_focused(page))
+        assert walked == [f"BUTTON {name}" for name in buttons]
+        assert posts == []
+
+        page.keyboard.press(key)
+        _expect_allowed(page, posts)
 
         page.close()

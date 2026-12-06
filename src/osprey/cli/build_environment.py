@@ -917,7 +917,8 @@ class _ProjectVenvPlan(NamedTuple):
     ``extra_deps`` is the list the record and the rendered Dockerfile carry, a
     deployment package by its distribution name; ``install_deps`` is the same
     list as the venv installs it, each deployment package bound to its built
-    wheel. ``None`` means the two spellings coincide.
+    wheel, followed by the CANOPY wheels the build staged. ``None`` means the
+    two spellings coincide.
     """
 
     base_python: Path | None
@@ -982,6 +983,7 @@ def _plan_project_venv(
     *,
     install: bool,
     listed_kinds: Mapping[str, str] | None = None,
+    staged_wheels: Sequence[Path] = (),
 ) -> _ProjectVenvPlan:
     """Judge the project environment's inputs without writing anything.
 
@@ -1013,6 +1015,12 @@ def _plan_project_venv(
     ``listed_kinds`` is what a caller that builds no wheel hands in for
     ``deployment_packages``: the kinds the listed packages' project files
     declare (:func:`osprey_facility.kinds.listed_kinds`).
+
+    ``staged_wheels`` are the CANOPY wheels ``pre_build`` staged
+    (:func:`osprey.integrations.canopy.stage.staged_wheels`). The venv installs
+    them in the same resolve, so a host ``osprey web`` can run the panel; they
+    stay out of ``extra_deps``, because an image installs the same pair from
+    its context root.
     """
     import sys
 
@@ -1069,6 +1077,11 @@ def _plan_project_venv(
         if packages
         else None
     )
+    if staged_wheels:
+        install_deps = [
+            *(extra_deps if install_deps is None else install_deps),
+            *(str(wheel) for wheel in staged_wheels),
+        ]
     refuse_unshipped_kinds(extra_deps, listed=listed_kinds)
     refuse_unshipped_apps(extra_deps, listed_installed(profile.apps or {}))
 

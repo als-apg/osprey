@@ -369,3 +369,103 @@ def test_publishing_only_changes_serves_what_a_full_publish_serves(
         assert udf_served == udf_now
         assert corrector in posted
         assert len(posted) < len(out), f"pass {step} posted every channel it read"
+
+
+#: A current of the demo ring's first focusing quadrupole at which the ring
+#: has no closed orbit.
+UNSTABLE_CURRENT = 712.2
+
+
+def _ring_names(view: Any, served: dict[str, Any]) -> tuple[str, str, str]:
+    """The built ring's first focusing quadrupole setpoint, a monitor reading and its status."""
+    solves = {
+        model.name: ((model.settings or {}).get("pyat") or {}).get("solve", "periodic")
+        for model in view.physics_models()
+    }
+    for model, status in sorted(view.status_addresses().items()):
+        if solves[model] != "periodic":
+            continue
+        quadrupoles = sorted(
+            name
+            for name in served
+            if name.startswith(f"{model}:MAG:QF:") and view.channel(name).writable
+        )
+        monitors = sorted(
+            name
+            for name in served
+            if name.startswith(f"{model}:DIAG:BPM:") and name.endswith(":POSITION:X")
+        )
+        if served.get(status) == "ok" and quadrupoles and monitors:
+            return quadrupoles[0], monitors[0], status
+    raise AssertionError("the demo serves no built ring with a quadrupole and a monitor")
+
+
+def test_a_put_that_loses_the_closed_orbit_is_posted_alarmed_and_cleared_by_the_next_good_pass(
+    built_demo: BuiltProject,
+) -> None:
+    """What the write passes post while a load passes through a state with no closed orbit.
+
+    Each pass is what the runner does with a put: one ``set``, one read of
+    the roster, the composite's severity, and the post narrowed by
+    ``changed_outputs``. ``served`` and ``udf_served`` are what a client
+    holds after each post.
+    """
+    pytest.importorskip("at")
+    from osprey_connectors.simulation.composite import Composite
+    from osprey_connectors.simulation.view import SimulatorView
+
+    view = SimulatorView.of_render(built_demo.build_dir)
+    clock = _Clock(1_760_000_000.0)
+    composite = Composite(view, model_log=False, clock=clock)
+    periodic = periodic_addresses(view)
+    roster = [name for name in composite.supported_variables if name not in periodic]
+    served: dict[str, Any] = dict(composite.get(roster))
+    quadrupole, monitor, status = _ring_names(view, served)
+    udf_served = _undefined(composite, roster)
+    held = served[quadrupole]
+    assert udf_served == frozenset() and served[status] == "ok"
+
+    def write_pass(values: dict[str, float]) -> dict[str, Any]:
+        nonlocal udf_served
+        clock.now += 0.5
+        composite.set(values)
+        out = composite.get(roster)
+        udf_now = _undefined(composite, roster)
+        posted = changed_outputs(out, served, frozenset(values), udf_now, udf_served)
+        served.update(posted)
+        udf_served = (udf_served - set(posted)) | (udf_now & set(posted))
+        assert udf_served == udf_now
+        return posted
+
+    # The put lands: the setpoint is posted as written and carries no condition.
+    lost = write_pass({quadrupole: UNSTABLE_CURRENT})
+    assert lost[quadrupole] == UNSTABLE_CURRENT
+    assert quadrupole not in udf_served
+    # The reading is posted with no value and with the undefined condition.
+    assert math.isnan(lost[monitor])
+    assert monitor in udf_served
+    # Every reading a client now holds as NaN carries the condition: no bare NaN.
+    bare = [
+        name
+        for name in roster
+        if isinstance(served[name], float) and math.isnan(served[name]) and name not in udf_served
+    ]
+    assert bare == []
+    # The status channel is posted with the reason.
+    reason = lost[status]
+    assert reason != "ok" and "one-turn" in reason
+
+    # The middle of the load: a further put is taken, and the alarm stays.
+    correctors = [name for name in roster if ":HCM:" in name and view.channel(name).writable]
+    middle = write_pass({correctors[0]: 0.5})
+    assert middle[correctors[0]] == 0.5
+    assert monitor in udf_served and math.isnan(served[monitor])
+    assert served[status] == reason
+
+    # The next good pass clears it: value, condition and status.
+    write_pass({correctors[0]: 0.0})
+    good = write_pass({quadrupole: held})
+    assert math.isfinite(good[monitor])
+    assert udf_served == frozenset()
+    assert good[status] == "ok"
+    assert [name for name in roster if not same_value(served[name], composite.get(name))] == []

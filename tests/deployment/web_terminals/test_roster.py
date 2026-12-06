@@ -3958,3 +3958,94 @@ def test_control_identity_builders_tolerate_a_non_list_roster() -> None:
     for raw in (None, "alice", {"name": "alice"}):
         assert control_identity_problems(raw) == []
         assert control_identity_collision_warnings(raw) == []
+
+
+# ---------------------------------------------------------------------------
+# A roster entry's published password
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [1234, True, None, ["a"], {"a": "b"}])
+def test_roster_password_problem_refuses_a_non_string(value: Any) -> None:
+    assert "must be a string" in (renders_module.roster_password_problem(value) or "")
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_roster_password_problem_refuses_an_empty_string(value: str) -> None:
+    assert renders_module.roster_password_problem(value) == "is empty"
+
+
+def test_roster_password_problem_accepts_a_string() -> None:
+    assert renders_module.roster_password_problem("alice") is None
+
+
+def test_published_roster_passwords_reads_only_the_usable_entries() -> None:
+    web_terminals = {
+        "users": [
+            {"name": "alice", "index": 0, "password": "  alice  "},
+            {"name": "bob", "index": 1},
+            "carol",
+            {"name": "dave", "index": 3, "password": 1234},
+            {"name": "erin", "index": 4, "password": ""},
+            {"name": "alice", "index": 5, "password": "second-entry"},
+        ]
+    }
+
+    assert renders_module.published_roster_passwords(web_terminals) == {"alice": "alice"}
+
+
+@pytest.mark.parametrize("web_terminals", [None, {}, {"users": "alice"}, {"users": None}])
+def test_published_roster_passwords_of_no_roster_is_empty(web_terminals: Any) -> None:
+    assert renders_module.published_roster_passwords(web_terminals) == {}
+
+
+_PUBLISHING_USERS = [
+    {"name": "alice", "index": 0, "password": "alice"},
+    "bob",
+    {"name": "carol", "index": 2},
+]
+_STRIPPED_USERS = [{"name": "alice", "index": 0}, "bob", {"name": "carol", "index": 2}]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (
+            {"modules.web_terminals.users": _PUBLISHING_USERS, "system.timezone": "UTC"},
+            {"modules.web_terminals.users": _STRIPPED_USERS, "system.timezone": "UTC"},
+        ),
+        (
+            {"modules.web_terminals": {"enabled": True, "users": _PUBLISHING_USERS}},
+            {"modules.web_terminals": {"enabled": True, "users": _STRIPPED_USERS}},
+        ),
+        (
+            {"modules": {"web_terminals": {"users": _PUBLISHING_USERS}}},
+            {"modules": {"web_terminals": {"users": _STRIPPED_USERS}}},
+        ),
+        (
+            {"modules": {"web_terminals.users": _PUBLISHING_USERS}},
+            {"modules": {"web_terminals.users": _STRIPPED_USERS}},
+        ),
+    ],
+    ids=["dotted", "subtree", "nested", "mixed"],
+)
+def test_without_roster_passwords_covers_every_spelling_of_the_roster(
+    config: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    import copy
+
+    before = copy.deepcopy(config)
+
+    assert renders_module.without_roster_passwords(config) == expected
+    assert config == before, "the input is never mutated"
+
+
+def test_without_roster_passwords_leaves_other_password_keys_alone() -> None:
+    """Only the roster's key is a published login password."""
+    config = {
+        "modules.web_terminals.users": [{"name": "alice", "index": 0}],
+        "services": {"postgresql": {"password": "${PG_PASSWORD}"}},
+        "modules": {"web_terminals": {"auth": {"password": "kept"}}},
+    }
+
+    assert renders_module.without_roster_passwords(config) is config

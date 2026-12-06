@@ -114,20 +114,33 @@ def _dist_info(site: Path, dist: str, version: str, module: str) -> None:
     (info / "entry_points.txt").write_text(f"[{ENGINE_GROUP}]\n{ENGINE} = {module}\n")
 
 
+#: The fixture's two installs, in the order they stand on the path.
+_INSTALLS = ("first", "second")
+
+
 @pytest.fixture(scope="module")
 def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Two installed distributions, both registering ``ehfix``."""
+    """Two installed distributions, both registering ``ehfix``.
+
+    Each has a path entry of its own. Entry points come in path order and,
+    within one directory, in the order the filesystem lists it — which no
+    test can fix. Two entries make ``ehfix-a`` first on every machine.
+    """
     root = tmp_path_factory.mktemp("engine_host_site")
-    (root / "ehfix_engine.py").write_text(ENGINE_SOURCE)
-    (root / "ehfix_engine_b.py").write_text(ENGINE_SOURCE)
-    _dist_info(root, "ehfix-a", "1.0", "ehfix_engine")
-    _dist_info(root, "ehfix-b", "2.0", "ehfix_engine_b")
+    first, second = (root / name for name in _INSTALLS)
+    first.mkdir()
+    second.mkdir()
+    (first / "ehfix_engine.py").write_text(ENGINE_SOURCE)
+    (second / "ehfix_engine_b.py").write_text(ENGINE_SOURCE)
+    _dist_info(first, "ehfix-a", "1.0", "ehfix_engine")
+    _dist_info(second, "ehfix-b", "2.0", "ehfix_engine_b")
     return root
 
 
 def _env(site: Path) -> dict[str, str]:
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [env.get("PYTHONPATH")])])
+    installs = [str(site / name) for name in _INSTALLS]
+    env["PYTHONPATH"] = os.pathsep.join([*installs, *filter(None, [env.get("PYTHONPATH")])])
     return env
 
 

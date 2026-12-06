@@ -1713,10 +1713,15 @@ match ``^[A-Z_][A-Z0-9_]*$``.
 the profile starts with them in force. Seeding is append-only: a value already
 in the file — set by the operator, or minted by a deploy — always wins, and
 later ``init`` runs never rewrite one. Declare a default only for a value the
-profile's author can honestly choose for every deployment (the
-``demo`` preset's login passwords, say); values a *site*
+profile's author can honestly choose for every deployment; values a *site*
 should share across hosts belong in ``.env.shared``, which is committed with
 the repository and read by every host (see :ref:`deployment-env-chain`).
+
+A login password is not such a default. A web-terminal login's published
+starting password is declared as ``password:`` on its roster entry (see
+:doc:`/how-to/web-terminal/multi-user/login`), and ``osprey build`` and
+``osprey validate`` refuse a profile that declares an ``OSPREY_AUTH_PW_<USER>``
+here.
 
 
 Dependencies

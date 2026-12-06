@@ -141,8 +141,8 @@ describe('the provider list', () => {
       ],
     });
     typeQuery('t');
-    expect(headings()).toEqual(['CANOPY', 'Sessions', 'Artifacts']);
-    expect(labelsOf('canopy')).toEqual(['Open screen GTLView']);
+    expect(headings()).toEqual(['Screens', 'Sessions', 'Artifacts']);
+    expect(labelsOf('screens')).toEqual(['Open screen GTLView']);
     expect(labelsOf('sessions')).toEqual(['Beam tuning']);
     expect(labelsOf('artifacts')).toEqual(['orbit.png']);
   });

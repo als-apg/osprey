@@ -94,6 +94,7 @@ from osprey.deployment.web_terminals.render_naming import (
     RENDER_KIND_TIER,
     RENDERS_KEY,
 )
+from osprey.deployment.web_terminals.roster import without_roster_passwords
 from osprey.facility.settings import FACILITY_SETTINGS
 from osprey.port_layout import DEFAULT_PORT_BASE
 from osprey.profiles.providers import load_provider_catalog
@@ -447,6 +448,9 @@ def test_preset_values_reach_the_render_unchanged(
             # preset lists comes first and unchanged.
             assert render[key][: len(value)] == value, key
             continue
+        if key == "modules.web_terminals.users":
+            # A published password is a deploy input, read from the profile.
+            value = without_roster_passwords({key: value})[key]
         assert render[key] == value, f"{directory}: {key}: preset {value!r}, render {render[key]!r}"
 
 

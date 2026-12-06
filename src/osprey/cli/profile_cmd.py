@@ -1126,12 +1126,14 @@ def _write_secret_channel(
     provider keys (``exported``) and/or the profile's own ``env.defaults``
     values: an empty secrets file reads as a configured one, and ``cp
     .env.example .env`` is the honest starting point when there is nothing to
-    seed.
+    seed. The one exception is a profile whose roster publishes a login's
+    starting password (the ``demo`` preset): it is written to come up without a
+    hand edit, so it gets a ``.env`` holding only the file's header.
 
     ``env.defaults`` values are seeded as real starting values, under their own
     banner (:data:`PROFILE_DEFAULTS_ENV_BANNER`), because a preset declares one
     for exactly the deployments that should come up working without a hand
-    edit — a demo login password, say. The append-only writer keeps every
+    edit. The append-only writer keeps every
     later authority intact: a value the operator has already set (or that
     ``osprey up`` minted) always wins over the declared default.
 
@@ -1148,7 +1150,7 @@ def _write_secret_channel(
     Returns:
         Profile-relative names of the files written, for the caller's summary.
     """
-    from osprey.deployment.dotenv import append_profile_env
+    from osprey.deployment.dotenv import ENV_LOCAL_BANNER, append_profile_env, atomic_write
 
     from .templates.scaffolding import (
         provider_api_key_entries,
@@ -1209,7 +1211,27 @@ def _write_secret_channel(
         if _PROFILE_ENV_FILENAME not in written:
             written.append(_PROFILE_ENV_FILENAME)
 
+    if _PROFILE_ENV_FILENAME not in written and _publishes_a_login(resolved.config):
+        # Nothing to seed, but nothing missing either: every login already has
+        # its password, so the deployment starts as written.
+        env_path = target / _PROFILE_ENV_FILENAME
+        if not env_path.exists():
+            atomic_write(env_path, ENV_LOCAL_BANNER)
+            written.append(_PROFILE_ENV_FILENAME)
+
     return written
+
+
+def _publishes_a_login(config: Mapping[str, Any]) -> bool:
+    """Whether any roster entry of this profile publishes a starting password."""
+    from osprey.deployment.web_terminals.roster import published_roster_passwords
+
+    from .build_profile_emit import effective_web_terminals
+
+    try:
+        return bool(published_roster_passwords(effective_web_terminals(config)))
+    except Exception:  # an unreadable roster is reported by the checks that own it
+        return False
 
 
 def _unreadable_access_problems(config: Mapping[str, Any]) -> list[str]:

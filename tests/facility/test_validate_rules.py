@@ -838,6 +838,8 @@ class TestValueRules:
             ({"value_type": "waveform"}, "needs `shape`"),
             ({"value_type": "waveform", "shape": [0]}, "needs `shape`"),
             ({"value_type": "int", "shape": [2]}, "a int channel carries `shape`"),
+            ({"value_type": "string", "shape": [2, 2]}, "`shape` is not one int above 0"),
+            ({"value_type": "string", "shape": [0]}, "`shape` is not one int above 0"),
             ({"value_type": "int", "precision": 2}, "a int channel carries `precision`"),
             ({"precision": -1}, "`precision` is not an int from 0 to 17"),
             ({"precision": 18}, "`precision` is not an int from 0 to 17"),
@@ -853,6 +855,8 @@ class TestValueRules:
             "waveform-no-shape",
             "waveform-zero-dim",
             "shape-on-int",
+            "string-two-dims",
+            "string-zero-length",
             "precision-on-int",
             "precision-negative",
             "precision-above-17",
@@ -863,6 +867,23 @@ class TestValueRules:
     ) -> None:
         error = _rule(tmp_path, _with_channels({"id": "T", **channel}), "value-invalid")
         assert detail in error.detail
+
+    def test_a_channel_named_as_the_value_field_of_a_record_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        error = _rule(tmp_path, _with_channels({"id": "T.VAL"}), "value-invalid")
+        assert error.detail == "the address ends in `.VAL`, the value field of the record before it"
+        assert error.remedy == "state the record; its value field is served with it"
+
+    def test_the_value_field_of_a_stated_record_is_refused_too(self, tmp_path: Path) -> None:
+        files = _with_channels({"id": "T"}, {"id": "T.VAL"})
+        error = _rule(tmp_path, files, "value-invalid")
+        assert error.record_id == "T.VAL"
+
+    @pytest.mark.parametrize("address", ["T.DESC", "T.HIGH", "T.VALUE", "TVAL", "T.VAL.X"])
+    def test_another_field_name_is_a_channel_of_its_own(self, tmp_path: Path, address: str) -> None:
+        result = _run(tmp_path, _with_channels({"id": address}))
+        assert result.ok, _lines(result)
 
     def test_a_precision_of_17_is_accepted(self, tmp_path: Path) -> None:
         assert _run(tmp_path, _with_channels({"id": "T", "precision": 17})).ok
@@ -971,6 +992,8 @@ class TestValueRules:
             ({"value_type": "bool"}, "MAYBE"),
             ({"value_type": "enum", "options": ["A", "B"]}, 5),
             ({"value_type": "string"}, 1),
+            ({"value_type": "string"}, "s" * 40),
+            ({"value_type": "string", "shape": [8]}, "s" * 8),
             ({"value_type": "waveform", "shape": [2]}, [1.0, 2.0, 3.0]),
         ],
         ids=[
@@ -980,6 +1003,8 @@ class TestValueRules:
             "bool-label",
             "enum-index",
             "string",
+            "short-text-too-long",
+            "long-text-too-long",
             "waveform",
         ],
     )
@@ -1001,6 +1026,19 @@ class TestValueRules:
         ]
         seeds = {"I": {"nominal": 3.0}, "E": {"nominal": 1}, "W": {"nominal": [[1, 2], [3, 4]]}}
         assert _run(tmp_path, _with_channels(*channels, **{"simulation/seeds.yaml": seeds})).ok
+
+    def test_a_text_that_fits_its_channel_builds_and_the_view_carries_the_length(
+        self, tmp_path: Path
+    ) -> None:
+        channels = [
+            {"id": "S", "value_type": "string"},
+            {"id": "L", "value_type": "string", "shape": [64]},
+        ]
+        seeds = {"S": {"nominal": "s" * 39}, "L": {"nominal": "s" * 63}}
+        result = _run(tmp_path, _with_channels(*channels, **{"simulation/seeds.yaml": seeds}))
+        assert result.ok, _lines(result)
+        shapes = {c["id"]: c.get("shape") for c in result.validated.document["channels"]}
+        assert (shapes["S"], shapes["L"]) == (None, [64])
 
     def test_limit_bounds_on_a_non_numeric_channel(self, tmp_path: Path) -> None:
         limits = {

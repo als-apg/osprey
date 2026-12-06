@@ -969,3 +969,89 @@ def test_a_model_naming_no_engine_is_unchanged_by_a_bound_route() -> None:
         routed = _kinds(document)
 
     assert routed == today
+
+
+# --- the machine a block is held against --------------------------------------------
+
+
+def _with_slice_factors(document: dict[str, Any]) -> dict[str, Any]:
+    """A copy of ``document`` whose SR model states a magnet's own factor twice.
+
+    One quadrupole gives 2 % more than its design, and both halves of one
+    split corrector give 10 % more.
+    """
+    factored = copy.deepcopy(document)
+    writes = [
+        record for record in _model(factored, "SR")["wiring"] if record.get("direction") == "write"
+    ]
+    quadrupole = next(
+        record
+        for record in writes
+        if record.get("engine") == {"attribute": "PolynomB", "index": 1} and "element" in record
+    )
+    quadrupole["slices"] = [{"element": quadrupole.pop("element"), "factor": 1.02}]
+    corrector = next(
+        record
+        for record in writes
+        if (record.get("engine") or {}).get("attribute") == "KickAngle" and record.get("slices")
+    )
+    for piece in corrector["slices"]:
+        piece["factor"] = 1.1
+    return factored
+
+
+def _model_values(block: Block) -> list[tuple[str, str, float]]:
+    return [
+        (entry.monitor_address, entry.actuator_address, entry.model_value)
+        for entry in block.entries
+    ]
+
+
+def test_a_model_derived_block_is_held_against_the_machine_as_designed(
+    synthetic: Path, synthetic_blocks: tuple[Block, ...]
+) -> None:
+    """A block computed from the deck says nothing of what each magnet makes of it."""
+    facility = _facility(synthetic)
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
+    factored = _with_slice_factors(document)
+
+    blocks = compare(facility, factored, _model(factored, "SR"))
+
+    assert {block.origin for block in blocks} == {"model"}
+    assert [_model_values(block) for block in blocks] == [
+        _model_values(block) for block in synthetic_blocks
+    ]
+    assert _line(*blocks) == SYNTHETIC_LINE
+
+
+def test_a_measured_block_is_held_against_the_machine_as_wired(
+    synthetic: Path, synthetic_blocks: tuple[Block, ...], tmp_path: Path
+) -> None:
+    """Of one export, the measured block takes the factors and the computed ones do not."""
+    repo = tmp_path / "synthetic"
+    shutil.copytree(synthetic, repo)
+    facility = _facility(repo)
+    path = facility / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    response["blocks"][0]["origin"] = "measured"
+    path.write_text(json.dumps(response), encoding="utf-8")
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
+    factored = _with_slice_factors(document)
+
+    plain = compare(facility, document, _model(document, "SR"))
+    blocks = compare(facility, factored, _model(factored, "SR"))
+
+    assert [block.origin for block in blocks] == ["measured", "model", "model", "model"]
+    assert [_model_values(block) for block in plain] == [
+        _model_values(block) for block in synthetic_blocks
+    ]
+    measured, designed = _model_values(blocks[0]), _model_values(plain[0])
+    assert len(measured) == len(designed) > 0
+    assert all(
+        not math.isclose(wired[2], design[2], rel_tol=1e-4)
+        for wired, design in zip(measured, designed, strict=True)
+        if abs(design[2]) > blocks[0].entries[0].floor
+    )
+    assert [_model_values(block) for block in blocks[1:]] == [
+        _model_values(block) for block in plain[1:]
+    ]

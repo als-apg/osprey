@@ -209,9 +209,14 @@ status says whether the bunch could not be set up or an unexpected error was
 raised, and the cause is logged. Its
 outputs refresh ``event`` and its settings ``pass``. Tracking runs inside the
 advance and holds the serving loop for its length, a read answering from the
-last post meanwhile. Such a ring without a closed orbit, as with its RF
-off, keeps serving with its orbit readings NaN, where any other periodic ring
-refuses the write. Wiring a ring is in :ref:`va-turn-by-turn`.
+last post meanwhile. Wiring a ring is in :ref:`va-turn-by-turn`.
+
+A periodic ring without a closed orbit, as with its RF off or in the middle
+of a load whose settings are stable only together, keeps serving: every write
+lands, the readings that have no value read NaN with the ``udf`` condition,
+and the model's status channel carries the solve's reason until a write
+brings the closed orbit back. A turn-by-turn ring is built to serve in that
+state, so its status stays ``ok`` and only the readings carry the condition.
 
 Model inputs
 ============

@@ -2055,10 +2055,12 @@ jobs:
     - name: Run Dockerfile agent E2E
       timeout-minutes: 25
       env:
-        OSPREY_E2E_PIP_SPEC: git+https://github.com/${{ github.repository }}.git@${{ github.event.pull_request.head.sha || github.sha }}
         ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
+        # As in dockerfile-e2e: the image installs the commit this job checked out.
+        checked_out=$(git rev-parse HEAD)
+        export OSPREY_E2E_PIP_SPEC="git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git@${checked_out}"
         uv run pytest tests/e2e/test_dockerfile_agent_e2e.py -v --tb=short \
           -p no_skips --no-skips-message "✅ the Dockerfile agent turn ran; nothing skipped"
 
@@ -2082,9 +2084,13 @@ jobs:
 
     - name: Run Dockerfile E2E
       timeout-minutes: 25
-      env:
-        OSPREY_E2E_PIP_SPEC: git+https://github.com/${{ github.repository }}.git@${{ github.event.pull_request.head.sha || github.sha }}
-      run: uv run pytest tests/e2e/test_dockerfile_e2e.py -v --tb=short
+      # The image installs the commit this job checked out (on a pull request, the merge with the base),
+      # read from the tree and not from the event: the module builds a wheel from the tree and lays it
+      # over the image's dependencies, and a pin that only one of the two holds fails that install.
+      run: |
+        checked_out=$(git rev-parse HEAD)
+        export OSPREY_E2E_PIP_SPEC="git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git@${checked_out}"
+        uv run pytest tests/e2e/test_dockerfile_e2e.py -v --tb=short
 
     # The proxied build is proven from the proxy's access log, not the build's exit status: this
     # runner has open egress.

@@ -2050,15 +2050,16 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         _plain(update("records/channels.yaml", 2, options=["A", "B"])),
         (
             "facility: value-invalid: channel BPM1:X — a float channel carries `options`; fix: "
-            "state `options` only on bool and enum channels and `shape` only on waveforms"
+            "state `options` only on bool and enum channels, and `shape` only on waveforms and on "
+            "a string channel that holds long text"
         ),
     ),
     "value_invalid__shape_presence": (
         _plain(append("records/channels.yaml", {"id": "T", "value_type": "waveform"})),
         (
             "facility: value-invalid: channel T — a waveform channel needs `shape`, a list of "
-            "positive ints; fix: state `options` only on bool and enum channels and `shape` only "
-            "on waveforms"
+            "positive ints; fix: state `options` only on bool and enum channels, and `shape` only "
+            "on waveforms and on a string channel that holds long text"
         ),
     ),
     "value_invalid__motion_non_float": (
@@ -2217,7 +2218,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
         ),
         (
             "facility: value-invalid: channel T — an enum channel has fewer than 2 `options`; "
-            "fix: state `options` only on bool and enum channels and `shape` only on waveforms"
+            "fix: state `options` only on bool and enum channels, and `shape` only on waveforms "
+            "and on a string channel that holds long text"
         ),
     ),
     "value_invalid__linear_wired": (

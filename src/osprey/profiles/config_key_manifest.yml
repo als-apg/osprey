@@ -4515,9 +4515,11 @@ keys:
     note: >-
       The roster, as a LIST — one entry per terminal. A list has no dotted paths
       below it, so the per-entry keys (`name`, `index`, `tier`,
-      `display_name`, `control_identity`) never enter the union and carry no
-      entries here; they are normalized by one function, which is what the
-      evidence anchors on.
+      `display_name`, `control_identity`, `password`) never enter the union and
+      carry no entries here; they are normalized by one function, which is what
+      the evidence anchors on. `password`, a login's published starting
+      password, is the one key no rendered config carries: `osprey up` reads it
+      from the profile and stores its hash in `.env.auth`.
     default: []
 
 # ---------------------------------------------------------------------------

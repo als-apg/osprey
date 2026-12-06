@@ -769,8 +769,8 @@ def _launch_panel_server(app: FastAPI, key: str) -> None:
 #: Onboarding-tour invite policy (``web.tour``, per-user override via the
 #: ``OSPREY_WEB_TOUR`` environment variable — the ``web.theme`` /
 #: ``OSPREY_WEB_THEME`` shape, so a roster can arm the invite per user).
-#: ``once``: the invite shows until this browser dismisses it ("Don't show
-#: this again", or completing the tour). ``always``: the invite shows on
+#: ``once``: the invite shows until this browser answers it (Skip, or
+#: taking the tour). ``always``: the invite shows on
 #: every load and offers no permanent dismissal — the shared read-only
 #: screen case. ``never``: no automatic invite; the tour stays reachable
 #: from the sidebar's More menu and the command palette.
@@ -1795,12 +1795,12 @@ def _create_lifespan(
             # Mark the render trusted for Claude Code, as the container entrypoint
             # does before the server starts: an untrusted render has the CLI drop
             # its permissions.allow list, sending every read-only tool to the
-            # approval card. Only this render's path, and no other first-run key.
+            # approval card. Only the directory the CLI reads this render's trust
+            # from, and no other first-run key.
             from osprey.agent_runner.claude_state import seed_workspace_trust
 
             try:
-                if seed_workspace_trust(Path(app.state.project_cwd)):
-                    logger.info("Marked %s trusted for Claude Code", app.state.project_cwd)
+                seed_workspace_trust(Path(app.state.project_cwd))
             except Exception as exc:  # never block startup on this
                 logger.warning(
                     "Could not mark %s trusted for Claude Code (%s); its allow list will not apply",
@@ -2772,7 +2772,7 @@ def run_web(
     from uvicorn.main import STARTUP_FAILURE
 
     from osprey.interfaces._log_offload import rendering_logs_off_thread
-    from osprey.interfaces._serving import listening_socket
+    from osprey.interfaces._serving import DRAIN_TIMEOUT_S, listening_socket
 
     owned = sock is None
     if sock is None:
@@ -2785,9 +2785,16 @@ def run_web(
         )
         # No permessage-deflate on the browser leg: the panel relay forwards frames
         # it would otherwise inflate and re-deflate, on the operator's own host.
+        # Every open page holds an event stream that never ends on its own, so
+        # SIGTERM (`osprey web stop`) ends the server only with a drain bound.
         server = uvicorn.Server(
             uvicorn.Config(
-                app, host=host, port=port, log_level="info", ws_per_message_deflate=False
+                app,
+                host=host,
+                port=port,
+                log_level="info",
+                ws_per_message_deflate=False,
+                timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
             )
         )
         # The event loop logs; a listener thread draws. A record that is slow

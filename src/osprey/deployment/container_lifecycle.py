@@ -3174,11 +3174,10 @@ def _profile_document(repo_root: Path | str) -> dict:
     """This deployment's profile as THIS host builds it, or an empty mapping.
 
     The one tolerant reader behind every deploy-time probe that asks the profile
-    a question (:func:`pinned_env_keys`, :func:`_required_env_problems`). Read
-    off the repo's own file rather than the preset it was materialized from, for
-    the same reason
-    :func:`osprey.deployment.web_terminals.auth_credentials._profile_env_defaults`
-    does: only the repo's file is honestly "what this deployment declared". No
+    a question (:func:`pinned_env_keys`, :func:`_required_env_problems`,
+    :func:`osprey.deployment.web_terminals.auth_credentials.published_passwords`).
+    Read off the repo's own file rather than the preset it was materialized
+    from: only the repo's file is honestly "what this deployment declared". No
     ``extends:`` chain is resolved, because an emitted profile is already flat
     and a deployment root that hand-writes one keeps its parent's declarations
     unread.

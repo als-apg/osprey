@@ -78,6 +78,14 @@ resolve against them, and no file outside the layer's directory changes. Every
 refusal prints one ``source-invalid`` line on stderr, and the verb then writes
 no layer file and exits 1.
 
+``osprey facility export mml --ring R --mode M [--part P ...] --out DIR`` writes a
+Middle Layer configuration generated from the model by
+:func:`osprey_facility.layers.mml.configuration.export_configuration`: part A
+(the start-up state), part B (the data files), part C (the stage files) and part
+D (the write files), all four unless ``--part`` names some.
+It needs no MATLAB and writes nothing into the facility. A value the model does
+not state exits 1, names it and writes no file.
+
 Note: the facility package and the build's render are imported inside the
 command body, so ``osprey --help`` does not load them.
 """
@@ -1256,4 +1264,90 @@ def import_relations(
         stub_unknown=stub_unknown,
     )
     for path in written:
+        report(f"wrote {_shown(path, repo_root)}")
+
+
+@facility.group("export")
+def export_group() -> None:
+    """Write a configuration of another program from the facility description."""
+
+
+@export_group.command("mml")
+@repo_option
+@click.option("--ring", required=True, help="The ring, as the ownership table is named.")
+@click.option("--mode", required=True, help="The operational mode, as the table is named.")
+@click.option(
+    "--part",
+    "parts",
+    multiple=True,
+    type=click.Choice(["A", "B", "C", "D"]),
+    help="A part to write (repeatable; default all): A the state a start-up leaves, "
+    "B the data files, C the stage files, D the write files.",
+)
+@click.option(
+    "--out",
+    required=True,
+    type=click.Path(file_okay=False, resolve_path=True, path_type=Path),
+    help="The folder the files are written into; it is created when absent.",
+)
+@click.pass_context
+def export_mml(
+    ctx: click.Context,
+    repo: Path | None,
+    ring: str,
+    mode: str,
+    parts: tuple[str, ...],
+    out: Path,
+) -> None:
+    """Write a Middle Layer configuration, generated from the model.
+
+    Part A is the accelerator object, the accelerator data and the lattice a
+    Middle Layer start-up leaves; part B the data files it reads; part C the
+    values its functions read at their sites; part D the values its write calls
+    read at their sites. Each value is formed from the model alone, so the command
+    needs no MATLAB and writes nothing into the facility.
+
+    \b
+    It reads, under the machine root:
+      mml-export/ownership/<ring>-<mode>-<part>.csv  the owner and fact of each value
+      imported/mml-only/form.csv                     the form of the structs, if present
+      mml-export/protection/owner-log.csv            the guard of protected values, if present
+      imported/mml-only/control-room.csv             the control-room values, if present
+
+    \b
+    It writes into OUT:
+      A  <part>.json per part, mml_generated_load.m, record.json, owners.csv, and the
+         control-room block control-room.json and owners-control-room.csv (stated,
+         not applied by mml_generated_load.m)
+      B  files/<copy path>.json per data file, files/SHA256SUMS, owners-B.csv
+      C  tables/<stem>.json per stage file, owners-C.csv
+      D  writes/<stem>.json per write file, owners-D.csv; install/ then holds an
+         install step that also writes the write files, and the load statement
+      install/ (the install and path steps) and config.json, the manifest
+
+    Two runs on one model write the same bytes. Exits 1 and writes no file when
+    the model does not state a value (each value path and its fact path are
+    named), when a guarded value disagrees with its guard, when a table is
+    absent, or while the profile does not resolve.
+    """
+    from osprey.repo_retired import deployment_root
+    from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.layers.mml.configuration import export_configuration
+    from osprey_facility.layers.mml.generate import GenerateError, write_files
+
+    repo_root = deployment_root(repo)
+    try:
+        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
+    except (BuildProfileError, ValueError, RuntimeError) as error:
+        fail("The profile does not resolve.", str(error))
+        ctx.exit(1)
+
+    try:
+        files = export_configuration(roots.machine, ring, mode, parts)
+    except GenerateError as error:  # an absent table, a missing fact, a guard
+        named = f"Part {', '.join(parts)}" if parts else "The configuration"
+        fail(f"{named} of ring {ring}, mode {mode} is not generated.", str(error))
+        ctx.exit(1)
+
+    for path in write_files(files, out):
         report(f"wrote {_shown(path, repo_root)}")

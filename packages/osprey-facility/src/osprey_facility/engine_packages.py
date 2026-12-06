@@ -45,12 +45,9 @@ from osprey_facility.roots import FacilityRoots, is_vcs_metadata
 
 __all__ = [
     "DECLARATION_FILE",
-    "DECLARATION_SLOT",
-    "DeclaredPackage",
     "EngineDeclaration",
     "enumerate_engine_inputs",
     "read_declaration",
-    "with_engine_paths",
 ]
 
 #: The facility slot of the declaration.

@@ -213,6 +213,9 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             low`` and ``nan > high`` are both false), so it would reach the
             IOC and only then fail as a readback-settle timeout. Refusing
             here means no write is attempted at all.
+        ValueError: A readback read a non-finite value at a point of a sweep
+            (see ``_read_point``). The point is not recorded, the corrector
+            is restored, and no later corrector is moved.
     """
     correctors = [(name, devices[name]) for name in params.correctors]
     corrector_devices = [corrector for _, corrector in correctors]
@@ -248,7 +251,9 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             try:
                 for kick in kicks:
                     yield from bps.mv(corrector, working_point + kick)
-                    yield from bps.trigger_and_read(all_devices)
+                    yield from _read_point(
+                        all_devices, params.readbacks, f"the sweep of corrector {name!r}"
+                    )
             finally:
                 try:
                     yield from bps.mv(corrector, working_point)
@@ -263,6 +268,51 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
                     )
 
     return _sweep()
+
+
+def _read_point(devices_to_read: list[Any], readbacks: Iterable[str], context: str) -> Any:
+    """Trigger and read one point, and record it only if every reading is finite.
+
+    The same bundle ``bps.trigger_and_read`` makes, with the check between the
+    read and the save: a point whose reading is not finite is dropped, so the
+    run holds no row for it, and the plan ends.
+
+    Raises:
+        ValueError: A named readback read a non-finite value. A machine that
+            took the kick and has no orbit to show for it gives no slope, and
+            a fit over such a row satisfies none of its own comparisons, so
+            the plan aborts (restoring the correctors) the moment one appears
+            rather than recording it as a measured point.
+    """
+    group = f"orm-point-{id(devices_to_read)}"
+    triggered = False
+    for device in devices_to_read:
+        if hasattr(device, "trigger"):
+            triggered = True
+            yield from bps.trigger(device, group=group)
+    if triggered:
+        yield from bps.wait(group=group)
+
+    yield from bps.create("primary")
+    readings: dict[str, Any] = {}
+    for device in devices_to_read:
+        reading = yield from bps.read(device)
+        if reading is not None:
+            readings.update(reading)
+
+    for name in readbacks:
+        column = resolve_column(name, readings)
+        if column is None:
+            continue
+        value = float(readings[column]["value"])
+        if not math.isfinite(value):
+            yield from bps.drop()
+            raise ValueError(
+                f"orm plan: device {name!r} read back a non-finite value "
+                f"({value}) during {context}; aborting and restoring the correctors"
+            )
+    yield from bps.save()
+    return readings
 
 
 # --- Live view ---------------------------------------------------------------

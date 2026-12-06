@@ -107,6 +107,7 @@ OPTIONAL_NAMES = (
     "scenario_stops",
     "served_settings",
     "take_inputs",
+    "undefined",
     "REFUSAL_ERRORS",
     "SOLVE_ERRORS",
 )
@@ -207,6 +208,17 @@ class EnginePlugin(Protocol):
                                             and the
                                             value the producer's current plain value;
                                             ``baseline=True`` marks a starting point
+    ``undefined(model)``                    ``None`` while the built model's solve        a built model's readings always have a
+                                            stands; else ``(reason, addresses)``: why     value
+                                            it has none as it stands, and the readings
+                                            that have no value until a write brings
+                                            one back. The model keeps serving: those
+                                            readings carry the undefined condition and
+                                            the model's status the reason. A reason
+                                            of ``None`` says the model serves what it
+                                            is configured to serve all the same: the
+                                            readings carry the condition, the status
+                                            stays the model's own
     ``REFUSAL_ERRORS``                      the exceptions meaning "the request is not    no exception is a request refusal
                                             one this engine answers"; stand-in until
                                             lume-base states it

@@ -12,7 +12,7 @@ and :meth:`ConnectorFactory.create_service`.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, TypeVar
 
@@ -563,6 +563,46 @@ class ConnectorFactory:
     def list_archivers(cls) -> list[str]:
         """List available archiver connector types."""
         return list(cls._archiver_connectors.keys())
+
+    @classmethod
+    def registered_control_system_paths(cls, names: Iterable[str]) -> dict[str, str]:
+        """Those of *names* this process registered beyond the built-ins, by dotted class path.
+
+        Built-in names are left out, whatever class holds them here, and so are
+        dotted names and names not registered here: any process resolves those
+        itself, or fails on them alike.
+
+        A connector-host child registers only the built-ins, so its parent
+        hands it the name it is to build this way in the init frame
+        (see :mod:`osprey_connectors.ipc._host`). Only that name: another
+        registration of the parent's may not import in the child.
+        """
+        registered = cls._control_system_connectors
+        return {
+            name: f"{registered[name].__module__}.{registered[name].__name__}"
+            for name in names
+            if name in registered and "." not in name and name not in _BUILTIN_CONTROL_SYSTEMS
+        }
+
+    @classmethod
+    def register_control_system_paths(cls, paths: Mapping[str, str]) -> None:
+        """Register each control-system name in *paths* to the class its dotted path names.
+
+        The inverse of :meth:`registered_control_system_paths`, run by a
+        connector-host child. A name already registered is replaced.
+
+        Raises:
+            ValueError: An entry is not a short name and a dotted path, or the
+                path names no ``ControlSystemConnector`` subclass.
+        """
+        for name, path in paths.items():
+            if not name or "." in name:
+                raise ValueError(f"registered control system name {name!r} is not a short name")
+            if "." not in path:
+                raise ValueError(
+                    f"registered control system {name!r}: {path!r} is not a dotted path"
+                )
+            cls.register_control_system(name, _dotted_class(path, _control_system_class))
 
 
 @dataclass(frozen=True)

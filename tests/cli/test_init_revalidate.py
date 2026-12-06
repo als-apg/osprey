@@ -329,8 +329,9 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "        persona: readonly\n",
     ),
     (
-        '        display_name: "Read-Only View (Bob)"\n',
+        '        display_name: "Read-Only View (Bob)"\n        password: bob\n',
         '        display_name: "Read-Only View (Bob)"\n'
+        "        password: bob\n"
         "      # Not a person: a second product running beside them. Same machinery as\n"
         "      # any other entry — its own container, ports and volumes — but what is\n"
         "      # behind the card is the ARIEL logbook assistant, not a control terminal.\n"
@@ -356,8 +357,9 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "        persona: admin\n",
     ),
     (
-        '        display_name: "Deployment Admin (Carol)"\n',
+        '        display_name: "Deployment Admin (Carol)"\n        password: carol\n',
         '        display_name: "Deployment Admin (Carol)"\n'
+        "        password: carol\n"
         "    personas:\n"
         "      # `osprey build` builds one of these per file in personas/, into build/.\n"
         "      # `osprey up` builds nothing: if one is missing it stops and says so.\n"
@@ -955,7 +957,7 @@ def test_dropping_the_catalog_keeps_a_flow_list_before_it_on_one_line(tmp_path: 
     root = _previous_release_repo(tmp_path / "als-exemplar")
     profile = root / "profile.yml"
     text = profile.read_text(encoding="utf-8")
-    carol = '        display_name: "Deployment Admin (Carol)"\n'
+    carol = "        password: carol\n"
     catalog = f"    {RETIRED_CATALOG_KEY}:\n"
     assert text.count(carol + catalog) == 1
     profile.write_text(

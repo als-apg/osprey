@@ -1,0 +1,144 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/stb_setpv.m"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/stb_setpv.m:3"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_readings.m:12"
+     ],
+     "size": [
+      1,
+      32
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:3"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_readings.m:12"
+       ],
+       "size": [
+        1,
+        32
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [
+         "SYN:Result"
+        ],
+        "size": [
+         1,
+         10
+        ]
+       },
+       {
+        "class": "double",
+        "data": [
+         "401e000000000000",
+         "4023000000000000",
+         "4008000000000000",
+         "4012000000000000",
+         "4000000000000000",
+         "0000000000000000",
+         "401e000000000000",
+         "0000000000000000",
+         "4012000000000000"
+        ],
+        "size": [
+         1,
+         9
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "channel",
+      "value"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "breakpoint",
+   "site",
+   "source",
+   "stack",
+   "inputs"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

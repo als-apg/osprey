@@ -44,6 +44,7 @@ import { endsTurn, isResponseFrame } from './chat-frames.js';
  * @property {() => void} restart - a new feed opens: no turn followed, no frame seen yet
  * @property {() => void} logChanged - the log changed under any transcript read in
  *   flight: this tab sent a prompt, or the console was cleared
+ * @property {() => void} reread - redraw the log from the transcript
  * @property {() => boolean} following - whether a turn this tab did not send is drawing
  */
 
@@ -258,6 +259,8 @@ export function createTurnFollower(host) {
     logChanged() {
       log = logs.begin();
     },
+    /** Something reached the log's conversation out of sight: read the transcript again. */
+    reread: () => void rereadTranscript(),
     following: () => mirroring !== null,
   };
 }

@@ -359,3 +359,47 @@ class TestArchiverTypeResolution:
         assert isinstance(connector, MockArchiverConnector)
         assert ConnectorFactory._archiver_connectors[dotted] is MockArchiverConnector
         await connector.disconnect()
+
+
+_PATHS_RELEASED = hasattr(ConnectorFactory, "registered_control_system_paths")
+_IN_PROCESS = "osprey_connectors.control_system._va_in_process_connector.VAInProcessConnector"
+
+
+class _SiteConnector(VAInProcessConnector):
+    """A connector a registry would add under a short name."""
+
+
+@pytest.mark.skipif(not _PATHS_RELEASED, reason="connectors floor has no registered paths")
+class TestRegisteredControlSystemPaths:
+    """What a parent hands its connector-host child, and how the child takes it back."""
+
+    def test_only_names_beyond_the_built_ins_are_handed_on(self):
+        register_builtin_connectors()
+        ConnectorFactory.register_control_system("site_controls", _SiteConnector)
+        ConnectorFactory.register_control_system("epics", _SiteConnector)
+        ConnectorFactory.register_control_system(_IN_PROCESS, VAInProcessConnector)
+
+        asked = ["site_controls", "epics", "doocs", _IN_PROCESS, "unregistered"]
+
+        # A built-in name stays the child's own, whatever class holds it here.
+        assert ConnectorFactory.registered_control_system_paths(asked) == {
+            "site_controls": f"{__name__}._SiteConnector",
+        }
+        assert ConnectorFactory.registered_control_system_paths(["epics"]) == {}
+
+    def test_a_handed_on_name_is_registered_to_its_class(self):
+        ConnectorFactory.register_control_system_paths({"site_controls": _IN_PROCESS})
+
+        assert ConnectorFactory._control_system_connectors["site_controls"] is VAInProcessConnector
+
+    @pytest.mark.parametrize(
+        ("paths", "message"),
+        [
+            ({"site.controls": _IN_PROCESS}, "is not a short name"),
+            ({"site_controls": "VAInProcessConnector"}, "is not a dotted path"),
+            ({"site_controls": "osprey_connectors.types.EPICS"}, "ControlSystemConnector"),
+        ],
+    )
+    def test_an_unusable_entry_is_refused(self, paths, message):
+        with pytest.raises(ValueError, match=message):
+            ConnectorFactory.register_control_system_paths(paths)

@@ -37,11 +37,16 @@ whose kwargs are::
       "control_system": {...},          # the full control_system config section
       "target": "live" | "va",          # the control target, never defaulted
       "config_file": "/abs/config.yml", # optional: the config file to read
-      "execution_mode": "readonly"      # optional: restrict this child to reads
+      "execution_mode": "readonly",     # optional: restrict this child to reads
+      "connectors": {"name": "pkg.mod.Class"}  # optional: names registered in the parent
     }
 
 ``control_system`` is passed whole rather than re-read from disk, so the child
-builds from exactly the section the parent resolved against. ``target`` is
+builds from exactly the section the parent resolved against. ``connectors`` is
+what :meth:`~osprey_connectors.factory.ConnectorFactory.registered_control_system_paths`
+answers in the parent for the type to build, when an application registry added
+that name there. The child loads no registry, so without it such a name is
+unknown here. ``target`` is
 resolved to a connector type by :func:`osprey_connectors.types.resolve_target`
 — the same shared resolver the parent and the executor sandbox use, so no
 holder can decide privately which machine ``live`` means.
@@ -711,10 +716,16 @@ async def _build_connector(
     from osprey_connectors import types
     from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
 
+    registered = payload.get("connectors") or {}
+    if not isinstance(registered, dict):
+        raise ValueError("connector host init: 'connectors' must map names to dotted paths")
+
     connector_type = types.resolve_target(section, target)
     # resolve_target refuses anything but one of the target names.
     target = str(target)
     register_builtin_connectors()
+    # The names the parent's registry added: this process loads no registry.
+    ConnectorFactory.register_control_system_paths(registered)
     if marks is not None:
         marks.mark("imports")
 

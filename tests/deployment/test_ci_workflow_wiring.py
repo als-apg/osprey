@@ -1852,6 +1852,8 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_turn_by_turn_live.py",
         "tests/va/test_stopped_servers_live.py",
         "tests/va/test_server_fleet_live.py",
+        "tests/va/test_put_kinds_live.py",
+        "tests/va/test_put_record_live.py",
     }
 )
 
@@ -7225,6 +7227,86 @@ def test_dockerfile_e2e_runs_the_whole_proxied_sequence__mutation_drops_the_cond
 
 
 # ---------------------------------------------------------------------------
+# The Dockerfile lanes install the commit they checked out
+# ---------------------------------------------------------------------------
+#
+# Both lanes build the image from ``OSPREY_E2E_PIP_SPEC`` and run their module
+# from the checked-out tree, and ``test_dockerfile_e2e.py`` lays a wheel built
+# from that tree over the image's dependency layer. A pull request's checkout
+# is the merge with its base, so a spec naming the PR head made the two differ
+# on every branch behind its base, and a dependency pin that had landed on the
+# base in between failed the wheel install. The spec is therefore read from
+# the tree, and the checkout keeps its default ref. That also serves the
+# revalidation dispatch, where the event carries no pull request to name.
+
+#: Each Dockerfile lane with the step that runs its module.
+DOCKERFILE_MODULE_STEPS = (
+    (DOCKERFILE_E2E_JOB, "Run Dockerfile E2E"),
+    (DOCKERFILE_AGENT_JOB, "Run Dockerfile agent E2E"),
+)
+CHECKED_OUT_SPEC_LINES = (
+    "checked_out=$(git rev-parse HEAD)",
+    'export OSPREY_E2E_PIP_SPEC="git+${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git@${checked_out}"',
+)
+
+
+def _dockerfile_lanes_off_the_checked_out_commit(wf: dict[str, Any]) -> list[str]:
+    problems = []
+    for job, step_name in DOCKERFILE_MODULE_STEPS:
+        step = _find_named_step(wf, job, step_name)
+        lines = [line for line in _uncommented_lines(step.get("run")) if line]
+        pytest_at = next((i for i, line in enumerate(lines) if "pytest" in line), len(lines))
+        if tuple(lines[:pytest_at]) != CHECKED_OUT_SPEC_LINES:
+            problems.append(f"{job}: the spec is not read from the checked-out tree")
+        if "OSPREY_E2E_PIP_SPEC" in step.get("env", {}):
+            problems.append(f"{job}: the step's env names the spec")
+        checkout = next(
+            s for s in _jobs(wf)[job]["steps"] if "actions/checkout" in str(s.get("uses"))
+        )
+        if "ref" in checkout.get("with", {}):
+            problems.append(f"{job}: the checkout names a ref")
+    return problems
+
+
+def test_dockerfile_lanes_install_the_checked_out_commit(workflow: dict[str, Any]) -> None:
+    assert _dockerfile_lanes_off_the_checked_out_commit(workflow) == []
+
+
+@pytest.mark.parametrize(("job", "step_name"), DOCKERFILE_MODULE_STEPS)
+def test_dockerfile_lanes_install_the_checked_out_commit__mutation_pins_the_pr_head(
+    job: str, step_name: str
+) -> None:
+    """The spec this section replaced: the PR head from the event, in ``env``."""
+    mutated = _load_workflow()
+    step = _find_named_step(mutated, job, step_name)
+    step["run"] = "\n".join(
+        line for line in step["run"].splitlines() if "pytest" in line or line.startswith(" ")
+    )
+    step.setdefault("env", {})["OSPREY_E2E_PIP_SPEC"] = (
+        "git+https://github.com/${{ github.repository }}.git"
+        "@${{ github.event.pull_request.head.sha || github.sha }}"
+    )
+    assert _dockerfile_lanes_off_the_checked_out_commit(mutated) == [
+        f"{job}: the spec is not read from the checked-out tree",
+        f"{job}: the step's env names the spec",
+    ]
+
+
+@pytest.mark.parametrize(("job", "_step_name"), DOCKERFILE_MODULE_STEPS)
+def test_dockerfile_lanes_install_the_checked_out_commit__mutation_checks_out_the_pr_head(
+    job: str, _step_name: str
+) -> None:
+    mutated = _load_workflow()
+    checkout = next(
+        s for s in _jobs(mutated)[job]["steps"] if "actions/checkout" in str(s.get("uses"))
+    )
+    checkout["with"]["ref"] = "${{ github.event.pull_request.head.sha }}"
+    assert _dockerfile_lanes_off_the_checked_out_commit(mutated) == [
+        f"{job}: the checkout names a ref"
+    ]
+
+
+# ---------------------------------------------------------------------------
 # (p) privilege-split-e2e gates the merge, and the gate has no orphan jobs
 # ---------------------------------------------------------------------------
 
@@ -9935,7 +10017,7 @@ def test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(
 def test_the_dockerfile_agent_turn__mutation_hands_the_model_free_lane_the_key() -> None:
     mutated = _load_workflow()
     step = _find_named_step(mutated, DOCKERFILE_E2E_JOB, "Run Dockerfile E2E")
-    step["env"]["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
+    step.setdefault("env", {})["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
     with pytest.raises(AssertionError, match="holds a secret"):
         test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(mutated)
 
@@ -14960,25 +15042,6 @@ def test_every_lane_a_push_skips_runs_on_the_revalidation_dispatch__mutation_str
     job["if"] = stripped
     with pytest.raises(AssertionError, match=STACK_JOB):
         test_every_lane_a_push_skips_runs_on_the_revalidation_dispatch(mutated)
-
-
-def test_dockerfile_e2e_installs_the_dispatched_sha_when_there_is_no_pull_request(
-    workflow: dict[str, Any],
-) -> None:
-    """Under a dispatch `github.event.pull_request.head.sha` is empty, so the
-    pip spec falls back to the run's own sha, in both jobs that build the image."""
-    for job in (DOCKERFILE_E2E_JOB, DOCKERFILE_AGENT_JOB):
-        spec = json.dumps(_jobs(workflow)[job])
-        assert "${{ github.event.pull_request.head.sha || github.sha }}" in spec, job
-        assert "@${{ github.event.pull_request.head.sha }}" not in spec, job
-
-
-def test_dockerfile_e2e_installs_the_dispatched_sha__mutation_drops_the_fallback() -> None:
-    mutated = copy.deepcopy(_load_workflow())
-    raw = json.dumps(_jobs(mutated)[DOCKERFILE_E2E_JOB]).replace(" || github.sha", "")
-    _jobs(mutated)[DOCKERFILE_E2E_JOB] = json.loads(raw)
-    with pytest.raises(AssertionError):
-        test_dockerfile_e2e_installs_the_dispatched_sha_when_there_is_no_pull_request(mutated)
 
 
 def test_the_gate_fails_a_skipped_lane_on_a_revalidation_run(workflow: dict[str, Any]) -> None:

@@ -587,7 +587,7 @@ Documentation and feedback keys
    * - ``web.sidecar_ready_timeout_s``
      - ``60``
      - Seconds the terminal waits for a panel that runs its own server (the
-       **JUPYTER** and **CANOPY** tabs) to answer before it greys that tab. The terminal starts
+       **JUPYTER** and **SCREENS** tabs) to answer before it greys that tab. The terminal starts
        serving once the panel answers or the wait passes, so a larger value also
        lengthens a start in which the panel fails. A value that is not a
        positive number is refused with a warning, and 60 applies.
@@ -683,8 +683,9 @@ screen. ``web.tour`` decides who is offered it, and how often:
    * - Value
      - What the visitor sees
    * - ``once``
-     - The default. The invite card appears until this browser dismisses it —
-       "Don't show this again", or finishing the tour — and then stops.
+     - The default. The invite card appears on each page load until it is
+       answered in this browser, with **Skip** or by taking the tour, and then
+       stops. Starting a new session does not bring it back.
    * - ``always``
      - The invite appears on every load and offers no permanent dismissal.
        This is the shared-screen posture: a wall display nobody owns should
@@ -772,8 +773,9 @@ watcher that can go blind without saying so.
 ``web.panels.canopy`` — the CANOPY panel
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The CANOPY tab is a built-in panel that each web terminal serves from two
-processes of its own, one CANOPY per user (:doc:`/how-to/web-terminal/canopy`).
+The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
+two processes of its own, one CANOPY per user
+(:doc:`/how-to/web-terminal/canopy`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -1301,6 +1303,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
      - The control targets refreshed, a list of ``live``, ``va`` and
        ``standin``; each must be configured. Default: the deployment's own
        target. A virtual accelerator served in process is never refreshed.
+       Each target is read through its own connector block and probe
+       channel, whatever ``control_system.type`` is: ``live`` on a
+       deployment that runs on the stand-in or the simulator reads the
+       facility's machine through its gateways.
    * - ``channel_directory.fleet.period_s``
      - Seconds between refreshes. At least ``5`` and at least twice the
        longest ``timeout_s`` of a refreshed target's connector, or the build
