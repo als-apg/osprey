@@ -4074,7 +4074,7 @@ def resolve_cards(
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's ``CLAUDE.md``. Optional ``"display_name"``,
+        seeding this entry's context. Optional ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``

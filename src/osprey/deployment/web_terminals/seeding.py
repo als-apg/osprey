@@ -1,4 +1,4 @@
-"""Seed per-user CLAUDE.md and skills into web-terminal containers.
+"""Seed per-user context and skills into web-terminal containers.
 
 Runs both as the ``osprey up`` post-up hook and standalone via ``osprey users
 seed``, sharing one implementation driven directly off the parsed facility
@@ -8,12 +8,15 @@ container.
 
 Contract:
 
-* ``CLAUDE.md`` is REPLACED every run: the overlay tree's ``base.md``
+* The user's context is REPLACED every run: the overlay tree's ``base.md``
   concatenated with the user's ``extra.md`` (or the legacy flat ``<user>.md``),
-  piped into the container's ``/data/claude-config/CLAUDE.md`` (user scope —
-  not gated by ``--setting-sources``, unlike skills). A user whose resolved
-  render sets ``seed_base: false`` is seeded from its ``extra.md`` alone, with
-  no base prepend — the shared base is opt-out per render (default on).
+  written to ``.claude/rules/web-terminal-context.md`` in the project the
+  container's agent runs in. That is project scope, the only scope a launch
+  loads (``--setting-sources project``); the user scope under
+  ``$CLAUDE_CONFIG_DIR`` is never read, so a ``CLAUDE.md`` there reaches no
+  session. A user whose resolved render sets ``seed_base: false`` is seeded
+  from its ``extra.md`` alone, with no base prepend — the shared base is
+  opt-out per render (default on). An empty context writes no file.
 * ``skills/`` is idempotent and non-destructive via a ``.deploy-managed``
   sentinel dropped inside the container: only sentinel-bearing skill dirs are
   ever touched. A skill dir that arrived some other way (hand-placed under
@@ -61,14 +64,24 @@ logger = get_logger("deployment.web_terminals.seeding")
 # produced, so it resolves against the same zone.
 _CONTEXT_RELPATH = Path("docker/web-terminal-context")
 
-_CLAUDE_MD_TARGET = "/data/claude-config/CLAUDE.md"
+#: Where a user's context lands, relative to the project the agent runs in.
+#: A rule file without ``paths:`` frontmatter is part of the project's
+#: instructions in every session, and project scope is what every launch loads.
+CONTEXT_RULE_RELPATH = Path(".claude") / "rules" / "web-terminal-context.md"
 
-# Container-side script the concatenated CLAUDE.md content is piped into.
-# Runs as root (-u 0): the claude-config volume is root-owned until its first
-# chown, and only root can chown it to the runtime user. $1 = the "uid:gid"
-# owner :func:`_container_seed_owner` queried from the container — images name
-# their runtime user differently (osprey, dispatch, ...), so ownership is
-# always passed in, never hardcoded.
+#: The user-scope file older seeds wrote. Claude Code reads it only with the
+#: ``user`` setting source, which no launch turns on; the seed removes it.
+_RETIRED_CLAUDE_MD = "/data/claude-config/CLAUDE.md"
+
+# Container-side script the concatenated context is piped into. Runs as root
+# (-u 0): the claude-config volume is root-owned until its first chown, and
+# only root can chown it to the runtime user. $1 = the "uid:gid" owner
+# :func:`_container_seed_owner` queried from the container — images name their
+# runtime user differently (osprey, dispatch, ...), so ownership is always
+# passed in, never hardcoded. $2 = the context file in the project's render
+# zone, which is root-owned like the seeded skills beside it: a file the
+# runtime user could rewrite would let one session edit the instructions the
+# next one starts from.
 #
 # The hand-back is RECURSIVE. The volume is the harness's home — `projects/`
 # transcripts, `session-env/` hook env files, `sessions/`, caches — and all of
@@ -80,13 +93,18 @@ _CLAUDE_MD_TARGET = "/data/claude-config/CLAUDE.md"
 # `projects/` is handed back the same way, on its own line: `chown -R` crosses
 # into it anyway, and naming it keeps that from being the only reason it is
 # writable. A container without that mount has none to hand back.
-_CLAUDE_MD_SH = (
+_CONTEXT_SH = (
     "set -e\n"
     'owner="$1"\n'
     'chown -R "$owner" /data/claude-config\n'
     '[ ! -d /data/claude-config/projects ] || chown -R "$owner" /data/claude-config/projects\n'
-    f"cat > {_CLAUDE_MD_TARGET}\n"
-    f'chown "$owner" {_CLAUDE_MD_TARGET}\n'
+    f"rm -f {_RETIRED_CLAUDE_MD}\n"
+    'target="$2"\n'
+    'mkdir -p "$(dirname "$target")"\n'
+    'cat > "$target"\n'
+    'chown 0:0 "$target"\n'
+    'chmod 0644 "$target"\n'
+    '[ -s "$target" ] || rm -f "$target"\n'
 )
 
 # Container-side script the skills tar stream is piped into. Implements the
@@ -97,8 +115,8 @@ _CLAUDE_MD_SH = (
 #   3. re-stamp .deploy-managed on each
 # $1 = space-separated skill names this overlay currently ships (possibly
 # empty); $2 = the target project_skills_dir; $3 = the container's runtime
-# "uid:gid" (see _CLAUDE_MD_SH), passed for call-shape parity with the
-# CLAUDE.md seed but deliberately NOT used as the owner here: the render zone
+# "uid:gid" (see _CONTEXT_SH), passed for call-shape parity with the
+# context seed but deliberately NOT used as the owner here: the render zone
 # this target now lives in is root-owned, so the reconcile chowns to 0:0. A
 # render-zone file the runtime user can rewrite would let a session edit the
 # skills the next session loads.
@@ -129,7 +147,7 @@ _SKILLS_RECONCILE_SH = (
 
 
 # Container-side script :func:`_container_seed_owner` runs to learn the uid:gid
-# the seeded CLAUDE.md must be owned by. The image's own OSPREY_RUNTIME_UID
+# the claude-config volume must be owned by. The image's own OSPREY_RUNTIME_UID
 # wins when it is set: it is what the image DECLARES its runtime user to be,
 # whereas `id` reports whoever this particular exec happens to run as — which,
 # for an image whose entrypoint drops privileges later, is not the same user.
@@ -193,7 +211,7 @@ def seed_user_containers(
     env: dict[str, str] | None = None,
     config_path: str | Path | None = None,
 ) -> None:
-    """(Re)seed CLAUDE.md and skills into one or all live web-terminal containers.
+    """(Re)seed the context and skills into one or all live web-terminal containers.
 
     Callable standalone (env resolved from ``config`` via
     :func:`runtime_helper.runtime_env`) or from the ``osprey up`` post-up hook
@@ -218,13 +236,13 @@ def seed_user_containers(
     No-op if web terminals are disabled or the roster is empty (and ``user``
     was not given).
 
-    Each user's skills target directory is derived from their resolved
-    render's ``container_project_dir`` (via :func:`renders.resolve_cards`,
-    ``strict=True``), so every user's skills land in their own render's
-    project's render zone (``<project>/build/.claude/skills``, the
-    ``.claude/`` the CLI actually reads at project scope). ``CLAUDE.md`` seeding is unaffected by
-    render — the ``base.md``/``extra.md`` overlay convention and its target
-    path are the same for every user regardless of render.
+    Each user's targets are derived from their resolved render's
+    ``container_project_dir`` (via :func:`renders.resolve_cards`,
+    ``strict=True``), so every user's context and skills land in their own
+    render's project's render zone (``<project>/build/.claude/rules/`` and
+    ``<project>/build/.claude/skills/``, the ``.claude/`` the CLI actually
+    reads at project scope). The ``base.md``/``extra.md`` overlay convention is
+    the same for every user regardless of render.
 
     Args:
         config: Parsed facility config (a ``ConfigBuilder``
@@ -297,7 +315,7 @@ def seed_user_containers(
     needs_base = any(resolved_by_name[entry["name"]]["seed_base"] for entry in targets)
     if needs_base and not base_md_exists:
         raise RuntimeError(
-            f"{base_md_path} not found — cannot seed CLAUDE.md. Every seeded "
+            f"{base_md_path} not found — cannot seed the web-terminal context. Every seeded "
             "web-terminal user whose render keeps seed_base (the default) "
             "requires a base.md context file."
         )
@@ -309,17 +327,18 @@ def seed_user_containers(
     for entry in targets:
         resolved = resolved_by_name[entry["name"]]
         # Project scope, not $CLAUDE_CONFIG_DIR — the launcher runs the CLI with
-        # --setting-sources project, which makes $CLAUDE_CONFIG_DIR/skills/ inert.
-        # Project scope in-container is the RENDER ZONE: the agent is launched
-        # against the rendered project under BUILD_DIR_NAME, so that — not the
-        # deployment repo root beside it — is the `.claude/` the CLI reads.
-        project_skills_dir = f"{resolved['container_project_dir']}/{BUILD_DIR_NAME}/.claude/skills"
+        # --setting-sources project, which makes everything under
+        # $CLAUDE_CONFIG_DIR inert. Project scope in-container is the RENDER
+        # ZONE: the agent is launched against the rendered project under
+        # BUILD_DIR_NAME, so that — not the deployment repo root beside it — is
+        # the `.claude/` the CLI reads.
+        render_zone = f"{resolved['container_project_dir']}/{BUILD_DIR_NAME}"
         outcome = _seed_one_user(
             runtime,
             entry["name"],
             project,
             base_content,
-            project_skills_dir,
+            render_zone,
             context_dir,
             seed_base=resolved["seed_base"],
             env=run_env,
@@ -340,7 +359,7 @@ def seed_user_containers(
         logger.warning(
             f"No container was running for web-terminal user(s) {', '.join(skipped)}, "
             "so their context was not seeded. Re-run this once those containers "
-            "are up, or those users start with no CLAUDE.md and no skills."
+            "are up, or those users start with no web-terminal context and no skills."
         )
 
     if attempted and failed == attempted:
@@ -357,7 +376,7 @@ def _seed_one_user(
     user: str,
     project: str,
     base_content: str,
-    project_skills_dir: str,
+    render_zone: str,
     context_dir: Path,
     *,
     seed_base: bool = True,
@@ -367,13 +386,15 @@ def _seed_one_user(
 
     ``project_name`` is the deployment's compose project, which names the
     user's container (:func:`~osprey.deployment.web_terminals.naming.web_container_name`).
-    ``context_dir`` is the resolved overlay root (:func:`_context_dir`) this
-    user's ``extra.md`` and ``skills/`` are read from.
+    ``render_zone`` is the in-container project the user's agent runs in; the
+    context and the skills land in its ``.claude/``. ``context_dir`` is the
+    resolved overlay root (:func:`_context_dir`) this user's ``extra.md`` and
+    ``skills/`` are read from.
 
     ``seed_base`` (default ``True``) controls whether ``base_content`` is
     prepended ahead of the user's ``extra.md``. When ``False``, the user's
-    ``CLAUDE.md`` payload is its ``extra.md`` alone — the per-render base
-    opt-out. With ``seed_base=True`` the payload is the byte-for-byte
+    context is its ``extra.md`` alone — the per-render base opt-out. With
+    ``seed_base=True`` the payload is the byte-for-byte
     ``base_content + extra_content`` concatenation.
 
     Returns:
@@ -389,9 +410,11 @@ def _seed_one_user(
         owner = _container_seed_owner(runtime, container, env=env)
         extra_content = _resolve_extra_md(user, context_dir)
         payload = base_content + extra_content if seed_base else extra_content
-        _seed_claude_md(runtime, container, payload, owner, env=env)
+        context_target = f"{render_zone}/{CONTEXT_RULE_RELPATH.as_posix()}"
+        _seed_context(runtime, container, payload, context_target, owner, env=env)
         skills_src = context_dir / user / "skills"
-        _seed_skills(runtime, container, skills_src, project_skills_dir, owner, env=env)
+        skills_target = f"{render_zone}/.claude/skills"
+        _seed_skills(runtime, container, skills_src, skills_target, owner, env=env)
         logger.debug(f"  seeded {user}")
         return True
     except Exception as exc:
@@ -489,12 +512,31 @@ def _container_seed_owner(runtime: str, container: str, *, env: dict[str, str] |
     return owner
 
 
-def _seed_claude_md(
-    runtime: str, container: str, payload: str, owner: str, *, env: dict[str, str] | None
+def _seed_context(
+    runtime: str,
+    container: str,
+    payload: str,
+    target: str,
+    owner: str,
+    *,
+    env: dict[str, str] | None,
 ) -> None:
-    """Pipe ``payload`` into ``container``'s ``/data/claude-config/CLAUDE.md``, owned by ``owner``."""
+    """Pipe ``payload`` into ``target`` in ``container``, and hand the config volume to ``owner``."""
     subprocess.run(
-        [runtime, "exec", "-u", "0", "-i", container, "sh", "-c", _CLAUDE_MD_SH, "sh", owner],
+        [
+            runtime,
+            "exec",
+            "-u",
+            "0",
+            "-i",
+            container,
+            "sh",
+            "-c",
+            _CONTEXT_SH,
+            "sh",
+            owner,
+            target,
+        ],
         input=payload.encode("utf-8"),
         check=True,
         env=env,
