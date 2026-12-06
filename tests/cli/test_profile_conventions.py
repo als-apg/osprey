@@ -1479,19 +1479,24 @@ def test_every_runtime_write_path_key_is_protected():
     ("dotted", "neighbour"),
     [
         ("web_terminal.shell", "web_terminal.port"),
+        ("web_terminal.host", "web_terminal_ready_timeout"),
+        ("deployment.bind_address", "deployment.port_base"),
         ("web.terminal", "web.theme"),
         ("web.config_panel.enabled", "web.tour"),
         ("web.scaffold_gallery.write_enabled", "web.default_panel"),
         ("web.allow_runtime_panels", "web.panels.ariel.enabled"),
+        ("web.panels.lattice.access", "web.panels.lattice.label"),
+        ("web.panels.lattice.agent_routes", "web.panels.lattice.url"),
+        ("web.panels.lattice.confirm_routes", "web.panels.lattice.enabled"),
     ],
 )
 def test_who_gets_a_shell_or_the_admin_surface_is_protected(dotted: str, neighbour: str):
     """The keys that open a shell or a deployment-editing surface are protected.
 
-    Setting any of them hands a writer the surface that edits the rest, so the
-    Config panel, the ARIEL config editor and ``setup_patch`` refuse them. A
-    block planted where the switch goes is caught too, and the ``web``
-    namespace stays open beside them.
+    Setting any of them hands a writer the surface that edits the rest, or
+    widens who reaches it, so the Config panel, the ARIEL config editor and
+    ``setup_patch`` refuse them. A block planted where the switch goes is
+    caught too, and the neighbours that widen nothing stay open.
     """
     assert is_protected_key("config.yml", dotted) is True
     assert is_protected_key("config.yml", f"{dotted}.nested") is True

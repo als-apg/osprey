@@ -672,16 +672,24 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
         # Imported like the runtime-write keys; trailing ``*`` because the
         # value is a list, and a block planted there must not pass as a child.
         f"{PROTECTED_PATHS_CONFIG_KEY}.*",
-        # Who gets a shell or the deployment-editing surfaces: the command the
-        # terminal spawns, the raw terminal itself, the Config panel, the
-        # gallery's writes and the panels a running agent writes to disk. A
-        # writer that could set one of these could hand itself the surface
-        # that edits the rest. Trailing ``*`` for the descent reason above.
-        "web_terminal.shell.*",
+        # Who gets a shell or the deployment-editing surfaces, and who can
+        # reach them: the web terminal's block (the command its PTY spawns and
+        # the address it binds; its port is exempt below), the address every
+        # service publishes on, the raw terminal itself, the Config panel, the
+        # gallery's writes, the panels a running agent writes to disk, and
+        # who may open an application panel and which of its routes the agent
+        # may call or must confirm. A writer that could set one of these could
+        # hand itself the surface that edits the rest, or widen who reaches
+        # it. Trailing ``*`` for the descent reason above.
+        "web_terminal.*",
+        "deployment.bind_address.*",
         "web.terminal.*",
         "web.config_panel.enabled.*",
         "web.scaffold_gallery.write_enabled.*",
         "web.allow_runtime_panels.*",
+        "web.panels.*.access.*",
+        "web.panels.*.agent_routes.*",
+        "web.panels.*.confirm_routes.*",
     ),
     ".mcp.json": (
         "mcpServers.*.command",
@@ -713,9 +721,13 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 #: family, so an exemption is allowed to name one key and nothing else. In
 #: particular, exempting ``("hooks", "debug")`` does not exempt ``("hooks",)``:
 #: replacing the whole block still rewrites the wiring, so it stays protected.
+#: ``web_terminal.port`` is the second exemption: the ``web_terminal.*`` family
+#: is there for the PTY command and the bind address, and the port moves the
+#: terminal to another number on the same interface, widening no one's reach.
+#:
 #: Pinned in both directions by test_profile_conventions.py.
 PROTECTED_KEY_EXEMPTIONS: dict[str, frozenset[tuple[str, ...]]] = {
-    "config.yml": frozenset({("hooks", "debug")}),
+    "config.yml": frozenset({("hooks", "debug"), ("web_terminal", "port")}),
 }
 
 
