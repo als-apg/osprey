@@ -567,7 +567,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Collection</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">replace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">UTC</span><span class="p">,</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -855,23 +855,47 @@
 
 <div class="viewcode-block" id="claimed">
 <a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.control_context.claimed">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">claimed</span><span class="p">(</span><span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;*record* as a process claiming it holds it, given the deployment&#39;s *baseline*.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">claimed</span><span class="p">(</span>
+    <span class="n">record</span><span class="p">:</span> <span class="n">ControlContext</span><span class="p">,</span> <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">targets</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlContext</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*record* as a process claiming it holds it, given the deployment&#39;s *baseline* and *targets*.</span>
 
 <span class="sd">    A record nobody has switched follows the deployment&#39;s baseline; every</span>
 <span class="sd">    applied switch mints ``generation + 1``, so generation 0 is a claim and</span>
 <span class="sd">    never a switch. An unswitched record on another target moves to</span>
-<span class="sd">    *baseline* and keeps its generation, owner and last switch terminus. A switched record, or one already</span>
-<span class="sd">    on *baseline*, is returned as it is.</span>
+<span class="sd">    *baseline* and keeps its generation, owner and last switch terminus.</span>
+
+<span class="sd">    The record outlives the build that wrote it. A switched record on a target</span>
+<span class="sd">    that is not one of *targets*, the targets this deployment configures, names</span>
+<span class="sd">    a machine the deployment was rebuilt without: it moves to *baseline* and</span>
+<span class="sd">    mints ``generation + 1``, as any move of a switched record does, so nothing</span>
+<span class="sd">    still bound to the old target reads as arrived. Narrowings, the person&#39;s</span>
+<span class="sd">    switch and the last switch terminus are kept.</span>
+
+<span class="sd">    A switched record on one of *targets*, or a record already on *baseline*,</span>
+<span class="sd">    is returned as it is. So is every switched record when *targets* is not</span>
+<span class="sd">    given: a caller that does not know what the deployment configures moves</span>
+<span class="sd">    nothing on that ground.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">!=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="o">==</span> <span class="n">baseline</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="o">==</span> <span class="n">baseline</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">record</span>
+    <span class="k">if</span> <span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+            <span class="s2">&quot;control context: unswitched record on </span><span class="si">%r</span><span class="s2"> follows the deployment&#39;s baseline </span><span class="si">%r</span><span class="s2">&quot;</span><span class="p">,</span>
+            <span class="n">record</span><span class="o">.</span><span class="n">target</span><span class="p">,</span>
+            <span class="n">baseline</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">targets</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="o">.</span><span class="n">target</span> <span class="ow">in</span> <span class="n">targets</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">record</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-        <span class="s2">&quot;control context: unswitched record on </span><span class="si">%r</span><span class="s2"> follows the deployment&#39;s baseline </span><span class="si">%r</span><span class="s2">&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;control context: this deployment has no target </span><span class="si">%r</span><span class="s2">; the record moves to the &quot;</span>
+        <span class="s2">&quot;baseline </span><span class="si">%r</span><span class="s2"> at generation </span><span class="si">%d</span><span class="s2">&quot;</span><span class="p">,</span>
         <span class="n">record</span><span class="o">.</span><span class="n">target</span><span class="p">,</span>
         <span class="n">baseline</span><span class="p">,</span>
+        <span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="n">baseline</span><span class="p">,</span> <span class="n">generation</span><span class="o">=</span><span class="n">record</span><span class="o">.</span><span class="n">generation</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span></div>
 
 
 

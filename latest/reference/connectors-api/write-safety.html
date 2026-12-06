@@ -3022,13 +3022,22 @@ where the dependency budget is the lean connector chain. The import direction
 is one-way — the posture store below it, never the reverse at module scope.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.control_context.claimed">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">claimed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#claimed"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.claimed" title="Link to this definition">#</a></dt>
-<dd><p><em>record</em> as a process claiming it holds it, given the deployment’s <em>baseline</em>.</p>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">claimed</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">record</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">targets</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#claimed"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.claimed" title="Link to this definition">#</a></dt>
+<dd><p><em>record</em> as a process claiming it holds it, given the deployment’s <em>baseline</em> and <em>targets</em>.</p>
 <p>A record nobody has switched follows the deployment’s baseline; every
 applied switch mints <code class="docutils literal notranslate"><span class="pre">generation</span> <span class="pre">+</span> <span class="pre">1</span></code>, so generation 0 is a claim and
 never a switch. An unswitched record on another target moves to
-<em>baseline</em> and keeps its generation, owner and last switch terminus. A switched record, or one already
-on <em>baseline</em>, is returned as it is.</p>
+<em>baseline</em> and keeps its generation, owner and last switch terminus.</p>
+<p>The record outlives the build that wrote it. A switched record on a target
+that is not one of <em>targets</em>, the targets this deployment configures, names
+a machine the deployment was rebuilt without: it moves to <em>baseline</em> and
+mints <code class="docutils literal notranslate"><span class="pre">generation</span> <span class="pre">+</span> <span class="pre">1</span></code>, as any move of a switched record does, so nothing
+still bound to the old target reads as arrived. Narrowings, the person’s
+switch and the last switch terminus are kept.</p>
+<p>A switched record on one of <em>targets</em>, or a record already on <em>baseline</em>,
+is returned as it is. So is every switched record when <em>targets</em> is not
+given: a caller that does not know what the deployment configures moves
+nothing on that ground.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.control_context.ControlContext" title="osprey_connectors.control_context.ControlContext"><em>ControlContext</em></a></p>
