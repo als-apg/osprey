@@ -1,0 +1,75 @@
+# Proposals: a CANOPY screen a person built by chat, proposed for the shared screen
+# library as a request on the deployment's forge (a GitLab merge request or a GitHub
+# pull request). The tool server runs in the caller's terminal and reads that login's
+# own drafts; the backend holds the forge token and opens the request. No login's
+# draft store is mounted into the backend, and the token reaches no terminal. The
+# application writes nothing to the control system, so every login may propose, the
+# read-only ones included: the person at the terminal is asked on every call.
+contract: 1
+name: proposals
+summary: >-
+  Propose a CANOPY screen draft of this login for the shared screen library as a
+  request a maintainer reviews, and list the proposals still open. The skill says
+  how a screen is laid out.
+containers:
+  proposals:
+    runtime: osprey
+    command: [python, -m, proposals_app.server]
+    health: /health
+    # The forge and where proposals go. PROPOSALS_FORGE is gitlab or github,
+    # PROPOSALS_PROJECT the project or owner/name, PROPOSALS_TOKEN a token that may
+    # push a branch and open a request; a GitLab is named by PROPOSALS_FORGE_URL. The
+    # other four have defaults. They reach this container and nothing else of the
+    # application. The forge is called through urllib, which follows the proxy
+    # variables.
+    env:
+      - PROPOSALS_FORGE
+      - PROPOSALS_FORGE_URL
+      - PROPOSALS_PROJECT
+      - PROPOSALS_TOKEN
+      - PROPOSALS_LIBRARY_PATH
+      - PROPOSALS_TARGET_DIR
+      - PROPOSALS_BRANCH_PREFIX
+      - PROPOSALS_BASE_BRANCH
+      - PROPOSALS_MENU_GROUP
+      - HTTP_PROXY
+      - HTTPS_PROXY
+      - NO_PROXY
+      - http_proxy
+      - https_proxy
+      - no_proxy
+panel:
+  label: Proposals
+  icon: share
+  container: proposals
+  # The terminals that show the panel hand the container their secrets, so its
+  # gate admits them; without a grant every proxied request is refused.
+  roster_grant: {}
+  # One proposal is a handful of forge requests, each bounded at 30 s.
+  read_timeout_s: 120
+  agent_routes:
+    - [GET, /api/proposals]
+tools:
+  module: proposals_app.tools
+  read: [panel_proposals]
+  # Acts outside the control system: asked on every login whatever its write
+  # tier, never run in a dispatch job, recorded as an approval is.
+  confirm:
+    - tool: propose_panel
+      prompt: >-
+        Propose the draft {{ input.draft_id }} for the shared screen library, in
+        the area {{ input.area }}, as a request titled "{{ input.title }}". A
+        maintainer reviews it before anything is in the library.
+      route: [POST, /api/proposals]
+      bind:
+        input_digests:
+          - field: approved_request
+            over: [draft_id, area, title, note]
+  errors:
+    unreachable: >-
+      The proposal backend or the forge is not answering; nothing was proposed.
+      Check the proposals container with osprey health and try again.
+    refused: >-
+      The proposal was refused and nothing was proposed. The reason is in the
+      answer; fix the draft id, the area or the title and ask the person again.
+skills: [canopy-panel-design]

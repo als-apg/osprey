@@ -1,0 +1,210 @@
+{
+ "schemaVersion": "1.1",
+ "kind": "screen",
+ "id": "_supply-row",
+ "metadata": {
+  "title": "Supply row",
+  "source": {
+   "type": "native"
+  },
+  "size": {
+   "width": 760,
+   "height": 28
+  },
+  "description": "One corrector supply as one row: name, on light, setpoint entry, readback, place in range. DEV is the supply's channel prefix."
+ },
+ "macros": [
+  {
+   "name": "DEV",
+   "default": "AR01:HCM1"
+  },
+  {
+   "name": "NAME",
+   "default": "HCM 1"
+  }
+ ],
+ "root": {
+  "id": "root",
+  "type": "absolute-canvas",
+  "props": {
+   "backgroundColor": {
+    "$role": "Display_Background",
+    "fallback": "#fafbfc",
+    "fallbackDark": "#181b1f"
+   }
+  },
+  "geometry": {
+   "x": 0,
+   "y": 0,
+   "width": 760,
+   "height": 28
+  },
+  "children": [
+   {
+    "id": "name",
+    "type": "text-label",
+    "props": {
+     "text": "${NAME}",
+     "fontSize": 13,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     }
+    },
+    "geometry": {
+     "x": 0,
+     "y": 4,
+     "width": 120,
+     "height": 20
+    }
+   },
+   {
+    "id": "on",
+    "type": "pv-led",
+    "props": {
+     "pv": "${DEV}:On",
+     "onColor": {
+      "$role": "On",
+      "fallback": "#56a64b",
+      "fallbackDark": "#73bf69"
+     },
+     "offColor": {
+      "$role": "Off",
+      "fallback": "#c6c7cc",
+      "fallbackDark": "#3a3f45"
+     }
+    },
+    "geometry": {
+     "x": 136,
+     "y": 7,
+     "width": 14,
+     "height": 14
+    }
+   },
+   {
+    "id": "set",
+    "type": "pv-text-input",
+    "props": {
+     "pv": "${DEV}:Setpoint",
+     "precision": 3,
+     "align": "right",
+     "fontSize": 13,
+     "confirmOnWrite": true,
+     "confirmMessage": "Set ${NAME} to this angle?"
+    },
+    "geometry": {
+     "x": 176,
+     "y": 2,
+     "width": 110,
+     "height": 24
+    }
+   },
+   {
+    "id": "read",
+    "type": "pv-label",
+    "props": {
+     "pv": "${DEV}:Monitor",
+     "precision": 3,
+     "showUnits": false,
+     "align": "right",
+     "alarmSensitive": true,
+     "alarmBorder": true,
+     "fontSize": 13,
+     "foregroundColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     },
+     "backgroundColor": {
+      "$role": "Read_Background",
+      "fallback": "#ecedef",
+      "fallbackDark": "#141619"
+     }
+    },
+    "geometry": {
+     "x": 302,
+     "y": 3,
+     "width": 110,
+     "height": 22
+    }
+   },
+   {
+    "id": "range",
+    "type": "pv-progress-bar",
+    "props": {
+     "pv": "${DEV}:Monitor",
+     "min": -0.5,
+     "max": 0.5
+    },
+    "geometry": {
+     "x": 436,
+     "y": 9,
+     "width": 220,
+     "height": 10
+    }
+   },
+   {
+    "id": "fault",
+    "type": "ellipse",
+    "props": {
+     "lineColor": {
+      "$role": "Grid",
+      "fallback": "#d8d9da",
+      "fallbackDark": "#2c3235"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     }
+    },
+    "geometry": {
+     "x": 688,
+     "y": 7,
+     "width": 14,
+     "height": 14
+    },
+    "rules": [
+     {
+      "id": "fault-colour",
+      "name": "fault light",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "${DEV}:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       },
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

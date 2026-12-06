@@ -75,6 +75,11 @@ A user asks the agent to share a screen. The agent's ``request_push`` files a
 it needs, where it should go, and a note. Nothing is published yet. The user
 gets a request id and passes it to you.
 
+Where the library lives in a repository and its changes are reviewed on a
+forge, the bundled :doc:`proposals app </how-to/apps/proposals>` is the other
+way: the agent opens a merge request or a pull request for the draft, and the
+review happens there.
+
 You review it on the host, from inside the deployment, as the user who owns
 ``web/canopy/library``. Do not use ``sudo``: under Docker, put that user in the
 ``docker`` group instead. The review runs under the deployment's container

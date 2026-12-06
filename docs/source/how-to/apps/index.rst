@@ -270,6 +270,8 @@ Where to go next
   tools on your deployment: the manifest, the backend, the tool server, the
   panel, writes and approvals, logins, skills and subagents.
 - :doc:`lattice` — the bundled lattice app: its decks, engines and tools.
+- :doc:`proposals` — the bundled proposals app: a screen built by chat,
+  proposed for the shared library as a merge request or a pull request.
 - :ref:`osprey app <cli-osprey-app>` — the command reference.
 - :doc:`/reference/contracts/app-contract` — what the contract number covers
   and what each number broke.
@@ -279,3 +281,4 @@ Where to go next
 
    build-your-own-app
    lattice
+   proposals
