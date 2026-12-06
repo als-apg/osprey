@@ -18,6 +18,16 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-06
+
+### Added
+
+- A machine repository can declare the engine packages it needs in `simulation/engines.yaml`, and the facility loader and validator read that file.
+
+### Fixed
+
+- `osprey facility validate` holds a response block of origin `model` against the model as designed, every slice `factor` taken as 1, so a facility that states a magnet's own `factor` no longer fails the response check of a matrix computed from the design deck; a measured block is still held against the model as wired, factors included.
+
 ## [2026.12.1] - 2026-12-04
 
 ### Added
