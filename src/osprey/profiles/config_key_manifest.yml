@@ -166,6 +166,21 @@ keys:
       Seconds `osprey up` waits for a web terminal to answer;
       OSPREY_WEB_TERMINAL_READY_TIMEOUT outranks it.
     default: 300.0
+  web_terminal:
+    rendered: false
+    evidence: 'get_config_value\("web_terminal", \{\}\)'
+    default: {}
+  web_terminal.shell:
+    rendered: false
+    path: {exempt: 'not-a-path (a command line)'}
+    evidence: 'wt_config\.get\("shell"\)'
+    note: >-
+      The command each web terminal PTY spawns, as a string or an argv list.
+      It replaces the launcher's own command line, the pinned Claude Code
+      version and its setting-source flags included, so no agent-side writer
+      may set it. The `--shell` flag of `osprey web` outranks it.
+    default: derived
+    default_note: the launcher's Claude Code command line, at the pinned version when one is set
   registry:
     rendered: false
     evidence: 'registry_cfg = as_dict\(config\.get\("registry"\)\)'
