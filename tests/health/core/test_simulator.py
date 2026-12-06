@@ -193,6 +193,68 @@ def test_the_child_prints_each_models_status_read_through_the_connector(
     assert 'OSPREY_MODEL_STATUSES {"AR": "read ca:AR"}' in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("section", "target", "built"),
+    [
+        # A stand-in baseline beside the simulator: each target is read through its own type.
+        (
+            {
+                "type": "live_standin",
+                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+            },
+            "va",
+            "virtual_accelerator",
+        ),
+        (
+            {
+                "type": "live_standin",
+                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+            },
+            "standin",
+            "live_standin",
+        ),
+        (
+            {
+                "type": "virtual_accelerator",
+                "connector": {"live_standin": {}, "virtual_accelerator": {"port": 5064}},
+            },
+            "standin",
+            "live_standin",
+        ),
+        # The baseline's own target, and no target, keep the section as written.
+        ({}, "va", None),
+        ({"type": "live_standin", "connector": {"live_standin": {}}}, None, "live_standin"),
+    ],
+)
+def test_a_targets_models_are_read_through_that_targets_own_connector(
+    monkeypatch: pytest.MonkeyPatch, section: dict, target: str | None, built: str | None
+) -> None:
+    from types import SimpleNamespace
+
+    from osprey.simulation.status import target_model_statuses
+    from osprey_connectors.factory import ConnectorFactory
+
+    sections: list[dict] = []
+
+    class Channels:
+        async def read_channel(self, address: str) -> Any:
+            return SimpleNamespace(value=[*f"read {address}".encode(), 0])
+
+        async def disconnect(self) -> None:
+            pass
+
+    async def create(config: dict, control_target: str | None = None) -> Channels:
+        assert control_target == target
+        sections.append(config)
+        return Channels()
+
+    monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
+
+    asyncio.run(target_model_statuses(section, target, ["AR"], {"AR": "ca:AR"}))
+
+    assert [config.get("type") for config in sections] == [built]
+
+
 def test_the_child_does_not_import_from_the_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
