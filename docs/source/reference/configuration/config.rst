@@ -733,7 +733,8 @@ A shell beside the agent reaches everything the container can, so the terminal
 is off unless the render turns it on. ``web.terminal: true`` puts **Open
 terminal** in the Agent pane's session switcher; with it off or absent the entry
 is gone and ``/ws/terminal`` closes with code ``4403`` before any process
-starts. The ``admin`` tier and the ``hello-world`` preset turn it on. A value
+starts. The default is ``false``; the ``admin`` tier and the ``hello-world``
+preset turn it on. A value
 that is not a boolean is reported in the log and the terminal stays off, as it
 does when the config file cannot be read. It counts as a deployment-editing
 door, like the Config panel (:doc:`/how-to/web-terminal/multi-user/tiers`).
