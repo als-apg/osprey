@@ -250,11 +250,9 @@ yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
 each login, so its renders stay as they were.
 
-Sessions start in the output style the render holds, named in
-``.claude/settings.json`` by the ``name`` in its frontmatter. When a render
-holds several, your own style comes before OSPREY's, and two of your own are
-taken in file-name order. A render with no output style uses Claude Code's
-default.
+Sessions start in the output style their render holds. If it holds several,
+yours wins over OSPREY's, and among yours the first by file name wins. A
+render with no output style keeps Claude Code's default.
 
 A ``hooks:`` list names a ``hooks/<file>`` only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
@@ -345,13 +343,11 @@ Three layers stack, in this order:
   baseline is in your repository from the first minute, where you can read and
   edit it.
 - **each operator's ``extra.md``.** At seed time the baseline and that user's
-  ``agent/context/<user>/extra.md`` are concatenated, and the result is
-  written into their terminal's project as
-  ``.claude/rules/web-terminal-context.md``, part of the instructions every
-  session in that terminal loads. A plain CLI session of the same project
-  does not get it. The name is the seed's: a build refuses a profile rule
-  called ``web-terminal-context.md``. The Settings gallery shows the file
-  read-only.
+  ``agent/context/<user>/extra.md`` are concatenated and written into their
+  terminal's project as ``.claude/rules/web-terminal-context.md``, which every
+  session in that terminal loads; a plain CLI session does not. The name is
+  reserved, so a build refuses a profile rule of that name. The settings
+  drawer shows the file read-only: edit ``base.md`` or ``extra.md`` instead.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
