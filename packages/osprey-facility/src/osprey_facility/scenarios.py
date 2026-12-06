@@ -44,12 +44,11 @@ import difflib
 import json
 from collections.abc import Iterator, Mapping, Set
 from datetime import time
-from importlib import metadata
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from osprey_connectors.relative_time import RelativeTimestamp
+from osprey_connectors.simulation.engines import EnginePlugin
 from osprey_connectors.simulation.logbook import ScenarioLogEntry, parse_log_attachments
 from osprey_facility import source_tree
 from osprey_facility.errors import FacilityBuildError, exact_number, quoted_slots
@@ -239,26 +238,22 @@ class FaultRoster:
         return None
 
 
-def engine_plugin(name: str) -> ModuleType | None:
-    """The engine plug-in registered under ``name``, loaded.
+def engine_plugin(name: str) -> EnginePlugin | None:
+    """The engine plug-in registered under ``name``.
 
-    The plug-in is resolved through the engines entry-point group
-    (:data:`osprey_connectors.simulation.engines.ENGINE_GROUP`); no engine code
-    is imported by name.
+    Resolved by :func:`osprey_connectors.simulation.engine_runtime.lookup_engine`,
+    the one reader of the engines entry-point group; no engine code is imported
+    by name.
 
     Args:
         name: The engine name, a model record's ``engine``.
 
     Returns:
-        The plug-in module; ``None`` when nothing is registered under ``name``.
+        The plug-in; ``None`` when nothing is registered under ``name``.
     """
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
 
-    engines = metadata.entry_points(group=ENGINE_GROUP)
-    if name not in engines.names:
-        return None
-    plugin: ModuleType = engines[name].load()
-    return plugin
+    return lookup_engine(name)
 
 
 def fault_roster(
@@ -280,8 +275,10 @@ def fault_roster(
         ``fault_variables`` raises ``ValueError`` refuses the model: the
         roster has no slot and carries the text as its ``refusal``.
     """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
     name = str(model.get("engine"))
-    plugin = engine_plugin(name)
+    plugin = lookup_engine(name)
     if plugin is None:
         return None
     wiring = [
