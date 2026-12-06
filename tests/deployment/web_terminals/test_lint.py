@@ -1708,6 +1708,13 @@ def test_lint_local_mode_missing_project_path_with_build_profile_is_a_warning(
             },
         }
     )
+    # A root that floors nothing, so no tier can rise above it and the unread
+    # render holds no privilege the deployment does not already grant.
+    config["web"] = {
+        "terminal": True,
+        "config_panel": {"enabled": True},
+        "scaffold_gallery": {"write_enabled": True},
+    }
 
     # Act
     findings = lint_web_terminals(config)
@@ -4410,8 +4417,11 @@ def test_lint_profile_config_skips_the_checks_a_profile_cannot_answer() -> None:
 
     # Assert
     assert profile_findings == []
+    # The root says nothing about the switch doors, so it floors them and the
+    # unread default_tier might lift them: the deploy-time pass cannot tell.
     assert {f.code for f in _errors(rendered_findings)} == {
-        "web_terminals.render_build_profile_not_a_delta"
+        "web_terminals.render_build_profile_not_a_delta",
+        "web_terminals.render_privileges_unknown",
     }
 
 
