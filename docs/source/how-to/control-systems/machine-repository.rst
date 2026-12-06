@@ -101,7 +101,7 @@ profile edit to use it, and a change to it, or to a declared package's
 sources, reports the build out of date. ``osprey build`` installs the declared
 packages into the virtual accelerator image and runs every engine call, at
 build time and while serving, inside that image; the ``model_solver`` service
-answers model requests from it (:ref:`compose-model-solver`). The image is the
+answers model requests from it (:ref:`config-model-solver`). The image is the
 one engine runtime: OSPREY never installs a declared engine into the Python
 ``osprey`` itself runs in. ``osprey facility`` commands reach the engines in
 the image the last ``osprey build`` recorded, so build once after a declaration

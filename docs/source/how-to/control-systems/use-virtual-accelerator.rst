@@ -1688,28 +1688,15 @@ implementation of the contract.
    for the virtual accelerator.
 4. Name the engine in the model's record: ``engine: my_engine``.
 
-Writing the declaration, compiled dependencies, caching and the build's
-refusals are in :ref:`how-to-declare-an-engine`; the short form is
-:ref:`machine-repository-engine-packages`. With a declaration in the tree, a
-model whose engine is neither shipped with OSPREY nor declared is refused at
-build, even when the package is installed beside ``osprey``.
+The declaration's forms, its compiled dependencies and what the build refuses
+are in :ref:`machine-repository-engine-packages`. A model on a declared engine
+is served by the container, not in process: ``osprey build`` refuses
+``serving: in_process`` for it.
 
-A model on a declared engine is served by the container, not in process:
-``osprey build`` refuses ``serving: in_process`` for it. The deployment gets a
-``model_solver`` service beside the container, which answers the response
-matrix the agent's Python executor and the SDK ask for
-(:ref:`compose-model-solver`).
-
-``services.virtual_accelerator.image`` keeps its meaning: an image the operator
-owns, rendered without a build, which OSPREY neither builds nor installs
-anything into. With engines declared, the build's engine calls run in that
-image, so it has to carry every declared engine; ``osprey build`` refuses it
-otherwise and names the missing one. ``OSPREY_VA_IMAGE`` names an image for
-one shell's starts and never steers ``osprey build``; ``osprey up`` refuses to
-start the container, or any service on its image, from an image that lacks a
-declared engine (:ref:`deployment-image-overrides`). Either image has to be on
-the host or pullable where it is named; :ref:`deployment-image-builds` says
-when each start builds.
+An image you name yourself (``services.virtual_accelerator.image`` or
+``OSPREY_VA_IMAGE``, :ref:`deployment-image-overrides`) is never built or
+changed by OSPREY, so it has to carry every declared engine; ``osprey build``
+and ``osprey up`` refuse one that does not and name the missing engine.
 
 Write limits
 ============

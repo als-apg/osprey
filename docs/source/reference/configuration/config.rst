@@ -1605,13 +1605,11 @@ is what browsers reach. The two must share a host.
 
 .. _config-model-solver:
 
-``model_solver`` shares the virtual accelerator's row on purpose: it solves
-model requests on the engine packages a machine declares in
-``simulation/engines.yaml``, which are installed in that image and nowhere
-else, so it has no image key of its own. The build writes its block exactly
-when the deployment declares engine packages and deploys the virtual
-accelerator, and lists it in ``deployed_services``; otherwise the block is
-absent (:ref:`compose-model-solver`).
+``model_solver`` runs the virtual accelerator's image and has no image key of
+its own: it answers model requests on the engine packages a machine declares
+in ``simulation/engines.yaml`` (:ref:`machine-repository-engine-packages`),
+which are installed in that image only. The build writes its block when the
+deployment declares engine packages and deploys the virtual accelerator.
 
 .. list-table::
    :header-rows: 1
@@ -1620,17 +1618,14 @@ absent (:ref:`compose-model-solver`).
    * - Key
      - Meaning
    * - ``services.model_solver``
-     - Written by the build; absent unless the deployment declares engine
-       packages and deploys the virtual accelerator.
+     - Written by the build; never declared in a profile.
    * - ``services.model_solver.path``
      - The service directory, ``./services/model_solver``. Written by the
        build.
    * - ``services.model_solver.port``
-     - The port the solver listens on, published on the host's loopback and
-       reached in the deployment's network as ``model-solver`` on the same
-       port. Default: the port layout's ``model_solver`` slot at the
-       deployment's port base (:ref:`reference-ports`); a value you set under
-       ``config:`` is kept.
+     - The port the solver listens on, published on the host's loopback only.
+       Default: the ``model_solver`` slot of the port layout
+       (:ref:`reference-ports`); a value you set under ``config:`` is kept.
 
 .. _deployment-image-axes:
 

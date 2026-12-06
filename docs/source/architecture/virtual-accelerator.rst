@@ -36,8 +36,7 @@ The service lives at ``src/osprey/services/virtual_accelerator/``:
 ``ModelRunner`` in ``serving/``, which serves it on both transports. Under the
 composite, each physics model is an engine plug-in reached only through its
 ``set()`` and ``get()``; that boundary is what makes the physics replaceable
-(see `Bringing your own model`_). An engine the machine declares is installed
-in this container's image and nowhere else (`The engine image`_).
+(see `Bringing your own model`_).
 
 What gets served
 ================
@@ -327,58 +326,14 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 **Any other backend is a plug-in.** A surrogate, Cheetah or Bmad is a different
 ``LUMEModel``, so it arrives as an engine module registered under that group,
 whose ``build(model, wiring, deck, settings, active=...)`` returns it. The
-machine declares the package that carries it in ``simulation/engines.yaml``,
-and ``osprey build`` installs it into the virtual accelerator's image; the
-entrypoint stays the shipped one. Writing a declaration is in
-:ref:`how-to-declare-an-engine`.
+machine declares the package that carries it in ``simulation/engines.yaml``
+(:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
+into the virtual accelerator's image; the entrypoint stays the shipped one.
 
 Either way the serving layer does not change. Each variable is named for the
 channel address its wiring record claims before the engine sees it, so a
 backend parses no channel names. The extension seam is under
 :ref:`extending-lume-model`.
-
-The engine image
-----------------
-
-A declared engine runs in one place, the virtual accelerator's image; OSPREY
-never installs it into the Python ``osprey`` itself runs in. The image has two
-faces.
-
-**At build time it is the engine host.** ``osprey build`` builds the image
-with the declared packages first, or pulls one recorded from the same
-declaration, and reads its inventory of registered engines; an image missing a
-declared engine is refused. The build then binds an engine route, and every
-engine call it makes -- the model description, the response check, the fault
-roster -- crosses to one host process in that image
-(``python -m osprey_connectors.simulation._engine_host --serve``), which
-exchanges JSON frames over its standard input and output. The image the build
-used is recorded in ``build/engine-packages.json`` beside the render, and
-``osprey facility`` commands reach the engines in that image through the
-same route. Compiled
-dependencies are built in a separate stage whose toolchain never ships; the
-final layer installs the declared packages without moving any distribution the
-image already carries, and an unchanged declaration rebuilds from cache.
-
-**At serve time it runs the model.** The container serves the model in
-process inside the image, where the declared engine is installed. Beside it,
-the ``model_solver`` service runs the same image with its own command, reads
-the same simulator view read-only, and answers the model requests of the
-agent's Python executor and the SDK -- a served model's response matrix --
-over HTTP, each solve in a child interpreter killed at its deadline. A model on
-a declared engine therefore has no in-process serving: ``osprey build``
-refuses ``serving: in_process`` for it. The service's compose fragment is in
-:ref:`compose-model-solver` and its keys in
-:ref:`services.model_solver <config-model-solver>`.
-
-**One lookup seam.** Every reader of the entry-point group goes through
-``osprey_connectors.simulation.engine_runtime.lookup_engine``, the composite in
-the container included. With no engine route bound, it reads the entry points
-of the Python it runs in, which is how the container and ``model_solver`` find
-the installed engine. Inside a bound route, a declared engine is a
-``RemoteEngine`` whose calls run in the route's host process, an engine
-shipped with OSPREY loads in process, and any other name registered only in the
-calling Python is not found. The build path and the served path therefore
-resolve an engine the same way.
 
 Served and model-only variables
 -------------------------------
