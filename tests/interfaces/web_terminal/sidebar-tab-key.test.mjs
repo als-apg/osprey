@@ -4,7 +4,7 @@
  *   npx vitest run tests/interfaces/web_terminal/sidebar-tab-key.test.mjs
  *
  * A plain Tab flips the sidebar unless focus is somewhere Tab already means
- * something (typing, the terminal, an open layer), the key carries a
+ * something (typing, the terminal, an open layer, a waiting card), the key carries a
  * modifier, another handler took it, or the operator turned it off.
  */
 
@@ -49,7 +49,11 @@ beforeEach(() => {
     <input id="palette">
     <div contenteditable="true" id="editable"></div>
     <div class="osprey-popover" role="menu"><button id="menu-row">Light</button></div>
-    <osprey-drawer><button id="drawer-tab">Behavior</button></osprey-drawer>`;
+    <osprey-drawer><button id="drawer-tab">Behavior</button></osprey-drawer>
+    <section class="op-card" data-state="pending" tabindex="-1" id="card">
+      <button id="card-allow">Allow</button>
+    </section>
+    <section class="op-card" data-state="allowed" tabindex="-1" id="answered-card"></section>`;
   stop = initSidebarTabKey(flip);
 });
 
@@ -94,13 +98,24 @@ describe('in a panel frame on the same origin', () => {
 });
 
 describe('Tab keeps its own meaning', () => {
-  test.each(['message', 'xterm', 'palette', 'editable', 'menu-row', 'drawer-tab'])(
-    'with focus in #%s',
-    (id) => {
-      expect(press(byId(id)).defaultPrevented).toBe(false);
-      expect(flip).not.toHaveBeenCalled();
-    }
-  );
+  test.each([
+    'message',
+    'xterm',
+    'palette',
+    'editable',
+    'menu-row',
+    'drawer-tab',
+    'card',
+    'card-allow',
+  ])('with focus in #%s', (id) => {
+    expect(press(byId(id)).defaultPrevented).toBe(false);
+    expect(flip).not.toHaveBeenCalled();
+  });
+
+  test('only while a card waits: on an answered card Tab flips again', () => {
+    expect(press(byId('answered-card')).defaultPrevented).toBe(true);
+    expect(flip).toHaveBeenCalledTimes(1);
+  });
 
   test('with a modifier: Shift+Tab still moves focus backwards', () => {
     for (const mod of ['shiftKey', 'altKey', 'ctrlKey', 'metaKey'])

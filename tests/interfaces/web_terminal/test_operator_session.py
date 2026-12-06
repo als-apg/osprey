@@ -2507,8 +2507,9 @@ class TestOperatorChatLaunchParity:
             can_use_tool=session._can_use_tool,
             stderr=session._record_stderr,
             # The stub CLI takes --thinking-display, so the launch passes the
-            # default display.
-            extra_args={"thinking-display": "summarized"},
+            # default display. The chat has each prompt echoed where the agent
+            # takes it in, which is how a queued message leaves the queue.
+            extra_args={"thinking-display": "summarized", "replay-user-messages": None},
             **identity,
         )
         assert options.env["PATH"] == "/usr/bin"

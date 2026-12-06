@@ -2300,10 +2300,11 @@ html[data-agent-surface="terminal"] #operator-container {
   background: var(--accent-tint-08);
 }
 
-/* ── Queued follow-up ── */
+/* ── Queued messages ── */
 
-/* A message typed while a turn runs waits just above the composer, on its
-   measure, until the turn ends. Dashed: it is not in the conversation yet. */
+/* A message sent while a turn runs waits just above the composer, on its
+   measure, until the agent takes it in. Dashed: it is not in the conversation
+   yet. One the agent never took in is held, in the error tint. */
 .op-queued {
   display: flex;
   align-items: center;
@@ -2318,7 +2319,7 @@ html[data-agent-surface="terminal"] #operator-container {
   font-size: var(--text-sm);
 }
 
-.op-queued[data-state="failed"] {
+.op-queued[data-state="held"] {
   border-color: var(--error-tint-25);
   background: var(--error-tint-08);
 }
@@ -2333,7 +2334,7 @@ html[data-agent-surface="terminal"] #operator-container {
   color: var(--text-muted);
 }
 
-.op-queued[data-state="failed"] .op-queued-label {
+.op-queued[data-state="held"] .op-queued-label {
   color: var(--color-error);
 }
 
@@ -2344,6 +2345,12 @@ html[data-agent-surface="terminal"] #operator-container {
   color: var(--text-primary);
   font-family: var(--chat-font);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.op-queued-files {
+  margin: 0;
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 

@@ -479,17 +479,18 @@ describe('the keyboard path', () => {
     expect(answerPermission).toHaveBeenCalledWith('req-1', { allow: false });
   });
 
-  test('Enter on the card itself still allows, and Escape still denies', async () => {
+  test('Enter on the card itself answers nothing, and Escape still denies', async () => {
     r.beginTurn();
     askLive('t1', 'req-1');
     press(lastApproval(), 'Enter');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: true });
+    expect(answerPermission).not.toHaveBeenCalled();
+    expect(lastApproval().dataset.state).toBe('pending');
 
-    askLive('t2', 'req-2');
     press(lastApproval(), 'Escape');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-2', { allow: false });
+    expect(answerPermission).toHaveBeenCalledTimes(1);
+    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: false });
   });
 
   test('the other answer is a named text field, with no radio role in the way, and typing in it chooses its row', () => {

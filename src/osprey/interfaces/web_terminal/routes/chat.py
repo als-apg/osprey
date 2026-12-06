@@ -42,10 +42,11 @@ from pydantic import BaseModel
 
 from osprey.agent_runner import HAS_SDK, AgentRunError
 from osprey.audit.envelope import POSTURE_SOURCE_PROCESS
-from osprey.interfaces.web_terminal import session_meta, transcript_map
+from osprey.interfaces.web_terminal import chat_queue_store, session_meta, transcript_map
 from osprey.interfaces.web_terminal.chat_session_pool import ChatSessionTerminatedError
 from osprey.interfaces.web_terminal.operator_session import (
     POSTURE_SOURCE_LIVE,
+    QUEUE_HELD,
     OperatorSession,
     TurnInProgressError,
     TurnSilenceTimeout,
@@ -108,6 +109,26 @@ class ChatRequest(BaseModel):
 
     prompt: str
     chat_id: str
+    #: Queue the prompt behind the running turn, or refuse it: never start a turn.
+    queue_only: bool = False
+
+
+class InterruptRequest(BaseModel):
+    """Body of ``POST /api/chat/{chat_id}/interrupt``; optional.
+
+    ``send_queued`` leaves the queued messages with the agent, which answers
+    them once the interrupted turn has ended. Without it they are held back.
+    """
+
+    send_queued: bool = False
+
+
+class _TurnRunning(Exception):
+    """The chat's agent is in a turn: the prompt joins the queue behind it."""
+
+    def __init__(self, session: OperatorSession) -> None:
+        super().__init__("a turn is running for this chat")
+        self.session = session
 
 
 class ModelChoice(BaseModel):
@@ -263,11 +284,14 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
     in the body: 409 when another surface or connection is consuming the key,
     when a terminal turn can only be ended by an interrupt
     (``handoff_needs_interrupt`` — the client offers to stop it and ask
-    again), when the chat was torn down as it started
-    (:class:`ChatSessionTerminatedError`), or when a turn is already in flight
-    (:class:`TurnInProgressError`); 429 when the chat pool is full; 503 when
-    the hand-off's premise vanished under it. :class:`ChannelClosed` is left
-    to the caller — the client that asked for this turn is already gone.
+    again), or when the chat was torn down as it started
+    (:class:`ChatSessionTerminatedError`); 429 when the chat pool is full; 503
+    when the hand-off's premise vanished under it. :class:`ChannelClosed` is
+    left to the caller — the client that asked for this turn is already gone.
+
+    Raises:
+        _TurnRunning: When a turn is already in flight; the caller queues the
+            prompt behind it.
     """
     cwd: str = request.app.state.project_cwd
     registry = request.app.state.operator_registry
@@ -358,15 +382,9 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
     try:
         token = session.acquire_turn()
     except TurnInProgressError:
-        # The backstop behind the hand-off's own wait: a turn that started
-        # between that wait ending and this guard being taken.
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "turn_in_progress",
-                "message": "A turn is already in flight for this chat.",
-            },
-        ) from None
+        # A turn started between the hand-off's own wait ending and this guard
+        # being taken.
+        raise _TurnRunning(session) from None
 
     pending = _pending_models(request).pop(chat_id, None)
     if pending is not None and pending != session.model:
@@ -390,6 +408,14 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
 @router.post("/api/chat")
 async def chat(request: Request, body: ChatRequest, stream: bool = True):
     """Send a prompt to Claude and receive the response.
+
+    While the chat's agent is in a turn the prompt is queued behind it instead:
+    the answer is 202 with ``{"queued": {"id", "text", "state"}}`` and no
+    stream, and the queue goes out to every feed. The agent takes a queued
+    prompt in after its running tool calls (see
+    :meth:`OperatorSession.enqueue`). A slash command is not queued: 409
+    ``command_needs_idle``. With ``queue_only`` a prompt that finds no turn
+    running is refused, 409 ``no_turn_running``, rather than starting one.
 
     Query params:
         stream  If true (default), return an SSE event stream.
@@ -419,8 +445,19 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
             },
         )
 
+    live = request.app.state.operator_registry.get_chat_session(body.chat_id)
+    if live is not None and live.is_active and (live.in_flight or live.turn_running):
+        return await _queue_prompt(request, body.chat_id, live, prompt)
+    if body.queue_only:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "no_turn_running", "message": "No turn is running for this chat."},
+        )
+
     try:
         session, token, fresh_conversation = await _acquire_chat_turn(request, body.chat_id)
+    except _TurnRunning as running:
+        return await _queue_prompt(request, body.chat_id, running.session, prompt)
     except ChannelClosed:
         # The client hung up while the session key was being handed over.
         # Nothing is left holding anything; there is simply nobody to answer.
@@ -456,6 +493,39 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
         ),
         media_type="text/event-stream",
     )
+
+
+async def _queue_prompt(
+    request: Request, chat_id: str, session: OperatorSession, prompt: str
+) -> JSONResponse:
+    """Queue *prompt* behind the turn *session* is in; the 202 names the queued entry.
+
+    A slash command is refused: what it does depends on the state the turn
+    leaves, and the CLI runs a command between turns only.
+    """
+    if prompt.startswith("/"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "command_needs_idle",
+                "message": "A slash command runs between turns, not while the agent works.",
+            },
+        )
+    try:
+        item = await session.enqueue(prompt)
+    except RuntimeError:
+        # The agent ended between the busy check and the hand-over.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "chat_terminated",
+                "message": "This chat's agent ended; send the prompt again.",
+            },
+        ) from None
+    # Accepted: the files it carries are the conversation's, as for a sent prompt.
+    upload_ids = await asyncio.to_thread(mark_sent, request.app, chat_id, prompt)
+    _record_transcript(request.app, chat_id, session, upload_ids)
+    return JSONResponse(content={"queued": item}, status_code=202)
 
 
 def _record_transcript(
@@ -647,8 +717,13 @@ async def _buffered_response(
 
 
 @router.post("/api/chat/{chat_id}/interrupt", status_code=204)
-async def interrupt_chat(chat_id: str, request: Request) -> Response:
+async def interrupt_chat(
+    chat_id: str, request: Request, body: InterruptRequest | None = None
+) -> Response:
     """Signal-only interrupt of whatever the chat's agent is doing.
+
+    Queued messages are held back, shown as not sent, unless the body asks for
+    ``send_queued``: then the agent answers them once the turn has ended.
 
     A turn in flight, or a response the CLI started on its own — either can be
     stopped from any tab. It never releases the turn guard; the turn's owner
@@ -660,10 +735,51 @@ async def interrupt_chat(chat_id: str, request: Request) -> Response:
     session = registry.get_chat_session(chat_id)
     if session is not None:
         try:
-            await session.interrupt()
+            await session.interrupt(send_queued=body is not None and body.send_queued)
         except Exception:
             logger.debug("Interrupt signal failed for chat %s", chat_id, exc_info=True)
     return Response(status_code=204)
+
+
+@router.get("/api/chat/{chat_id}/queue")
+async def chat_queue(chat_id: str, request: Request) -> dict[str, Any]:
+    """The chat's queued messages, oldest first.
+
+    Each is ``{"id", "text", "state"}``: ``queued`` while it waits for the
+    agent, ``held`` when the agent stopped or ended before taking it in. With
+    no agent running the stored queue answers, all of it held, so a message
+    that was never sent still shows after the agent or this server restarted.
+    """
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    if session is not None:
+        return {"items": session.queued}
+    stored = await asyncio.to_thread(chat_queue_store.read, chat_id)
+    return {"items": [{**item, "state": QUEUE_HELD} for item in stored]}
+
+
+@router.delete("/api/chat/{chat_id}/queue/{message_id}")
+async def take_back_queued(chat_id: str, message_id: str, request: Request) -> dict[str, Any]:
+    """Take a queued message back before the agent has it; answers the message.
+
+    404 ``not_queued`` when nothing waits under ``message_id``: the agent has
+    taken it in, or another tab took it back.
+    """
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    item: dict[str, str] | None
+    if session is not None:
+        item = await session.take_back(message_id)
+    else:
+        stored = chat_queue_store.read(chat_id)
+        item = next((entry for entry in stored if entry["id"] == message_id), None)
+        if item is not None:
+            chat_queue_store.write(chat_id, [entry for entry in stored if entry is not item])
+            item = {**item, "state": QUEUE_HELD}
+    if item is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "not_queued", "message": "No message is queued under that id."},
+        )
+    return {"item": item}
 
 
 @router.post("/api/chat/{chat_id}/permission", status_code=204)

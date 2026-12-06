@@ -111,6 +111,8 @@ function renderAgentMarkdown(el, text) {
  * @typedef {object} ChatRenderer
  * @property {(text: string) => HTMLElement} addUserMessage - append an
  *   operator bubble and return it
+ * @property {(text: string) => HTMLElement} interject - append an operator
+ *   bubble for a message the agent took in during its turn; the turn goes on
  * @property {(markdown: string) => HTMLElement} addAgentMessage - append a
  *   finished agent entry rendered from markdown and return it
  * @property {(turns: ChatTurn[] | null | undefined) => number} replay - render
@@ -383,6 +385,25 @@ export function createChatRenderer(container, options = {}) {
   }
 
   /**
+   * Draw a message the agent took in while its turn runs. What it wrote so far
+   * closes above the message and the turn goes on below it; the cards, the tool
+   * rows and the running state stay as they are.
+   * @param {string} text
+   */
+  function interject(text) {
+    if (!running) return addUserMessage(text);
+    turn?.close();
+    turn = null;
+    streamingText = false;
+    const entry = createUserEntry(text);
+    count += 1;
+    append(entry);
+    emitChat('user-message', { text, replay: replaying });
+    syncLoader();
+    return entry;
+  }
+
+  /**
    * Append a finished agent entry rendered from `markdown` in one go — the
    * whole-message counterpart to the streamed text path, through the same
    * sanitising {@link renderMarkdownInto} boundary.
@@ -477,6 +498,10 @@ export function createChatRenderer(container, options = {}) {
   /** @param {ChatEvent} event */
   function handleEvent(event) {
     switch (event.type) {
+      case 'queue':
+        // The agent took a queued message in: it is drawn where it reached it.
+        if (event.delivered) interject(String(event.delivered.text ?? ''));
+        break;
       case 'text': {
         const { agent, nested } = ownerOf(event);
         if (nested) {
@@ -647,6 +672,7 @@ export function createChatRenderer(container, options = {}) {
 
   return {
     addUserMessage,
+    interject,
     addAgentMessage,
     replay,
     beginTurn,
