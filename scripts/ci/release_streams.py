@@ -6,9 +6,10 @@ workflow, the lean import walk and the compatibility lanes read what differs
 between the streams from this table rather than from per-package literals, so a
 third stream is one record here.
 
-osprey-panels is a package of the repository that is not published. It has no
-tag, no environment and no changelog, so it is no stream: ``UNRELEASED`` holds
-only what the lean import walk reads of it. ``PACKAGES`` is both tables.
+osprey-panels and osprey-pyorbit are packages of the repository that are not
+published. They have no tag, no environment and no changelog, so they are no
+stream: ``UNRELEASED`` holds only what the lean import walk reads of them.
+``PACKAGES`` is both tables.
 
 Commands, each taking ``<ref>`` as the full ``GITHUB_REF``
 (``refs/tags/osprey-facility-v2026.12.0``; a bare tag is refused):
@@ -185,6 +186,18 @@ UNRELEASED: tuple[Package, ...] = (
         lean_forbidden=frozenset({*_AGENT_STACK, "osprey", "osprey_facility", "osprey_connectors"}),
         typed=False,
         lean_entry_modules=("osprey_panels", "osprey_panels.cli"),
+    ),
+    Package(
+        key="pyorbit",
+        dist="osprey-pyorbit",
+        import_name="osprey_pyorbit",
+        package_dir="packages/osprey-pyorbit",
+        # The engine imports the engine contract and the facility package, never
+        # the framework; PyORBIT3 (`orbit`) loads only inside the functions that
+        # track a beam, so importing any module of the package leaves it unloaded.
+        lean_forbidden=frozenset({*_AGENT_STACK, "osprey", "orbit"}),
+        typed=False,
+        lean_entry_modules=("osprey_pyorbit",),
     ),
 )
 
