@@ -26,12 +26,13 @@ there.
             aria-describedby="panel-proposal-demo-note">
        <source src="../../_static/demo/panel-proposal-light.mp4" type="video/mp4">
        <img src="../../_static/demo/panel-proposal-light-poster.jpg"
-            alt="The Proposals panel listing one request, beside the chat that opened it.">
+            alt="The Screens tab showing the built screen, its row under Drafts marked in review, beside the chat that proposed it.">
      </video>
      <p class="osprey-demo-note" id="panel-proposal-demo-note">
        The operator asks for a screen and for it to be proposed. Draft edits are allowed once
-       for the session; the proposal itself asks again, and the request then shows under
-       Proposals. One unedited session; the agent's working time is sped up (marked
+       for the session, and the new draft is opened from the Drafts section of the Screens
+       tab. The proposal itself asks again, and the draft's row then says it is in review and
+       where in the library it will go. One unedited session; the agent's working time is sped up (marked
        ⏩&nbsp;with its factor), and the clock in the corner shows the real elapsed time. The
        forge in the recording is a stand-in that runs beside the recorder and speaks GitLab's
        API; the app and the agent are the shipped ones.
