@@ -910,8 +910,11 @@ template’s text where it ships its own, otherwise the framework’s — so the
 baseline is in your repository from the first minute, where you can read and
 edit it.</p></li>
 <li><p><strong>each operator’s ``extra.md``.</strong> At seed time the baseline and that user’s
-<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> are concatenated, and the result
-becomes their <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> are concatenated and written into their
+terminal’s project as <code class="docutils literal notranslate"><span class="pre">.claude/rules/web-terminal-context.md</span></code>, which every
+session in that terminal loads; a plain CLI session does not. The name is
+reserved, so a build refuses a profile rule of that name. The settings
+drawer shows the file read-only: edit <code class="docutils literal notranslate"><span class="pre">base.md</span></code> or <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> instead.</p></li>
 </ul>
 <p>Unlike the per-operator directories, the baseline is <strong>not</strong> roster-derived. It
 is copied on every build, including a login render that has no roster at all,

@@ -260,7 +260,7 @@ The config block
          where their per-user context goes.
 
          Beside those slots sits ``agent/context/base.md`` — the shared
-         baseline every seeded user's ``CLAUDE.md`` starts from. ``osprey init``
+         baseline every seeded user's context starts from. ``osprey init``
          materializes it from the preset so the text is visible and editable in
          your repo; edit it there and rebuild, and every terminal picks up the
          change. A profile without one falls back to a generic framework
