@@ -1400,8 +1400,8 @@ def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) ->
     ``plan_mode_denied`` list of each enabled server, in resolved order, then
     each of *extra_write_tools* (the project's ``control_system.write_tools``)
     not already present. A custom server's tool is in it when the server lists
-    it under ``permissions.ask`` or gates itself with ``writes_check``; a tool
-    in neither ``allow`` nor ``ask`` is not.
+    it under ``permissions.ask`` or declares it in ``writes``; a tool in
+    neither is not.
 
     Args:
         servers: Output of :func:`resolve_servers`.

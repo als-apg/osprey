@@ -2764,8 +2764,7 @@ def _build_groups(
       order, titled by the login file's ``name:`` (see :func:`_app_card`),
       headed ``label`` or ``"Shared logins"`` and marked ``variant: "tray"``,
       the cue landing.html.j2 renders as an accent-edged panel so the page
-      reads as people, then services. The retired ``{type: apps}`` is read as
-      it for one release.
+      reads as people, then services.
     * ``{type: links, label, links}`` — ``links`` passed straight through as
       ``items`` (link cards carry neither a ``sublabel`` nor a posture).
 

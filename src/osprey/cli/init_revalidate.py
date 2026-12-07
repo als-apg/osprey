@@ -1217,9 +1217,9 @@ def _move_users_to_shared(
 def _rename_apps_groups(config: Any) -> bool:
     """Respell every ``landing.groups`` entry ``type: apps`` as ``type: shared``, in place.
 
-    The retired spelling is read as ``shared`` for one release; rewriting it
-    here is what keeps a rewritten deployment from showing two sections of
-    shared cards once :func:`_ensure_shared_group` runs.
+    The loader refuses the retired spelling; rewriting it here is also what
+    keeps a rewritten deployment from showing two sections of shared cards
+    once :func:`_ensure_shared_group` runs.
     """
     renamed = False
     for container, key in _locate(config, ("modules", "web_terminals", "landing", "groups")):
