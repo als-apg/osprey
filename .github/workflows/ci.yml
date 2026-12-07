@@ -1555,12 +1555,15 @@ jobs:
     # rendered-name prefix in LANES, so the release gate and full_ci_on_main require every cell.
     # `cli` installs the pinned Claude Code CLI on the host, `qmd_image` builds the qmd sidecar image the
     # stack runs, `dispatch_tokens` exports the dispatcher's dev tokens, `cleanup` names the stranded
-    # resources. A cell's timeout sits above its fixture's own caps, so a timeout report is not cut off.
+    # resources. A cell's timeout sits above its fixture's own caps, so a timeout report is not cut off;
+    # where a fixture's cap is above the step's (Deploy), `pytest_args` carries a per-test bound instead.
     strategy:
       fail-fast: false
       matrix:
         include:
-        # Deploy: full Docker stack + real agent runs + multi-user web tier.
+        # Deploy: full Docker stack + real agent runs + multi-user web tier. The deploy runs inside the
+        # first test, about 16 min of it; its own cap is 60 min, above this step's, so a deploy that
+        # hangs is failed at 30 min, as a test, with the capture and cleanup steps still to run.
         - lane: dispatch-deploy-e2e
           name: Deploy
           module: tests/e2e/test_dispatch_deploy.py
@@ -1569,6 +1572,7 @@ jobs:
           dispatch_tokens: true
           timeout: 60
           step_timeout: 55
+          pytest_args: --timeout=1800 --timeout-method=signal
         # Owner-narrowed dispatch run on a single-user stack.
         - lane: single-user-narrowing-e2e
           name: Single-User Narrowing
@@ -1632,13 +1636,16 @@ jobs:
         ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
         DISPATCH_TOKENS: ${{ matrix.dispatch_tokens }}
         MODULE: ${{ matrix.module }}
+        PYTEST_ARGS: ${{ matrix.pytest_args }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         # Only the dispatch cells' shells carry the tokens: compose reads the shell over a project's .env.
         if [ "$DISPATCH_TOKENS" = true ]; then
           export EVENT_DISPATCHER_TOKEN=dev-token DISPATCH_WORKER_TOKEN=dev-token
         fi
-        uv run pytest "$MODULE" -v --tb=short \
+        # The cell's pytest_args are empty or several flags: split on purpose.
+        # shellcheck disable=SC2086
+        uv run pytest "$MODULE" -v $PYTEST_ARGS --tb=short \
           -p no_skips --no-skips-message "✅ every test of $MODULE ran; none skipped"
     - &capture-diagnostics-per-lane
       name: Capture failure diagnostics
