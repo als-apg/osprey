@@ -12,10 +12,13 @@ real ``sh`` with a recording ``pip`` stub rather than grepped, so the tests pin
 what pip is actually asked to do:
 
 - the standalone Virtual Accelerator image (``docker/virtual-accelerator/
-  Containerfile``) builds every ``./packages/*/`` member from source before the
-  framework, each under its own stream's ``SETUPTOOLS_SCM_PRETEND_VERSION``
-  (osprey-connectors' and osprey-facility's own numbers, everything else the
-  framework's);
+  Containerfile``) carries exactly the ``WORKSPACE_MEMBERS`` -- a stage of its
+  own reads them from ``osprey.deployment.members`` and selects them out of the
+  context's ``packages/``, so a member the framework does not ship with
+  (``NOT_SHIPPED``: the panels, the engine) never reaches the image -- and
+  builds each from source before the framework, under its own stream's
+  ``SETUPTOOLS_SCM_PRETEND_VERSION`` (osprey-connectors' and osprey-facility's
+  own numbers, everything else the framework's);
 - the service Dockerfiles whose dev wheel layer resolves the framework wheel
   with an extra pass every staged non-framework wheel in that same pip call.
 """
@@ -28,15 +31,19 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 import osprey
-from osprey.deployment.members import WORKSPACE_MEMBERS
+from osprey.deployment.members import NOT_SHIPPED, WORKSPACE_MEMBERS
 from tests.deployment._proxy_idiom import run_instructions
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTAINERFILE = REPO_ROOT / "docker" / "virtual-accelerator" / "Containerfile"
+MEMBERS_MODULE = REPO_ROOT / "src" / "osprey" / "deployment" / "members.py"
+#: The engine package: a workspace member the framework does not ship with.
+ENGINE = "osprey-pyorbit"
 SERVICES_DIR = pathlib.Path(osprey.__file__).parent / "templates" / "services"
 
 # Service recipes whose wheel layer resolves the dev framework wheel with an
@@ -145,8 +152,9 @@ def _run_containerfile_install(
 
 
 def test_containerfile_loops_over_every_packages_member():
-    """The install layer iterates ``./packages/*/`` rather than naming a member,
-    so a member added to the workspace is installed the day it lands."""
+    """The install layer iterates ``./packages/*/`` rather than naming a member:
+    what lands there is the shipped-members stage's selection, so the set is
+    ``WORKSPACE_MEMBERS``' alone."""
     body = _containerfile_install_body()
     assert re.search(r"for \w+ in \./packages/\*/;", body), body
     for member in WORKSPACE_MEMBERS:
@@ -216,16 +224,6 @@ def test_containerfile_declares_each_own_stream_version_arg(arg):
     assert re.search(rf"^ARG {arg}=$", CONTAINERFILE.read_text(), re.M)
 
 
-def test_containerfile_member_loop_covers_an_unlisted_member(tmp_path):
-    """A member present under packages/ but not yet in any list still installs."""
-    members = (*WORKSPACE_MEMBERS, "zz-new-member")
-    result, calls = _run_containerfile_install(tmp_path, members)
-    assert result.returncode == 0, result.stderr
-    assert any(
-        any(a.rstrip("/").endswith("packages/zz-new-member") for a in argv) for _, argv in calls
-    ), calls
-
-
 def test_containerfile_member_failure_fails_the_layer(tmp_path):
     """A failed member build must not be masked by a later loop iteration."""
     first = sorted(WORKSPACE_MEMBERS)[0]
@@ -236,13 +234,114 @@ def test_containerfile_member_failure_fails_the_layer(tmp_path):
     )
 
 
+# ── docker/virtual-accelerator/Containerfile: the shipped-members stage ─────
+#
+# The context carries packages/ whole, so the image's member set is decided by
+# one stage that reads WORKSPACE_MEMBERS and copies those directories alone.
+# Its RUN executes here under a real sh with this interpreter as `python`.
+
+
+def _selection_body() -> str:
+    bodies = [b for b in _run_bodies(CONTAINERFILE.read_text()) if "WORKSPACE_MEMBERS" in b]
+    assert len(bodies) == 1, f"expected one member-selection RUN, got {len(bodies)}"
+    return bodies[0]
+
+
+def _run_member_selection(
+    tmp_path: pathlib.Path, present: tuple[str, ...], *, members_module: str | None = None
+) -> tuple[subprocess.CompletedProcess, set[str]]:
+    """Execute the selection RUN in a context holding *present* under packages/.
+
+    *members_module* replaces the source of ``osprey/deployment/members.py``.
+    Returns the result and the member directories the stage selected.
+    """
+    workdir = tmp_path / "select"
+    module = workdir / "src" / "osprey" / "deployment" / "members.py"
+    module.parent.mkdir(parents=True)
+    module.write_text(members_module or MEMBERS_MODULE.read_text())
+    for member in present:
+        (workdir / "packages" / member).mkdir(parents=True)
+        (workdir / "packages" / member / "pyproject.toml").write_text(
+            f'[project]\nname = "{member}"\n'
+        )
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    (stub_bin / "python").symlink_to(sys.executable)
+    env = dict(os.environ, PATH=f"{stub_bin}{os.pathsep}{os.environ.get('PATH', '')}")
+    result = subprocess.run(
+        ["sh", "-c", _selection_body()],
+        cwd=workdir,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    shipped = workdir / "shipped"
+    selected = {p.name for p in shipped.iterdir()} if shipped.is_dir() else set()
+    return result, selected
+
+
+def test_the_image_carries_exactly_the_shipped_members(tmp_path):
+    """Every member under packages/ -- the shipped ones, the unshipped ones and
+    one in no list at all -- yields exactly WORKSPACE_MEMBERS, with their files."""
+    present = (*WORKSPACE_MEMBERS, *NOT_SHIPPED, "zz-new-member")
+    result, selected = _run_member_selection(tmp_path, present)
+    assert result.returncode == 0, result.stderr
+    assert selected == set(WORKSPACE_MEMBERS)
+    for member in WORKSPACE_MEMBERS:
+        assert (tmp_path / "select" / "shipped" / member / "pyproject.toml").is_file()
+
+
+def test_the_engine_package_never_reaches_the_image(tmp_path):
+    assert ENGINE in NOT_SHIPPED
+    _, selected = _run_member_selection(tmp_path, (*WORKSPACE_MEMBERS, *NOT_SHIPPED))
+    assert ENGINE not in selected
+    final = _stages(CONTAINERFILE.read_text())[""]
+    member_copies = [args for kw, args in final if kw == "COPY" and "packages" in args]
+    assert member_copies == ["--from=shipped-members /select/shipped/ /opt/osprey/packages/"], (
+        "the image's packages/ must come from the selection alone, never the context's "
+        f"packages/, which holds the unshipped members: {member_copies}"
+    )
+
+
+def test_the_selection_derives_the_set_rather_than_naming_it(tmp_path):
+    """The stage reads osprey.deployment.members: a different list there is a
+    different selection, and no member is named in the Containerfile's RUN."""
+    body = _selection_body()
+    for member in (*WORKSPACE_MEMBERS, *NOT_SHIPPED):
+        assert member not in body, f"the selection names {member} instead of deriving it"
+    module = 'WORKSPACE_MEMBERS = ("pyaml-cs-osprey", "zz-new-member")\n'
+    result, selected = _run_member_selection(
+        tmp_path, (*WORKSPACE_MEMBERS, *NOT_SHIPPED, "zz-new-member"), members_module=module
+    )
+    assert result.returncode == 0, result.stderr
+    assert selected == {"pyaml-cs-osprey", "zz-new-member"}
+
+
+def test_a_shipped_member_missing_from_the_context_fails_by_name(tmp_path):
+    missing = sorted(WORKSPACE_MEMBERS)[-1]
+    present = tuple(m for m in WORKSPACE_MEMBERS if m != missing)
+    result, _ = _run_member_selection(tmp_path, present)
+    assert result.returncode != 0
+    assert f"packages/{missing}" in result.stderr, result.stderr
+
+
+def test_an_unreadable_member_list_fails_the_stage(tmp_path):
+    result, selected = _run_member_selection(
+        tmp_path, WORKSPACE_MEMBERS, members_module="WORKSPACE_MEMBERS = ()\n"
+    )
+    assert result.returncode != 0
+    assert not selected
+
+
 # ── docker/virtual-accelerator/Containerfile: the dependency layer ──────────
 #
 # The third-party closure installs from a requirements file the
 # `dependency-set` stage exports from uv.lock, in a layer keyed on that file
 # alone, so a source change leaves it cached and the image runs the versions CI
 # tests. These pin the parts of that: the stage reads only the lock and the
-# manifests with a pinned uv, the layer installs nothing but the export and
+# root manifest with a pinned uv, the export is the framework's closure (the
+# shipped members' requirements and no unshipped member's), the layer installs nothing but the export and
 # comes before any source, nothing installed afterwards resolves on top of it,
 # and the export really is the lock's third-party closure.
 
@@ -275,23 +374,27 @@ def _dependency_set_body() -> str:
     return bodies[0]
 
 
-def test_dependency_set_stage_reads_only_the_lock_and_manifests():
+def test_dependency_set_stage_reads_only_the_lock_and_root_manifest():
     """Anything else COPYed into that stage would key the dependency layer on it,
     and an unpinned uv could change what the export emits from the same lock."""
     stage = _stages(CONTAINERFILE.read_text())["dependency-set"]
     image = stage[0][1].split()[-3]
     assert re.fullmatch(r"ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+-\S+", image), image
     copies = [args for kw, args in stage if kw == "COPY"]
-    assert copies == ["pyproject.toml uv.lock /spec/", "packages/ /spec/packages/"], copies
+    assert copies == ["pyproject.toml uv.lock /spec/"], copies
 
 
 def test_dependency_set_exports_the_lock_as_committed():
     """--frozen: the lock is read, never re-resolved, so a lock out of step with
     a manifest fails the build. --no-emit-workspace: the workspace's own
-    distributions build from source, and pip would fetch them from PyPI here."""
+    distributions build from source, and pip would fetch them from PyPI here.
+    No --all-packages and no --package: the export is the framework's closure,
+    which takes in the members it ships with and leaves the unshipped ones' out."""
     argv = shlex.split(_dependency_set_body().partition("&&")[0])
-    for flag in ("--frozen", "--no-dev", "--all-packages", "--no-emit-workspace"):
+    for flag in ("--frozen", "--no-dev", "--no-emit-workspace"):
         assert flag in argv, f"the export lost {flag}: {argv}"
+    for flag in ("--all-packages", "--package"):
+        assert flag not in argv, f"the export takes {flag}, which reaches unshipped members"
     assert argv[argv.index("--extra") + 1] == "virtual-accelerator", argv
     assert "--no-hashes" not in argv, "the install runs with --require-hashes"
     assert "test -s /spec/requirements.txt" in _dependency_set_body()
@@ -336,17 +439,12 @@ def test_source_builds_resolve_nothing_on_top_of_the_lock(tmp_path):
 
 
 def _staged_lock(tmp_path: pathlib.Path) -> pathlib.Path:
-    """What the dependency-set stage COPYs in: the root manifest, the lock and
-    every member's manifest (and nothing else, which the export must not need)."""
+    """What the dependency-set stage COPYs in: the root manifest and the lock
+    (and nothing else, which the export must not need)."""
     root = tmp_path / "spec"
     root.mkdir()
     for name in ("pyproject.toml", "uv.lock"):
         (root / name).write_bytes((REPO_ROOT / name).read_bytes())
-    for manifest in (REPO_ROOT / "packages").glob("*/pyproject.toml"):
-        (root / "packages" / manifest.parent.name).mkdir(parents=True)
-        (root / "packages" / manifest.parent.name / "pyproject.toml").write_bytes(
-            manifest.read_bytes()
-        )
     return root
 
 
@@ -391,7 +489,8 @@ def test_dependency_set_is_the_locks_third_party_closure(tmp_path):
         (_canonical(pkg["name"]), pkg["version"]) for pkg in lock["package"] if "version" in pkg
     }
     assert pins <= locked, f"pinned off the lock: {sorted(pins - locked)}"
-    assert not {name for name, _ in pins} & {"osprey-framework", *WORKSPACE_MEMBERS}
+    assert not {name for name, _ in pins} & {"osprey-framework", *WORKSPACE_MEMBERS, *NOT_SHIPPED}
+    assert ENGINE not in text
     for name in ("accelerator-toolbox", "pcaspy"):
         assert {v for n, v in pins if n == name} == {v for n, v in locked if n == name}, name
     entries = re.split(r"^(?=[A-Za-z0-9])", text, flags=re.M)[1:]

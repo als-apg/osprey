@@ -6,12 +6,15 @@ import json
 import os
 import shutil
 import subprocess
+import tomllib
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from osprey.deployment import engine_context
+import osprey
+from osprey.deployment import engine_context, lock_constraints
 from osprey.deployment.compose_generator import (
     stage_va_image_context,
     va_context_dev_wheel_staged,
@@ -20,8 +23,15 @@ from osprey.deployment.engine_context import (
     ENGINE_PACKAGES_DIR,
     stage_engine_packages,
 )
+from osprey.deployment.members import WORKSPACE_MEMBERS
 from osprey_facility.engine_packages import DECLARATION_FILE, read_declaration
 from osprey_facility.errors import FacilityBuildError
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+VA_SERVICE_DIR = Path(osprey.__file__).parent / "templates" / "services" / "virtual_accelerator"
+#: The engine package's distribution and import names: a workspace member the
+#: framework does not ship with.
+ENGINE_NAMES = ("osprey-pyorbit", "osprey_pyorbit")
 
 #: The commit time of the declaration in every committed fixture.
 _COMMITTED = datetime(2026, 11, 20, 12, 30, 15, tzinfo=UTC)
@@ -388,3 +398,67 @@ def test_the_declaration_threads_from_prepare_compose_files_to_the_producer():
     ):
         parameter = inspect.signature(function).parameters["declaration"]
         assert parameter.default is None
+
+
+# --- a deployment that declares no engine -------------------------------------------------
+
+
+def _names_the_engine(text: str) -> bool:
+    return any(name in text.lower() for name in ENGINE_NAMES)
+
+
+def test_without_engines_yaml_the_va_context_is_the_service_files_alone(tmp_path):
+    """A machine tree with no declaration stages exactly the VA service's files,
+    byte for byte, and nothing in the context names the engine package."""
+    machine = tmp_path / "machine"
+    (machine / DECLARATION_FILE).parent.mkdir(parents=True)
+    declaration = read_declaration(machine)
+    assert declaration is None
+
+    context = stage_va_image_context(
+        tmp_path / "va", dev_mode=False, declaration=declaration, source_dir=str(VA_SERVICE_DIR)
+    )
+    expected = {
+        name: blob for name, blob in _tree_bytes(VA_SERVICE_DIR).items() if not name.endswith(".j2")
+    }
+    assert _tree_bytes(context) == expected
+    assert not (context / ENGINE_PACKAGES_DIR).exists()
+    assert not va_context_dev_wheel_staged(context)
+    for name, (blob, _) in _tree_bytes(context).items():
+        assert not _names_the_engine(name), name
+        assert not _names_the_engine(blob.decode("utf-8", "replace")), name
+
+
+@pytest.fixture
+def constraint_export() -> Iterator[str]:
+    if lock_constraints.find_uv() is None:
+        pytest.skip("uv is not on PATH")
+    lock_constraints.reset_export_cache()
+    try:
+        yield lock_constraints.export_lock_constraints(REPO_ROOT)
+    finally:
+        lock_constraints.reset_export_cache()
+
+
+def test_the_constraint_export_names_no_engine_package(constraint_export):
+    assert constraint_export.strip()
+    assert not _names_the_engine(constraint_export)
+
+
+def test_the_constraint_export_is_the_shipped_closure(constraint_export):
+    """The engine package, a workspace member, adds no pin to the deployment's
+    constraint export: the export over every workspace package equals the one
+    over the framework and the members it ships with alone."""
+    root = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["name"]
+    args = [a for a in lock_constraints.EXPORT_ARGS if a != "--all-packages"]
+    for package in (root, *WORKSPACE_MEMBERS):
+        args += ["--package", package]
+    shipped = subprocess.run(
+        [lock_constraints.find_uv(), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=300,
+    ).stdout
+    assert constraint_export == shipped
