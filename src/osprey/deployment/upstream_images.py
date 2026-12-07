@@ -42,10 +42,8 @@ UPSTREAM_IMAGES = {
     # deploy never re-pulls, and a mirror serves what it last copied), so a
     # security release reaches a deployment only when the tag itself changes.
     # 1.31.9 is the first release with the HTTP/2 fixes for CVE-2026-123007
-    # and CVE-2026-123633; the TLS listeners enable HTTP/2. 1.31.10 fixes
-    # CVE-2026-132779, excessive CPU use with TLS 1.3 ``ssl_early_data``,
-    # which no shipped config sets. Bump the patch number with each nginx
-    # security release.
+    # and CVE-2026-123633; the TLS listeners enable HTTP/2. Bump the patch
+    # number with each nginx security release.
     "nginx": "nginx:1.31.10-alpine",
     # Fully qualified: the transcripts copy runs as a bare ``docker|podman
     # run``, and podman resolves an unqualified name through short-name
