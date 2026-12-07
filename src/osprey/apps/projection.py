@@ -343,6 +343,7 @@ def project_login(
         if panel.screens_sections:
             block["screens_sections"] = [
                 {"id": section.id, "label": section.label, "path": section.path}
+                | ({"annotates": section.annotates} if section.annotates else {})
                 for section in panel.screens_sections
             ]
         health = manifest.containers[panel.container].health

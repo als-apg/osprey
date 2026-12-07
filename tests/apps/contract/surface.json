@@ -40,6 +40,7 @@
       "panel.roster_grant": "object|null",
       "panel.screens_sections": "array",
       "panel.screens_sections[]": "object",
+      "panel.screens_sections[].annotates": "string|null",
       "panel.screens_sections[].id": "string",
       "panel.screens_sections[].label": "string",
       "panel.screens_sections[].path": "string",

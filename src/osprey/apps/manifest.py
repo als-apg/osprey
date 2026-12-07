@@ -248,11 +248,17 @@ class ScreensSection(_Strict):
     The viewer fetches ``path`` from the panel's container, through the panel's
     door, and draws the items it answers under ``label``. A login without the
     Screens tab shows no section.
+
+    An entry with ``annotates: drafts`` draws no section of its own: the viewer
+    fetches ``path`` the same way and shows what it answers on the rows of its
+    own Drafts section. ``label`` then names the entry in messages only.
     """
 
     id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
     label: Annotated[str, StringConstraints(min_length=1, max_length=40)]
     path: SectionPath
+    #: The viewer's own section the entry adds to, instead of drawing one.
+    annotates: Literal["drafts"] | None = None
 
 
 class Panel(_Strict):

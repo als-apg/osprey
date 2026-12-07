@@ -123,6 +123,14 @@ def test_the_block_carries_the_screens_sections_the_manifest_declares() -> None:
         assert block["screens_sections"] == SECTIONS
 
 
+def test_an_annotating_section_is_projected_with_what_it_annotates() -> None:
+    annotating = [
+        {"id": "dials", "label": "Dials", "path": "/sections/drafts", "annotates": "drafts"}
+    ]
+    block = _block(project_login([_manifest(screens_sections=annotating)], CONFIG, _login()))
+    assert block["screens_sections"] == annotating
+
+
 @pytest.mark.parametrize(
     "selection", [_login(shown=False), _login(app="another-app")], ids=["hidden", "not-in-apps"]
 )

@@ -646,7 +646,22 @@ def test_a_panel_may_be_door_only_and_add_sections_to_the_screens_sidebar() -> N
     panel = parse_manifest(data, app="knob-demo").panel
     assert panel is not None
     assert panel.door_only is True
-    assert [section.model_dump() for section in panel.screens_sections] == sections
+    assert [section.model_dump(exclude_none=True) for section in panel.screens_sections] == sections
+
+
+def test_a_section_may_annotate_the_viewers_drafts_and_nothing_else() -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/drafts"}
+    panel = parse_manifest(_with("panel.screens_sections", [section]), app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates is None
+    data = _with("panel.screens_sections", [section | {"annotates": "drafts"}])
+    panel = parse_manifest(data, app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates == "drafts"
+    for bad in ("library", "Drafts", "", True, ["drafts"]):
+        err = _refusal(_with("panel.screens_sections", [section | {"annotates": bad}]))
+        assert err.field == "panel.screens_sections.0.annotates"
+    without_label = {"id": "knobs", "path": "/sections/drafts", "annotates": "drafts"}
+    err = _refusal(_with("panel.screens_sections", [without_label]))
+    assert err.field == "panel.screens_sections.0.label"
 
 
 def test_door_only_is_a_boolean() -> None:
