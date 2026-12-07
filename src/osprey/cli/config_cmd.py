@@ -30,6 +30,7 @@ from rich.syntax import Syntax
 
 from osprey.cli import output, styles
 from osprey.cli.styles import Styles
+from osprey.settings_registry import SettingsRegistryError, load_registry
 
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 
@@ -95,9 +96,10 @@ def _load_key_manifest() -> dict[str, dict]:
     """The manifest's ``keys`` block: dotted path → entry.
 
     Raises:
-        click.ClickException: If the manifest is missing or carries no keys.
-            Both mean a broken installation rather than anything wrong with
-            the operator's deployment, and the message says so.
+        click.ClickException: If the manifest is missing, unreadable, carries
+            no keys, or fails registry validation. Each means a broken
+            installation rather than anything wrong with the operator's
+            deployment, and the message says so.
     """
     path = packaged_manifest_path()
     if not path.is_file():
@@ -106,19 +108,26 @@ def _load_key_manifest() -> dict[str, dict]:
             "This points at a broken installation, not at anything in your deployment."
         )
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=loader) or {}
     except yaml.YAMLError as exc:
         raise click.ClickException(
             f"The configuration key manifest at {path} is not readable YAML: {exc}. "
             "This points at a broken installation, not at anything in your deployment."
         ) from exc
-    keys: dict[str, dict] | None = document.get("keys")
-    if not keys:
+    if not document.get("keys"):
         raise click.ClickException(
             f"The configuration key manifest at {path} declares no keys. "
             "This points at a broken installation, not at anything in your deployment."
         )
-    return keys
+    try:
+        loaded = load_registry(path)
+    except SettingsRegistryError as exc:
+        raise click.ClickException(
+            f"The configuration key manifest at {path} is malformed: {exc}. "
+            "This points at a broken installation, not at anything in your deployment."
+        ) from exc
+    return {dotted: dict(row.raw) for dotted, row in loaded.keys.items()}
 
 
 def _literal(value: object) -> str:
