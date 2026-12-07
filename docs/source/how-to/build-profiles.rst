@@ -476,7 +476,7 @@ A claim is refused, with the reason, when:
 
 The web terminal offers the same move from the browser: its scaffold gallery
 overrides a framework-generated artifact by claiming it for you, where the
-profile turns gallery writes on (:ref:`web-terminal-edit-switches`).
+profile :ref:`turns gallery writes on <web-terminal-edit-switches>`.
 
 Agent files (Markdown under ``.claude/agents/``) get one more check there.
 Frontmatter keys such as ``permissionMode``, ``hooks`` or ``mcpServers`` would
