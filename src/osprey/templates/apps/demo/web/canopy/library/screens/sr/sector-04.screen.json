@@ -1937,7 +1937,19 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "id:02"
+          ],
+          "hoverLabel": "EPU2 (50 mm)",
+          "hoverLabelLines": [
+            {
+              "label": "Gap",
+              "pv": "SR:ID:02:GAP:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "below"
         },
         "geometry": {
           "x": 241.5,
@@ -2690,7 +2702,19 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "id:03"
+          ],
+          "hoverLabel": "EPU3 (90 mm)",
+          "hoverLabelLines": [
+            {
+              "label": "Gap",
+              "pv": "SR:ID:03:GAP:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "below"
         },
         "geometry": {
           "x": 386.5,
@@ -3012,7 +3036,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE10"
+          "tooltip": "SR/DIPOLE10",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE10"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:10:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 853.8,
@@ -3037,7 +3072,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE10"
+          ]
         },
         "geometry": {
           "x": 840.8,
@@ -3277,7 +3315,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE11"
+          "tooltip": "SR/DIPOLE11",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE11"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:11:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1191.6,
@@ -3302,7 +3351,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE11"
+          ]
         },
         "geometry": {
           "x": 1178.6,
@@ -3473,7 +3525,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE12"
+          "tooltip": "SR/DIPOLE12",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE12"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:12:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1465.8,
@@ -3498,7 +3561,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE12"
+          ]
         },
         "geometry": {
           "x": 1452.8,
@@ -8899,7 +8965,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE10"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -9394,7 +9463,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE11"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -9790,7 +9862,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE12"
+              ]
             },
             "geometry": {
               "x": 30,

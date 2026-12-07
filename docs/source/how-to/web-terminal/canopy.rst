@@ -253,17 +253,14 @@ on a row is that channel's menu. Up to 12 inputs, **Plot history** plots the
 inputs; above that the entry is disabled. A number computed from one channel
 opens that channel's menu.
 
-**Hover details.** Some parts of a screen show a label while the pointer is on
-them: what a click opens, a name cut short, a live value. On a dense screen
-these labels cover what lies under them, so they are **off until you ask for
-them**. The highlight of the part under the pointer, and of everything drawn
-as the same thing, shows either way. **Show hover details** switches the
-labels on and off. It is the last entry of every right-click menu on a
-screen, and a right-click on a part without a channel, or on the screen's
-background, opens a menu with that entry alone. The same entry is in the
-panel's **⋯** menu while a screen tab is in front. The choice is yours: it
-holds for every screen and every later visit. A label the screen's author
-marked as always shown (``hoverLabelAlways``, below) is not switched off.
+**Hover details (experimental).** A screen can show a label while the pointer
+is on one of its parts: what a click opens, a name cut short, a live value.
+The feature is experimental and off by default. To try it, right-click
+anywhere on a screen and pick **Show hover details**; the same entry is in
+the panel's **⋯** menu while a screen tab is in front. The choice holds for
+every screen and every later visit; in the demo, try it on a storage-ring
+sector screen, on the name of an insertion device or the symbol of a bend
+magnet.
 
 **Which machine.** A badge names the machine the values come from. Switch the
 control target on the chip and CANOPY follows: the screens go blank for a

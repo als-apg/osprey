@@ -1,0 +1,1 @@
+The demo's storage-ring sector screens offer a handful of CANOPY hover details to try with **Show hover details** on: an insertion device's name reads in full with its live gap, and a bend magnet's symbol, name and supply row hover as one, the symbol reading the supply's current.
