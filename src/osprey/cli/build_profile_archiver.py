@@ -35,6 +35,7 @@ import difflib
 from dataclasses import dataclass, fields
 from typing import Any
 
+from osprey.agent_record.config import parse_memory
 from osprey.port_layout import default_port, layout_port_field
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
@@ -195,6 +196,11 @@ class VAArchiverConfig:
     Time-series documents compress well, and the choice is the difference
     between a base seed that fits the storage budget and one that does not."""
 
+    memory: str | int = "2g"
+    """The store container's memory limit, as compose's ``mem_limit`` takes it.
+    The store sizes its cache from the memory it sees, so without a limit a
+    base seed grows it toward half the host's memory."""
+
     username: str = "osprey"
     """Database user the deployment creates and the agent connects as."""
 
@@ -307,6 +313,8 @@ def parse_va_archiver_block(
     for key in _STRING_KEYS:
         if key in block:
             values[key] = _parse_str(block[key], key, problems)
+    if "memory" in block:
+        values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
         if block.get(optional) is not None:
             values[optional] = _parse_str(block[optional], optional, problems)
@@ -410,6 +418,11 @@ def va_archiver_errors(
             f"va_archiver.compression must be one of "
             f"{', '.join(repr(name) for name in COMPRESSORS)} (got {cfg.compression!r})"
         )
+
+    try:
+        parse_memory(cfg.memory, "va_archiver.memory")
+    except ValueError as exc:
+        errors.append(str(exc))
 
     errors.extend(
         f"va_archiver.{key} must be a non-empty string"
@@ -793,6 +806,14 @@ def _parse_int(value: Any, key: str, problems: list[str]) -> int:
         return value
     problems.append(f"'{key}' must be an integer (got {value!r}).")
     return 1
+
+
+def _parse_memory_value(value: Any, problems: list[str]) -> str | int:
+    """Read the memory limit: a string such as ``2g`` or a byte count."""
+    if isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    problems.append(f"'memory' must be a memory size such as 2g or 512m (got {value!r}).")
+    return VAArchiverConfig.memory
 
 
 def _parse_str(value: Any, key: str, problems: list[str]) -> str:

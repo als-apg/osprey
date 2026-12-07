@@ -288,7 +288,7 @@ web_panels:
   - okf             # KNOWLEDGE tab, for browsing the facility knowledge bundle
   - system-health   # Health tab, a framework health dashboard
   - jupyter         # JUPYTER tab, JupyterLab with kernels that follow the terminal session
-  - canopy          # CANOPY tab, the operator GUI: machine screens and Trace, one per terminal
+  - canopy          # SCREENS tab, CANOPY, the operator GUI: machine screens and Trace, one per terminal
   # The events and bluesky panels are added by the write-armed tiers
   # (readwrite and admin) instead, so the read-only login is built without them.
 
@@ -367,6 +367,7 @@ va_archiver:
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none
+  memory: 2g                         # the store container's memory limit
   username: osprey                   # user the agent connects as
   auth_database: admin               # database that user authenticates against
   password_env: MONGO_ROOT_PASSWORD  # variable naming that user's password
@@ -1195,7 +1196,7 @@ config:
   # snapshot, so a database with more channels than this is skipped (the build
   # says so) and the fields simply offer no suggestions.
   web.channel_suggestions.max_channels: 50000
-  # The CANOPY tab is built in: each web terminal starts its own CANOPY for the
+  # The SCREENS tab is built in: each web terminal starts its own CANOPY for the
   # user it serves, so the tab has no url, label or health endpoint to set.
   # Trace, the correlation page and the waveform page open empty: the default
   # collection's Orbit, RF thermal and Septum pulse carry their own views.

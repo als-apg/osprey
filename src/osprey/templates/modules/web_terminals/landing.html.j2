@@ -68,6 +68,15 @@
       cards carry no such key, and the same `Undefined`-is-falsy reading leaves
       them rendering as cards.
 
+      `card` and `locked` belong to the signed-in landing page only
+      (`landing.visibility: signed_in`). The build names each card's roster
+      entry under `card` in the context it writes for the auth sidecar, and the
+      sidecar sets `locked` on every card the viewer's session does not open.
+      A locked card renders dimmed with a "locked" badge and keeps its link.
+      Neither key is present when the build renders the public page, and
+      the locked-card stylesheet is emitted only when a locked card is on the
+      page, so the public page's bytes do not change.
+
       A group whose `items` list is empty renders nothing — no heading, no empty
       section. This is the ONLY suppression rule, and it is generic to every group:
       it's what makes the 0-user case and the no-`shared:` case disappear cleanly
@@ -421,6 +430,22 @@
       outline-offset: 2px;
     }
     {%- endif %}
+    {#- The locked-card rule, emitted only when a locked card is on the page:
+       only the sidecar's signed-in landing marks one, so the build's public
+       page carries not one extra byte. #}
+    {%- set locked = namespace(present=false) %}
+    {%- for group in groups|default([]) %}{% for item in group["items"] %}{% if item["locked"] %}{% set locked.present = true %}{% endif %}{% endfor %}{% endfor %}
+    {%- if locked.present %}
+    .landing-card-locked {
+      opacity: 0.45;
+      filter: grayscale(1);
+      border-style: dashed;
+    }
+    .landing-card-locked:hover,
+    .landing-card-locked:focus-visible {
+      opacity: 0.7;
+    }
+    {%- endif %}
   </style>
 </head>
 <body>
@@ -470,10 +495,17 @@
           {% if safe_url %}{% if item["sign_in"] %}
           <a class="landing-sign-in" href="{{ safe_url|e }}">{{ item["label"]|e }}</a>
           {%- else %}
-          <a class="landing-card" href="{{ safe_url|e }}">
+          {#- `locked` is set only by the sidecar's signed-in landing, on a card
+             this browser's session does not open. The link stays: the mark is
+             a hint, the perimeter is the gate, and a card the person logged
+             out of is reopened from here. #}
+          <a class="landing-card{{ " landing-card-locked" if item["locked"] else "" }}" href="{{ safe_url|e }}"{% if item["locked"] %} title="Not open in this sign-in"{% endif %}>
             <span class="landing-card-label">{{ item["label"]|e }}</span>
             {%- if item["sublabel"] %}
             <span class="landing-card-sublabel">{{ item["sublabel"]|e }}</span>
+            {%- endif %}
+            {%- if item["locked"] %}
+            <span class="landing-card-token">locked</span>
             {%- endif %}
             {#- The card is honest about how this terminal is entered. `token_login`
                is true for a roster user whose way in is that user's own `?token=`

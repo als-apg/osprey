@@ -200,7 +200,10 @@ async def model_response_matrix(
         make_error(
             "execution_error",
             f"the solve of {request.model} could not start: {exc}",
-            ["Fix the python_executor settings in config.yml."],
+            [
+                "Fix the python_executor settings under `config:` in profile.yml "
+                "and run `osprey build`."
+            ],
             details={"model": request.model},
         )
     result = await executor.execute_code(

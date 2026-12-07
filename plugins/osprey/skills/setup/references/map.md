@@ -188,21 +188,31 @@ a hello-world base. Run all seven steps, in order.
 
 1. `osprey init <name> --preset hello-world`.
 2. From `src/osprey/profiles/presets/demo.yml`, copy the
-   `modules.web_terminals:` block **and** its two floor keys into `profile.yml`. They go
+   `modules.web_terminals:` block **and** the setup-tool deny into `profile.yml`. They go
    inside `config:`, after its last key, before the top-level
    `requires_osprey_version:`.
 
    ```yaml
    claude_code.permissions.deny:
      - mcp__osprey_workspace__setup_patch
-   web.config_panel.enabled: false
    ```
 
-   Why: without that floor the shared logins resolve as privileged, and validate
-   refuses them. The preset sets a third key at the same
-   floor, `web.scaffold_gallery.write_enabled: false`. That one is posture rather than
-   a validate requirement, so carry it, or record the decision to drop it in
-   INTERVIEW.md.
+   Then set the three switches hello-world wrote as `true` to `false`, where they
+   stand:
+
+   ```yaml
+   web.config_panel.enabled: false
+   web.scaffold_gallery.write_enabled: false
+   web.terminal: false
+   ```
+
+   Why: these four keys are the floor, the doors onto editing the deployment. A
+   hello-world base opens all four for its one user, and left that way every login
+   of the stack holds them. The admin tier lifts each back by name. A switch is
+   closed when absent, so deleting its line does the same as `false`; the deny has
+   to be written. Nothing reports an open floor: validate passes, and the build
+   closes the doors on shared logins only. It is posture, so close all four, or
+   record the decision to leave one open in INTERVIEW.md.
 
    Two things arrive inside the pasted block that do not belong on this base:
 
