@@ -28,7 +28,6 @@ warning naming the rewrite.
 
 from __future__ import annotations
 
-import logging
 import os
 from dataclasses import dataclass
 from enum import Enum, StrEnum
@@ -43,8 +42,6 @@ from osprey.utils.workspace import (
     TIERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class ProfileKind(StrEnum):

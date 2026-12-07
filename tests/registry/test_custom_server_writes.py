@@ -3,8 +3,8 @@
 A server that declares which of its tools write gets one hook rule per write
 tool (writes-check AND approval), instead of the whole-server rule a server
 with no list keeps. These tests pin that split, the gating of undeclared
-write-looking tools on a declaring server, the whole-server ``writes_check``
-warning, the refusal of unknown presets, the live-target warning, and
+write-looking tools on a declaring server, the refusal of the whole-server
+``writes_check`` preset and of unknown presets, the live-target warning, and
 :func:`facility_write_tools`, the one producer of the facility write set.
 """
 
