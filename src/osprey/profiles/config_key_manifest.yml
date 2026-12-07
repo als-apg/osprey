@@ -4394,6 +4394,15 @@ keys:
     deployment-data: true
     evidence: 'groups_raw = list\(_DEFAULT_LANDING_GROUPS\)'
     default: [{type: users}, {type: shared}]
+  modules.web_terminals.landing.visibility:
+    rendered: false
+    evidence: 'landing_cfg\.get\("visibility"\) == LANDING_SIGNED_IN'
+    note: >-
+      `public` serves the landing page as a static file; `signed_in` has the
+      auth sidecar serve `/` to signed-in browsers only, with the cards a
+      session does not open marked locked. Lint refuses `signed_in` unless
+      auth.method is password or oidc.
+    default: public
   modules.web_terminals.landing.groups.names:
     rendered: false
     evidence: 'entry\.get\("names"\) == "hidden"'

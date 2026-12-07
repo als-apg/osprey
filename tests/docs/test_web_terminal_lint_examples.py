@@ -108,6 +108,7 @@ _CASES = (
             "web_terminals.user_password_unused",
         ),
     ),
+    _Case("login-landing-signed-in", _LOGIN, "visibility: signed_in"),
     _Case(
         "login-control-identity",
         _LOGIN,
