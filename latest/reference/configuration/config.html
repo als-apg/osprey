@@ -1416,6 +1416,10 @@ warning.</p></li>
 </div>
 <p>Left out, the page shows <code class="docutils literal notranslate"><span class="pre">[{type:</span> <span class="pre">users},</span> <span class="pre">{type:</span> <span class="pre">shared}]</span></code>. A section with no
 cards shows no heading.</p>
+<p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.landing.visibility</span></code> is <code class="docutils literal notranslate"><span class="pre">public</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">signed_in</span></code>. Under
+<code class="docutils literal notranslate"><span class="pre">signed_in</span></code> only a signed-in browser sees the page, with the cards its
+sign-in did not open grayed out; it needs <code class="docutils literal notranslate"><span class="pre">auth.method</span></code> <code class="docutils literal notranslate"><span class="pre">password</span></code> or
+<code class="docutils literal notranslate"><span class="pre">oidc</span></code> (<a class="reference internal" href="../../how-to/web-terminal/multi-user/login.html#multi-user-landing-signed-in"><span class="std std-ref">Put the landing page behind sign-in</span></a>).</p>
 <p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.renders</span></code> is the render catalog: one entry per file in
 <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, keyed by that file’s name, with its <code class="docutils literal notranslate"><span class="pre">kind</span></code> (<code class="docutils literal notranslate"><span class="pre">tier</span></code>, or
 <code class="docutils literal notranslate"><span class="pre">shared</span></code> for a login only <code class="docutils literal notranslate"><span class="pre">shared:</span></code> names), <code class="docutils literal notranslate"><span class="pre">project</span></code> and

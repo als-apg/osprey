@@ -1328,6 +1328,35 @@ Service trays and link sections are not affected.</p>
 person opens their terminal with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">login-url</span> <span class="pre">&lt;name&gt;</span></code> and returns
 through their card. Under <code class="docutils literal notranslate"><span class="pre">none</span></code> the card is the only way in.</p>
 </section>
+<section id="put-the-landing-page-behind-sign-in">
+<span id="multi-user-landing-signed-in"></span><h2>Put the landing page behind sign-in<a class="headerlink" href="#put-the-landing-page-behind-sign-in" title="Link to this heading">#</a></h2>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">modules.web_terminals</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">landing</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">visibility</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">signed_in</span>
+</pre></div>
+</div>
+<p>The landing page then shows nothing to a browser that has not signed in. The
+deployment’s address sends it to the sign-in described in
+<a class="reference internal" href="#multi-user-own-terminal-entry"><span class="std std-ref">Log in without choosing a card</span></a> and back to the landing page afterwards.
+There it sees every card, and the cards its sign-in did not open are grayed out
+and marked “locked”. A locked card keeps its link: the mark is a hint, and the
+login wall still decides who opens what.</p>
+<p>With the page behind sign-in, nothing else at the address says who is on the
+roster either:</p>
+<ul class="simple">
+<li><p>A card’s own login link (<code class="docutils literal notranslate"><span class="pre">/auth/login?user=&lt;name&gt;</span></code>) goes to the same
+sign-in, whatever name it carries.</p></li>
+<li><p>A terminal address for a name on no card answers exactly as a real card’s
+does without a session.</p></li>
+</ul>
+<p>After logging out of every card, the address shows a single “Sign in” button
+instead of signing the person straight back in. With a provider that keeps its
+own session, an automatic redirect would undo the logout.</p>
+<p><code class="docutils literal notranslate"><span class="pre">visibility:</span> <span class="pre">public</span></code> is the default. <code class="docutils literal notranslate"><span class="pre">signed_in</span></code> needs <code class="docutils literal notranslate"><span class="pre">auth.method:</span>
+<span class="pre">password</span></code> or <code class="docutils literal notranslate"><span class="pre">oidc</span></code>. Under any other method <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses it as
+<code class="docutils literal notranslate"><span class="pre">web_terminals.landing_signed_in_without_sign_in</span></code>.</p>
+</section>
 <section id="name-the-account-a-card-writes-as">
 <span id="multi-user-control-identity"></span><h2>Name the account a card writes as<a class="headerlink" href="#name-the-account-a-card-writes-as" title="Link to this heading">#</a></h2>
 <p>A control-system client reports the account name of the process behind each
@@ -1676,6 +1705,7 @@ read <a class="reference internal" href="#multi-user-open-mode"><span class="std
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#who-the-roster-names">Who the roster names</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#log-in-without-choosing-a-card">Log in without choosing a card</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#keep-names-off-the-landing-page">Keep names off the landing page</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#put-the-landing-page-behind-sign-in">Put the landing page behind sign-in</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#name-the-account-a-card-writes-as">Name the account a card writes as</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#serve-it-over-https">Serve it over HTTPS</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#passwords-and-where-they-live">Passwords, and where they live</a><ul class="visible nav section-nav flex-column">
