@@ -603,7 +603,7 @@ def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]
 #
 # The retired ``control_system.writes_enabled`` and every
 # ``control_system.connector.<type>.writes_enabled`` become the one tier key,
-# ``control_system.writes``, by the rule the parse point applies
+# ``control_system.writes``, by one rule
 # (:func:`~osprey.cli.build_profile_document.retired_write_answer`; ``never``
 # in an app). The keys are rewritten in the round-trip tree; the comments that
 # described them are rewritten as text afterwards, because a comment is not a
@@ -909,12 +909,11 @@ def _preset_stanza(stanza: WriteStanza) -> list[str] | None:
 def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bool = False) -> bool:
     """Rewrite the retired write-posture keys of one document to the tier key, in place.
 
-    The decision is the parse point's (:func:`retired_write_answer`), except
+    The decision is :func:`retired_write_answer`'s, except
     for a shared login (*shared*) and a login file still in ``apps/``, which
     is moved to ``tiers/`` as one: both are always ``never``, so a shared
-    login's file never says ``allowed``; the placement is
-    :func:`~osprey.cli.build_profile_document._place_tier_key`'s, done with the
-    comment-keeping helpers: the tier key takes the place of the retired flat
+    login's file never says ``allowed``. The rewrite keeps comments: the tier
+    key takes the place of the retired flat
     key the render reads, else goes at the end of a nested ``control_system:``
     block, else in front of the first per-type key. A connector block the
     rewrite empties is reported in *steps*, not removed.
@@ -986,12 +985,12 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
-    The same set and spellings the parse point drops
+    The same set and spellings the parse point refuses
     (:func:`~osprey.cli.build_profile_document.governed_policy_tools`), removed
     with the comment-keeping helpers; an ``approval.tools`` or ``approval``
     mapping the removal empties goes too. Each document that lost a line is
     reported in *report* (:attr:`RevalidateResult.retired_policies`) with the
-    consequences the build's warning names: nothing is left to do by hand.
+    consequences of the drop: nothing is left to do by hand.
 
     Returns:
         Whether anything was removed.
@@ -3927,6 +3926,9 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for path in existing_apps.values():
         kept_layers.setdefault(f"{APPS_DIRNAME}/{path.name}", path.read_text(encoding="utf-8"))
     shared_files = set(shared_rels.values())
+    # Files left to the operator with a retired write key still in them: the
+    # build refuses them, so the preset pass below must not read them.
+    left_by_hand: set[str] = set()
     for rel, original in kept_layers.items():
         if rel in deletes:
             continue
@@ -3938,6 +3940,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             # written twice, say), so a file it refuses is not rewritten.
             data = _safe_load(text, rel)
             if isinstance(data, dict) and retired_write_answer(data.get("config")) is not None:
+                left_by_hand.add(rel)
                 steps.append(
                     f"{rel} spells the retired `{RETIRED_WRITES_LEAF}` keys but could not be "
                     f"rewritten in place; replace them with `{_TIER_KEY}: allowed` or "
@@ -4049,7 +4052,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         document,
         resolved,
         planned,
-        deletes | renamed_away,
+        deletes | renamed_away | left_by_hand,
         writes,
         result,
     )

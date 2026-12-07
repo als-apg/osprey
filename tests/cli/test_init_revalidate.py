@@ -554,8 +554,14 @@ def test_an_edited_tier_retired_tier_is_kept_as_written(tmp_path: Path) -> None:
 
     result = _revalidate(root)
 
+    assert result.exit_code == 0, result.output
     assert (root / "tiers" / "readwrite.yml").read_text(encoding="utf-8") == edited
     assert "tiers/readwrite.yml was made from `control-assistant-readwrite`" in result.output
+    # The edit writes `web_panels` twice, which the in-place rewrite will not
+    # touch, so the retired write keys are left for the operator by name.
+    assert "tiers/readwrite.yml spells the retired `writes_enabled` keys but could not be" in (
+        " ".join(result.output.split())
+    )
 
 
 def test_catalog_knobs_move_to_the_top_of_the_tier_file(tmp_path: Path) -> None:
