@@ -922,7 +922,7 @@ Each entry has a ``type`` and an optional ``label``:
 Left out, the page shows ``[{type: users}, {type: shared}]``. A section with no
 cards shows no heading.
 
-``landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
+``modules.web_terminals.landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
 ``signed_in`` only a signed-in browser sees the page, with the cards its
 sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
 ``oidc`` (:ref:`multi-user-landing-signed-in`).
