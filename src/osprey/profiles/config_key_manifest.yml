@@ -311,6 +311,14 @@ keys:
   code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
   code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
   code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  deployment.bind_address:
+    rendered: false
+    evidence: 'deployment\.get\("bind_address"\)'
+    note: >-
+      The host interface every deployed service publishes its ports on. Unset
+      in the presets: loopback, so nothing is reachable from another host until
+      the deployment says so.
+    default: 127.0.0.1
   deployment.port_base:
     rendered: false
     evidence: 'deployment\.get\("port_base"\)'
