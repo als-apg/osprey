@@ -1566,6 +1566,12 @@ presence is the decision, not its contents.
      - ``zstd``
      - Block compressor for the collection: ``zstd``, ``snappy``, ``zlib`` or
        ``none``.
+   * - ``memory``
+     - ``2g``
+     - Memory limit of the store's container, as compose's ``mem_limit`` takes
+       it (``2g``, ``512m`` or a byte count). The store sizes its cache from
+       this limit; without one it would grow toward half the host's memory
+       during a base seed.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and

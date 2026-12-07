@@ -2895,17 +2895,20 @@ class TestInjectVAArchiver:
         ]
 
     def test_the_store_block_carries_what_its_compose_template_reads(self, tmp_path: Path) -> None:
-        """port_host, username and compression are read by the template with a
+        """port_host, username, compression and memory are read by the template with a
         `| default`, so a wrong value here renders a working-but-wrong store."""
         project_path = self._project(tmp_path)
 
-        self._inject(project_path, port_host=27100, username="facility", compression="snappy")
+        self._inject(
+            project_path, port_host=27100, username="facility", compression="snappy", memory="512m"
+        )
 
         mongodb = self._read_config(project_path)["services"]["mongodb"]
         assert mongodb["path"] == "./services/mongodb"
         assert mongodb["port_host"] == 27100
         assert mongodb["username"] == "facility"
         assert mongodb["compression"] == "snappy"
+        assert mongodb["memory"] == "512m"
         # No password key, following the postgres convention: one minted .env
         # variable is what the container and every reader authenticate with, so
         # a key here would be read by nothing and lose to it silently.
@@ -2923,6 +2926,7 @@ class TestInjectVAArchiver:
         assert mongodb["port_host"] == 10801
         assert mongodb["username"] == "osprey"
         assert mongodb["compression"] == "zstd"
+        assert mongodb["memory"] == "2g"
 
     def test_the_recorder_block_carries_its_template_path(self, tmp_path: Path) -> None:
         """The compose generator resolves each deployed service's template dir
