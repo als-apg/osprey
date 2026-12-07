@@ -17,44 +17,35 @@ HOOKS_DIR = (
     Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code" / "claude" / "hooks"
 )
 
-HOOK_FILES = [
-    "osprey_writes_check.py",
-    "osprey_limits.py",
-    "osprey_approval.py",
-    "osprey_error_guidance.py",
-    "osprey_notebook_update.py",
-    "osprey_memory_guard.py",
-    "osprey_plan_mode.py",
-    "osprey_config_drift.py",
-    "osprey_focus_validate.py",
-    "osprey_panels_context.py",
-    "osprey_workspace_delta.py",
-    "osprey_control_context.py",
-    "osprey_turn_state.py",
-    "osprey_watchdog_trigger.py",
-    "osprey_cf_feedback_capture.py",
-    "osprey_code_review.py",
-    "osprey_edit_guard.py",
-]
-
 # Shared libraries that live beside the hooks but are imported by them rather
 # than wired as hooks themselves. They carry no front matter and are never
 # invoked as scripts, so the front-matter rules below do not apply to them.
 # The build catalog names them (``BuildArtifactCatalog.helpers()``), less the
 # plan-mode guard: the approval hook imports it, and it is wired as a hook too.
 _CATALOG = BuildArtifactCatalog.default()
+_HOOK_ALSO_HELPER = "hooks/plan-mode"
 HELPER_MODULES = {
     Path(a.output_path).name
     for a in _CATALOG.all_artifacts()
-    if a.canonical_name in _CATALOG.helpers()
-} - {"osprey_plan_mode.py"}
+    if a.canonical_name in _CATALOG.helpers() and a.canonical_name != _HOOK_ALSO_HELPER
+}
+
+# Every hook script the build catalog ships: its ``hooks/`` Python rows, less
+# the helper libraries above.
+HOOK_FILES = sorted(
+    Path(a.output_path).name
+    for a in _CATALOG.all_artifacts()
+    if a.canonical_name.startswith("hooks/")
+    and a.output_path.endswith(".py")
+    and (a.canonical_name not in _CATALOG.helpers() or a.canonical_name == _HOOK_ALSO_HELPER)
+)
 
 # Required fields for all hooks
 REQUIRED_FIELDS = {"name", "description", "event"}
 
 
 def test_hook_files_cover_every_hook():
-    """HOOK_FILES must track every hook payload so new hooks can't be silently omitted.
+    """Every hook script on disk is a catalog hook row, so none escapes these checks.
 
     HELPER_MODULES are excluded: they're the frontmatter-less shared libraries
     imported by the hooks above, not hooks themselves.

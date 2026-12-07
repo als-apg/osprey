@@ -20,7 +20,6 @@ default first action, not an afterthought.
 {% set facility_knowledge_enabled = agents | selectattr("name", "equalto", "facility-knowledge") | selectattr("enabled") | list | length > 0 -%}
 {% set facility_knowledge_graph_enabled = agents | selectattr("name", "equalto", "facility-knowledge-graph") | selectattr("enabled") | list | length > 0 -%}
 {% set pyat_specialist_enabled = agents | selectattr("name", "equalto", "pyat-specialist") | selectattr("enabled") | list | length > 0 -%}
-{% set in_core_agents = ["channel-finder", "logbook-search", "logbook-deep-research", "data-visualizer", "facility-knowledge", "facility-knowledge-graph", "pyat-specialist"] -%}
 ## Agents
 
 Your specialized agents handle domain-specific tasks. Delegate to them —
@@ -69,7 +68,7 @@ do not attempt their work with your own tools.
   For ANY lattice/optics computation — delegate to **pyat-specialist**; do NOT compute lattice quantities (orbit, tunes, optics functions, response matrices) via `mcp__python__execute` yourself. This carve-out is narrow: ordinary, non-lattice Python analysis — arithmetic on channel readings, statistics, unit conversions, ad-hoc data crunching — remains your own job via `mcp__python__execute` as usual. Only *model-based lattice/optics* work is delegated.
   Documented vs. computed: a value that is simply *documented* — a nominal tune, a design beta, terminology — comes from **facility-knowledge** (it wins when the knowledge bundle has the value). Anything that must be *computed* on the lattice model goes to **pyat-specialist**.
 {% endif -%}
-{%- for a in agents if a.enabled and a.name not in in_core_agents %}
+{%- for a in agents if a.enabled and a.name not in framework_agent_names %}
 - **{{ a.name }}** — {{ a.delegation | indent(2) if a.delegation else a.description }}
 {%- endfor %}
 
