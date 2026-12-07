@@ -2139,17 +2139,24 @@ the other host published.</p></td>
 <td><p>Block compressor for the collection: <code class="docutils literal notranslate"><span class="pre">zstd</span></code>, <code class="docutils literal notranslate"><span class="pre">snappy</span></code>, <code class="docutils literal notranslate"><span class="pre">zlib</span></code> or
 <code class="docutils literal notranslate"><span class="pre">none</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">username</span></code> / <code class="docutils literal notranslate"><span class="pre">auth_database</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2g</span></code></p></td>
+<td><p>Memory limit of the store’s container, as compose’s <code class="docutils literal notranslate"><span class="pre">mem_limit</span></code> takes
+it (<code class="docutils literal notranslate"><span class="pre">2g</span></code>, <code class="docutils literal notranslate"><span class="pre">512m</span></code> or a byte count). The store sizes its cache from
+this limit; without one it would grow toward half the host’s memory
+during a base seed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">username</span></code> / <code class="docutils literal notranslate"><span class="pre">auth_database</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">osprey</span></code> / <code class="docutils literal notranslate"><span class="pre">admin</span></code></p></td>
 <td><p>The database user the deployment creates and the agent connects as, and
 the database it authenticates against.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">password_env</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">password_env</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">MONGO_ROOT_PASSWORD</span></code></p></td>
 <td><p><strong>Name</strong> of the variable holding that password. The value is minted into
 the deployment’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>; it is never a profile field.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">timeout_sec</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">timeout_sec</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">5</span></code></p></td>
 <td><p>How long the connector waits to reach the store.</p></td>
 </tr>
