@@ -701,16 +701,13 @@ def write_gateway_only_warnings(config: Mapping[str, Any]) -> list[str]:
 def facility_write_errors(
     config: Mapping[str, Any], mcp_servers: Mapping[str, Any] | None = None
 ) -> list[str]:
-    """The facility write lints: undeclared write-looking tools and ``write_tools``.
+    """The facility write lint: undeclared write-looking tools.
 
     On a server that declares ``writes:``, a tool that asks for permission, or
     whose name carries a destructive marker, and that the list leaves out, is
-    refused, naming the tool to add. A server with no list is not judged: its
-    ``hooks`` and ``permissions`` decide.
-
-    ``control_system.write_tools`` is refused, naming the per-server key that
-    replaces it. ``osprey init --revalidate`` rewrites neither: each line names
-    the edit to make by hand.
+    refused, naming the tool to add at the key path the server is spelled
+    under. A server with no list is not judged: its ``hooks`` and
+    ``permissions`` decide.
 
     Reads the profile's loaded *mcp_servers* (``McpServerDef`` or mappings) and
     the ``claude_code.servers`` specs *config* persists; a server named in both
@@ -719,43 +716,35 @@ def facility_write_errors(
     from osprey.deployment.web_terminals.lint import _nest_dotted
 
     nested = _nest_dotted(config)
-    servers: dict[str, tuple[Any, Any]] = {}
+    servers: dict[str, tuple[str, Any, Any]] = {}
     claude_code = nested.get("claude_code")
     persisted = claude_code.get("servers") if isinstance(claude_code, dict) else None
     if isinstance(persisted, dict):
         for name, spec in persisted.items():
             if isinstance(spec, dict) and spec.get("enabled", True) is not False:
-                servers[str(name)] = (spec.get("permissions"), spec.get("writes"))
+                servers[str(name)] = (
+                    f"config.claude_code.servers.{name}",
+                    spec.get("permissions"),
+                    spec.get("writes"),
+                )
     for name, sdef in (mcp_servers or {}).items():
+        where = f"mcp_servers.{name}"
         if isinstance(sdef, Mapping):
-            servers[str(name)] = (sdef.get("permissions"), sdef.get("writes"))
+            servers[str(name)] = (where, sdef.get("permissions"), sdef.get("writes"))
         else:
             servers[str(name)] = (
+                where,
                 getattr(sdef, "permissions", None),
                 getattr(sdef, "writes", None),
             )
 
     errors: list[str] = []
-    for name, (perms, writes) in servers.items():
-        errors.extend(_undeclared_write_tool_errors(name, perms, writes))
-
-    control_system = nested.get("control_system")
-    extras = control_system.get("write_tools") if isinstance(control_system, dict) else None
-    if extras:
-        listed = (
-            " (" + ", ".join(f"`{tool}`" for tool in extras) + ")"
-            if isinstance(extras, list)
-            else ""
-        )
-        errors.append(
-            f"control_system.write_tools{listed} is retired; a facility server's write "
-            "tools are named by `mcp_servers.<server>.writes`. Move each tool to its "
-            "server's `writes:` list and delete control_system.write_tools."
-        )
+    for name, (where, perms, writes) in servers.items():
+        errors.extend(_undeclared_write_tool_errors(name, perms, writes, where))
     return errors
 
 
-def _undeclared_write_tool_errors(name: str, perms: Any, writes: Any) -> list[str]:
+def _undeclared_write_tool_errors(name: str, perms: Any, writes: Any, where: str) -> list[str]:
     """One error per write-looking tool a declaring server leaves out of ``writes:``.
 
     The tools are :func:`osprey.registry.mcp.undeclared_write_tools`, the classifier
@@ -780,8 +769,8 @@ def _undeclared_write_tool_errors(name: str, perms: Any, writes: Any) -> list[st
             marker = next(m for m in DESTRUCTIVE_MARKERS if m in tool.lower())
             reason = f"has a destructive name (`{marker}`)"
         errors.append(
-            f"mcp_servers.{name}: tool `{tool}` {reason} but is not in its `writes:` "
-            f"list. Add it to mcp_servers.{name}.writes."
+            f"{where}: tool `{tool}` {reason} but is not in its `writes:` "
+            f"list. Add it to {where}.writes."
         )
     return errors
 

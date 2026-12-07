@@ -1,15 +1,13 @@
-"""The facility write errors: undeclared write-looking tools and ``control_system.write_tools``.
+"""The facility write errors: undeclared write-looking tools.
 
 A facility server that declares ``writes:`` names its write tools itself. A
 tool on such a server that asks for permission, or whose name says it destroys
 state, and that the list leaves out, is an error naming the list to add it to.
 A server with no list is not judged: it keeps the whole-server gate.
 
-``control_system.write_tools`` is the old way to name extra write tools; a
-non-empty list is an error naming the per-server key that replaces it.
-
-Both ride the deploy-aware errors path, so ``osprey build`` and
-``osprey validate`` refuse alike.
+The lint rides the deploy-aware errors path, so ``osprey build`` and
+``osprey validate`` refuse alike. ``control_system.write_tools`` is refused at
+the parse point (``tests/cli/test_retired_spellings_refused.py``).
 """
 
 from __future__ import annotations
@@ -28,10 +26,6 @@ from osprey.cli.build_profile_schema import McpServerDef
 
 def _undeclared(errors: list[str]) -> list[str]:
     return [w for w in errors if "not in its `writes:` list" in w]
-
-
-def _write_tools_key(errors: list[str]) -> list[str]:
-    return [w for w in errors if "control_system.write_tools" in w]
 
 
 def _server(*, ask=(), allow=(), writes=None) -> McpServerDef:
@@ -203,38 +197,8 @@ def test_a_disabled_persisted_server_is_not_linted() -> None:
     assert _undeclared(facility_write_errors(config)) == []
 
 
-# --- control_system.write_tools -------------------------------------------------
-
-
-def test_a_non_empty_write_tools_list_is_an_error() -> None:
-    config = {"control_system": {"write_tools": ["mcp__magnets__ramp"]}}
-
-    (error,) = _write_tools_key(deploy_aware_config_errors(None, config))
-
-    assert "`mcp_servers.<server>.writes`" in error
-    assert "mcp__magnets__ramp" in error
-
-
-def test_a_dotted_write_tools_list_is_an_error_the_same() -> None:
-    config = {"control_system.write_tools": ["mcp__magnets__ramp"]}
-
-    (error,) = _write_tools_key(deploy_aware_config_errors(None, config))
-
-    assert "`mcp_servers.<server>.writes`" in error
-
-
-@pytest.mark.parametrize("value", [[], None])
-def test_an_empty_or_absent_write_tools_list_is_silent(value: Any) -> None:
-    config: dict[str, Any] = {"control_system": {"type": "epics"}}
-    if value is not None:
-        config["control_system"]["write_tools"] = value
-
-    assert _write_tools_key(facility_write_errors(config)) == []
-
-
-def test_both_are_errors_and_neither_is_a_warning() -> None:
+def test_an_undeclared_tool_is_an_error_and_not_a_warning() -> None:
     servers = {"magnets": _server(ask=["mcp__magnets__ramp"], writes=["set_value"])}
-    config = {"control_system": {"write_tools": ["mcp__magnets__ramp"]}}
 
-    assert len(deploy_aware_config_errors(None, config, mcp_servers=servers)) == 2
-    assert deploy_aware_config_warnings(None, config) == []
+    assert len(_undeclared(deploy_aware_config_errors(None, {}, mcp_servers=servers))) == 1
+    assert deploy_aware_config_warnings(None, {}) == []

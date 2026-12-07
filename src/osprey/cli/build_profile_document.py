@@ -125,17 +125,19 @@ class _RosterSpellings:
     """Every place one document spells a roster key, old way and new way.
 
     Each rename entry is ``(container, key)``: the mapping holding the key and
-    the key exactly as written there (possibly dotted). Catalog entries are
+    the key exactly as written there (possibly dotted); a role entry adds the
+    role's name. A user entry is the user's mapping, so its ``tier`` is
+    beside its ``persona`` when both are spelled. Catalog entries are
     ``(container, key, path)`` with *path* the key's segments below
     ``personas``.
     """
 
     default_old: list[tuple[dict, str]] = field(default_factory=list)
-    default_new: bool = False
+    default_new: list[Any] = field(default_factory=list)
     users_old: list[tuple[dict, str]] = field(default_factory=list)
-    users_new: bool = False
-    roles_old: list[tuple[dict, str]] = field(default_factory=list)
-    roles_new: bool = False
+    roles_old: list[tuple[dict, str, str]] = field(default_factory=list)
+    #: ``tier`` per role, as spelled.
+    roles_new: dict[str, Any] = field(default_factory=dict)
     catalog: list[tuple[dict, str, tuple[str, ...], Any]] = field(default_factory=list)
     renders: bool = False
 
@@ -166,14 +168,11 @@ def _scan_roster(mapping: dict, prefix: tuple[str, ...], found: _RosterSpellings
         if rel == ("default_persona",):
             found.default_old.append((mapping, key))
         elif rel == ("default_tier",):
-            found.default_new = True
+            found.default_new.append(value)
         elif rel == ("users",):
             for entry in value if isinstance(value, list) else ():
-                if isinstance(entry, dict):
-                    if "persona" in entry:
-                        found.users_old.append((entry, "persona"))
-                    if "tier" in entry:
-                        found.users_new = True
+                if isinstance(entry, dict) and "persona" in entry:
+                    found.users_old.append((entry, "persona"))
         elif head == "personas":
             found.catalog.append((mapping, key, rel[1:], value))
         elif head == "renders":
@@ -182,9 +181,9 @@ def _scan_roster(mapping: dict, prefix: tuple[str, ...], found: _RosterSpellings
             if len(rel) > 1 and rel[1] != "roles":
                 continue
             if len(rel) == 4 and rel[3] == "persona":
-                found.roles_old.append((mapping, key))
+                found.roles_old.append((mapping, key, rel[2]))
             elif len(rel) == 4 and rel[3] == "tier":
-                found.roles_new = True
+                found.roles_new[rel[2]] = value
             elif len(rel) < 4 and isinstance(value, dict):
                 _scan_roster(value, path, found)
 
@@ -199,42 +198,124 @@ def _catalog_knobs(path: tuple[str, ...], value: Any) -> Iterator[tuple[str, str
                 yield from _catalog_knobs(path + tuple(key.split(".")), inner)
 
 
-def _refuse_retired(source: str, old: str, now: str, fix: str = "rewrite it") -> BuildProfileError:
+class RetiredSpellingError(BuildProfileError):
+    """A retired spelling, carrying the fix for each place it can be written.
+
+    The message names ``osprey init --revalidate`` when *revalidate* is given:
+    the rewrite reaches every profile file inside the deployment repo, and a
+    file outside it is refused as such. A ``--set`` pair is told the pair to
+    pass instead (:meth:`on_the_command_line`).
+
+    Attributes:
+        source: How the document is named.
+        problem: What is wrong, as a clause.
+        revalidate: What ``osprey init --revalidate`` does to the key, or
+            ``None`` when it does not settle it.
+        hand_fix: The edit that settles it, as a clause.
+        command_line: The pair to pass instead, as a clause, or ``None`` when
+            the hand edit says it.
+    """
+
+    def __init__(
+        self,
+        source: str,
+        problem: str,
+        *,
+        hand_fix: str,
+        revalidate: str | None = None,
+        command_line: str | None = None,
+    ) -> None:
+        self.source = source
+        self.problem = problem
+        self.revalidate = revalidate
+        self.hand_fix = hand_fix
+        self.command_line = command_line
+        fix = (
+            f". Run `osprey init --revalidate` to {revalidate}." if revalidate else f"; {hand_fix}."
+        )
+        super().__init__(f"{source}: {problem}{fix}")
+
+    def on_the_command_line(self) -> RetiredSpellingError:
+        """The same refusal for a ``--set`` pair: the pair to pass instead."""
+        return RetiredSpellingError(
+            self.source, self.problem, hand_fix=self.command_line or self.hand_fix
+        )
+
+
+def _refuse_retired(
+    source: str,
+    old: str,
+    now: str,
+    *,
+    hand_fix: str,
+    command_line: str | None = None,
+    fix: str = "rewrite it",
+) -> RetiredSpellingError:
     """The refusal of one retired spelling: the key, what took its place, and the fix.
 
     Args:
         source: How to name the document.
         old: The retired key, as a dotted path.
         now: What takes its place, as a clause.
+        hand_fix: The edit that settles it by hand, as a clause.
+        command_line: The ``--set`` pair to pass instead, as a clause.
         fix: What ``osprey init --revalidate`` does to the key.
     """
-    return BuildProfileError(
-        f"{source}: `{old}` is retired; {now}. Run `osprey init --revalidate` to {fix}."
+    return RetiredSpellingError(
+        source,
+        f"`{old}` is retired; {now}",
+        hand_fix=hand_fix,
+        revalidate=fix,
+        command_line=command_line,
     )
 
 
-def _refuse_mixed(source: str, old: str, new: str) -> BuildProfileError:
-    return BuildProfileError(
-        f"{source} spells both `{old}` and `{new}`, two spellings of one key. "
-        f"Keep `{new}` only — run `osprey init --revalidate` to rewrite the "
-        "retired spelling."
+def _refuse_conflict(source: str, old: str, new: str, values: str) -> RetiredSpellingError:
+    """Two spellings of one key that disagree: only the operator knows which is meant."""
+    return RetiredSpellingError(
+        source,
+        f"`{old}` and `{new}` spell one key twice and disagree ({values})",
+        hand_fix=f"delete `{old}` and keep `{new}` set to the value you mean",
     )
+
+
+def _set_pair(key: str, value: Any = "<value>") -> str:
+    """The ``--set`` pair that spells *key* (a dotted path under ``config``)."""
+    return f"pass `--set config.{key}={value}` instead"
 
 
 def _refuse_mixed_roster(found: _RosterSpellings, source: str) -> None:
-    """Refuse a document that spells one roster key both the retired and the tier way."""
-    for old, new, mixed in (
-        (RETIRED_DEFAULT_TIER_KEY, "default_tier", found.default_old and found.default_new),
-        (f"users[].{RETIRED_TIER_KEY}", "users[].tier", found.users_old and found.users_new),
-        (
-            f"authorization.roles.<role>.{RETIRED_TIER_KEY}",
-            "authorization.roles.<role>.tier",
-            found.roles_old and found.roles_new,
-        ),
-        (RETIRED_CATALOG_KEY, "renders", found.catalog and found.renders),
-    ):
-        if mixed:
-            raise _refuse_mixed(source, f"{_WT_LABEL}.{old}", f"{_WT_LABEL}.{new}")
+    """Refuse a roster key spelled both the retired and the tier way with two values.
+
+    Two spellings that agree are a retired spelling like any other, which
+    ``osprey init --revalidate`` settles by dropping the retired one. Two that
+    disagree are the operator's to settle: the refusal names the line to delete.
+    """
+    for container, key in found.default_old:
+        for value in found.default_new:
+            if container[key] != value:
+                raise _refuse_conflict(
+                    source,
+                    f"{_WT_LABEL}.{RETIRED_DEFAULT_TIER_KEY}",
+                    f"{_WT_LABEL}.default_tier",
+                    f"{container[key]!r} and {value!r}",
+                )
+    for entry, key in found.users_old:
+        if "tier" in entry and entry["tier"] != entry[key]:
+            raise _refuse_conflict(
+                source,
+                f"{_WT_LABEL}.users[name={entry.get('name')!r}].{RETIRED_TIER_KEY}",
+                f"{_WT_LABEL}.users[name={entry.get('name')!r}].tier",
+                f"{entry[key]!r} and {entry['tier']!r}",
+            )
+    for container, key, role in found.roles_old:
+        if role in found.roles_new and found.roles_new[role] != container[key]:
+            raise _refuse_conflict(
+                source,
+                f"{_WT_LABEL}.authorization.roles.{role}.{RETIRED_TIER_KEY}",
+                f"{_WT_LABEL}.authorization.roles.{role}.tier",
+                f"{container[key]!r} and {found.roles_new[role]!r}",
+            )
 
 
 def refuse_retired_roster_keys(raw: dict[str, Any], source: str) -> None:
@@ -258,8 +339,21 @@ def refuse_retired_roster_keys(raw: dict[str, Any], source: str) -> None:
     found = _RosterSpellings()
     _scan_roster(config, (), found)
     _refuse_mixed_roster(found, source)
+    if found.default_old:
+        container, key = found.default_old[0]
+        new = f"{_WT_LABEL}.default_tier"
+        raise _refuse_retired(
+            source,
+            f"{_WT_LABEL}.{RETIRED_DEFAULT_TIER_KEY}",
+            f"it is spelled `{new}`",
+            hand_fix=(
+                f"delete `{_WT_LABEL}.{RETIRED_DEFAULT_TIER_KEY}`"
+                if found.default_new
+                else f"rename it to `{new}`"
+            ),
+            command_line=_set_pair(f"{_WT_LABEL}.default_tier", container[key]),
+        )
     for spelled, old, new in (
-        (found.default_old, RETIRED_DEFAULT_TIER_KEY, "default_tier"),
         (found.users_old, f"users[].{RETIRED_TIER_KEY}", "users[].tier"),
         (
             found.roles_old,
@@ -269,13 +363,23 @@ def refuse_retired_roster_keys(raw: dict[str, Any], source: str) -> None:
     ):
         if spelled:
             raise _refuse_retired(
-                source, f"{_WT_LABEL}.{old}", f"it is spelled `{_WT_LABEL}.{new}`"
+                source,
+                f"{_WT_LABEL}.{old}",
+                f"it is spelled `{_WT_LABEL}.{new}`",
+                hand_fix=f"rename each `{RETIRED_TIER_KEY}:` to `tier:`",
+                command_line=f"spell `tier` in the pair instead of `{RETIRED_TIER_KEY}`",
             )
     if found.catalog:
+        fields = ", ".join(f"`{key}`" for key in sorted(RENDER_KEYS))
         raise _refuse_retired(
             source,
             f"{_WT_LABEL}.{RETIRED_CATALOG_KEY}",
             "each render is a login file, `tiers/<name>.yml`, or an application in `apps/`",
+            hand_fix=(
+                f"move each entry's {fields} to the top of `tiers/<name>.yml` and delete "
+                f"`{_WT_LABEL}.{RETIRED_CATALOG_KEY}`"
+            ),
+            command_line=f"set {fields} at the top of `tiers/<name>.yml` instead",
         )
 
 
@@ -477,14 +581,36 @@ def _kept_flat_leaf(found: _WriteSpellings) -> tuple[dict, str] | None:
     return None
 
 
-def _mixed_writes_error(found: _WriteSpellings, source: str) -> BuildProfileError:
-    """The refusal of a document spelling a retired write leaf beside ``control_system.writes``."""
-    old = (
-        _FLAT_RETIRED_LABEL
-        if found.flat
-        else f"{_CONTROL_SYSTEM}.connector.<type>.{RETIRED_WRITES_LEAF}"
+def _retired_write_label(found: _WriteSpellings) -> str:
+    """The first retired write leaf *found* records, as a dotted path."""
+    if found.flat:
+        return _FLAT_RETIRED_LABEL
+    return f"{_CONTROL_SYSTEM}.connector.{found.per_type[0][3]}.{RETIRED_WRITES_LEAF}"
+
+
+def write_spellings_conflict(
+    config: dict, found: _WriteSpellings, source: str
+) -> RetiredSpellingError | None:
+    """The refusal of a retired write leaf beside a ``control_system.writes`` it contradicts.
+
+    ``None`` when the document spells no tier key, or every tier key it spells
+    is the tier the retired leaves amount to (:func:`retired_write_answer`):
+    then the retired leaves are only a second spelling, which
+    ``osprey init --revalidate`` drops.
+    """
+    if not found.new:
+        return None
+    answer = retired_write_answer(config)
+    values = list(_tier_key_values(config))
+    if all(value == answer for value in values):
+        return None
+    shown = ", ".join(repr(value) for value in values)
+    return _refuse_conflict(
+        source,
+        _retired_write_label(found),
+        _WRITES_LABEL,
+        f"the retired leaves amount to {answer!r}, `{_WRITES_LABEL}` is {shown}",
     )
-    return _refuse_mixed(source, old, _WRITES_LABEL)
 
 
 def _tier_key_values(mapping: dict, prefix: tuple[str, ...] = ()) -> Iterator[Any]:
@@ -558,18 +684,25 @@ def refuse_retired_write_keys(raw: dict[str, Any], source: str) -> None:
     found = _WriteSpellings()
     if isinstance(config, dict):
         _scan_writes(config, (), None, found)
-    if found.flat or found.per_type:
+    if isinstance(config, dict) and (found.flat or found.per_type):
+        conflict = write_spellings_conflict(config, found, source)
+        if conflict is not None:
+            raise conflict
+        old = _retired_write_label(found)
+        answer = retired_write_answer(config) or _NEVER
+        several = len(found.flat) + len(found.per_type) > 1
         if found.new:
-            raise _mixed_writes_error(found, source)
-        old = (
-            _FLAT_RETIRED_LABEL
-            if found.flat
-            else f"{_CONTROL_SYSTEM}.connector.{found.per_type[0][3]}.{RETIRED_WRITES_LEAF}"
-        )
+            hand_fix = f"delete every `{RETIRED_WRITES_LEAF}`" if several else f"delete `{old}`"
+        elif several:
+            hand_fix = f"replace every `{RETIRED_WRITES_LEAF}` with one `{_WRITES_LABEL}: {answer}`"
+        else:
+            hand_fix = f"replace `{old}` with `{_WRITES_LABEL}: {answer}`"
         raise _refuse_retired(
             source,
             old,
             f"a login's write ceiling is `{_WRITES_LABEL}: {_NEVER} | {_ASKED} | {_ALLOWED}`",
+            hand_fix=hand_fix,
+            command_line=_set_pair(_WRITES_LABEL, answer),
         )
     validate_tier_key_value(raw, source)
 
@@ -699,8 +832,71 @@ def refuse_retired_approval_policies(raw: dict[str, Any], source: str) -> None:
             f"{_APPROVAL_POLICY_LABEL}.{hits[0][2]}",
             "the write switch's slider on the control-target chip (off / asked / allowed) "
             "decides whether a governed write asks, so a per-tool policy for it is not read",
+            hand_fix="delete it",
+            command_line="drop the pair",
             fix="drop it",
         )
+
+
+#: The retired list of extra write tools under ``config:``.
+_WRITE_TOOLS_PATH = (_CONTROL_SYSTEM, "write_tools")
+
+
+def refuse_retired_write_tools(raw: dict[str, Any], source: str) -> None:
+    """Refuse a non-empty ``control_system.write_tools`` under ``config:``, any spelling.
+
+    A facility server's write tools are its ``mcp_servers.<server>.writes``
+    list. ``osprey init --revalidate`` cannot tell which server serves a tool,
+    so the refusal names the edit to make by hand.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the list is spelled and not empty.
+    """
+    config = raw.get("config")
+    if not isinstance(config, dict):
+        return
+    section = _expand_config(config).get(_CONTROL_SYSTEM)
+    tools = section.get(_WRITE_TOOLS_PATH[1]) if isinstance(section, dict) else None
+    if not tools:
+        return
+    listed = (
+        " (" + ", ".join(f"`{tool}`" for tool in tools) + ")" if isinstance(tools, list) else ""
+    )
+    label = ".".join(_WRITE_TOOLS_PATH)
+    raise RetiredSpellingError(
+        source,
+        f"`{label}`{listed} is retired; a facility server's write tools are named by "
+        "`mcp_servers.<server>.writes`",
+        hand_fix=f"move each tool to its server's `writes:` list and delete `{label}`",
+        command_line="name the tools in the server's `writes:` list instead",
+    )
+
+
+def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
+    """Every refusal of a retired spelling one document can carry.
+
+    Run at the parse point on every file — the root profile, a login file, an
+    ``extends`` parent, a host variant — and on the ``--set`` layer, so a
+    spelling is refused wherever it is written.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first retired spelling.
+    """
+    from .build_profile_load import refuse_config_server_spellings
+
+    refuse_retired_roster_keys(raw, source)
+    refuse_retired_write_keys(raw, source)
+    refuse_retired_approval_policies(raw, source)
+    refuse_retired_write_tools(raw, source)
+    refuse_config_server_spellings(raw, source)
 
 
 #: The retired bar arrangement: ``web.bar_items`` and its four sub-keys, which
@@ -1003,6 +1199,26 @@ def _warn_retired_panel(source: str, spelled: str) -> None:
     )
 
 
+def refuse_layer_file_spellings(root_dir: Path) -> None:
+    """Read every login file of the deployment at *root_dir* through the parse point.
+
+    A command that judges the whole deployment merges a login file over the
+    root only when it renders that login, so a retired spelling in one is
+    refused here, before anything is rendered, naming the file.
+
+    Args:
+        root_dir: The deployment repo, the directory holding ``profile.yml``.
+
+    Raises:
+        BuildProfileError: On the first retired spelling, or a file that is
+            not valid YAML.
+    """
+    from .profile_root import layer_files
+
+    for _kind, path in layer_files(root_dir):
+        _read_profile_document(path, path.relative_to(root_dir).as_posix())
+
+
 def _read_profile_document(path: Path, source: str | None = None) -> Any:
     """Read one raw profile-YAML document.
 
@@ -1047,9 +1263,7 @@ def _parse_profile_document(text: str, source: str) -> Any:
         raise BuildProfileError(f"Invalid YAML in {source}: {e}") from e
     if isinstance(raw, dict):
         _normalize_empty_collections(raw)
-        refuse_retired_roster_keys(raw, source)
-        refuse_retired_write_keys(raw, source)
-        refuse_retired_approval_policies(raw, source)
+        refuse_retired_spellings(raw, source)
         normalize_retired_web_keys(raw, source)
         normalize_retired_example_artifact(raw, source)
         normalize_retired_panel(raw, source)

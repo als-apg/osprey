@@ -4402,6 +4402,11 @@ def _build_repo(
         profile_overlays: tuple[Path, ...] = (variant.path,) if variant.path is not None else ()
 
         resolved = resolve_build_document(profile_path, None, profile_overlays)
+        # Each login is merged over this root only once its render is built,
+        # so a retired spelling in one is refused here, before anything is.
+        from .build_profile_document import refuse_layer_file_spellings
+
+        refuse_layer_file_spellings(repo_root)
         # No CANOPY payload named, or no pre_build step to stage it: the panel
         # leaves this render and every layer's (`_layer_render`), said once here.
         canopy_kept = without_unstaged_panel(

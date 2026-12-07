@@ -1762,17 +1762,70 @@ def _refuse_second_server_spelling(name: str, config_servers: dict[str, Any]) ->
         )
 
 
-def _refuse_unknown_server_keys(name: str, sdef: dict[str, Any]) -> None:
-    """Refuse a key ``mcp_servers.<name>`` does not define, naming the closest known one."""
+#: The keys of a ``config: claude_code.servers.<name>`` entry: a server's
+#: definition, the switch that turns it on or off, the framework server it is a
+#: second instance of, and the address block the build persists.
+_CONFIG_SERVER_KEYS = _KNOWN_MCP_SERVER_KEYS | {"enabled", "extends", "network"}
+
+
+def _refuse_unknown_server_keys(
+    name: str,
+    sdef: dict[str, Any],
+    where: str | None = None,
+    known: frozenset[str] = _KNOWN_MCP_SERVER_KEYS,
+) -> None:
+    """Refuse a key a server entry does not define, naming the closest known one.
+
+    Args:
+        name: The server's name.
+        sdef: Its entry.
+        where: The entry's key path; default ``mcp_servers.<name>``.
+        known: The keys the entry may spell.
+    """
+    where = where or f"mcp_servers.{name}"
     for key in sdef:
-        if key in _KNOWN_MCP_SERVER_KEYS:
+        if key in known:
             continue
-        close = difflib.get_close_matches(str(key), sorted(_KNOWN_MCP_SERVER_KEYS), n=1)
+        close = difflib.get_close_matches(str(key), sorted(known), n=1)
         hint = f" (did you mean '{close[0]}'?)" if close else ""
         raise BuildProfileError(
-            f"MCP server '{name}' has unknown key '{key}'{hint}. Rename or delete it; "
-            f"known keys: {', '.join(sorted(_KNOWN_MCP_SERVER_KEYS))}"
+            f"MCP server '{name}' (`{where}`) has unknown key '{key}'{hint}. Rename or "
+            f"delete it; known keys: {', '.join(sorted(known))}"
         )
+
+
+def refuse_config_server_spellings(raw: Mapping[str, Any], source: str) -> None:
+    """Refuse what ``mcp_servers.<name>`` refuses, spelled under ``config: claude_code.servers``.
+
+    A server spelled there is rendered as one declared in ``mcp_servers``, so
+    an unknown key — a ``write:`` for ``writes:`` gates nothing — and a retired
+    hook preset are refused here too, naming the key path the profile holds.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first such spelling.
+    """
+    from osprey.registry.mcp import hook_preset_refusal
+
+    if not isinstance(raw, dict):
+        return
+    for name, spec in _config_server_definitions(raw).items():
+        if not isinstance(spec, dict):
+            continue
+        where = f"config.claude_code.servers.{name}"
+        try:
+            _refuse_unknown_server_keys(str(name), spec, where, _CONFIG_SERVER_KEYS)
+        except BuildProfileError as refused:
+            raise BuildProfileError(f"{source}: {refused}") from None
+        hooks = spec.get("hooks")
+        presets = hooks.get("pre_tool_use") if isinstance(hooks, dict) else None
+        if isinstance(presets, list):
+            refusal = hook_preset_refusal(str(name), presets)
+            if refusal is not None:
+                raise BuildProfileError(f"{source} (`{where}`): {refusal}")
 
 
 def _parse_server_hooks(name: str, hooks: Any) -> dict[str, list[str]]:

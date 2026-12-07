@@ -179,6 +179,7 @@ def check_profile_file(profile_file: Path) -> None:
         limits_block_errors,
         profile_dispatch_tier,
     )
+    from .build_profile_document import refuse_layer_file_spellings
     from .build_profile_presets import bundled_layer_file_refusal
     from .build_profile_timezone import system_timezone_errors, system_timezone_reminders
     from .build_profile_updates import preset_update_note
@@ -212,6 +213,8 @@ def check_profile_file(profile_file: Path) -> None:
         if kind.is_layer or profile_file.name == PROFILE_FILENAME:
             variant = resolve_variant_selection(root_dir)
         _reject_unknown_layer_keys(profile_file)
+        if deployment and not kind.is_layer:
+            refuse_layer_file_spellings(root_dir)
         overlays = (variant.path,) if variant.path is not None else ()
         build_profile, profile_dir = resolve_build_profile(profile_file, None, overlays)
         # Named explicitly rather than left to resolution's internals: this
