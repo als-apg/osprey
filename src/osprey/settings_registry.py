@@ -1,0 +1,813 @@
+"""The settings registry — what each rendered-config setting is, read from one manifest.
+
+Every key the framework renders into ``config.yml`` has a row in the packaged
+config-key manifest (``osprey/profiles/config_key_manifest.yml``). This module is
+the one runtime parser of that file: it turns the rows into typed records and
+groups them into *setting families*, so a reader that needs to know what a
+setting is — its label, its type, whether the agent may change it, which page
+section shows it — asks the registry instead of keeping a table of its own.
+
+The manifest carries three things this module reads:
+
+* ``keys:`` — one row per dotted key. Beside the fields the config-key guard
+  reads, a row may carry ``type``, ``values``, ``item`` (the type of a map's
+  children), ``label``, ``runtime_write``, ``derived_from`` and
+  ``form_control``. Every other field is kept verbatim in :attr:`KeyRow.raw`.
+* ``page_sections:`` — the ordered ``{id, label}`` list of settings-page
+  sections; the one place a section name lives.
+* ``setting_families:`` — ``id -> {label, meaning, scope, change_by,
+  agent_may_change, safety, takes_effect, page, keys, protects_unlisted,
+  exempts_unlisted}``.
+
+Family grammar. A family's ``keys`` are globs in manifest key syntax: a ``<name>``
+segment stands for one segment, and a trailing ``.*`` stands for the key and its
+whole subtree. A key belongs to the family whose matching glob is the most
+specific — more literal segments first, then fewer wildcards. Two families
+matching a key equally well, a key no family matches, and a glob matching no key
+are all load errors, so every key belongs to exactly one family.
+
+Protection. A family with ``agent_may_change: false`` protects its globs; each is
+emitted as a pattern with every placeholder turned into ``*`` and a trailing
+``.*`` added unless it already has one. The single exception is an exact glob
+claiming a ``runtime_write`` key, which is emitted bare: the runtime writes
+beneath that path, so its subtree must stay open. A key of an
+``agent_may_change: true`` family that a protected glob covers *directly* — the
+glob is the key itself, or the key lies strictly below it — is an exemption,
+and must be claimed by an exact glob so the exemption names one key. Coverage
+through an ancestor never counts: a block that merely contains a protected key
+is not exempted. ``protects_unlisted`` and ``exempts_unlisted`` cover paths no
+manifest key declares, each entry a ``{path, reason}``.
+
+Malformed data is refused at load with one :class:`SettingsRegistryError` that
+lists every problem, each naming the key or family it concerns. The loader
+imports only the standard library and PyYAML, so every process that reads a
+setting — the build, the web server, the containers — can load it.
+"""
+
+from __future__ import annotations
+
+import functools
+import importlib.resources
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import yaml
+
+#: Filename of the manifest shipped inside the ``osprey.profiles`` package.
+PACKAGED_MANIFEST_FILENAME = "config_key_manifest.yml"
+
+#: Top-level manifest sections this module reads. Every other section belongs
+#: to the config-key guard and is ignored here.
+_KEYS_SECTION = "keys"
+_SECTIONS_SECTION = "page_sections"
+_FAMILIES_SECTION = "setting_families"
+
+
+class SettingsRegistryError(ValueError):
+    """The manifest's registry data is malformed; the message names each key or family."""
+
+
+class Scope(StrEnum):
+    """Where a family's value is decided."""
+
+    #: One value for the whole deployment.
+    DEPLOYMENT = "deployment"
+    #: A value a tier may set differently.
+    TIER = "tier"
+
+
+class ChangeBy(StrEnum):
+    """Who changes a family's value."""
+
+    #: An edit to the deployment profile.
+    PROFILE = "profile"
+    #: The build, from other inputs; the profile does not set it directly.
+    BUILD = "build"
+
+
+class TakesEffect(StrEnum):
+    """When a change to the profile reaches the running deployment."""
+
+    #: Build, then recreate the containers.
+    REBUILD = "rebuild"
+
+
+class ValueType(StrEnum):
+    """The type of a setting's value, as the settings page renders it."""
+
+    BOOL = "bool"
+    #: One of a fixed list of ``values``.
+    ENUM = "enum"
+    INT = "int"
+    NUMBER = "number"
+    TEXT = "text"
+    LIST = "list"
+    #: A mapping; ``item`` gives the type of its children.
+    MAP = "map"
+
+
+#: Per-key fields this module reads; a row's other fields belong to the
+#: config-key guard and pass through in :attr:`KeyRow.raw` unchecked.
+_KEY_FIELDS = frozenset(
+    {"type", "values", "item", "label", "runtime_write", "derived_from", "form_control"}
+)
+
+#: Fields of an ``item`` spec (the type of a map's children).
+_ITEM_FIELDS = frozenset({"type", "values"})
+
+#: Fields of one ``page_sections`` entry.
+_SECTION_FIELDS = frozenset({"id", "label"})
+
+#: Fields every family must carry.
+_FAMILY_REQUIRED = (
+    "label",
+    "meaning",
+    "scope",
+    "change_by",
+    "agent_may_change",
+    "safety",
+    "takes_effect",
+    "keys",
+)
+
+#: Fields a family may carry.
+_FAMILY_FIELDS = frozenset(_FAMILY_REQUIRED) | {"page", "protects_unlisted", "exempts_unlisted"}
+
+#: Fields of one ``protects_unlisted`` / ``exempts_unlisted`` entry.
+_UNLISTED_FIELDS = frozenset({"path", "reason"})
+
+
+@dataclass(frozen=True, slots=True)
+class PageSection:
+    """One settings-page section.
+
+    Attributes:
+        id: Stable identity a family's ``page`` names.
+        label: The section heading.
+    """
+
+    id: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class UnlistedPath:
+    """A path no manifest key declares, protected or exempted by a family.
+
+    Attributes:
+        path: Dotted path in manifest key syntax.
+        reason: Why the path needs the entry.
+    """
+
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class KeyRow:
+    """One manifest key, with the registry fields typed.
+
+    Attributes:
+        dotted: The key in manifest syntax, e.g. ``approval.tools.<tool>``.
+        type: The value type, or ``None`` when the row declares none.
+        values: The allowed values of an ``enum``; empty otherwise.
+        item: The type of a map's children (``type`` and optional ``values``),
+            or ``None``.
+        label: The settings-page label, or ``None``.
+        runtime_write: Whether the running deployment writes beneath this path.
+        derived_from: The phrase naming what the build derives the key from,
+            or ``None`` for a key the profile sets.
+        form_control: Whether the Config form takes its control from this row.
+        raw: Read-only view of the whole manifest row.
+    """
+
+    dotted: str
+    type: ValueType | None = None
+    values: tuple[Any, ...] = ()
+    item: Mapping[str, Any] | None = None
+    label: str | None = None
+    runtime_write: bool = False
+    derived_from: str | None = None
+    form_control: bool = False
+    raw: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+
+
+@dataclass(frozen=True, slots=True)
+class Family:
+    """One setting family — keys that share their meaning and their rules.
+
+    Attributes:
+        id: Stable identity, the key under ``setting_families``.
+        label: The family's name in OSPREY words.
+        meaning: What the family's settings decide.
+        scope: Where its value is decided.
+        change_by: Who changes it.
+        agent_may_change: Whether the agent may write the family's own keys.
+        safety: Whether the family bears on operational safety.
+        takes_effect: When a profile change reaches the deployment.
+        page: The page section showing the family, or ``None``.
+        keys: Globs in manifest key syntax claiming the family's keys.
+        protects_unlisted: Protection-only globs for paths no key declares.
+        exempts_unlisted: Exact exemption paths no key declares.
+    """
+
+    id: str
+    label: str
+    meaning: str
+    scope: Scope
+    change_by: ChangeBy
+    agent_may_change: bool
+    safety: bool
+    takes_effect: TakesEffect
+    page: str | None
+    keys: tuple[str, ...]
+    protects_unlisted: tuple[UnlistedPath, ...] = ()
+    exempts_unlisted: tuple[UnlistedPath, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Glob:
+    """A parsed glob: its literal-or-wildcard segments and whether it claims a subtree."""
+
+    #: Segments before any trailing ``*``; ``None`` marks a one-segment wildcard.
+    parts: tuple[str | None, ...]
+    #: Whether a trailing ``.*`` extends the glob to the subtree.
+    subtree: bool
+
+    @property
+    def exact(self) -> bool:
+        """Whether the glob names exactly one key."""
+        return not self.subtree and None not in self.parts
+
+    def specificity(self) -> tuple[int, int]:
+        """Ordering key: more literal segments, then fewer wildcards."""
+        literal = sum(part is not None for part in self.parts)
+        wildcards = len(self.parts) - literal + int(self.subtree)
+        return (literal, -wildcards)
+
+    def prefix_matches(self, key: tuple[str, ...]) -> bool:
+        """Whether the glob's segments match the first segments of ``key``."""
+        return len(key) >= len(self.parts) and all(
+            part is None or part == segment for part, segment in zip(self.parts, key, strict=False)
+        )
+
+    def matches(self, key: tuple[str, ...]) -> bool:
+        """Whether the glob claims ``key`` under the family grammar."""
+        if not self.prefix_matches(key):
+            return False
+        return self.subtree or len(key) == len(self.parts)
+
+    def covers_directly(self, key: tuple[str, ...], *, emitted_subtree: bool) -> bool:
+        """Whether the pattern this glob emits covers ``key`` without the ancestor rule.
+
+        The glob itself counts, and so does a key strictly below it when the
+        emitted pattern reaches the subtree; the prefix of a written ``.*``
+        glob does not, so a block is never exempted by being a glob's root.
+        """
+        if not self.prefix_matches(key):
+            return False
+        if len(key) == len(self.parts):
+            return not self.subtree
+        return emitted_subtree
+
+    def pattern(self, *, subtree: bool) -> str:
+        """The glob as a protection pattern, placeholders written as ``*``."""
+        segments = ["*" if part is None else part for part in self.parts]
+        if subtree:
+            segments.append("*")
+        return ".".join(segments)
+
+
+def _parse_glob(text: str) -> _Glob:
+    """Parse ``text`` in manifest key syntax; ``<name>`` and ``*`` stand for one segment."""
+    segments = text.split(".")
+    subtree = segments[-1] == "*"
+    if subtree:
+        segments = segments[:-1]
+    parts = tuple(
+        None if segment == "*" or (segment.startswith("<") and segment.endswith(">")) else segment
+        for segment in segments
+    )
+    return _Glob(parts=parts, subtree=subtree)
+
+
+def _split(dotted: str) -> tuple[str, ...]:
+    return tuple(dotted.split("."))
+
+
+def _protected_globs(
+    keys: Mapping[str, KeyRow], families: Iterable[Family]
+) -> Iterator[tuple[_Glob, bool]]:
+    """Each protected glob with whether its emitted pattern reaches the subtree."""
+    for family in families:
+        if family.agent_may_change:
+            continue
+        for text in family.keys:
+            glob = _parse_glob(text)
+            row = keys.get(text)
+            bare = glob.exact and row is not None and row.runtime_write
+            yield glob, not bare
+        for entry in family.protects_unlisted:
+            glob = _parse_glob(entry.path)
+            yield glob, glob.subtree
+
+
+def _directly_protected(key: tuple[str, ...], protected: Iterable[tuple[_Glob, bool]]) -> bool:
+    """Whether some protected glob covers ``key`` directly (see :meth:`_Glob.covers_directly`)."""
+    return any(glob.covers_directly(key, emitted_subtree=subtree) for glob, subtree in protected)
+
+
+def key_path_matches(pattern: str, key_path: Sequence[str]) -> bool:
+    """Whether ``key_path`` is covered by one protection pattern.
+
+    ``key_path`` is one entry per key *segment*, never a dotted string: a raw
+    key may legitimately contain a ``.`` (an MCP server named ``evil.srv``) and
+    splitting it again would turn one segment into two. The *pattern* is still
+    split on ``.``, which is sound because patterns are authored in code or
+    emitted from manifest globs, and no segment of one contains a dot.
+
+    Segment-wise:
+
+    * a literal segment must match exactly, and a ``*`` segment matches any one
+      segment (``mcpServers.*.command`` covers every server's command line);
+    * a *trailing* ``*`` matches the rest of the key, including nothing at all,
+      so ``control_system.*`` covers ``control_system`` itself as well as
+      everything below it — a writer that replaced the whole block with a scalar
+      would otherwise slip past a rule that only guarded its children;
+    * a key that is a strict *ancestor* of a pattern is covered too, because
+      writing the ancestor rewrites the protected descendant. Only prefixes of
+      the pattern qualify, never unrelated siblings under the same root:
+      ``services`` is protected because a protected path lives beneath it,
+      while ``services.orbit.enabled`` is not.
+    """
+    pattern_parts = pattern.split(".")
+    wildcard_tail = pattern_parts[-1] == "*"
+    if wildcard_tail:
+        pattern_parts = pattern_parts[:-1]
+    key_parts = tuple(key_path)
+
+    shared = min(len(pattern_parts), len(key_parts))
+    for index in range(shared):
+        if pattern_parts[index] != "*" and pattern_parts[index] != key_parts[index]:
+            return False
+    if len(key_parts) <= len(pattern_parts):
+        return True  # the pattern itself, or an ancestor of it
+    return wildcard_tail
+
+
+@dataclass(frozen=True, slots=True)
+class SettingsRegistry:
+    """The registry: every key, its family, and the page sections.
+
+    Attributes:
+        keys: Every manifest key by dotted name, in manifest order.
+        families: The setting families, in manifest order.
+        sections: The page sections, in page order.
+    """
+
+    keys: Mapping[str, KeyRow]
+    families: tuple[Family, ...]
+    sections: tuple[PageSection, ...]
+    #: Each key's family id, resolved once at load.
+    _family_ids: Mapping[str, str] = field(repr=False, compare=False)
+    #: The protection table, filled on first use by :meth:`_protection`.
+    _protection_memo: dict[str, tuple[tuple[str, ...], frozenset[tuple[str, ...]]]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def family_of(self, dotted: str) -> Family:
+        """The family a manifest key belongs to.
+
+        Raises:
+            KeyError: ``dotted`` is not a manifest key.
+        """
+        return self._family(self._family_ids[dotted])
+
+    def agent_protected_patterns(self) -> tuple[str, ...]:
+        """The rendered-config patterns an agent-side writer may not set, in manifest order."""
+        patterns = dict.fromkeys(
+            glob.pattern(subtree=subtree)
+            for glob, subtree in _protected_globs(self.keys, self.families)
+        )
+        return tuple(patterns)
+
+    def agent_exemptions(self) -> frozenset[tuple[str, ...]]:
+        """Exact key paths a protected pattern covers but the agent may change."""
+        protected = tuple(_protected_globs(self.keys, self.families))
+        exemptions: set[tuple[str, ...]] = set()
+        for dotted, family_id in self._family_ids.items():
+            key = _split(dotted)
+            if self._family(family_id).agent_may_change and _directly_protected(key, protected):
+                exemptions.add(key)
+        for family in self.families:
+            exemptions.update(_split(entry.path) for entry in family.exempts_unlisted)
+        return frozenset(exemptions)
+
+    def agent_may_change(self, path: Sequence[str]) -> bool:
+        """Whether an agent-side writer may set the rendered-config key at ``path``.
+
+        ``path`` is the key as segments (see :func:`key_path_matches`). A key is
+        closed to the agent when some pattern of :meth:`agent_protected_patterns`
+        covers it and :meth:`agent_exemptions` does not name it exactly.
+        Exemptions are consulted last and only subtract, and their membership is
+        exact: exempting ``hooks.debug`` does not open the ``hooks`` block.
+        """
+        key = tuple(path)
+        patterns, exemptions = self._protection()
+        if not any(key_path_matches(pattern, key) for pattern in patterns):
+            return True
+        return key in exemptions
+
+    def _protection(self) -> tuple[tuple[str, ...], frozenset[tuple[str, ...]]]:
+        """The protected patterns and exemptions, computed once per registry."""
+        memo = self._protection_memo
+        if "table" not in memo:
+            memo["table"] = (self.agent_protected_patterns(), self.agent_exemptions())
+        return memo["table"]
+
+    def runtime_write_path_keys(self) -> tuple[str, ...]:
+        """The keys whose paths the running deployment writes beneath, in manifest order."""
+        return tuple(dotted for dotted, row in self.keys.items() if row.runtime_write)
+
+    def derived_key_phrases(self) -> Mapping[str, str]:
+        """Each build-derived key with the phrase naming what it is derived from."""
+        return MappingProxyType(
+            {
+                dotted: row.derived_from
+                for dotted, row in self.keys.items()
+                if row.derived_from is not None
+            }
+        )
+
+    def field_types(self, prefixes: Iterable[str]) -> dict[str, dict]:
+        """The Config form's field types for the ``form_control`` keys under ``prefixes``.
+
+        Args:
+            prefixes: Top-level sections; a key is included when its first
+                segment is one of them.
+
+        Returns:
+            ``{dotted: {"type": str, "values"?: [...], "item"?: {...}}}``.
+        """
+        sections = frozenset(prefixes)
+        answers: dict[str, dict] = {}
+        for dotted, row in self.keys.items():
+            if not row.form_control or _split(dotted)[0] not in sections:
+                continue
+            answer: dict[str, Any] = {"type": str(row.type)}
+            if row.values:
+                answer["values"] = list(row.values)
+            if row.item is not None:
+                answer["item"] = {
+                    name: list(value) if isinstance(value, tuple) else value
+                    for name, value in row.item.items()
+                }
+            answers[dotted] = answer
+        return answers
+
+    def _family(self, family_id: str) -> Family:
+        return next(family for family in self.families if family.id == family_id)
+
+
+class _Problems:
+    """Collects validation problems so one error can report them all."""
+
+    def __init__(self) -> None:
+        self.items: list[str] = []
+
+    def add(self, message: str) -> None:
+        self.items.append(message)
+
+    def raise_if_any(self, path: Path) -> None:
+        if self.items:
+            listing = "\n".join(f"  - {item}" for item in self.items)
+            raise SettingsRegistryError(f"{path}: malformed settings registry:\n{listing}")
+
+
+def _check_type_spec(where: str, spec: Mapping[str, Any], problems: _Problems) -> None:
+    """Validate a ``type``/``values`` pair (a key row or an ``item``)."""
+    kind = spec.get("type")
+    if kind is not None and kind not in ValueType.__members__.values():
+        problems.add(f"{where}: unknown type {kind!r}")
+    values = spec.get("values")
+    if values is not None and not isinstance(values, list):
+        problems.add(f"{where}: values must be a list")
+    if kind == ValueType.ENUM and not values:
+        problems.add(f"{where}: type enum needs values")
+
+
+def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
+    where = f"key {dotted!r}"
+    if not isinstance(row, Mapping):
+        problems.add(f"{where}: row must be a mapping")
+        return KeyRow(dotted=dotted)
+    _check_type_spec(where, row, problems)
+    item = row.get("item")
+    item_view: Mapping[str, Any] | None = None
+    if item is not None:
+        if not isinstance(item, Mapping):
+            problems.add(f"{where}: item must be a mapping")
+        else:
+            for name in sorted(set(item) - _ITEM_FIELDS):
+                problems.add(f"{where}: item has unknown field {name!r}")
+            if "type" not in item:
+                problems.add(f"{where}: item needs a type")
+            _check_type_spec(f"{where} item", item, problems)
+            item_view = MappingProxyType(
+                {
+                    name: tuple(value) if isinstance(value, list) else value
+                    for name, value in item.items()
+                }
+            )
+    for flag in ("runtime_write", "form_control"):
+        if flag in row and not isinstance(row[flag], bool):
+            problems.add(f"{where}: {flag} must be true or false")
+    for text in ("label", "derived_from"):
+        if text in row and not (isinstance(row[text], str) and row[text].strip()):
+            problems.add(f"{where}: {text} must be a non-empty string")
+    if row.get("form_control") is True and row.get("type") is None:
+        problems.add(f"{where}: form_control needs a type")
+    kind = row.get("type")
+    values = row.get("values")
+    return KeyRow(
+        dotted=dotted,
+        type=(
+            ValueType(kind)
+            if isinstance(kind, str) and kind in ValueType.__members__.values()
+            else None
+        ),
+        values=tuple(values) if isinstance(values, list) else (),
+        item=item_view,
+        label=row.get("label"),
+        runtime_write=row.get("runtime_write") is True,
+        derived_from=row.get("derived_from"),
+        form_control=row.get("form_control") is True,
+        raw=MappingProxyType(dict(row)),
+    )
+
+
+def _parse_sections(raw: Any, problems: _Problems) -> tuple[PageSection, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        problems.add(f"{_SECTIONS_SECTION} must be a list")
+        return ()
+    sections: list[PageSection] = []
+    for index, entry in enumerate(raw):
+        where = f"page section #{index}"
+        if not isinstance(entry, Mapping):
+            problems.add(f"{where}: must be a mapping")
+            continue
+        for name in sorted(set(entry) - _SECTION_FIELDS):
+            problems.add(f"{where}: unknown field {name!r}")
+        section_id, label = entry.get("id"), entry.get("label")
+        if not isinstance(section_id, str) or not isinstance(label, str):
+            problems.add(f"{where}: needs a string id and label")
+            continue
+        if any(section.id == section_id for section in sections):
+            problems.add(f"page section {section_id!r}: duplicate id")
+        sections.append(PageSection(id=section_id, label=label))
+    return tuple(sections)
+
+
+def _parse_unlisted(where: str, raw: Any, problems: _Problems) -> tuple[UnlistedPath, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        problems.add(f"{where} must be a list")
+        return ()
+    entries: list[UnlistedPath] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            problems.add(f"{where}: each entry must be a mapping")
+            continue
+        for name in sorted(set(entry) - _UNLISTED_FIELDS):
+            problems.add(f"{where}: unknown field {name!r}")
+        path, reason = entry.get("path"), entry.get("reason")
+        if not isinstance(path, str) or not (isinstance(reason, str) and reason.strip()):
+            problems.add(f"{where}: each entry needs a path and a reason")
+            continue
+        entries.append(UnlistedPath(path=path, reason=reason))
+    return tuple(entries)
+
+
+def _vocabulary(where: str, name: str, value: Any, enum: type[StrEnum], problems: _Problems):
+    if value in enum.__members__.values():
+        return enum(value)
+    allowed = ", ".join(member.value for member in enum)
+    problems.add(f"{where}: unknown {name} {value!r} (one of {allowed})")
+    return None
+
+
+def _parse_family(family_id: str, raw: Any, problems: _Problems) -> Family | None:
+    where = f"family {family_id!r}"
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where}: must be a mapping")
+        return None
+    for name in sorted(set(raw) - _FAMILY_FIELDS):
+        problems.add(f"{where}: unknown field {name!r}")
+    missing = [name for name in _FAMILY_REQUIRED if name not in raw]
+    if missing:
+        problems.add(f"{where}: missing {', '.join(missing)}")
+        return None
+    for name in ("label", "meaning"):
+        if not (isinstance(raw[name], str) and raw[name].strip()):
+            problems.add(f"{where}: {name} must be a non-empty string")
+    for name in ("agent_may_change", "safety"):
+        if not isinstance(raw[name], bool):
+            problems.add(f"{where}: {name} must be true or false")
+    keys = raw["keys"]
+    if not isinstance(keys, list) or not all(isinstance(glob, str) for glob in keys):
+        problems.add(f"{where}: keys must be a list of globs")
+        keys = []
+    page = raw.get("page")
+    if page is not None and not isinstance(page, str):
+        problems.add(f"{where}: page must be a section id")
+        page = None
+    scope = _vocabulary(where, "scope", raw["scope"], Scope, problems)
+    change_by = _vocabulary(where, "change_by", raw["change_by"], ChangeBy, problems)
+    takes_effect = _vocabulary(where, "takes_effect", raw["takes_effect"], TakesEffect, problems)
+    if scope is None or change_by is None or takes_effect is None:
+        return None
+    return Family(
+        id=family_id,
+        label=raw["label"],
+        meaning=raw["meaning"],
+        scope=scope,
+        change_by=change_by,
+        agent_may_change=raw["agent_may_change"] is True,
+        safety=raw["safety"] is True,
+        takes_effect=takes_effect,
+        page=page,
+        keys=tuple(keys),
+        protects_unlisted=_parse_unlisted(
+            f"{where} protects_unlisted", raw.get("protects_unlisted"), problems
+        ),
+        exempts_unlisted=_parse_unlisted(
+            f"{where} exempts_unlisted", raw.get("exempts_unlisted"), problems
+        ),
+    )
+
+
+def _resolve_families(
+    keys: Mapping[str, KeyRow], families: tuple[Family, ...], problems: _Problems
+) -> dict[str, str]:
+    """Assign each key its family by the most specific matching glob."""
+    globs = [(family.id, text, _parse_glob(text)) for family in families for text in family.keys]
+    used: set[tuple[str, str]] = set()
+    resolved: dict[str, str] = {}
+    for dotted in keys:
+        key = _split(dotted)
+        matches = [
+            (glob.specificity(), fid, text) for fid, text, glob in globs if glob.matches(key)
+        ]
+        if not matches:
+            problems.add(f"key {dotted!r}: belongs to no family")
+            continue
+        best = max(score for score, _, _ in matches)
+        winners = sorted({(fid, text) for score, fid, text in matches if score == best})
+        used.update((fid, text) for score, fid, text in matches)
+        if len({fid for fid, _ in winners}) > 1:
+            claims = ", ".join(f"{fid} ({text})" for fid, text in winners)
+            problems.add(f"key {dotted!r}: tie between families {claims}")
+            continue
+        resolved[dotted] = winners[0][0]
+    for fid, text, _ in globs:
+        if (fid, text) not in used:
+            problems.add(f"family {fid!r}: glob {text!r} matches no key")
+    return resolved
+
+
+def _check_families(
+    keys: Mapping[str, KeyRow],
+    families: tuple[Family, ...],
+    sections: tuple[PageSection, ...],
+    resolved: Mapping[str, str],
+    problems: _Problems,
+) -> None:
+    """The cross checks: pages, shown keys, runtime writes and exemptions."""
+    by_id = {family.id: family for family in families}
+    section_ids = {section.id for section in sections}
+    for family in families:
+        if family.page is not None and family.page not in section_ids:
+            problems.add(f"family {family.id!r}: unknown page section {family.page!r}")
+        if family.agent_may_change and family.protects_unlisted:
+            problems.add(
+                f"family {family.id!r}: protects_unlisted in a family the agent may change"
+            )
+        if not family.agent_may_change and family.exempts_unlisted:
+            problems.add(
+                f"family {family.id!r}: exempts_unlisted in a family the agent may not change"
+            )
+
+    claiming_glob: dict[str, str] = {}
+    for dotted, family_id in resolved.items():
+        family = by_id[family_id]
+        key = _split(dotted)
+        scored = [
+            (glob.specificity(), text)
+            for text in family.keys
+            if (glob := _parse_glob(text)).matches(key)
+        ]
+        claiming_glob[dotted] = max(scored)[1]
+        row = keys[dotted]
+        if family.page is not None and (row.type is None or row.label is None):
+            problems.add(
+                f"key {dotted!r}: family {family.id!r} is shown on the page, "
+                "so the key needs a type and a label"
+            )
+        if row.runtime_write and (
+            family.agent_may_change or not _parse_glob(claiming_glob[dotted]).exact
+        ):
+            problems.add(
+                f"key {dotted!r}: a runtime_write key must be claimed by an exact glob "
+                f"in a family the agent may not change (claimed by {family.id!r} "
+                f"via {claiming_glob[dotted]!r})"
+            )
+
+    protected = tuple(_protected_globs(keys, families))
+    for dotted, family_id in resolved.items():
+        family = by_id[family_id]
+        if not family.agent_may_change or not _directly_protected(_split(dotted), protected):
+            continue
+        if claiming_glob[dotted] != dotted or not _parse_glob(dotted).exact:
+            problems.add(
+                f"key {dotted!r}: exempted from protection by family {family.id!r}, "
+                f"which must claim it by an exact glob, not {claiming_glob[dotted]!r}"
+            )
+
+    for family in families:
+        for entry in family.exempts_unlisted:
+            where = f"family {family.id!r} exempts_unlisted {entry.path!r}"
+            glob = _parse_glob(entry.path)
+            if not glob.exact:
+                problems.add(f"{where}: an exemption must be an exact path")
+                continue
+            if entry.path in keys:
+                problems.add(f"{where}: names a manifest key; exempt it through its family")
+                continue
+            if not _directly_protected(_split(entry.path), protected):
+                problems.add(f"{where}: no protected glob covers it")
+
+
+def load_registry(path: Path) -> SettingsRegistry:
+    """Load and validate the registry from a manifest file.
+
+    Args:
+        path: The config-key manifest.
+
+    Returns:
+        The validated registry.
+
+    Raises:
+        SettingsRegistryError: The file is not a manifest, or its registry data
+            is malformed; the message lists every problem.
+    """
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    try:
+        document = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+    except (OSError, yaml.YAMLError) as exc:
+        raise SettingsRegistryError(f"{path}: cannot read the manifest: {exc}") from exc
+    if not isinstance(document, Mapping) or not isinstance(document.get(_KEYS_SECTION), Mapping):
+        raise SettingsRegistryError(f"{path}: the manifest needs a {_KEYS_SECTION}: mapping")
+
+    problems = _Problems()
+    keys = {
+        str(dotted): _parse_key(str(dotted), row, problems)
+        for dotted, row in document[_KEYS_SECTION].items()
+    }
+    sections = _parse_sections(document.get(_SECTIONS_SECTION), problems)
+    raw_families = document.get(_FAMILIES_SECTION) or {}
+    if not isinstance(raw_families, Mapping):
+        problems.add(f"{_FAMILIES_SECTION} must be a mapping")
+        raw_families = {}
+    parsed = (_parse_family(str(fid), raw, problems) for fid, raw in raw_families.items())
+    families = tuple(family for family in parsed if family is not None)
+    problems.raise_if_any(path)
+
+    resolved = _resolve_families(keys, families, problems)
+    problems.raise_if_any(path)
+    _check_families(keys, families, sections, resolved, problems)
+    problems.raise_if_any(path)
+
+    return SettingsRegistry(
+        keys=MappingProxyType(keys),
+        families=families,
+        sections=sections,
+        _family_ids=MappingProxyType(resolved),
+    )
+
+
+def packaged_manifest_path() -> Path:
+    """The manifest shipped inside the ``osprey.profiles`` package."""
+    return Path(str(importlib.resources.files("osprey.profiles"))) / PACKAGED_MANIFEST_FILENAME
+
+
+@functools.lru_cache(maxsize=1)
+def registry() -> SettingsRegistry:
+    """The registry of the packaged manifest, loaded once per process."""
+    return load_registry(packaged_manifest_path())
