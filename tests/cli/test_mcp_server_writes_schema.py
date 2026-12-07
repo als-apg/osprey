@@ -5,8 +5,8 @@ tool names. The build validates the list as written (it never asks the server
 for its tool list) and persists it, with the server's ``hooks:``, into the
 rendered ``claude_code.servers.<n>`` block the registry reads back. A server
 spelled both as a profile ``mcp_servers`` entry and as a ``claude_code.servers``
-definition in ``config:`` is refused, and an unknown per-server key warns until
-the write-posture sunset instead of vanishing.
+definition in ``config:`` is refused, and so is an unknown per-server key,
+instead of vanishing.
 """
 
 from __future__ import annotations
@@ -18,20 +18,12 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.cli import build_profile_load
 from osprey.cli.build_persistence import _persist_mcp_servers
-from osprey.cli.build_profile_load import RETIRED_WRITE_KEYS_REFUSED_FROM, _parse_profile
+from osprey.cli.build_profile_load import _parse_profile
 from osprey.cli.build_profile_schema import McpServerDef
 from osprey_connectors.errors import BuildProfileError
 
 _LOADER_LOGGER = "osprey.cli.build_profile_load"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_warnings():
-    build_profile_load._WARNED_MCP_SERVER_KEYS.clear()
-    yield
-    build_profile_load._WARNED_MCP_SERVER_KEYS.clear()
 
 
 def _raw(server: dict[str, Any], *, config: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -171,22 +163,18 @@ def test_a_claude_code_server_entry_that_redefines_no_profile_server_is_not_a_cl
 # ── unknown per-server keys ───────────────────────────────────────────────
 
 
-def test_an_unknown_per_server_key_warns_naming_the_server_and_the_sunset(caplog):
-    with caplog.at_level(logging.WARNING, logger=_LOADER_LOGGER):
+def test_an_unknown_per_server_key_is_refused_naming_the_server_and_the_key():
+    with pytest.raises(BuildProfileError) as refused:
         _parse_profile(_raw(_server(write=["set_magnet"])))
-    warnings = [r.getMessage() for r in caplog.records if r.name == _LOADER_LOGGER]
-    assert len(warnings) == 1
-    assert "'facility'" in warnings[0]
-    assert "'write'" in warnings[0]
-    assert "writes" in warnings[0]  # the closest known spelling
-    assert f"refused in {RETIRED_WRITE_KEYS_REFUSED_FROM}." in warnings[0]
+    message = str(refused.value)
+    assert "'facility'" in message
+    assert "'write'" in message
+    assert "'writes'" in message  # the closest known spelling
 
 
-def test_the_unknown_key_warning_is_given_once_per_server_and_key(caplog):
-    with caplog.at_level(logging.WARNING, logger=_LOADER_LOGGER):
+def test_an_unknown_key_with_no_close_spelling_names_the_known_keys():
+    with pytest.raises(BuildProfileError, match="known keys: .*writes"):
         _parse_profile(_raw(_server(colour="red")))
-        _parse_profile(_raw(_server(colour="red")))
-    assert len([r for r in caplog.records if r.name == _LOADER_LOGGER]) == 1
 
 
 def test_known_keys_draw_no_warning(caplog):

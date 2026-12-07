@@ -550,6 +550,7 @@ def deploy_aware_config_errors(
     project_name: str | None = None,
     dispatch_tier: str | None = None,
     agent_record: AgentRecordConfig | None = None,
+    mcp_servers: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Lint a profile's web stack against the config the BUILD will render.
 
@@ -596,6 +597,10 @@ def deploy_aware_config_errors(
             readers are judged here, against the roster and the sign-in method
             of the merged view. ``None`` is a profile with no block, whose
             defaults name no reader.
+        mcp_servers: The profile's loaded ``mcp_servers:`` map, which the
+            ``config:`` block does not carry; the facility write lint
+            (:func:`facility_write_errors`) reads it beside the
+            ``claude_code.servers`` the block may persist.
 
     Returns:
         The lint messages that must fail the command, empty when it passes.
@@ -617,6 +622,7 @@ def deploy_aware_config_errors(
         *login_tiers_key_errors(view),
         *profile_config_errors(view, profile_root=profile_root),
         *(reader_errors(agent_record, nested) if agent_record is not None else []),
+        *facility_write_errors(nested, mcp_servers),
     ]
 
 
@@ -628,7 +634,6 @@ def deploy_aware_config_warnings(
     project_name: str | None = None,
     dispatch_tier: str | None = None,
     agent_record: AgentRecordConfig | None = None,
-    mcp_servers: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """The advisory half of :func:`deploy_aware_config_errors`, on the same merged view.
 
@@ -639,10 +644,6 @@ def deploy_aware_config_warnings(
     has, and the whole-deployment one (no login wall — ``auth.method: token`` or
     ``none`` — in front of a privileged terminal) is deliberately not an error,
     so printing is the only way it reaches an operator at all.
-
-    *mcp_servers* is the profile's loaded ``mcp_servers:`` map, which the
-    ``config:`` block does not carry; the facility write lint reads it beside
-    the ``claude_code.servers`` the block may persist.
     """
     from osprey.agent_record.config import reader_warnings
     from osprey.deployment.web_terminals.lint import _nest_dotted, profile_config_warnings
@@ -655,7 +656,6 @@ def deploy_aware_config_warnings(
         *profile_config_warnings(view, profile_root=profile_root),
         *(reader_warnings(agent_record, nested) if agent_record is not None else []),
         *write_gateway_only_warnings(nested),
-        *facility_write_warnings(nested, mcp_servers),
     ]
 
 
@@ -698,28 +698,24 @@ def write_gateway_only_warnings(config: Mapping[str, Any]) -> list[str]:
     return warnings
 
 
-def facility_write_warnings(
+def facility_write_errors(
     config: Mapping[str, Any], mcp_servers: Mapping[str, Any] | None = None
 ) -> list[str]:
     """The facility write lints: undeclared write-looking tools and ``write_tools``.
 
-    PR-5: on a server that declares ``writes:``, a tool that asks for
-    permission, or whose name carries a destructive marker, and that the list
-    leaves out, is gated as a write anyway (the registry's warning window), so
-    the list is wrong and the build says which tool to add. A server with no
-    list is not judged: it keeps today's whole-server gate.
+    On a server that declares ``writes:``, a tool that asks for permission, or
+    whose name carries a destructive marker, and that the list leaves out, is
+    refused, naming the tool to add. A server with no list is not judged: it
+    keeps the whole-server gate its ``hooks`` and ``permissions`` give it.
 
-    PR-5a: a non-empty ``control_system.write_tools`` still gates the tools it
-    names; the warning names the per-server key that replaces it.
-
-    Both are refused in :data:`~osprey.cli.build_profile_load.RETIRED_WRITE_KEYS_REFUSED_FROM`;
-    that release moves this call to the deploy-aware errors.
+    ``control_system.write_tools`` is refused, naming the per-server key that
+    replaces it. ``osprey init --revalidate`` rewrites neither: each line names
+    the edit to make by hand.
 
     Reads the profile's loaded *mcp_servers* (``McpServerDef`` or mappings) and
     the ``claude_code.servers`` specs *config* persists; a server named in both
     is judged once, from *mcp_servers*. Takes nested or dotted keys.
     """
-    from osprey.cli.build_profile_load import RETIRED_WRITE_KEYS_REFUSED_FROM
     from osprey.deployment.web_terminals.lint import _nest_dotted
 
     nested = _nest_dotted(config)
@@ -739,34 +735,35 @@ def facility_write_warnings(
                 getattr(sdef, "writes", None),
             )
 
-    warnings: list[str] = []
+    errors: list[str] = []
     for name, (perms, writes) in servers.items():
-        warnings.extend(
-            _undeclared_write_tool_warnings(name, perms, writes, RETIRED_WRITE_KEYS_REFUSED_FROM)
-        )
+        errors.extend(_undeclared_write_tool_errors(name, perms, writes))
 
     control_system = nested.get("control_system")
     extras = control_system.get("write_tools") if isinstance(control_system, dict) else None
     if extras:
-        listed = ", ".join(f"`{tool}`" for tool in extras) if isinstance(extras, list) else ""
-        warnings.append(
-            "control_system.write_tools is deprecated: use `mcp_servers.<server>.writes` "
-            "to name a facility server's write tools. "
-            + (f"It still gates {listed} as writes" if listed else "It still gates its tools")
-            + f" until it is refused in {RETIRED_WRITE_KEYS_REFUSED_FROM}."
+        listed = (
+            " (" + ", ".join(f"`{tool}`" for tool in extras) + ")"
+            if isinstance(extras, list)
+            else ""
         )
-    return warnings
+        errors.append(
+            f"control_system.write_tools{listed} is retired; a facility server's write "
+            "tools are named by `mcp_servers.<server>.writes`. Move each tool to its "
+            "server's `writes:` list and delete control_system.write_tools."
+        )
+    return errors
 
 
-def _undeclared_write_tool_warnings(name: str, perms: Any, writes: Any, sunset: str) -> list[str]:
-    """One warning per write-looking tool a declaring server leaves out of ``writes:``.
+def _undeclared_write_tool_errors(name: str, perms: Any, writes: Any) -> list[str]:
+    """One error per write-looking tool a declaring server leaves out of ``writes:``.
 
-    The tools are the gate's own warning window
-    (:func:`osprey.registry.mcp.write_window_tools`), so the lint names exactly
-    the undeclared tools the render gates anyway.
+    The tools are :func:`osprey.registry.mcp.undeclared_write_tools`, the classifier
+    the registry gates by, so the lint names exactly the undeclared tools the
+    render would gate.
     """
     from osprey.bluesky_tool_names import DESTRUCTIVE_MARKERS
-    from osprey.registry.mcp import write_window_tools
+    from osprey.registry.mcp import undeclared_write_tools
 
     if writes is None or not isinstance(writes, (list, tuple)):
         return []
@@ -775,20 +772,18 @@ def _undeclared_write_tool_warnings(name: str, perms: Any, writes: Any, sunset: 
         key: [e for e in perms.get(key) or [] if isinstance(e, str)] for key in ("ask", "allow")
     }
     declared = tuple(str(tool) for tool in writes)
-    warnings: list[str] = []
-    for tool, asked in write_window_tools(name, declared, entries):
+    errors: list[str] = []
+    for tool, asked in undeclared_write_tools(name, declared, entries):
         if asked:
             reason = "asks for permission (`permissions.ask`)"
         else:
             marker = next(m for m in DESTRUCTIVE_MARKERS if m in tool.lower())
             reason = f"has a destructive name (`{marker}`)"
-        warnings.append(
+        errors.append(
             f"mcp_servers.{name}: tool `{tool}` {reason} but is not in its `writes:` "
-            "list, so it is gated as a write the list does not declare. Add it to "
-            f"mcp_servers.{name}.writes; a server whose list leaves out such a tool is "
-            f"refused in {sunset}."
+            f"list. Add it to mcp_servers.{name}.writes."
         )
-    return warnings
+    return errors
 
 
 def limits_block_errors(config: Mapping[str, Any]) -> list[str]:

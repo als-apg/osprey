@@ -4,10 +4,10 @@ Every layer of the profile pipeline reads its YAML through
 :func:`_read_profile_document`: the bundled preset, each host-variant overlay,
 the ``extends:`` parent inside :func:`~osprey.cli.build_profile_merge._resolve_extends`,
 the positional profile file, and the hashing path. One read point is what lets
-the empty-collection flattening and the retired-roster-key rewrite below apply
+the empty-collection flattening and the retired-spelling refusals below apply
 to every layer identically, so an emptied selection list means the same thing
-in the merge as in the parser, and a profile spelled the retired way hashes,
-merges and renders exactly like its rewrite.
+in the merge as in the parser, and a retired spelling is refused whichever
+layer carries it.
 
 Kept a leaf — it imports nothing else from the profile pipeline — so
 :mod:`osprey.cli.build_profile_presets` can use it without gaining a dependency
@@ -16,7 +16,6 @@ on the parser.
 
 from __future__ import annotations
 
-import copy
 import functools
 import logging
 from collections.abc import Iterator
@@ -26,16 +25,10 @@ from typing import Any
 
 import yaml
 
-from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
 from osprey_connectors import yaml_loader
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
     TIER_WORDS,
-    baseline_target,
-    configured_targets,
-    resolve_control_system_type,
-    resolve_target,
-    switch_capable,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -96,18 +89,15 @@ def _normalize_empty_collections(raw: dict[str, Any]) -> dict[str, Any]:
 # The roster's access level is a *tier*: ``users[].tier``, ``default_tier`` and
 # ``authorization.roles.<r>.tier`` name a file in ``tiers/``, and the build
 # derives every render from the files themselves. The ``persona`` spellings and
-# the ``personas:`` catalog that preceded them are read until ``RETIRED_ROSTER_KEYS_REFUSED_FROM``
-# by rewriting them here, at the single parse point, so nothing downstream ever
-# sees them: the merge, the hash and the render all read the new spelling.
+# the ``personas:`` catalog that preceded them are refused here, at the single
+# parse point; ``osprey init --revalidate`` rewrites them, reading them with the
+# scanners below.
 
 #: Where the roster lives under ``config:``, as path segments.
 _WEB_TERMINALS = ("modules", "web_terminals")
 _WT_LABEL = ".".join(_WEB_TERMINALS)
 
 #: The retired tier pin: ``users[].<key>`` and ``authorization.roles.<r>.<key>``.
-#: It is also the fold label of a file in a retired layer directory
-#: (``osprey.utils.workspace.RETIRED_LAYER_DIRS``), kept so such a repo
-#: hashes as it always did.
 RETIRED_TIER_KEY = "persona"
 
 #: The retired spelling of ``modules.web_terminals.default_tier``.
@@ -115,9 +105,6 @@ RETIRED_DEFAULT_TIER_KEY = "default_persona"
 
 #: The retired render catalog under ``modules.web_terminals``.
 RETIRED_CATALOG_KEY = "personas"
-
-#: Catalog fields the build derives from the login file's location.
-_DERIVED_CATALOG_KNOBS = frozenset({"build_profile", "project", "project_path"})
 
 #: Per-render keys a login file may spell and a root profile never does:
 #: what the card running that render mounts, seeds from, and runs as. They are
@@ -202,14 +189,6 @@ def _scan_roster(mapping: dict, prefix: tuple[str, ...], found: _RosterSpellings
                 _scan_roster(value, path, found)
 
 
-def _rename_last_segment(container: dict, key: str, new_leaf: str) -> None:
-    """Rename *key* in *container* to end in *new_leaf*, keeping its position."""
-    renamed = key.rsplit(".", 1)[0] + "." + new_leaf if "." in key else new_leaf
-    items = [(renamed if k == key else k, v) for k, v in container.items()]
-    container.clear()
-    container.update(items)
-
-
 def _catalog_knobs(path: tuple[str, ...], value: Any) -> Iterator[tuple[str, str, Any]]:
     """``(name, knob, value)`` for every field one catalog key carried, any spelling."""
     if len(path) >= 2:
@@ -220,11 +199,18 @@ def _catalog_knobs(path: tuple[str, ...], value: Any) -> Iterator[tuple[str, str
                 yield from _catalog_knobs(path + tuple(key.split(".")), inner)
 
 
-def _warn_retired(source: str, key: str, message: str) -> None:
-    if (source, key) in _WARNED_RETIRED_KEYS:
-        return
-    _WARNED_RETIRED_KEYS.add((source, key))
-    _LOGGER.warning("%s: %s; run `osprey init --revalidate`", source, message)
+def _refuse_retired(source: str, old: str, now: str, fix: str = "rewrite it") -> BuildProfileError:
+    """The refusal of one retired spelling: the key, what took its place, and the fix.
+
+    Args:
+        source: How to name the document.
+        old: The retired key, as a dotted path.
+        now: What takes its place, as a clause.
+        fix: What ``osprey init --revalidate`` does to the key.
+    """
+    return BuildProfileError(
+        f"{source}: `{old}` is retired; {now}. Run `osprey init --revalidate` to {fix}."
+    )
 
 
 def _refuse_mixed(source: str, old: str, new: str) -> BuildProfileError:
@@ -251,103 +237,62 @@ def _refuse_mixed_roster(found: _RosterSpellings, source: str) -> None:
             raise _refuse_mixed(source, f"{_WT_LABEL}.{old}", f"{_WT_LABEL}.{new}")
 
 
-def _normalize_retired_roster_keys(raw: dict[str, Any], source: str) -> dict[str, Any]:
-    """Rewrite the retired roster spellings under ``config:`` to the tier ones, in place.
+def refuse_retired_roster_keys(raw: dict[str, Any], source: str) -> None:
+    """Refuse a document whose ``config:`` spells a retired roster key.
 
-    ``users[].persona`` → ``users[].tier``, ``default_persona`` →
-    ``default_tier``, ``authorization.roles.<r>.persona`` →
-    ``authorization.roles.<r>.tier``, each renamed where it stands (same
-    container, same dotted spelling, same position) so the result is the
-    document a new-style author would have written and hashes identically.
-    The ``personas:`` catalog is dropped: a render's project and path derive
-    from its file in ``tiers/`` or ``apps/``; ``extra_mounts``, ``seed_base``
-    and ``image`` are top-level keys of that file and ``landing_group`` has no
-    successor, so each of those is named in a warning of its own.
-
-    Each retired key logs one deprecation line per source. A document spelling
-    one key both ways is refused before anything is rewritten.
+    ``default_persona``, ``users[].persona``, ``authorization.roles.<r>.persona``
+    and the ``personas:`` catalog, in every config spelling (dotted, partly
+    nested, nested). A document spelling one key both ways is refused as such.
 
     Args:
-        raw: One raw profile mapping, mutated in place.
-        source: How to name the document in warnings and errors.
-
-    Returns:
-        ``raw``.
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
 
     Raises:
-        BuildProfileError: When one key is spelled both ways.
+        BuildProfileError: On the first retired key, naming its successor and
+            ``osprey init --revalidate``.
     """
     config = raw.get("config")
     if not isinstance(config, dict):
-        return raw
+        return
     found = _RosterSpellings()
     _scan_roster(config, (), found)
-
-    default_old = f"{_WT_LABEL}.default_persona"
-    users_old = f"{_WT_LABEL}.users[].persona"
-    roles_old = f"{_WT_LABEL}.authorization.roles.<role>.persona"
-    catalog_old = f"{_WT_LABEL}.personas"
     _refuse_mixed_roster(found, source)
-
-    for container, key in found.default_old:
-        _rename_last_segment(container, key, "default_tier")
-    if found.default_old:
-        _warn_retired(
-            source, default_old, f"`{default_old}` is retired; read as `{_WT_LABEL}.default_tier`"
-        )
-    for container, key in found.users_old:
-        _rename_last_segment(container, key, "tier")
-    if found.users_old:
-        _warn_retired(
-            source, users_old, f"`{users_old}` is retired; read as `{_WT_LABEL}.users[].tier`"
-        )
-    for container, key in found.roles_old:
-        _rename_last_segment(container, key, "tier")
-    if found.roles_old:
-        _warn_retired(
-            source,
-            roles_old,
-            f"`{roles_old}` is retired; read as `{_WT_LABEL}.authorization.roles.<role>.tier`",
-        )
+    for spelled, old, new in (
+        (found.default_old, RETIRED_DEFAULT_TIER_KEY, "default_tier"),
+        (found.users_old, f"users[].{RETIRED_TIER_KEY}", "users[].tier"),
+        (
+            found.roles_old,
+            f"authorization.roles.<role>.{RETIRED_TIER_KEY}",
+            "authorization.roles.<role>.tier",
+        ),
+    ):
+        if spelled:
+            raise _refuse_retired(
+                source, f"{_WT_LABEL}.{old}", f"it is spelled `{_WT_LABEL}.{new}`"
+            )
     if found.catalog:
-        _warn_retired(
+        raise _refuse_retired(
             source,
-            catalog_old,
-            f"`{catalog_old}` is retired and ignored; each render is a file in tiers/ or apps/",
+            f"{_WT_LABEL}.{RETIRED_CATALOG_KEY}",
+            "each render is a login file, `tiers/<name>.yml`, or an application in `apps/`",
         )
-    for container, key, path, value in found.catalog:
-        del container[key]
-        for name, knob, _value in _catalog_knobs(path, value):
-            if knob in _DERIVED_CATALOG_KNOBS:
-                continue
-            spelled = f"{catalog_old}.{name}.{knob}"
-            if knob in RENDER_KEYS:
-                remedy = f"set `{knob}` at the top of tiers/{name}.yml"
-            elif knob == "landing_group":
-                remedy = f"group landing cards with `{_WT_LABEL}.landing.groups`"
-            else:
-                remedy = "it has no successor"
-            _warn_retired(source, spelled, f"`{spelled}` is dropped; {remedy}")
-    return raw
 
 
 # ── Retired write-posture spellings ──────────────────────────────────────────
 #
 # A login tier's write ceiling is one key, ``control_system.writes: never |
-# asked | allowed``. The posture it replaces — the flat ``control_system.writes_enabled``
-# and every ``control_system.connector.<type>.writes_enabled`` — is read for one
-# release window by rewriting it here, at the single parse point, so the merge,
-# the hash and the render all read the new key. The window closes with
-# ``build_profile_load.retired_spellings_window_open``: a test tripwire, not
-# a version compare here, so this module keeps importing nothing from the
-# profile pipeline.
+# asked | allowed``. The posture it replaced — the flat ``control_system.writes_enabled``
+# and every ``control_system.connector.<type>.writes_enabled`` — is refused
+# here, at the single parse point. ``osprey init --revalidate`` rewrites it,
+# reading it with :func:`retired_write_answer`.
 
 #: The control-system section under ``config:``.
 _CONTROL_SYSTEM = "control_system"
 
 #: The connector table inside it, as path segments from ``config``. Each direct
 #: child of this mapping is ONE connector type, dots and all
-#: (``mypkg.Mod``), exactly as :func:`_retired_type_armed` looks it up.
+#: (``mypkg.Mod``), exactly as :func:`_retired_tier` reads it.
 _CONNECTOR_PATH = (_CONTROL_SYSTEM, "connector")
 
 #: The tier key and the retired posture leaf it replaces.
@@ -361,10 +306,6 @@ _NEVER, _ASKED, _ALLOWED = TIER_WORDS
 
 #: The tier key's words that arm anything; an app may spell neither.
 _ARMING_WORDS = (_ASKED, _ALLOWED)
-
-#: Resolved path -> the retired posture leaves the normalizer removed from the
-#: document there (C-ORIGIN). Set or deleted on every parse of a path.
-_RETIRED_WRITE_ORIGINS: dict[Path, dict[str, Any]] = {}
 
 
 @dataclass
@@ -472,64 +413,9 @@ def _retired_leaves(config: dict) -> dict[str, Any]:
     return leaves
 
 
-# ---------------------------------------------------------------------------
-# Readers of the retired spellings
-#
-# The runtime reads only ``control_system.writes``. For the release window the
-# build still has to say what a document's retired ``writes_enabled`` leaves
-# meant, so the one reading of them lives here, private to the migration code:
-# the normalizer's rewrite and the PR-3 posture warnings. They read exactly as
-# the runtime read those leaves before the tier key replaced them.
-# ---------------------------------------------------------------------------
-
-
 def _retired_flat_armed(section: Any) -> bool:
     """Whether the flat ``control_system.writes_enabled`` is a literal ``True``."""
     return isinstance(section, dict) and section.get(RETIRED_WRITES_LEAF) is True
-
-
-def _retired_type_armed(section: Any, connector_type: str | None) -> bool:
-    """Whether the retired leaves armed one connector *type*.
-
-    The type's own ``writes_enabled`` leaf answers when its block carries one,
-    and only a literal ``True`` arms. A type whose block says nothing (no
-    table, no block, a block that is not a mapping, no leaf) inherits the flat
-    leaf. The type is one key, never split on its dots.
-    """
-    connector = section.get("connector") if isinstance(section, dict) else None
-    block = (
-        connector.get(connector_type) if connector_type and isinstance(connector, dict) else None
-    )
-    if not isinstance(block, dict) or RETIRED_WRITES_LEAF not in block:
-        return _retired_flat_armed(section)
-    return block[RETIRED_WRITES_LEAF] is True
-
-
-def _retired_target_armed(section: Any, target: Any) -> bool:
-    """Whether the retired leaves armed one session *target*.
-
-    :func:`_retired_type_armed` for the type *target* resolves to; a target
-    that does not resolve has no type, and answers the flat leaf.
-    """
-    try:
-        connector_type = resolve_target(section, target)
-    except ValueError:
-        return _retired_flat_armed(section)
-    return _retired_type_armed(section, connector_type)
-
-
-def _retired_session_posture(section: Any) -> dict[str, bool]:
-    """What the retired leaves armed, per target a session here can select.
-
-    Every configured target when the deployment renders the switch, else the
-    one built connector type under its baseline target.
-    """
-    if switch_capable(section):
-        return {
-            target: _retired_target_armed(section, target) for target in configured_targets(section)
-        }
-    built = resolve_control_system_type(section)
-    return {baseline_target(section): _retired_type_armed(section, built)}
 
 
 def _retired_tier(section: Any) -> str:
@@ -575,42 +461,12 @@ def retired_write_answer(config_mapping: Any) -> str | None:
     return _retired_tier(leaves)
 
 
-def retired_write_origin(path: Path) -> dict[str, Any] | None:
-    """The retired posture leaves the normalizer removed from the document at *path*.
-
-    A ``control_system`` fragment (see :func:`_retired_leaves`) keyed by the
-    resolved path, or ``None`` when the last parse of that path found none.
-    Recorded only for documents read from a file. Read-only: callers get a copy.
-    """
-    origin = _RETIRED_WRITE_ORIGINS.get(Path(path).resolve())
-    return None if origin is None else copy.deepcopy(origin)
-
-
-def _document_kind(path: Path | None) -> str:
-    """``tier``, ``layer`` or ``root``, from where the document lives.
-
-    Only the directory holding the file counts, so a root profile in a repo
-    that happens to sit under a ``tiers/`` directory of something else is
-    still a root. A document with no file is a root.
-    """
-    if path is None:
-        return "root"
-    parent = path.parent.name
-    if parent in LAYER_DIR_KINDS:
-        return LAYER_DIR_KINDS[parent]
-    if parent in RETIRED_LAYER_DIRS:
-        return "layer"
-    return "root"
-
-
 def _kept_flat_leaf(found: _WriteSpellings) -> tuple[dict, str] | None:
     """The retired flat leaf the tier key takes the place of, as ``(container, key)``.
 
     With a nested ``control_system:`` block, the last flat leaf written inside
     it; else the last dotted flat leaf (the one the render reads); ``None``
-    when neither exists. Shared by the parse-point rewrite
-    (:func:`_place_tier_key`) and ``osprey init --revalidate``, so both put the
-    tier key in the same place.
+    when neither exists. ``osprey init --revalidate`` puts the tier key there.
     """
     if found.block is not None:
         inside = [(c, k) for c, k, top in found.flat if top == _CONTROL_SYSTEM]
@@ -629,63 +485,6 @@ def _mixed_writes_error(found: _WriteSpellings, source: str) -> BuildProfileErro
         else f"{_CONTROL_SYSTEM}.connector.<type>.{RETIRED_WRITES_LEAF}"
     )
     return _refuse_mixed(source, old, _WRITES_LABEL)
-
-
-def _place_tier_key(config: dict, found: _WriteSpellings, answer: str) -> None:
-    """Write ``control_system.writes`` where the retired posture stood, and drop the retired leaves.
-
-    The new leaf takes the place of a retired flat leaf, in its spelling, so
-    the rewrite is the document a new-style author would have written:
-
-    - When the document spells a nested ``control_system:`` block, the leaf
-      goes inside it — in place of the last flat leaf written there, else at
-      the block's end. A dotted ``control_system.writes`` beside a nested
-      block would sit apart from it in every merge, and whichever came later
-      in key order would decide the render.
-    - Otherwise, in place of the last dotted flat leaf (the one the render
-      reads), else as a dotted key at the position of the first per-type
-      leaf's ``config:`` key — never appended at the end, where it would
-      outrank a later layer's key by order alone.
-    """
-    kept = _kept_flat_leaf(found)
-    if kept is not None:
-        container, key = kept
-        _rename_last_segment(container, key, WRITES_KEY_LEAF)
-        renamed = key.rsplit(".", 1)[0] + "." + WRITES_KEY_LEAF if "." in key else WRITES_KEY_LEAF
-        container[renamed] = answer
-    elif found.block is not None:
-        found.block[WRITES_KEY_LEAF] = answer
-    else:
-        top = found.per_type[0][2]
-        items: list[tuple[Any, Any]] = []
-        for key, value in config.items():
-            if key == top:
-                items.append((_WRITES_LABEL, answer))
-            items.append((key, value))
-        config.clear()
-        config.update(items)
-
-    for container, key, _top in found.flat:
-        if kept is None or container is not kept[0] or key != kept[1]:
-            del container[key]
-    for container, key, _top, _name in found.per_type:
-        del container[key]
-
-
-def _warn_retired_writes(found: _WriteSpellings, source: str, answer: str) -> None:
-    labels: list[tuple[str, bool]] = []
-    for container, key, _top in found.flat:
-        labels.append((_FLAT_RETIRED_LABEL, container.get(key) is True))
-    for container, key, _top, name in found.per_type:
-        labels.append(
-            (
-                f"{_CONTROL_SYSTEM}.connector.{name}.{RETIRED_WRITES_LEAF}",
-                container.get(key) is True,
-            )
-        )
-    for label, _arms in labels:
-        reading = f"this document reads as `{_WRITES_LABEL}: {answer}`"
-        _warn_retired(source, label, f"`{label}` is retired; {reading}")
 
 
 def _tier_key_values(mapping: dict, prefix: tuple[str, ...] = ()) -> Iterator[Any]:
@@ -709,9 +508,8 @@ def _tier_key_values(mapping: dict, prefix: tuple[str, ...] = ()) -> Iterator[An
 def validate_tier_key_value(raw: dict[str, Any], source: str) -> None:
     """Refuse a ``control_system.writes`` that is not ``never``, ``asked`` or ``allowed``.
 
-    Runs after :func:`normalize_retired_write_keys` on every document it
-    sees — files, text and the ``--set`` layer — so a value it wrote is
-    checked too. Only the exact lowercase strings pass: a boolean, ``null``,
+    Runs after :func:`refuse_retired_write_keys` on every document it
+    sees — files, text and the ``--set`` layer. Only the exact lowercase strings pass: a boolean, ``null``,
     ``"Allowed"`` or ``"yes"`` is refused rather than read as a tier. Whether
     a login may spell an arming word is its audience's question, judged where
     the render is composed.
@@ -737,91 +535,57 @@ def validate_tier_key_value(raw: dict[str, Any], source: str) -> None:
             )
 
 
-def normalize_retired_write_keys(
-    raw: dict[str, Any], source: str, *, path: Path | None = None
-) -> dict[str, Any]:
-    """Rewrite the retired write-posture leaves under ``config:`` to the tier key, in place.
+def refuse_retired_write_keys(raw: dict[str, Any], source: str) -> None:
+    """Refuse a retired write-posture leaf under ``config:``, then check the tier key.
 
-    Acts only on a document that spells at least one retired leaf — the flat
-    ``control_system.writes_enabled`` or a ``control_system.connector.<type>.
-    writes_enabled`` — in any spelling; a silent document is returned untouched,
-    so a silent tier, overlay or ``extends`` child inherits its host's tier.
-    The retired leaves are removed (a connector block they empty is left for
-    the render's checks) and ``control_system.writes`` is written where they
-    stood (:func:`_place_tier_key`): :func:`retired_write_answer`, for every
-    document. A login named by ``shared:`` is sealed ``never`` where its render
-    is composed, which reads the recorded origin to tell a rewritten
-    ``allowed`` from an authored one.
-
-    With a path, the removed leaves are recorded for
-    :func:`retired_write_origin`, and a parse that finds none deletes the
-    record, so a file rewritten in the same process leaves nothing stale.
-
-    Each retired key logs one deprecation line per source. A document spelling
-    a retired leaf beside ``control_system.writes`` is refused before anything
-    is rewritten. Every document, silent or rewritten, then goes through
-    :func:`validate_tier_key_value`, so each caller of this function — the
-    parse point and the ``--set`` layer — checks the tier key's value too.
+    The flat ``control_system.writes_enabled`` and every
+    ``control_system.connector.<type>.writes_enabled``, in any spelling. A
+    document spelling a retired leaf beside ``control_system.writes`` is refused
+    as spelling one key twice. A document spelling neither goes on to
+    :func:`validate_tier_key_value`, so each caller — the parse point and the
+    ``--set`` layer — checks the tier key's value too.
 
     Args:
-        raw: One raw profile mapping, mutated in place.
-        source: How to name the document in warnings and errors.
-        path: The file the document was read from, when there is one.
-
-    Returns:
-        ``raw``.
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
 
     Raises:
-        BuildProfileError: When the document spells both the retired keys and
-            ``control_system.writes``, or the tier key has a value
+        BuildProfileError: On a retired leaf, naming ``control_system.writes``
+            and ``osprey init --revalidate``, or on a tier key value
             :func:`validate_tier_key_value` refuses.
     """
-    key = None if path is None else Path(path).resolve()
     config = raw.get("config")
     found = _WriteSpellings()
     if isinstance(config, dict):
         _scan_writes(config, (), None, found)
-    if not (found.flat or found.per_type):
-        if key is not None:
-            _RETIRED_WRITE_ORIGINS.pop(key, None)
-        validate_tier_key_value(raw, source)
-        return raw
-    assert isinstance(config, dict)
-    if found.new:
-        if key is not None:
-            _RETIRED_WRITE_ORIGINS.pop(key, None)
-        raise _mixed_writes_error(found, source)
-
-    leaves = _retired_leaves(config)
-    answer = _retired_tier(leaves)
-    _warn_retired_writes(found, source, answer)
-
-    _place_tier_key(config, found, answer)
-
-    if key is not None:
-        _RETIRED_WRITE_ORIGINS[key] = leaves
+    if found.flat or found.per_type:
+        if found.new:
+            raise _mixed_writes_error(found, source)
+        old = (
+            _FLAT_RETIRED_LABEL
+            if found.flat
+            else f"{_CONTROL_SYSTEM}.connector.{found.per_type[0][3]}.{RETIRED_WRITES_LEAF}"
+        )
+        raise _refuse_retired(
+            source,
+            old,
+            f"a login's write ceiling is `{_WRITES_LABEL}: {_NEVER} | {_ASKED} | {_ALLOWED}`",
+        )
     validate_tier_key_value(raw, source)
-    return raw
 
 
 # ── Retired per-tool policies for the governed tools ────────────────────────
 #
 # The write switch's slider (off / asked / allowed) decides whether a governed
 # write asks a person first, so ``approval.tools.<tool>`` for one of those tools
-# states a second answer nothing reads. It is dropped here, at the single parse
-# point, with one warning per document, until
-# ``build_profile_load.RETIRED_APPROVAL_POLICY_REFUSED_FROM`` (the same test
-# tripwire as the write keys). Every other tool keeps its policy.
+# states a second answer nothing reads. It is refused here, at the single parse
+# point; ``osprey init --revalidate`` drops it. Every other tool keeps its policy.
 
 #: Where the per-tool policies live under ``config:``, as path segments.
 APPROVAL_TOOLS_PATH = ("approval", "tools")
 
-#: The warning's dedupe key: one line per document, however many tools it names.
+#: ``approval.tools``, as the messages spell it.
 _APPROVAL_POLICY_LABEL = ".".join(APPROVAL_TOOLS_PATH)
-
-#: The hook presets a facility server attaches to every tool that together make
-#: its writes the switch's to decide (the registry's ``rule_carries_both_write_hooks``).
-_BOTH_WRITE_PRESETS = frozenset({"writes_check", "approval"})
 
 
 @functools.cache
@@ -845,11 +609,9 @@ def _framework_governed_tools() -> frozenset[str]:
 def _declared_governed_tools(raw: dict[str, Any]) -> set[str]:
     """Bare names of the tools *raw*'s own ``mcp_servers`` hand to the switch.
 
-    A server's ``writes:`` tools (and the warning-window tools gated beside
-    them) carry both write hooks; a server whose ``hooks.pre_tool_use`` names
-    both ``writes_check`` and ``approval`` carries them on every tool, so each
-    tool its ``permissions`` name is governed. Malformed entries are skipped:
-    the loader refuses them with its own message.
+    A server's ``writes:`` tools (and the undeclared write-looking tools gated
+    beside them) carry both write hooks. Malformed entries are skipped: the
+    loader refuses them with its own message.
     """
     servers = raw.get("mcp_servers")
     if not isinstance(servers, dict):
@@ -871,14 +633,6 @@ def _declared_governed_tools(raw: dict[str, Any]) -> set[str]:
         if isinstance(writes, list):
             declared = tuple(str(tool) for tool in writes if isinstance(tool, str))
             tools.update(_declared_write_rule_tools(name, declared, perms))
-        hooks = spec.get("hooks")
-        presets = hooks.get("pre_tool_use") if isinstance(hooks, dict) else None
-        if isinstance(presets, list) and set(presets) >= _BOTH_WRITE_PRESETS:
-            prefix = f"mcp__{name}__"
-            for entry in (*perms.get("allow", []), *perms.get("ask", [])):
-                tool = entry.removeprefix(prefix)
-                if tool and not set("*.|()[]") & set(tool):
-                    tools.add(tool)
     return tools
 
 
@@ -921,40 +675,32 @@ def governed_policy_spellings(
     return hits
 
 
-def normalize_retired_approval_policies(raw: dict[str, Any], source: str) -> dict[str, Any]:
-    """Drop ``approval.tools.<tool>`` for every governed tool under ``config:``, in place.
+def refuse_retired_approval_policies(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``approval.tools.<tool>`` under ``config:`` for a governed tool.
 
-    The governed set is :func:`governed_policy_tools` of *raw*. A silent
-    document is untouched and quiet; one that spells any such policy loses
-    those keys (and any ``approval.tools`` / ``approval`` mapping the removal
-    empties) and logs one warning per *source* naming the slider and the three
-    consequences. Every other tool's policy, and every other ``approval.*``
-    key, survives.
+    The governed set is :func:`governed_policy_tools` of *raw*. Every other
+    tool's policy, and every other ``approval.*`` key, is left to the schema.
 
     Args:
-        raw: One raw profile mapping, mutated in place.
-        source: How to name the document in the warning.
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
 
-    Returns:
-        ``raw``.
+    Raises:
+        BuildProfileError: On the first such policy, naming the slider and
+            ``osprey init --revalidate``.
     """
     config = raw.get("config")
     if not isinstance(config, dict):
-        return raw
+        return
     hits = governed_policy_spellings(config, governed_policy_tools(raw))
-    if not hits:
-        return raw
-    for container, key, _tool, parents in hits:
-        container.pop(key, None)
-        node: dict = container
-        for parent, parent_key in reversed(parents):
-            if node or parent.get(parent_key) is not node:
-                break
-            del parent[parent_key]
-            node = parent
-    tools = sorted({tool for _c, _k, tool, _p in hits})
-    _warn_retired(source, _APPROVAL_POLICY_LABEL, retired_approval_policy_message(tools))
-    return raw
+    if hits:
+        raise _refuse_retired(
+            source,
+            f"{_APPROVAL_POLICY_LABEL}.{hits[0][2]}",
+            "the write switch's slider on the control-target chip (off / asked / allowed) "
+            "decides whether a governed write asks, so a per-tool policy for it is not read",
+            fix="drop it",
+        )
 
 
 #: The retired bar arrangement: ``web.bar_items`` and its four sub-keys, which
@@ -1054,7 +800,7 @@ def retired_bar_items_message() -> str:
 
 
 def retired_approval_policy_message(tools: list[str]) -> str:
-    """The warning (and revalidate report) for the dropped policies of *tools*."""
+    """What ``osprey init --revalidate`` reports for the dropped policies of *tools*."""
     spelled = ", ".join(f"`{_APPROVAL_POLICY_LABEL}.{tool}`" for tool in tools)
     return (
         f"{spelled} dropped: the write switch's slider on the control-target chip "
@@ -1271,11 +1017,11 @@ def _read_profile_document(path: Path, source: str | None = None) -> Any:
         BuildProfileError: On invalid YAML.
     """
     return _parse_profile_document(
-        path.read_text(encoding="utf-8"), str(path) if source is None else source, path=path
+        path.read_text(encoding="utf-8"), str(path) if source is None else source
     )
 
 
-def _parse_profile_document(text: str, source: str, *, path: Path | None = None) -> Any:
+def _parse_profile_document(text: str, source: str) -> Any:
     """Parse one raw profile-YAML document.
 
     The only YAML parse of a profile document in the pipeline (pinned
@@ -1288,15 +1034,12 @@ def _parse_profile_document(text: str, source: str, *, path: Path | None = None)
     Args:
         text: The document.
         source: How to name it in error messages.
-        path: Private: the file the text was read from, passed by
-            :func:`_read_profile_document`. The retired write keys read the
-            document's kind from it and record their origin under it.
 
     Returns:
         The parsed document — normalized in place when it is a mapping.
 
     Raises:
-        BuildProfileError: On invalid YAML.
+        BuildProfileError: On invalid YAML, or a retired spelling.
     """
     try:
         raw = yaml_loader.safe_load(text)
@@ -1304,13 +1047,11 @@ def _parse_profile_document(text: str, source: str, *, path: Path | None = None)
         raise BuildProfileError(f"Invalid YAML in {source}: {e}") from e
     if isinstance(raw, dict):
         _normalize_empty_collections(raw)
-        _normalize_retired_roster_keys(raw, source)
-        normalize_retired_write_keys(raw, source, path=path)
-        normalize_retired_approval_policies(raw, source)
+        refuse_retired_roster_keys(raw, source)
+        refuse_retired_write_keys(raw, source)
+        refuse_retired_approval_policies(raw, source)
         normalize_retired_web_keys(raw, source)
         normalize_retired_example_artifact(raw, source)
         normalize_retired_panel(raw, source)
         normalize_retired_bar_items(raw, source)
-    elif path is not None:
-        _RETIRED_WRITE_ORIGINS.pop(Path(path).resolve(), None)
     return raw

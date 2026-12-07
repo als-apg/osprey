@@ -2744,10 +2744,6 @@ _SHARED_LABEL = "Shared logins"
 _DEFAULT_LANDING_GROUPS: tuple[dict[str, str], ...] = ({"type": "users"}, {"type": "shared"})
 """The ``landing.groups`` a deployment that sets none renders: people, then shared logins."""
 
-#: The retired spelling of ``type: shared``, read as it for one release
-#: (lint warns about it; ``osprey init --revalidate`` rewrites it).
-RETIRED_SHARED_GROUP_TYPE = "apps"
-
 
 def _build_groups(
     landing_cfg: dict[str, Any],
@@ -2818,7 +2814,7 @@ def _build_groups(
                     sign_in_url=sign_in_url,
                 )
             )
-        elif group_type in ("shared", RETIRED_SHARED_GROUP_TYPE):
+        elif group_type == "shared":
             groups.append(
                 {
                     "label": label if isinstance(label, str) and label else _SHARED_LABEL,

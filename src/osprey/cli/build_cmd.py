@@ -4468,6 +4468,7 @@ def _build_repo(
             project_name=name,
             dispatch_tier=dispatch_tier,
             agent_record=build_profile.agent_record,
+            mcp_servers=build_profile.mcp_servers,
         )
         # A sibling call, exactly as `osprey validate` makes it — see the note
         # beside the same line in `validate_cmd.py`. Raising here, profile-side,

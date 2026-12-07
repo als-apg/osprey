@@ -239,6 +239,7 @@ def check_profile_file(profile_file: Path) -> None:
         project_name=build_profile.project_name,
         dispatch_tier=dispatch_tier,
         agent_record=build_profile.agent_record,
+        mcp_servers=build_profile.mcp_servers,
     )
     # A sibling call, not a line inside `deploy_aware_config_errors`: that
     # function judges the multi-user web stack against the deploy block, and

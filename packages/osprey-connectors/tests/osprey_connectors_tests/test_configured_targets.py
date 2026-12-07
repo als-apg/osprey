@@ -15,12 +15,11 @@ is a tier key (``control_system.writes``) now, so the per-type blocks here
 carry leaves a rendered profile actually spells — ``timeout_s`` is what the
 shipped preset authors on the simulator's block — and never an arming leaf.
 
-The last section pins what the build's normaliser leaves behind. It removes
-the retired per-type arming leaf and leaves a block that leaf was the only key
-of in place, as ``{}``, "for the render's checks"
-(``build_profile_document.normalize_retired_write_keys``). An empty block is
-not a configured one, so a target that existed only because its block armed
-writes is not on the roster after the rewrite.
+The last section pins what an emptied block means. ``osprey init
+--revalidate`` removes the retired per-type arming leaf and leaves a block that
+leaf was the only key of in place, as ``{}``. An empty block is not a
+configured one, so a target that existed only because its block armed writes is
+not on the roster after the rewrite.
 """
 
 from __future__ import annotations
@@ -357,15 +356,15 @@ def test_asking_which_targets_are_configured_does_not_mutate_the_section():
 
 
 # ---------------------------------------------------------------------------
-# After the tier rewrite — the block the normaliser emptied
+# After the tier rewrite — the block `osprey init --revalidate` emptied
 # ---------------------------------------------------------------------------
 
 
 def test_a_block_the_tier_rewrite_emptied_is_left_as_an_empty_mapping_and_not_configured():
-    """The normaliser drops the retired arming leaf and leaves ``{}`` where the block was.
+    """The rewrite drops the retired arming leaf and leaves ``{}`` where the block was.
 
     A pre-tier profile often wrote a simulator block for one reason: to arm
-    writes on it. The build's rewrite removes that leaf and writes the tier key
+    writes on it. `osprey init --revalidate` removes that leaf and writes the tier key
     beside the section instead; the block it emptied stays in the document as
     ``{}`` rather than being pruned. This pins what the enumeration makes of
     that shape: an empty mapping configures nothing, so the target is not on

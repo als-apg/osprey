@@ -176,26 +176,6 @@ def test_every_app_render_pins_never_and_no_retired_leaf(host_config: dict) -> N
     assert lint_shared_render(render) == []
 
 
-def test_an_old_key_app_that_arms_renders_never_with_a_warning(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    app = {
-        "name": "Logbook",
-        "config": {"control_system.connector": {"epics": {"writes_enabled": True}}},
-    }
-
-    with caplog.at_level("WARNING"):
-        render = compose_shared({"config": {}}, app, "tiers/arming-logbook.yml")
-
-    assert render["config"][_WRITES] == "never"
-    assert not [k for k in render["config"] if k.endswith("writes_enabled")]
-    warned = [
-        r.getMessage() for r in caplog.records if "tiers/arming-logbook.yml" in r.getMessage()
-    ]
-    assert len(warned) == 1, caplog.text
-    assert f"`{_WRITES}: never`" in warned[0]
-
-
 def test_an_old_key_app_that_does_not_arm_renders_never_silently(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -388,9 +368,6 @@ def test_the_shared_card_rule_names_no_app_entry_with_every_host_door_open(
     "pair",
     [
         f"config.{_WRITES}=allowed",
-        "config.control_system.writes_enabled=true",
-        "config.control_system.connector.epics.writes_enabled=true",
-        "config.control_system={writes_enabled: true}",
         f"config.{_PANEL}=true",
     ],
 )

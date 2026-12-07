@@ -1,29 +1,23 @@
-"""Every render path resolves the write posture PR-3's per-layer rule gives it.
+"""Every render path resolves the write posture its documents give it.
 
 A matrix over the documents a render is built from — the root, an ``extends``
-base under it, a tier (live ``tiers/`` and the retired layer directory), a
-login ``modules.web_terminals.shared`` names, a non-shared ``lists: own`` login,
-and the ``--set`` edit — each written in every spelling of the write
-posture: silent, the tier key nested or dotted, the retired flat leaf nested or
-dotted, a retired per-type leaf, and a retired per-type leaf on a custom
-connector type whose name holds a dot (``mypkg.Mod``, one key, never a path).
+base under it, a tier, a login ``modules.web_terminals.shared`` names, a
+non-shared ``lists: own`` login, and the ``--set`` edit — each written in every
+spelling of the write posture: silent, or the tier key nested or dotted.
 
-The oracle is restated here from PR-3's build-time rewrite; it never calls
-the normalizer. Per document: the tier key's value when it spells one
-(``never``, ``asked`` or ``allowed``, carried through verbatim); else, when it
-spells any retired leaf, ``allowed`` if any of them (the flat leaf or a per-type
-leaf, each type looked up whole) is a literal ``True`` and ``never`` otherwise,
-so no retired spelling ever answers ``asked``; else the document is silent. A
-root or tier render takes the nearest speaking document — the ``--set`` edit,
-then the tier, then the root's ``extends`` chain from child to base — and is
-``never`` when all are silent; a non-shared ``lists: own`` login answers the
-same way. A shared login's render is ``never`` whatever any document says, and
-a shared login spelling an arming word is refused.
+The oracle is restated here. Per document: the tier key's value when it spells
+one (``never``, ``asked`` or ``allowed``, carried through verbatim); else the
+document is silent. A root or tier render takes the nearest speaking document —
+the ``--set`` edit, then the tier, then the root's ``extends`` chain from child
+to base — and is ``never`` when all are silent; a non-shared ``lists: own``
+login answers the same way. A shared login's render is ``never`` whatever any
+document says, and a shared login spelling an arming word is refused.
 
-Beside the posture it pins that no retired leaf survives into any render, that
-a document or ``--set`` edit spelling both forms is refused, that a tier-key
-value other than the three words is refused on every layer, and that the
-settings.json an ``asked`` tier renders equals the ``allowed`` one's.
+Beside the posture it pins that a retired write-posture leaf is refused on
+every layer and in a ``--set`` edit, that a document or ``--set`` edit spelling
+both forms is refused, that a tier-key value other than the three words is
+refused on every layer, and that the settings.json an ``asked`` tier renders
+equals the ``allowed`` one's.
 """
 
 from __future__ import annotations
@@ -37,7 +31,6 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.cli import build_profile_document as doc
 from osprey.cli.build_profile_presets import _presets_dir
 from osprey.cli.build_profile_resolve import resolve_build_document, resolve_build_profile
 from osprey.utils.config_writer import config_update_fields
@@ -50,20 +43,11 @@ _ASKED = "asked"
 _NEVER = "never"
 
 
-@pytest.fixture(autouse=True)
-def _fresh_state():
-    doc._WARNED_RETIRED_KEYS.clear()
-    doc._RETIRED_WRITE_ORIGINS.clear()
-    yield
-    doc._WARNED_RETIRED_KEYS.clear()
-    doc._RETIRED_WRITE_ORIGINS.clear()
-
-
 # ── the spellings ────────────────────────────────────────────────────────────
 #
-# Each spelling is a ``config:`` fragment. A per-type leaf sits beside a
-# connection key in its own block, so removing the leaf never empties the block
-# (an emptied block is a separate refusal, not this matrix's subject).
+# Each spelling is a ``config:`` fragment. A retired per-type leaf sits beside a
+# connection key in its own block, so the refusal is the leaf's, not an emptied
+# block's.
 
 SPELLINGS: dict[str, dict[str, Any]] = {
     "absent": {},
@@ -73,6 +57,10 @@ SPELLINGS: dict[str, dict[str, Any]] = {
     "new-dotted-allowed": {"control_system.writes": "allowed"},
     "new-dotted-asked": {"control_system.writes": "asked"},
     "new-dotted-never": {"control_system.writes": "never"},
+}
+
+#: The retired write-posture leaves, each refused wherever it sits.
+RETIRED: dict[str, dict[str, Any]] = {
     "flat-nested-true": {"control_system": {"writes_enabled": True}},
     "flat-nested-false": {"control_system": {"writes_enabled": False}},
     "flat-dotted-true": {"control_system.writes_enabled": True},
@@ -145,12 +133,16 @@ INVALID_VALUES: dict[str, Any] = {
     "list": ["allowed"],
 }
 
-#: ``--set`` edits, in the tier key's spelling and the retired ones.
+#: ``--set`` edits in the tier key's spelling.
 SET_EDITS: dict[str, tuple[str, ...]] = {
     "none": (),
     "new-allowed": ("config.control_system.writes=allowed",),
     "new-asked": ("config.control_system.writes=asked",),
     "new-never": ("config.control_system.writes=never",),
+}
+
+#: ``--set`` edits spelling a retired leaf, each refused.
+RETIRED_SET_EDITS: dict[str, tuple[str, ...]] = {
     "flat-true": ("config.control_system.writes_enabled=true",),
     "flat-false": ("config.control_system.writes_enabled=false",),
     "per-type-true": ("config.control_system.connector.epics.writes_enabled=true",),
@@ -186,47 +178,16 @@ INVALID_SET_EDITS: dict[str, tuple[str, ...]] = {
 # ── the oracle ───────────────────────────────────────────────────────────────
 
 _CS = "control_system"
-_CONNECTOR = (_CS, "connector")
-
-
-def _posture_leaves(config: Any) -> dict[str, Any]:
-    """Every write-posture leaf a ``config:`` mapping addresses, read the way a render reads it.
-
-    Keys split on their dots, except a direct child of the connector table,
-    which is one connector type whole. Returns ``{"new": ..., "flat": ...,
-    "per_type": {type: value}}`` holding only what the mapping spells.
-    """
-    found: dict[str, Any] = {"per_type": {}}
-
-    def walk(node: dict, prefix: tuple[str, ...]) -> None:
-        for key, value in node.items():
-            parts = (key,) if prefix == _CONNECTOR else tuple(str(key).split("."))
-            path = prefix + parts
-            if path[0] != _CS:
-                continue
-            if path == (_CS, "writes"):
-                found["new"] = value
-            elif path == (_CS, "writes_enabled"):
-                found["flat"] = value
-            elif len(path) == 4 and path[:2] == _CONNECTOR and path[3] == "writes_enabled":
-                found["per_type"][path[2]] = value
-            elif isinstance(value, dict) and len(path) < 4:
-                walk(value, path)
-
-    if isinstance(config, dict):
-        walk(config, ())
-    return found
 
 
 def document_answer(config: Any) -> str | None:
-    """One document's answer under PR-3: its tier key, else its retired answer, else silent."""
-    leaves = _posture_leaves(config)
-    if "new" in leaves:
-        return leaves["new"]
-    retired = ([leaves["flat"]] if "flat" in leaves else []) + list(leaves["per_type"].values())
-    if not retired:
+    """One document's answer: the tier key it spells, in any spelling, else silent."""
+    if not isinstance(config, dict):
         return None
-    return _ALLOWED if any(value is True for value in retired) else _NEVER
+    if "control_system.writes" in config:
+        return config["control_system.writes"]
+    section = config.get(_CS)
+    return section.get("writes") if isinstance(section, dict) else None
 
 
 def render_answer(*documents: Any) -> str:
@@ -252,37 +213,15 @@ def _set_config(pairs: tuple[str, ...]) -> dict[str, Any]:
     return config
 
 
-def test_the_oracle_answers_each_retired_spelling_as_the_build_rewrites_it():
-    """Sanity of the restatement itself, on spellings whose nested form is already a section.
-
-    The retired leaves are a build-time spelling only: the build rewrites an
-    armed one to ``allowed``, while the runtime ``tier_writes`` reads no retired
-    leaf at all (rows ``tier-absent-old-armed-flat`` and
-    ``tier-absent-old-armed-connector``, ruling D2). That gap is why every
-    render must carry the tier key.
-    """
-    flat = {"writes_enabled": True}
-    assert document_answer(SPELLINGS["flat-nested-true"]) == _ALLOWED
-    assert tier_writes(flat) == _NEVER
-    custom = {"connector": {"mypkg.Mod": {"writes_enabled": True}}}
-    assert document_answer({"control_system": custom}) == _ALLOWED
-    assert tier_writes(custom) == _NEVER
-    assert document_answer(SPELLINGS["flat-false-custom-type-true"]) == _ALLOWED
-    assert document_answer(SPELLINGS["flat-true-per-type-false"]) == _ALLOWED
-    assert document_answer(SPELLINGS["custom-type-false"]) == _NEVER
-    assert document_answer(SPELLINGS["absent"]) is None
-    assert render_answer({}, {}, {}) == _NEVER
-
-
 def test_the_oracle_answers_asked_only_for_the_tier_key_spelling_it():
-    """``asked`` is a word only the tier key states; a retired leaf cannot reach it."""
+    """``asked`` is carried through verbatim, and the nearest speaking document wins."""
     assert document_answer(SPELLINGS["new-nested-asked"]) == _ASKED
     assert document_answer(SPELLINGS["new-dotted-asked"]) == _ASKED
     assert tier_writes({"writes": _ASKED}) == _ASKED
     assert render_answer(SPELLINGS["new-dotted-allowed"], SPELLINGS["new-dotted-asked"]) == _ASKED
     assert render_answer(SPELLINGS["new-dotted-asked"], SPELLINGS["new-dotted-allowed"]) == _ALLOWED
-    retired = [name for name in SPELLINGS if not name.startswith("new-")]
-    assert retired and all(document_answer(SPELLINGS[name]) != _ASKED for name in retired)
+    assert document_answer(SPELLINGS["absent"]) is None
+    assert render_answer({}, {}, {}) == _NEVER
 
 
 # ── the deployment and its render ────────────────────────────────────────────
@@ -399,18 +338,17 @@ def test_an_extends_child_answers_before_its_base(base, root, tmp_path):
     _assert_render(_render_section(path, tmp_path), expected)
 
 
-@pytest.mark.parametrize("layer_dir", ["tiers", "personas"])  # retired-spelling
 @pytest.mark.parametrize(("root", "tier"), _PAIRS, ids=_ids(_PAIRS))
-def test_a_tier_render_is_the_tiers_answer_else_the_roots(root, tier, layer_dir, tmp_path):
-    path = _deployment(tmp_path, SPELLINGS[root], layer=SPELLINGS[tier], layer_dir=layer_dir)
+def test_a_tier_render_is_the_tiers_answer_else_the_roots(root, tier, tmp_path):
+    path = _deployment(tmp_path, SPELLINGS[root], layer=SPELLINGS[tier])
     expected = render_answer(SPELLINGS[root], SPELLINGS[tier])
     _assert_render(_render_section(path, tmp_path), expected)
 
 
 @pytest.mark.parametrize(
-    "tier", ["absent", "new-dotted-never", "flat-nested-true", "per-type-false"]
+    "tier", ["absent", "new-dotted-never", "new-nested-asked", "new-dotted-allowed"]
 )
-@pytest.mark.parametrize("base", ["absent", "flat-dotted-true", "new-nested-never"])
+@pytest.mark.parametrize("base", ["absent", "new-dotted-allowed", "new-nested-never"])
 def test_a_tier_over_an_extended_root_takes_the_nearest_answer(base, tier, tmp_path):
     path = _deployment(tmp_path, SPELLINGS["absent"], base=SPELLINGS[base], layer=SPELLINGS[tier])
     expected = render_answer(SPELLINGS[base], SPELLINGS["absent"], SPELLINGS[tier])
@@ -421,11 +359,8 @@ def test_a_tier_over_an_extended_root_takes_the_nearest_answer(base, tier, tmp_p
 
 
 def _shared_refused(spelling: str) -> bool:
-    """A shared login AUTHORING an arming tier word is refused; a retired arming
-    spelling the parse point rewrote is pinned ``never`` with a warning instead."""
-    return document_answer(SPELLINGS[spelling]) in (_ASKED, _ALLOWED) and (
-        "new" in _posture_leaves(SPELLINGS[spelling])
-    )
+    """A shared login authoring an arming tier word is refused."""
+    return document_answer(SPELLINGS[spelling]) in (_ASKED, _ALLOWED)
 
 
 @pytest.mark.parametrize(("root", "login"), _PAIRS, ids=_ids(_PAIRS))
@@ -440,7 +375,7 @@ def test_a_shared_login_is_never_whatever_the_root_or_login_says(root, login, tm
 
 @pytest.mark.parametrize("edit", list(SET_EDITS))
 @pytest.mark.parametrize(
-    "root", ["absent", "new-dotted-allowed", "new-dotted-asked", "flat-nested-true"]
+    "root", ["absent", "new-dotted-allowed", "new-dotted-asked", "new-nested-never"]
 )
 def test_a_shared_login_stays_never_under_a_set_edit(root, edit, tmp_path):
     path = _deployment(tmp_path, SPELLINGS[root], layer={}, layer_dir="shared")
@@ -458,8 +393,6 @@ def test_a_narrow_login_no_shared_names_answers_like_a_tier(root, login, tmp_pat
 # ── the --set edit ───────────────────────────────────────────────────────────
 
 _SET_TIERS = [None, "absent", "new-nested-never", "new-dotted-allowed", "new-nested-asked"]
-_SET_TIERS += ["flat-dotted-true"]
-_SET_TIERS += ["per-type-false", "custom-type-true"]
 
 
 @pytest.mark.parametrize("edit", list(SET_EDITS))
@@ -499,7 +432,7 @@ def test_a_set_edit_on_a_preset_build_overrides_the_preset(preset, edit, tmp_pat
 
 # ── refusals ─────────────────────────────────────────────────────────────────
 
-_LAYERS = ["root", "base", "tiers", "personas", "shared", "own"]  # retired-spelling
+_LAYERS = ["root", "base", "tiers", "shared", "own"]
 
 
 def _deployment_with(tmp_path: Path, where: str, config: dict[str, Any]) -> Path:
@@ -508,6 +441,24 @@ def _deployment_with(tmp_path: Path, where: str, config: dict[str, Any]) -> Path
     if where == "base":
         return _deployment(tmp_path, {}, base=config)
     return _deployment(tmp_path, {}, layer=config, layer_dir=where)
+
+
+@pytest.mark.parametrize("retired", list(RETIRED))
+@pytest.mark.parametrize("where", _LAYERS)
+def test_a_retired_leaf_is_refused_on_every_layer_naming_revalidate(where, retired, tmp_path):
+    path = _deployment_with(tmp_path, where, RETIRED[retired])
+    with pytest.raises(BuildProfileError) as excinfo:
+        resolve_build_document(path, None)
+    message = str(excinfo.value)
+    assert "writes_enabled" in message
+    assert "osprey init --revalidate" in message
+
+
+@pytest.mark.parametrize("edit", list(RETIRED_SET_EDITS))
+def test_a_retired_set_edit_is_refused(edit, tmp_path):
+    path = _deployment_with(tmp_path, "root", {})
+    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
+        resolve_build_document(path, None, (), RETIRED_SET_EDITS[edit])
 
 
 @pytest.mark.parametrize("mixed", list(MIXED))

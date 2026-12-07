@@ -21,7 +21,6 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from osprey.cli import build_profile_document as doc
 from osprey.cli.build_profile_deploy import deploy_aware_config_errors
 from osprey.cli.build_profile_document import _parse_profile_document, governed_policy_tools
 from osprey.cli.build_profile_load import _parse_profile
@@ -199,22 +198,12 @@ def test_an_unknown_per_server_key_is_refused_naming_the_known_keys() -> None:
     assert "revalidate" not in message
 
 
-@pytest.mark.parametrize(
-    ("presets", "fix"),
-    [
-        (["writes_check"], "mcp_servers.facility.writes"),
-        (["approval", "bogus"], "Known presets"),
-    ],
-    ids=["whole-server-writes-check", "unknown-preset"],
-)
-def test_a_retired_hook_preset_is_refused_by_the_loader_and_the_registry(
-    presets: list[str], fix: str
-) -> None:
-    spec = {"url": "http://f:9000/mcp", "hooks": {"pre_tool_use": presets}}
+def test_an_unknown_hook_preset_is_refused_by_the_loader_and_the_registry() -> None:
+    spec = {"url": "http://f:9000/mcp", "hooks": {"pre_tool_use": ["approval", "bogus"]}}
 
     with pytest.raises(BuildProfileError) as refused:
         _parse_profile({"name": "t", "mcp_servers": {"facility": spec}})
-    assert fix in str(refused.value)
+    assert "Known presets" in str(refused.value)
     assert "revalidate" not in str(refused.value)
 
     with pytest.raises(ValueError, match="facility"):
@@ -243,7 +232,6 @@ def test_the_previous_release_repo_is_refused_then_revalidated_then_loads(
     assert "osprey init --revalidate" in built.output
 
     assert _revalidate(root).exit_code == 0
-    doc._WARNED_RETIRED_KEYS.clear()
 
     for path in (root / "profile.yml", *sorted((root / "tiers").glob("*.yml"))):
         resolve_build_profile(path, None)
@@ -264,7 +252,10 @@ def test_each_spelling_revalidate_rewrites_is_refused_and_then_loads(tmp_path: P
     for current, retired in (
         ("    default_tier: readonly", "    default_persona: readonly"),
         ("  control_system.writes: allowed\n", "  control_system.writes_enabled: true\n"),
-        ("\nconfig:\n", f"\nconfig:\n  approval.tools.{tool}: always\n"),
+        (
+            "  approval.tools.entry_create: always\n",
+            f"  approval.tools.entry_create: always\n  approval.tools.{tool}: always\n",
+        ),
     ):
         assert clean.count(current) == 1, current
         profile.write_text(clean.replace(current, retired), encoding="utf-8")

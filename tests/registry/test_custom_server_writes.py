@@ -2,9 +2,9 @@
 
 A server that declares which of its tools write gets one hook rule per write
 tool (writes-check AND approval), instead of the whole-server rule a server
-with no list keeps. These tests pin that split, the window rules for
-undeclared write-looking tools on a declaring server, the build error and
-warnings around the ``writes_check`` preset, the live-target warning, and
+with no list keeps. These tests pin that split, the gating of undeclared
+write-looking tools on a declaring server, the whole-server ``writes_check``
+warning, the refusal of unknown presets, the live-target warning, and
 :func:`facility_write_tools`, the one producer of the facility write set.
 """
 
@@ -14,7 +14,6 @@ import logging
 
 import pytest
 
-from osprey.cli.build_profile_load import RETIRED_WRITE_KEYS_REFUSED_FROM
 from osprey.registry.mcp import (
     _APPROVAL,
     _WRITES_CHECK,
@@ -124,11 +123,11 @@ class TestDeclaredWrites:
 
 
 # ---------------------------------------------------------------------------
-# Warning window (BX-1)
+# Undeclared write-looking tools on a declaring server
 # ---------------------------------------------------------------------------
 
 
-class TestWarningWindow:
+class TestUndeclaredWriteTools:
     def test_undeclared_ask_tool_gets_the_same_rule(self):
         plc = _server(
             {
@@ -168,12 +167,12 @@ class TestWarningWindow:
         matchers = [r["matcher"] for r in plc["hooks_pre"]]
         assert matchers == ["mcp__my-plc__set_output", "mcp__my-plc__jog"]
 
-    def test_window_tools_are_not_added_to_the_declaration(self):
+    def test_undeclared_tools_are_not_added_to_the_declaration(self):
         plc = _server({"my-plc": _spec(writes=["set_output"], permissions={"ask": ["move_stage"]})})
         assert plc["writes"] == ["set_output"]
 
-    def test_listless_server_gets_no_window(self):
-        """A server with no list behaves as today: one whole-server rule or none."""
+    def test_listless_server_is_not_judged(self):
+        """A server with no list gates no tool as a write."""
         plc = _server(
             {"my-plc": _spec(permissions={"ask": ["move_stage"], "allow": ["delete_all"]})}
         )
@@ -210,23 +209,11 @@ class TestPresetChecks:
         assert [r["matcher"] for r in plc["hooks_pre"]] == ["mcp__my-plc__.*"]
         assert _gates_writes(plc["hooks_pre"][0])
         msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        hit = [m for m in msgs if "declare `writes:`" in m and "my-plc" in m]
-        assert hit, msgs
-        assert f"refused in {RETIRED_WRITE_KEYS_REFUSED_FROM}" in hit[0]
+        assert any("declare `writes:`" in m and "my-plc" in m for m in msgs), msgs
 
-    def test_unknown_preset_warns_with_the_sunset(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="osprey.registry.mcp"):
-            plc = _server({"my-plc": _spec(hooks={"pre_tool_use": ["approval", "bogus"]})})
-        assert len(plc["hooks_pre"]) == 1
-        msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        hit = [m for m in msgs if "bogus" in m and "my-plc" in m]
-        assert hit, msgs
-        assert f"refused in {RETIRED_WRITE_KEYS_REFUSED_FROM}" in hit[0]
-
-    def test_declaring_server_without_writes_check_does_not_warn(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="osprey.registry.mcp"):
-            _server({"my-plc": _spec(writes=["set_output"])})
-        assert not [r for r in caplog.records if "declare `writes:`" in r.getMessage()]
+    def test_unknown_preset_is_an_error_naming_the_known_presets(self):
+        with pytest.raises(ValueError, match="bogus.*Known presets: approval"):
+            _server({"my-plc": _spec(hooks={"pre_tool_use": ["approval", "bogus"]})})
 
 
 # ---------------------------------------------------------------------------
@@ -279,10 +266,9 @@ class TestLiveTarget:
 
 
 class TestFacilityWriteTools:
-    def test_declared_window_and_whole_server(self):
+    def test_declared_and_undeclared_write_tools(self):
         cfg = {
             "my-plc": _spec(writes=["set_output"], permissions={"ask": ["move_stage"]}),
-            "legacy": _spec(hooks={"pre_tool_use": ["approval", "writes_check"]}),
             "approver": _spec(hooks={"pre_tool_use": ["approval"]}),
             "quiet": _spec(writes=[]),
         }
@@ -290,7 +276,6 @@ class TestFacilityWriteTools:
         assert facility_write_tools(servers) == [
             "mcp__my-plc__set_output",
             "mcp__my-plc__move_stage",
-            "mcp__legacy__.*",
         ]
 
     def test_disabled_and_framework_servers_are_skipped(self):
