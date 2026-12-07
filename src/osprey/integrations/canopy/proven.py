@@ -38,7 +38,7 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "608c324b7e7efba0c68acf6451fcd694ea2c7af4",  # osprey:not-a-port (a sha)
+    "canopy": "763945bc52136dde1eb84fddcfc953079f34b006",  # osprey:not-a-port (a sha)
     "PyDMConverter": "d7427f5a1c7154518fb581009795da71ae519859",
 }
 
@@ -55,7 +55,7 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "43cd7c9f86faa415dac70643ad2f8e0dd5c8003e",
+    "canopy-screen-runtime": "d39fc18a49d2f0cf7ac1ee42202b8f9d5109541b",
     "react-trace": "808298b5f576e925a7f639d24e3367fbd5e12adb",
     "canopy-sdk-js": "beb43e2c690970e89341505cb44328b1e60e1bb7",
     "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
@@ -80,7 +80,7 @@ PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
     "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.8",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev543+g608c324b7",
+    "canopy.version": "0.0.2.dev547+g763945bc5",
     "PyDMConverter.version": "1.1.2.dev6+gd7427f5a1",
 }
 
