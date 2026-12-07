@@ -70,15 +70,15 @@ They are a starting point to replace with your facility's own.
 Accept a screen a user shared
 -----------------------------
 
+This section is the review on the host. A deployment that reviews changes to
+its library as merge requests or pull requests can use the bundled
+:doc:`proposals app </how-to/apps/proposals>` instead: the agent opens the
+request for the draft, and the review happens on the forge.
+
 A user asks the agent to share a screen. The agent's ``request_push`` files a
 **push request** in that user's own data: the screen, every screen and image
 it needs, where it should go, and a note. Nothing is published yet. The user
 gets a request id and passes it to you.
-
-Where the library lives in a repository and its changes are reviewed on a
-forge, the bundled :doc:`proposals app </how-to/apps/proposals>` is the other
-way: the agent opens a merge request or a pull request for the draft, and the
-review happens there.
 
 You review it on the host, from inside the deployment, as the user who owns
 ``web/canopy/library``. Do not use ``sudo``: under Docker, put that user in the

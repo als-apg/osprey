@@ -4,18 +4,17 @@
 Proposals
 =========
 
-The proposals app takes a CANOPY screen a person built by chatting and proposes
-it for the deployment's shared screen library, as a request on the forge that
-holds the deployment's repository: a merge request on GitLab, a pull request on
-GitHub. A maintainer reviews and merges it there. Nothing reaches the library
-without that review, and the app writes nothing to the control system, so every
-login may propose, the read-only ones included.
+A screen a person builds by chatting stays in their own drafts until it is put
+in the deployment's shared screen library. Where that library lives in a
+repository and changes to it are reviewed on a forge, the proposals app makes
+the hand-over one request in the chat: the agent opens a merge request (GitLab)
+or a pull request (GitHub) for the draft, and a maintainer reviews and merges
+it there. Nothing reaches the library without that review, and the app writes
+nothing to the control system, so a read-only login may propose too.
 
-It ships with OSPREY and is off by default. It is the second way a screen
-reaches the library; the first, ``request_push`` with a review on the host, is
-described in :doc:`/how-to/web-terminal/canopy-library` and stays as it is. Use
-this app where the library lives in a repository and changes to it are reviewed
-there.
+It ships with OSPREY and is off by default. The other way to share a screen,
+``request_push`` with a review on the host, is described in
+:doc:`/how-to/web-terminal/canopy-library` and stays as it is.
 
 .. raw:: html
 
@@ -47,13 +46,29 @@ there.
    </div>
    <script src="../../_static/js/doc-video.js"></script>
 
-What a proposal is
-==================
+What the person sees
+====================
 
-The agent's ``propose_panel`` tool reads one draft of the login it runs in and
-hands it to the app's container, which holds the forge token. The person at
-the terminal is asked before every call, on every login. The container opens
-one request that holds:
+The person asks the agent to propose a draft. The agent's ``propose_panel``
+tool asks them before every call, on every login, and answers with the address
+of the request.
+
+From then on the draft's row in the *Drafts* section of the Screens tab reads
+*In review*, with where the screen goes in the library as the menu will show
+it (``Panels › diagnostics``) and a link to the request (``!41`` on GitLab,
+``#41`` on GitHub). The mark goes when the request is merged or closed. A
+draft with no open request says to ask the agent to propose it, or that the
+forge is not set up or not answering. The app has no tab of its own: the
+draft's row is the one place a person sees it.
+
+A draft is marked by the proposals made from the draft store it is in. A
+personal login has a store of its own and sees its own proposals; a shared
+login has one store, so everyone who opens it sees every proposal made there.
+
+What a proposal holds
+=====================
+
+One request holds:
 
 - the screen, at ``<library>/screens/<target>/<area>/<name>.screen.json``.
   ``area`` is the folder the person names (``rf``, ``vacuum-sr``); no argument
@@ -66,16 +81,6 @@ one request that holds:
 - one new entry in the library's ``navigation.json``, under a group for
   proposed screens and a subgroup for the area, so the merged screen is in the
   viewer's menu. A library without that file gets none.
-
-The description is written for the reviewer. It lists every channel the
-committed screens can write, names the references that were not followed
-(a screen outside the proposed screen's folder) and the ones that lead nowhere
-(a screen that is neither among the drafts nor in the library), and says what
-was done about the menu. Text that comes from the draft or the chat stands in
-code spans and fenced blocks only.
-
-The token never reaches a terminal, and no login's draft store is mounted into
-the container: the tool server reads the draft where the person is signed in.
 
 Turn it on
 ==========
@@ -93,9 +98,19 @@ file under ``tiers/``:
    apps:
      proposals: {shown: true}
 
-The container reads its forge from the deployment's environment. Put the
-values in the deployment's ``.env``; the token is a secret and belongs in no
-committed file.
+A login needs the Screens tab as well: without it there is no draft to
+propose. The app brings two tools, ``propose_panel`` and ``panel_proposals``
+(the open proposals, which the agent reads so that a screen already waiting is
+not proposed twice), and two skills. ``canopy-panel-design`` says how a screen
+is laid out, coloured and checked. ``propose-panel`` names ``propose_panel`` as
+the way to the library, so a deployment that also has ``request_push`` does
+not get a host-side request by mistake.
+
+The app's container holds the forge token and opens the requests. The token
+never reaches a terminal, and no login's draft store is mounted into the
+container: the tool reads the draft where the person is signed in and hands it
+over. Put the forge's values in the deployment's ``.env``; the token is a
+secret and belongs in no committed file.
 
 .. list-table::
    :header-rows: 1
@@ -134,8 +149,8 @@ committed file.
 
 The container reaches the forge through the deployment's proxy variables. With
 no forge configured each draft's row in the Screens tab says so,
-``propose_panel`` is refused with the reason, and the rest of the deployment
-is unaffected.
+``propose_panel`` fails with the reason, and the rest of the deployment is
+unaffected.
 
 The Panel Builder login
 =======================
@@ -181,66 +196,36 @@ nothing that moves the machine. Save this as ``tiers/panels.yml``:
 and name it under ``modules.web_terminals.shared`` in ``profile.yml`` to put
 its card on the landing page. A shared login has one draft store for everyone
 who opens it, which is why each tool that edits a draft is set to ask on every
-call there; a personal login approves those tools once per chat session. A
-button or slider on a screen built on this login is refused like every write
-on it. Try a screen that writes on a login whose tier may.
+call there; on a personal login the person can allow them once for the chat
+session. A button or slider on a screen built on this login is refused like
+every write on it. Try a screen that writes on a login whose tier may.
 
 Review a proposal
 =================
 
-The request is the review. Read its description, then the files:
+The request is the review. Its description is written for the reviewer; text
+that comes from the draft or the chat stands in code spans and fenced blocks
+only. Read it, then the files:
 
 - the channels the screens can write, and whether any rule can retarget a
   write at run time;
-- the references that lead nowhere: the screen shows nothing in their place;
+- the references that were not followed (a screen outside the proposed
+  screen's folder) and the ones that lead nowhere (a screen that is neither
+  among the drafts nor in the library): the screen shows nothing in place of
+  the latter;
 - the menu entry, if you want the screen somewhere else in the menu;
 - the library's report. ``LIBRARY-REPORT.md`` and ``.json`` are not part of
-  the change. Regenerate them on the branch as
-  :doc:`/how-to/web-terminal/canopy-library` describes and read the diff: it
-  is the full list of what the library can write, run and open with the new
-  screen in it.
+  the change. Regenerate them on the branch
+  (:ref:`canopy-library-report`), read the diff and commit it: it is the full
+  list of what the library can write, run and open with the new screen in it,
+  and ``osprey build`` refuses a library whose report does not match its
+  screens.
+
+Leave the first line of the description as it is. It is a comment the forge
+does not draw (``<!-- proposals-app: …``), and it is how the app knows which
+draft the request came from. Only a request the app itself opened marks a
+draft: one opened by hand or from a fork, or one whose first line was edited
+away, marks none.
 
 A merged proposal is in the library once the deployment's checkout has it:
-pull, then rebuild or restart as you do for any change to ``web/``.
-
-In the Screens tab and from the agent
-=====================================
-
-A proposal is shown where its draft is: in the Screens tab, on the draft's row
-of the sidebar's *Drafts* section. A draft with an open request reads *In
-review*, with where it goes in the library as the menu will show it (``Panels ›
-diagnostics``) and a link that opens the request on the forge in a new tab,
-named in the forge's own notation (``!41`` on GitLab, ``#41`` on GitHub). A
-draft with no open request says to ask the agent to propose it, or that the
-forge is not set up or not answering. The mark goes when the request is merged
-or closed. The app takes no tab and no section of its own: its panel is
-``door_only``, so no sidebar row and no panel menu offers it, and the draft's
-row is the one place a person sees it. A login that carries the app but not the
-Screens tab has the tools and no mark.
-
-A draft is marked by the proposals made from the draft store it is in. A
-personal login has a store of its own and sees its own proposals; a shared
-card has one store, so everyone who opens the card sees every proposal made
-there. The app knows which draft a request came from by a record it writes as
-the first line of the request's description: a comment the forge does not
-draw, which starts ``<!-- proposals-app:`` and holds the draft id, the store,
-the proposing login and the area as JSON.
-The record is believed only on a request the app itself opened: one whose
-author on the forge is the account ``PROPOSALS_TOKEN`` acts as, from a branch
-of the project itself and never from a fork. A request opened by hand or by
-anyone else, or one whose first line was edited away, marks no draft;
-``panel_proposals`` still lists it. The app asks the forge once which account
-its token is (``GET /user``); while the forge does not say, no draft is marked.
-
-The mark needs a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE`` and knows an
-entry that annotates its drafts. An older one shows no mark; proposing works
-all the same.
-
-The agent reads every open proposal with ``panel_proposals`` and does not
-propose a screen that is already waiting under another name.
-
-The app brings two skills. ``canopy-panel-design`` says how a screen is laid
-out, coloured and checked. ``propose-panel`` is what the agent follows when a
-person asks for a screen to be shared, proposed or pushed to the library: it
-names ``propose_panel`` as the way there, so a deployment that also has
-``request_push`` does not get a host-side request by mistake.
+pull, then build as you do for any change to the library.
