@@ -184,3 +184,56 @@ def test_a_login_that_selects_the_roster_shows_it_and_no_other_does(repo: Path) 
         if render["panels"]["roster"]["state"] != STATE_OFF
     }
     assert shown == {"tiers/admin.yml"}
+
+
+def _add_proposals(repo: Path) -> Path:
+    """Give *repo* the bundled proposals application, whose panel is door-only."""
+    import shutil
+
+    import osprey.profiles
+
+    bundled = Path(osprey.profiles.__file__).parent / "presets" / "apps" / "proposals"
+    shutil.copytree(bundled, repo / "apps" / "proposals")
+    profile_yml = repo / "profile.yml"
+    with profile_yml.open("a", encoding="utf-8") as handle:
+        handle.write("\napps:\n  proposals: {}\n")
+    return profile_yml
+
+
+def test_a_door_only_application_panel_is_a_door_and_never_a_tab(repo: Path) -> None:
+    from osprey.cli.profile_panels import STATE_DOOR
+
+    _add_proposals(repo)
+
+    matrix = panel_matrix(repo)
+    assert {"id": "proposals", "label": "Proposals"} in matrix["panels"]
+    states = {render["file"]: render["panels"]["proposals"] for render in matrix["renders"]}
+    assert states["profile.yml"] == {
+        "state": STATE_DOOR,
+        "selected_in": "profile.yml",
+        "hidden_in": None,
+    }
+    assert {cell["state"] for cell in states.values()} <= {STATE_DOOR, STATE_OFF}
+    row = next(line for line in format_panel_matrix(matrix) if line.startswith("Proposals"))
+    assert "door" in row and "tab" not in row
+    assert "door reached by its application, no tab" in "\n".join(format_panel_matrix(matrix))
+    assert 'class="door"' in panel_matrix_html(matrix)
+
+
+def test_a_door_only_panel_is_no_default_panel(repo: Path) -> None:
+    from osprey.cli.build_profile import resolve_build_profile
+    from osprey.cli.build_profile_model import BuildProfileError
+
+    profile_yml = _add_proposals(repo)
+    resolve_build_profile(profile_yml, None)
+    text = profile_yml.read_text(encoding="utf-8")
+    assert "\ndefault_panel:" in text
+    lines = [
+        "default_panel: proposals" if line.startswith("default_panel:") else line
+        for line in text.splitlines()
+    ]
+    profile_yml.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(BuildProfileError) as refused:
+        resolve_build_profile(profile_yml, None)
+    assert "Unknown default_panel 'proposals'" in str(refused.value)
+    assert "names no application" not in str(refused.value)

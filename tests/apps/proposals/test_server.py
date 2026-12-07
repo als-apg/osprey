@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import base64
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.apps.proposals.fakes import PNG, FakeForge, screen
 
 pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
 from fastapi.testclient import TestClient
-from proposals_app import PROPOSALS_ROUTE, forge, server
+from proposals_app import PROPOSALS_ROUTE, SECTION_ROUTE, forge, server
 from proposals_app.forge import OpenRequest
 
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
@@ -223,7 +225,83 @@ def test_the_list_is_the_open_merge_requests_of_proposal_branches(project: FakeF
     assert rows[1]["author"] is None
 
 
-def test_the_panel_page_is_served(project: FakeForge) -> None:
-    answer = client(project).get("/", headers=HEADERS)
+def test_the_backend_serves_no_page(project: FakeForge) -> None:
+    assert client(project).get("/", headers=HEADERS).status_code == 404
+
+
+def test_the_section_lists_the_open_proposals_as_the_viewer_draws_them(
+    project: FakeForge,
+) -> None:
+    project.open_rows = [
+        OpenRequest(
+            "Panel rf/rf-overview: RF\x07 overview",
+            "https://forge.example/mr/7",
+            "panels/alice/rf-overview",
+            "2026-12-01T10:00:00Z",
+        ),
+        OpenRequest("chore: repin", "https://forge.example/mr/8", "chore/repin", None),
+        OpenRequest("", "javascript:alert(1)", "panels/a/b/c", None),
+    ]
+    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
-    assert "Panel proposals" in answer.text
+    assert answer.json() == {
+        "items": [
+            {
+                "label": "Panel rf/rf-overview: RF overview",
+                "detail": "proposed by alice · 2026-12-01",
+                "href": "https://forge.example/mr/7",
+            },
+            {"label": "panels/a/b/c"},
+        ],
+        "note": "2 waiting for review",
+    }
+
+
+def test_the_section_of_no_open_proposal_is_empty_and_says_nothing(project: FakeForge) -> None:
+    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
+    assert answer.status_code == 200
+    assert answer.json() == {"items": []}
+
+
+def test_the_section_draws_at_most_what_the_viewer_draws(project: FakeForge) -> None:
+    project.open_rows = [
+        OpenRequest("t" * 300, None, f"panels/alice/screen-{n}", None) for n in range(250)
+    ]
+    answer = client(project).get(SECTION_ROUTE, headers=HEADERS).json()
+    assert len(answer["items"]) == 200
+    assert len(answer["items"][0]["label"]) == 200
+    assert answer["note"] == "250 waiting for review"
+
+
+def test_the_section_of_a_forge_that_is_not_set_up_says_so() -> None:
+    answer = client(None, env={}).get(SECTION_ROUTE, headers=HEADERS)
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "items": [],
+        "note": "Proposing a screen is not set up on this deployment.",
+    }
+
+
+def test_the_section_of_a_forge_that_does_not_answer_says_so_and_no_token(
+    project: FakeForge,
+) -> None:
+    project.name = "GitHub"
+    project.refuse_reads = forge.ForgeError(None, f"timed out with {TOKEN}")
+    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
+    assert answer.status_code == 200
+    assert answer.json() == {"items": [], "note": "GitHub is not answering; try again later."}
+
+
+def test_the_section_is_refused_without_a_credential(project: FakeForge) -> None:
+    assert client(project).get(SECTION_ROUTE).status_code in (401, 403)
+
+
+def test_the_manifest_names_the_section_route() -> None:
+    from osprey.apps.manifest import parse_manifest
+
+    app_yml = Path(server.__file__).resolve().parents[1] / "app.yml"
+    manifest = parse_manifest(yaml.safe_load(app_yml.read_text(encoding="utf-8")), app="proposals")
+    assert manifest.panel is not None and manifest.panel.door_only
+    assert [(s.id, s.label, s.path) for s in manifest.panel.screens_sections] == [
+        ("proposals", "Proposals", SECTION_ROUTE)
+    ]

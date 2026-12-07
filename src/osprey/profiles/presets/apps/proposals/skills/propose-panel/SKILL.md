@@ -37,5 +37,9 @@ deployment's forge (a merge request or a pull request): give it to the person.
 That request is the review. Nothing is in the library until a maintainer merges
 it, and the draft stays in the draft store meanwhile.
 
+The proposals waiting for review are listed in the Screens tab, in the sidebar
+under "Proposals"; there is no separate Proposals panel. Point the person there
+when they ask where to see them.
+
 Where this application is on, `propose_panel` is how a screen goes to the
 library from a chat. Do not use `request_push` or a forge tool for it.

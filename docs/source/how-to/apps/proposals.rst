@@ -132,8 +132,8 @@ committed file.
        ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
 The container reaches the forge through the deployment's proxy variables. With
-no forge configured the panel says so, ``propose_panel`` is refused with the
-reason, and the rest of the deployment is unaffected.
+no forge configured the *Proposals* section says so, ``propose_panel`` is
+refused with the reason, and the rest of the deployment is unaffected.
 
 The Panel Builder login
 =======================
@@ -201,12 +201,23 @@ The request is the review. Read its description, then the files:
 A merged proposal is in the library once the deployment's checkout has it:
 pull, then rebuild or restart as you do for any change to ``web/``.
 
-From the panel and the agent
-============================
+In the Screens tab and from the agent
+=====================================
 
-The *Proposals* tab lists the open proposals: title, login, branch and a link
-to the request. The agent reads the same list with ``panel_proposals`` and does
-not propose a screen that is already waiting under another name.
+The open proposals are listed in the Screens tab, as a *Proposals* section of
+the viewer's sidebar: each row is a proposal's title with the login that
+proposed it and the date, and opens the request on the forge in a new tab. A
+line under the heading counts the proposals waiting for review, or says that
+the forge is not set up or not answering. The app takes no tab of its own: its
+panel is ``door_only``, so no sidebar row and no panel menu offers it, and the
+section is the one place a person sees it. A login that carries the app but not
+the Screens tab has the tools and no list.
+
+The section needs a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE``. An older
+one ignores the name and shows no section; proposing works all the same.
+
+The agent reads the same list with ``panel_proposals`` and does not propose a
+screen that is already waiting under another name.
 
 The app brings two skills. ``canopy-panel-design`` says how a screen is laid
 out, coloured and checked. ``propose-panel`` is what the agent follows when a

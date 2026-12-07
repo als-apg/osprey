@@ -40,10 +40,17 @@ containers:
       - no_proxy
 panel:
   label: Proposals
-  icon: share
   container: proposals
-  # The terminals that show the panel hand the container their secrets, so its
-  # gate admits them; without a grant every proxied request is refused.
+  # No page and no tab: the container is reached through the panel door by the
+  # tools below and by the Screens tab, which lists the open proposals in its
+  # sidebar. A login without the Screens tab has the tools and no list.
+  door_only: true
+  screens_sections:
+    - id: proposals
+      label: Proposals
+      path: /sections/proposals
+  # The terminals that show the application hand the container their secrets, so
+  # its gate admits them; without a grant every proxied request is refused.
   roster_grant: {}
   # One proposal is a handful of forge requests, each bounded at 30 s.
   read_timeout_s: 120

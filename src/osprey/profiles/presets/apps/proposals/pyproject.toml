@@ -13,7 +13,6 @@ dependencies = []
 [tool.hatch.build.targets.wheel]
 packages = ["proposals_app"]
 
-# The panel and the skill sit beside the package in the source tree and inside it in the wheel.
+# The skills sit beside the package in the source tree and inside it in the wheel.
 [tool.hatch.build.targets.wheel.force-include]
-panel = "proposals_app/panel"
 skills = "proposals_app/skills"

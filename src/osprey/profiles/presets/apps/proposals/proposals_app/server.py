@@ -1,10 +1,13 @@
 """The application's backend: it holds the forge token and opens the merge request.
 
-Two routes behind the panel door. ``GET /api/proposals`` lists the open
-proposals for the panel and the read tool. ``POST /api/proposals`` takes one
-draft the tool server read in the caller's terminal, with the drafts it refers
-to, and proposes it; it is the confirm tool's route, so it is reached on every
-login, whatever its write tier, and writes nothing to the control system.
+Three routes behind the panel door, and no page: the panel is door-only.
+``GET /api/proposals`` lists the open proposals for the read tool.
+``GET /sections/proposals`` lists the same ones as the "Proposals" section of
+the Screens sidebar, in the shape CANOPY's viewer draws. ``POST /api/proposals``
+takes one draft the tool server read in the caller's terminal, with the drafts
+it refers to, and proposes it; it is the confirm tool's route, so it is reached
+on every login, whatever its write tier, and writes nothing to the control
+system.
 
 The forge is a GitLab project or a GitHub repository, named by the container's
 environment (:mod:`proposals_app.forge`).
@@ -25,11 +28,10 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
 
 from osprey.apps.sdk import OWNER_STATE_KEY, configure_app, owner_from_header
-from proposals_app import APP_NAME, PROPOSALS_ROUTE
-from proposals_app.forge import Forge, ForgeError, ForgeNotConfigured, from_env
+from proposals_app import APP_NAME, PROPOSALS_ROUTE, SECTION_ROUTE
+from proposals_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
 from proposals_app.proposal import (
     ProposalError,
     Settings,
@@ -45,11 +47,31 @@ logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 48 * 2**20
 
 
-def panel_dir() -> Path:
-    """The panel's files: inside the installed package, else beside it in the source tree."""
-    package = Path(__file__).resolve().parent
-    installed = package / "panel"
-    return installed if installed.is_dir() else package.parent / "panel"
+#: The longest label the viewer draws, and how many items it draws.
+SECTION_LABEL_MAX = 200
+SECTION_ITEMS_MAX = 200
+
+
+def _author(branch: str) -> str | None:
+    """The login in a proposal's branch ``<prefix>/<login>/<screen>``."""
+    parts = branch.split("/")
+    return parts[1] if len(parts) == 3 else None
+
+
+def section_item(row: OpenRequest) -> dict[str, str]:
+    """One open proposal as an item of the Screens sidebar section."""
+    item = {"label": clean_line(row.title, SECTION_LABEL_MAX) or row.branch[:SECTION_LABEL_MAX]}
+    said = []
+    author = _author(row.branch)
+    if author:
+        said.append(f"proposed by {author}")
+    if row.created_at:
+        said.append(row.created_at[:10])
+    if said:
+        item["detail"] = " · ".join(said)
+    if row.web_url and row.web_url.lower().startswith(("http://", "https://")):
+        item["href"] = row.web_url
+    return item
 
 
 def _decoded(value: Any, what: str) -> bytes:
@@ -80,7 +102,7 @@ def create_app(
     Args:
         env: The container's environment; the process's own when ``None``.
         forge: Answers the forge; the one *env* names when ``None``.
-        secure: ``False`` leaves out the deployment's gate and static mounts, for a run
+        secure: ``False`` leaves out the deployment's gate, for a run
             with no deployment around it.
     """
     environment = os.environ if env is None else env
@@ -92,6 +114,11 @@ def create_app(
         except ForgeNotConfigured as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    def open_proposals(target: Forge) -> list[OpenRequest]:
+        """The forge's open requests whose branch is a proposal's, newest first."""
+        prefix = f"{settings.branch_prefix}/"
+        return [row for row in target.open_requests() if row.branch.startswith(prefix)]
+
     def configured() -> bool:
         try:
             from_env(environment)
@@ -100,10 +127,6 @@ def create_app(
         return True
 
     app = FastAPI(title=APP_NAME)
-
-    @app.get("/")
-    async def index() -> FileResponse:
-        return FileResponse(panel_dir() / "index.html")
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -117,34 +140,49 @@ def create_app(
     @app.get(PROPOSALS_ROUTE)
     def proposals() -> dict[str, Any]:
         """The forge's open requests whose branch is a proposal's, newest first."""
-        prefix = f"{settings.branch_prefix}/"
         target = the_forge()
         try:
-            rows = target.open_requests()
+            rows = open_proposals(target)
         except ForgeError as exc:
             raise HTTPException(
                 status_code=502, detail=f"{target.name}: {exc.error_message}"
             ) from exc
-        listed = []
-        for row in rows:
-            if not row.branch.startswith(prefix):
-                continue
-            parts = row.branch.split("/")
-            listed.append(
+        return {
+            "proposals": [
                 {
                     "title": clean_line(row.title, 200),
                     "web_url": row.web_url,
                     "branch": row.branch,
-                    "author": parts[1] if len(parts) == 3 else None,
+                    "author": _author(row.branch),
                     "created_at": row.created_at,
                 }
-            )
-        return {
-            "proposals": listed,
+                for row in rows
+            ],
             "target": settings.target,
             "base_branch": settings.base_branch,
             "request_noun": target.request_noun,
         }
+
+    @app.get(SECTION_ROUTE)
+    def section() -> dict[str, Any]:
+        """The open proposals as the "Proposals" section of the Screens sidebar.
+
+        Always a 200 the viewer can draw: a forge that is not set up or does not
+        answer is an empty list with a note that says so.
+        """
+        try:
+            target = the_forge()
+        except HTTPException:
+            return {"items": [], "note": "Proposing a screen is not set up on this deployment."}
+        try:
+            rows = open_proposals(target)
+        except ForgeError as exc:
+            logger.warning("the open proposals could not be read: %s", exc.response_code)
+            return {"items": [], "note": f"{target.name} is not answering; try again later."}
+        answer: dict[str, Any] = {"items": [section_item(row) for row in rows[:SECTION_ITEMS_MAX]]}
+        if rows:
+            answer["note"] = f"{len(rows)} waiting for review"
+        return answer
 
     @app.post(PROPOSALS_ROUTE)
     async def propose_one(request: Request) -> dict[str, Any]:
@@ -202,7 +240,8 @@ def create_app(
         return result
 
     if secure:
-        configure_app(app, static_dir=panel_dir())
+        # The application serves no page, so the static mount has no directory.
+        configure_app(app, static_dir=Path(__file__).resolve().parent / "static")
     return app
 
 

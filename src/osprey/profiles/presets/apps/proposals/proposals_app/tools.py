@@ -127,7 +127,8 @@ async def panel_proposals() -> dict[str, Any]:
 
     Each row is one open request on the forge: its title, address, branch
     and the login that proposed it. Read it before proposing, to see whether the screen
-    is already waiting for review.
+    is already waiting for review. A person sees the same list in the Screens tab,
+    in the sidebar's "Proposals" section.
     """
     answer: dict[str, Any] = await _panel_call("GET", PROPOSALS_ROUTE)
     return answer
