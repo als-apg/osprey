@@ -326,6 +326,8 @@ def _field_map_type(base: Any, matrix: Any) -> Any:
     class FieldMap(base):
         """A field-map cavity whose every step maps x and y by the map's whole field."""
 
+        cppGapModel: Any
+
         def __init__(self, gap: Any) -> None:
             super().__init__(gap)
             self.cppGapModel = Step(self.cppGapModel)

@@ -879,7 +879,7 @@ def _corrector(record: Any | None) -> bool:
         described = describe(record)
     except ValueError:
         return False
-    return described["engine_role"] == "setpoint" and described["kind"] == _KICK_KIND
+    return bool(described["engine_role"] == "setpoint" and described["kind"] == _KICK_KIND)
 
 
 def _orbit_monitor(record: Any) -> str | None:
@@ -889,7 +889,7 @@ def _orbit_monitor(record: Any) -> str | None:
     except ValueError:
         return None
     if described["engine_role"] == "monitor" and described["plane"] in PLANES:
-        return described["plane"]
+        return str(described["plane"])
     return None
 
 

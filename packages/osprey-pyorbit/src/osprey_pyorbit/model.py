@@ -223,7 +223,7 @@ class PyOrbitModel(LUMEModel):
         value = _OUTPUT_VALUES[(waveform.attribute, waveform.axis)]
         s = np.array([e.s for e in exits], dtype=np.float64)
         y = np.array([value(e) for e in exits], dtype=np.float64)
-        return np.interp(waveform.grid, s, y).astype(np.float64)
+        return np.asarray(np.interp(waveform.grid, s, y), dtype=np.float64)
 
 
 def build_model(
