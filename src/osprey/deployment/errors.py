@@ -321,6 +321,22 @@ class NoComposeFilesError(DeploymentPreconditionError):
     summary = "No rendered compose files to read"
 
 
+class EngineImageError(DeploymentPreconditionError):
+    """The image that runs the declared engines cannot be had, or does not carry them.
+
+    A deployment that declares engine packages (``simulation/engines.yaml``)
+    runs every engine call — at build time and at serve time — inside the
+    virtual accelerator's image, the one engine runtime. Raised when that
+    image cannot be built, pulled or run, or when what it reports it carries
+    does not answer the declaration: a declared engine is missing, the
+    declaration registers no engine, two distributions register one name, the
+    image has no engine host, or it speaks another engine-host protocol.
+    Nothing was built against the facility and the served image is unchanged.
+    """
+
+    summary = "The engine image cannot be used"
+
+
 class RemovalIncompleteError(DeploymentError):
     """A destructive verb finished, but the runtime kept resources it had to remove.
 

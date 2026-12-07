@@ -1496,7 +1496,9 @@ jobs:
     # The build + deploy pipeline.
     name: Deploy E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The engine-package lane compiles the engine kernel and builds the VA image twice (dev and release
+    # path) on a cold layer cache.
+    timeout-minutes: 100
     # Same-repo only even without secrets: house policy for every image build-and-deploy job. No base
     # clause: the trigger admits only main and epic/** (test_same_repo_gate_matches_the_trigger_bases),
     # so a safety lane also runs on epic phase PRs, not first after the epic merged.
@@ -1545,6 +1547,24 @@ jobs:
     - name: Clean up any stranded hello-world resources
       if: always()
       run: scripts/ci/cleanup_stacks.sh hello-world-test
+
+    # A machine's declared engine packages, end to end on the same `osprey build --dev` / `osprey up
+    # --dev` path: a rebuild recompiles nothing, the VA serves the fixture model, the refusals hold, and a
+    # release-path build installs and serves it (scripts/va/engine_package_check.sh, which tears its own
+    # stack down). Every case the script cannot run fails the lane; none skips. The engine stages build
+    # cold: deploy-cache-warmup writes no tag for the engine-lane recipe. The young-pin and release cases
+    # reach the lane's own package index by a public wildcard-DNS name (<gateway>.sslip.io), since pip
+    # verifies TLS by name; ENGINE_LANE_INDEX_NAME names another resolvable name where that DNS is barred.
+    - name: Engine package lane
+      timeout-minutes: 75
+      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short
+
+    # A killed lane step never runs the script's EXIT trap; remove its stack and images by exact name.
+    - name: Clean up any stranded engine-lane resources
+      if: always()
+      run: >-
+        scripts/ci/cleanup_stacks.sh --image 'engine-lane-*' --image 'osprey-engine-lane-bundled-only:lane'
+        engine-lane
 
   dispatch-stack-e2e:
     name: Dispatch Stack E2E — ${{ matrix.name }}

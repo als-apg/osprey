@@ -132,6 +132,10 @@
       "reason": "Full Docker image build + deploy (dockerbuild marker; skips without Docker), and the in-container agent runs the baked-in als-apg/haiku project config, so OSPREY_E2E_FORCE_MODEL cannot reach it."
     },
     {
+      "path": "tests/e2e/test_engine_package_lane.py",
+      "reason": "Real-container lane for declared engine packages (engine image build, rebuild, serve, model_solver matrix, refusals) driven by a shell script over the CLI, the host SDK and the python executor's tool; no agent session runs and nothing contacts a model. Also needs Docker, which the bench box lacks."
+    },
+    {
       "path": "tests/e2e/test_bump_roundtrip.py",
       "reason": "Non-agentic orbit-bump round-trip: the test drives the deployed VA+bridge stack over raw HTTP and checks closure, restore and figure parity against the stored data — no LLM call anywhere."
     },

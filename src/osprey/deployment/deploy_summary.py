@@ -145,6 +145,7 @@ _SERVICE_SLOTS = {
     "bluesky-live-bridge": "bluesky",
     "virtual-accelerator": "va_standin",
     "live-standin": "va_standin",
+    "model-solver": "model_solver",
     GRAPHDB_SERVICE_NAME: "graphdb_bolt",
     "postgresql": "postgres",
     "mongodb": "mongo",

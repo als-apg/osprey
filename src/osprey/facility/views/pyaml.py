@@ -966,8 +966,8 @@ def _design_lattice(
         FacilityBuildError: ``engine-invalid``: the view drives a corrector and
             the model's engine states no ``polynomial_kicks``.
     """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
     from osprey_facility.errors import FacilityBuildError
-    from osprey_facility.scenarios import engine_plugin
     from osprey_facility.validate import stating_files
 
     deck = inputs.facility_dir / str(record["deck"])
@@ -981,7 +981,7 @@ def _design_lattice(
     )
     engine = str(record["engine"])
     model = str(record["name"])
-    plugin = engine_plugin(engine)
+    plugin = lookup_engine(engine)
     convert = None if plugin is None else getattr(plugin, "polynomial_kicks", None)
     if convert is None and not elements:
         return deck.read_bytes().decode("utf-8")

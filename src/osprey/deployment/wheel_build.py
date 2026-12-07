@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.cli.phase_reporter import report_step
 from osprey.deployment.errors import DevModeUnavailableError
-from osprey.deployment.image_facts import IMAGE_PYTHON, fit_platform, wheel_arch
+from osprey.deployment.image_facts import IMAGE_PYTHON, VA_IMAGE_PYTHON, fit_platform, wheel_arch
 from osprey.deployment.lock_constraints import (
     LOCK_CONSTRAINTS_FILENAME,
     LockExportError,
@@ -49,6 +49,7 @@ from osprey_connectors.logger import get_logger
 
 if TYPE_CHECKING:
     from osprey.apps.origin import AppOrigin
+    from osprey_facility.engine_packages import EngineDeclaration
 
 logger = get_logger("deployment.compose")
 
@@ -1028,23 +1029,24 @@ def _build_wheel(source: Path, out_dir: Path) -> Path:
     return built
 
 
-def _refuse_unfit_wheel(wheel: Path, tags: Iterable[Any], source: Path, stated: str | None) -> None:
-    """Refuse a wheel the project image cannot install.
+def _wheel_misfit(tags: Iterable[Any], stated: str | None, python: tuple[int, int]) -> str | None:
+    """What an image cannot install a wheel of these *tags* on, or None when it fits.
 
-    The image binds the name to this wheel, so an unfit one could only fail there,
-    late, or tempt a fallback to an index; neither is an answer. The image is built
-    for the platform ``images.platform`` states, else for this host's.
+    The image runs CPython *python* and is built for the platform ``images.platform``
+    states, else for this host's.
+
+    Returns:
+        ``None`` when one tag fits; else the image's interpreter and platform as a
+        refusal names them, ``CPython 3.12 on linux/amd64 (images.platform)``.
     """
     from packaging.tags import compatible_tags, cpython_tags
 
-    from osprey_connectors.errors import BuildProfileError
-
-    abi = f"cp{IMAGE_PYTHON[0]}{IMAGE_PYTHON[1]}"
+    abi = f"cp{python[0]}{python[1]}"
     runs_on_python = {
         (tag.interpreter, tag.abi)
         for tag in (
-            *cpython_tags(IMAGE_PYTHON, [abi], ["any"]),
-            *compatible_tags(IMAGE_PYTHON, abi, ["any"]),
+            *cpython_tags(python, [abi], ["any"]),
+            *compatible_tags(python, abi, ["any"]),
         )
     }
     image_platform = fit_platform(stated)
@@ -1055,15 +1057,278 @@ def _refuse_unfit_wheel(wheel: Path, tags: Iterable[Any], source: Path, stated: 
         and (tag.platform == "any" or linux.fullmatch(tag.platform))
         for tag in tags
     ):
-        return
+        return None
     whose = "images.platform" if stated else "this host; images.platform names another"
+    return f"CPython {python[0]}.{python[1]} on {image_platform} ({whose})"
+
+
+def _refuse_unfit_wheel(wheel: Path, tags: Iterable[Any], source: Path, stated: str | None) -> None:
+    """Refuse a wheel the project image cannot install.
+
+    The image binds the name to this wheel, so an unfit one could only fail there,
+    late, or tempt a fallback to an index; neither is an answer.
+    """
+    from osprey_connectors.errors import BuildProfileError
+
+    misfit = _wheel_misfit(tags, stated, IMAGE_PYTHON)
+    if misfit is None:
+        return
     raise BuildProfileError(
         f"the wheel {wheel.name} of the deployment package {_shown(source)} does not fit the "
-        f"project image (CPython {IMAGE_PYTHON[0]}.{IMAGE_PYTHON[1]} on "
-        f"{image_platform} ({whose})).\n"
+        f"project image ({misfit}).\n"
         "        Make the package pure Python, or publish a fitting wheel and name it as an "
         "index requirement."
     )
+
+
+def refuse_unfit_engine_wheels(declaration: "EngineDeclaration", stated: str | None) -> None:
+    """Refuse a declared engine wheel the virtual-accelerator image cannot install.
+
+    A declared wheel installs into the VA image (:data:`VA_IMAGE_PYTHON`), not the
+    project image, built for the platform ``images.platform`` states, else for this
+    host's. Only the wheel's file name is read, so the check runs nothing.
+
+    Args:
+        declaration: The machine's engine declaration.
+        stated: The platform ``images.platform`` states, or None.
+
+    Raises:
+        FacilityBuildError: ``source-invalid`` on the first unfit wheel, naming its
+            entry, the image's interpreter and platform, and a remedy.
+    """
+    from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+
+    from osprey_facility import source_tree
+    from osprey_facility.errors import FacilityBuildError
+
+    shown = source_tree.display_path(declaration.source)
+    for index, package in enumerate(declaration.packages):
+        if package.form != "wheel":
+            continue
+        name = PurePosixPath(package.spec).name
+        try:
+            tags = parse_wheel_filename(name)[3]
+        except InvalidWheelFilename:
+            detail = f"wheel {package.spec!r} is not named as a wheel is (name-version-tags.whl)"
+        else:
+            misfit = _wheel_misfit(tags, stated, VA_IMAGE_PYTHON)
+            if misfit is None:
+                continue
+            detail = f"wheel {package.spec!r} does not fit the virtual-accelerator image ({misfit})"
+        python = f"{VA_IMAGE_PYTHON[0]}.{VA_IMAGE_PYTHON[1]}"
+        raise FacilityBuildError(
+            "source-invalid",
+            f"packages[{index}]",
+            [shown],
+            f"build the wheel for CPython {python} on the image platform, make the package "
+            "pure Python, or declare its source directory with `path:`",
+            record_kind="engine-package",
+            detail=f"{shown}: {detail}",
+        )
+
+
+def refuse_dependency_engines_static(dependencies: Iterable[str], root: Path) -> None:
+    """Refuse a local ``dependencies`` entry that registers a simulation engine.
+
+    With an engine package declared, the engine image is the one engine runtime;
+    an engine reaching the project image through ``dependencies:`` would be a
+    second one. A local-path entry is read from its ``pyproject.toml``, a wheel
+    entry from its ``entry_points.txt``; no build code runs on this host, so a
+    package whose entry points only its build states (``setup.py`` alone, or
+    ``entry-points`` among the ``[project]`` table's ``dynamic`` keys) is refused
+    too. An index entry is left to the build, which resolves it. Called only when
+    the machine declares an engine package.
+
+    Args:
+        dependencies: The profile's ``dependencies`` entries.
+        root: The deployment root a relative entry is read from.
+
+    Raises:
+        BuildProfileError: Naming every such entry, with the engines it registers.
+    """
+    from osprey.apps.rules import local_path
+    from osprey_connectors.errors import BuildProfileError
+    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    from osprey_facility import source_tree
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    registering: list[str] = []
+    unreadable: list[str] = []
+    for raw in dependencies:
+        where = local_path(raw, root)
+        if where is None:
+            continue
+        if where.is_file() and where.suffix == ".whl":
+            engines = _wheel_engines(where, ENGINE_GROUP)
+        elif (where / "pyproject.toml").is_file():
+            engines = _pyproject_engines(where / "pyproject.toml", ENGINE_GROUP)
+        elif (where / "setup.py").is_file():
+            engines = None
+        else:
+            continue
+        if engines is None:
+            unreadable.append(repr(raw))
+        elif engines:
+            registering.append(f"{raw!r} (engine {', '.join(map(repr, engines))})")
+
+    declaration = source_tree.display_path(DECLARATION_FILE)
+    problems: list[str] = []
+    if registering:
+        problems.append(
+            f"dependencies {', '.join(registering)}: the package registers a simulation "
+            "engine, and with an engine package declared the engine image is the one "
+            "place an engine runs.\n"
+            f"        Remove the entry from dependencies and declare the package in "
+            f"{declaration} as `path:` or `wheel:`."
+        )
+    if unreadable:
+        problems.append(
+            f"dependencies {', '.join(unreadable)}: whether the package registers a "
+            "simulation engine is stated only by its build code, which osprey does not "
+            "run on this host.\n"
+            f"        Declare the package in {declaration} if it carries an engine; "
+            "otherwise state its entry points in its pyproject.toml's [project] table."
+        )
+    if problems:
+        raise BuildProfileError("\n".join(problems))
+
+
+#: Prints each simulation engine a Python registers, with its distribution, as
+#: JSON lines ``[name, distribution]``; the group is the script's argument.
+_REGISTERED_ENGINES_SCRIPT = """\
+import json, sys
+from importlib.metadata import entry_points
+for ep in entry_points(group=sys.argv[1]):
+    dist = ep.dist.metadata["Name"] if ep.dist is not None else ""
+    print(json.dumps([ep.name, dist]))
+"""
+
+#: Seconds the installed-engine probe may take.
+_ENGINE_PROBE_TIMEOUT_S = 120
+
+
+def refuse_dependency_engines_installed(venv_python: Path, declared: Mapping[str, str]) -> None:
+    """Refuse a project dependency that registers a simulation engine, once installed.
+
+    The installed half of :func:`refuse_dependency_engines_static`: an index
+    entry under ``dependencies:`` is known only once the build has resolved it,
+    so the project venv is asked which engines it registers. Every engine an
+    OSPREY distribution ships is the framework's own; any other is a second
+    engine runtime beside the engine image, refused naming the distribution.
+    Called only when the machine declares an engine package.
+
+    Args:
+        venv_python: The project venv's interpreter.
+        declared: Each declared engine name, with the distribution declaring it.
+
+    Raises:
+        BuildProfileError: Naming every such distribution and the engines it
+            registers, or when the venv cannot be asked.
+    """
+    import json
+
+    from packaging.utils import canonicalize_name
+
+    from osprey_connectors.errors import BuildProfileError
+    from osprey_connectors.simulation.engine_runtime import OSPREY_DISTRIBUTIONS
+    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    from osprey_facility import source_tree
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    try:
+        done = subprocess.run(
+            [str(venv_python), "-c", _REGISTERED_ENGINES_SCRIPT, ENGINE_GROUP],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_ENGINE_PROBE_TIMEOUT_S,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise BuildProfileError(
+            f"the project venv ({venv_python}) could not be asked which simulation engines "
+            f"it registers: {exc}.\n"
+            "        Re-run the build; if it repeats, remove the project .venv and build again."
+        ) from None
+    if done.returncode != 0:
+        raise BuildProfileError(
+            f"the project venv ({venv_python}) could not be asked which simulation engines "
+            f"it registers:\n{(done.stdout + done.stderr).strip()}\n"
+            "        Re-run the build; if it repeats, remove the project .venv and build again."
+        )
+    by_distribution: dict[str, list[str]] = {}
+    for line in done.stdout.splitlines():
+        try:
+            name, distribution = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if canonicalize_name(distribution) in OSPREY_DISTRIBUTIONS:
+            continue
+        engines = by_distribution.setdefault(str(distribution) or "an unnamed distribution", [])
+        if name not in engines:
+            engines.append(str(name))
+    if not by_distribution:
+        return
+    shown = source_tree.display_path(DECLARATION_FILE)
+    lines = []
+    for distribution, engines in sorted(by_distribution.items()):
+        named = ", ".join(
+            f"{engine!r}" + (f" (declared by {declared[engine]})" if engine in declared else "")
+            for engine in sorted(engines)
+        )
+        lines.append(f"{distribution} (engine {named})")
+    raise BuildProfileError(
+        f"the project's dependencies install {'; '.join(lines)}: the package registers a "
+        "simulation engine, and with an engine package declared the engine image is the one "
+        "place an engine runs.\n"
+        f"        Remove the package from dependencies (or the dependency that pulls it in) "
+        f"and declare it in {shown} instead."
+    )
+
+
+def _pyproject_engines(pyproject: Path, group: str) -> tuple[str, ...] | None:
+    """The engines a ``pyproject.toml`` registers; None when its build states them."""
+    import tomllib
+
+    try:
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project")
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(project, dict):
+        return None
+    dynamic = project.get("dynamic")
+    if isinstance(dynamic, list) and "entry-points" in dynamic:
+        return None
+    groups = project.get("entry-points")
+    declared = groups.get(group) if isinstance(groups, dict) else None
+    return tuple(sorted(str(name) for name in declared)) if isinstance(declared, dict) else ()
+
+
+def _wheel_engines(wheel: Path, group: str) -> tuple[str, ...] | None:
+    """The engines a wheel's ``entry_points.txt`` registers; None when unreadable."""
+    import configparser
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            names = [
+                name
+                for name in archive.namelist()
+                if PurePosixPath(name).name == "entry_points.txt"
+                and len(PurePosixPath(name).parts) == 2
+                and PurePosixPath(name).parts[0].endswith(".dist-info")
+            ]
+            text = archive.read(names[0]).decode("utf-8") if names else ""
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError):
+        return None
+    parser = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+    parser.optionxform = str  # type: ignore[assignment,method-assign]
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return None
+    if not parser.has_section(group):
+        return ()
+    return tuple(sorted(parser.options(group)))
 
 
 def is_secret_file(name: str) -> bool:

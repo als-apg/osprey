@@ -328,6 +328,21 @@ def test_a_prepare_without_length_is_a_prepare_contract_error(engine: Any) -> No
     )
 
 
+def test_a_declared_engine_whose_prepare_lacks_length_stops_engine_invalid(
+    route: EngineRoute, tmp_path: Path
+) -> None:
+    from osprey_facility import compute
+
+    model = {"name": "ring", "engine": ENGINE, "deck": "deck.lat", "settings": "broken"}
+    run = compute._Run(document={"models": [model]}, facility_dir=tmp_path, fixes=[])
+    with engine_route(route):
+        decks = compute._prepare_decks(run)
+
+    assert decks == {}
+    assert [(e.kind, e.record_id) for e in run.errors] == [("engine-invalid", "ring")]
+    assert "length_m" in run.errors[0].detail
+
+
 def test_a_rebuilt_class_is_one_class_per_remote_class_and_memberships() -> None:
     body = {"class": "pkg.Refused", "is": ["refusal", "value"], "attrs": {}, "text": "no"}
 
@@ -449,3 +464,24 @@ def test_on_a_route_a_bundled_engine_loads_in_process_and_a_foreign_one_is_not_f
         assert lookup_engine("foreign") is None
         assert lookup_engine("ghost") is None
         assert routed_engines(route) == {ENGINE: DIST, "pyat": "osprey-framework"}
+
+
+def test_wiring_engine_missing_names_the_available_engines_and_declared_packages(
+    monkeypatch: pytest.MonkeyPatch, route: EngineRoute, tmp_path: Path
+) -> None:
+    from osprey_facility import wiring
+
+    monkeypatch.setitem(sys.modules, BUNDLED_MODULE, SimpleNamespace())
+    _serve(
+        monkeypatch,
+        ("foreign", BUNDLED_MODULE, "someone-else"),
+        ("pyat", BUNDLED_MODULE, "osprey-framework"),
+    )
+    model = {"name": "ring", "engine": "foreign"}
+    with engine_route(route):
+        (stop,) = wiring._fill_model(model, tmp_path, {}, {}, {}, frozenset())
+
+    assert stop.kind == "engine-missing"
+    assert "engine foreign is not registered" in stop.detail
+    assert f"engines available: {ENGINE}, pyat" in stop.detail
+    assert "packages declared: ./engines/pxfix" in stop.detail
