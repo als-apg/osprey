@@ -1,0 +1,78 @@
+# One short linac line tracked once on the declared pyorbit engine: two
+# correctors and a quadrupole upstream of the first monitor, a two-gap cavity,
+# then two more monitors. A corrector setpoint is its field in T, a quadrupole
+# setpoint its gradient in T/m, a cavity amplitude is on the deck's
+# rfcavity@amp scale and its phase in degrees; a monitor reads the beam
+# centroid in m and the arrival phase in degrees at its own frequency.
+- name: LINE
+  engine: pyorbit
+  deck: simulation/decks/line.xdxf
+  settings:
+    pyorbit:
+      solve: single_pass
+      path: LINE
+      beam:
+        kinetic_energy_mev: 2.5
+        twiss:
+          x: {alpha: 0.0, beta: 1.0, emittance: 1.0e-6}
+          y: {alpha: 0.0, beta: 1.0, emittance: 1.0e-6}
+          z: {alpha: 0.0, beta: 1.0, emittance: 1.0e-6}
+      particles: 1000
+  wiring:
+    - address: LN:HC1:FIELD:SP
+      element: HC1
+      engine: {attribute: field, axis: x}
+    - address: LN:HC1:FIELD:RB
+      element: HC1
+      engine: {attribute: field, axis: x}
+    - address: LN:VC1:FIELD:SP
+      element: VC1
+      engine: {attribute: field, axis: y}
+    - address: LN:VC1:FIELD:RB
+      element: VC1
+      engine: {attribute: field, axis: y}
+    - address: LN:QF1:FIELD:SP
+      element: QF1
+      engine: {attribute: field}
+    - address: LN:QF1:FIELD:RB
+      element: QF1
+      engine: {attribute: field}
+    - address: LN:CAV1:AMP:SP
+      element: CAV1
+      engine: {attribute: amp}
+    - address: LN:CAV1:AMP:RB
+      element: CAV1
+      engine: {attribute: amp}
+    - address: LN:CAV1:PHASE:SP
+      element: CAV1
+      engine: {attribute: phase}
+    - address: LN:CAV1:PHASE:RB
+      element: CAV1
+      engine: {attribute: phase}
+    - address: LN:BPM1:POSITION:X
+      element: BPM1
+      engine: {axis: x}
+    - address: LN:BPM1:POSITION:Y
+      element: BPM1
+      engine: {axis: y}
+    - address: LN:BPM1:PHASE
+      element: BPM1
+      engine: {axis: phase}
+    - address: LN:BPM2:POSITION:X
+      element: BPM2
+      engine: {axis: x}
+    - address: LN:BPM2:POSITION:Y
+      element: BPM2
+      engine: {axis: y}
+    - address: LN:BPM2:PHASE
+      element: BPM2
+      engine: {axis: phase}
+    - address: LN:BPM3:POSITION:X
+      element: BPM3
+      engine: {axis: x}
+    - address: LN:BPM3:POSITION:Y
+      element: BPM3
+      engine: {axis: y}
+    - address: LN:BPM3:PHASE
+      element: BPM3
+      engine: {axis: phase}
