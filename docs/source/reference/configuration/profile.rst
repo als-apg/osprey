@@ -722,12 +722,12 @@ Each entry under ``mcp_servers:`` takes these keys:
        wildcard or pattern, each listed once. The build gates each one with the
        writes-check and approval hooks. A tool missing from the list that is
        in ``permissions.ask``, or in ``permissions.allow`` with a destructive
-       marker in its name, is refused until it is listed. ``[]`` declares that
-       no tool writes; absent leaves gating to the server's ``hooks`` and
+       marker in its name, fails the build until it is listed. ``[]`` declares
+       that no tool writes; absent leaves gating to the server's ``hooks`` and
        ``permissions``. A write tool named like a framework tool the write
        hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
-       ``channel_write``, ``queue_*``) is refused. The build never asks the server for its
-       tool list, so a name it does not serve is not caught.
+       ``channel_write``, ``queue_*``) is refused. The build never asks the
+       server for its tool list, so a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -744,7 +744,7 @@ Each entry under ``mcp_servers:`` takes these keys:
        write tier. Written by the projection of an application's
        ``tools.confirm``, and refused on a server that names no ``app``.
 
-A key the entry does not define is refused, naming the server and the keys it
+A key the entry does not define is refused; the error lists the keys an entry
 takes.
 
 Shipping the server's code

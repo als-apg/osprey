@@ -536,7 +536,7 @@ Earlier releases armed writes per connector type, with
   named; any other value becomes ``never``. A shared login always becomes
   ``never``.
 - **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
-  naming each retired key and the command that rewrites it.
+  naming the retired key and the command that rewrites it.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
 - **Every machine starts at off.** After the rebuild, nothing writes until a
