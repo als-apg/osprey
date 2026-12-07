@@ -53,7 +53,7 @@ from osprey.cli.main import cli
 from osprey.cli.profile_cmd import MATERIALIZED_SOURCE_ENTRIES
 from osprey.cli.repo_resolver import HELD_SOURCE_ZONE_DIRNAME
 from osprey.repo_retired import RetiredRootRefused, find_retired_root, refuse_retired_layout
-from osprey.utils.workspace import IMAGE_DIR_NAME
+from osprey.utils.workspace import IMAGE_DIR_NAME, RETIRED_LAYER_DIRS
 from osprey_facility.errors import _PLACE_THESE, PASTE_HEADER, _revalidate_command
 from osprey_facility.retired import find_retired
 from tests._builds import run_build
@@ -264,8 +264,19 @@ def _extend(repo: Path) -> None:
     ci[".gitlab-ci.yml"] = pipeline
     _write(repo, {old: ci[new] for new, old in CI_FILES.items()})
     # The scaffolder writes the current paths; the previous release kept the
-    # same files at the retired ones.
+    # same files at the retired ones. The scaffolder reads the profile, which
+    # the loader refuses in its previous-release spelling, so it reads the
+    # current one, with the retired layer directory set aside.
+    profile = repo / "profile.yml"
+    retired_text = profile.read_text(encoding="utf-8")
+    layers = [path for path in repo.iterdir() if path.name in RETIRED_LAYER_DIRS]
+    for path in layers:
+        path.rename(repo.parent / f"{path.name}.aside")
+    profile.write_text(exemplar_source_files()["profile.yml"], encoding="utf-8")
     scaffold_systemd_unit(repo)
+    profile.write_text(retired_text, encoding="utf-8")
+    for path in layers:
+        (repo.parent / f"{path.name}.aside").rename(path)
     for new, old in SCAFFOLDED.items():
         (repo / new).rename(repo / old)
     shutil.rmtree(repo / "ops")
@@ -273,7 +284,6 @@ def _extend(repo: Path) -> None:
     _write(repo, {rel: f"minted {rel}\n" for rel in CERTIFICATES})
     _write(repo, dict.fromkeys(CANOPY, "staged\n"))
     _write(repo, {".dockerignore": DOCKERIGNORE})
-    profile = repo / "profile.yml"
     text = profile.read_text(encoding="utf-8")
     assert text.count("\nconfig:\n") == 1
     assert text.count(HOME_SCREEN) == 1

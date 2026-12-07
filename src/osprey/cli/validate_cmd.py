@@ -116,6 +116,23 @@ def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
     )
 
 
+def _refuse_retired_layout_around(profile_file: Path) -> None:
+    """Refuse the deployment *profile_file* belongs to if it holds a retired root layout.
+
+    Raises:
+        RetiredRootRefused: When the deployment holds anything at a retired
+            root path.
+    """
+    from osprey.repo_retired import refuse_retired_layout
+    from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
+
+    parent = profile_file.resolve().parent
+    in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
+    root_dir = parent.parent if in_layer_dir else parent
+    if (root_dir / PROFILE_FILENAME).is_file():
+        refuse_retired_layout(root_dir)
+
+
 def check_profile_file(profile_file: Path) -> None:
     """Validate the profile at *profile_file* and print the verdict.
 
@@ -175,6 +192,9 @@ def check_profile_file(profile_file: Path) -> None:
     try:
         root_dir, kind = resolve_profile_root(profile_file)
     except BuildProfileError as e:
+        # A deployment at a retired root layout gets that refusal first, as
+        # every other command gives it: it is the wider stop.
+        _refuse_retired_layout_around(profile_file)
         raise click.UsageError(str(e)) from e
     # The file belongs to a deployment when its profile root holds the
     # deployment's profile; a deployment holding anything at a retired path
