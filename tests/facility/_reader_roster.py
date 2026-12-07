@@ -135,6 +135,12 @@ ROSTER: tuple[Reader, ...] = (
         "test_the_facility_name_of_a_v3_facility_file_is_refused_naming_the_rebuild",
     ),
     Reader(
+        "osprey.utils.facility.facility_sentence",
+        "degrade-absent",
+        "tests/utils/test_facility_identity.py::"
+        "test_a_v3_facility_file_is_no_facility_sentence_and_the_warning_names_the_rebuild",
+    ),
+    Reader(
         "osprey.runtime._facility_records",
         "refuse",
         "tests/runtime/test_settle.py::test_a_v3_facility_file_is_refused_naming_the_rebuild",

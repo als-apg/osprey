@@ -273,8 +273,14 @@ needs `overwrite=true` and `base_revs`.
 ## Screenshots and mock mode
 
 `screenshot` renders the screen in the server's own viewer and returns the PNG
-with `{width, height, pv}`. Pass `macros` to render a screen with other macro
-values, and `theme` (`light` or `dark`) to pick the colour scheme.
+with `{width, height, pv, rendered}`. Pass `macros` to render a screen with
+other macro values, and `theme` (`light` or `dark`) to pick the colour scheme.
+
+Read `rendered` before you look at the image. `false` means the page was
+captured before the screen finished drawing: the image may be blank or
+half-loaded, so do not judge the screen from it; call `screenshot` again.
+`true` means the screen was fully drawn, or that the viewer's error panel for
+it was.
 
 `pv` is `connected` only when the viewer reached live PVs. Otherwise it is
 `disconnected`.

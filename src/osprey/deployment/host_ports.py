@@ -142,6 +142,9 @@ _SERVICE_REMEDY_KEYS = {
     # what moves it: lowering ``services.virtual_accelerator.port`` moves the
     # machine this project runs against and leaves the stand-in where it was.
     "live-standin": "services.live_standin.port",
+    # The compose name is hyphenated; the key that moves its one published
+    # port is the service's own, underscored.
+    "model-solver": "services.model_solver.port",
     "qmd": QMD_PORT_CONFIG_KEY,
     # Fallback for a graphdb binding whose container port did not match the
     # per-port table below (an unrecognised published port). The bolt key is the
@@ -193,6 +196,7 @@ _SERVICE_LAYOUT_SLOTS = {
     "optimizer": ("optimizer",),
     "optimizer-web": ("optimizer_web",),
     "live-standin": ("va_standin",),
+    "model-solver": ("model_solver",),
     "qmd": ("qmd",),
     GRAPHDB_SERVICE_NAME: ("graphdb_bolt", "graphdb_http"),
 }

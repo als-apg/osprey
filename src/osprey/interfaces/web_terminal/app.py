@@ -769,8 +769,8 @@ def _launch_panel_server(app: FastAPI, key: str) -> None:
 #: Onboarding-tour invite policy (``web.tour``, per-user override via the
 #: ``OSPREY_WEB_TOUR`` environment variable — the ``web.theme`` /
 #: ``OSPREY_WEB_THEME`` shape, so a roster can arm the invite per user).
-#: ``once``: the invite shows until this browser dismisses it ("Don't show
-#: this again", or completing the tour). ``always``: the invite shows on
+#: ``once``: the invite shows until this browser answers it (Skip, or
+#: taking the tour). ``always``: the invite shows on
 #: every load and offers no permanent dismissal — the shared read-only
 #: screen case. ``never``: no automatic invite; the tour stays reachable
 #: from the sidebar's More menu and the command palette.
@@ -1795,12 +1795,12 @@ def _create_lifespan(
             # Mark the render trusted for Claude Code, as the container entrypoint
             # does before the server starts: an untrusted render has the CLI drop
             # its permissions.allow list, sending every read-only tool to the
-            # approval card. Only this render's path, and no other first-run key.
+            # approval card. Only the directory the CLI reads this render's trust
+            # from, and no other first-run key.
             from osprey.agent_runner.claude_state import seed_workspace_trust
 
             try:
-                if seed_workspace_trust(Path(app.state.project_cwd)):
-                    logger.info("Marked %s trusted for Claude Code", app.state.project_cwd)
+                seed_workspace_trust(Path(app.state.project_cwd))
             except Exception as exc:  # never block startup on this
                 logger.warning(
                     "Could not mark %s trusted for Claude Code (%s); its allow list will not apply",
@@ -1869,10 +1869,11 @@ def _create_lifespan(
 
         # ── The terminal gate (web.terminal) ──
         # Server-rendered onto <html data-terminal="off"> when false, and
-        # /ws/terminal refuses to open a PTY session (routes/websocket.py). Read
-        # like the privilege gates below — the server refuses a route on it —
-        # so an unreadable config closes it.
-        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", True)
+        # /ws/terminal refuses to open a PTY session (routes/websocket.py). A
+        # shell beside the agent is a privilege, so it is off unless the file
+        # turns it on, and read like the privilege gates below: an unreadable
+        # config closes it.
+        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", False)
 
         # ── Onboarding-tour invite policy ──
         # OSPREY_WEB_TOUR (the per-user roster path) outranks web.tour, the
@@ -1925,12 +1926,11 @@ def _create_lifespan(
         # skipped this lifespan has made no tier decision, and the write routes
         # refuse it.
         #
-        # Both gates answer out of the file this terminal resolved: with none
-        # resolved, the shipped defaults (both open); with one that cannot be
-        # read, closed, because an unreadable config is not permission to
-        # author what the agent obeys. An absent key is the default every
-        # single-user deployment has always had. They come from one read, so
-        # they cannot disagree about the file.
+        # Both gates answer out of the file this terminal resolved: closed
+        # unless the file turns them on by name, and closed when the file
+        # cannot be read, because an unreadable config is not permission to
+        # author what the agent obeys. A preset or tier that offers them says
+        # so. They come from one read, so they cannot disagree about the file.
         gates = app.state.terminal_config.gates()
         app.state.config_panel_enabled = gates.config_panel_enabled
         app.state.scaffold_write_enabled = gates.scaffold_write_enabled
@@ -2581,7 +2581,7 @@ def create_app(
         app_name = getattr(request.app.state, "app_name", "")
         web_theme_id = getattr(request.app.state, "web_theme_id", "dark")
         web_theme_mode = getattr(request.app.state, "web_theme_mode", None)
-        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", True))
+        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", False))
         terminal_user = getattr(request.app.state, "terminal_user", "")
         landing_url = getattr(request.app.state, "landing_url", "")
         # The role nginx forwarded on THIS request, and where that role came
@@ -2772,7 +2772,7 @@ def run_web(
     from uvicorn.main import STARTUP_FAILURE
 
     from osprey.interfaces._log_offload import rendering_logs_off_thread
-    from osprey.interfaces._serving import listening_socket
+    from osprey.interfaces._serving import DRAIN_TIMEOUT_S, listening_socket
 
     owned = sock is None
     if sock is None:
@@ -2785,9 +2785,16 @@ def run_web(
         )
         # No permessage-deflate on the browser leg: the panel relay forwards frames
         # it would otherwise inflate and re-deflate, on the operator's own host.
+        # Every open page holds an event stream that never ends on its own, so
+        # SIGTERM (`osprey web stop`) ends the server only with a drain bound.
         server = uvicorn.Server(
             uvicorn.Config(
-                app, host=host, port=port, log_level="info", ws_per_message_deflate=False
+                app,
+                host=host,
+                port=port,
+                log_level="info",
+                ws_per_message_deflate=False,
+                timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
             )
         )
         # The event loop logs; a listener thread draws. A record that is slow

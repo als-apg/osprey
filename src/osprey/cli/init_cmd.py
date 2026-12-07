@@ -2174,8 +2174,10 @@ def _env_note(target: Path, materialized: _MaterializedProfile) -> str:
     from .templates.scaffolding import provider_api_key_entries
 
     env_path = target / ".env"
-    if env_path.is_file():
-        keys = sorted(parse_dotenv_file(env_path))
+    # A file that sets nothing (the header alone, written so a profile that
+    # publishes its demo logins can start) is still an empty secrets file.
+    keys = sorted(parse_dotenv_file(env_path)) if env_path.is_file() else []
+    if keys:
         taken = ", ".join(keys)
         # A .env holding only profile-declared defaults is seeded but not yet
         # usable: the provider key is still the operator's to add, and that

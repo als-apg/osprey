@@ -494,6 +494,22 @@ def initialize_registry(
             logger.warning(f"Failed to auto-export registry data: {e}")
 
 
+def register_registry_connectors(config_path: str | None = None) -> None:
+    """Register the connectors the registry names with ``ConnectorFactory``, and nothing else.
+
+    For a process that builds connectors but needs no other part of the
+    registry: the controls server. Its connector-host children load no registry
+    and are handed these names by their parent.
+
+    :param config_path: Optional config file path for registry creation.
+    :raises RegistryError: If a connector fails to load.
+    """
+    from .initializers import initialize_connectors
+
+    registry = get_registry(config_path=config_path)
+    initialize_connectors(config=registry.config, registries={}, excluded_provider_names=[])
+
+
 def reset_registry() -> None:
     """Clear the global registry singleton, and the provider registry its
     initialization wrote registrations and exclusions into, so the next access

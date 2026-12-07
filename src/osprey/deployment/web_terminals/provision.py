@@ -296,8 +296,8 @@ def render_problem(config: dict, repo_root: Path | str) -> str | None:
 #:   where the answer would decide something. "Cannot tell" is not "harmless"
 #:   on the one path where the answer is about to become a running container.
 #: * ``auth_seeded_password`` — a login that still accepts a password the
-#:   profile publishes, on an origin browsers reach from somewhere other than
-#:   this machine.
+#:   profile publishes, or its own username, on an origin browsers reach from
+#:   somewhere other than this machine.
 _UP_BLOCKING_LINT_CODES = frozenset(
     {
         "web_terminals.shared_card_privileged",
@@ -652,7 +652,8 @@ def _report_unshown_mints(credentials: AuthCredentialsResult) -> None:
         f"and only the hash is stored in {credentials.env_auth_path}",
         "set a password you choose with `osprey users passwd <user>`, or put "
         "OSPREY_AUTH_PW_<USER> in .env before the first deploy and it will be hashed "
-        "in instead of a random one being minted",
+        "in instead of a random one being minted (a `password:` on the user's "
+        "roster entry does the same with a published one)",
     )
 
 

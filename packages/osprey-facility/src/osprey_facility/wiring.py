@@ -37,7 +37,6 @@ with ``detector-invalid``.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +47,7 @@ from osprey_facility.validate import (
     Validated,
     check_commands,
     check_detectors,
+    engine_missing_stop,
     limit_records,
     need,
     record_range,
@@ -86,8 +86,7 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
 
     ``default`` waits for a deck or a deckless engine; the description waits for an engine, which every model but a ``texture`` one names. Each filled slot
     is recorded in the record's ``provenance.defaults``. The engine is reached
-    through the ``osprey_connectors.simulation.engines`` entry-point group, read once per
-    build. A record the engine has no start value for, or cannot describe, is
+    through :func:`~osprey_connectors.simulation.engine_runtime.lookup_engine`. A record the engine has no start value for, or cannot describe, is
     left without what it lacks and stops; the model's other records are still
     filled. A description that contradicts the facility file stops the model.
 
@@ -100,8 +99,6 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     Raises:
         RuntimeError: The stage ran before S2 produced the document.
     """
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
-
     document: dict[str, Any] = need(validated.document)
     channels: dict[str, dict[str, Any]] = {c["id"]: c for c in document.get("channels", [])}
     limits = limit_records(document)
@@ -109,7 +106,6 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
 
     setpoint_of = simulated_pairs(channels)
     pairs = frozenset(setpoint_of)
-    engines = metadata.entry_points(group=ENGINE_GROUP)
     errors: list[FacilityBuildError] = []
     for model in document.get("models", []):
         if model.get("engine") == TEXTURE:
@@ -119,9 +115,7 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
                     _fill_record(record, channels[address], limits.get(address))
             continue
         errors.extend(
-            _fill_model(
-                model, validated.facility_dir, engines, channels, limits, setpoint_of, pairs
-            )
+            _fill_model(model, validated.facility_dir, channels, limits, setpoint_of, pairs)
         )
     marking = _mark_commands(document)
     _fill_responds(document)
@@ -199,27 +193,17 @@ def _mark_commands(document: dict[str, Any]) -> list[FacilityBuildError]:
 def _fill_model(
     model: dict[str, Any],
     facility_dir: Path,
-    engines: metadata.EntryPoints,
     channels: Mapping[str, Mapping[str, Any]],
     limits: Mapping[str, Mapping[str, Any]],
     setpoint_of: Mapping[str, str],
     pairs: frozenset[str],
 ) -> list[FacilityBuildError]:
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    from osprey_connectors.simulation.engine_runtime import bound_route, lookup_engine
 
     name = model["engine"]
-    if name not in engines.names:
-        return [
-            FacilityBuildError(
-                "engine-missing",
-                model["name"],
-                stating_files(model, None, fallback=_MODELS_FILE),
-                "install the engine's package, or name an engine the environment registers",
-                record_kind="model",
-                detail=f"engine {name} is not registered under {ENGINE_GROUP}",
-            )
-        ]
-    engine = engines[name].load()
+    engine = lookup_engine(name)
+    if engine is None:
+        return [engine_missing_stop(model, bound_route())]
     describe = getattr(engine, "describe", None)
     if describe is None:
         return [

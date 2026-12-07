@@ -17,7 +17,6 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, TypeGuard
 
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors._contract_types import ContractAny
@@ -42,6 +41,7 @@ from osprey_connectors.logger import get_logger
 from osprey_connectors.simulation.archive import waveform_collection
 
 if TYPE_CHECKING:
+    import pandas as pd
     from pymongo import MongoClient
     from pymongo.collection import Collection
 
@@ -511,6 +511,8 @@ class MongoDBArchiverConnector(ArchiverConnector):
                 non-raw processing mode is requested for a channel that
                 carries non-numeric values
         """
+        import pandas as pd
+
         bound: float = timeout if timeout is not None else self._timeout
 
         self._require_connected()

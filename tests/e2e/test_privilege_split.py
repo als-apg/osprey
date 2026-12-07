@@ -1251,11 +1251,18 @@ class TestMultiUserSeeding:
         assert stat.returncode == 0, stat.stderr
         assert stat.stdout.strip() == "1000:1000"
 
-        claude_md = _exec(
-            seeded_container.cid, "stat", "-c", "%u", f"{CLAUDE_CONFIG_DIR}/CLAUDE.md"
-        )
-        assert claude_md.returncode == 0, f"no seeded CLAUDE.md: {claude_md.stderr}"
-        assert claude_md.stdout.strip() == "1000"
+    def test_seeded_context_lands_in_the_render_zone_root_owned(self, seeded_container):
+        """The user's context is a project rule in the render zone, where a
+        ``--setting-sources project`` launch reads it, and root-owned like the
+        skills beside it; nothing is left in the user scope, which no launch
+        reads."""
+        rule = f"{seeded_container.root}/build/.claude/rules/web-terminal-context.md"
+        stat = _exec(seeded_container.cid, "stat", "-c", "%U", rule)
+        assert stat.returncode == 0, f"no seeded context: {stat.stderr}"
+        assert stat.stdout.strip() == "root"
+
+        retired = _exec(seeded_container.cid, "test", "-e", f"{CLAUDE_CONFIG_DIR}/CLAUDE.md")
+        assert retired.returncode != 0, "a CLAUDE.md is still seeded into the user scope"
 
     def test_a_seeded_skill_is_visible_from_the_agents_project_cwd(self, seeded_container):
         """The regression guard, asked the way the CLI asks it.

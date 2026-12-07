@@ -659,6 +659,7 @@ def test_lint_passes_a_pinned_render() -> None:
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
             "web.scaffold_gallery.write_enabled": False,
+            "web.terminal": False,
         },
     }
     assert lint_shared_render(render) == []
@@ -714,6 +715,7 @@ def test_lint_tolerates_a_retired_leaf_that_is_off() -> None:
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
             "web.scaffold_gallery.write_enabled": False,
+            "web.terminal": False,
         },
     }
     assert lint_shared_render(render) == []

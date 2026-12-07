@@ -2419,6 +2419,209 @@ def authored_people(web_terminals: Any) -> list[Any]:
     return list(users) if isinstance(users, list) else []
 
 
+#: The roster-entry key holding a login's published starting password. The one
+#: per-person key that is a deploy input rather than part of the rendered
+#: roster: :func:`normalize_users` never carries it and
+#: :func:`without_roster_passwords` keeps it out of every ``config.yml``.
+ROSTER_PASSWORD_KEY = "password"  # noqa: S105 -- names a profile key, holds no secret
+
+_USERS_PATH = "modules.web_terminals.users"
+
+
+def roster_password_problem(value: Any) -> str | None:
+    """Why ``value`` cannot be a roster entry's ``password``, or ``None`` when it can.
+
+    A password is a non-empty string once surrounding whitespace is trimmed,
+    which is what the deploy hashes. YAML reads an unquoted ``1234`` as a
+    number and ``yes`` as a boolean, so anything but a string is refused
+    instead of being turned into text nobody typed.
+    """
+    if not isinstance(value, str):
+        return f"must be a string, got {type(value).__name__} (quote it)"
+    if not value.strip():
+        return "is empty"
+    return None
+
+
+def published_roster_passwords(web_terminals: Any) -> dict[str, str]:
+    """The starting password each roster person's entry publishes, by username.
+
+    Read off the authored ``users:`` entries of a profile's
+    ``modules.web_terminals`` subtree. An entry without the key, a bare-string
+    entry and a value :func:`roster_password_problem` refuses publish nothing;
+    lint reports the refused ones. Values are trimmed, as the deploy hashes
+    them. A name listed twice keeps its first entry's value, the entry every
+    other reader resolves.
+
+    Args:
+        web_terminals: The ``modules.web_terminals`` subtree as the profile
+            authors it. A rendered ``config.yml`` carries no passwords, so its
+            subtree answers with an empty mapping.
+
+    Returns:
+        ``{username: password}`` for the entries that publish one.
+    """
+    published: dict[str, str] = {}
+    for entry in authored_people(web_terminals):
+        if not isinstance(entry, dict) or ROSTER_PASSWORD_KEY not in entry:
+            continue
+        name = entry.get("name")
+        value = entry[ROSTER_PASSWORD_KEY]
+        if not isinstance(name, str) or name in published:
+            continue
+        if roster_password_problem(value) is None:
+            published[name] = value.strip()
+    return published
+
+
+def without_roster_passwords(config: Any) -> Any:
+    """``config`` with every roster entry's ``password`` removed.
+
+    For the one writer that turns a profile's ``config:`` block into a rendered
+    ``config.yml``. A published password is a deploy input: ``osprey up`` reads
+    it from the profile and stores its hash in ``.env.auth``. The rendered
+    config is mounted into every terminal and service container, so the
+    plaintext never goes there.
+
+    Every spelling of the roster is covered: the dotted
+    ``modules.web_terminals.users`` key, the ``modules.web_terminals`` subtree,
+    and a nested ``modules:`` mapping. The input is never mutated; a config
+    with no roster password is returned as it was passed.
+
+    Args:
+        config: A flat or nested bag of config keys.
+
+    Returns:
+        The same keys, minus each roster entry's ``password``.
+    """
+    return _without_roster_passwords(config, "")
+
+
+def _without_roster_passwords(node: Any, path: str) -> Any:
+    """:func:`without_roster_passwords` for the node at dotted ``path``."""
+    if path == _USERS_PATH:
+        if not isinstance(node, list):
+            return node
+        if not any(isinstance(entry, dict) and ROSTER_PASSWORD_KEY in entry for entry in node):
+            return node
+        return [
+            {key: value for key, value in entry.items() if key != ROSTER_PASSWORD_KEY}
+            if isinstance(entry, dict)
+            else entry
+            for entry in node
+        ]
+    if not isinstance(node, Mapping):
+        return node
+    changed = False
+    stripped: dict[Any, Any] = {}
+    for key, value in node.items():
+        child = f"{path}.{key}" if path else str(key)
+        # Only a key that still leads to the roster is walked.
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            cleaned = _without_roster_passwords(value, child)
+            changed = changed or cleaned is not value
+            stripped[key] = cleaned
+        else:
+            stripped[key] = value
+    return stripped if changed else node
+
+
+def profile_text_without_roster_passwords(text: str) -> str:
+    """A profile file's text with every roster entry's ``password`` cut out.
+
+    :func:`without_roster_passwords` for a file that is copied rather than
+    rendered: the copy of a profile an image is built from. Only the key and
+    its value are removed; every other byte stays, so comments, key order and
+    anything a round trip through a YAML writer would normalize are untouched.
+    A profile may repeat a key, which the build reads as its last value, and a
+    writer would keep only one of them. A text with no roster password is
+    returned as it was passed.
+
+    The same three spellings of the roster are covered, under the top-level
+    ``config:`` key a profile, a variant overlay and a login file all use.
+
+    Args:
+        text: The file's text.
+
+    Returns:
+        The text without the passwords.
+
+    Raises:
+        ValueError: The text is not YAML, or what was cut does not leave
+            exactly the same document minus the passwords (a roster reached
+            only through an alias or a merge key).
+    """
+    import yaml
+
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    cuts: list[tuple[int, int, str]] = []
+    if isinstance(root, yaml.MappingNode):
+        for key, value in root.value:
+            if isinstance(key, yaml.ScalarNode) and key.value == "config":
+                _collect_password_cuts(value, "", cuts)
+    if not cuts:
+        return text
+    stripped = text
+    for start, end, replacement in sorted(cuts, reverse=True):
+        stripped = stripped[:start] + replacement + stripped[end:]
+
+    try:
+        before = yaml.safe_load(text)
+        after = yaml.safe_load(stripped)
+    except yaml.YAMLError as exc:
+        raise ValueError(str(exc)) from exc
+    expected = dict(before)
+    expected["config"] = without_roster_passwords(before.get("config"))
+    if after != expected or published_in_config(after.get("config")):
+        raise ValueError(
+            "a roster entry's `password` could not be removed cleanly; declare "
+            f"`{_USERS_PATH}` without aliases or merge keys"
+        )
+    return stripped
+
+
+def published_in_config(config: Any) -> bool:
+    """Whether any roster entry in ``config`` still carries a ``password`` key."""
+    return without_roster_passwords(config) is not config
+
+
+def _collect_password_cuts(node: Any, path: str, cuts: list[tuple[int, int, str]]) -> None:
+    """Record the text span of each roster ``password`` pair under ``node``."""
+    import yaml
+
+    if path == _USERS_PATH:
+        if not isinstance(node, yaml.SequenceNode):
+            return
+        for entry in node.value:
+            if not isinstance(entry, yaml.MappingNode):
+                continue
+            pairs = entry.value
+            for position, (key, value) in enumerate(pairs):
+                if not (isinstance(key, yaml.ScalarNode) and key.value == ROSTER_PASSWORD_KEY):
+                    continue
+                start, end = key.start_mark.index, value.end_mark.index
+                if position + 1 < len(pairs):
+                    # Up to the next key, which then sits where this one did.
+                    cuts.append((start, pairs[position + 1][0].start_mark.index, ""))
+                elif position:
+                    # The last key: from the end of the value before it.
+                    cuts.append((min(pairs[position - 1][1].end_mark.index, start), end, ""))
+                else:
+                    cuts.append((start, end, "" if entry.flow_style else "{}"))
+        return
+    if not isinstance(node, yaml.MappingNode):
+        return
+    for key, value in node.value:
+        if not isinstance(key, yaml.ScalarNode):
+            continue
+        child = f"{path}.{key.value}" if path else key.value
+        if child == _USERS_PATH or _USERS_PATH.startswith(f"{child}."):
+            _collect_password_cuts(value, child, cuts)
+
+
 def roster_people(web_terminals: Any, *, strict: bool = True) -> list[dict[str, Any]]:
     """The people of a ``modules.web_terminals`` subtree, normalized.
 
@@ -2743,16 +2946,17 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 
 # ── Deployment-editing privilege ─────────────────────────────────────────────
 #
-# Three config keys decide whether a render can edit the deployment it runs
+# Four config keys decide whether a render can edit the deployment it runs
 # in, listed once in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
 # (``claude_code.permissions.deny``, read through
 # :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`), the
-# browser's Config panel (``web.config_panel.enabled``) and the scaffold
-# gallery's writes (``web.scaffold_gallery.write_enabled``). They are doors
-# onto one capability — the agent edits ``config.yml`` through the tool, a
-# person edits the same file through the panel, and the gallery authors the
-# rules, skills and agents the deployment's agent reads — so everything below
-# treats holding ANY of them as privileged.
+# browser's Config panel (``web.config_panel.enabled``), the scaffold
+# gallery's writes (``web.scaffold_gallery.write_enabled``) and the raw
+# terminal (``web.terminal``). They are doors onto one capability — the agent
+# edits ``config.yml`` through the tool, a person edits the same file through
+# the panel, the gallery authors the rules, skills and agents the deployment's
+# agent reads, and the terminal is a shell beside all of them — so everything
+# below treats holding ANY of them as privileged.
 #
 # The judgement lives in this neutral module because three commands ask it at
 # three different altitudes, from three shapes of input, and they must not
@@ -2782,6 +2986,9 @@ PRIVILEGE_CONFIG_PANEL = "the web Config panel"
 #: How the scaffold-gallery privilege is named inside a guard message.
 PRIVILEGE_SCAFFOLD_WRITES = "the scaffold gallery's writes"
 
+#: How the raw-terminal privilege is named inside a guard message.
+PRIVILEGE_RAW_TERMINAL = "the raw terminal"
+
 
 #: The bundled tier every remedy below points at. Quoted rather than described
 #: because a remedy an operator can paste is worth more than one they have to
@@ -2795,6 +3002,7 @@ _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 _CONFIG_PANEL_KEY = "web.config_panel.enabled"
 _SCAFFOLD_WRITES_KEY = "web.scaffold_gallery.write_enabled"
+_RAW_TERMINAL_KEY = "web.terminal"
 
 
 @dataclass(frozen=True)
@@ -2804,9 +3012,9 @@ class DeploymentEditDoor:
     Attributes:
         key: The door's dotted config key.
         closed: What closes it. ``False`` for a switch the server reads as a
-            boolean (the door is open unless every spelling says ``False``);
-            a tool name for a permissions list, which closes the door by
-            containing it.
+            boolean (the door is closed unless a spelling turns it on); a tool
+            name for a permissions list, which closes the door by containing
+            it.
         privilege: How holding the door open is named in a guard message.
     """
 
@@ -2831,6 +3039,7 @@ DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
     DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL),
     DeploymentEditDoor(_SCAFFOLD_WRITES_KEY, False, PRIVILEGE_SCAFFOLD_WRITES),
+    DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
 #: Every privilege :func:`tier_privileges` can report, in its order. Read by
@@ -2916,10 +3125,10 @@ def _switch_flag(value: Any) -> bool:
 
     A real boolean is honoured as written and a quoted boolean word with it
     (``"false"`` is a human writing a boolean). Anything else is a value the
-    server itself discards in favour of the shipped default, which for both
-    switch doors is ON — so it is read as ON here too, rather than as a quiet
-    OFF that would let an unreadable value walk a privileged tier past the
-    guard.
+    server discards in favour of its closed default; it is read as ON here
+    all the same, because a guard that leans toward reporting a privilege
+    refuses a config nobody can read, and one that leaned the other way would
+    let an unreadable value walk a privileged tier past it.
     """
     if isinstance(value, bool):
         return value
@@ -2985,12 +3194,11 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     check: every door in :data:`DEPLOYMENT_EDIT_DOORS`, reported together so a
     message can name what an operator actually gets.
 
-    The Config panel and the gallery's writes are ON unless a layer turns them
-    off — that is the server's shipped default, so a render that never
-    mentions a key has that door open, and reading an unmentioned key as "off"
-    would walk exactly the tier this guards past it. Later layers win over
-    earlier ones; a single layer that spells a key twice is read as ON unless
-    *every* spelling turns it off, which is the same lean.
+    A switch door is OFF unless a layer turns it on — that is the server's
+    default, so a render that never mentions a key has that door closed.
+    Later layers win over earlier ones; a single layer that spells a key twice
+    is read as ON unless *every* spelling turns it off, which leans toward
+    reporting the privilege.
 
     Args:
         *layers: Config documents, base first — see
@@ -3005,7 +3213,7 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     privileges: list[str] = []
     for door in DEPLOYMENT_EDIT_DOORS:
         if door.is_switch:
-            open_ = True
+            open_ = False
             for layer in layers:
                 declarations = [_switch_flag(value) for value in _declared_values(layer, door.key)]
                 if declarations:
@@ -3048,12 +3256,11 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
     :func:`tier_privileges` answers an absolute question — can this document
     reach the setup tool, is the Config panel live — and every way of not having
     gated a surface reads as holding it, because that is the truth about the
-    render. Refusing a build on that answer alone would refuse nearly every
-    deployment in existence: the base tier's deny floor and
-    ``web.config_panel.enabled: false`` are new, so a profile written before them
-    opens every door for every render it has, and its ``default_tier``
-    would fail a gate whose remedy ("point it at a tier that holds none of them") it
-    has no such tier to satisfy.
+    render. Refusing a build on that answer alone would refuse deployments that
+    never drew a split: a profile without the base tier's deny floor holds the
+    setup tool in every render it has, and its ``default_tier`` would fail a
+    gate whose remedy ("point it at a tier that holds none of them") it has no
+    such tier to satisfy.
 
     What these guards actually protect is the privilege SPLIT a deployment
     declared: a base that floors a capability and a tier that lifts it back for
@@ -3066,7 +3273,7 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
     The deliberate consequence, and the cost of being shippable: a deployment
     that floors nothing draws no ``default_tier`` finding even when every
     tier it has can edit it. That much is the *base tier's* to fix — it is what
-    the shipped base's deny floor and panel default exist for. What it is NOT
+    the shipped base's deny floor and the closed web gates exist for. What it is NOT
     is a licence to serve such a render without a login; see the second bullet
     above.
 
@@ -3871,7 +4078,7 @@ def resolve_cards(
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's ``CLAUDE.md``. Optional ``"display_name"``,
+        seeding this entry's context. Optional ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``

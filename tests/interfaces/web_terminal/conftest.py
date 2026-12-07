@@ -85,6 +85,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.web_terminal.file_watcher import FileEventBroadcaster
+from tests.interfaces._hub import single_user_config
 
 
 class StubWorkspaceWatcher:
@@ -241,6 +242,8 @@ def workspace_dir(tmp_path) -> Path:
 def ws_app(tmp_path) -> Iterator[FastAPI]:
     """The app the ``/ws/terminal`` suites drive, built over ``tmp_path`` and not started.
 
+    Its config turns the terminal on: without ``web.terminal: true`` the socket refuses.
+
     Each test enters its own ``TestClient``; the spawn is swapped out through
     ``_ws.patch_spawn``, so the shell command is never run.
     """
@@ -250,7 +253,11 @@ def ws_app(tmp_path) -> Iterator[FastAPI]:
         "osprey.interfaces.web_terminal.app._load_web_config",
         return_value={"watch_dir": str(tmp_path / "ws")},
     ):
-        yield create_app(shell_command="fake-not-used", project_dir=str(tmp_path))
+        yield create_app(
+            config_path=str(single_user_config(tmp_path / "_config")),
+            shell_command="fake-not-used",
+            project_dir=str(tmp_path),
+        )
 
 
 @pytest.fixture

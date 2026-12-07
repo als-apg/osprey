@@ -22,6 +22,7 @@ from osprey.interfaces.web_terminal.app import create_app, register_scaffold_con
 from osprey.interfaces.web_terminal.ownership import OwnershipStoreError
 from osprey.interfaces.web_terminal.routes import router as full_router
 from osprey.interfaces.web_terminal.routes.scaffold import router
+from tests.interfaces._hub import single_user_config
 
 from .conftest import bare_route_app
 
@@ -285,7 +286,7 @@ class TestConflictHandlers:
 
         Claiming the generated hook config is refused by the service itself, so
         the 409 and its text can only come from the handler the shipped app
-        registers.
+        registers. The config opens gallery writes, which are off without it.
         """
         watch = tmp_path / "_agent_data"
         watch.mkdir()
@@ -293,7 +294,11 @@ class TestConflictHandlers:
             "osprey.interfaces.web_terminal.app._load_web_config",
             return_value={"watch_dir": str(watch)},
         ):
-            application = create_app(shell_command="echo", project_dir=str(tmp_path))
+            application = create_app(
+                config_path=str(single_user_config(tmp_path / "_config")),
+                shell_command="echo",
+                project_dir=str(tmp_path),
+            )
             with TestClient(application) as shipped:
                 resp = shipped.post("/api/scaffold/hooks/hook-config/claim")
 

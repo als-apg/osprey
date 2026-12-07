@@ -804,6 +804,9 @@ def test_nothing_but_a_positive_int_is_another_users_process(monkeypatch, value)
 
 # --- the claim rule --------------------------------------------------------
 
+#: A deployment that configures every target.
+ALL = ("live", "va", "standin")
+
 
 def test_claimed_unswitched_record_follows_baseline(caplog):
     """A record nobody has switched follows the deployment's baseline."""
@@ -811,7 +814,7 @@ def test_claimed_unswitched_record_follows_baseline(caplog):
     record = control_context.ControlContext(target="live", generation=0, owner=owner)
 
     with caplog.at_level("WARNING", logger="osprey_connectors.control_context"):
-        result = control_context.claimed(record, "va")
+        result = control_context.claimed(record, "va", ALL)
 
     assert result.target == "va"
     assert result.generation == 0
@@ -834,7 +837,7 @@ def test_claimed_returns_the_record_itself_without_a_warning(caplog, target, gen
     record = control_context.ControlContext(target=target, generation=generation)
 
     with caplog.at_level("WARNING", logger="osprey_connectors.control_context"):
-        result = control_context.claimed(record, "va")
+        result = control_context.claimed(record, "va", ALL)
 
     assert result is record
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
@@ -849,11 +852,50 @@ def test_claimed_keeps_posture_narrowings():
         last_switch={"generation": 0, "status": "refused"},
     )
 
-    result = control_context.claimed(record, "va")
+    result = control_context.claimed(record, "va", ALL)
 
     assert result.target == "va"
     assert result.posture == {"live": "sandbox", "va": "sandbox"}
     assert result.last_switch == {"generation": 0, "status": "refused"}
+
+
+def test_claimed_switched_record_on_a_target_the_deployment_lacks_moves_to_baseline(caplog):
+    """A rebuild can drop the target a record was switched to: the record does not keep it."""
+    owner = control_context.Owner(kind="web_terminal", pid=4242, port=8090)
+    record = control_context.ControlContext(
+        target="standin",
+        generation=2,
+        owner=owner,
+        posture={"standin": "sandbox", "va": "sandbox"},
+        last_switch={"generation": 2, "status": "applied"},
+        switch={"standin": "asked"},
+    )
+
+    with caplog.at_level("WARNING", logger="osprey_connectors.control_context"):
+        result = control_context.claimed(record, "va", ("va",))
+
+    assert (result.target, result.generation) == ("va", 3)
+    assert result.owner == owner
+    assert result.posture == {"standin": "sandbox", "va": "sandbox"}
+    assert result.last_switch == {"generation": 2, "status": "applied"}
+    assert result.switch == {"standin": "asked"}
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "standin" in warnings[0] and "va" in warnings[0]
+
+
+def test_claimed_switched_record_on_a_configured_target_is_kept():
+    """A switch the deployment can still honour survives a rebuild."""
+    record = control_context.ControlContext(target="va", generation=2)
+
+    assert control_context.claimed(record, "live", ("live", "va")) is record
+
+
+def test_claimed_without_targets_keeps_every_switched_record():
+    """A caller that does not name the deployment's targets moves nothing on that ground."""
+    record = control_context.ControlContext(target="standin", generation=2)
+
+    assert control_context.claimed(record, "va") is record
 
 
 # --- the per-server reports ------------------------------------------------

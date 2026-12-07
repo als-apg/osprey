@@ -1,0 +1,237 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "lcaPut"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "SYN01:SP"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "4012000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "double"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "wait"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_defaults.m:4"
+     ],
+     "size": [
+      1,
+      31
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/link/stb_setpvonline.m:6"
+       ],
+       "size": [
+        1,
+        39
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:6"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_defaults.m:4"
+       ],
+       "size": [
+        1,
+        31
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "double",
+        "data": [
+         "3ff0000000000000"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "generic_entry:generic/stb_setpv.m"
+        ],
+        "size": [
+         1,
+         33
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "<copy>/generic/stb_setpv.m:3"
+        ],
+        "size": [
+         1,
+         28
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "<copy>/machine/stb_defaults.m:4"
+        ],
+        "size": [
+         1,
+         31
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         [
+          {
+           "class": "char",
+           "rows": [
+            "SYN01:SP"
+           ],
+           "size": [
+            1,
+            8
+           ]
+          },
+          {
+           "class": "double",
+           "data": [
+            "4012000000000000"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          }
+         ]
+        ],
+        "fields": [
+         "channel",
+         "value"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "n",
+      "breakpoint",
+      "site",
+      "source",
+      "inputs"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "channel",
+   "value",
+   "type",
+   "wait",
+   "site",
+   "stack",
+   "entry"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

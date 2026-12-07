@@ -1108,17 +1108,6 @@ describe('createChatRenderer', () => {
         decision: 'denied',
         label: 'Denied by you',
       },
-      {
-        how: 'Enter on the waiting card allows the call',
-        sessionOffer: false,
-        act: () =>
-          qs(container, '.op-approval').dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
-          ),
-        answer: { allow: true },
-        decision: 'allowed',
-        label: 'Allowed by you',
-      },
     ])(
       '$how on the row, and takes the card out of the log',
       async ({ sessionOffer, act, answer, decision, label }) => {

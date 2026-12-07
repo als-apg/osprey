@@ -161,6 +161,7 @@ def test_attachment_of_a_shared_login_over_a_bare_root(tmp_path: Path) -> None:
         "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
         "web.config_panel.enabled": False,
         "web.scaffold_gallery.write_enabled": False,
+        "web.terminal": False,
     }
 
 

@@ -689,6 +689,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             is_directory=True,
         ),
         BuildArtifact(
+            canonical_name="services/model_solver",
+            template_path="model_solver",
+            output_path="services/model_solver",
+            description="Model solver compose template (solves on the virtual accelerator's image)",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
             canonical_name="services/server_fleet",
             template_path="server_fleet",
             output_path="services/server_fleet",

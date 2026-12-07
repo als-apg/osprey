@@ -91,6 +91,12 @@ services:
       {{ mount.url_env }}: {{ mount.url }}
 {%- endfor %}
 {%- endif %}
+{%- if 'model_solver' in (deployed_services | default([])) %}
+      # Where the SDK's model_response_matrix asks the model solver to solve a
+      # model on an engine the deployment declares: by its compose name on the
+      # bridge network, at its loopback publish under host networking.
+      MODEL_SOLVER_URL: http://{{ '127.0.0.1' if on_host else 'model-solver' }}:{{ (services.model_solver | default({}, true)).port | default(osprey_ports.model_solver, true) }}
+{%- endif %}
 {%- if identity %}
       # WHO this container's records are written as, and its own spool
       # directory, bound below; the entrypoint joins its group before it drops

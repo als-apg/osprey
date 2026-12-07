@@ -702,3 +702,90 @@ def test_main_keeps_last_known_tiles_when_browser_leaves(monkeypatch, capsys, sn
     assert delta.main() == 0
     assert "c added to the launcher rail" in capsys.readouterr().out
     assert snapshot_file.read()["tiles"] == _tiles(["a", "b"])
+
+
+# ---------------------------------------------------------------------------
+# The rebuilt line
+# ---------------------------------------------------------------------------
+
+
+def _stub_terminal(monkeypatch, *, rebuilt, panels=None, panels_down=False):
+    """A terminal that answers the build report with *rebuilt* and the panels read."""
+    calls = []
+
+    def _fake(target, timeout=None):  # noqa: ARG001
+        url = target if isinstance(target, str) else target.full_url
+        if url.endswith("/api/agent-build"):
+            calls.append((json.loads(target.data), dict(target.header_items())))
+            if isinstance(rebuilt, Exception):
+                raise rebuilt
+            return _FakeResponse({"ok": True, "rebuilt": rebuilt})
+        if panels_down:
+            raise OSError("connection refused")
+        return _FakeResponse(panels or {})
+
+    monkeypatch.setattr(delta.urllib.request, "urlopen", _fake)
+    return calls
+
+
+def _context(capsys):
+    out = capsys.readouterr().out
+    return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else None
+
+
+def test_main_reports_the_turn_and_tells_the_agent_of_a_rebuild(monkeypatch, capsys, snapshot_file):
+    snapshot_file.write(_state(["a"], "a", ["a"]))
+    monkeypatch.setenv("OSPREY_PANEL_TOKEN", "tok")
+    calls = _stub_terminal(monkeypatch, rebuilt=True, panels=_panels_payload(["a"], "a", ["a"]))
+    _stub_stdin(monkeypatch, {"session_id": "s1"})
+
+    assert delta.main() == 0
+
+    assert _context(capsys) == (
+        "Deployment rebuilt since this session's last turn: "
+        "the tools and control targets present now are the current ones."
+    )
+    assert [body for body, _ in calls] == [{"session_id": "s1"}]
+    assert calls[0][1]["Authorization"] == "Bearer tok"
+
+
+def test_main_says_nothing_of_a_build_that_did_not_change(monkeypatch, capsys, snapshot_file):
+    snapshot_file.write(_state(["a"], "a", ["a"]))
+    _stub_terminal(monkeypatch, rebuilt=False, panels=_panels_payload(["a"], "a", ["a"]))
+    _stub_stdin(monkeypatch, {"session_id": "s1"})
+
+    assert delta.main() == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.usefixtures("temp_snapshot_dir")
+def test_main_tells_of_a_rebuild_with_no_snapshot_and_no_workspace(monkeypatch, capsys):
+    _stub_terminal(monkeypatch, rebuilt=True, panels_down=True)
+    _stub_stdin(monkeypatch, {"session_id": "s1"})
+
+    assert delta.main() == 0
+    assert _context(capsys) == delta.REBUILT_LINE
+
+
+def test_main_puts_the_rebuild_and_the_workspace_change_on_a_line_each(
+    monkeypatch, capsys, snapshot_file
+):
+    snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
+    _stub_terminal(monkeypatch, rebuilt=True, panels=_panels_payload(["a"], "a", ["a", "b"]))
+    _stub_stdin(monkeypatch, {"session_id": "s1"})
+
+    assert delta.main() == 0
+    assert _context(capsys) == f"{delta.REBUILT_LINE}\nWorkspace changed: b tile closed."
+
+
+def test_main_keeps_the_workspace_line_when_the_build_report_is_refused(
+    monkeypatch, capsys, snapshot_file
+):
+    snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
+    _stub_terminal(
+        monkeypatch, rebuilt=OSError("401"), panels=_panels_payload(["a"], "a", ["a", "b"])
+    )
+    _stub_stdin(monkeypatch, {"session_id": "s1"})
+
+    assert delta.main() == 0
+    assert _context(capsys) == "Workspace changed: b tile closed."

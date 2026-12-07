@@ -123,7 +123,7 @@ function groupOrder(q) {
 }
 
 /** The group whose rows come from `deps.searchCanopy`. */
-const CANOPY_GROUP = 'CANOPY';
+const CANOPY_GROUP = 'Screens';
 
 /**
  * This open's async providers: CANOPY first (from `searchCanopy`/`startCanopy`),
@@ -477,7 +477,7 @@ function render() {
  * An async provider's rows for `q`: none on an empty query; one "Loading…"
  * status row while the provider answers null; else the provider's rows in its
  * order, capped, with no matcher and no highlight applied here. Each row
- * carries `command-palette-item--<group>` (CANOPY: `--canopy`).
+ * carries `command-palette-item--<group>` (Screens: `--screens`).
  * @param {import('./palette-registry.js').AsyncProvider} provider
  * @param {string} q
  * @param {() => string} nextId

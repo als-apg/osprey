@@ -387,6 +387,85 @@ def test_a_payload_at_a_short_form_of_the_proven_commit_is_refused(
     _assert_nothing_staged(repo)
 
 
+# ---------------------------------------------------------------------------
+# Where the staged Trace sends its requests
+# ---------------------------------------------------------------------------
+
+#: The connection module of a minified Trace bundle, as Vite emits it, with the
+#: base path Trace was built with in place of ``{base}``. ``void 0`` is the
+#: Trace of a build that set no VITE_CANOPY_BASE_PATH: its requests go to the
+#: site root.
+TRACE_CONNECTION = (
+    "function wDe(e){{return(e??``).trim().replace(/\\/+$/,``)}}"
+    "function TDe(e,t){{let n=wDe(e);return n===`..`?t===void 0?``:"
+    "new URL(`../`,t).pathname.replace(/^\\/+/,`/`).replace(/\\/+$/,``):n}}"
+    "var _1={{get baseUrl(){{return TDe({base},typeof document>`u`?void 0:"
+    "document.baseURI)}},fetch:fetch}};"
+)
+
+
+def _with_trace(payload: Path, *bases: str) -> Path:
+    """Give ``payload`` a built Trace, one bundle per base path in ``bases``."""
+    trace = payload / stage.TRACE_DIRNAME
+    (trace / "assets").mkdir(parents=True, exist_ok=True)
+    (trace / "index.html").write_text("<html>trace</html>", encoding="utf-8")
+    for n, base in enumerate(bases):
+        bundle = trace / "assets" / f"load-{n}.js"
+        bundle.write_text(TRACE_CONNECTION.format(base=base), encoding="utf-8")
+    return payload
+
+
+@pytest.mark.parametrize("base", ["`..`", '".."', "'..'"])
+def test_a_trace_built_for_its_parent_directory_is_staged(
+    repo: Path, payload: Path, base: str
+) -> None:
+    """CANOPY serves Trace at {prefix}/trace/: '..' sends its requests to {prefix}/."""
+    _with_trace(payload, base, base)
+
+    assert stage.main([]) == 0
+    assert (_target(repo) / stage.PAYLOAD_DIRNAME / "trace" / "index.html").is_file()
+
+
+def test_a_trace_that_calls_the_site_root_is_refused(
+    repo: Path, payload: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Trace built with no base path sends /mole, /hare, /magpie and /elog to the site root."""
+    _with_trace(payload, "void 0")
+
+    assert stage.main([]) == 1
+    err = capsys.readouterr().err
+    assert str(payload) in err
+    assert "base path void 0, not .." in err
+    assert "site root" in err
+    assert "VITE_CANOPY_BASE_PATH=.." in err
+    _assert_nothing_staged(repo)
+
+
+def test_a_trace_with_one_bundle_on_the_site_root_is_refused(repo: Path, payload: Path) -> None:
+    _with_trace(payload, "`..`", "void 0")
+
+    assert stage.main([]) == 1
+    _assert_nothing_staged(repo)
+
+
+def test_a_trace_whose_base_path_cannot_be_read_is_refused(
+    repo: Path, payload: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bundle without the getter is refused rather than staged unread."""
+    _with_trace(payload)
+
+    assert stage.main([]) == 1
+    assert "cannot be read" in capsys.readouterr().err
+    _assert_nothing_staged(repo)
+
+
+@pytest.mark.usefixtures("payload")
+def test_a_payload_without_a_built_trace_is_staged(repo: Path) -> None:
+    """A payload built --no-trace holds an empty trace/: there is no Trace to check."""
+    assert stage.main([]) == 0
+    assert not any((_target(repo) / stage.PAYLOAD_DIRNAME / "trace").iterdir())
+
+
 @pytest.mark.usefixtures("payload")
 def test_a_refusal_leaves_the_previous_staging_in_place(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

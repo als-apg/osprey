@@ -74,6 +74,7 @@ def test_every_slot_the_tree_names_is_declared() -> None:
         "models",
         "limits",
         "seeds",
+        "engine_packages",
         "fixes",
         "documents",
         "policy",
@@ -171,6 +172,7 @@ def test_the_grouped_single_files() -> None:
     assert path("fixes") == "provenance/fixes.yaml"
     assert path("models") == "simulation/models.yaml"
     assert path("seeds") == "simulation/seeds.yaml"
+    assert path("engine_packages") == "simulation/engines.yaml"
 
 
 def test_a_record_file_sits_in_records() -> None:

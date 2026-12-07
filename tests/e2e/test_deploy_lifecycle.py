@@ -500,13 +500,13 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         )
 
         # --------------------------------------------------------------
-        # C3 — seed: CLAUDE.md present; a user-installed (non-managed)
-        # skill dir survives a reseed.
+        # C3 — seed: the context is a project rule in the render zone the
+        # agent runs in; a user-installed (non-managed) skill dir survives a
+        # reseed.
         # --------------------------------------------------------------
-        claude_md = runtime_cli(
-            "exec", _web_container("alice"), "cat", "/data/claude-config/CLAUDE.md"
-        )
-        assert claude_md.returncode == 0, format_failure("cat alice's CLAUDE.md", claude_md)
+        context_rule = f"/app/{PROJECT}-assistant/build/.claude/rules/web-terminal-context.md"
+        claude_md = runtime_cli("exec", _web_container("alice"), "cat", context_rule)
+        assert claude_md.returncode == 0, format_failure("cat alice's context", claude_md)
         assert _BASE_MD_MARKER in claude_md.stdout
 
         skill_dir = f"/app/{PROJECT}-assistant/.claude/skills/user-installed"
@@ -597,7 +597,10 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         assert tarfile.is_tarfile(claude_tarball)
         with tarfile.open(claude_tarball) as tf:
             names = {Path(n).name for n in tf.getnames()}
-        assert "CLAUDE.md" in names, f"archived claude-config tarball missing CLAUDE.md: {names}"
+        # The volume's content: the transcript store's mount point. The seeded
+        # context lives in the render zone, not here.
+        assert "projects" in names, f"archived claude-config tarball missing projects/: {names}"
+        assert "CLAUDE.md" not in names, f"retired user-scope CLAUDE.md archived: {names}"
 
         assert not volume_exists(dave_claude_vol), "archive must remove the volume after archiving"
         assert not volume_exists(dave_agent_vol), "archive must remove the volume after archiving"

@@ -20,11 +20,11 @@ The same switch records the launches the agent record replays. A host launch
 (``osprey chat --print`` and ``osprey query``, the real commands) runs against
 the built project with its record address and login pointed at the receiver
 and its config directory in the test's temp tree, so it writes its session
-transcripts there; each turn starts a subagent and thinks, and the query's
-subagent reads a file large enough to give an oversized tool result. Each
-launch is written to ``tests/fixtures/agent_record/<launch>/``: ``capture.json``
-(the CLI version, the capture time, the command and what the session holds),
-``otlp.json`` (what the receiver got, scrubbed as the contract fixture is) and
+transcripts there; each turn runs at the highest effort, starts a subagent and
+thinks, and the query's subagent reads a file large enough to give an oversized
+tool result. Each launch is written to ``tests/fixtures/agent_record/<launch>/``:
+``capture.json`` (the CLI version, the capture time, the command and what the
+session holds), ``otlp.json`` (what the receiver got, scrubbed as the contract fixture is) and
 ``transcripts/`` (the session's directory under ``projects/``, with the
 capturing host's paths and account name replaced). The launches that run in a
 container, the web terminal and dispatch, need a running stack and are not
@@ -86,6 +86,13 @@ CAPTURE_ENV = "OSPREY_CAPTURE_TELEMETRY_FIXTURE"
 #: The project's ``deployment.host_identity``: a host launch records under it,
 #: and the capture carries it in place of the capturing account's name.
 HOST_IDENTITY = "e2e-builder"
+#: The effort a host launch runs at. Adaptive thinking leaves each request's
+#: thinking to the model, and below the highest effort it may answer a request
+#: with none, whatever the prompt asks; at ``max`` it thinks before every
+#: response, so the session holds a thinking block by configuration.
+HOST_LAUNCH_EFFORT = "max"
+#: The CLI's effort level for a session, read from its environment.
+EFFORT_ENV = "CLAUDE_CODE_EFFORT_LEVEL"
 
 PROJECT_NAME = "osprey-e2e-telemetry-contract"
 CLI_PACKAGE = "@anthropic-ai/claude-code"
@@ -288,7 +295,10 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     edits = {
         "provider": provider,
         "model": build_model(None),
-        "config": {"deployment": {"host_identity": HOST_IDENTITY}},
+        "config": {
+            "deployment": {"host_identity": HOST_IDENTITY},
+            "claude_code": {"effort": HOST_LAUNCH_EFFORT},
+        },
     }
     for args, cwd in (
         (["init", str(repo), "--preset", "hello-world", "--no-git", *set_pairs(edits)], base),
@@ -708,6 +718,10 @@ def test_a_host_launch_records_a_subagent_and_thinking(
     # The pinned CLI first on PATH: a headless run executes the `claude` it
     # finds there, and `osprey chat` runs the pin through npx.
     env["PATH"] = f"{cli.parent}{os.pathsep}{env.get('PATH', '')}"
+    # The query's effort, from the operator's environment: `osprey query`
+    # hands it to the CLI and reads no effort of its own. `osprey chat` takes
+    # the deployment's `claude_code.effort` instead, which the project sets.
+    env[EFFORT_ENV] = HOST_LAUNCH_EFFORT
     env[RECORD_URL_ENV] = f"http://127.0.0.1:{sink.port}"
     env[RECORD_LOGIN_ENV] = f"{HOST_IDENTITY}:{uuid.uuid4().hex}"
 
@@ -747,6 +761,10 @@ def test_a_host_launch_records_a_subagent_and_thinking(
         if block.get("type") == "tool_result"
     ), f"no subagent Read returned {launch.marker!r}; the subagent did not read the file"
     main = _entries(mains[0])
+    # The CLI records each response's effort: a launch that missed the setting
+    # fails here, by name, rather than as a thinking block that came by chance.
+    efforts = {entry.get("effort") for entry in main if entry.get("type") == "assistant"}
+    assert efforts == {HOST_LAUNCH_EFFORT}, f"the session ran at effort {sorted(map(str, efforts))}"
     kinds = {block.get("type") for block in _blocks(main)}
     assert "thinking" in kinds, f"the session holds no thinking block: {sorted(map(str, kinds))}"
     assert any(b.get("name") == "Agent" for b in _blocks(main) if b.get("type") == "tool_use")

@@ -132,6 +132,10 @@
       "reason": "Full Docker image build + deploy (dockerbuild marker; skips without Docker), and the in-container agent runs the baked-in als-apg/haiku project config, so OSPREY_E2E_FORCE_MODEL cannot reach it."
     },
     {
+      "path": "tests/e2e/test_engine_package_lane.py",
+      "reason": "Real-container lane for declared engine packages (engine image build, rebuild, serve, model_solver matrix, refusals) driven by a shell script over the CLI, the host SDK and the python executor's tool; no agent session runs and nothing contacts a model. Also needs Docker, which the bench box lacks."
+    },
+    {
       "path": "tests/e2e/test_bump_roundtrip.py",
       "reason": "Non-agentic orbit-bump round-trip: the test drives the deployed VA+bridge stack over raw HTTP and checks closure, restore and figure parity against the stored data — no LLM call anywhere."
     },
@@ -234,6 +238,10 @@
     {
       "path": "tests/e2e/web_terminals/test_skills_overlay_discovery.py",
       "reason": "Runs the claude CLI with a deliberately bogus API key and reads only the pre-model stream-json init record's skills list — no model is ever contacted."
+    },
+    {
+      "path": "tests/e2e/web_terminals/test_context_rule_reaches_the_model.py",
+      "reason": "Runs the claude CLI with the launcher's flags against a local server that records the request and refuses it, and reads the system prompt from that body — no model is ever contacted."
     },
     {
       "path": "tests/e2e/test_jupyter_panel_lifecycle.py",

@@ -32,7 +32,7 @@ Covers six angles:
    rendered ``config.yml`` is now ``False``. That real-render assertion is the
    one deferred when the predicate itself was introduced: until the preset
    carried the deny there was no shipped render to read it from.
-5. ``seeded_logins`` on the init'd repo: the preset's ``env.defaults`` seed
+5. The published logins on the init'd repo: the preset's roster publishes
    carol's demo password alongside alice's and bob's, so the admin tier's login
    is announced on the landing page the same way the other two are.
 6. The ADMIN tier — ``tiers/admin``, the one layer that lifts the
@@ -49,7 +49,8 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
+import re
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -60,7 +61,8 @@ from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_presets import _load_preset_raw, list_tiers
 from osprey.cli.init_cmd import init
 from osprey.cli.profile_conventions import SETUP_PATCH_TOOL, is_setup_patch_capable
-from osprey.deployment.web_terminals.auth_credentials import seeded_logins
+from osprey.deployment.staleness import DriftState, check_drift
+from osprey.deployment.web_terminals.auth_credentials import seeded_logins_report
 from osprey.deployment.web_terminals.lint import lint_web_terminals
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from tests.cli._lifecycle_build import rendered_config
@@ -151,8 +153,8 @@ class TestDemoPresetDefault:
 @pytest.fixture(scope="module")
 def rendered_preset_repo(initialized_repo: Path) -> Path:
     """``osprey build`` of the init'd bare ``demo`` repo (no
-    overrides), returning the REPO — the directory holding ``profile.yml`` and
-    the ``.env`` init seeded from ``env.defaults``.
+    overrides), returning the REPO — the directory holding ``profile.yml``,
+    whose roster publishes the demo passwords.
 
     Module-scoped: the build is the slow part and every test below only reads
     files out of the result, so they all share this one render.
@@ -277,17 +279,61 @@ class TestDemoRenderedTierFloor:
 
 
 class TestDemoSeededLogins:
-    """``env.defaults`` seeds a demo password per roster login, and the landing
-    page announces exactly the ones still at their shipped value."""
+    """Each demo roster entry publishes its ``password:``, and the landing page
+    announces exactly the ones the deployed login still accepts."""
 
     def test_demo_seeded_logins_include_carol(self, rendered_preset_repo: Path) -> None:
-        """Carol is the admin tier's login. Her password has to be seeded here,
-        beside alice's and bob's, or she is the one user whose credential the
-        deployment never tells anyone — the exact case ``seeded_logins`` exists
-        to cover."""
-        logins = seeded_logins(rendered_preset_repo, ["alice", "bob", "carol"])
+        """Carol is the admin tier's login. Her password has to be published
+        here, beside alice's and bob's, or she is the one user whose credential
+        the deployment never tells anyone."""
+        report = seeded_logins_report(rendered_preset_repo, ["alice", "bob", "carol"])
+        logins = list(report.printable)
         assert ("carol", "carol") in logins
         assert logins == [("alice", "alice"), ("bob", "bob"), ("carol", "carol")]
+
+    def test_the_build_keeps_the_published_passwords_out_of_what_containers_read(
+        self, rendered_preset_repo: Path
+    ) -> None:
+        """The published password is a deploy input: ``osprey up`` hashes it
+        into ``.env.auth`` from the host's ``profile.yml``. Nothing under
+        ``build/`` carries it: no ``config.yml``, compose file, env file or
+        label, and no profile copy an image is built from. The one file that
+        does is the saved copy of the preset, which is OSPREY's demo roster and
+        not this deployment's. No rendered file names the plaintext variable."""
+        authored = re.compile(r"password:\s*['\"]?(alice|bob|carol)\b")
+        build = rendered_preset_repo / "build"
+        carrying: set[str] = set()
+        for path in build.rglob("*"):
+            if not path.is_file() or path.stat().st_size > 2_000_000:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            assert "OSPREY_AUTH_PW_ALICE" not in text, path
+            if authored.search(text):
+                carrying.add(path.relative_to(build).as_posix())
+
+        assert authored.search((rendered_preset_repo / "profile.yml").read_text())
+        assert {PurePosixPath(path).name for path in carrying} <= {"demo.yml"}, carrying
+        assert all(".osprey/" in path for path in carrying), carrying
+
+        contexts = sorted((build / ".image").iterdir())
+        assert contexts
+        for context in contexts:
+            staged = yaml.safe_load((context / "profile.yml").read_text())
+            users = staged["config"]["modules.web_terminals"]["users"]
+            assert [user["name"] for user in users[:3]] == ["alice", "bob", "carol"]
+            assert not any("password" in user for user in users if isinstance(user, dict))
+            # Stamped over the file the image holds, so a container that
+            # recomputes its fingerprint agrees with its own manifest.
+            assert check_drift(context).state is DriftState.CLEAN, context.name
+
+        for config_file in (rendered_preset_repo / "build").rglob("config.yml"):
+            document = yaml.safe_load(config_file.read_text()) or {}
+            users = ((document.get("modules") or {}).get("web_terminals") or {}).get("users")
+            for user in users if isinstance(users, list) else []:
+                assert not (isinstance(user, dict) and "password" in user), config_file
 
     def test_the_shipped_demo_starts_on_loopback(self, rendered_preset_repo: Path) -> None:
         """On this machine the demo logins are the demo, and nothing refuses them."""

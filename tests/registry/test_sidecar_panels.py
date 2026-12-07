@@ -39,7 +39,7 @@ def test_the_notebooks_and_canopy_panels_are_the_registered_sidecars():
     """The two entries, pinned so each id and its label cannot drift apart."""
     assert SIDECAR_IDS == ["canopy", "jupyter"]
     assert BUILTIN_PANEL_LABELS["jupyter"] == "JUPYTER"
-    assert BUILTIN_PANEL_LABELS["canopy"] == "CANOPY"
+    assert BUILTIN_PANEL_LABELS["canopy"] == "SCREENS"
 
 
 def test_the_notebooks_panel_keeps_the_first_row():

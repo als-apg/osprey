@@ -26,7 +26,9 @@ reach a file, or the deploy host's command line, from here.
 from __future__ import annotations
 
 import copy
+import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -547,3 +549,237 @@ def test_the_exemplar_facility_fragment_hands_its_recipe_the_site_args(
     else:
         assert "args" not in build
         assert "args:" not in text
+
+
+# ── A deployment that declares engine packages ───────────────────────────────
+#
+# The machine tree's `simulation/engines.yaml` turns the render job into one
+# that builds the virtual accelerator's engine image: `osprey build` runs the
+# declared engines inside that image, so the job needs a docker daemon. In
+# registry mode the images stage then pushes the image under the tag the
+# render recorded.
+
+
+def _declaring_dir(tmp_path: Path, *, machine: str | None = None) -> Path:
+    """A copy of the exemplar whose machine tree declares an engine package."""
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    profile_dir = tmp_path / "demo-facility"
+    shutil.copytree(EXEMPLAR_DIR, profile_dir)
+    root = profile_dir / (machine or "facility")
+    (root / DECLARATION_FILE).parent.mkdir(parents=True, exist_ok=True)
+    (root / DECLARATION_FILE).write_text("packages:\n  - pyat==0.6.1\n", encoding="utf-8")
+    return profile_dir
+
+
+def _local_profile(exemplar: dict[str, Any]) -> tuple[dict[str, Any], DeployConfig]:
+    """The exemplar without a registry: the host builds its own images."""
+    profile = copy.deepcopy(exemplar)
+    del profile["deploy"]["registry"]
+    deploy = parse_deploy_block(profile)
+    assert deploy is not None
+    return profile, deploy
+
+
+@pytest.fixture
+def declaring_ci(exemplar: dict[str, Any], exemplar_deploy: DeployConfig, tmp_path: Path) -> str:
+    """The pipeline a declaring registry deployment renders."""
+    return render_ci(exemplar, exemplar_deploy, profile_dir=_declaring_dir(tmp_path))
+
+
+def _jobs(rendered: str) -> dict[str, Any]:
+    return {k: v for k, v in yaml.safe_load(rendered).items() if isinstance(v, dict)}
+
+
+def _script(job: dict[str, Any], key: str = "script") -> str:
+    return "\n".join(job.get(key, []))
+
+
+def test_the_declaration_is_read_off_the_machine_tree(
+    exemplar: dict[str, Any], exemplar_deploy: DeployConfig, tmp_path: Path
+) -> None:
+    """``declares_engines`` follows the declaration file, nothing else."""
+    assert not build_ci_context(exemplar, exemplar_deploy, EXEMPLAR_DIR, REPO_NAME).declares_engines
+    context = build_ci_context(exemplar, exemplar_deploy, _declaring_dir(tmp_path), REPO_NAME)
+    assert context.declares_engines
+    assert context.has_images_stage
+
+
+def test_a_named_machine_root_is_where_the_declaration_lives(
+    exemplar: dict[str, Any], exemplar_deploy: DeployConfig, tmp_path: Path
+) -> None:
+    """With ``machine:`` the machine repo, checked out with the project, declares."""
+    profile = copy.deepcopy(exemplar)
+    profile["machine"] = "machine"
+    profile_dir = _declaring_dir(tmp_path, machine="machine")
+    context = build_ci_context(profile, exemplar_deploy, profile_dir, REPO_NAME)
+    assert context.declares_engines
+    render_build = _jobs(render(CI_TEMPLATES["gitlab"], context))["render-build"]
+    # A machine repository is a submodule of the deployment repo: the job must
+    # check it out, or the build finds no machine root.
+    assert render_build["variables"]["GIT_SUBMODULE_STRATEGY"] == "recursive"
+
+
+def test_a_machine_root_outside_the_project_is_refused(
+    exemplar: dict[str, Any], exemplar_deploy: DeployConfig, tmp_path: Path
+) -> None:
+    """The docker daemon of the job sees the project directory and nothing else."""
+    from osprey_connectors.errors import BuildProfileError
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    profile_dir = _declaring_dir(tmp_path)
+    outside = tmp_path / "machine"
+    (outside / DECLARATION_FILE).parent.mkdir(parents=True)
+    (outside / DECLARATION_FILE).write_text("packages: []\n", encoding="utf-8")
+    profile = copy.deepcopy(exemplar)
+    profile["machine"] = "../machine"
+    with pytest.raises(BuildProfileError, match="inside the deployment repo"):
+        build_ci_context(profile, exemplar_deploy, profile_dir, REPO_NAME)
+
+
+def test_a_declaring_render_job_builds_the_engine_image(declaring_ci: str) -> None:
+    """The render job carries a docker client, a daemon, and the force switch."""
+    job = _jobs(declaring_ci)["render-build"]
+    assert job["services"] == [{"name": "docker:29-dind", "alias": "docker"}]
+    variables = job["variables"]
+    assert variables["DOCKER_HOST"] == "tcp://docker:2376"
+    assert variables["DOCKER_TLS_CERTDIR"] == "/certs"
+    assert variables["DOCKER_CERT_PATH"] == "/certs/client"
+    assert variables["DOCKER_TLS_VERIFY"] == "1"
+    assert variables["OSPREY_PREBUILT_IMAGES"] == "0"
+    assert variables["OSPREY_FORCE_ENGINE_BUILD"] == "1"
+    # The engine cutoff and the versions read off git need the whole history.
+    assert variables["GIT_DEPTH"] == 0
+    assert "GIT_SUBMODULE_STRATEGY" not in variables
+    # The registry build cache is what the images job reuses the layers from.
+    assert variables["OSPREY_BUILD_CACHE_TO"] == (
+        "type=registry,ref=$REGISTRY/osprey-build-cache:{key},mode=max"
+    )
+    before = _script(job, "before_script")
+    # The job's Python is the images' own; the docker client is installed onto
+    # it at a pinned version, with the buildx plugin the cache flags need.
+    assert job["image"].startswith("python:")
+    assert "download.docker.com/linux/static/stable/$(uname -m)/docker-29." in before
+    assert "docker/buildx/releases/download/v" in before
+    assert (
+        'docker login -u "$CI_REGISTRY_USER" -p "$DEMO_REGISTRY_TOKEN" "$REGISTRY_HOST"' in before
+    )
+    assert _script(job) == "osprey validate\nosprey build --skip-lifecycle --skip-deps"
+
+
+def test_a_declaring_registry_pipeline_pushes_the_recorded_engine_image(
+    declaring_ci: str,
+) -> None:
+    """The images stage builds the rendered VA context and pushes the identity's tag.
+
+    The tag is read from the render's ``engine-packages.json`` when the job
+    runs — the build wrote the identity's tag there — never a literal the
+    scaffolder wrote.
+    """
+    jobs = _jobs(declaring_ci)
+    job = jobs["image:virtual_accelerator"]
+    assert job["stage"] == "images"
+    assert job["image"] == "docker:29"
+    assert job["services"] == [{"name": "docker:29-dind", "alias": "docker"}]
+    assert job["needs"] == ["render-build"]
+    script = _script(job)
+    assert "build/engine-packages.json" in script
+    assert "build/services/virtual_accelerator/docker-compose.yml" in script
+    assert (
+        "--cache-from type=registry,ref=$REGISTRY/osprey-build-cache:virtual_accelerator" in script
+    )
+    assert 'docker push "$VA_IMAGE"' in script
+    build = next(line for line in script.splitlines() if line.startswith("docker build"))
+    assert '-t "$VA_IMAGE"' in build
+    assert build.endswith("build/services/virtual_accelerator")
+    # No scaffold-time image name: the VA's tag exists only in the record.
+    assert "-va:" not in declaring_ci
+    # The deploy job pulls that tag, so it waits for the push.
+    assert jobs["deploy"]["needs"] == ["render-build", "image:virtual_accelerator"]
+
+
+def test_the_push_tag_and_build_args_are_the_ones_the_render_recorded(
+    declaring_ci: str, tmp_path: Path
+) -> None:
+    """Run the job's own extraction lines against a render, through a fake docker."""
+    import subprocess
+    import sys
+
+    record = {"image": "registry.example.org/accelerator/demo-facility-va:abc123"}
+    render_dir = tmp_path / "work"
+    context = render_dir / "build" / "services" / "virtual_accelerator"
+    context.mkdir(parents=True)
+    (render_dir / "build" / "engine-packages.json").write_text(json.dumps(record))
+    compose = {
+        "services": {
+            "virtual-accelerator": {
+                "build": {
+                    "context": "./build/services/virtual_accelerator",
+                    "args": {"OSPREY_VERSION": "2026.12.0", "PIP_INDEX": "https://x/y z"},
+                }
+            }
+        }
+    }
+    (context / "docker-compose.yml").write_text(yaml.safe_dump(compose))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done >> "$DOCKER_LOG"\n'
+        'printf -- "--\\n" >> "$DOCKER_LOG"\n'
+    )
+    (bin_dir / "docker").chmod(0o755)
+    # The job's python3 is one with PyYAML, as the job's `apk add` gives it.
+    (bin_dir / "python3").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
+
+    script = _script(_jobs(declaring_ci)["image:virtual_accelerator"])
+    log = tmp_path / "docker.log"
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "DOCKER_LOG": str(log),
+        "REGISTRY": "registry.example.org/accelerator/demo-facility",
+    }
+    subprocess.run(["sh", "-ec", script], cwd=render_dir, env=env, check=True)
+
+    build, push, _ = log.read_text().split("--\n")
+    build_argv = build.splitlines()
+    assert build_argv[0] == "build"
+    assert build_argv[build_argv.index("-t") + 1] == record["image"]
+    assert "--build-arg=OSPREY_VERSION=2026.12.0" in build_argv
+    assert "--build-arg=PIP_INDEX=https://x/y z" in build_argv
+    assert build_argv[-1] == "build/services/virtual_accelerator"
+    assert push.splitlines() == ["push", record["image"]]
+
+    # A fragment that does not name the service fails the job before any build.
+    (context / "docker-compose.yml").write_text("services: {}\n")
+    log.unlink()
+    failed = subprocess.run(["sh", "-ec", script], cwd=render_dir, env=env, check=False)
+    assert failed.returncode != 0
+    assert not log.exists()
+
+
+def test_a_declaring_local_pipeline_builds_on_the_host(
+    exemplar: dict[str, Any], tmp_path: Path
+) -> None:
+    """Without a registry the render job still builds the image; nothing is pushed."""
+    profile, deploy = _local_profile(exemplar)
+    rendered = render_ci(profile, deploy, profile_dir=_declaring_dir(tmp_path))
+    jobs = _jobs(rendered)
+    render_build = jobs["render-build"]
+    assert render_build["services"] == [{"name": "docker:29-dind", "alias": "docker"}]
+    assert render_build["variables"]["OSPREY_FORCE_ENGINE_BUILD"] == "1"
+    assert "OSPREY_BUILD_CACHE_TO" not in render_build["variables"]
+    assert "docker login" not in _script(render_build, "before_script")
+    assert "image:virtual_accelerator" not in jobs
+    assert "images" not in yaml.safe_load(rendered)["stages"]
+    assert jobs["deploy"]["needs"] == ["render-build"]
+
+
+def test_without_a_declaration_the_render_job_is_runtime_free(rendered_ci: str) -> None:
+    """No daemon, no docker client, no force switch: the job only renders."""
+    job = _jobs(rendered_ci)["render-build"]
+    assert "services" not in job
+    assert "variables" not in job
+    assert "OSPREY_FORCE_ENGINE_BUILD" not in rendered_ci
+    assert "engine-packages" not in rendered_ci
+    assert _jobs(rendered_ci)["deploy"]["needs"] == ["render-build"]

@@ -1089,7 +1089,17 @@ def hermetic_hub(
             from osprey.interfaces.web_terminal.app import create_app as create_hub_app
             from osprey.services.session_naming import SessionNamer
 
-            hub_app = create_hub_app(shell_command=shell_command, project_dir=project_dir)
+            # The single-user deployment the sheet shows: the terminal, the
+            # Config panel and gallery writes are off unless the config says so.
+            hub_config = project_dir / "config.yml"
+            hub_config.write_text(
+                "web:\n  terminal: true\n  config_panel:\n    enabled: true\n"
+                "  scaffold_gallery:\n    write_enabled: true\n",
+                encoding="utf-8",
+            )
+            hub_app = create_hub_app(
+                shell_command=shell_command, project_dir=project_dir, config_path=str(hub_config)
+            )
             base_url = stack.enter_context(run_app_server(hub_app))
             if getattr(hub_app.state, "session_namer", None) is None:
                 hub_app.state.session_namer = SessionNamer(hub_app, project_dir=project_dir)

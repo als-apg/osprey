@@ -73,6 +73,7 @@ OPEN_DOORS = (
     "config.claude_code.permissions.deny=[]",
     "config.web.config_panel.enabled=true",
     "config.web.scaffold_gallery.write_enabled=true",
+    "config.web.terminal=true",
 )
 
 #: The served set of the shipped demo: its three tiers and its

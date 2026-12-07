@@ -798,7 +798,7 @@ async def _spawn_pooled_pty(
 
 
 #: Close code of a ``/ws/terminal`` refused because the deployment offers no
-#: terminal (``web.terminal: false``). In the 4000-4999 application
+#: terminal (``web.terminal`` not on). In the 4000-4999 application
 #: range beside the hand-off's 4409; 4403 reads as "forbidden" the way HTTP's
 #: 403 does.
 WS_CLOSE_TERMINAL_OFF = 4403
@@ -852,7 +852,7 @@ async def terminal_ws(websocket: WebSocket):
     with the exit ``code``, replaces ``exit`` when a ``--resume`` child prints
     that it found no such conversation and quits.
 
-    A deployment with ``web.terminal: false`` offers no terminal, and this
+    A deployment without ``web.terminal: true`` offers no terminal, and this
     socket is its PTY session: it is refused before anything is looked up or
     spawned, with an ``error`` frame naming the key and close code
     :data:`WS_CLOSE_TERMINAL_OFF`. The page never opens it
@@ -861,8 +861,8 @@ async def terminal_ws(websocket: WebSocket):
     await websocket.accept()
 
     app = websocket.app
-    if not getattr(app.state, "web_terminal_offered", True):
-        logger.info("Refusing /ws/terminal: web.terminal is false")
+    if not getattr(app.state, "web_terminal_offered", False):
+        logger.info("Refusing /ws/terminal: web.terminal is not on")
         with suppress(Exception):
             await websocket.send_text(json.dumps({"type": "error", "message": TERMINAL_REFUSAL}))
             await websocket.close(code=WS_CLOSE_TERMINAL_OFF)

@@ -23,6 +23,7 @@ from osprey.deployment.web_terminals.roster import (
     ALL_PRIVILEGES,
     DEPLOYMENT_EDIT_DOORS,
     PRIVILEGE_CONFIG_PANEL,
+    PRIVILEGE_RAW_TERMINAL,
     PRIVILEGE_SCAFFOLD_WRITES,
     PRIVILEGE_SETUP_TOOL,
     tier_privileges,
@@ -33,6 +34,7 @@ _SETUP_PATCH = "mcp__osprey_workspace__setup_patch"
 _CODE = "web_terminals.shared_render_holds_privilege"
 _PANEL = "web.config_panel.enabled"
 _GALLERY = "web.scaffold_gallery.write_enabled"
+_TERMINAL = "web.terminal"
 _DENY = "claude_code.permissions.deny"
 _SHIPPED_APPS = ("logbook", "knowledge", "channel-finder")
 _WRITES = "control_system.writes"
@@ -54,6 +56,7 @@ def _pinned_render(**config: Any) -> dict[str, Any]:
         _DENY: [_SETUP_PATCH],
         _PANEL: False,
         _GALLERY: False,
+        _TERMINAL: False,
     }
     base.update(config)
     return {"hooks": ["writes-check"], "config": base}
@@ -66,18 +69,20 @@ def _codes(findings: list[Any]) -> list[str]:
 # ── the one door table ──────────────────────────────────────────────────────
 
 
-def test_the_door_table_lists_the_three_deployment_editing_doors() -> None:
+def test_the_door_table_lists_the_four_deployment_editing_doors() -> None:
     rows = [(door.key, door.closed, door.privilege) for door in DEPLOYMENT_EDIT_DOORS]
 
     assert rows == [
         (_DENY, _SETUP_PATCH, PRIVILEGE_SETUP_TOOL),
         (_PANEL, False, PRIVILEGE_CONFIG_PANEL),
         (_GALLERY, False, PRIVILEGE_SCAFFOLD_WRITES),
+        (_TERMINAL, False, PRIVILEGE_RAW_TERMINAL),
     ]
     assert ALL_PRIVILEGES == (
         PRIVILEGE_SETUP_TOOL,
         PRIVILEGE_CONFIG_PANEL,
         PRIVILEGE_SCAFFOLD_WRITES,
+        PRIVILEGE_RAW_TERMINAL,
     )
 
 
@@ -87,13 +92,17 @@ def test_the_door_table_lists_the_three_deployment_editing_doors() -> None:
         {_GALLERY: True},
         {"web": {"scaffold_gallery": {"write_enabled": True}}},
         {"web.scaffold_gallery": {"write_enabled": "yes"}},
-        {},  # unmentioned: the server's default is ON
     ],
 )
 def test_a_tier_with_gallery_writes_on_holds_the_third_privilege(layer: dict) -> None:
     floored = {_DENY: [_SETUP_PATCH], _PANEL: False}
 
     assert tier_privileges(floored, layer) == (PRIVILEGE_SCAFFOLD_WRITES,)
+
+
+def test_a_door_no_layer_mentions_is_closed() -> None:
+    """The server keeps every door shut when its key is absent."""
+    assert tier_privileges({_DENY: [_SETUP_PATCH]}) == ()
 
 
 def test_a_later_layer_closing_gallery_writes_wins() -> None:
@@ -121,6 +130,7 @@ def test_a_host_and_app_opening_every_door_compose_to_no_privilege() -> None:
     assert tier_privileges(render["config"]) == ()
     assert render["config"][_PANEL] is False
     assert render["config"][_GALLERY] is False
+    assert render["config"][_TERMINAL] is False
     assert _SETUP_PATCH in render["config"][_DENY]
 
 
@@ -232,9 +242,10 @@ def test_a_render_with_every_door_closed_passes() -> None:
         (_pinned_render(**{_DENY: []}), _SETUP_PATCH),
         (_pinned_render(**{_PANEL: True}), _PANEL),
         (_pinned_render(**{_GALLERY: True}), _GALLERY),
+        (_pinned_render(**{_TERMINAL: True}), _TERMINAL),
         (_pinned_render(**{_PANEL: "false"}), _PANEL),
     ],
-    ids=["setup-tool", "config-panel", "gallery-writes", "panel-quoted-false"],
+    ids=["setup-tool", "config-panel", "gallery-writes", "raw-terminal", "panel-quoted-false"],
 )
 def test_one_open_door_is_refused(render: dict, named: str) -> None:
     findings = lint_shared_render(render)
@@ -243,7 +254,7 @@ def test_one_open_door_is_refused(render: dict, named: str) -> None:
     assert named in findings[0].message
 
 
-@pytest.mark.parametrize("door", [_PANEL, _GALLERY])
+@pytest.mark.parametrize("door", [_PANEL, _GALLERY, _TERMINAL])
 def test_a_door_no_spelling_pins_is_refused(door: str) -> None:
     render = _pinned_render()
     del render["config"][door]
@@ -289,7 +300,7 @@ def test_a_hand_edited_render_with_the_panel_on_is_refused() -> None:
 
 
 def test_render_document_seals_a_shared_login_and_merges_a_tier() -> None:
-    host = {"config": {_DENY: [], _PANEL: True}, "hooks": ["target-state"]}
+    host = {"config": {_DENY: [], _PANEL: True, _TERMINAL: True}, "hooks": ["target-state"]}
     layer = {"name": "Layer", "config": {_GALLERY: True}}
 
     app = compose_shared(host, layer, "tiers/x.yml")
@@ -314,6 +325,7 @@ def _open_every_host_door(config: dict[str, Any]) -> dict[str, Any]:
     config[_DENY] = []
     config[_PANEL] = True
     config[_GALLERY] = True
+    config[_TERMINAL] = True
     return config
 
 

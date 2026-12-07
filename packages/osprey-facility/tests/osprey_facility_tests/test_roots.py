@@ -108,3 +108,56 @@ def test_a_nested_content_name_stays_a_machine_entry_when_mounted() -> None:
 def test_ordinary_machine_files_are_machine_entries(rel: str) -> None:
     assert is_machine_entry(MOUNTED, PurePosixPath(rel))
     assert is_machine_entry(SINGLE, PurePosixPath(rel))
+
+
+# --- declared engine packages ------------------------------------------------------------
+
+ENGINE_PATHS = (PurePosixPath("engines/tao"), PurePosixPath("wheels/eng-1.0-py3-none-any.whl"))
+SINGLE_DECLARING = FacilityRoots.single(Path("/repo/facility"), ENGINE_PATHS)
+MOUNTED_DECLARING = FacilityRoots(
+    machine=Path("/repo/machine/facility"),
+    content=Path("/repo/facility"),
+    engine_paths=ENGINE_PATHS,
+)
+
+
+def test_roots_declare_no_engine_paths_by_default() -> None:
+    assert SINGLE.engine_paths == () and MOUNTED.engine_paths == ()
+
+
+def test_engine_paths_do_not_change_whether_roots_are_mounted() -> None:
+    assert not SINGLE_DECLARING.mounted
+    assert MOUNTED_DECLARING.mounted
+
+
+@pytest.mark.parametrize("roots", [SINGLE_DECLARING, MOUNTED_DECLARING])
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "engines/tao",
+        "engines/tao/pyproject.toml",
+        "engines/tao/src/tao/__init__.py",
+        "wheels/eng-1.0-py3-none-any.whl",
+    ],
+)
+def test_a_declared_engine_path_is_never_a_machine_entry(roots: FacilityRoots, rel: str) -> None:
+    assert not is_machine_entry(roots, PurePosixPath(rel))
+
+
+@pytest.mark.parametrize("roots", [SINGLE_DECLARING, MOUNTED_DECLARING])
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "engines",
+        "engines/tao-other/pyproject.toml",
+        "engines/taox",
+        "wheels",
+        "wheels/other-1.0-py3-none-any.whl",
+        "simulation/engines.yaml",
+        "imported/x/engines/tao/a.py",
+    ],
+)
+def test_what_lies_beside_a_declared_engine_path_stays_a_machine_entry(
+    roots: FacilityRoots, rel: str
+) -> None:
+    assert is_machine_entry(roots, PurePosixPath(rel))

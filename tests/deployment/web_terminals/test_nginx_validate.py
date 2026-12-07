@@ -3,7 +3,7 @@
 `test_render.py`'s and `test_auth_tls_seams.py`'s assertions are string matches
 on the Jinja output — cheap and fast, but they can't catch an nginx syntax error
 the strings happen to satisfy. This module closes that gap for real by actually
-invoking `nginx -t` inside `nginx:1.31.9-alpine` (the base image the deployed stack
+invoking `nginx -t` inside `nginx:1.31.10-alpine` (the base image the deployed stack
 uses) against each render shape the auth/TLS seams can produce:
 
 - the default render (`auth.method` unset -> "token", `tls.enabled` unset ->
@@ -244,7 +244,7 @@ def _run_nginx_t(
     command: tuple[str, ...] = ("nginx", "-t"),
     entrypoint: str | None = None,
 ) -> subprocess.CompletedProcess:
-    """Run *command* (default ``nginx -t``) in ``nginx:1.31.9-alpine`` against the
+    """Run *command* (default ``nginx -t``) in ``nginx:1.31.10-alpine`` against the
     rendered fragment.
 
     When *templates_dir* is given, the base image's entrypoint is driven exactly
@@ -642,6 +642,47 @@ def test_cleartext_auth_render_passes_nginx_t() -> None:
     _assert_auth_surface_present(nginx_conf, users)
     assert "absolute_redirect off;" in nginx_conf
     assert "listen 443 ssl;" not in nginx_conf
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        conf_dir = tmp_path / "conf"
+        templates_dir = tmp_path / "templates"
+        conf_dir.mkdir()
+        templates_dir.mkdir()
+        (conf_dir / "default.conf").write_text(nginx_conf)
+        _write_secret_templates(artifacts, templates_dir)
+        secret_env = {terminal_secret_env_var(user): value for user, value in secrets.items()}
+
+        # Act
+        result = _run_nginx_t(
+            conf_dir,
+            certs_dir=None,
+            templates_dir=templates_dir,
+            secret_env=secret_env,
+        )
+
+    # Assert
+    assert result.returncode == 0, result.stderr
+
+
+def test_signed_in_landing_render_passes_nginx_t() -> None:
+    """``landing.visibility: signed_in``: ``/`` proxied to the sidecar, the
+    card-less 401 redirect, and the two catch-alls for names on no card — a
+    regex location beside the per-user exact and prefix ones, which only nginx
+    itself can say coexist."""
+    users = ["alice", "bob"]
+    secrets = _terminal_secrets(users)
+    config = _config(users=users, auth={"method": "password", "allow_insecure_http": True})
+    config["modules"]["web_terminals"]["landing"] = {"visibility": "signed_in"}
+
+    # Arrange
+    artifacts = render_web_terminals(config, terminal_secrets=secrets)
+    nginx_conf = artifacts["nginx/nginx.conf"]
+    _assert_auth_surface_present(nginx_conf, users)
+    assert "/auth/home;" in nginx_conf
+    assert "return 302 /auth/enter?next=$osprey_auth_next;" in nginx_conf
+    assert "location ~ ^/u/[^/]+$ {" in nginx_conf
+    assert "try_files /landing.html" not in nginx_conf
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)

@@ -61,6 +61,7 @@ import pytest
 import yaml
 
 from osprey.cli.build_cmd import _profile_data_bundle
+from osprey.cli.build_persistence import _apply_config_overrides
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
@@ -544,14 +545,16 @@ REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 # deployment's configuration, and writing to the shared prompt/skill gallery.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
 GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
-# The two browser-side floor keys, which the deployment pins false and the
+# The raw terminal: a shell on the deployment's host, so the same privilege.
+TERMINAL_KEY = "web.terminal"
+# The three browser-side floor keys, which the deployment pins false and the
 # admin tier flips true. They differ from the tool axis in HOW they differ:
 # every tier carries these keys (they are inherited), so the admin delta is a
 # value, not a presence. `REMOVE_DENY_KEY` is the opposite — no other tier
 # declares it at all — and `DENY_KEY` is neither: the deployment's deny reaches
 # every tier verbatim, admin included, which is exactly why the admin tier has
 # to subtract it.
-ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY)
+ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY, TERMINAL_KEY)
 # The skill that drives those surfaces from the agent side.
 ADMIN_ONLY_SKILL = "setup-mode"
 # The write-oriented panels: added by every write-armed tier's `web_panels`
@@ -653,8 +656,8 @@ def _render_config_overrides(
     tmp_path: Path, seed: dict, preset: str = "demo", *, config: dict | None = None
 ) -> dict:
     """Render a ``config:`` layer onto ``seed`` exactly as the build pipeline
-    does — via :func:`config_update_fields`, the same dot-notation writer
-    ``_apply_config_overrides`` calls — and reload the result as a plain dict.
+    does, through ``_apply_config_overrides``, and reload the result as a plain
+    dict.
 
     Args:
         tmp_path: Per-test temp directory (pytest fixture).
@@ -670,7 +673,7 @@ def _render_config_overrides(
     with config_path.open("w", encoding="utf-8") as fh:
         yaml.safe_dump(seed, fh)
     overrides = resolve_preset(preset).config if config is None else config
-    config_update_fields(config_path, overrides)
+    _apply_config_overrides(tmp_path, overrides)
     return yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
 

@@ -9,6 +9,7 @@ All port arithmetic is delegated to :func:`osprey.deployment.web_terminals.ports
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 import shutil
@@ -147,6 +148,13 @@ _LANDING_TEMPLATE = "landing.html.j2"
 _COMPOSE_OUTPUT = "docker-compose.web.yml"
 _NGINX_OUTPUT = "nginx/nginx.conf"
 _LANDING_OUTPUT = "nginx/landing.html"
+# The landing page's render context, for the sidecar that serves the page under
+# `landing.visibility: signed_in` (bound as `./build/auth/landing-context.json`).
+_LANDING_CONTEXT_OUTPUT = "auth/landing-context.json"
+#: Where the sidecar finds that file, inside its container.
+LANDING_CONTEXT_CONTAINER_PATH = "/etc/osprey-auth/landing-context.json"
+#: The one value of `landing.visibility` that moves the page behind sign-in.
+LANDING_SIGNED_IN = "signed_in"
 # Bound as `./build/control_identity/` by the template: the identity script
 # and its catalog closure.
 _CONTROL_IDENTITY_DIR = "control_identity"
@@ -1911,6 +1919,23 @@ def render_web_terminals(
         "footer": _landing_footer(landing_cfg),
     }
 
+    # `landing.visibility: signed_in` moves the page behind the sidecar, which
+    # renders it from this same context per request and marks the cards the
+    # session does not open. Only where a sidecar runs: the lint refuses the
+    # value under any other method, and this keeps a render that skipped the
+    # lint from pointing nginx at a sidecar that does not exist.
+    landing_signed_in = (
+        landing_cfg.get("visibility") == LANDING_SIGNED_IN and auth_tls_ctx["sidecar_active"]
+    )
+    compose_ctx["landing_signed_in"] = landing_signed_in
+    compose_ctx["landing_context_container_path"] = LANDING_CONTEXT_CONTAINER_PATH
+    nginx_ctx["landing_signed_in"] = landing_signed_in
+    landing_context: dict[str, str] = {}
+    if landing_signed_in:
+        landing_context[_LANDING_CONTEXT_OUTPUT] = _landing_context_json(
+            landing_ctx, resolved_users
+        )
+
     template_dir = files("osprey").joinpath(_TEMPLATE_PACKAGE_PATH)
     with as_file(template_dir) as template_path:
         # The templates root after this directory, so the compose template
@@ -1951,6 +1976,9 @@ def render_web_terminals(
         _COMPOSE_OUTPUT: rendered_compose,
         _NGINX_OUTPUT: rendered_nginx,
         _LANDING_OUTPUT: rendered_landing,
+        # Only under `landing.visibility: signed_in`; a public page writes the
+        # same artifacts it always did.
+        **landing_context,
         # Additive, and only when the caller holds the secrets: a render with
         # none in hand (the scaffold path) returns exactly the three artifacts
         # it always did, byte for byte.
@@ -1993,6 +2021,39 @@ _LANDING_THEME_VARIABLES = (
 #: belt-and-braces guard on a string that lands inside a ``<style>`` element,
 #: where HTML escaping would not save us from a ``</style>`` sequence.
 _SAFE_CSS_VALUE_RE = re.compile(r"^[#A-Za-z0-9 ,.()%/_-]+$")
+
+
+def _landing_context_json(landing_ctx: dict[str, Any], resolved_users: list[dict[str, Any]]) -> str:
+    """The landing page's render context as the sidecar reads it.
+
+    The same values the static page is rendered from, with every card item
+    naming its roster card under ``card`` so the sidecar can mark the ones a
+    session does not open. An item is a card when its ``url`` is exactly a
+    roster entry's terminal mount, which is how :func:`_user_card` and
+    :func:`_app_card` spell it; operator link items match none and stay
+    unmarked.
+
+    Args:
+        landing_ctx: The context ``landing.html.j2`` was rendered from.
+        resolved_users: The roster, people and shared entries alike.
+
+    Returns:
+        The context as sorted, indented JSON, so a re-render that changed
+        nothing writes the same bytes.
+    """
+    from osprey.interfaces.common_middleware import url_mount_prefix
+
+    cards_by_url = {
+        f"{url_mount_prefix(entry['name'])}/": entry["name"] for entry in resolved_users
+    }
+    groups = []
+    for group in landing_ctx["groups"]:
+        items = []
+        for item in group["items"]:
+            card = cards_by_url.get(item.get("url", "")) if not item.get("sign_in") else None
+            items.append({**item, "card": card} if card else dict(item))
+        groups.append({**group, "items": items})
+    return json.dumps({**landing_ctx, "groups": groups}, indent=2, sort_keys=True) + "\n"
 
 
 def _landing_theme_blocks(root: dict[str, Any]) -> list[dict[str, Any]]:
