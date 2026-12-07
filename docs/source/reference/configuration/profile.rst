@@ -712,11 +712,10 @@ Each entry under ``mcp_servers:`` takes these keys:
    * - ``hooks``
      - ``{}``
      - ``{pre_tool_use: [<preset>, ...]}``: hook presets (``approval``,
-       ``writes_check``, ``limits``) attached to every tool of the server.
-       ``pre_tool_use`` is the only event; any other is refused, as is a value
-       that is not a list of names. An unknown preset name is refused.
-       ``writes_check`` on a whole server is read with a warning: declare
-       ``writes`` instead.
+       ``limits``) attached to every tool of the server. ``pre_tool_use`` is
+       the only event; any other is refused, as is a value that is not a list
+       of names. An unknown preset name is refused, and so is ``writes_check``:
+       declare ``writes`` instead.
    * - ``writes``
      - absent
      - The server's write tools, as bare names: no ``mcp__`` prefix, no
@@ -725,10 +724,9 @@ Each entry under ``mcp_servers:`` takes these keys:
        in ``permissions.ask``, or in ``permissions.allow`` with a destructive
        marker in its name, is refused until it is listed. ``[]`` declares that
        no tool writes; absent leaves gating to the server's ``hooks`` and
-       ``permissions``. A list beside the ``writes_check`` preset is refused,
-       as is a write tool named like a framework tool the write hooks recognise
-       by name (``execute``, ``execute_file``, ``pyaml_measure``,
-       ``channel_write``, ``queue_*``). The build never asks the server for its
+       ``permissions``. A write tool named like a framework tool the write
+       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
+       ``channel_write``, ``queue_*``) is refused. The build never asks the server for its
        tool list, so a name it does not serve is not caught.
    * - ``condition``
      - absent
