@@ -77,31 +77,31 @@
           "duration_s": 57.52,
           "mp4": {
             "name": "panel-proposal-dark.mp4",
-            "sha256": "95be42397a7ad4210cf0810507f155227f0aab2be28bb566101c3e89c2e55b88"
+            "sha256": "b1394fbf554e7c3559c3c48c4efd2e5b3b7fe508fca8cc97e872c614927e3c01"
           },
-          "osprey_version": "2026.11.1.post1068+g8e2634273.d20261206",
+          "osprey_version": "2026.11.1.post1131+gc2b09e457.d20261207",
           "poster": {
             "name": "panel-proposal-dark-poster.jpg",
-            "sha256": "aaa28e90f68ecfbe3554c5f0124ae8eae9ad2ab398c23b34523db10d4f799070"
+            "sha256": "b3dca6f312b527d8f29fa0d784d5c556d034787e06af0a2fba7d0fc64d15d7e0"
           },
-          "real_session_s": 158.3,
-          "recorded_at": "2026-12-06T21:43:15.059567+00:00",
-          "speed": 4.95
+          "real_session_s": 175.0,
+          "recorded_at": "2026-12-07T19:44:42.920413+00:00",
+          "speed": 8.91
         },
         "light": {
           "duration_s": 57.52,
           "mp4": {
             "name": "panel-proposal-light.mp4",
-            "sha256": "15dd738c984dbbbe493636fd6b9becc6870422efe8ac6b57c1bf9127a79949c5"
+            "sha256": "a420732e7e45a37c82b241cceac5a2cf6e59d457b39a8f1a37ee836cf1d874d5"
           },
-          "osprey_version": "2026.11.1.post1068+g8e2634273.d20261206",
+          "osprey_version": "2026.11.1.post1131+gc2b09e457.d20261207",
           "poster": {
             "name": "panel-proposal-light-poster.jpg",
-            "sha256": "432903a17a586e67ff9f3906cfc99d4817b0c94c112de2ed2381423edc065229"
+            "sha256": "b90a21148da9280cc27bb6da332c9480f7904adfef1cba00d6a1f025522077c0"
           },
-          "real_session_s": 133.2,
-          "recorded_at": "2026-12-06T21:52:10.692982+00:00",
-          "speed": 3.85
+          "real_session_s": 181.9,
+          "recorded_at": "2026-12-07T20:22:20.307749+00:00",
+          "speed": 13.97
         }
       }
     },
