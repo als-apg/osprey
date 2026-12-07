@@ -39,7 +39,7 @@ from dataclasses import dataclass
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
     "canopy": "be696b4599a2f12038aecdb71b0cffba07bc34b0",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "8cc2cae9b704de0c2b206d8e3377942ad6a990fe",
+    "PyDMConverter": "d7427f5a1c7154518fb581009795da71ae519859",
 }
 
 #: The Screen-IR version the proven PyDMConverter's schema describes, and the
@@ -55,9 +55,9 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "d17ecc8762b01cb96bdd1b6eb7e56a3d07c3fad9",
-    "react-trace": "c6565fd5e303609b91e860bfa71de0d62217e391",
-    "canopy-sdk-js": "5c107d2aff6a023c69fcb2b2ce5ecaef9600cc46",
+    "canopy-screen-runtime": "e0d95e70f9979b947b3ddd3fba41477722999d14",
+    "react-trace": "808298b5f576e925a7f639d24e3367fbd5e12adb",
+    "canopy-sdk-js": "beb43e2c690970e89341505cb44328b1e60e1bb7",
     "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
 }
 
@@ -78,10 +78,10 @@ MIRRORS: dict[str, str] = {
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.7",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.8",
     "pnpm": "11.1.1",
     "canopy.version": "0.0.2.dev539+gbe696b459",
-    "PyDMConverter.version": "1.1.2.dev4+g8cc2cae9b",
+    "PyDMConverter.version": "1.1.2.dev6+gd7427f5a1",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.
