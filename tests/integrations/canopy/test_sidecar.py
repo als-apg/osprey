@@ -1374,6 +1374,41 @@ class TestHostSections:
         assert [section["id"] for section in found] == ["second"]
         assert "web.panels.proposals.screens_sections" in caplog.text
 
+    def test_an_annotating_entry_is_passed_on_with_what_it_annotates(self, deployment):
+        annotating = {
+            "id": "proposals",
+            "label": "Proposals",
+            "path": "/sections/drafts",
+            "annotates": "drafts",
+        }
+        deployment.write_config(sections_config(annotating, {**PROPOSALS_SECTION, "id": "second"}))
+        sidecar = deployment.sidecar(prefix="/u/alice")
+        sidecar.spawn()
+        named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
+        assert json.loads(named.read_text(encoding="utf-8")) == [
+            {
+                "id": "proposals",
+                "label": "Proposals",
+                "url": "/u/alice/panel/proposals/sections/drafts",
+                "annotates": "drafts",
+            },
+            {
+                "id": "second",
+                "label": "Proposals",
+                "url": "/u/alice/panel/proposals/sections/proposals",
+            },
+        ]
+
+    @pytest.mark.parametrize("bad", ["library", "Drafts", "", True, ["drafts"]])
+    def test_an_entry_that_annotates_anything_else_is_left_out(self, bad, caplog):
+        config = sections_config(
+            PROPOSALS_SECTION | {"annotates": bad}, {**PROPOSALS_SECTION, "id": "second"}
+        )
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "")
+        assert [section["id"] for section in found] == ["second"]
+        assert "web.panels.proposals.screens_sections" in caplog.text
+
     def test_a_repeated_id_and_a_ninth_section_are_left_out(self, caplog):
         sections = [{**PROPOSALS_SECTION, "id": f"s{n}"} for n in range(9)]
         config = sections_config(sections[0], *sections)

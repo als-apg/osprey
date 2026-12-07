@@ -168,6 +168,8 @@ HOST_SECTIONS_FILENAME = "host-sections.json"
 MAX_HOST_SECTIONS = 8
 _SECTION_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _SECTION_URL = re.compile(r"(/[A-Za-z0-9._~-]+)+")
+#: The one section of the viewer's own an entry may add to instead of drawing one.
+_SECTION_ANNOTATES_DRAFTS = "drafts"
 _SECTION_LABEL_MAX = 40
 
 #: The CANOPY modules FRONT (``canopy_mcp``) calls on DATA: its relays (hare,
@@ -275,6 +277,10 @@ def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str
     section's ``path``. A login that does not show the application carries no
     such block, or carries it off, and gets no section.
 
+    An entry that states ``annotates: drafts`` is passed on with that key: the
+    viewer draws no section for it and shows what its ``url`` answers on the
+    rows of its own Drafts section.
+
     An entry FRONT would refuse is left out with a warning, as is every one
     past :data:`MAX_HOST_SECTIONS`, because a sections file FRONT refuses stops
     its start.
@@ -284,7 +290,8 @@ def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str
         outer_prefix: The terminal's URL prefix: empty, or ``/u/<user>``.
 
     Returns:
-        ``[{id, label, url}]`` in block order; empty when no panel declares one.
+        ``[{id, label, url}]`` in block order, an annotating entry with
+        ``annotates`` beside them; empty when no panel declares one.
     """
     found: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -296,6 +303,7 @@ def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str
             where = f"web.panels.{panel_id}.screens_sections"
             section = _mapping(entry)
             section_id, label, path = (section.get(key) for key in ("id", "label", "path"))
+            annotates = section.get("annotates")
             url = f"{outer_prefix}/panel/{panel_id}{path}"
             if (
                 not isinstance(section_id, str)
@@ -306,6 +314,7 @@ def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str
                 or not isinstance(path, str)
                 or not _SECTION_URL.fullmatch(path)
                 or not _SECTION_URL.fullmatch(url)
+                or not (annotates is None or annotates == _SECTION_ANNOTATES_DRAFTS)
             ):
                 logger.warning(
                     "No Screens section for %s entry %r: not one CANOPY takes", where, entry
@@ -320,7 +329,10 @@ def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str
                 )
                 continue
             seen.add(section_id)
-            found.append({"id": section_id, "label": label, "url": url})
+            found.append(
+                {"id": section_id, "label": label, "url": url}
+                | ({"annotates": annotates} if annotates else {})
+            )
     return found
 
 
