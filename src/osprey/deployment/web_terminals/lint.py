@@ -344,6 +344,7 @@ def lint_web_terminals(
     findings.extend(_check_auth_transport(root, web_terminals))
     findings.extend(_check_auth_oidc(root, web_terminals))
     findings.extend(_check_landing_names(web_terminals))
+    findings.extend(_check_landing_visibility(web_terminals))
     findings.extend(_check_landing_group_types(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
     findings.extend(_check_shared_card_duplicate_subject(web_terminals, users))
@@ -5062,6 +5063,47 @@ def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:
             )
         )
     return findings
+
+
+def _check_landing_visibility(web_terminals: dict[str, Any]) -> list[Finding]:
+    """A landing page behind sign-in needs a sign-in to stand behind.
+
+    ``landing.visibility: signed_in`` moves the landing page behind the auth
+    sidecar, which serves it only to a browser holding a session. Under
+    ``token`` and ``none`` no sidecar runs and nobody signs in, so the page
+    would have no server. The render reads the value as a literal
+    ``== "signed_in"``, so anything other than ``public`` or ``signed_in`` is
+    refused too: it would leave public a page the operator meant to hide.
+    """
+    landing = as_dict(web_terminals.get("landing"))
+    if "visibility" not in landing:
+        return []
+    where = "modules.web_terminals.landing.visibility"
+    value = landing["visibility"]
+    if value not in ("public", "signed_in"):
+        return [
+            Finding(
+                severity="error",
+                code="web_terminals.invalid_landing_visibility",
+                message=f"{where} is {value!r}; expected public or signed_in.",
+            )
+        ]
+    if value != "signed_in":
+        return []
+    ctx = _auth_context(web_terminals)
+    if ctx is None or ctx["walled"]:
+        return []
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.landing_signed_in_without_sign_in",
+            message=(
+                f"{where} is signed_in, but under auth.method: {ctx['auth_method']} nobody "
+                "signs in, so nothing could serve the page. Set visibility: public, or put "
+                "a login in front of the roster with auth.method: password or oidc."
+            ),
+        )
+    ]
 
 
 # --- authorization (role) checks ---------------------------------------------
