@@ -42,8 +42,8 @@ the per-channel limits, and at *asked* a human approval prompt.
 **May this session change the deployment it runs in?** That is a different
 capability altogether — the ability to rewrite the ``config.yml`` every terminal
 of this tier runs under, through the agent's ``setup_patch`` tool, the web
-Config panel, or the scaffold gallery's editors — or to reach it from a raw
-shell, through the terminal beside the agent. The preset's base profile
+Config panel, the scaffold gallery's editors, or the raw terminal, a shell
+beside the agent. The preset's base profile
 takes this away from every tier built on it, and hands it back to exactly one.
 
 Put the two side by side and the tiers name themselves:
