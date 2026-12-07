@@ -1,0 +1,10 @@
+# The engine packages this machine declares. The linac engine is a thin
+# plug-in; the transport kernel it calls is a separate, compiled package: C
+# built by meson-python, linked against GSL through pkg-config, its version
+# derived from VCS metadata by setuptools-scm.
+packages:
+  - path: engines/linac_kernel
+    system:
+      build: [gcc, libc6-dev, pkgconf, libgsl-dev]
+      run: [libgsl28]
+  - path: engines/linac_engine

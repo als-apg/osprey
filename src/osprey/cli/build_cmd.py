@@ -34,6 +34,7 @@ persistence (config overrides, convention artifacts, MCP servers) in
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import errno
 import json
@@ -102,6 +103,7 @@ from .build_injectors import (
     _inject_dispatch,
     _inject_gchat_bridge,
     _inject_limits_database,
+    _inject_model_solver,
     _inject_nextcloud_bridge,
     _inject_optimizer,
     _inject_optimizer_web,
@@ -140,8 +142,10 @@ if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
     from osprey.apps.manifest import AppManifest
     from osprey.apps.rules import LoginSelection
+    from osprey.deployment.engine_image import BoundEngines
     from osprey.facility.views.outputs import WrittenViews
     from osprey_facility.build import FacilityDocument
+    from osprey_facility.engine_packages import EngineDeclaration
     from osprey_facility.roots import FacilityRoots
 
     from .build_profile_model import BuildProfile
@@ -1225,7 +1229,10 @@ def _service_existence_errors(config: Mapping[str, Any], render_root: Path) -> l
 
 
 def _render_compose_files(
-    zones: _RenderZones, runtime_root: str | None = None, dev_mode: bool = False
+    zones: _RenderZones,
+    runtime_root: str | None = None,
+    dev_mode: bool = False,
+    declaration: EngineDeclaration | None = None,
 ) -> dict[str, Any] | None:
     """Render the deployment's compose files into the staged tree.
 
@@ -1268,6 +1275,9 @@ def _render_compose_files(
         dev_mode: ``--dev`` — stage a wheel from the local checkout into each
             service build context and emit the ``OSPREY_DEV`` build arg, so the
             images run this checkout instead of the pinned release.
+        declaration: The machine's engine declaration, staged into the VA build
+            context by the same producer the engine image is built from;
+            ``None`` stages nothing.
 
     Returns:
         The loaded config, for callers that need the deployment's identity;
@@ -1309,6 +1319,7 @@ def _render_compose_files(
             output_root=".",
             deployed_config_dir=BUILD_DIR_NAME,
             layer_root=str(zones.stage),
+            declaration=declaration,
         )
         # The web terminals' copy of the channel catalog, staged once for the
         # whole roster at build/web_terminals/channels.json, from the same
@@ -1486,6 +1497,13 @@ class _SharedRenderInputs(NamedTuple):
     before any render, so every render reads the same two roots. ``None``
     means the single tree ``facility/`` playing both roles, as for every
     deployment without ``machine:``.
+    """
+
+    engines: BoundEngines | None = None
+    """The declared engines this build bound, or ``None`` when none is declared.
+
+    Bound once, around the facility build and every render, so each render
+    writes the same engine record beside its facility file.
     """
 
     profile_overlays: tuple[Path, ...] = ()
@@ -2987,6 +3005,7 @@ def _render_project(
             built_databases=shared.views_built_databases,
             views_written=shared.views_written,
             content_dir=_content_dir(facility_roots),
+            engines=shared.engines,
         )
         progress("  ✓ Wrote the facility file and its views")
 
@@ -4256,6 +4275,7 @@ def _build_repo(
     skip_deps: bool,
     runtime_root: str | None,
     dev: bool = False,
+    force_engine_build: bool = False,
 ) -> None:
     """Render a deployment repo's ``build/`` zone from its ``profile.yml``.
 
@@ -4289,6 +4309,9 @@ def _build_repo(
         dev: ``--dev`` — render a dev build: each service build context gets a
             wheel from the local checkout and the ``OSPREY_DEV`` build arg, so
             the images run this checkout instead of the pinned release.
+        force_engine_build: ``--force-engine-build`` — build the engine image
+            of a declaring deployment even where a registry or prebuilt one
+            would be pulled; ``OSPREY_FORCE_ENGINE_BUILD=1`` says the same.
 
     Raises:
         click.Abort: On any failure, a layer that will not resolve
@@ -4352,6 +4375,9 @@ def _build_repo(
     # Known once the profile names the deployment, below.
     zones: _RenderZones | None = None
     name = ""
+    # The declared engines' route, bound from before the facility build until
+    # after the swap, and unbound however the build ends.
+    engine_scope = contextlib.ExitStack()
 
     try:
         # A mirror file at a path the facility build writes is its own one-line
@@ -4402,6 +4428,18 @@ def _build_repo(
         # paths: before any output directory exists or a lifecycle step runs.
         facility_roots = build_profile.resolved_facility_roots(repo_root)
         refuse_retired_layout(repo_root, facility_roots)
+
+        # The engine packages the machine declares, judged statically before
+        # anything touches a container runtime: the declaration's own
+        # refusals, a declared wheel the VA image cannot install, and a local
+        # dependency registering an engine. Nothing declared, nothing judged.
+        from osprey_facility.engine_packages import read_declaration
+
+        from .build_environment import refuse_declared_engine_inputs
+
+        refuse_declared_engine_inputs(
+            build_profile, read_declaration(facility_roots.machine), repo_root
+        )
 
         # The deployment's name is the profile's: every host-visible name — the
         # compose project, volumes, image tags, each render — derives
@@ -4599,6 +4637,22 @@ def _build_repo(
             raise restated_stop
         content_dir = _content_dir(facility_roots)
         facility_sha256 = facility_digest(facility_roots.machine, content_dir=content_dir)
+        # The declared engines, reached in the engine image for the facility
+        # build and every render up to the swap: the one engine runtime. With
+        # nothing declared this binds nothing and calls no container runtime.
+        from osprey.deployment.engine_image import FORCE_ENGINE_BUILD_ENV, bind_declared_engines
+
+        engines = engine_scope.enter_context(
+            bind_declared_engines(
+                repo_root,
+                build_profile,
+                facility_roots,
+                project_name=name,
+                dev_mode=dev,
+                force_build=force_engine_build
+                or os.environ.get(FORCE_ENGINE_BUILD_ENV, "").strip() == "1",
+            )
+        )
         facility, facility_warnings = build_facility_with_warnings(
             facility_roots.machine,
             project_name=name,
@@ -4684,6 +4738,21 @@ def _build_repo(
                 recorded = zones.build_dir / "pyproject.toml"
                 if recorded.is_file():
                     shutil.copy2(recorded, zones.stage / "pyproject.toml")
+                # An index dependency registering an engine is known only once
+                # resolved: the venv answers which engines it registers.
+                if engines is not None:
+                    from osprey.deployment.wheel_build import (
+                        refuse_dependency_engines_installed,
+                    )
+
+                    refuse_dependency_engines_installed(
+                        zones.build_dir / ".venv" / "bin" / "python", engines.engines
+                    )
+        elif engines is not None:
+            output.note(
+                "⚠ --skip-deps: the project's index dependencies were not installed, so "
+                "none was checked for a simulation engine beside the declared ones."
+            )
 
         shared = _SharedRenderInputs(
             repo_root=repo_root,
@@ -4701,6 +4770,7 @@ def _build_repo(
             facility=facility,
             facility_sha256=facility_sha256,
             facility_roots=facility_roots,
+            engines=engines,
             profile_overlays=profile_overlays,
             applications=applications,
             deployment_packages=deployment_packages,
@@ -4757,6 +4827,23 @@ def _build_repo(
             # Advisory: the build is sound, half the reports go upstream.
             for advisory in feedback_owner_advisories(rendered):
                 output.note(f"⚠ {advisory}")
+            # A served model on a declared engine needs the virtual
+            # accelerator's image; a target that runs the simulator in process
+            # cannot serve it. Judged on the rendered config and the facility
+            # records, before any other render.
+            if engines is not None:
+                from osprey_facility.records import FacilityRecords
+
+                from .build_profile_deploy import declared_engine_serving_errors
+
+                serving_errors = declared_engine_serving_errors(
+                    rendered, FacilityRecords(facility), engines.engines
+                )
+                if serving_errors:
+                    raise BuildProfileError(
+                        "Declared engines cannot be served in process:\n  - "
+                        + "\n  - ".join(serving_errors)
+                    )
             if build_profile.deploy_services:
                 shared = shared._replace(host_config=rendered)
                 # The one render that has `deployed_services` in hand, so the
@@ -4818,7 +4905,12 @@ def _build_repo(
                 # spelling is still told apart from the one this build makes.
                 _carry_host_identity_dirs(zones.repo_root, rendered)
 
-            config = _render_compose_files(zones, runtime_root, dev_mode=dev)
+            config = _render_compose_files(
+                zones,
+                runtime_root,
+                dev_mode=dev,
+                declaration=engines.declaration if engines is not None else None,
+            )
             phase.step("compose files")
 
             # The copies the images are built from — the deployment's and one per
@@ -4884,6 +4976,12 @@ def _build_repo(
             ],
         )
         _swap_in_render(zones)
+        # The served tag moves to the engine image only now, with the render
+        # that records it in place: a build refused before here leaves it.
+        if engines is not None:
+            from osprey.deployment.engine_image import promote_engine_image
+
+            promote_engine_image(engines.image)
 
     except click.Abort:
         raise
@@ -4932,6 +5030,7 @@ def _build_repo(
         logger.debug(traceback.format_exc())
         raise click.Abort() from e
     finally:
+        engine_scope.close()
         # The staging tree never outlives the build that made it, however that
         # build ended. A successful swap has already moved it; anything left
         # here is the debris of one that did not.
@@ -5685,11 +5784,26 @@ def _inject_services(
     # Follows the config rather than a profile block: channel_directory.fleet.
     if _inject_server_fleet(project_path):
         injected.append("server fleet")
+    # Must follow the VA injector, for the recorder's reason: the solver runs
+    # the VA image and is wired only beside a deployed virtual accelerator.
+    declares_engines = build_profile.virtual_accelerator is not None and _declares_engines(
+        build_profile, profile_dir
+    )
+    if _inject_model_solver(project_path, declares_engines=declares_engines):
+        injected.append("model solver")
 
     _declare_bundled_host_bindings(
         project_path, profile_dir, {**(build_profile.services or {}), **app_services}
     )
     return injected
+
+
+def _declares_engines(build_profile: Any, profile_dir: Path) -> bool:
+    """Whether the deployment's machine root declares engine packages."""
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    machine: Path = build_profile.resolved_facility_roots(profile_dir).machine
+    return (machine / DECLARATION_FILE).is_file()
 
 
 @click.command()
@@ -5713,6 +5827,13 @@ def _inject_services(
     help="Render a dev build: bake the local osprey checkout into the service "
     "images instead of the published release.",
 )
+@click.option(
+    "--force-engine-build",
+    is_flag=True,
+    help="Build the virtual accelerator image carrying the declared engine packages "
+    "even where a registry or prebuilt image would be pulled "
+    "(also OSPREY_FORCE_ENGINE_BUILD=1).",
+)
 @repo_option
 def build(
     stream: bool,
@@ -5720,6 +5841,7 @@ def build(
     skip_deps: bool,
     runtime_root: str | None,
     dev: bool,
+    force_engine_build: bool,
     repo: Path | None,
 ) -> None:
     """Render this deployment repo's build/ from its profile.
@@ -5737,6 +5859,12 @@ def build(
 
     Renders files, never containers: rebuild while the stack is up and the
     change takes effect at the next `osprey up` or `osprey restart`.
+
+    A machine that declares engine packages in simulation/engines.yaml is the
+    exception: the build builds the virtual accelerator image carrying them
+    (or pulls the one the profile names) and runs every engine call inside it,
+    so it needs the container runtime. The declared packages are code from the
+    facility tree, compiled and run on this host.
 
     Examples:
 
@@ -5774,6 +5902,7 @@ def build(
             skip_deps=skip_deps,
             runtime_root=runtime_root,
             dev=dev,
+            force_engine_build=force_engine_build,
         )
         if owns_card:
             # Resolved again rather than returned: `_build_repo` derives the

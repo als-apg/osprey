@@ -1565,6 +1565,10 @@ default. One row per image:
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
      - ``<project>-va``
+   * - model_solver
+     - ``OSPREY_VA_IMAGE``
+     - ``services.virtual_accelerator.image``
+     - ``<project>-va``
    * - qmd
      - ``OSPREY_QMD_IMAGE``
      - ``services.qmd.image``
@@ -1598,6 +1602,30 @@ the history page's origin, a second server of the web tier on its own port:
 default), or ``modules.web_terminals.history_origin``, the address stated
 verbatim beside ``modules.web_terminals.external_origin`` when a load balancer
 is what browsers reach. The two must share a host.
+
+.. _config-model-solver:
+
+``model_solver`` runs the virtual accelerator's image and has no image key of
+its own: it answers model requests on the engine packages a machine declares
+in ``simulation/engines.yaml`` (:ref:`machine-repository-engine-packages`),
+which are installed in that image only. The build writes its block when the
+deployment declares engine packages and deploys the virtual accelerator.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Key
+     - Meaning
+   * - ``services.model_solver``
+     - Written by the build; never declared in a profile.
+   * - ``services.model_solver.path``
+     - The service directory, ``./services/model_solver``. Written by the
+       build.
+   * - ``services.model_solver.port``
+     - The port the solver listens on, published on the host's loopback only.
+       Default: the ``model_solver`` slot of the port layout
+       (:ref:`reference-ports`); a value you set under ``config:`` is kept.
 
 .. _deployment-image-axes:
 

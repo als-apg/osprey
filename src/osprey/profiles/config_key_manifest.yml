@@ -1071,6 +1071,27 @@ keys:
     default_note: osprey_images.worker — the server fleet service runs the worker image
   services.server_fleet.network: {rendered: false, evidence: 'set on_host = \(svc\.network \| default\(.bridge., true\)\) == .host.', default: bridge}
   services.server_fleet.mounts: {rendered: false, evidence: 'for mount in svc\.mounts \| default\(\[\], true\)', default: [], note: "Host paths bound read-only into the server fleet service for its roster sources; a list of {source, target}", path: {exempt: 'already-confined (bound read-only into the fleet container; a source exposing a protected path is refused at deploy)'}}
+  # The model solver: written by the build exactly when the deployment declares
+  # engine packages and deploys the virtual accelerator. No shipped preset
+  # declares one, so the guard's demo render never writes the block and each
+  # key keeps `rendered: false`. It has no image key of its own: it runs the
+  # virtual accelerator's image, elected as the VA's first instance's is.
+  services.model_solver:
+    rendered: false
+    evidence: 'set svc = \(services \| default\(\{\}, true\)\)\.model_solver'
+    default: null
+    note: "Written by the build exactly when simulation/engines.yaml declares engine packages and the virtual accelerator is deployed; the model solver"
+  services.model_solver.path:
+    rendered: false
+    evidence: 'service_config\["path"\]'
+    default: no-fallback
+    default_note: "the compose generator indexes service_config['path'] and raises when absent; the model solver injector writes ./services/model_solver"
+    path: protect
+  services.model_solver.port:
+    rendered: false
+    evidence: 'PortSlot\("model_solver", 85'
+    default: derived
+    default_note: the layout's model_solver slot at this deployment's port base
   services.virtual_accelerator: {evidence: 'set svc = services\[instance_key\]', default: null}
   services.virtual_accelerator.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the VA injector writes ./services/virtual_accelerator", path: protect}
   services.virtual_accelerator.port: {evidence: 'dotted_get\(config, "services\.virtual_accelerator\.port"\) or DEFAULT_VA_PORT', default: derived, default_note: the virtual accelerator's Channel Access default port}

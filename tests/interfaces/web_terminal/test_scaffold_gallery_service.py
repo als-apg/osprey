@@ -13,7 +13,8 @@ import pytest
 import yaml
 
 from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
-from osprey.cli.profile_conventions import NOT_PROJECT_RELATIVE_CHANNEL
+from osprey.cli.profile_conventions import CONTEXT_RULE_PATH, NOT_PROJECT_RELATIVE_CHANNEL
+from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces.web_terminal import ownership as ownership_module
 from osprey.interfaces.web_terminal.ownership import (
     OwnershipMode,
@@ -817,6 +818,48 @@ class TestScanUntracked:
 
         names = [u["canonical_name"] for u in service.scan_untracked()]
         assert [n for n in names if n.startswith("skills/")] == []
+
+
+class TestSeededContextRule:
+    """The context web-terminal seeding writes shows as what it is.
+
+    Not an orphan to adopt or delete, and not hidden: one read-only card
+    naming the profile files it comes from, whose content the panel can show.
+    """
+
+    @pytest.fixture()
+    def seeded(self, project_dir) -> Path:
+        rule = project_dir / CONTEXT_RULE_PATH
+        rule.parent.mkdir(parents=True, exist_ok=True)
+        rule.write_text("# Web Terminal Context\n\nBeam is on.\n", encoding="utf-8")
+        return rule
+
+    @pytest.mark.usefixtures("seeded")
+    def test_it_is_listed_once_read_only_and_not_untracked(self, service):
+        cards = [a for a in service.list_artifacts() if a["output_path"] == CONTEXT_RULE_PATH]
+        assert len(cards) == 1
+        card = cards[0]
+        assert card["name"] == "rules/web-terminal-context"
+        assert card["read_only"] is True
+        assert card["status"] != "user-owned"
+        assert "agent/context/base.md" in card["description"]
+        assert "extra.md" in card["description"]
+        assert "rules/web-terminal-context" not in [
+            u["canonical_name"] for u in service.scan_untracked()
+        ]
+
+    @pytest.mark.usefixtures("seeded")
+    def test_its_content_is_readable(self, service):
+        content = service.get_content("rules/web-terminal-context")
+        assert content["content"] == "# Web Terminal Context\n\nBeam is on.\n"
+
+    def test_no_card_when_nothing_was_seeded(self, service):
+        assert not [a for a in service.list_artifacts() if a["output_path"] == CONTEXT_RULE_PATH]
+
+    def test_a_save_is_refused(self, service, seeded):
+        with pytest.raises(ScaffoldClaimError, match="Nothing was written"):
+            service.save_override("rules/web-terminal-context", "# Mine\n")
+        assert seeded.read_text(encoding="utf-8") == "# Web Terminal Context\n\nBeam is on.\n"
 
 
 class TestRegisterUntracked:

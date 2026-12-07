@@ -325,9 +325,10 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 
 **Any other backend is a plug-in.** A surrogate, Cheetah or Bmad is a different
 ``LUMEModel``, so it arrives as an engine module registered under that group,
-whose ``build(model, wiring, deck, settings, active=...)`` returns it. The image
-the facility builds installs the plug-in beside OSPREY; the entrypoint stays
-the shipped one.
+whose ``build(model, wiring, deck, settings, active=...)`` returns it. The
+machine declares the package that carries it in ``simulation/engines.yaml``
+(:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
+into the virtual accelerator's image; the entrypoint stays the shipped one.
 
 Either way the serving layer does not change. Each variable is named for the
 channel address its wiring record claims before the engine sees it, so a

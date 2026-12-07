@@ -448,6 +448,10 @@ a build whose output runs somewhere other than where it was made.
 ``--dev`` — Render a dev build: bake the local osprey checkout into the service
 images instead of the published release. ``osprey up --dev`` starts it.
 
+``--force-engine-build`` — Build the virtual-accelerator image carrying the
+declared engine packages even where a registry or prebuilt one would be pulled
+(also ``OSPREY_FORCE_ENGINE_BUILD=1``).
+
 ``--repo DIRECTORY`` — Deployment repository to act on (default: the nearest
 ``profile.yml`` at or above the working directory).
 

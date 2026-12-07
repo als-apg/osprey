@@ -3318,7 +3318,22 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
     # Derived by the production producer from the same (possibly overridden)
     # ``deployment`` block, so a test that moves the bind moves the dial too.
     ctx.setdefault("osprey_host_dial_address", _host_dial_address(ctx))
+    # The VA image identity the generator injects, derived from this context's
+    # own facts (after the overrides, for the same reason as the two above).
+    ctx.setdefault("va_image", _va_image_for_context(ctx, project_name))
     return template.render(**ctx)
+
+
+def _va_image_for_context(ctx: dict[str, Any], project_name: str) -> Any:
+    """The ``va_image`` ``_inject_project_metadata`` derives, for a hand-built ctx."""
+    from osprey.deployment.engine_image import va_image_identity_from_config
+
+    return va_image_identity_from_config(
+        {"project_name": project_name, "services": ctx["services"]},
+        dev_wheel_staged=bool(ctx.get("dev_mode")),
+        site_build_args=ctx.get("site_image_build_args") or {},
+        osprey_version=str(ctx["osprey_version"]),
+    )
 
 
 # (template rel-path, compose service key, expected container_name suffix, render overrides)

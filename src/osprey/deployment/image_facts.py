@@ -17,6 +17,11 @@ import platform
 #: service images name their own base in their Dockerfiles.
 IMAGE_PYTHON = (3, 12)
 
+#: The ``python:<major>.<minor>-slim`` the virtual-accelerator image
+#: (``templates/services/virtual_accelerator/Dockerfile``) is built from: the image
+#: a declared engine package installs into, which is not the project image.
+VA_IMAGE_PYTHON = (3, 11)
+
 #: The values ``images.platform`` accepts.
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
 

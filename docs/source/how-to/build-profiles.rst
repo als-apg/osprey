@@ -339,8 +339,11 @@ Three layers stack, in this order:
   baseline is in your repository from the first minute, where you can read and
   edit it.
 - **each operator's ``extra.md``.** At seed time the baseline and that user's
-  ``agent/context/<user>/extra.md`` are concatenated, and the result
-  becomes their ``CLAUDE.md``.
+  ``agent/context/<user>/extra.md`` are concatenated and written into their
+  terminal's project as ``.claude/rules/web-terminal-context.md``, which every
+  session in that terminal loads; a plain CLI session does not. The name is
+  reserved, so a build refuses a profile rule of that name. The settings
+  drawer shows the file read-only: edit ``base.md`` or ``extra.md`` instead.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -1061,6 +1064,10 @@ to ``profile.yml`` and renders the whole ``build/`` zone from it.
    * - ``--dev``
      - Render a dev build: bake the local OSPREY checkout into the service
        images instead of the published release.
+   * - ``--force-engine-build``
+     - Build the virtual-accelerator image carrying the declared engine
+       packages even where a registry or prebuilt one would be pulled (also
+       ``OSPREY_FORCE_ENGINE_BUILD=1``).
    * - ``--repo DIRECTORY``
      - Deployment repository to act on (default: the nearest ``profile.yml``
        at or above the working directory).
