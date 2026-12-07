@@ -367,6 +367,7 @@ va_archiver:
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none
+  memory: 2g                         # the store container's memory limit
   username: osprey                   # user the agent connects as
   auth_database: admin               # database that user authenticates against
   password_env: MONGO_ROOT_PASSWORD  # variable naming that user's password
