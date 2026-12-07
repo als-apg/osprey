@@ -391,16 +391,23 @@ BROWSER_ENGINES: tuple[str, ...] = ("chromium", "webkit")
 #: copy comes to be written. ``test_shared_tour_seam_contract.py`` is what
 #: keeps the count at one.
 #:
-#: A browser test that wants the invite opts out in its own page-level init
-#: script, which runs after the context's, by putting back the reader this one
-#: parked on ``Storage.prototype.getItem.osprey_real``. Clearing the key is not
-#: enough on its own: while the wrapper is installed it answers for the key
-#: whatever storage holds.
+#: A browser test that wants the invite opts out by adding :data:`OFFER_TOUR`
+#: as a page-level init script, which runs after the context's. Clearing the
+#: key is not enough on its own: while the wrapper is installed it answers for
+#: the key whatever storage holds. So the seed parks the real reader on
+#: ``Storage.prototype.getItem.osprey_real``, and on ``osprey_seeded`` the key
+#: it wrote on this load — or ``null`` when the key was already there, because
+#: then the page itself wrote it on an earlier load and taking it back would
+#: undo a dismissal the test is about.
 _DISMISS_TOUR = """
 (function () {
   var BASE = 'osprey-tour-dismissed-v2';
   var SCOPED = BASE + '--';
-  try { localStorage.setItem(BASE, '1'); } catch (e) {}
+  var seeded = null;
+  try {
+    if (localStorage.getItem(BASE) === null) seeded = BASE;
+    localStorage.setItem(BASE, '1');
+  } catch (e) {}
   var read = Storage.prototype.getItem;
   var wrapper = function (key) {
     var name = String(key);
@@ -408,7 +415,23 @@ _DISMISS_TOUR = """
     return mine ? '1' : read.call(this, key);
   };
   wrapper.osprey_real = read;
+  wrapper.osprey_seeded = seeded;
   Storage.prototype.getItem = wrapper;
+})();
+"""
+
+#: The opt-out: a page-level init script for the browser test whose subject is
+#: the invite. It undoes :data:`_DISMISS_TOUR` on every load — the real reader
+#: goes back, and the write the seed made on this load is taken back — so the
+#: page starts each load with exactly the dismissal state it wrote itself.
+OFFER_TOUR = """
+(function () {
+  var wrapper = Storage.prototype.getItem;
+  if (!wrapper.osprey_real) return;
+  Storage.prototype.getItem = wrapper.osprey_real;
+  try {
+    if (wrapper.osprey_seeded) localStorage.removeItem(wrapper.osprey_seeded);
+  } catch (e) {}
 })();
 """
 

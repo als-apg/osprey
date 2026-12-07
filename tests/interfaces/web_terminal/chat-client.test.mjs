@@ -945,3 +945,92 @@ describe('followChat', () => {
     expect(signals[1].aborted).toBe(true);
   });
 });
+
+describe('the queue', () => {
+  const item = { id: 'm-1', text: 'and the tunes?', state: 'queued' };
+
+  test('a prompt the server queued behind a running turn is reported, then the send closes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse({ queued: item }, { status: 202 }))
+    );
+    const { events, handlers, onClose, onError } = collector();
+    const onQueued = vi.fn();
+
+    chat.sendPrompt('c', 'and the tunes?', { ...handlers, onQueued });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+    expect(onQueued).toHaveBeenCalledWith(item);
+    expect(events).toEqual([]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  test('queuePrompt asks for the queue alone and returns the queued message', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ queued: item }, { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(chat.queuePrompt('c-1', 'and the tunes?')).resolves.toEqual(item);
+
+    expect(firstUrl(fetchMock)).toBe('/api/chat?stream=true');
+    expect(JSON.parse(firstInit(fetchMock).body)).toEqual({
+      prompt: 'and the tunes?',
+      chat_id: 'c-1',
+      queue_only: true,
+    });
+  });
+
+  test('queuePrompt rejects with the refusal slug when no turn runs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ detail: { error: 'no_turn_running' } }, { ok: false, status: 409 })
+      )
+    );
+
+    await expect(chat.queuePrompt('c', 'x')).rejects.toMatchObject({
+      status: 409,
+      slug: 'no_turn_running',
+    });
+  });
+
+  test('fetchQueue returns the queue, oldest first', async () => {
+    const held = { id: 'm-2', text: 'second', state: 'held' };
+    const fetchMock = vi.fn(async () => jsonResponse({ items: [item, held] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(chat.fetchQueue('chat/1')).resolves.toEqual([item, held]);
+    expect(firstUrl(fetchMock)).toBe('/api/chat/chat%2F1/queue');
+  });
+
+  test('takeBackQueued deletes the one message and returns it', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ item }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(chat.takeBackQueued('chat/1', 'm/1')).resolves.toEqual(item);
+    expect(fetchMock).toHaveBeenCalledWith('/api/chat/chat%2F1/queue/m%2F1', { method: 'DELETE' });
+  });
+
+  test('takeBackQueued rejects with not_queued once the agent has the message', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ detail: { error: 'not_queued' } }, { ok: false, status: 404 })
+      )
+    );
+
+    await expect(chat.takeBackQueued('c', 'm-1')).rejects.toMatchObject({
+      status: 404,
+      slug: 'not_queued',
+    });
+  });
+
+  test('interrupt asks for the queue to be answered next only when told to', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 204, statusText: 'No Content' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await chat.interrupt('c', { sendQueued: true });
+
+    expect(firstUrl(fetchMock)).toBe('/api/chat/c/interrupt');
+    expect(JSON.parse(firstInit(fetchMock).body)).toEqual({ send_queued: true });
+  });
+});

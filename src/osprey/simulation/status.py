@@ -86,9 +86,17 @@ async def target_model_statuses(
         Each model's status text, by model name.
     """
     from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
+    from osprey_connectors.honesty import target_section
     from osprey_connectors.simulation import model_status, read_model_status
+    from osprey_connectors.types import resolve_control_system_type, resolve_target
 
     register_builtin_connectors()
+    # The factory builds the type the section names, so a target of another
+    # type is handed the section with that type in place of the baseline's.
+    if target is not None:
+        connector_type = resolve_target(section, target)
+        if resolve_control_system_type(section) != connector_type:
+            section = target_section(section, connector_type)
     connector = await ConnectorFactory.create_control_system_connector(
         section, control_target=target
     )

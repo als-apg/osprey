@@ -195,7 +195,7 @@ SIDECAR_PANELS: dict[str, SidecarPanel] = {
     CANOPY_PANEL_ID: SidecarPanel(
         "CANOPY, the operator GUI: machine screens and Trace",
         "osprey.integrations.canopy.sidecar:CanopySidecar",
-        label="CANOPY",
+        label="SCREENS",
         icon="layers",
         description="Machine screens and Trace, which the agent reads and authors",
         health_endpoint="/health",

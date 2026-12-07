@@ -40,6 +40,9 @@ DEFAULT_VALUE_TYPE = "float"
 DEFAULT_BOOL_OPTIONS = ("FALSE", "TRUE")
 #: The value type of a channel that carries a flat ``list[float]`` trace.
 _WAVEFORM = "waveform"
+#: The bytes of text a ``string`` channel without ``shape`` holds: a string
+#: record or field holds 40, the last of them the terminator.
+_SHORT_TEXT_BYTES = 39
 
 #: A channel value in its stored representation.
 StoredValue: TypeAlias = float | int | str | list[float]
@@ -115,6 +118,29 @@ def channel_labels(channel: ChannelRecord | Mapping[str, Sequence[str] | None]) 
         The record's ``options``, or :data:`DEFAULT_BOOL_OPTIONS` without them.
     """
     return list(channel.get("options") or DEFAULT_BOOL_OPTIONS)
+
+
+def _text_bytes(shape: Sequence[int] | None) -> int:
+    """The bytes of text a ``string`` channel holds.
+
+    A ``string`` channel is short text, as a string record or field is. One
+    that states ``shape`` is long text: a character array of that many
+    elements, the last of them the terminator.
+
+    Args:
+        shape: The channel's ``shape``, or ``None`` for short text.
+
+    Returns:
+        39 for short text, or one less than the stated length.
+
+    Raises:
+        ValueError: ``shape`` is not one int above 0.
+    """
+    if shape is None:
+        return _SHORT_TEXT_BYTES
+    if len(shape) != 1 or type(shape[0]) is not int or shape[0] <= 0:
+        raise ValueError("value_type string takes shape as one int above 0 (its length)")
+    return shape[0] - 1
 
 
 def _size(shape: Sequence[int] | None) -> int:
@@ -193,7 +219,9 @@ def coerce(
         value_type: One of :data:`_VALUE_TYPES`; ``None`` means ``float``.
         options: The labels of a ``bool`` or ``enum`` channel; a ``bool``
             without options uses :data:`DEFAULT_BOOL_OPTIONS`.
-        shape: The dimensions of a ``waveform`` channel.
+        shape: The dimensions of a ``waveform`` channel, or the length of a
+            long-text ``string`` channel; a ``string`` channel without it
+            is short text.
 
     Returns:
         The coerced value in its stored representation.
@@ -218,9 +246,16 @@ def coerce(
     if value_type in LABELLED_TYPES:
         return _coerce_label(value, value_type, _labels(value_type, options))
     if value_type == "string":
-        if isinstance(value, str):
-            return value
-        raise _refuse(value, value_type, "expected a str")
+        if not isinstance(value, str):
+            raise _refuse(value, value_type, "expected a str")
+        held, limit = len(value.encode()), _text_bytes(shape)
+        if held > limit:
+            # A text that does not fit is refused whole; no part of it is held.
+            kind = "a short text" if shape is None else f"a text of shape {list(shape)}"
+            raise _refuse(
+                value, value_type, f"expected at most {limit} bytes for {kind}, got {held}"
+            )
+        return value
     if value_type == "waveform":
         size = _size(shape)
         if not isinstance(value, (list, tuple)):

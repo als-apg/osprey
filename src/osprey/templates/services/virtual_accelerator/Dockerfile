@@ -24,6 +24,12 @@
 #     (the primer only covers the *released* extra set, and `pip check` cannot
 #     see missing extras); the second install is a fast, deps-free
 #     force-reinstall without the extra. With no wheel staged it is a no-op.
+#   * engine-packages layer — when the facility declares engine packages
+#     (simulation/engines.yaml), the build context carries them in
+#     engine-packages/; the engine-build stage compiles them against what the
+#     image carries, and this layer, after the wheel overlay, installs them
+#     without changing anything the image carries. With nothing staged it is a
+#     no-op.
 #   * source builds — `osprey up --dev` also stages osprey-lock-constraints.txt,
 #     the checkout's uv.lock exported as constraints. With it present the deps
 #     layer primes no release, and every install layer holds each third-party
@@ -190,17 +196,20 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         exit 1 ;; \
     esac
 
-# ── final image ──────────────────────────────────────────────────────────────
-# The final image starts again from the Python base and repeats va-base's steps
-# word for word, rather than building `FROM va-base`. That is what lets the deps
-# layer below be the one every other Python service image builds: BuildKit keys
-# a RUN in a stage built on an earlier stage differently from the same RUN in a
+# ── runtime stage ────────────────────────────────────────────────────────────
+# The image's dependency layers. The final image is this stage with the engine
+# packages on top; engine-pins reads what it installs.
+#
+# It starts again from the Python base and repeats va-base's steps word for
+# word, rather than building `FROM va-base`. That is what lets the deps layer
+# below be the one every other Python service image builds: BuildKit keys a RUN
+# in a stage built on an earlier stage differently from the same RUN in a
 # single-stage recipe once that earlier stage sets an ENV (va-base sets the CA
-# variables), so a `FROM va-base` final stage would install the framework a
-# second time however identical its instructions are. The steps below are the
-# bluesky recipe's, and the shared-deps test holds them to it; va-base keeps them
-# for the native-wheels builder stage, where nothing is shared.
-FROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim
+# variables), so a `FROM va-base` stage would install the framework a second
+# time however identical its instructions are. The steps below are the bluesky
+# recipe's, and the shared-deps test holds them to it; va-base keeps them for
+# the builder stages, where nothing is shared.
+FROM ${OSPREY_BASE_REGISTRY}/library/python:3.11-slim AS va-runtime
 WORKDIR /app
 ARG OSPREY_SITE_CA=""
 COPY .osprey-layer-anchor *.cr[t] *.pe[m] /tmp/ca-ctx/
@@ -418,6 +427,186 @@ RUN --mount=type=cache,target=/root/.cache/pip \
         && pip check ; \
     fi \
     && rm -rf /tmp/ctx
+
+# ── engine pins ──────────────────────────────────────────────────────────────
+# What the image carries once every dependency layer above has run — the
+# released or lock-held framework, its extra, and on a dev build the overlay's
+# dependencies — as `name==version`, one per line, sorted, in carried-pins.txt.
+# It is the engine-build stage's build constraint, so a compiled engine package
+# builds against exactly the numpy (and every other ABI) this image carries.
+# OSPREY's own distributions are left out, and so are the installer's tools
+# (pip, setuptools, wheel): neither is an ABI an engine compiles against, and
+# OSPREY's version moves with every release and every dev build, which would
+# recompile an unchanged declaration each time. engine-build takes the file by
+# content, so a framework change that leaves it the same is a cache hit there.
+FROM va-runtime AS engine-pins
+RUN python -c 'import re; from importlib.metadata import distributions; pins = {re.sub(r"[-_.]+", "-", d.metadata["Name"]).lower(): d.version for d in distributions()}; own = re.compile(r"(osprey-.+|pip|setuptools|wheel)"); print("".join(sorted(f"{name}=={version}\n" for name, version in pins.items() if not own.fullmatch(name))), end="")' \
+    > /carried-pins.txt
+
+# ── engine build ─────────────────────────────────────────────────────────────
+# Builds the declared engine packages into wheels, in a builder stage whose
+# toolchain never ships. Its inputs are the staged engine-packages/ directory
+# and carried-pins.txt (plus va-base and the site's package-index settings),
+# so an OSPREY release or dev build that leaves the carried pins unchanged
+# never recompiles an unchanged declaration; it declares no OSPREY_VERSION for
+# the same reason. engine-packages/ (see osprey.deployment.engine_context):
+#   declaration.json  every declared package: its form, spec and Debian
+#                     `system` packages; a path package also its distribution
+#                     name, version and source directory under src/, a wheel
+#                     its file under wheels/
+#   exclude-newer     the upload-time cutoff (RFC 3339, UTC)
+#   digest            the declaration digest
+# The anchored glob copies the directory's contents and matches only the
+# anchor when nothing is staged; the RUN then only leaves an empty
+# /engine-out/wheels.
+#
+# With a declaration it installs build-essential, python3-dev and every
+# package's `system.build`, then `uv build --wheel` builds each path package
+# into /engine-out/wheels with the carried pins as build constraints. Every
+# build requirement is held to the cutoff, except the carried distributions,
+# each exempted by name, so a carried release newer than the cutoff is still
+# the one the build uses. A path package's version, resolved on the host, is
+# handed to its build both as SETUPTOOLS_SCM_PRETEND_VERSION_FOR_<NAME> (the
+# name normalised as setuptools-scm does), which setuptools-scm reads, and as
+# the generic SETUPTOOLS_SCM_PRETEND_VERSION, which hatch-vcs and meson
+# projects versioned through setuptools-scm read, as they ask setuptools-scm
+# for a version without naming the distribution. Each `uv build` builds one
+# package, so the generic variable reaches that package alone; the build
+# context has no VCS metadata to read a version from.
+# Declared wheels are copied as they are. declaration.json, exclude-newer and
+# digest go to /engine-out beside the wheels, for the install layer.
+FROM va-base AS engine-build
+ARG PIP_NO_PROXY=""
+ARG PIP_INDEX_URL=""
+ARG PIP_EXTRA_INDEX_URL=""
+RUN mkdir -p /engine-out/wheels
+COPY .osprey-layer-anchor engine-package[s] /tmp/engine-ctx/
+COPY --from=engine-pins /carried-pins.txt /tmp/engine-pins/carried-pins.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
+    [ -z "$PIP_NO_PROXY" ] || export NO_PROXY="$PIP_NO_PROXY" no_proxy="$PIP_NO_PROXY"; \
+    set -e; \
+    ctx=/tmp/engine-ctx; out=/engine-out; \
+    if [ -f "$ctx/declaration.json" ]; then \
+        python -c 'import json, sys; packages = json.load(open(sys.argv[1]))["packages"]; print(" ".join(sorted({name for p in packages for name in p["system"]["build"]})))' \
+            "$ctx/declaration.json" > /tmp/engine-system; \
+        python -c 'import json, re, sys; [print("SETUPTOOLS_SCM_PRETEND_VERSION" + ("_FOR_" + re.sub(r"[-_.]+", "_", p["name"]).upper() if p.get("name") else ""), p["version"], p["src"]) for p in json.load(open(sys.argv[1]))["packages"] if p["form"] == "path"]' \
+            "$ctx/declaration.json" > /tmp/engine-paths; \
+        python -c 'import json, sys; [print(p["file"]) for p in json.load(open(sys.argv[1]))["packages"] if p["form"] == "wheel"]' \
+            "$ctx/declaration.json" > /tmp/engine-wheel-files; \
+        apt-get update; \
+        apt-get install -y --no-install-recommends build-essential python3-dev $(cat /tmp/engine-system); \
+        { cat /tmp/engine-pins/carried-pins.txt; printf 'setuptools-dso>=2.12.4\n'; } > /tmp/engine-build-constraints.txt; \
+        cutoff="$(cat "$ctx/exclude-newer")"; \
+        exempt="$(sed -n 's/^\([^=]*\)==.*/--exclude-newer-package \1=false/p' /tmp/engine-pins/carried-pins.txt)"; \
+        export UV_SYSTEM_PYTHON=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_INDEX_STRATEGY=unsafe-best-match; \
+        [ -z "$PIP_INDEX_URL" ] || export UV_DEFAULT_INDEX="$PIP_INDEX_URL"; \
+        [ -z "$PIP_EXTRA_INDEX_URL" ] || export UV_INDEX="$PIP_EXTRA_INDEX_URL"; \
+        pip install "uv==0.13.7"; \
+        while read -r pretend version src; do \
+            echo "Building engine package $src at $version"; \
+            env "$pretend=$version" "SETUPTOOLS_SCM_PRETEND_VERSION=$version" uv build --wheel --python "$(command -v python)" \
+                --out-dir "$out/wheels" --build-constraints /tmp/engine-build-constraints.txt \
+                --exclude-newer "$cutoff" $exempt "$ctx/$src"; \
+        done < /tmp/engine-paths; \
+        while read -r file; do \
+            cp "$ctx/$file" "$out/wheels/"; \
+        done < /tmp/engine-wheel-files; \
+        cp "$ctx/declaration.json" "$ctx/exclude-newer" "$ctx/digest" "$out/"; \
+    fi; \
+    rm -rf "$ctx" /tmp/engine-pins /tmp/engine-system /tmp/engine-paths /tmp/engine-wheel-files /tmp/engine-build-constraints.txt
+
+# ── final image ──────────────────────────────────────────────────────────────
+FROM va-runtime
+# The site's package-index settings, declared again because no ARG crosses a
+# FROM (see the deps layer for what each one is for).
+ARG PIP_NO_PROXY=""
+ARG PIP_INDEX_URL=""
+ARG PIP_EXTRA_INDEX_URL=""
+
+# ── engine-packages layer ────────────────────────────────────────────────────
+# Installs the declared engine packages, after the wheel overlay, so it is the
+# one place they land on a release build and a dev build alike; the compile is
+# cached in engine-build, so this layer costs only an install. engine-build's
+# output stays in /opt/osprey-engine-packages, as the native wheels stay in
+# theirs. With nothing staged that is an empty wheels/ and the RUN is a no-op.
+#
+# It installs every package's `system.run`, then freezes what the image carries
+# and installs the built and declared wheels and the declared pins, wheels
+# found in /opt/osprey-engine-packages first, with the freeze as constraints: a
+# declaration may add distributions, never change one the image carries.
+# Everything it newly pulls in is held to the upload-time cutoff; the carried
+# distributions are exempted by name, so a carried release newer than the
+# cutoff still satisfies its own constraint. A second freeze then fails the
+# build naming the carried and the installed version of any carried
+# distribution that moved anyway, and the layer writes the image's record,
+# /opt/osprey/engine-packages.json: {"distributions": [what the declaration
+# installed, canonically named, sorted], "digest": the declaration digest},
+# which the engine host reports in its inventory.
+COPY --from=engine-build /engine-out/ /opt/osprey-engine-packages/
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_proxy:-${HTTPS_PROXY:-}}" no_proxy="${no_proxy:-${NO_PROXY:-}}"; \
+    [ -z "$PIP_NO_PROXY" ] || export NO_PROXY="$PIP_NO_PROXY" no_proxy="$PIP_NO_PROXY"; \
+    set -e; \
+    ctx=/opt/osprey-engine-packages; work=/tmp/engine-install; \
+    if [ -f "$ctx/declaration.json" ]; then \
+        echo "Installing the declared engine packages"; \
+        mkdir -p "$work" /opt/osprey; \
+        printf '%s\n' \
+            'import json, re, sys' \
+            'from importlib.metadata import distributions' \
+            'def carried():' \
+            '    found = {}' \
+            '    for dist in distributions():' \
+            '        name = dist.metadata["Name"]' \
+            '        found[re.sub(r"[-_.]+", "-", name).lower()] = (name, dist.version)' \
+            '    return found' \
+            'now = carried()' \
+            'if sys.argv[1] == "freeze":' \
+            '    print("".join(sorted(f"{key}=={now[key][1]}\n" for key in now)), end="")' \
+            '    sys.exit()' \
+            'pins = dict(line.strip().split("==", 1) for line in open(sys.argv[2]) if line.strip())' \
+            'moved = [f"{key} {old} -> {now.get(key, (key, None))[1] or chr(45)}" for key, old in sorted(pins.items()) if now.get(key, (key, None))[1] != old]' \
+            'if moved:' \
+            '    sys.exit("ERROR: the engine packages would change distributions the image carries (carried -> installed): " + "; ".join(moved))' \
+            'installed = sorted(key for key in now if key not in pins)' \
+            'digest = open(sys.argv[3]).read().strip()' \
+            'json.dump({"distributions": installed, "digest": digest}, open(sys.argv[4], "w"), indent=2, sort_keys=True)' \
+            > "$work/carried.py"; \
+        python -c 'import json, sys; packages = json.load(open(sys.argv[1]))["packages"]; print(" ".join(sorted({name for p in packages for name in p["system"]["run"]})))' \
+            "$ctx/declaration.json" > "$work/system"; \
+        python -c 'import json, sys; [print(p["spec"]) for p in json.load(open(sys.argv[1]))["packages"] if p["form"] == "requirement"]' \
+            "$ctx/declaration.json" > "$work/pins.txt"; \
+        if [ -s "$work/system" ]; then \
+            apt-get update; \
+            apt-get install -y --no-install-recommends $(cat "$work/system"); \
+        fi; \
+        python "$work/carried.py" freeze > "$work/carried.txt"; \
+        cutoff="$(cat "$ctx/exclude-newer")"; \
+        exempt="$(sed -n 's/^\([^=]*\)==.*/--exclude-newer-package \1=false/p' "$work/carried.txt")"; \
+        export UV_SYSTEM_PYTHON=1 UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_INDEX_STRATEGY=unsafe-best-match; \
+        [ -z "$PIP_INDEX_URL" ] || export UV_DEFAULT_INDEX="$PIP_INDEX_URL"; \
+        [ -z "$PIP_EXTRA_INDEX_URL" ] || export UV_INDEX="$PIP_EXTRA_INDEX_URL"; \
+        pip install "uv==0.13.7"; \
+        if ! uv pip install --find-links "$ctx/wheels" --constraint "$work/carried.txt" \
+            --exclude-newer "$cutoff" $exempt \
+            $(find "$ctx/wheels" -name '*.whl' | sort) -r "$work/pins.txt" > "$work/install.log" 2>&1; then \
+            cat "$work/install.log" >&2; \
+            young="$(sed -n 's/.*`\([^`]*\)` was filtered by `exclude-newer`.*/\1/p' "$work/install.log" | sort -u | tr '\n' ' ')"; \
+            [ -z "$young" ] || echo "ERROR: ${young}has no release uploaded before $cutoff: under the seven-day rule nothing uploaded in the 7 days before the declaration was committed is resolved." >&2; \
+            exit 1; \
+        fi; \
+        cat "$work/install.log"; \
+        pip uninstall -y uv; \
+        python "$work/carried.py" check "$work/carried.txt" "$ctx/digest" /opt/osprey/engine-packages.json; \
+    fi; \
+    rm -rf "$work" /tmp/uv-*.lock
 
 # The serving stack must be importable before the image counts as built. An
 # environment marker that does not match is not an error — pip simply installs

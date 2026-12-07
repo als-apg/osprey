@@ -93,6 +93,7 @@ from osprey.integrations.canopy import (
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
     STATEMENT_FILENAME,
+    TRACE_DIRNAME,
     VIEWS_SUBPATH,
     WRITE_BUDGET_ENV,
 )
@@ -116,8 +117,9 @@ from osprey.runtime.session import (
     EXIT_START_REFUSED,
     EXIT_TRANSPORT_STALE,
 )
-from osprey_connectors import control_context, types
+from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.archive_targets import archive_targets
+from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR
 from osprey_connectors.workspace import repo_root_for_config
@@ -179,7 +181,6 @@ WRITE_MODULES = ("hare",)
 #: come from the payload's ``spec/`` when it has one, which FRONT finds beside
 #: the viewer on its own.
 VIEWER_DIRNAME = "viewer"
-TRACE_DIRNAME = "trace"
 IR_MAP_FILENAME = "ir-map.json"
 
 #: ``web.panels.canopy.vole_bytes_max`` when the config does not carry it.
@@ -196,6 +197,9 @@ RELAY_CONNECT_RETRY_S = "3"
 #: the bound on one of its requests.
 MOLE_ARCHIVER_NAME = "osprey"
 MOLE_TIMEOUT_S = "10"
+#: The appliance settings DATA's reader takes as extras, under the names the
+#: appliance connector reads them by.
+APPLIANCE_PATH_KEYS = ("retrieval_path", "management_url")
 MOLE_TYPES = {
     types.MONGODB_ARCHIVER: "osprey.integrations.canopy.mongo_recorder:OspreyMongoRecorderAdapter",
     types.EPICS_ARCHIVER: "epics_archiver_appliance",
@@ -390,7 +394,18 @@ def _archiver_address(
     if mole_type == MOLE_TYPES[types.EPICS_ARCHIVER]:
         if not url:
             raise ValueError("archiver url is not set")
-        return url, {}, None
+        # The keys the appliance connector reads: a proxy that renames the
+        # retrieval servlet, and a management interface served elsewhere.
+        paths: dict[str, str] = {}
+        for key in APPLIANCE_PATH_KEYS:
+            value = settings.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                raise ValueError(f"archiver {key} must be a string")
+            if value.strip():
+                paths[key] = value.strip()
+        return url, paths, None
 
     from osprey_connectors.archiver import address_overrides
 
@@ -813,7 +828,10 @@ class CanopySidecar:
         Rendered at every (re)start; the write budget is the one fixed at
         :meth:`spawn`, so DATA's bound never outgrows the stop grace and the
         relay timeout fixed with it. The terminal's hold store is named when
-        there is one. The
+        there is one. DATA's control session reads the record from the
+        directory this process resolves and acts as this process's identity:
+        in a container both are already bound, and on a host they are
+        rendered here, so DATA follows the record the terminal owns. The
         reachability the previous DATA stated last is taken here too
         (:func:`carried_reach`) and rendered only while the record is the one
         it was stated for.
@@ -831,6 +849,10 @@ class CanopySidecar:
         if config_path:
             env["CONFIG_FILE"] = config_path
             env["OSPREY_CONFIG"] = config_path
+        state_dir = posture_store.state_dir()
+        if state_dir is not None:
+            env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] = str(state_dir)
+        env[AUDIT_IDENTITY_ENV] = acting_identity()
         try:
             vole_bytes_max = int(settings.get("vole_bytes_max", DEFAULT_VOLE_BYTES_MAX))
         except (TypeError, ValueError):

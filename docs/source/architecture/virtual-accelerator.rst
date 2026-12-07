@@ -208,9 +208,14 @@ status says whether the bunch could not be set up or an unexpected error was
 raised, and the cause is logged. Its
 outputs refresh ``event`` and its settings ``pass``. Tracking runs inside the
 advance and holds the serving loop for its length, a read answering from the
-last post meanwhile. Such a ring without a closed orbit, as with its RF
-off, keeps serving with its orbit readings NaN, where any other periodic ring
-refuses the write. Wiring a ring is in :ref:`va-turn-by-turn`.
+last post meanwhile. Wiring a ring is in :ref:`va-turn-by-turn`.
+
+A periodic ring without a closed orbit, as with its RF off or in the middle
+of a load whose settings are stable only together, keeps serving: every write
+lands, the readings that have no value read NaN with the ``udf`` condition,
+and the model's status channel carries the solve's reason until a write
+brings the closed orbit back. A turn-by-turn ring is built to serve in that
+state, so its status stays ``ok`` and only the readings carry the condition.
 
 Model inputs
 ============
@@ -320,9 +325,10 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 
 **Any other backend is a plug-in.** A surrogate, Cheetah or Bmad is a different
 ``LUMEModel``, so it arrives as an engine module registered under that group,
-whose ``build(model, wiring, deck, settings, active=...)`` returns it. The image
-the facility builds installs the plug-in beside OSPREY; the entrypoint stays
-the shipped one.
+whose ``build(model, wiring, deck, settings, active=...)`` returns it. The
+machine declares the package that carries it in ``simulation/engines.yaml``
+(:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
+into the virtual accelerator's image; the entrypoint stays the shipped one.
 
 Either way the serving layer does not change. Each variable is named for the
 channel address its wiring record claims before the engine sees it, so a

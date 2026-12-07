@@ -339,8 +339,11 @@ Three layers stack, in this order:
   baseline is in your repository from the first minute, where you can read and
   edit it.
 - **each operator's ``extra.md``.** At seed time the baseline and that user's
-  ``agent/context/<user>/extra.md`` are concatenated, and the result
-  becomes their ``CLAUDE.md``.
+  ``agent/context/<user>/extra.md`` are concatenated and written into their
+  terminal's project as ``.claude/rules/web-terminal-context.md``, which every
+  session in that terminal loads; a plain CLI session does not. The name is
+  reserved, so a build refuses a profile rule of that name. The settings
+  drawer shows the file read-only: edit ``base.md`` or ``extra.md`` instead.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -472,8 +475,17 @@ A claim is refused, with the reason, when:
   material.
 
 The web terminal offers the same move from the browser: its scaffold gallery
-overrides a framework-generated artifact by claiming it for you (see
-:doc:`web-terminal/operate`).
+overrides a framework-generated artifact by claiming it for you, where the
+profile :ref:`turns gallery writes on <web-terminal-edit-switches>`.
+
+Agent files (Markdown under ``.claude/agents/``) get one more check there.
+Frontmatter keys such as ``permissionMode``, ``hooks`` or ``mcpServers`` would
+let an agent do more than the deployment's settings allow, so an agent file
+saved or claimed from the gallery or the Config panel may carry only the keys
+OSPREY's own agents use: ``name``, ``description``, ``summary``, ``tools``,
+``disallowedTools``, ``maxTurns``, ``model``, ``delegation`` and ``delegates``.
+A save with any other key is refused. A claimed copy that holds one is not
+restored when the container starts, and the audit trail records it.
 
 Before reaching for a claim, check whether a config key or an environment
 variable already covers your need — most service knobs (ports, images,
@@ -1061,6 +1073,10 @@ to ``profile.yml`` and renders the whole ``build/`` zone from it.
    * - ``--dev``
      - Render a dev build: bake the local OSPREY checkout into the service
        images instead of the published release.
+   * - ``--force-engine-build``
+     - Build the virtual-accelerator image carrying the declared engine
+       packages even where a registry or prebuilt one would be pulled (also
+       ``OSPREY_FORCE_ENGINE_BUILD=1``).
    * - ``--repo DIRECTORY``
      - Deployment repository to act on (default: the nearest ``profile.yml``
        at or above the working directory).

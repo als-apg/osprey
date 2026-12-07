@@ -133,6 +133,7 @@ NOT_A_PATH: dict[str, str] = {
     "va_archiver.database": "a database name",
     "va_archiver.collection": "a collection name",
     "va_archiver.compression": "a word",
+    "va_archiver.memory": "a memory size",
     "va_archiver.username": "a user name",
     "va_archiver.auth_database": "a database name",
     "va_archiver.password_env": "an environment variable name",

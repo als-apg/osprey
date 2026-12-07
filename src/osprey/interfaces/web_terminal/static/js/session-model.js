@@ -44,6 +44,7 @@ import { onChat } from './chat-events.js';
 import { resumeSession, startNewSession } from './sessions.js';
 import { isTerminalSurface } from './agent-surface.js';
 import { createTitleChase } from './session-title-chase.js';
+import { keepToldRebuilt, toldRebuilt } from './session-rebuilt.js';
 
 /** The hub's session listing. */
 export const SESSIONS_PATH = '/api/sessions';
@@ -70,6 +71,7 @@ export const NEW_SESSION_TITLE = 'New session';
  * @property {string|null} [title_source] - null until the listing has a title
  * @property {string|null} [last_artifact_id]
  * @property {string|null} [pinned]
+ * @property {boolean} [rebuilt] - rebuilt since its last turn; `session_rebuilt` clears it
  * @property {string} [state]
  * @property {boolean} [truncated]
  * @property {boolean} [synthesized]
@@ -85,7 +87,7 @@ let pinnedListed = [];
  * @type {Map<string, {value: string|null, settled: number|null}>}
  */
 const pinOverrides = new Map();
-/** Counts settled pins; a listing read at tick N knows the pins up to N. */
+/** Counts settled pins and `session_rebuilt` frames; a listing read at tick N knows both up to N. */
 let pinClock = 0;
 /** @type {string|null} */
 let nextCursor = null;
@@ -160,7 +162,8 @@ function paintPin(transcriptId, value) {
 /**
  * Take a listing's pins once its rows are in `loaded`: a first page's
  * `pinned_sessions` decides every loaded row, later pages included, and then
- * the pins newer than the listing go back on.
+ * the pins newer than the listing go back on. So do the `session_rebuilt`
+ * frames newer than it (session-rebuilt.js), which tick the same clock.
  * @param {any} body @param {number} asOf  the {@link pinClock} when it was read
  */
 function takePins(body, asOf) {
@@ -175,6 +178,7 @@ function takePins(body, asOf) {
     if (pin.settled !== null && pin.settled <= asOf) pinOverrides.delete(id);
     else paintPin(id, pin.value);
   }
+  keepToldRebuilt([...loaded, ...pinnedListed], asOf);
 }
 
 /**
@@ -200,8 +204,7 @@ export function resetSessionModel() {
   titles.reset();
   lastActiveTimer = refreshTimer = null;
   listeners.clear();
-  loaded = [];
-  pinnedListed = [];
+  loaded = pinnedListed = []; // never mutated in place: every change assigns a new array
   pinOverrides.clear();
   nextCursor = inFlight = null;
   more = firstLoaded = active = false;
@@ -259,13 +262,14 @@ function onHubFrame(data) {
     forgetSession(data.transcript_id);
   } else if (data?.type === 'session_pinned') {
     onPinFrame(data.transcript_id, data.pinned ?? null);
+  } else if (data?.type === 'session_rebuilt') {
+    // A listing in flight was read before the frame: the tick keeps it from undoing it.
+    if (toldRebuilt([...loaded, ...pinnedListed], data.transcript_id, ++pinClock)) notify('rows');
   } else if (data?.type === 'session_named') {
-    const named = [...loaded, ...pinnedListed].filter(
-      (r) => r.transcript_id === data.transcript_id
-    );
-    if (!named.length) return;
+    const id = data.transcript_id;
+    const named = [...loaded, ...pinnedListed].filter((r) => r.transcript_id === id);
     for (const row of named) Object.assign(row, { title: data.title, naming: data.naming });
-    notify('named');
+    if (named.length) notify('named');
   }
 }
 

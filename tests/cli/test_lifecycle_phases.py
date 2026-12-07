@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from osprey.cli.build_profile_schema import EnvConfig
 from osprey.cli.main import cli
 from osprey.cli.phase_reporter import (
     PhaseReporter,
@@ -287,6 +288,8 @@ class TestBuildPhases:
             lifecycle = _Lifecycle()
             config: dict = {}
             deploy = None
+            # No `env:` block: nothing declared, nothing for validation to refuse.
+            env = EnvConfig()
             # A deploying profile: _build_repo reads the flag to decide whether
             # the render just written becomes the host config every attached
             # render after it is projected from.

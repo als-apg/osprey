@@ -503,7 +503,9 @@ class ControlContextOwnerTask:
         the file over changes who may write it, and nothing else of a record
         somebody has switched. A record nobody has switched follows the
         deployment's baseline; every applied switch mints ``generation + 1``,
-        so generation 0 is a claim and never a switch. A record that is
+        so generation 0 is a claim and never a switch. A switched record on a
+        target this deployment was rebuilt without moves to the baseline too
+        (:func:`~osprey_connectors.control_context.claimed`). A record that is
         absent — which is also what an unparseable one reads as — starts a
         fresh one, at the deployment's baseline, generation 0, narrowing
         nothing.
@@ -519,7 +521,7 @@ class ControlContextOwnerTask:
             return Mutation(
                 record=ControlContext(target=self._baseline(), generation=0), result=None
             )
-        return Mutation(record=claimed(record, self._baseline()), result=None)
+        return Mutation(record=claimed(record, self._baseline(), self._targets()), result=None)
 
     def _publish(self, follows: Owner | None) -> None:
         """Say on ``app.state`` what this terminal may do with the record.
@@ -572,6 +574,15 @@ class ControlContextOwnerTask:
         if config is UNREADABLE:
             raise ValueError(unreadable_config_refusal(self._config_path() or ""))
         return baseline_target(config)
+
+    def _targets(self) -> list[str]:
+        """The targets this deployment's own config configures; raises as :meth:`_baseline` does."""
+        from osprey.mcp_server.control_system.connector_host_manager import configured_targets
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            raise ValueError(unreadable_config_refusal(self._config_path() or ""))
+        return configured_targets(config)
 
     # -- answering a switch request ----------------------------------------
 

@@ -103,6 +103,7 @@ _FACILITY_SLOTS: tuple[_FacilitySlot, ...] = (
     ),
     _FacilitySlot("limits", "limits.yaml", FILE),
     _FacilitySlot("seeds", "simulation/seeds.yaml", FILE, retired=("seeds.yaml",)),
+    _FacilitySlot("engine_packages", "simulation/engines.yaml", FILE),
     _FacilitySlot("fixes", "provenance/fixes.yaml", FILE, retired=("fixes.yaml",)),
     _FacilitySlot("documents", "provenance/documents.yaml", FILE, retired=("documents.yaml",)),
     _FacilitySlot("policy", "provenance/policy.yaml", FILE, retired=("policy.yaml",)),

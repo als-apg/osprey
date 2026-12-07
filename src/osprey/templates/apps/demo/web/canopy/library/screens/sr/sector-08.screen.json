@@ -1600,7 +1600,19 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "id:09"
+          ],
+          "hoverLabel": "U9 (80 mm)",
+          "hoverLabelLines": [
+            {
+              "label": "Gap",
+              "pv": "SR:ID:09:GAP:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "below"
         },
         "geometry": {
           "x": 338,
@@ -3385,7 +3397,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE22"
+          "tooltip": "SR/DIPOLE22",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE22"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:22:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 853.8,
@@ -3410,7 +3433,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE22"
+          ]
         },
         "geometry": {
           "x": 840.8,
@@ -3650,7 +3676,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE23"
+          "tooltip": "SR/DIPOLE23",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE23"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:23:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1191.6,
@@ -3675,7 +3712,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE23"
+          ]
         },
         "geometry": {
           "x": 1178.6,
@@ -3846,7 +3886,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE24"
+          "tooltip": "SR/DIPOLE24",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE24"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:24:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1465.8,
@@ -3871,7 +3922,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE24"
+          ]
         },
         "geometry": {
           "x": 1452.8,
@@ -10111,7 +10165,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE22"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -10606,7 +10663,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE23"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -11002,7 +11062,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE24"
+              ]
             },
             "geometry": {
               "x": 30,

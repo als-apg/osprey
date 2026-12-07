@@ -462,6 +462,59 @@ describe('listing and refresh', () => {
     expect(listings()).toHaveLength(0);
   });
 
+  test('session_rebuilt takes the mark off the row without a listing', async () => {
+    await boot();
+    model.rows()[1].rebuilt = true;
+    const seen = vi.fn();
+    model.subscribe(seen);
+    for (const fn of mocks.hubHandlers) fn({ type: 'session_rebuilt', transcript_id: T2 });
+    expect(model.rows()[1].rebuilt).toBe(false);
+    expect(seen).toHaveBeenCalledWith({ reason: 'rows' });
+    await vi.advanceTimersByTimeAsync(model.REFRESH_THROTTLE_MS + 10);
+    expect(listings()).toHaveLength(0);
+  });
+
+  test.each([
+    ['a refresh', () => model.refresh(), 'first', T2],
+    ['the next page', () => void model.loadMore(), 'c2', T3],
+  ])(
+    'a listing read before session_rebuilt and answered after it does not put the mark back: %s',
+    async (_name, list, page, tid) => {
+      await boot();
+      // The server read the row while the session was still rebuilt...
+      pages[page].sessions.find((/** @type {any} */ r) => r.transcript_id === tid).rebuilt = true;
+      const fetchMock = /** @type {any} */ (globalThis.fetch);
+      const answer = fetchMock.getMockImplementation();
+      /** @type {() => void} */
+      let release = () => {};
+      fetchMock.mockImplementationOnce(
+        async (/** @type {string} */ url, /** @type {any} */ init) => {
+          const res = await answer(url, init);
+          await new Promise((resolve) => (release = () => resolve(undefined)));
+          return res;
+        }
+      );
+      list();
+      await vi.advanceTimersByTimeAsync(model.REFRESH_THROTTLE_MS + 10);
+      expect(listings()).toHaveLength(1);
+
+      // ...the agent's turn cleared it while that answer was on its way...
+      for (const fn of mocks.hubHandlers) fn({ type: 'session_rebuilt', transcript_id: tid });
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // ...and the late answer does not undo the frame.
+      const listed = model.rows().find((r) => r.transcript_id === tid);
+      expect(listed?.rebuilt).toBe(false);
+
+      // A listing read after the frame is the server's word again.
+      pages.first.sessions[1].rebuilt = true;
+      model.refresh();
+      await vi.advanceTimersByTimeAsync(model.REFRESH_THROTTLE_MS + 10);
+      expect(model.rows().find((r) => r.transcript_id === T2)?.rebuilt).toBe(true);
+    }
+  );
+
   test('session_deleted drops the row without a listing', async () => {
     await boot();
     const seen = vi.fn();

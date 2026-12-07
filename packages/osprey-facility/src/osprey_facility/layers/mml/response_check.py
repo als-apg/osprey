@@ -52,9 +52,15 @@ comparison and counted on the second line.
 entries above the floor disagree in sign on more than half of its compared
 entries is left out of what the block counts.
 
-**The bar is the block's origin.** A block whose export says ``model`` was
-computed from a deck, so the model has to reproduce it: at least 0.99 of its
-counted entries inside the band. Any other block was measured on a machine:
+**The machine is the block's origin.** A block whose export says ``model`` was
+computed from the deck, so it states the machine as designed: its correctors
+are swept on the model with every slice at its design, whatever ``factor`` a
+slice states. Any other block was measured on a machine, and is held against
+the model as wired, each slice's ``factor`` on its magnet.
+
+**The bar is the block's origin too.** A model-derived block has to be
+reproduced: at least 0.99 of its counted entries inside the band. A measured
+block is read more loosely:
 the median size of model over file, above the floor, sits in 0.8 to 1.25 and
 the sign agrees on at least 0.95 of the entries above the floor. Either way a
 judged block needs one entry above the floor. A model passes when every judged
@@ -66,7 +72,6 @@ point.
 
 from __future__ import annotations
 
-import functools
 import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -697,14 +702,25 @@ def _family_records(
 # -- the model ---------------------------------------------------------------
 
 
-@functools.cache
-def _engine(name: str) -> Any:
-    """The simulation engine registered as ``name``."""
-    from importlib import metadata
+def _engine(model: Mapping[str, Any]) -> Any:
+    """The simulation engine ``model`` names.
 
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
+    Raises:
+        FacilityBuildError: ``engine-missing`` when an engine route is bound
+            and the engine is not found on it.
+        KeyError: No route is bound and nothing is registered as the engine.
+    """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_facility.validate import engine_missing
 
-    return metadata.entry_points(group=ENGINE_GROUP)[name].load()
+    name = str(model["engine"])
+    engine = lookup_engine(name)
+    if engine is None:
+        stop = engine_missing(model)
+        if stop is not None:
+            raise stop
+        raise KeyError(name)
+    return engine
 
 
 def _physics_span(record: Mapping[str, Any], held: float, width: float) -> float:
@@ -737,6 +753,32 @@ def _monitor_gain(record: Mapping[str, Any]) -> float:
     centred = to_hardware(curve, curve_from_record(calibration.get("inverse")), 0.0)
     step = 1.0e-6 * max(1.0, abs(centred))
     return _physics_span(record, centred, step) / step
+
+
+def _states_the_design(origin: str) -> bool:
+    """Whether a block of this origin states the machine as designed, not the one wired."""
+    return origin == MODEL_ORIGIN
+
+
+def _as_designed(wiring: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The wiring records of the machine as designed: no slice states a ``factor``.
+
+    A slice's ``factor`` is what one magnet gives of its design; without it
+    the engine holds every element at what the deck states.
+    """
+    designed: list[Mapping[str, Any]] = []
+    for record in wiring:
+        slices = record.get("slices")
+        if slices and any("factor" in piece for piece in slices):
+            record = {
+                **record,
+                "slices": [
+                    {key: value for key, value in piece.items() if key != "factor"}
+                    for piece in slices
+                ],
+            }
+        designed.append(record)
+    return designed
 
 
 def _responses(
@@ -824,6 +866,7 @@ class _Gathered:
         rows: The kept monitor rows, by export row, each with its record.
         swept: Each corrector column to sweep: its export column, its record
             and its hardware width.
+        origin: Where the export says the block came from.
         left_out: What the gathering left out.
     """
 
@@ -834,6 +877,7 @@ class _Gathered:
     rows: dict[int, Mapping[str, Any]]
     swept: list[tuple[int, Mapping[str, Any], float]]
     left_out: LeftOut
+    origin: str
 
 
 def compare(
@@ -879,14 +923,17 @@ def compare(
             return None
         record = {"element": family, "direction": direction, "engine": wired.engine.words()}
         try:
-            stated: str | None = _engine(str(model["engine"])).describe(record)["plane"]
+            stated: str | None = _engine(model).describe(record)["plane"]
         except ValueError:
             return None
         return stated
 
     gathered: list[_Gathered] = []
-    wanted: dict[tuple[str, float], float] = {}
+    # The sweeps of each machine: the one designed, the one wired.
+    wanted: dict[bool, dict[tuple[str, float], float]] = {True: {}, False: {}}
     for block in blocks:
+        origin = exported_word(block.get("origin")) or "unstated"
+        designed = _states_the_design(origin)
         monitor_family = exported_word(_side(block, "monitor").get("family"))
         actuator_family = exported_word(_side(block, "actuator").get("family"))
         monitor_plane = plane(monitor_family, "read")
@@ -915,7 +962,7 @@ def compare(
                 if width is None or not math.isfinite(span) or span == 0.0:
                     left_out += LeftOut(no_width=1)
                     continue
-                wanted.setdefault((str(actuator["address"]), width), span)
+                wanted[designed].setdefault((str(actuator["address"]), width), span)
                 swept.append((column, actuator, width))
         gathered.append(
             _Gathered(
@@ -926,25 +973,30 @@ def compare(
                 rows=rows,
                 swept=swept,
                 left_out=left_out,
+                origin=origin,
             )
         )
 
-    measured_by: dict[tuple[str, float], dict[str, float] | None] = {}
-    if wanted:
-        measured_by = _responses(
-            _engine(str(model["engine"])),
+    as_wired = list(model.get("wiring", []))
+    measured_by: dict[bool, dict[tuple[str, float], dict[str, float] | None]] = {}
+    for designed, sweeps in wanted.items():
+        if not sweeps:
+            continue
+        measured_by[designed] = _responses(
+            _engine(model),
             facility_dir / model["deck"],
-            list(model.get("wiring", [])),
+            _as_designed(as_wired) if designed else as_wired,
             model.get("settings"),
-            [(address, width, span) for (address, width), span in wanted.items()],
+            [(address, width, span) for (address, width), span in sweeps.items()],
         )
 
     drafts: list[Block] = []
     for kept in gathered:
         entries: list[Entry] = []
         left_out = kept.left_out
+        responses = measured_by.get(_states_the_design(kept.origin), {})
         for column, actuator, width in kept.swept:
-            measured = measured_by[(str(actuator["address"]), width)]
+            measured = responses[(str(actuator["address"]), width)]
             if measured is None:
                 left_out += LeftOut(unsolved=1)
                 continue
@@ -967,7 +1019,7 @@ def compare(
             Block(
                 monitor_family=kept.monitor_family,
                 actuator_family=kept.actuator_family,
-                origin=exported_word(kept.block.get("origin")) or "unstated",
+                origin=kept.origin,
                 entries=tuple(entries),
                 judged=kept.judged,
                 left_out=left_out,

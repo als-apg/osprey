@@ -137,7 +137,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -408,23 +408,47 @@ def switch_position(
     return _switch_word(record.switch.get(target)) or _SWITCH_OFF
 
 
-def claimed(record: ControlContext, baseline: str) -> ControlContext:
-    """*record* as a process claiming it holds it, given the deployment's *baseline*.
+def claimed(
+    record: ControlContext, baseline: str, targets: Collection[str] | None = None
+) -> ControlContext:
+    """*record* as a process claiming it holds it, given the deployment's *baseline* and *targets*.
 
     A record nobody has switched follows the deployment's baseline; every
     applied switch mints ``generation + 1``, so generation 0 is a claim and
     never a switch. An unswitched record on another target moves to
-    *baseline* and keeps its generation, owner and last switch terminus. A switched record, or one already
-    on *baseline*, is returned as it is.
+    *baseline* and keeps its generation, owner and last switch terminus.
+
+    The record outlives the build that wrote it. A switched record on a target
+    that is not one of *targets*, the targets this deployment configures, names
+    a machine the deployment was rebuilt without: it moves to *baseline* and
+    mints ``generation + 1``, as any move of a switched record does, so nothing
+    still bound to the old target reads as arrived. Narrowings, the person's
+    switch and the last switch terminus are kept.
+
+    A switched record on one of *targets*, or a record already on *baseline*,
+    is returned as it is. So is every switched record when *targets* is not
+    given: a caller that does not know what the deployment configures moves
+    nothing on that ground.
     """
-    if record.generation != 0 or record.target == baseline:
+    if record.target == baseline:
+        return record
+    if record.generation == 0:
+        logger.warning(
+            "control context: unswitched record on %r follows the deployment's baseline %r",
+            record.target,
+            baseline,
+        )
+        return replace(record, target=baseline)
+    if targets is None or record.target in targets:
         return record
     logger.warning(
-        "control context: unswitched record on %r follows the deployment's baseline %r",
+        "control context: this deployment has no target %r; the record moves to the "
+        "baseline %r at generation %d",
         record.target,
         baseline,
+        record.generation + 1,
     )
-    return replace(record, target=baseline)
+    return replace(record, target=baseline, generation=record.generation + 1)
 
 
 # -- path resolution --------------------------------------------------------

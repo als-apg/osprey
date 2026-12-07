@@ -151,7 +151,8 @@ about how the interface looks, plus the way in to its settings:
 
 **Settings**
    Opens the settings drawer, where you can read and edit ARIEL's
-   configuration block.
+   configuration block. The entry is there only where the profile
+   :ref:`turns the Config panel on <web-terminal-edit-switches>`.
 
 Appearance and Theme take effect straight away and leave the card open,
 so you can compare two looks without re-opening the menu. Settings closes it,

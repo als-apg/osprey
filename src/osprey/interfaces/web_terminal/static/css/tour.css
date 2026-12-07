@@ -248,27 +248,6 @@
   text-align: center;
 }
 
-/* "Don't show this again" row on the invite card. */
-.tour-remember {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 12px;
-  font-size: var(--text-md);
-  color: var(--text-muted);
-  cursor: pointer;
-  user-select: none;
-}
-
-.tour-remember input {
-  accent-color: var(--color-accent);
-  margin: 0;
-}
-
-.tour-remember:hover {
-  color: var(--text-secondary);
-}
-
 .tour-chips {
   display: flex;
   flex-direction: column;

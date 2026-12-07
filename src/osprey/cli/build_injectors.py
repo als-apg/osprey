@@ -2525,7 +2525,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
     config = load_config_document(config_path)
 
     # Only the keys the compose templates read: how the store publishes itself,
-    # who it creates, and how it compresses. They restate profile knobs the
+    # who it creates, how it compresses and how much memory it may take. They restate profile knobs the
     # agent-side connection block also carries — one profile value rendered into
     # the two places that read it, which is derivation rather than a second home
     # for the fact. No ``image`` key on either service: the store falls to the
@@ -2542,6 +2542,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
                 "port_host": va_archiver.port_host,
                 "username": va_archiver.username,
                 "compression": va_archiver.compression,
+                "memory": va_archiver.memory,
             },
         ),
     )
@@ -2693,6 +2694,70 @@ def _inject_optimizer(optimizer: OptimizerConfig, project_path: Path) -> None:
             "    Envs dir:   %s mounted read-only at /app/environments",
             optimizer.environments_dir,
         )
+
+
+def _inject_model_solver(project_path: Path, *, declares_engines: bool) -> bool:
+    """Wire the model solver into a built project that declares engine packages.
+
+    Injected exactly when the deployment declares engine packages
+    (``simulation/engines.yaml``) and ``virtual_accelerator`` is in the
+    project's ``deployed_services``: the solver runs the VA image, the one
+    place the declared engines are installed, and answers for the models the
+    VA serves. Otherwise nothing is written and the render is untouched.
+
+    1. Copy the bundled ``templates/services/model_solver/`` compose template
+       into ``<project>/services/model_solver/``.
+    2. Write ``services.model_solver`` (``path`` and ``port``) and register it
+       in ``deployed_services``. An authored port is kept; else the layout's
+       ``model_solver`` slot at this deployment's port base, the port
+       :func:`osprey.services.model_solver.model_solver_endpoints` resolves.
+
+    Args:
+        project_path: Root of the built project.
+        declares_engines: Whether the deployment declares engine packages.
+
+    Returns:
+        Whether the service was injected.
+    """
+    from osprey.services.model_solver import SERVICE_KEY, solver_port
+
+    config_path = project_path / "config.yml"
+    if not declares_engines or not config_path.exists():
+        return False
+    config = load_config_document(config_path)
+    deployed = config.get("deployed_services", []) or []
+    if "virtual_accelerator" not in [str(s) for s in deployed]:
+        return False
+
+    src_dir = bundled_services_dir() / SERVICE_KEY
+    if not src_dir.is_dir():
+        logger.warning("No package template for the model solver at %s", src_dir)
+        return False
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir,
+        dest_services_root / SERVICE_KEY,
+        SERVICE_KEY,
+        _user_owned_services(project_path),
+    )
+
+    config.setdefault("services", {})
+    port = solver_port(config)
+    block: dict[str, Any] = {"path": f"./services/{SERVICE_KEY}", "port": port}
+    anchored_put(
+        config["services"],
+        SERVICE_KEY,
+        _carry_authored_keys(config["services"], SERVICE_KEY, block),
+    )
+    if SERVICE_KEY not in [str(s) for s in deployed]:
+        anchored_append(deployed, SERVICE_KEY)
+    config["deployed_services"] = deployed
+    save_config_document(config_path, config)
+
+    logger.debug("  ✓ Injected the model solver (127.0.0.1:%d)", port)
+    return True
 
 
 #: The server fleet service's ``services:`` key; its compose service is ``server-fleet``.

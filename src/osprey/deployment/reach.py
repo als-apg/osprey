@@ -1214,6 +1214,19 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         projected=(ProjectedKey("services.live_standin.port", gate=None),),
         note="the live_standin gateways are pointed at the stand-in's port on loopback",
     ),
+    "model_solver": ReachContract(
+        service="model_solver",
+        derived_by="engine_record",
+        # A caller learns where the solver is from the engine record the build
+        # writes beside the simulator view (its ``solver`` URLs, filled by
+        # ``osprey.services.model_solver.model_solver_endpoints``), not from a
+        # config key: the compose name on the deployment's network, the
+        # loopback publish on the host. Nothing is projected here.
+        note=(
+            "derived into the engine record's solver URLs; in-network callers dial "
+            "model-solver, host callers the loopback publish"
+        ),
+    ),
     "mongodb": ReachContract(
         service="mongodb",
         derived_by="va_archiver",

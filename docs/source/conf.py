@@ -151,6 +151,10 @@ linkcheck_ignore = [
     r"^https://cloud\.google\.com/blog/",
 ]
 
+# A host that is slow once is not a broken link: an address is reported only
+# after it has failed this many requests in a row.
+linkcheck_retries = 3
+
 # -- Options for HTML output ------------------------------------------------
 
 html_theme = "pydata_sphinx_theme"

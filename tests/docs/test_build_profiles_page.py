@@ -39,12 +39,14 @@ PRESETS = ("demo", "hello-world")
 PAGE_ONLY_ENTRIES = {
     "build/": "absent until the first `osprey build`",
     "apps/": "written only for an application the profile lists; no bundled preset lists one",
+    ".env": "written only for a provider key in the shell or an `env.defaults` entry",
+    ".env.lock": "written beside `.env`",
 }
 
 #: Entries whose own tree line states when init writes them, so the
 #: preset-specific paragraph does not name them. With no provider key in the
 #: environment, ``.env`` (and its lock) comes only from a profile's
-#: ``env.defaults``, which ``demo`` declares and ``hello-world`` not.
+#: ``env.defaults``, which no bundled preset declares.
 SELF_DESCRIBED_ENTRIES = {".env", ".env.lock"}
 
 #: Each message quoted under "Troubleshooting", whitespace-normalized, mapped

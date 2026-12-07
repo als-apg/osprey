@@ -291,12 +291,12 @@ def served_settings(
         is a copy of. The settings as authored and no file for a model with
         no deck, or whose engine states no ``served_settings``.
     """
-    from osprey_facility.scenarios import engine_plugin
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
 
     settings = copy.deepcopy(model.get("settings") or {})
     files: dict[str, Path] = {}
     deck, engine = model.get("deck"), model.get("engine")
-    plugin = engine_plugin(str(engine)) if deck and engine else None
+    plugin = lookup_engine(str(engine)) if deck and engine else None
     served = None if plugin is None else getattr(plugin, "served_settings", None)
     if served is None:
         return settings, files

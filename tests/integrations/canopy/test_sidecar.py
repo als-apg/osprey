@@ -53,8 +53,9 @@ from osprey.integrations.canopy.sidecar import (
 )
 from osprey.interfaces.web_terminal.supervised_child import PREVIOUS_EXIT_ENV
 from osprey.runtime.budget import write_budget
+from osprey.runtime.session_env import check_environment
 from osprey_connectors import control_context, posture_store, types
-from osprey_connectors.identity import AUDIT_IDENTITY_ENV
+from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 
 #: How long a stub child gets to show up, or to be gone.
 WAIT_S = 20.0
@@ -424,6 +425,37 @@ class TestMoleBlock:
         assert mole_block(config, "live") == expected
         assert mole_block(config, "standin") == expected
         assert mole_block(config, "va") == {}
+
+    def test_an_appliance_behind_a_renaming_proxy_is_read_where_the_config_says(self):
+        """The panel reads the appliance at the address the connector uses: a
+        proxy that renames the retrieval servlet and a management interface
+        served elsewhere reach DATA's archive reader, not the stock paths."""
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {
+                    "url": "http://controls-web.example.org",
+                    "retrieval_path": "/archml_retrieval",
+                    "management_url": "http://appliance.example.org:17665/mgmt/bpl",
+                },
+            }
+        }
+        prefix = "CANOPY_MOLE__ARCHIVERS__OSPREY__"
+        block = mole_block(config, "live")
+        assert block[f"{prefix}URL"] == "http://controls-web.example.org"
+        assert block[f"{prefix}EXTRAS__RETRIEVAL_PATH"] == "/archml_retrieval"
+        assert block[f"{prefix}EXTRAS__MANAGEMENT_URL"] == (
+            "http://appliance.example.org:17665/mgmt/bpl"
+        )
+
+    def test_an_appliance_retrieval_path_that_is_not_text_renders_no_archive(self):
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {"url": "http://controls-web.example.org", "retrieval_path": 7},
+            }
+        }
+        assert mole_block(config, "live") == {}
 
     def test_a_virtual_accelerators_own_store_is_its_archive_beside_a_stand_in(self):
         """The real attribution: the store is ``va``'s whether or not a stand-in
@@ -1169,6 +1201,43 @@ class TestEnvironments:
         env = sidecar.data_env()
         assert env["OSPREY_CANOPY_RENDERED_FOR"] == "va@4"
         assert env["CANOPY_VOLE__GLOBAL_BYTES_MAX"] == "77"
+
+    def test_on_a_host_data_is_told_the_record_directory_the_terminal_reads(
+        self, deployment, tmp_path, monkeypatch
+    ):
+        """A host terminal has no bind; DATA gets the directory the terminal resolves."""
+        monkeypatch.delenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR)
+        monkeypatch.setenv(posture_store._AGENT_DATA_ROOT_ENV_VAR, str(tmp_path / "agent-data"))
+        host_dir = tmp_path / "agent-data" / posture_store.STATE_DIR_NAME / "test-operator"
+        host_dir.mkdir(parents=True)
+        write_record(host_dir, target="va", generation=2)
+        control_context.invalidate_cache()
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(host_dir)
+        assert env["OSPREY_CANOPY_RENDERED_FOR"] == "va@2"
+        (started,) = deployment.started("data")
+        assert started["env"][posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(host_dir)
+
+    def test_on_a_host_data_is_told_who_it_acts_as(self, deployment, tmp_path, monkeypatch):
+        """With no identity exported, DATA still carries the one the terminal acts as."""
+        monkeypatch.delenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR)
+        monkeypatch.delenv(AUDIT_IDENTITY_ENV)
+        monkeypatch.setenv(posture_store._AGENT_DATA_ROOT_ENV_VAR, str(tmp_path / "agent-data"))
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[AUDIT_IDENTITY_ENV] == acting_identity()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(posture_store.state_dir())
+        check_environment(env)
+
+    def test_a_bound_record_directory_is_passed_on_unchanged(self, deployment):
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(deployment.state_dir)
+        assert env[AUDIT_IDENTITY_ENV] == "test-operator"
 
     def test_two_users_views_directories_differ(self, deployment):
         alice, bob = deployment.sidecar("alice"), deployment.sidecar("bob")

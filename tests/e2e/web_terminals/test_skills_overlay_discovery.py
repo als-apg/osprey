@@ -52,9 +52,10 @@ FALSE for the user scope.
 
 Actionable consequence for Task 3.1 / docs (5.1): the ``skills/`` seed must land
 in the web terminal's project working directory ``<project_cwd>/.claude/skills/``
-(project scope), NOT only in ``$CLAUDE_CONFIG_DIR/skills/``. The CLAUDE.md
-concatenation seeded into ``$CLAUDE_CONFIG_DIR`` is a separate mechanism and is
-out of scope for this discovery check.
+(project scope), NOT only in ``$CLAUDE_CONFIG_DIR/skills/``. The per-user
+context follows the same rule and is seeded as a project rule
+(``.claude/rules/web-terminal-context.md``); it is out of scope for this
+discovery check.
 """
 
 from __future__ import annotations

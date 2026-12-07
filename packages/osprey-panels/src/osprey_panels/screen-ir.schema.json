@@ -104,13 +104,17 @@
           "type": "object",
           "properties": {
             "hoverLabel": {
-              "description": "Text shown inside the widget's box, at hoverLabelPlacement, while the pointer is on it. Only a widget with a non-empty props.actions list shows it.",
+              "description": "Text shown at hoverLabelPlacement while the pointer is on the widget. Only a widget with a non-empty props.actions list shows it.",
               "type": "string"
             },
+            "hoverLabelAlways": {
+              "description": "true: the hoverLabel shows on hover even in a viewer whose hover labels are switched off, for a label that is the only place its text or value appears. Default false.",
+              "type": "boolean"
+            },
             "hoverLabelPlacement": {
-              "description": "Where the hoverLabel sits inside the widget's box, or a macro string that expands to one. Default bottom-left; a viewer uses bottom-left for a value it doesn't recognize.",
+              "description": "Where the hoverLabel sits, or a macro string that expands to one: inside the widget's box at a corner or the center, or outside it (above, below, left-of, right-of), drawn over the widget's neighbours so the widget itself stays in view. Default bottom-left; a viewer uses bottom-left for a value it doesn't recognize.",
               "anyOf": [
-                { "enum": ["bottom-left", "bottom-right", "top-left", "top-right", "center"] },
+                { "enum": ["bottom-left", "bottom-right", "top-left", "top-right", "center", "above", "below", "left-of", "right-of"] },
                 { "$ref": "#/$defs/MacroString" }
               ]
             },

@@ -111,7 +111,9 @@ class _FakeClient:
     async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def query(self, message: str, **kwargs: object) -> None:
+    async def query(self, message, **kwargs: object) -> None:
+        if not isinstance(message, str):
+            message = [envelope async for envelope in message]
         self.queries.append(message)
 
     def receive_response(self):
@@ -276,6 +278,39 @@ async def test_run_turns_runs_fixed_script(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # submit / events / interrupt and the child process
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_submit_under_an_id_sends_the_message_with_that_uuid() -> None:
+    client = _FakeClient([])
+    session = AgentSession(client, max_budget_usd=None)
+
+    await session.submit("and the tunes?", message_id="m-1")
+
+    assert client.queries == [
+        [
+            {
+                "type": "user",
+                "message": {"role": "user", "content": "and the tunes?"},
+                "parent_tool_use_id": None,
+                "uuid": "m-1",
+            }
+        ]
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("answer", "withdrawn"), [({"cancelled": True}, True), ({}, False)])
+async def test_withdraw_asks_the_cli_to_drop_the_message(answer: dict, withdrawn: bool) -> None:
+    client = _FakeClient([])
+    client._query = MagicMock()
+    client._query._send_control_request = AsyncMock(return_value=answer)
+    session = AgentSession(client, max_budget_usd=None)
+
+    assert await session.withdraw("m-1") is withdrawn
+    client._query._send_control_request.assert_awaited_once_with(
+        {"subtype": "cancel_async_message", "message_uuid": "m-1"}
+    )
 
 
 @pytest.mark.asyncio

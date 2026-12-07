@@ -1460,10 +1460,15 @@ def test_token_login_users_is_everybody_under_token():
 
 @pytest.fixture
 def walled_roster_root(tmp_path):
-    """A root whose profile still seeds alice's password, so the seeded-logins
+    """A root whose roster publishes alice's password, so the seeded-logins
     report has something to print for the one entry that owns a login."""
-    (tmp_path / "profile.yml").write_text("env:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: alice\n")
-    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+    (tmp_path / "profile.yml").write_text(
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: alice}\n"
+    )
     return tmp_path
 
 

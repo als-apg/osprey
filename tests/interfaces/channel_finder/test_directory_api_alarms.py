@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -24,6 +23,8 @@ _replay = pytest.importorskip("osprey_connectors.alarm_state._replay")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from osprey.interfaces.channel_finder.directory_alarms_api import FIRST_ANSWER_WAIT_S  # noqa: E402
+from osprey.services.channel_directory.alarm_snapshot import AlarmSnapshot  # noqa: E402
 from osprey_connectors import control_context  # noqa: E402
 
 _CONFIG_SEAM = "osprey_connectors.workspace.load_osprey_config"
@@ -139,12 +140,18 @@ def test_a_feed_still_loading_answers_at_once_and_says_so(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(_replay.ReplayAlarmState, "start", never_loaded)
+    deadlines: list[float] = []
+    real_read = AlarmSnapshot._read
+
+    async def read(self: AlarmSnapshot, read: Any, deadline: float) -> Any:
+        deadlines.append(deadline)
+        return await real_read(self, read, deadline)
+
+    monkeypatch.setattr(AlarmSnapshot, "_read", read)
 
     with start(_config(tmp_path, VA_BUILD, DEMO_FEED), "va") as client:
-        began = time.monotonic()
         answer = _alarms(client)
-        took = time.monotonic() - began
 
     assert answer["outcome"] == "unavailable"
     assert answer["reason"] == "alarm feed still loading"
-    assert took < 2.0, f"the route held the page for {took:.1f} s"
+    assert deadlines == [FIRST_ANSWER_WAIT_S]

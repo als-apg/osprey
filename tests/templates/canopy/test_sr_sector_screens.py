@@ -332,6 +332,45 @@ def test_the_superbends_draw_in_their_cryostat(
         assert len(outlined) == (1 if n in (4, 8, 12) else 0), n
 
 
+def test_a_sector_offers_a_handful_of_hover_details(
+    docs: dict[int, dict], devices: dict, gen: ModuleType
+) -> None:
+    """An insertion device's name reads in full with its gap; a bend hovers with its row.
+
+    Nothing else hovers beyond the links, and no label is marked always shown: each
+    text and value is also in a panel of the screen.
+    """
+    for n, doc in docs.items():
+        hovering = [node for node in _nodes(doc["root"]) if gen.HOVER_GROUPS in node["props"]]
+        groups = Counter(node["props"][gen.HOVER_GROUPS][0] for node in hovering)
+        ids = {g: c for g, c in groups.items() if g.startswith("id:")}
+        bends = {g: c for g, c in groups.items() if g.startswith("magnet:")}
+        assert len(ids) + len(bends) == len(groups) <= 5, n
+        # One name per insertion device; a bend's symbol, its name and its supply row.
+        assert set(ids.values()) <= {1}, n
+        assert len(bends) == 3 and set(bends.values()) == {3}, n
+        for node in hovering:
+            props = node["props"]
+            assert "hoverLabelAlways" not in props, n
+            group = props[gen.HOVER_GROUPS][0]
+            lines = props.get(gen.HOVER_LINES, [])
+            if group.startswith("id:"):
+                label = props[gen.HOVER_LABEL]
+                assert label.startswith(props["text"]) and label != props["text"], n
+                assert label == devices[f"SR/ID{group[3:]}"]["label"], n
+                assert [line["pv"] for line in lines] == [f"SR:ID:{group[3:]}:GAP:RB"], n
+            else:
+                assert group.removeprefix("magnet:").startswith("SR/DIPOLE"), n
+                assert gen.HOVER_LABEL not in props, n
+                if node["type"] == "rectangle":
+                    number = group.removeprefix("magnet:SR/DIPOLE")
+                    assert [line["pv"] for line in lines] == [
+                        f"SR:MAG:DIPOLE:{number}:CURRENT:RB"
+                    ], n
+                else:
+                    assert lines == [], n
+
+
 def test_the_only_writes_are_valve_and_gauge_buttons_and_links_open_details_and_orbit(
     docs: dict[int, dict], channels: dict, devices: dict
 ) -> None:

@@ -7,14 +7,15 @@ Author: Frank Mayet (DESY, MXL)
 Date: 2026-07-01
 """
 
+from __future__ import annotations
+
 import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol, TypedDict
+from typing import TYPE_CHECKING, Protocol, TypedDict
 
 import numpy as np
 import numpy.typing as npt
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors._contract_types import ContractAny
@@ -26,6 +27,9 @@ from osprey_connectors.archiver._timerange import (
 )
 from osprey_connectors.connection import read_connection_settings
 from osprey_connectors.logger import get_logger
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = get_logger("doocs_archiver_connector")
 
@@ -189,6 +193,8 @@ class DOOCSArchiverConnector(ArchiverConnector):
                 channel that carries non-numeric values
         """
 
+        import pandas as pd
+
         # asyncio.wait_for(timeout=None) would block indefinitely.
         bound: float = timeout if timeout is not None else self._timeout
 
@@ -200,8 +206,7 @@ class DOOCSArchiverConnector(ArchiverConnector):
         start_utc, end_utc = utc_window(start_date, end_date)
         resolved = resolve_processing(processing, precision_ms, start_utc)
 
-        # Quoted: ``pd.Series`` is not subscriptable at runtime.
-        def fetch_all() -> "dict[str, pd.Series[float]]":
+        def fetch_all() -> dict[str, pd.Series[float]]:
             data: dict[str, pd.Series[float]] = {}
             for add in channels:
                 hist_data_dict = self._read_history(
@@ -294,6 +299,8 @@ class DOOCSArchiverConnector(ArchiverConnector):
         ``avg_window`` asked for one and the raw samples otherwise, or None if
         no data was retrieved. Every timestamp is a real archived one.
         """
+
+        import pandas as pd
 
         start_ts: int = int(start_time)
         stop_ts: int = int(end_time)

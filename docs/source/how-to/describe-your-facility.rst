@@ -88,11 +88,18 @@ and ``description``:
 
    code: ca
    name: Example Research Facility
+   description: A research facility with two instrument halls.
 
 The ``code`` names the facility in the knowledge graph and in each served
 model's status channel, ``<code>:SIM:<model>:STATUS``. Without the file the
 code is the project name, folded to letters, digits and underscores. The ``name`` is what agents and panels
 call the facility; a facility that states none is called by the project name.
+
+The ``description`` is one sentence about what the facility is. The model that
+names sessions and the one that drafts logbook entries are told the ``name``
+and the ``description``, so their wording fits the facility. Without a
+``description`` they are told the name alone. The change takes effect at the
+next ``osprey build`` and restart.
 
 Records
 =======
@@ -148,7 +155,10 @@ result's address holds ``/`` or ``.``, since a run records under those names.
 
 **Channels** are the control-system addresses. A channel's id is its full
 address, written exactly as the control system serves it; no part of the
-address means anything to OSPREY. A setpoint may be a command: a channel
+address means anything to OSPREY. One ending is refused: an address must not
+end in ``.VAL``. That names the value field of the record before it, and the
+simulator already answers under ``<record>.VAL`` for every record, so state
+the record. A setpoint may be a command: a channel
 written to start something, such as a reset, rather than to hold a value. The
 build marks it ``command: true`` when its ``signal`` is a command word or a
 model's engine marks it (:doc:`/reference/contracts/facility-kinds`). Its

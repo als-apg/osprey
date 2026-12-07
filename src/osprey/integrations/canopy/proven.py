@@ -38,8 +38,8 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "5336ca1a43c511e02916f59d75a32fd28013039a",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "c3a6568c39abf47a8f4ed2ead5e279a96531928d",
+    "canopy": "608c324b7e7efba0c68acf6451fcd694ea2c7af4",  # osprey:not-a-port (a sha)
+    "PyDMConverter": "d7427f5a1c7154518fb581009795da71ae519859",
 }
 
 #: The Screen-IR version the proven PyDMConverter's schema describes, and the
@@ -55,10 +55,10 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "173a3fcb3caa6e5fb9aadeed7e7b5f785996a245",
-    "react-trace": "c4f0cd8a7a419d710630b469405f91995f088851",
-    "canopy-sdk-js": "67f341a168dfa46b8fea47b7eef249257f4f1837",
-    "builder": "7a6c250cdf344016cf09bd65c66e241a12097b08",
+    "canopy-screen-runtime": "9bf120058777d738f7af39b1ff741baf706dd633",
+    "react-trace": "808298b5f576e925a7f639d24e3367fbd5e12adb",
+    "canopy-sdk-js": "beb43e2c690970e89341505cb44328b1e60e1bb7",
+    "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -78,10 +78,10 @@ MIRRORS: dict[str, str] = {
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.6",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.8",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev538+g5336ca1a4",
-    "PyDMConverter.version": "1.1.2.dev3+gc3a6568c3",
+    "canopy.version": "0.0.2.dev543+g608c324b7",
+    "PyDMConverter.version": "1.1.2.dev6+gd7427f5a1",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.

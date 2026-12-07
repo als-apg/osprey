@@ -127,7 +127,7 @@ class TestRootPreset:
         panel = SIDECAR_PANELS["canopy"]
         assert "canopy" in BUILTIN_PANELS
         assert panel.factory_path == "osprey.integrations.canopy.sidecar:CanopySidecar"
-        assert (panel.label, panel.health_endpoint) == ("CANOPY", "/health")
+        assert (panel.label, panel.health_endpoint) == ("SCREENS", "/health")
         assert panel.operator_secret is False
         assert panel.mcp_path == "/mcp"
 

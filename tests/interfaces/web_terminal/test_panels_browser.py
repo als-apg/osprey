@@ -2980,7 +2980,7 @@ def _canopy_hub(tmp_path, chromium_browser, page_name: str):
         ):
             page = _open_page(chromium_browser, base_url)
             try:
-                _open_second_tile(page, base_url, "canopy", "CANOPY")
+                _open_second_tile(page, base_url, "canopy", "SCREENS")
                 yield page, base_url
             finally:
                 page.close()
@@ -3028,7 +3028,7 @@ def test_canopy_header_contribution_renders_exactly_and_round_trips(
     expected_keys = sorted(f"{it['kind']}:{it['id']}" for it in items)
 
     with _canopy_hub(tmp_path, chromium_browser, page_name) as (page, base_url):
-        tab = _service_tab(page, "CANOPY")
+        tab = _service_tab(page, "SCREENS")
         keyed = tab.locator("[data-contrib-key]")
         expect(keyed).to_have_count(len(items), timeout=10_000)
         expect(tab.locator(".contrib-text")).to_have_count(0)

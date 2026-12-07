@@ -23,6 +23,7 @@ from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
 from osprey.mcp_server.control_system import server, server_context, target_state
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
+from osprey_connectors.types import CONTROL_TARGETS
 from osprey_connectors_tests._harness import state_dir_under
 from tests.mcp_server._report_root import state_root as state_root
 
@@ -813,7 +814,7 @@ class TestServerStartClaimsTheRecord:
     ):
         write_control_context(control_context_root, target="va", generation=7, owned_by=None)
 
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert (claimed.target, claimed.generation) == ("va", 7)
@@ -834,7 +835,7 @@ class TestServerStartClaimsTheRecord:
             owned_by=None,
         )
 
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert claimed.switch == {"va": "asked"}
@@ -849,7 +850,9 @@ class TestServerStartClaimsTheRecord:
         section = {"connector": {"epics": {"gateways": {"read_only": {"address": "gw"}}}}}
         write_control_context(control_context_root, target="live", generation=0, owned_by=None)
 
-        claimed = server_context.claim_control_context(baseline=baseline_target(section))
+        claimed = server_context.claim_control_context(
+            baseline=baseline_target(section), targets=CONTROL_TARGETS
+        )
 
         assert claimed is not None
         assert (claimed.target, claimed.generation) == ("va", 0)
@@ -861,10 +864,28 @@ class TestServerStartClaimsTheRecord:
         """A record somebody switched keeps the target they chose."""
         write_control_context(control_context_root, target="live", generation=3, owned_by=None)
 
-        claimed = server_context.claim_control_context(baseline="va")
+        claimed = server_context.claim_control_context(baseline="va", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert (claimed.target, claimed.generation) == ("live", 3)
+
+    def test_claim_moves_a_record_switched_to_a_target_the_deployment_lacks(
+        self, control_context_root, write_control_context
+    ):
+        """The record outlives a rebuild; the target it was switched to may not."""
+        from osprey_connectors.types import baseline_target, configured_targets
+
+        section: dict = {}  # the simulator in process, and no other target
+        write_control_context(control_context_root, target="standin", generation=2, owned_by=None)
+
+        claimed = server_context.claim_control_context(
+            baseline=baseline_target(section), targets=configured_targets(section)
+        )
+
+        assert claimed is not None
+        assert (claimed.target, claimed.generation) == ("va", 3)
+        stored = control_context.read_record()
+        assert (stored.target, stored.generation) == ("va", 3)
 
     def test_server_start_claims_over_a_dead_owner(
         self, control_context_root, write_control_context
@@ -878,7 +899,7 @@ class TestServerStartClaimsTheRecord:
             owned_by=make_owner(control_context.OWNER_WEB_TERMINAL, pid=_dead_pid(), port=8443),
         )
 
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert claimed.owner is not None
@@ -902,7 +923,7 @@ class TestServerStartClaimsTheRecord:
             },
         )
 
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert claimed.owner is not None
@@ -915,7 +936,7 @@ class TestServerStartClaimsTheRecord:
         path = write_control_context(control_context_root, target="va", generation=7)
         before = path.read_text(encoding="utf-8")
 
-        followed = server_context.claim_control_context(baseline="live")
+        followed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert followed is not None
         assert followed.owner is not None
@@ -935,7 +956,7 @@ class TestServerStartClaimsTheRecord:
         )
         before = path.read_text(encoding="utf-8")
 
-        followed = server_context.claim_control_context(baseline="live")
+        followed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert followed is not None
         assert followed.owner is not None
@@ -943,7 +964,7 @@ class TestServerStartClaimsTheRecord:
         assert path.read_text(encoding="utf-8") == before
 
     def test_server_start_writes_a_baseline_record_when_there_is_none(self, control_context_root):
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert (claimed.target, claimed.generation, claimed.switch) == ("live", 0, {})
@@ -960,7 +981,7 @@ class TestServerStartClaimsTheRecord:
 
         write_payload(control_context._record_path_under(control_context_root), ["not", "a record"])
 
-        claimed = server_context.claim_control_context(baseline="live")
+        claimed = server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS)
 
         assert claimed is not None
         assert (claimed.target, claimed.generation) == ("live", 0)
@@ -970,7 +991,9 @@ class TestServerStartClaimsTheRecord:
     ):
         write_control_context(control_context_root, target="va", generation=7, owned_by=None)
 
-        claimed = server_context.claim_control_context(baseline="live", server_pid=4321)
+        claimed = server_context.claim_control_context(
+            baseline="live", targets=CONTROL_TARGETS, server_pid=4321
+        )
 
         assert claimed is not None
         assert claimed.owner is not None
@@ -982,7 +1005,9 @@ class TestServerStartClaimsTheRecord:
         monkeypatch.setattr(posture_store, "_agent_data_root", lambda: None)
         control_context.invalidate_cache()
 
-        assert server_context.claim_control_context(baseline="live") is None
+        assert (
+            server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS) is None
+        )
 
     def test_server_start_claim_survives_an_unwritable_record(
         self, control_context_root, write_control_context, monkeypatch
@@ -994,7 +1019,9 @@ class TestServerStartClaimsTheRecord:
 
         monkeypatch.setattr(control_context, "write_record", boom)
 
-        assert server_context.claim_control_context(baseline="live") is None
+        assert (
+            server_context.claim_control_context(baseline="live", targets=CONTROL_TARGETS) is None
+        )
 
 
 class TestServerStartLaunchTarget:

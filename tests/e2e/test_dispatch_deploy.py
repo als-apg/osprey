@@ -89,6 +89,7 @@ Gating: needs Docker and ``ALS_APG_API_KEY``. We do NOT gate on a host
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -603,12 +604,42 @@ def _assert_roster_renders(repo: Path) -> None:
     )
 
 
+#: The first deploy failure of this session, kept so the deploy is attempted
+#: once. The module's ``flaky(reruns=1)`` is for model behaviour in a row, but a
+#: rerun also clears a module fixture that failed in setup and runs it again:
+#: without this, a deploy that cannot come up is rebuilt for the rerun of every
+#: row — one full set of image builds per row on one runner, instead of one
+#: failure.
+_deploy_failure: list[str] = []
+
+
 @pytest.fixture(scope="module")
 def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    """Init + build + ``osprey up`` a demo stack; tear down after."""
+    """Init + build + ``osprey up`` a demo stack, once per session; tear down after."""
     if not os.environ.get("ALS_APG_API_KEY"):
         pytest.skip("ALS_APG_API_KEY not set")
+    if _deploy_failure:
+        pytest.fail(
+            "the deploy failed earlier in this session and is not attempted again; "
+            f"its failure was:\n{_deploy_failure[0]}",
+            pytrace=False,
+        )
 
+    stack = contextlib.contextmanager(_deploy_stack)(tmp_path_factory)
+    try:
+        repo = stack.__enter__()
+    # BaseException: pytest.fail and a pytest-timeout expiry are both outside Exception.
+    except BaseException as exc:
+        _deploy_failure.append(str(exc)[-_EVIDENCE_CAP:] or type(exc).__name__)
+        raise
+    try:
+        yield repo
+    finally:
+        stack.__exit__(None, None, None)
+
+
+def _deploy_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """The deploy itself: init, build, ``osprey up``, health gates; ``down`` on the way out."""
     osprey_bin = find_osprey_console_script()
     base = tmp_path_factory.mktemp("dispatch_deploy_build")
     repo = base / PROJECT_NAME
@@ -703,19 +734,28 @@ def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     )
 
     try:
-        up = run_command(
-            [str(osprey_bin), "up", "-d", "--dev"],
-            cwd=repo,
-            timeout=DEPLOY_UP_TIMEOUT_SEC,
-        )
-        if up.returncode != 0:
-            pytest.fail(format_failure("osprey up", up))
-        wait_for_health(f"{DISPATCHER_URL}/health", HEALTH_TIMEOUT_SEC)
-        # The dispatcher being healthy does not mean the worker is: the worker runs
-        # the heavier project image and boots later. Gate on its proxied feed so
-        # tests never race a still-warming worker (and a worker that never comes up
-        # fails here with container logs, not as a bare 502 mid-test).
-        _wait_for_worker_feed(HEALTH_TIMEOUT_SEC)
+        try:
+            up = run_command(
+                [str(osprey_bin), "up", "-d", "--dev"],
+                cwd=repo,
+                timeout=DEPLOY_UP_TIMEOUT_SEC,
+            )
+            if up.returncode != 0:
+                pytest.fail(format_failure("osprey up", up))
+            wait_for_health(f"{DISPATCHER_URL}/health", HEALTH_TIMEOUT_SEC)
+            # The dispatcher being healthy does not mean the worker is: the worker runs
+            # the heavier project image and boots later. Gate on its proxied feed so
+            # tests never race a still-warming worker (and a worker that never comes up
+            # fails here with container logs, not as a bare 502 mid-test).
+            _wait_for_worker_feed(HEALTH_TIMEOUT_SEC)
+        # BaseException: pytest.fail and a pytest-timeout expiry are both outside Exception.
+        except BaseException:
+            # Read before the `down` below removes the containers, and printed
+            # rather than raised: this path is already failing (a non-zero `up`,
+            # a health gate, or a timeout that interrupted `up` mid-build), and
+            # the setup's captured output rides in that failure's report.
+            print(_deploy_failure_state())
+            raise
         yield repo
     finally:
         # `osprey down` tears down the services stack AND the web stack
@@ -782,6 +822,22 @@ def _dump_stack_diagnostics(context: str) -> str:
         )
         tail = ((logs.stdout or "") + (logs.stderr or "")).strip() or "(no logs)"
         lines.append(f"--- {name} (last 40 log lines) ---\n{tail}")
+    return "\n".join(lines)
+
+
+def _deploy_failure_state() -> str:
+    """Return the containers and the host's disk and memory, never raising.
+
+    For a deploy that did not come up, where the cause may be the machine under
+    it as much as a service: a full disk fails an image build, and short memory
+    stops a container that then reads as merely unhealthy.
+    """
+    try:
+        lines = [_dump_stack_diagnostics("the deploy did not come up")]
+    except (OSError, subprocess.SubprocessError) as exc:
+        lines = [f"(could not read the stack: {exc})"]
+    for argv in (["df", "-h", "/"], ["free", "-m"]):
+        lines.append(f"--- {' '.join(argv)} ---\n{_docker_capture(argv)}")
     return "\n".join(lines)
 
 

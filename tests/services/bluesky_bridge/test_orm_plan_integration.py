@@ -16,10 +16,13 @@ present, and no hang.
 from __future__ import annotations
 
 import asyncio
+import math
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from ophyd_async.core import AsyncStatus, StandardReadable, soft_signal_r_and_setter
+from ophyd_async.core import StandardReadableFormat as Format
 
 from osprey.services.bluesky_bridge import live_rows, plan_loader
 from osprey.services.bluesky_bridge.devices._connect import connect_all
@@ -29,8 +32,11 @@ from osprey.services.bluesky_bridge.devices.mock import (
     MockSettable,
     build_devices,
 )
-from osprey.services.bluesky_bridge.orm_analysis import build_response_matrix
-from osprey.services.bluesky_bridge.plan_fields import resolve_regressor_column
+from osprey.services.bluesky_bridge.orm_analysis import (
+    build_response_matrix,
+    sliced_response_matrix,
+)
+from osprey.services.bluesky_bridge.plan_fields import resolve_column, resolve_regressor_column
 
 from .bluesky_plan_drive import run_plan
 
@@ -248,3 +254,72 @@ def test_orm_plan_single_corrector_produces_exactly_num_rows(orm_devices: dict) 
     assert buf is not None
     assert buf.total_seen == 4
     assert len(buf.rows) == 4
+
+
+class _MonitorOfALostBeam(StandardReadable):
+    """A monitor that has no value while a corrector sits above a limit."""
+
+    def __init__(self, name: str, corrector: MockSettable, limit: float) -> None:
+        with self.add_children_as_readables(Format.HINTED_SIGNAL):
+            self.value, self._set_value = soft_signal_r_and_setter(float, 0.0)
+        # In a tuple: a device held as an attribute becomes this device's child.
+        self._watched = (corrector,)
+        self._limit = limit
+        super().__init__(name=name)
+
+    def trigger_writes(self) -> tuple[()]:
+        """The channel writes ``trigger()`` makes: none."""
+        return ()
+
+    @AsyncStatus.wrap
+    async def trigger(self) -> None:
+        kick = await self._watched[0].setpoint.get_value()
+        self._set_value(float("nan") if kick > self._limit else 0.1 * kick)
+
+
+@pytest.mark.parametrize(
+    ("limit", "rows_before"),
+    [pytest.param(0.5, 3, id="in-the-middle"), pytest.param(1.5, 4, id="at-the-last-point")],
+)
+def test_orm_plan_ends_at_a_point_with_no_reading_and_restores(
+    limit: float, rows_before: int
+) -> None:
+    """A step into a point where the monitors have no value ends the plan.
+
+    The corrector takes the kick, the machine has no orbit to read, and every
+    monitor reads NaN. The plan stops there with the bump sweep's words, puts
+    the corrector back, moves no later corrector, and records no row for the
+    point: the sweep it cut short is incomplete to the fit, so no column of
+    it is given as measured, also when the point is the sweep's last.
+    """
+    first = MockSettable("hcm1", initial_value=2.5)
+    second = MockSettable("hcm2", initial_value=-1.25)
+    devices = asyncio.run(
+        connect_all(
+            {
+                "hcm1": first,
+                "hcm2": second,
+                "bpm1": _MonitorOfALostBeam("bpm1", first, 2.5 + limit),
+                "bpm2": MockReadable("bpm2"),
+            }
+        )
+    )
+    args = {"correctors": ["hcm1", "hcm2"], "readbacks": ["bpm1", "bpm2"], "span": 2.0, "num": 5}
+    before = set(live_rows._buffers)
+
+    with pytest.raises(ValueError, match="non-finite value") as raised:
+        run_plan("orm", args, devices=devices, plans=plan_loader.get_facility_plans().plans)
+
+    assert "'bpm1'" in str(raised.value)
+    assert "aborting and restoring the correctors" in str(raised.value)
+    assert asyncio.run(first.setpoint.get_value()) == 2.5
+    assert asyncio.run(second.setpoint.get_value()) == -1.25
+    (run_uid,) = set(live_rows._buffers) - before
+    buf = live_rows.get(run_uid)
+    rows = [dict(zip(buf.columns, row, strict=True)) for row in buf.rows]
+    assert len(rows) == rows_before
+    column = resolve_column("bpm1", rows[0])
+    assert all(math.isfinite(row[column]) for row in rows)
+    fit = sliced_response_matrix(rows, args["correctors"], args["readbacks"], args["num"])
+    assert fit.complete == (False, False)
+    assert fit.fitted_correctors == ()

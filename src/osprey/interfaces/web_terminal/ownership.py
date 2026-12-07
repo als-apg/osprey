@@ -73,6 +73,7 @@ try:  # pragma: no cover - present on every POSIX deployment target
 except ImportError:  # pragma: no cover - Windows has no flock
     fcntl = None  # type: ignore[assignment]
 
+from osprey.apps.agents import agent_frontmatter_refusal
 from osprey.audit.protected import SURFACE_SCAFFOLD_RESTORE, record_protected_refusal
 from osprey_connectors.safety_file import atomic_replace
 
@@ -1128,6 +1129,17 @@ def rehydrate(
 
         durable = store.read_content(record.output_path)
         if durable is None:
+            continue
+        # The same frontmatter check every writer of an agent file asks: the
+        # store is on the agent-writable volume, so a body that holds a key no
+        # agent may carry is skipped and audited like a reserved path.
+        if agent_frontmatter_refusal(str(relative), durable, project_dir) is not None:
+            _audit_restore_refusal(
+                str(relative),
+                channel="the agent frontmatter allow-list",
+                reason="agent frontmatter key",
+                because="its frontmatter holds a key no agent file may carry",
+            )
             continue
 
         target = project_dir / relative

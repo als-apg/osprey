@@ -213,15 +213,16 @@ def test_panels_context_fails_open_on_401(monkeypatch, capsys):
 
 
 def test_workspace_delta_sends_bearer_when_token_set(monkeypatch, tmp_path):
-    """The delta hook authenticates its ``GET /api/panels`` the same way."""
+    """The delta hook authenticates both of its calls the same way."""
     monkeypatch.setenv(TOKEN_ENV, "s3cret-panel-token")
     seen = _record_urlopen(monkeypatch, delta.urllib.request)
 
     assert _run_delta(monkeypatch, tmp_path) == 0
-    assert len(seen) == 1
-    assert _authorization_of(seen[0]) == "Bearer s3cret-panel-token"
-    assert seen[0].get_method() == "GET"
-    assert _url_of(seen[0]).endswith("/api/panels")
+    assert [(r.get_method(), _url_of(r).rsplit("/api/", 1)[1]) for r in seen] == [
+        ("POST", "agent-build"),
+        ("GET", "panels"),
+    ]
+    assert {_authorization_of(r) for r in seen} == {"Bearer s3cret-panel-token"}
 
 
 def test_workspace_delta_sends_no_header_when_token_unset(monkeypatch, tmp_path):

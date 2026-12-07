@@ -37,6 +37,7 @@ from starlette.websockets import WebSocketDisconnect
 from osprey.deployment.web_terminals.roster import USERNAME_CHARSET_RE
 from osprey.interfaces.common_middleware import MOUNT_SEGMENT_RE
 from osprey.interfaces.web_terminal.app import compute_url_prefix, create_app
+from tests.interfaces._hub import single_user_config
 from tests.interfaces.web_terminal._fakes import FakePtySession
 from tests.interfaces.web_terminal._started_app import terminal_client
 from tests.interfaces.web_terminal._ws import recv_json
@@ -313,10 +314,14 @@ def ws_client(workspace_dir, tmp_path, monkeypatch):
 
     ``mode=resume`` with an id that has no transcript on disk is answered
     ``transcript_missing`` before any spawn, so the frame the handshake test
-    waits for always arrives and nothing is launched.
+    waits for always arrives and nothing is launched. The config turns the
+    terminal on, without which the socket refuses before the handshake.
     """
     monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
-    with terminal_client(workspace_dir, project_dir=str(tmp_path)) as client:
+    config = single_user_config(tmp_path / "_config")
+    with terminal_client(
+        workspace_dir, project_dir=str(tmp_path), config_path=str(config)
+    ) as client:
         client.app.state.pty_registry._spawn_session = lambda *_a, **_kw: FakePtySession()
         yield client
 

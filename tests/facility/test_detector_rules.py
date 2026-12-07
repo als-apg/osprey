@@ -222,11 +222,13 @@ _RULES["id-a-channel-address"] = (
 
 
 def _dotted_result(tree: dict[str, Any]) -> dict[str, Any]:
-    """``tree`` with readback ``MCA1:COUNTS.VAL`` on the detector, listed as a result."""
-    tree[source_tree.path("channels")].append({"id": "MCA1:COUNTS.VAL", "on": {"device": DETECTOR}})
+    """``tree`` with readback ``MCA1:COUNTS.RVAL`` on the detector, listed as a result."""
+    tree[source_tree.path("channels")].append(
+        {"id": "MCA1:COUNTS.RVAL", "on": {"device": DETECTOR}}
+    )
     for device in tree[source_tree.path("devices")]:
         if device["id"] == DETECTOR:
-            device["results"] = [COUNTS, "MCA1:COUNTS.VAL"]
+            device["results"] = [COUNTS, "MCA1:COUNTS.RVAL"]
     return tree
 
 
@@ -235,7 +237,7 @@ def _dotted_result(tree: dict[str, Any]) -> dict[str, Any]:
 _RULES["result-with-a-dot"] = (
     _dotted_result(_tree()),
     DETECTOR,
-    "`results` lists MCA1:COUNTS.VAL, and a run cannot record an address that holds `/` or `.`",
+    "`results` lists MCA1:COUNTS.RVAL, and a run cannot record an address that holds `/` or `.`",
     "list a readback whose address holds neither",
 )
 

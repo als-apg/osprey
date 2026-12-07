@@ -1,0 +1,1 @@
+An agent file written from the browser or restored at container start may carry only the frontmatter keys OSPREY's own agents use; one with `permissionMode`, `hooks`, `mcpServers` or any other key is refused and nothing is written.

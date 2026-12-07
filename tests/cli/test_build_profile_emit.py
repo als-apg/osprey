@@ -419,6 +419,7 @@ def test_the_archiver_example_states_the_dataclass_defaults() -> None:
         "database",
         "collection",
         "compression",
+        "memory",
         "username",
         "auth_database",
         "password_env",

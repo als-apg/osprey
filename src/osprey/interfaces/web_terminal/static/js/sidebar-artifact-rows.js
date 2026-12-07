@@ -164,6 +164,7 @@ function replacementIn(tree, el) {
  * @property {'pending' | 'done' | 'failed'} [naming]
  * @property {'live' | 'idle'} [state]
  * @property {boolean} [truncated]
+ * @property {boolean} [rebuilt]
  */
 
 /**
@@ -321,6 +322,7 @@ export function sessionRow(
   if (!open) title.setAttribute('aria-controls', SESSION_PEEK_ID);
   if (summarized) row.dataset.count = String(count);
   if (pending && session.title) row.append(treeSpan('osprey-tree-naming', 'naming…'));
+  if (session.rebuilt) row.append(rebuiltMark('osprey-tree-rebuilt'));
   row.dataset.where = where;
   if (pinned) row.dataset.pinned = pinned;
   if (pinned && where !== 'pinned') {
@@ -645,6 +647,23 @@ function topRow(className, open, kids, foldable = true) {
   disc.classList.add('osprey-tree-disc');
   row.append(disc, ...kids);
   return row;
+}
+
+/** The marker's text, and what its tooltip says. */
+export const REBUILT_LABEL = 'rebuilt';
+export const REBUILT_DETAIL = "Deployment rebuilt since this session's last turn.";
+
+/**
+ * The mark of a session whose deployment was rebuilt since its last turn. It
+ * comes off when the agent's next turn in the session starts.
+ * @param {string} className
+ * @returns {HTMLElement}
+ */
+export function rebuiltMark(className) {
+  const mark = treeSpan(className, REBUILT_LABEL);
+  mark.dataset.tip = REBUILT_LABEL;
+  mark.dataset.tipDetail = REBUILT_DETAIL;
+  return mark;
 }
 
 /**

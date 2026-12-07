@@ -410,6 +410,10 @@ class VAInProcessConnector(ControlSystemConnector):
     async def connect(self, config: dict[str, ContractAny]) -> None:
         """Build the composite of the simulator view and start the tick.
 
+        The composite is built in a worker thread: building it imports the
+        model stack and instantiates every engine, and the event loop that
+        awaits this call may be serving other requests meanwhile.
+
         Args:
             config: Connector settings:
                 - response_delay_ms: Simulated response delay (default: 10)
@@ -425,7 +429,6 @@ class VAInProcessConnector(ControlSystemConnector):
                 number greater than zero, or ``evolve`` is not a boolean.
         """
         from osprey_connectors.simulation import resolve_tick_s
-        from osprey_connectors.simulation.composite import Composite
 
         delay_ms: float = config.get("response_delay_ms", 10)
         self._response_delay = delay_ms / 1000.0
@@ -458,9 +461,15 @@ class VAInProcessConnector(ControlSystemConnector):
                     for address in signals.values()
                 }
             )
-            self._composite = Composite(
-                view, state_dir=state_dir, instance="inprocess", evolve=self._evolve
-            )
+
+            def build() -> Composite:
+                from osprey_connectors.simulation.composite import Composite
+
+                return Composite(
+                    view, state_dir=state_dir, instance="inprocess", evolve=self._evolve
+                )
+
+            self._composite = await asyncio.to_thread(build)
         except ViewSchemaError as error:
             raise RuntimeError(str(error)) from None
         self._journal = _Journal(state_dir)

@@ -1,0 +1,2 @@
+# Generic-setter entries of the synthetic copy.
+generic/lrc_setpv.m
