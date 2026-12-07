@@ -104,7 +104,7 @@ def test_a_retired_spelling_is_read_under_the_key_the_parse_rewrites_it_to() -> 
         "config:\n"
         "  control_system:\n"
         "    writes_enabled: true\n"
-        "  modules.web_terminals.default_persona: ops\n"
+        "  modules.web_terminals.default_persona: ops\n"  # retired-spelling
     )
 
     assert lines.keys[_WRITES] == 3
