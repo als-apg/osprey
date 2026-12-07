@@ -596,6 +596,8 @@ def recorded(description: str, branch: str, settings: Settings) -> Recorded | No
         return None
     if not isinstance(area, str) or not AREA.fullmatch(area):
         return None
+    if not isinstance(store, str) or not isinstance(author, str):
+        return None
     try:
         slug = author_slug(author)
         author_slug(store)
