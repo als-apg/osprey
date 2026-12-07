@@ -190,7 +190,7 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
 
 #: Names the file of the sections applications add to the sidebar of the Screens
 #: tab. Rendered into the front process's environment only when a shown
-#: application declares a section; a CANOPY without the extension ignores it.
+#: application declares a section.
 HOST_SECTIONS_ENV = "CANOPY_HOST_SECTIONS_FILE"
 
 #: The names rendered into the front process's environment.
@@ -215,6 +215,7 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_FACILITY_COLLECTIONS_DIR",
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
+        "CANOPY_HOST_SECTIONS_FILE",
         "CANOPY_PUSH_DIR",
         "CANOPY_CACHE_DIR",
         "CANOPY_VIEWS_DIR",
@@ -248,6 +249,7 @@ CONDITIONAL_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_THEME_FILE",
         "CANOPY_LIBRARY_DIR",
         "CANOPY_HOME_SCREEN",
+        "CANOPY_HOST_SECTIONS_FILE",
         "CANOPY_FACILITY_COLLECTIONS_DIR",
     }
 )

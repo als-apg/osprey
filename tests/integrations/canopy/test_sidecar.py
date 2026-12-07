@@ -631,7 +631,19 @@ class TestEnvironments:
         deployment.write_config(
             {
                 "web": {
-                    "panels": {"canopy": {"theme_file": "/app/theme.css", "home_screen": "sr/home"}}
+                    "panels": {
+                        "canopy": {"theme_file": "/app/theme.css", "home_screen": "sr/home"},
+                        "proposals": {
+                            "enabled": True,
+                            "screens_sections": [
+                                {
+                                    "id": "proposals",
+                                    "label": "Proposals",
+                                    "path": "/sections/proposals",
+                                }
+                            ],
+                        },
+                    }
                 }
             }
         )
