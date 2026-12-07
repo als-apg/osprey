@@ -51,7 +51,7 @@ import pytest
 from tests.e2e._deploy_support import RUNTIME, host_stack_lock
 
 # The lane deploys with placeholder keys and calls no model.
-pytestmark = [pytest.mark.slow, pytest.mark.model_free]
+pytestmark = [pytest.mark.slow]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "va" / "engine_package_check.sh"
