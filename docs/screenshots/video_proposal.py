@@ -1,21 +1,26 @@
 """The proposal demo: a screen built by chat and proposed for the shared library.
 
-The video opens on the Proposals panel, which lists nothing. The operator asks for
-a small screen and for it to be proposed for the library. The agent drafts the
-screen; the first draft edit asks, and the operator allows draft edits for the
-session. When the screen is built the agent calls ``propose_panel``, which asks
-again, on every login: the card says what is proposed and where. The operator
-allows it, the app opens one request on the forge, and the Proposals panel lists
-it.
+The video opens on the Screens tab, whose sidebar has a Proposals section that
+lists nothing. The operator asks for a small screen, to see it, and for it to be
+proposed for the library. The agent drafts the screen; the first draft edit
+asks, and the operator allows draft edits for the session. The agent opens the
+screen beside the chat and calls ``propose_panel``, which asks again, on every
+login: the card says what is proposed and where. The operator allows it, the app
+opens one request on the forge, and the Proposals section lists it under the
+screen it is about.
 
 The forge is the stand-in of :mod:`docs.screenshots.video_forge`. A beat reads
 what arrived there, so the take is judged by the request the app opened and not
-by what the agent says about it.
+by what the agent says about it. Two more things fail a take: a screen that is
+not open and drawn when the proposal asks, and an agent that says it could not
+see what it built (:data:`NOT_SEEN`). A recording of an agent proposing a screen
+it never saw is not a demo of this.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 from docs.screenshots import video_chat, video_forge, video_layout, video_overlay
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, shown, wait_until
@@ -30,13 +35,15 @@ AREA = "diagnostics"
 # the agent cannot meet in full ends in a question instead of a proposal.
 PROMPT = (
     f"Build a screen named {SCREEN} with two large readouts: the storage ring beam current "
-    f"and the beam lifetime. Then propose it for the library under the area {AREA}."
+    f"and the beam lifetime. Open it in the Screens panel, then propose it for the library "
+    f"under the area {AREA}."
 )
 #: The operator the recorded terminal names, where a page shows one (a
 #: proposal's author): a placeholder, never the account that happens to record.
 OPERATOR = "alice"
 INIT_SETS = ("apps.proposals={}", f"config.deployment.host_identity={OPERATOR}")
-PANEL = "proposals"
+PANEL = "canopy"
+SECTION_ID = "proposals"
 
 PENDING = '#operator-container .op-card.op-approval[data-state="pending"]'
 SESSION = f"{PENDING} .op-btn"
@@ -49,13 +56,32 @@ PROPOSE_TITLE = "Propose Panel"
 DELETE_TITLE = "Delete Draft"
 RAIL = f'button.panel-rail-button[data-panel-id="{PANEL}"]'
 FRAME = f'.dock-iframe-overlay iframe[data-panel-id="{PANEL}"]'
-ROW = ".proposals-link"
-REFRESH = '[data-part="refresh"]'
-NOTHING_LISTED = "No proposal is waiting for review."
+SECTION = f'[data-host-section="{SECTION_ID}"]'
+ROW = f'[data-group="branch:host:{SECTION_ID}"] .nav-tree__row'
+REFRESH = "Refresh Proposals"
+NOTHING_LISTED = "No screen is waiting for review."
+#: The built screen's tab in the Screens tile, and whether it is the one showing.
+TAB = f'[role="tab"][data-tab-key*="{SCREEN}"]'
+DRAWN_JS = "() => (window.__canopy && window.__canopy.screenStatus) || null"
+#: What an agent says when it did not see the screen it built. Any of these in
+#: the conversation fails the take.
+NOT_SEEN = (
+    "blank",
+    "came back empty",
+    "is empty",
+    "not render",
+    "n't render",
+    "rendered is false",
+    "rendered: false",
+    "no_window",
+    "no canopy window",
+    "not connected",
+)
 
 BUILD_BUDGET_MS = 600_000
 SEND_BUDGET_MS = 180_000
 LIST_BUDGET_MS = 30_000
+DRAWN_BUDGET_MS = 20_000
 
 # The titles of the approval cards that wait for an answer.
 TITLES_JS = f"""
@@ -65,17 +91,18 @@ TITLES_JS = f"""
 """
 
 CAPTIONS = (
-    "The Proposals panel lists nothing yet. The operator asks for a screen, and for it to be "
-    "proposed for the shared library.",
+    "Nothing is waiting under Proposals in the Screens tab. The operator asks for a screen, "
+    "and for it to be proposed for the shared library.",
     "The agent finds the channels and starts a draft. A draft edit asks first; the operator "
     "allows draft edits for this session.",
     "The agent builds the screen, checks it and looks at a screenshot of it.",
+    "The screen is open beside the chat, reading the machine.",
     "Proposing asks again, on every login: the card says what is proposed and where.",
     "Allowed. The app opens one request on the deployment's forge: the screen and its menu entry.",
-    "The request is listed under Proposals. Nothing is in the library until a maintainer "
-    "merges it.",
+    "The request is listed under Proposals, beside the screen. Nothing is in the library "
+    "until a maintainer merges it.",
 )
-(ASK, DRAFT, BUILD, ASKED, SENT, LISTED) = CAPTIONS
+(ASK, DRAFT, BUILD, OPEN, ASKED, SENT, LISTED) = CAPTIONS
 
 REFUSE = ((QUESTION, "the agent asked a question instead of proposing the screen"),)
 
@@ -135,32 +162,76 @@ def _proposed(take: Take) -> bool:
     return True
 
 
-def _refresh(take: Take) -> None:
-    """Bring the Proposals panel forward if the agent moved it, and press Refresh."""
+def _screens(take: Take) -> Any:
+    """The Screens tile's page, brought forward if the agent moved it."""
     if not take.page.locator(FRAME).first.is_visible():
         take.click(take.page.locator(RAIL).first)
         video_layout.await_tiles(take.page, video_layout.Layout("chat", PANEL, (PANEL,)))
-    take.click(take.page.frame_locator(FRAME).locator(REFRESH).first)
+    return take.page.frame_locator(FRAME)
+
+
+def _frame(take: Take) -> Any:
+    element = take.page.query_selector(FRAME)
+    frame = element.content_frame() if element else None
+    if frame is None:
+        raise ProbeFailed("screens", "the Screens tile has no page")
+    return frame
+
+
+def _seen(take: Take, step: str) -> None:
+    """Fail the take if the agent said it could not see the screen it built."""
+    said = video_chat.text(take.page).lower()
+    for phrase in NOT_SEEN:
+        if phrase in said:
+            at = said.index(phrase)
+            raise ProbeFailed(
+                step,
+                f"the agent did not see its screen ({phrase!r}): "
+                f"...{said[max(0, at - 160) : at + 160]}...",
+            )
+
+
+def _screen_open(take: Take) -> None:
+    """The built screen is the tab showing in the Screens tile, and it is drawn."""
+    _seen(take, "open")
+    tab = _screens(take).locator(TAB).first
+    if tab.count() == 0:
+        raise ProbeFailed("open", f"the agent did not open {SCREEN} in the Screens panel")
+    if tab.get_attribute("aria-selected") != "true":
+        take.click(tab)
+    deadline = time.monotonic() + DRAWN_BUDGET_MS / 1000
+    while _frame(take).evaluate(DRAWN_JS) != "drawn":
+        if time.monotonic() > deadline:
+            raise ProbeFailed("open", f"{SCREEN} is open but not drawn")
+        take.page.wait_for_timeout(200)
+
+
+def _refresh(take: Take) -> None:
+    """Press the Proposals section's refresh, with the built screen still showing."""
+    _seen(take, "refresh")
+    _screen_open(take)
+    section = _screens(take).locator(SECTION).first
+    take.click(section.get_by_role("button", name=REFRESH).first)
 
 
 def _listed(take: Take) -> bool:
-    """Whether the panel lists the request the forge holds, by its title."""
+    """Whether the section lists the request the forge holds, by its title."""
     title = video_forge.current().project.open_requests()[0]["title"]
-    return title in video_layout.tile_text(take.page, PANEL)
+    rows = _screens(take).locator(ROW)
+    return any(title in text for text in rows.all_inner_texts())
 
 
 def _point(take: Take) -> None:
-    """Rest the cursor on the listed request, off the Refresh button."""
-    row = take.page.frame_locator(FRAME).locator(ROW).first
-    box = row.bounding_box()
+    """Rest the cursor under the listed request, off its words."""
+    box = _screens(take).locator(ROW).first.bounding_box()
     if not box:
         raise ProbeFailed("point", "the listed request has no place on screen")
-    video_overlay.move_cursor(take.page, box["x"] + 48, box["y"] + box["height"] + 16)
+    video_overlay.move_cursor(take.page, box["x"] + 96, box["y"] + box["height"] + 10)
 
 
 def _nothing_listed(take: Take) -> None:
     if NOTHING_LISTED not in video_layout.tile_text(take.page, PANEL):
-        raise ProbeFailed("empty", "the Proposals panel does not open empty")
+        raise ProbeFailed("empty", "the Proposals section does not open empty")
 
 
 PROPOSAL = (
@@ -187,6 +258,8 @@ PROPOSAL = (
         fast_forward=True,
         refuse=REFUSE,
     ),
+    Beat("open", OPEN, _screen_open),
+    hold("screen", OPEN, 4_000),
     hold("card", ASKED, 2_000),
     Beat("details", ASKED, _open_details),
     hold("what", ASKED, 6_000),

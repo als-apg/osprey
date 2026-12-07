@@ -168,8 +168,8 @@ VIDEOS: tuple[DocVideo, ...] = (
         name="proposal",
         stem="panel-proposal",
         storyboard=PROPOSAL,
-        # The operator chat beside the Proposals panel, which starts empty.
-        layout=Layout(surface="chat", active="proposals", tiles=("proposals",)),
+        # The operator chat beside the Screens tab, whose Proposals section starts empty.
+        layout=Layout(surface="chat", active="canopy", tiles=("canopy",)),
         pages=("how-to/apps/proposals.rst",),
         poster_step="result",
         window_s=(40.0, 90.0),

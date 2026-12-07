@@ -257,10 +257,10 @@ def test_the_section_lists_the_open_proposals_as_the_viewer_draws_them(
     }
 
 
-def test_the_section_of_no_open_proposal_is_empty_and_says_nothing(project: FakeForge) -> None:
+def test_the_section_of_no_open_proposal_is_empty_and_says_so(project: FakeForge) -> None:
     answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
-    assert answer.json() == {"items": []}
+    assert answer.json() == {"items": [], "note": "No screen is waiting for review."}
 
 
 def test_the_section_draws_at_most_what_the_viewer_draws(project: FakeForge) -> None:

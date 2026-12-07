@@ -50,6 +50,8 @@ MAX_BODY_BYTES = 48 * 2**20
 #: The longest label the viewer draws, and how many items it draws.
 SECTION_LABEL_MAX = 200
 SECTION_ITEMS_MAX = 200
+#: What the section says when no proposal is open.
+NOTHING_WAITING = "No screen is waiting for review."
 
 
 def _author(branch: str) -> str | None:
@@ -179,10 +181,8 @@ def create_app(
         except ForgeError as exc:
             logger.warning("the open proposals could not be read: %s", exc.response_code)
             return {"items": [], "note": f"{target.name} is not answering; try again later."}
-        answer: dict[str, Any] = {"items": [section_item(row) for row in rows[:SECTION_ITEMS_MAX]]}
-        if rows:
-            answer["note"] = f"{len(rows)} waiting for review"
-        return answer
+        note = f"{len(rows)} waiting for review" if rows else NOTHING_WAITING
+        return {"items": [section_item(row) for row in rows[:SECTION_ITEMS_MAX]], "note": note}
 
     @app.post(PROPOSALS_ROUTE)
     async def propose_one(request: Request) -> dict[str, Any]:
