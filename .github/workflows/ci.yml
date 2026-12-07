@@ -485,6 +485,103 @@ jobs:
 
     - *capture-diagnostics
 
+  osprey-pyorbit:
+    # The engine package without the framework: its suite on the host, where PyORBIT3 is absent and
+    # the tests that need it skip, then the same suite in the package's test image, which builds
+    # PyORBIT3 from source and runs every test. The package is not published; its wheel is an artifact.
+    name: PyORBIT Engine Package Tests
+    runs-on: ubuntu-latest
+    # A cold image build compiles PyORBIT3 and installs the locked dev environment.
+    timeout-minutes: 60
+    steps:
+    - *checkout-full-history
+
+    - *install-uv
+
+    - name: Install the engine package alone
+      run: uv sync --locked --package osprey-pyorbit
+
+    - name: Refuse an environment that holds the framework or PyORBIT3
+      # The connectors and the facility package are the engine's dependencies; the framework is not,
+      # and PyORBIT3 on the host would run here what only the image may run.
+      run: >-
+        uv run --no-sync python -c "import importlib.metadata as m, importlib.util as u, sys;
+        held = [n for n in ('osprey', 'orbit') if u.find_spec(n)]
+        + [d.name for d in m.distributions()
+        if d.name.lower() in ('osprey', 'osprey-framework', 'pyorbit', 'pyorbit3')];
+        sys.exit(f'installed: {held}' if held else 0)"
+
+    - name: Run the engine suite on the host
+      # `-c` makes the package the rootdir, so the framework's conftest never loads.
+      run: >-
+        uv run --no-sync pytest -c packages/osprey-pyorbit/pyproject.toml
+        packages/osprey-pyorbit/tests -n 4 --dist loadgroup
+        --timeout=600 --timeout-method=signal
+
+    - name: Build and check the engine distributions
+      # The sdist, then the wheel from it; the only place they are built.
+      run: |
+        uv build --package osprey-pyorbit --out-dir dist/
+        wheels=(dist/osprey_pyorbit-*.whl) sdists=(dist/osprey_pyorbit-*.tar.gz)
+        [ "${#wheels[@]}" -eq 1 ] && [ -f "${wheels[0]}" ] || { echo "want one wheel: ${wheels[*]}"; exit 1; }
+        [ "${#sdists[@]}" -eq 1 ] && [ -f "${sdists[0]}" ] || { echo "want one sdist: ${sdists[*]}"; exit 1; }
+        uvx twine check "${sdists[0]}" "${wheels[0]}"
+
+    - name: Upload the engine wheel
+      # What a deployment's engine declaration names as its `wheel:`.
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: osprey-pyorbit-wheel
+        path: dist/osprey_pyorbit-*.whl
+        if-no-files-found: error
+        retention-days: 7
+
+    - name: Derive the test image's layer-cache key
+      id: pyorbit-cache
+      env:
+        IMAGE_HASH: ${{ hashFiles('packages/osprey-pyorbit/tests/image/Containerfile', 'uv.lock', 'pyproject.toml', 'packages/*/pyproject.toml') }}
+      run: |
+        echo "prefix=pyorbit-buildx-${RUNNER_OS}-" >> "$GITHUB_OUTPUT"
+        echo "key=pyorbit-buildx-${RUNNER_OS}-${IMAGE_HASH}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the test image's layer cache
+      # A PR reads main's entry and saves none: an entry saved on a PR branch serves only that PR.
+      # A near key still helps: buildx revalidates every layer, so the PyORBIT3 build hits while
+      # the locked environment reinstalls.
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: /tmp/pyorbit-buildx-cache
+        key: ${{ steps.pyorbit-cache.outputs.key }}
+        restore-keys: |
+          ${{ steps.pyorbit-cache.outputs.prefix }}
+
+    - name: Set up Docker Buildx
+      # A `type=local` layer cache needs a Buildx builder; the plain docker builder cannot read one.
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+    - name: Run the engine suite and its acceptance suite in the test image
+      # The acceptance suite runs under the repository's pytest config, beside the vendored
+      # reference runs it compares against. The cache export goes to a sibling directory: buildx
+      # cannot export to the directory it imports from in the same build.
+      timeout-minutes: 50
+      env:
+        OSPREY_PYORBIT_CACHE_FROM: type=local,src=/tmp/pyorbit-buildx-cache
+        OSPREY_PYORBIT_CACHE_TO: type=local,dest=/tmp/pyorbit-buildx-cache-new,mode=max
+      run: |
+        targets=(packages/osprey-pyorbit/tests)
+        if [ -d tests/engines/pyorbit_acceptance ]; then targets+=(tests/engines/pyorbit_acceptance); fi
+        packages/osprey-pyorbit/tests/image/run.sh "${targets[@]}" \
+          -- -n 4 --dist loadgroup --timeout=600 --timeout-method=signal
+
+    - name: Save the test image's layer cache in main's scope
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: /tmp/pyorbit-buildx-cache-new
+        key: ${{ steps.pyorbit-cache.outputs.key }}
+
+    - *capture-diagnostics
+
   # Lane A holds HEAD connectors to every supported framework release; Lane B holds HEAD framework to
   # its connectors floor. Both stand down until data lifts them (scripts/ci/compat_matrix.py).
   connectors-compat-plan:
@@ -762,7 +859,7 @@ jobs:
 
     - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -2758,7 +2855,7 @@ jobs:
   all-checks-passed:
     name: All CI Checks Passed
     # qmd-cache-warmup stays out: it runs on main pushes only, whose own run it already turns red.
-    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, connectors-compat-plan, connectors-compat, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
+    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, connectors-compat-plan, connectors-compat, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Not on cancel: a superseded run must not leave a red gate on the same sha.

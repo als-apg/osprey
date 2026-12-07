@@ -639,12 +639,14 @@ _MACOS_RUNS = (
 
 #: The sweep's roots. An explicit path replaces testpaths, so each package's own
 #: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them.
+#: shards leave of them. The engine package's tests that need PyORBIT3 skip here,
+#: naming why, and run in the package's test image (the ``osprey-pyorbit`` job).
 _SWEEP_ROOTS = (
     "tests/",
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
+    "packages/osprey-pyorbit/tests",
 )
 
 UNIT_SELECTION = UnitSelection(

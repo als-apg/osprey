@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -27,9 +27,9 @@ resolution-markers = [
 [options]
 
 [options.exclude-newer-package]
-lume-pyat = "2026-09-18T00:00:00Z"
-lume-pva-apg = "2026-11-11T00:00:00Z"
 accelerator-middle-layer-apg = "2026-10-18T00:00:00Z"
+lume-pva-apg = "2026-11-11T00:00:00Z"
+lume-pyat = "2026-09-18T00:00:00Z"
 
 [manifest]
 members = [
@@ -38,6 +38,7 @@ members = [
     "osprey-framework",
     "osprey-optimizer",
     "osprey-panels",
+    "osprey-pyorbit",
     "pyaml-cs-osprey",
 ]
 constraints = [
@@ -5735,6 +5736,7 @@ virtual-accelerator = [
 [package.dev-dependencies]
 dev = [
     { name = "osprey-panels" },
+    { name = "osprey-pyorbit" },
 ]
 
 [package.metadata]
@@ -5922,7 +5924,10 @@ requires-dist = [
 provides-extras = ["alarm-state", "all", "ariel", "ariel-proxy", "dev", "docs", "gchat", "optimizer", "screen-capture-linux", "teams", "virtual-accelerator"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "osprey-panels", editable = "packages/osprey-panels" }]
+dev = [
+    { name = "osprey-panels", editable = "packages/osprey-panels" },
+    { name = "osprey-pyorbit", editable = "packages/osprey-pyorbit" },
+]
 
 [[package]]
 name = "osprey-optimizer"
@@ -5995,6 +6000,36 @@ requires-dist = [{ name = "jsonschema", specifier = ">=4.26,<5" }]
 [package.metadata.requires-dev]
 dev = [
     { name = "fonttools" },
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+
+[[package]]
+name = "osprey-pyorbit"
+source = { editable = "packages/osprey-pyorbit" }
+dependencies = [
+    { name = "numpy" },
+    { name = "osprey-connectors" },
+    { name = "osprey-facility" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy" },
+    { name = "osprey-connectors", editable = "packages/osprey-connectors" },
+    { name = "osprey-facility", editable = "packages/osprey-facility" },
+]
+
+[package.metadata.requires-dev]
+dev = [
     { name = "pytest" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },

@@ -18480,3 +18480,209 @@ def test_every_job_that_reads_the_compat_matrix__mutation_drops_the_depth() -> N
     assert _jobs_calling_the_compat_matrix_shallow(documents) == [
         ".github/workflows/release.yml:verify-component-floors"
     ]
+
+
+# ---------------------------------------------------------------------------
+# The engine package's lane: the suite on the host without PyORBIT3, the same
+# suite and the acceptance suite in the package's test image, the wheel kept.
+# ---------------------------------------------------------------------------
+
+PYORBIT_JOB = "osprey-pyorbit"
+PYORBIT_IMAGE_DIR = REPO_ROOT / "packages" / "osprey-pyorbit" / "tests" / "image"
+PYORBIT_RUN = PYORBIT_IMAGE_DIR / "run.sh"
+PYORBIT_CONTAINERFILE = PYORBIT_IMAGE_DIR / "Containerfile"
+#: PyORBIT3's tag 3.1, the commit the engine is built and verified against.
+PYORBIT_COMMIT = "51f0568f166cbc256f80f1b839617cd784b2e0d6"
+PYORBIT_ACCEPTANCE = "tests/engines/pyorbit_acceptance"
+
+
+def _pyorbit_steps(wf: dict[str, Any]) -> list[dict[str, Any]]:
+    return _jobs(wf)[PYORBIT_JOB]["steps"]
+
+
+def _pyorbit_step_running(wf: dict[str, Any], needle: str) -> tuple[int, dict[str, Any]]:
+    hits = [
+        (index, step)
+        for index, step in enumerate(_pyorbit_steps(wf))
+        if needle in str(step.get("run", ""))
+    ]
+    assert len(hits) == 1, f"want one {PYORBIT_JOB} step running {needle!r}, got {len(hits)}"
+    return hits[0]
+
+
+def test_the_pyorbit_lane_runs_on_amd64_and_gates_the_merge(workflow: dict[str, Any]) -> None:
+    job = _jobs(workflow)[PYORBIT_JOB]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert PYORBIT_JOB in _jobs(workflow)[GATE_JOB]["needs"]
+
+
+def test_the_pyorbit_lane_installs_the_package_without_the_framework_or_pyorbit3(
+    workflow: dict[str, Any],
+) -> None:
+    sync, _ = _pyorbit_step_running(workflow, "uv sync")
+    _, refuse = _pyorbit_step_running(workflow, "find_spec")
+    host, step = _pyorbit_step_running(workflow, "pytest -c packages/osprey-pyorbit/pyproject.toml")
+    assert "uv sync --locked --package osprey-pyorbit" in _pyorbit_steps(workflow)[sync]["run"]
+    for held in ("'osprey'", "'orbit'", "'osprey-framework'", "'pyorbit3'"):
+        assert held in refuse["run"], held
+    assert sync < host
+    assert "packages/osprey-pyorbit/tests" in step["run"]
+    assert "-m" not in shlex.split(step["run"]), "the host suite deselects nothing; it skips"
+
+
+def test_the_pyorbit_lane_runs_the_package_and_acceptance_suites_in_the_image(
+    workflow: dict[str, Any],
+) -> None:
+    _, step = _pyorbit_step_running(workflow, "tests/image/run.sh")
+    assert "packages/osprey-pyorbit/tests" in step["run"]
+    assert PYORBIT_ACCEPTANCE in step["run"]
+    assert step["env"]["OSPREY_PYORBIT_CACHE_FROM"].startswith("type=local,src=")
+    assert step["env"]["OSPREY_PYORBIT_CACHE_TO"].startswith("type=local,dest=")
+
+
+def test_the_pyorbit_lane_saves_its_layer_cache_only_from_main(workflow: dict[str, Any]) -> None:
+    saves = [
+        step
+        for step in _pyorbit_steps(workflow)
+        if str(step.get("uses", "")).startswith("actions/cache/save@")
+    ]
+    assert len(saves) == 1
+    assert saves[0]["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    restores = [
+        step
+        for step in _pyorbit_steps(workflow)
+        if str(step.get("uses", "")).startswith("actions/cache/restore@")
+    ]
+    assert len(restores) == 1 and "if" not in restores[0]
+
+
+def test_the_pyorbit_lane_uploads_the_wheel_it_builds(workflow: dict[str, Any]) -> None:
+    build, step = _pyorbit_step_running(workflow, "uv build --package osprey-pyorbit")
+    assert "twine check" in step["run"]
+    uploads = [
+        (index, step)
+        for index, step in enumerate(_pyorbit_steps(workflow))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    index, upload = uploads[0]
+    assert index > build
+    assert upload["with"]["path"] == "dist/osprey_pyorbit-*.whl"
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_the_pyorbit_image_builds_pyorbit3_at_its_pinned_commit_with_a_checksum() -> None:
+    text = PYORBIT_CONTAINERFILE.read_text(encoding="utf-8")
+    assert f"ARG PYORBIT_COMMIT={PYORBIT_COMMIT}\n" in text
+    assert re.search(r"^ARG PYORBIT_SHA256=[0-9a-f]{64}$", text, re.M)
+    assert re.search(r"^ADD --checksum=sha256:\$\{PYORBIT_SHA256\}", text, re.M)
+    assert "libfftw3-dev" in text and "libfftw3-double3" in text
+    assert "uv sync --locked --extra dev" in text
+
+
+# The in-container script runs for real under bash, with `docker` and `python`
+# replaced by recorders: what is pinned is what run.sh executes, not its text.
+_RECORDING_DOCKER = """#!/usr/bin/env bash
+# `docker run --rm IMAGE bash -c SCRIPT NAME ARG...` runs SCRIPT here.
+printf '%s\\0' "$@" > "$RECORD_DIR/docker"
+[ "$1" = run ] || exit 97
+shift 3
+exec "$@"
+"""
+
+_RECORDING_PYTHON = """#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$RECORD_DIR/python"
+case "$*" in
+    "-c import orbit.core") exit "${ORBIT_STATUS:-0}" ;;
+    *pyorbit_acceptance*) exit "${REPO_STATUS:-0}" ;;
+    *) exit "${PACKAGE_STATUS:-0}" ;;
+esac
+"""
+
+
+def _run_pyorbit_runner(
+    tmp_path: Path, *args: str, **statuses: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("docker", _RECORDING_DOCKER), ("python", _RECORDING_PYTHON)):
+        stub = bin_dir / name
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RECORD_DIR": str(tmp_path),
+        **statuses,
+    }
+    result = subprocess.run(
+        ["bash", str(PYORBIT_RUN), "--no-build", *args],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    calls_file = tmp_path / "python"
+    calls = calls_file.read_text(encoding="utf-8").splitlines() if calls_file.exists() else []
+    return result, calls
+
+
+def test_the_pyorbit_runner_runs_the_package_suite_under_the_package_config(
+    tmp_path: Path,
+) -> None:
+    result, calls = _run_pyorbit_runner(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        "-c import orbit.core",
+        "-m pytest -c packages/osprey-pyorbit/pyproject.toml packages/osprey-pyorbit/tests",
+    ]
+
+
+def test_the_pyorbit_runner_runs_repository_targets_under_the_root_config(
+    tmp_path: Path,
+) -> None:
+    result, calls = _run_pyorbit_runner(
+        tmp_path,
+        "./packages/osprey-pyorbit/tests/osprey_pyorbit_tests/test_imports.py",
+        PYORBIT_ACCEPTANCE,
+        "--",
+        "-n",
+        "4",
+    )
+    assert result.returncode == 0, result.stderr
+    assert calls == [
+        "-c import orbit.core",
+        "-m pytest -c packages/osprey-pyorbit/pyproject.toml "
+        "packages/osprey-pyorbit/tests/osprey_pyorbit_tests/test_imports.py -n 4",
+        f"-m pytest {PYORBIT_ACCEPTANCE} -n 4",
+    ]
+
+
+@pytest.mark.parametrize("failing", ["PACKAGE_STATUS", "REPO_STATUS"])
+def test_the_pyorbit_runner_fails_when_either_group_fails_and_runs_both(
+    tmp_path: Path, failing: str
+) -> None:
+    result, calls = _run_pyorbit_runner(
+        tmp_path, "packages/osprey-pyorbit/tests", PYORBIT_ACCEPTANCE, **{failing: "1"}
+    )
+    assert result.returncode != 0
+    assert len([call for call in calls if call.startswith("-m pytest")]) == 2
+
+
+def test_the_pyorbit_runner_refuses_an_image_where_orbit_does_not_import(
+    tmp_path: Path,
+) -> None:
+    """A test that skips without PyORBIT3 must never skip in the image."""
+    result, calls = _run_pyorbit_runner(tmp_path, ORBIT_STATUS="1")
+    assert result.returncode != 0
+    assert "PyORBIT3 does not import" in result.stderr
+    assert not [call for call in calls if call.startswith("-m pytest")]
+
+
+def test_the_pyorbit_runner_refuses_an_unknown_option(tmp_path: Path) -> None:
+    result, calls = _run_pyorbit_runner(tmp_path, "-x")
+    assert result.returncode == 2
+    assert "pytest options go after --" in result.stderr
+    assert calls == []

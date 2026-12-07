@@ -66,7 +66,7 @@ _FRAMEWORK_EXTRAS_RE = re.compile(
     r"""(?:osprey[-_.]framework|\$\{whl\}|["'\s]\.)\[([^\]]+)\]""", re.IGNORECASE
 )
 
-#: Images whose build installs every staged workspace member beside the
+#: Images whose build installs the shipped workspace members beside the
 #: framework: the two chat-bridge services, the attached VA service, and the
 #: standalone VA image.
 IMAGE_FILES = (
@@ -75,6 +75,10 @@ IMAGE_FILES = (
     REPO_ROOT / "src/osprey/templates/services/virtual_accelerator/Dockerfile",
     REPO_ROOT / "docker/virtual-accelerator/Containerfile",
 )
+#: Every workspace member, shipped or not: an unshipped one still installs
+#: somewhere OSPREY builds (the engine package into the VA image of a deployment
+#: that declares it, every member into the checkout's own environment), so the
+#: closure rule holds for each of them, not only for the shipped set.
 MEMBER_DIRS = tuple(sorted(p.parent for p in (REPO_ROOT / "packages").glob("*/pyproject.toml")))
 
 NATIVE_BACKEND_CONFIG: dict[str, Any] = {
@@ -303,8 +307,8 @@ class TestDependencyClosure:
 
     @pytest.mark.parametrize("image", IMAGE_FILES, ids=[p.parent.name for p in IMAGE_FILES])
     def test_image_file_installs_no_native_backend(self, image):
-        """The service images and the VA image install every staged workspace
-        member beside the framework extra they serve. Each file is copied into
+        """The service images and the VA image install the shipped workspace
+        members beside the framework extra they serve. Each file is copied into
         its build context verbatim, so the source is what the build runs."""
         text = image.read_text()
         assert "{{" not in text and "{%" not in text, f"{image} became a template; render it"
@@ -322,8 +326,9 @@ class TestDependencyClosure:
 
     @pytest.mark.parametrize("member", MEMBER_DIRS, ids=[p.name for p in MEMBER_DIRS])
     def test_workspace_member_depends_on_no_native_backend(self, member):
-        """Every image installs every member, so each member's own requirements
-        are part of every image's closure."""
+        """Each member's own requirements are part of a closure OSPREY installs:
+        a shipped member's in every image, an unshipped member's wherever that
+        member is installed."""
         project = tomllib.loads((member / "pyproject.toml").read_text())["project"]
         specs = list(project.get("dependencies", []))
         for extra_specs in project.get("optional-dependencies", {}).values():
