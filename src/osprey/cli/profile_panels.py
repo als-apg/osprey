@@ -3,7 +3,8 @@
 A login's tab strip is decided in several places: the ``web_panels`` list of
 the deployment and of the login's own file, ``web.panels.<id>.hidden`` under
 either ``config:``, ``default_panel``, and the ``apps:`` entries that show an
-application's panel or keep it off the sidebar. Each is read where the build
+application's panel or keep it off the sidebar. An application whose panel is
+``door_only`` has a row too: the login reaches its container and has no tab. Each is read where the build
 reads it, from the resolved profile of every login, so the table is what the
 renders will carry and not a second reading of the files.
 
@@ -33,6 +34,7 @@ from osprey.profiles.web_panels import (
 
 __all__ = [
     "STATE_DEFAULT",
+    "STATE_DOOR",
     "STATE_MENU",
     "STATE_OFF",
     "STATE_TAB",
@@ -48,6 +50,8 @@ STATE_DEFAULT = "default"
 STATE_TAB = "tab"
 #: Selected but hidden: reachable from the panel menu, no tab until added.
 STATE_MENU = "menu"
+#: An application's ``door_only`` panel: proxied for the application, never a tab.
+STATE_DOOR = "door"
 #: Not selected: the login has no such panel.
 STATE_OFF = "off"
 
@@ -55,7 +59,13 @@ STATE_OFF = "off"
 _SOURCE_INHERITED = "inherited"
 _SOURCE_ALWAYS = "always"
 
-_MARKS = {STATE_DEFAULT: "DEFAULT", STATE_TAB: "tab", STATE_MENU: "menu", STATE_OFF: "-"}
+_MARKS = {
+    STATE_DEFAULT: "DEFAULT",
+    STATE_TAB: "tab",
+    STATE_MENU: "menu",
+    STATE_DOOR: "door",
+    STATE_OFF: "-",
+}
 
 
 def _raw_document(path: Path) -> Mapping[str, Any]:
@@ -188,8 +198,8 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
                 else None,
             }
 
-        for panel_id, (app_name, label) in app_panels.items():
-            hidden = profile.app_panel_hidden(app_name)
+        for panel_id, (app_name, label, door_only) in app_panels.items():
+            hidden = not door_only and profile.app_panel_hidden(app_name)
             labels.setdefault(panel_id, label)
 
             def names_app(d: Mapping[str, Any], name: str = app_name) -> bool:
@@ -198,7 +208,7 @@ def panel_matrix(repo_root: Path) -> dict[str, Any]:
 
             author = _first_author(documents, names_app, _SOURCE_INHERITED)
             cells[panel_id] = {
-                "state": STATE_MENU if hidden else STATE_TAB,
+                "state": STATE_DOOR if door_only else STATE_MENU if hidden else STATE_TAB,
                 "selected_in": author,
                 "hidden_in": author if hidden else None,
             }
@@ -252,7 +262,8 @@ def format_panel_matrix(matrix: Mapping[str, Any]) -> list[str]:
 
     lines = [line(header), line(["-" * width for width in widths]), *map(line, rows), ""]
     lines.append(
-        "DEFAULT opens first · tab on the sidebar · menu in the panel menu only · - not there"
+        "DEFAULT opens first · tab on the sidebar · menu in the panel menu only · "
+        "door reached by its application, no tab · - not there"
     )
     opened = [
         f"  {render['name']}: {', '.join(render['logins'])}"
@@ -290,6 +301,7 @@ small{display:block;font:var(--weight-regular) var(--text-base)/var(--leading-ti
 .tab .pill{background:var(--accent-tint-12);color:var(--color-accent-light);border-color:var(--accent-tint-25)}
 .menu .pill{background:var(--accent-secondary-tint-12);color:var(--color-accent-secondary);
   border-color:var(--accent-secondary-tint-25)}
+.door .pill{color:var(--text-secondary);border-color:var(--border-default)}
 .off .pill{color:var(--text-muted)}
 td[data-why]{cursor:pointer}
 td[data-why]:focus-visible,td.picked{outline:2px solid var(--surface-focus);outline-offset:-2px}
@@ -310,6 +322,7 @@ _TABLE = """<div class="card"><table><thead><tr><th>Panel</th>__HEAD__</tr></the
 <span class="default"><span class="pill">default</span>opens first</span>
 <span class="tab"><span class="pill">tab</span>on the sidebar</span>
 <span class="menu"><span class="pill">menu</span>in the panel menu only</span>
+<span class="door"><span class="pill">door</span>reached by its application, no tab</span>
 <span class="off"><span class="pill">&ndash;</span>not there</span></div>
 <div id="why">Select a cell.</div>
 """
@@ -396,7 +409,13 @@ html,body{height:auto;overflow:auto}
     + "markPageReady();\n</script></body></html>\n"
 )
 
-_PAGE_MARKS = {STATE_DEFAULT: "default", STATE_TAB: "tab", STATE_MENU: "menu", STATE_OFF: "\u2013"}
+_PAGE_MARKS = {
+    STATE_DEFAULT: "default",
+    STATE_TAB: "tab",
+    STATE_MENU: "menu",
+    STATE_DOOR: "door",
+    STATE_OFF: "\u2013",
+}
 
 
 def _theme_tokens() -> str:
@@ -429,6 +448,8 @@ def _why(render: Mapping[str, Any], panel: Mapping[str, str]) -> str:
     said = f"{who}: selected in {cell['selected_in']}"
     if cell["state"] == STATE_MENU:
         return f"{said}; kept in the panel menu by {cell['hidden_in']}."
+    if cell["state"] == STATE_DOOR:
+        return f"{said}; its application declares the panel door_only, so it is no tab."
     if cell["state"] == STATE_DEFAULT:
         return f"{said}; default_panel of {render['file']} opens on it."
     return f"{said}."

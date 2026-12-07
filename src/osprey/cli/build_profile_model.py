@@ -845,21 +845,26 @@ class BuildProfile:
         """The panel ids of the applications this render's card shows.
 
         Read from each manifest's ``panel.id``, the id the build's projection adds
-        to the selection. A manifest that does not load contributes none; its
-        refusal is :meth:`_validate_apps`'.
+        to the selection. A ``door_only`` panel is no tab and is left out. A
+        manifest that does not load contributes none; its refusal is
+        :meth:`_validate_apps`'.
         """
-        return frozenset(self.shown_app_panels(profile_dir))
+        return frozenset(
+            pid
+            for pid, (_app, _label, door_only) in self.shown_app_panels(profile_dir).items()
+            if not door_only
+        )
 
-    def shown_app_panels(self, profile_dir: Path) -> dict[str, tuple[str, str]]:
+    def shown_app_panels(self, profile_dir: Path) -> dict[str, tuple[str, str, bool]]:
         """The panels of the applications this render's card shows.
 
         Args:
             profile_dir: The profile root the applications are loaded from.
 
         Returns:
-            ``panel id -> (application name, panel label)``, of the applications
-            that load. A refused manifest contributes none; its refusal is
-            :meth:`_validate_apps`'.
+            ``panel id -> (application name, panel label, door only)``, of the
+            applications that load. A refused manifest contributes none; its
+            refusal is :meth:`_validate_apps`'.
         """
         shown = [name for name in self.apps if self.app_shown(name)]
         if not shown:
@@ -871,7 +876,11 @@ class BuildProfile:
             manifests = load_apps(profile_dir, shown)
         except AppManifestError as exc:
             manifests = list(exc.loaded)
-        return {m.panel.id: (m.name, m.panel.label) for m in manifests if m.panel is not None}
+        return {
+            m.panel.id: (m.name, m.panel.label, m.panel.door_only)
+            for m in manifests
+            if m.panel is not None
+        }
 
     def _validate_environment(self) -> list[str]:
         """Return validation errors for the ``environment:`` block (empty when clean).

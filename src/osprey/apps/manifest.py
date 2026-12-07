@@ -90,6 +90,23 @@ def _backend_path(value: str) -> str:
 
 BackendPath = Annotated[str, AfterValidator(_backend_path)]
 
+#: How many sections one panel may add to the Screens sidebar: CANOPY draws eight.
+MAX_SCREENS_SECTIONS = 8
+
+
+def _section_path(value: str) -> str:
+    _backend_path(value)
+    segments = value.split("/")[1:]
+    if not all(re.fullmatch(r"[A-Za-z0-9._~-]+", s) and s not in (".", "..") for s in segments):
+        raise ValueError(
+            f"{value!r} must be plain path segments ([A-Za-z0-9._~-]) joined by single "
+            "slashes, with no query or fragment: the viewer fetches it as written"
+        )
+    return value
+
+
+SectionPath = Annotated[str, AfterValidator(_section_path)]
+
 
 def help_page_refusal(value: str) -> str | None:
     """Say why *value* is not a panel help page, or ``None`` when it is one.
@@ -225,6 +242,19 @@ class RosterGrant(_Strict):
     """
 
 
+class ScreensSection(_Strict):
+    """One section the application adds to the sidebar of the Screens tab (CANOPY).
+
+    The viewer fetches ``path`` from the panel's container, through the panel's
+    door, and draws the items it answers under ``label``. A login without the
+    Screens tab shows no section.
+    """
+
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")]
+    label: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    path: SectionPath
+
+
 class Panel(_Strict):
     """The application's web panel, served by one of its containers."""
 
@@ -243,6 +273,26 @@ class Panel(_Strict):
     help: HelpPage | None = None
     agent_routes: list[AgentRoute] = Field(default_factory=list)
     roster_grant: RosterGrant | None = None
+    #: The container is reached at ``/panel/<id>/`` and the panel is offered to
+    #: nobody: no sidebar row and no entry in the panel menu, on any login.
+    door_only: StrictBool = False
+    #: The sections the application adds to the sidebar of the Screens tab.
+    screens_sections: list[ScreensSection] = Field(
+        default_factory=list, max_length=MAX_SCREENS_SECTIONS
+    )
+
+    @field_validator("screens_sections", mode="after")
+    @classmethod
+    def _section_ids_are_distinct(cls, value: list[ScreensSection]) -> list[ScreensSection]:
+        ids = [section.id for section in value]
+        repeated = sorted({name for name in ids if ids.count(name) > 1})
+        if repeated:
+            raise PydanticCustomError(
+                "screens_sections_distinct",
+                "screens_sections names each id once; repeated: {names}",
+                {"names": ", ".join(repeated)},
+            )
+        return value
 
     @field_validator("icon", mode="after")
     @classmethod

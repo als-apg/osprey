@@ -568,6 +568,55 @@ the reason ``canopy_not_shown``; the other reasons are ``bad_draft_id``,
 ``draft_not_found``, ``draft_unreadable``, ``draft_too_large`` and
 ``image_refused``. A shared login has one store, shared by everyone on it.
 
+A section in the Screens tab
+----------------------------
+
+An app can list things in the sidebar of the Screens tab instead of taking a
+tab of its own: proposals waiting for review, the screens of one subsystem.
+Declare each list under ``panel.screens_sections`` and serve it from the
+backend:
+
+.. code-block:: yaml
+   :caption: apps/proposals/app.yml
+
+   panel:
+     label: Proposals
+     container: proposals
+     door_only: true                 # no tab; the section is the app's surface
+     screens_sections:
+       - id: proposals               # lower-case letters, digits, hyphens; at most 32
+         label: Proposals            # the section's heading, at most 40 characters
+         path: /sections/proposals   # a GET route of the backend
+
+The viewer fetches the route through the terminal, at
+``/panel/<panel id><path>`` under the terminal's own address, with the
+person's sign-in, and draws what it answers:
+
+.. code-block:: json
+
+   {
+     "items": [
+       {"label": "RF overview", "detail": "proposed by alice · 2026-03-02",
+        "href": "https://forge.example.org/group/project/-/merge_requests/7"}
+     ],
+     "note": "1 waiting for review"
+   }
+
+``label`` is required, up to 200 characters. ``detail`` is a second line,
+``href`` an ``http(s)`` address opened in a new tab, ``screen`` the id of a
+screen to open in the viewer; ``note`` is one line under the heading. The
+viewer draws at most 200 items and renders every string as text. Answer
+``200`` with an empty list and a ``note`` when there is nothing to show or the
+source is down: the section is part of another tab and should say so quietly.
+
+A ``path`` is plain segments (letters, digits, ``.``, ``_``, ``~``, ``-``)
+with no query. A section id belongs to one app in a deployment; the build
+refuses a second app that declares it. A login gets the section when it shows
+the app and carries the Screens tab; on a login without the Screens tab the
+section is not shown and the build says nothing, because the app's tools work
+there all the same. The sections need a CANOPY that reads
+``CANOPY_HOST_SECTIONS_FILE``; an older one shows none.
+
 Logins
 ======
 
@@ -1022,6 +1071,17 @@ Every level refuses unknown keys. Defaults in brackets.
    * - ``panel.agent_routes``
      - ``[METHOD, /path]`` pairs the agent's tools may call; ``GET``,
        ``HEAD`` and ``OPTIONS`` read, every other method writes.
+   * - ``panel.door_only`` [false]
+     - The panel is a backend's door and no tab: the terminal proxies it at
+       ``/panel/<id>/`` and serves its ``agent_routes`` like any panel's, and
+       offers it nowhere, on any login: no sidebar row, no panel menu entry,
+       no preset, no ``default_panel``. ``osprey profile panels`` shows it as
+       ``door``. For an app whose tools need a container and whose only
+       surface is a section of the Screens tab.
+   * - ``panel.screens_sections``
+     - Sections the app adds to the sidebar of the Screens tab (CANOPY), at
+       most eight, each ``{id, label, path}`` (`A section in the Screens
+       tab`_).
    * - ``panel.roster_grant``
      - Required when a roster card shows the panel: ``{}`` hands each such
        card's secret to the panel's container, and on a single-user

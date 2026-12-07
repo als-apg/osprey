@@ -216,6 +216,33 @@ def test_panel_ids_are_unique_across_apps_and_web_panels() -> None:
     assert err.field == "panel.id"
 
 
+def test_a_screens_section_id_belongs_to_one_application() -> None:
+    def app(name: str, section: str) -> AppManifest:
+        return _manifest(
+            with_contract(
+                {
+                    "name": name,
+                    "containers": {name: {"runtime": "osprey"}},
+                    "panel": {
+                        "label": name,
+                        "container": name,
+                        "door_only": True,
+                        "screens_sections": [
+                            {"id": section, "label": "Open", "path": "/sections/open"}
+                        ],
+                    },
+                }
+            )
+        )
+
+    validate([app("one", "open"), app("two", "waiting")], logins={}, reserved=EMPTY)
+    err = _refused([app("one", "open"), app("two", "open")])
+    assert _rules(err) == ["screens_section_id_unique"]
+    assert err.violations[0].app == "two"
+    assert err.field == "panel.screens_sections.0.id"
+    assert "'one'" in str(err)
+
+
 # --- vendor --------------------------------------------------------------------------
 
 
