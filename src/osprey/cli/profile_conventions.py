@@ -59,16 +59,12 @@ from osprey.repo_layout import (
 from osprey.repo_layout import (
     entry as root_entry,
 )
+from osprey.settings_registry import key_path_matches, registry
 
 # Free at module level: ``osprey_connectors.logger`` above already pulls
 # ``osprey_connectors.config`` into this module's import closure, so naming it
-# here adds no load time to the CLI's lazy-command budget. Imported rather than
-# restated — see :data:`PROTECTED_CONFIG_KEYS`.
-from osprey.utils.workspace import (
-    PROTECTED_PATHS_CONFIG_KEY,
-    RUNTIME_WRITE_PATH_KEYS,
-    STATE_DIR_NAME,
-)
+# here adds no load time to the CLI's lazy-command budget.
+from osprey.utils.workspace import STATE_DIR_NAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -391,6 +387,10 @@ RESERVED_PROJECT_PATHS: tuple[ReservedPath, ...] = (
         "the build itself — it stamps the manifest from the resolved profile",
     ),
     ReservedPath(
+        "settings-sources.json",
+        "the build itself — it records where each rendered `config.yml` key came from",
+    ),
+    ReservedPath(
         ".claude/settings.json",
         "the profile's `config:` keys (`claude_code.permissions`, `claude_code.hooks`, "
         "`artifacts.hooks`)",
@@ -639,71 +639,18 @@ RESERVED_MIRROR_PATTERNS: tuple[str, ...] = tuple(
 #: one level, and a trailing ``*`` covers the family prefix itself along with
 #: everything below it — see :func:`is_protected_key` for the full rule.
 #:
-#: :data:`~osprey.utils.workspace.RUNTIME_WRITE_PATH_KEYS` is *imported and
-#: unpacked*, never restated: that tuple is already the single list of keys
-#: whose value names a path something writes at run time, and a second copy here
-#: would drift the moment a key is added there. Those keys qualify under the
-#: second clause of the inclusion rule — repointing one moves the area a safety
-#: layer treats as writable. Pinned by test_every_runtime_write_path_key_is_protected.
-#: :data:`~osprey.utils.workspace.PROTECTED_PATHS_CONFIG_KEY` is imported the
-#: same way and qualifies under the same clause, from the other side: it lists
-#: the areas the executor treats as not writable.
+#: The ``config.yml`` patterns are read from the settings registry: each
+#: ``setting_families`` entry of the config-key manifest with
+#: ``agent_may_change: false`` contributes its globs (and its
+#: ``protects_unlisted`` paths), so the reason a key is closed to the agent is
+#: written once, beside the family it belongs to. A protected glob ends in
+#: ``.*`` — descent-safe, so a writer cannot plant a *block* where a scalar goes
+#: and have the flatten lose the subtree past the gate — except an exact glob on
+#: a ``runtime_write`` key, which stays bare because the runtime writes beneath
+#: that path. The ``.mcp.json`` patterns name the server launch lines the
+#: rendered MCP config hands the agent, and are not settings of the registry.
 PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
-    "config.yml": (
-        # Trailing ``*`` on a scalar key, deliberately: it keeps the key
-        # descent-safe, so a writer cannot plant a *block* where the boolean
-        # goes and have the flatten lose the subtree past the gate.
-        "dangerously_allow_bash.*",
-        "control_system.*",
-        "approval.*",
-        "hooks.*",
-        "claude_code.permissions.*",
-        "claude_code.hooks.*",
-        "claude_code.servers.*",
-        "artifacts.hooks",
-        "agent_data.*",
-        "file_paths.*",
-        "artifacts.*",
-        # The roster a plan may drive is enumerated from these two: the
-        # knowledge graph a deployment builds against, or the channel-finder
-        # pipeline database that stands in for it. Repointing either swaps
-        # the corpus the bluesky device namespace is derived from. Trailing
-        # ``*`` for the same reason as the scalar keys above: a block planted
-        # where the path goes must not slip past the gate as a child key.
-        "services.graphdb.ttl_path.*",
-        "channel_finder.pipelines.*.database.path.*",
-        # What judges the session, and the keys its judge runs on: a watched
-        # agent that could reach either could disable or blind its own watchdog.
-        "watchdogs.*",
-        "api.jev.*",
-        # The review of the agent's own code gates writes: these keys switch it
-        # off, downgrade its verdict, repoint its prompt or shrink its modes.
-        "code_review.*",
-        *RUNTIME_WRITE_PATH_KEYS,
-        # The paths the profile names, which the executor refuses agent code
-        # writes to: dropping an entry hands the agent its own instructions.
-        # Imported like the runtime-write keys; trailing ``*`` because the
-        # value is a list, and a block planted there must not pass as a child.
-        f"{PROTECTED_PATHS_CONFIG_KEY}.*",
-        # Who gets a shell or the deployment-editing surfaces, and who can
-        # reach them: the web terminal's block (the command its PTY spawns and
-        # the address it binds; its port is exempt below), the address every
-        # service publishes on, the raw terminal itself, the Config panel, the
-        # gallery's writes, the panels a running agent writes to disk, and
-        # who may open an application panel and which of its routes the agent
-        # may call or must confirm. A writer that could set one of these could
-        # hand itself the surface that edits the rest, or widen who reaches
-        # it. Trailing ``*`` for the descent reason above.
-        "web_terminal.*",
-        "deployment.bind_address.*",
-        "web.terminal.*",
-        "web.config_panel.enabled.*",
-        "web.scaffold_gallery.write_enabled.*",
-        "web.allow_runtime_panels.*",
-        "web.panels.*.access.*",
-        "web.panels.*.agent_routes.*",
-        "web.panels.*.confirm_routes.*",
-    ),
+    "config.yml": registry().agent_protected_patterns(),
     ".mcp.json": (
         "mcpServers.*.command",
         "mcpServers.*.args",
@@ -712,19 +659,12 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 #: Exact keys a family pattern in :data:`PROTECTED_CONFIG_KEYS` covers but that
-#: do not belong in the protected set. Consulted *after* family matching, so an
-#: entry can only ever subtract.
+#: do not belong in the protected set; an entry can only ever subtract.
 #:
-#: The inclusion rule a protected key has to meet is that setting it changes
-#: what the agent may do: it gates writes, approval or limits; or it anchors a
-#: filesystem path a safety layer derives an allow or deny zone from; or it is
-#: rendered into ``.claude/settings.json`` or ``.mcp.json``; or it decides who
-#: gets a shell or the deployment-editing surfaces. ``hooks.debug``
-#: meets none of these -- it toggles diagnostic verbosity in the hook
-#: scripts and nothing else, is rendered into no artifact, and moves no zone.
-#: The ``hooks.*`` family is there for the hook *wiring*, and it over-matched
-#: this one key, which is a shipped operator control: the Web Terminal's Hook
-#: Debug switch sets it through ``PATCH /api/config``.
+#: The ``config.yml`` exemptions are read from the settings registry: a key of
+#: an ``agent_may_change: true`` family that a protected glob covers directly,
+#: plus each family's ``exempts_unlisted`` paths. The manifest records why each
+#: one changes nothing the agent may do.
 #:
 #: Keys are segment tuples, not dotted strings, for the same reason everything
 #: else in this module is (see :func:`is_protected_key_path`), and membership is
@@ -734,13 +674,10 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 #: family, so an exemption is allowed to name one key and nothing else. In
 #: particular, exempting ``("hooks", "debug")`` does not exempt ``("hooks",)``:
 #: replacing the whole block still rewrites the wiring, so it stays protected.
-#: ``web_terminal.port`` is the second exemption: the ``web_terminal.*`` family
-#: is there for the PTY command and the bind address, and the port moves the
-#: terminal to another number on the same interface, widening no one's reach.
 #:
 #: Pinned in both directions by test_profile_conventions.py.
 PROTECTED_KEY_EXEMPTIONS: dict[str, frozenset[tuple[str, ...]]] = {
-    "config.yml": frozenset({("hooks", "debug"), ("web_terminal", "port")}),
+    "config.yml": registry().agent_exemptions(),
 }
 
 
@@ -936,44 +873,6 @@ def is_reserved_write(project_rel: str) -> str | None:
     return None
 
 
-def _key_path_matches(pattern: str, key_path: Sequence[str]) -> bool:
-    """Whether ``key_path`` is covered by one :data:`PROTECTED_CONFIG_KEYS` pattern.
-
-    ``key_path`` is one entry per key *segment*, never a dotted string: a raw
-    key may legitimately contain a ``.`` (an MCP server named ``evil.srv``) and
-    splitting it again would turn one segment into two. The *pattern* is still
-    split on ``.``, which is sound because patterns are authored in this module
-    and no segment of one contains a dot.
-
-    Segment-wise:
-
-    * a literal segment must match exactly, and a ``*`` segment matches any one
-      segment (``mcpServers.*.command`` covers every server's command line);
-    * a *trailing* ``*`` matches the rest of the key, including nothing at all,
-      so ``control_system.*`` covers ``control_system`` itself as well as
-      everything below it — a writer that replaced the whole block with a scalar
-      would otherwise slip past a rule that only guarded its children;
-    * a key that is a strict *ancestor* of a pattern is covered too, because
-      writing the ancestor rewrites the protected descendant. Only prefixes of
-      the pattern qualify, never unrelated siblings under the same root:
-      ``services`` is protected because a runtime-write path lives beneath it,
-      while ``services.orbit.enabled`` is not.
-    """
-    pattern_parts = pattern.split(".")
-    wildcard_tail = pattern_parts[-1] == "*"
-    if wildcard_tail:
-        pattern_parts = pattern_parts[:-1]
-    key_parts = tuple(key_path)
-
-    shared = min(len(pattern_parts), len(key_parts))
-    for index in range(shared):
-        if pattern_parts[index] != "*" and pattern_parts[index] != key_parts[index]:
-            return False
-    if len(key_parts) <= len(pattern_parts):
-        return True  # the pattern itself, or an ancestor of it
-    return wildcard_tail
-
-
 def is_protected_key_path(target_file: str, key_path: Sequence[str]) -> bool:
     """Whether the key at ``key_path`` is one an agent-side writer may not set.
 
@@ -993,24 +892,21 @@ def is_protected_key_path(target_file: str, key_path: Sequence[str]) -> bool:
             ``("control_system", "writes")``.
 
     Returns:
-        ``True`` when some pattern in :data:`PROTECTED_CONFIG_KEYS` covers the
-        key and :data:`PROTECTED_KEY_EXEMPTIONS` does not name it exactly. A
-        file with no table protects nothing: the writers that consult this are
-        already restricted to the two files that have one, and inventing
-        protection for a third would refuse writes no rule describes.
+        ``True`` when the settings registry closes a ``config.yml`` key to the
+        agent, or when some pattern in :data:`PROTECTED_CONFIG_KEYS` covers a
+        key of another file. A file with no table protects nothing: the writers
+        that consult this are already restricted to the two files that have
+        one, and inventing protection for a third would refuse writes no rule
+        describes.
     """
     name = PurePosixPath(target_file).name
+    key_parts = tuple(key_path)
+    if name == "config.yml":
+        return not registry().agent_may_change(key_parts)
     patterns = PROTECTED_CONFIG_KEYS.get(name)
     if not patterns:
         return False
-    key_parts = tuple(key_path)
-    if not any(_key_path_matches(pattern, key_parts) for pattern in patterns):
-        return False
-    # Exemptions are consulted last, and only subtract: a key the families do
-    # not cover is already unprotected, so an exemption for it would be dead
-    # rather than dangerous. Exact membership -- see PROTECTED_KEY_EXEMPTIONS
-    # for why an exemption deliberately has none of a pattern's reach.
-    return key_parts not in PROTECTED_KEY_EXEMPTIONS.get(name, frozenset())
+    return any(key_path_matches(pattern, key_parts) for pattern in patterns)
 
 
 def is_protected_key(target_file: str, dotted: str) -> bool:

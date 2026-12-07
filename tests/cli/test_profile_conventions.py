@@ -63,7 +63,8 @@ from osprey.cli.profile_conventions import (
     warn_unknown_root_entries,
 )
 from osprey.repo_layout import display_path
-from osprey.utils.workspace import LAYER_DIRNAMES, RUNTIME_WRITE_PATH_KEYS, TIERS_DIRNAME
+from osprey.settings_registry import registry
+from osprey.utils.workspace import LAYER_DIRNAMES, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
 
@@ -170,6 +171,7 @@ def test_destination_for_rejects_a_non_convention_root():
     [
         ("config.yml", "`config:`"),
         (".osprey-manifest.json", "build"),
+        ("settings-sources.json", "build"),
         (".claude/settings.json", "claude_code.permissions"),
         (".mcp.json", "`mcp_servers:`"),
         (".env", "`env:`"),
@@ -1085,7 +1087,7 @@ def test_reserved_exact_table_is_unchanged_by_the_pattern_table():
     """
     assert RESERVED_EXACT_PATHS == frozenset(r.path for r in RESERVED_PROJECT_PATHS)
     assert RESERVED_PATH_CHANNELS == {r.path: r.channel for r in RESERVED_PROJECT_PATHS}
-    assert len(RESERVED_PROJECT_PATHS) == 10
+    assert len(RESERVED_PROJECT_PATHS) == 11
 
 
 @pytest.mark.parametrize(
@@ -1488,14 +1490,16 @@ def test_a_protected_key_is_protected_in_its_target_file(target_file: str, dotte
 
 
 def test_every_runtime_write_path_key_is_protected():
-    """The runtime-write keys are imported, not restated, so they cannot drift.
+    """The runtime-write keys are read from the registry, not restated, so they cannot drift.
 
     Each names a path something writes at run time; the safety layers derive
     their allow/deny zones from those paths, so repointing one moves the zone.
     """
-    for key in RUNTIME_WRITE_PATH_KEYS:
+    runtime_write_keys = registry().runtime_write_path_keys()
+    assert runtime_write_keys, "the registry marks no runtime-write key"
+    for key in runtime_write_keys:
         assert is_protected_key("config.yml", key) is True
-    assert set(RUNTIME_WRITE_PATH_KEYS) <= set(PROTECTED_CONFIG_KEYS["config.yml"])
+    assert set(runtime_write_keys) <= set(PROTECTED_CONFIG_KEYS["config.yml"])
 
 
 @pytest.mark.parametrize(
@@ -1627,9 +1631,9 @@ def test_every_exemption_actually_subtracts_something():
 
 def _pattern_covers(pattern: str, key_path: tuple[str, ...]) -> bool:
     """Whether the family pattern would cover this key if it were not exempt."""
-    from osprey.cli.profile_conventions import _key_path_matches
+    from osprey.settings_registry import key_path_matches
 
-    return _key_path_matches(pattern, key_path)
+    return key_path_matches(pattern, key_path)
 
 
 # ── Protected set: the PUT diff primitive ────────────────────────────
