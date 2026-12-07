@@ -5,8 +5,8 @@ APP_NAME = "proposals"
 #: The backend's routes. The first answers both methods: GET lists the open
 #: proposals, POST opens one and is the confirm tool's route.
 PROPOSALS_ROUTE = "/api/proposals"
-#: What the Screens tab shows on the rows of its Drafts section: the caller's
-#: drafts that are in review. ``app.yml`` names the same path.
+#: What the Screens tab shows on the rows of its Drafts section: the calling
+#: terminal's drafts that are in review. ``app.yml`` names the same path.
 DRAFTS_ROUTE = "/sections/drafts"
 #: The confirm tool, and the argument its bound digest travels in.
 PROPOSE_TOOL = "propose_panel"

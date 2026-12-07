@@ -217,11 +217,13 @@ or closed. The app takes no tab and no section of its own: its panel is
 row is the one place a person sees it. A login that carries the app but not the
 Screens tab has the tools and no mark.
 
-A login sees its own proposals there, since a draft store belongs to one login;
-a shared card is one login, so everyone on it sees the card's. The app knows
-which draft a request came from by a record it writes as the first line of the
-request's description: a comment the forge does not draw, which starts
-``<!-- proposals-app:`` and holds the draft id, the login and the area as JSON.
+A draft is marked by the proposals made from the draft store it is in. A
+personal login has a store of its own and sees its own proposals; a shared
+card has one store, so everyone who opens the card sees every proposal made
+there. The app knows which draft a request came from by a record it writes as
+the first line of the request's description: a comment the forge does not
+draw, which starts ``<!-- proposals-app:`` and holds the draft id, the store,
+the proposing login and the area as JSON.
 The record is believed only on a request the app itself opened: one whose
 author on the forge is the account ``PROPOSALS_TOKEN`` acts as, from a branch
 of the project itself and never from a fork. A request opened by hand or by

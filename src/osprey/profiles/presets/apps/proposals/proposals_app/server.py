@@ -2,7 +2,7 @@
 
 Three routes behind the panel door, and no page: the panel is door-only.
 ``GET /api/proposals`` lists the open proposals for the read tool.
-``GET /sections/drafts`` answers which drafts of the calling login are in
+``GET /sections/drafts`` answers which drafts of the calling terminal are in
 review, in the shape CANOPY's viewer shows on the rows of its Drafts section.
 ``POST /api/proposals``
 takes one draft the tool server read in the caller's terminal, with the drafts
@@ -205,12 +205,14 @@ def create_app(
 
     @app.get(DRAFTS_ROUTE)
     def drafts(request: Request) -> dict[str, Any]:
-        """The calling login's drafts that are in review, for the Screens tab's Drafts section.
+        """The calling terminal's drafts that are in review, for the Screens tab's Drafts section.
 
         One item per open request this application opened from a draft of the
-        login the terminal named: a draft store belongs to one login, so
-        another login's proposal of a draft with the same id is not this
-        login's draft. A request with no record of its draft (opened by hand,
+        calling terminal's store, whoever proposed it there: a personal login
+        has a store of its own and a shared card one store for everyone on it,
+        so another terminal's proposal of a draft with the same id is not a
+        draft of this one. The door names the terminal; a call that names
+        none marks no draft. A request with no record of its draft (opened by hand,
         or its description rewritten) is not answered. Newest first; of two
         requests for one draft the newer is kept.
 
@@ -245,7 +247,7 @@ def create_app(
             if row.from_fork or row.opened_by != account:
                 continue
             record = recorded(row.description, row.branch, settings)
-            if record is None or owner is None or record.author != owner:
+            if record is None or owner is None or record.store != owner:
                 continue
             item = draft_item(row, record, settings, target)
             items.setdefault(item["screen"], item)

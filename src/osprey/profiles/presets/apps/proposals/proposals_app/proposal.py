@@ -28,8 +28,8 @@ span or a fenced block with its backticks replaced, so it cannot read as this
 application's own words, mention anyone, carry HTML or start a quick action.
 
 The description's first line is the proposal's record: a comment the forge does
-not draw, holding the draft id, the login and the area as JSON
-(:func:`record_line`). :func:`recorded` reads it back from an open request, so
+not draw, holding the draft id, the draft store it is in, the login and the
+area as JSON (:func:`record_line`). :func:`recorded` reads it back from an open request, so
 the draft a request was proposed from is known without guessing it from the
 branch. Nothing the author wrote can stand on that line.
 
@@ -185,6 +185,8 @@ class Proposal:
     writes: list[Write]
     retargeting_rules: int
     draft_id: str = ""
+    #: The draft store the draft is in, as the door names the terminal that holds it.
+    store: str = ""
     #: The carried draft screens, by their path in the repository.
     parts: list[str] = field(default_factory=list)
     #: Screens referred to that are no draft: ``{path in the repository: reference}``.
@@ -519,6 +521,10 @@ def build_proposal(
         writes=writes,
         retargeting_rules=rules,
         draft_id=draft_id,
+        # One name does both today: the door names the terminal's account, which
+        # is whose store the draft is in and who proposes. A shared card is one
+        # terminal, one account and one store, whoever sits at it.
+        store=str(author),
         parts=carried,
         expected=expected,
         refs_left=refs_left,
@@ -538,23 +544,32 @@ class Recorded:
     """What an open request says it was proposed from.
 
     Attributes:
-        draft: The draft's id in the proposer's store.
-        author: The login that proposed it, as the terminal named it.
+        draft: The draft's id in its store.
+        store: The draft store it is in, as the door names the terminal that
+            holds it. This is what a draft is matched by.
+        author: The login that proposed it, as the terminal named it; for
+            the words on the draft's row only.
         area: The library folder under the target folder.
     """
 
     draft: str
+    store: str
     author: str
     area: str
 
 
 def record_line(proposal: Proposal) -> str:
-    """The description's first line: the draft, the login and the area, as a comment.
+    """The description's first line: the draft, its store, the login and the area.
 
-    The three values are a draft id, a login and an area slug, none of which
+    The four values are a draft id, two logins and an area slug, none of which
     can hold ``>`` or a line break, so the comment always ends where it should.
     """
-    data = {"draft": proposal.draft_id, "author": proposal.author, "area": proposal.area}
+    data = {
+        "draft": proposal.draft_id,
+        "store": proposal.store,
+        "author": proposal.author,
+        "area": proposal.area,
+    }
     return f"<!-- proposals-app: {json.dumps(data, sort_keys=True)} -->"
 
 
@@ -576,18 +591,20 @@ def recorded(description: str, branch: str, settings: Settings) -> Recorded | No
         return None
     if not isinstance(data, dict):
         return None
-    draft, author, area = (data.get(key) for key in ("draft", "author", "area"))
+    draft, store, author, area = (data.get(key) for key in ("draft", "store", "author", "area"))
     if not isinstance(draft, str) or not ID_PATTERN.fullmatch(draft):
         return None
     if not isinstance(area, str) or not AREA.fullmatch(area):
         return None
     try:
         slug = author_slug(author)
+        author_slug(store)
     except ProposalError:
         return None
+    # The branch is named after the proposing login and the screen.
     if branch != f"{settings.branch_prefix}/{slug}/{draft.rsplit('/', 1)[-1]}":
         return None
-    return Recorded(draft=draft, author=author, area=area)
+    return Recorded(draft=draft, store=store, author=author, area=area)
 
 
 def request_title(proposal: Proposal) -> str:

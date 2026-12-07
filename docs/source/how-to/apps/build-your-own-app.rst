@@ -653,8 +653,8 @@ the store does not hold is not shown. ``state`` is the row's short status,
 ``detail`` a second line, ``href`` with ``hrefLabel`` a link opened in a new
 tab, ``summary`` the sentence for that draft. ``draftSummary`` is the sentence
 for every draft no item names. The route is fetched with the person's sign-in,
-so answer only what concerns the calling login's drafts: two logins may each
-hold a draft of one id. ``id``, ``label`` and ``path`` follow the rules above.
+so answer only what concerns the calling terminal's draft store: two stores
+may each hold a draft of one id. ``id``, ``label`` and ``path`` follow the rules above.
 
 Logins
 ======

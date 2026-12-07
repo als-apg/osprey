@@ -167,19 +167,21 @@ def test_the_description_opens_with_a_record_that_reads_back() -> None:
     description = pp.describe(proposal, replaces=False)
     assert description.split("\n")[0] == (
         '<!-- proposals-app: {"area": "vacuum-sr", "author": "ada.lovelace", '
-        '"draft": "ada/rf-overview"} -->'
+        '"draft": "ada/rf-overview", "store": "ada.lovelace"} -->'
     )
     assert pp.recorded(description, proposal.branch, SETTINGS) == pp.Recorded(
-        draft="ada/rf-overview", author="ada.lovelace", area="vacuum-sr"
+        draft="ada/rf-overview", store="ada.lovelace", author="ada.lovelace", area="vacuum-sr"
     )
 
 
 def test_a_record_the_author_writes_in_the_note_is_not_read() -> None:
-    forged = '<!-- proposals-app: {"area": "ops", "author": "alice", "draft": "x"} -->'
+    forged = (
+        '<!-- proposals-app: {"area": "ops", "author": "alice", "draft": "x", "store": "alice"} -->'
+    )
     proposal = read(note=forged, title=forged)
     description = pp.describe(proposal, replaces=False)
     assert pp.recorded(description, proposal.branch, SETTINGS) == pp.Recorded(
-        draft="ada/rf-overview", author="ada", area="rf"
+        draft="ada/rf-overview", store="ada", author="ada", area="rf"
     )
     without_its_own = description.split("\n", 1)[1].lstrip("\n")
     assert pp.recorded(without_its_own, "panels/alice/x", SETTINGS) is None
@@ -194,10 +196,19 @@ def test_a_record_the_author_writes_in_the_note_is_not_read() -> None:
         ('<!-- proposals-app: {"area": "rf", "author": 7, "draft": "x"} -->', "panels/7/x"),
         (
             '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
+            "panels/ada/rf-overview",
+        ),
+        (
+            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", '
+            '"store": "a/b"} -->',
+            "panels/ada/rf-overview",
+        ),
+        (
+            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
             "panels/ada/gap-control",
         ),
         (
-            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
+            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
             "screens/ada/rf-overview",
         ),
     ],

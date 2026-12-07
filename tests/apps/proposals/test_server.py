@@ -229,9 +229,12 @@ def test_the_backend_serves_no_page(project: FakeForge) -> None:
     assert client(project).get("/", headers=HEADERS).status_code == 404
 
 
-def record(draft: str, author: str = OWNER, area: str = "rf") -> str:
+def record(draft: str, author: str = OWNER, area: str = "rf", store: str | None = None) -> str:
     """A request's description as the application writes it: the record, then words."""
-    data = json.dumps({"area": area, "author": author, "draft": draft}, sort_keys=True)
+    data = json.dumps(
+        {"area": area, "author": author, "draft": draft, "store": store or author},
+        sort_keys=True,
+    )
     return f"<!-- proposals-app: {data} -->\n\nA screen proposed from a CANOPY draft by chat.\n"
 
 
@@ -290,10 +293,25 @@ def test_the_link_wears_the_forges_own_notation(project: FakeForge) -> None:
     assert ["href" in item for item in items] == [True, True, False, False]
 
 
-def test_only_the_calling_logins_own_proposals_mark_its_drafts(project: FakeForge) -> None:
+def test_only_proposals_from_the_calling_terminals_store_mark_its_drafts(
+    project: FakeForge,
+) -> None:
     project.open_rows = [proposal_row("beam-status", author="alice"), proposal_row("rf-overview")]
     items = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
     assert [item["screen"] for item in items] == ["drafts/rf-overview"]
+
+
+def test_a_draft_is_matched_by_its_store_and_the_proposer_is_only_named(
+    project: FakeForge,
+) -> None:
+    by_alice = proposal_row(
+        "beam-status", author="alice", description=record("beam-status", "alice", store=OWNER)
+    )
+    elsewhere = proposal_row("gap-control", description=record("gap-control", store="alice"))
+    project.open_rows = [by_alice, elsewhere]
+    [item] = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert item["screen"] == "drafts/beam-status"
+    assert item["summary"].startswith("Proposed by alice for Panels › rf.")
 
 
 def test_a_call_that_names_no_login_marks_no_draft(project: FakeForge) -> None:
@@ -313,6 +331,14 @@ def test_a_call_that_names_no_login_marks_no_draft(project: FakeForge) -> None:
         pytest.param({"description": record("rf-overview", area="../ops")}, id="not-an-area"),
         pytest.param({"description": "<!-- proposals-app: {not json} -->"}, id="not-json"),
         pytest.param({"description": "<!-- proposals-app: {} -->"}, id="empty"),
+        pytest.param(
+            {
+                "description": '<!-- proposals-app: {"area": "rf", "author": "'
+                + OWNER
+                + '", "draft": "rf-overview"} -->'
+            },
+            id="no-store",
+        ),
         pytest.param({"branch": "chore/repin"}, id="not-a-proposal-branch"),
         pytest.param({"branch": "panels/alice/rf-overview"}, id="another-logins-branch"),
     ],
