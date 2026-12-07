@@ -82,7 +82,7 @@ jobs:
     - name: Diagnose
       id: model
       if: steps.collect.outputs.diagnose == 'true'
-      uses: anthropics/claude-code-action/base-action@acfe7992852970efb4fee683d63d628e3e52df67  # v1.0.286
+      uses: anthropics/claude-code-action/base-action@4411a9e9b0283becf4b924f7bce360fd7756c78c  # v1.0.290
       env:
         # The key is the gateway's, so the request goes there; the action hands
         # this variable on to the model.
