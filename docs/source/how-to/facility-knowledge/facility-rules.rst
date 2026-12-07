@@ -116,8 +116,8 @@ your repo:
 
 **Through the web terminal.** ``osprey web`` exposes the agent's ``.claude/``
 files in the browser: edit a rule in the setup editor, or use the scaffold
-gallery to override a framework-generated rule (which claims it for you). See
-:doc:`../web-terminal/operate`.
+gallery to override a framework-generated rule (which claims it for you). Both
+need their switch on in the profile (:ref:`web-terminal-edit-switches`).
 
 Answer provenance (verify-first)
 ================================

@@ -703,7 +703,8 @@ everything else running:
 * A search request returns ``503`` naming ``ariel.vocabulary.path``, not a
   generic failure.
 * Browsing entries, status and publishing keep working, and so does the settings
-  editor. That is the point: you can set ``ariel.vocabulary.enabled: false``
+  editor where the profile turns it on (:ref:`web-terminal-edit-switches`).
+  That is the point: you can set ``ariel.vocabulary.enabled: false``
   or repoint ``ariel.vocabulary.path`` from the panel itself, then restart.
   The editor writes the rendered ``config.yml``, which the next
   ``osprey build`` replaces. Make the lasting change under ``config:`` in

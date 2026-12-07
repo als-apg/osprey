@@ -475,8 +475,8 @@ A claim is refused, with the reason, when:
   material.
 
 The web terminal offers the same move from the browser: its scaffold gallery
-overrides a framework-generated artifact by claiming it for you (see
-:doc:`web-terminal/operate`).
+overrides a framework-generated artifact by claiming it for you, where the
+profile turns gallery writes on (:ref:`web-terminal-edit-switches`).
 
 Agent files (Markdown under ``.claude/agents/``) get one more check there.
 Frontmatter keys such as ``permissionMode``, ``hooks`` or ``mcpServers`` would

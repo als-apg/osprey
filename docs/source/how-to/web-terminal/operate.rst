@@ -85,6 +85,14 @@ project's ``config.yml``, and the agent's own setup and memory files, from the
 browser. You rarely need to drop back to an editor. Changes prompt you to
 restart the terminal so the agent picks them up.
 
+.. _web-terminal-edit-switches:
+
+These editors are off unless the profile sets ``web.config_panel.enabled``,
+and the scaffold gallery writes only where it sets
+``web.scaffold_gallery.write_enabled``. The ``hello-world`` preset and the
+``admin`` tier set both; a terminal without them has no Config tab and a
+read-only gallery.
+
 Copying text works the way it does in a desktop terminal: drag over the
 agent's output and the selection is already on your clipboard, with no key to
 press.
