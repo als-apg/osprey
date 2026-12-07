@@ -1,13 +1,13 @@
 """The proposal demo: a screen built by chat and proposed for the shared library.
 
-The video opens on the Screens tab, whose sidebar has a Proposals section that
-lists nothing. The operator asks for a small screen, to see it, and for it to be
-proposed for the library. The agent drafts the screen; the first draft edit
-asks, and the operator allows draft edits for the session. The agent opens the
-screen beside the chat and calls ``propose_panel``, which asks again, on every
-login: the card says what is proposed and where. The operator allows it, the app
-opens one request on the forge, and the Proposals section lists it under the
-screen it is about.
+The video opens on the Screens tab, whose Drafts section is empty. The operator
+asks for a small screen and for it to be proposed for the library. The agent
+starts a draft; the first draft edit asks, and the operator allows draft edits
+for the session. The draft appears under Drafts, the operator opens it, and the
+screen takes shape beside the chat. The agent then calls ``propose_panel``,
+which asks again, on every login: the card says what is proposed and where. The
+operator allows it, the app opens one request on the forge, and the draft's row
+says it is in review and where in the library it will land.
 
 The forge is the stand-in of :mod:`docs.screenshots.video_forge`. A beat reads
 what arrived there, so the take is judged by the request the app opened and not
@@ -35,15 +35,13 @@ AREA = "diagnostics"
 # the agent cannot meet in full ends in a question instead of a proposal.
 PROMPT = (
     f"Build a screen named {SCREEN} with two large readouts: the storage ring beam current "
-    f"and the beam lifetime. Open it in the Screens panel, then propose it for the library "
-    f"under the area {AREA}."
+    f"and the beam lifetime. Then propose it for the library under the area {AREA}."
 )
 #: The operator the recorded terminal names, where a page shows one (a
 #: proposal's author): a placeholder, never the account that happens to record.
 OPERATOR = "alice"
 INIT_SETS = ("apps.proposals={}", f"config.deployment.host_identity={OPERATOR}")
 PANEL = "canopy"
-SECTION_ID = "proposals"
 
 PENDING = '#operator-container .op-card.op-approval[data-state="pending"]'
 SESSION = f"{PENDING} .op-btn"
@@ -56,10 +54,11 @@ PROPOSE_TITLE = "Propose Panel"
 DELETE_TITLE = "Delete Draft"
 RAIL = f'button.panel-rail-button[data-panel-id="{PANEL}"]'
 FRAME = f'.dock-iframe-overlay iframe[data-panel-id="{PANEL}"]'
-SECTION = f'[data-host-section="{SECTION_ID}"]'
-ROW = f'[data-group="branch:host:{SECTION_ID}"] .nav-tree__row'
-REFRESH = "Refresh Proposals"
-NOTHING_LISTED = "No screen is waiting for review."
+SECTION = "[data-drafts-section]"
+ROW = f'[data-draft-row="drafts/{SCREEN}"]'
+REFRESH = "Refresh Drafts"
+NOTHING_LISTED = "No drafts."
+IN_REVIEW = "In review"
 #: The built screen's tab in the Screens tile, and whether it is the one showing.
 TAB = f'[role="tab"][data-tab-key*="{SCREEN}"]'
 DRAWN_JS = "() => (window.__canopy && window.__canopy.screenStatus) || null"
@@ -76,6 +75,8 @@ NOT_SEEN = (
     "no_window",
     "no canopy window",
     "not connected",
+    "did not run",
+    "insufficient_module_access",
 )
 
 BUILD_BUDGET_MS = 600_000
@@ -91,15 +92,16 @@ TITLES_JS = f"""
 """
 
 CAPTIONS = (
-    "Nothing is waiting under Proposals in the Screens tab. The operator asks for a screen, "
-    "and for it to be proposed for the shared library.",
+    "The Drafts section of the Screens tab is empty. The operator asks for a screen, and for "
+    "it to be proposed for the shared library.",
     "The agent finds the channels and starts a draft. A draft edit asks first; the operator "
     "allows draft edits for this session.",
-    "The agent builds the screen, checks it and looks at a screenshot of it.",
-    "The screen is open beside the chat, reading the machine.",
+    "The new draft is listed under Drafts. The operator opens it and watches the agent build "
+    "and check it.",
+    "The screen is finished and reading the machine.",
     "Proposing asks again, on every login: the card says what is proposed and where.",
     "Allowed. The app opens one request on the deployment's forge: the screen and its menu entry.",
-    "The request is listed under Proposals, beside the screen. Nothing is in the library "
+    "The draft is now in review, with its place in the library. Nothing is in the library "
     "until a maintainer merges it.",
 )
 (ASK, DRAFT, BUILD, OPEN, ASKED, SENT, LISTED) = CAPTIONS
@@ -207,31 +209,44 @@ def _screen_open(take: Take) -> None:
 
 
 def _refresh(take: Take) -> None:
-    """Press the Proposals section's refresh, with the built screen still showing."""
+    """Press the Drafts section's refresh, with the built screen still showing."""
     _seen(take, "refresh")
     _screen_open(take)
     section = _screens(take).locator(SECTION).first
     take.click(section.get_by_role("button", name=REFRESH).first)
 
 
+def _drafted(take: Take) -> bool:
+    """Whether the Drafts section lists the screen the agent started."""
+    return _screens(take).locator(ROW).count() > 0
+
+
+def _watch(take: Take) -> None:
+    """Open the new draft from its Drafts row, as the operator would."""
+    take.click(_screens(take).locator(ROW).first)
+
+
 def _listed(take: Take) -> bool:
-    """Whether the section lists the request the forge holds, by its title."""
-    title = video_forge.current().project.open_requests()[0]["title"]
-    rows = _screens(take).locator(ROW)
-    return any(title in text for text in rows.all_inner_texts())
+    """Whether the draft's row says it is in review."""
+    row = _screens(take).locator(ROW).first
+    return (
+        row.count() > 0
+        and row.get_attribute("data-draft-state") == "annotated"
+        and IN_REVIEW in row.inner_text()
+    )
 
 
 def _point(take: Take) -> None:
-    """Rest the cursor under the listed request, off its words."""
+    """Rest the cursor under the draft's row, off its words."""
     box = _screens(take).locator(ROW).first.bounding_box()
     if not box:
-        raise ProbeFailed("point", "the listed request has no place on screen")
+        raise ProbeFailed("point", "the draft's row has no place on screen")
     video_overlay.move_cursor(take.page, box["x"] + 96, box["y"] + box["height"] + 10)
 
 
 def _nothing_listed(take: Take) -> None:
     if NOTHING_LISTED not in video_layout.tile_text(take.page, PANEL):
-        raise ProbeFailed("empty", "the Proposals section does not open empty")
+        raise ProbeFailed("empty", "the Drafts section does not open empty")
 
 
 PROPOSAL = (
@@ -249,6 +264,16 @@ PROPOSAL = (
     ),
     hold("draft-ask", DRAFT, 4_000),
     click("session", DRAFT, SESSION, text=SESSION_TEXT),
+    wait_until(
+        "drafted",
+        BUILD,
+        _drafted,
+        what="no draft listed under Drafts",
+        budget_ms=BUILD_BUDGET_MS,
+        fast_forward=True,
+        refuse=REFUSE,
+    ),
+    Beat("watch", BUILD, _watch),
     wait_until(
         "propose-card",
         BUILD,
@@ -275,7 +300,13 @@ PROPOSAL = (
     ),
     hold("answer", SENT, 3_000),
     Beat("refresh", LISTED, _refresh),
-    wait_until("listed", LISTED, _listed, what="no request listed", budget_ms=LIST_BUDGET_MS),
+    wait_until(
+        "listed",
+        LISTED,
+        _listed,
+        what="the draft is not marked in review",
+        budget_ms=LIST_BUDGET_MS,
+    ),
     Beat("point", LISTED, _point),
     hold("result", LISTED, 6_000),
 )
