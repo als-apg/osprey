@@ -43,6 +43,7 @@ from osprey.integrations.canopy import (
     MOLE_ENV_PREFIX,
     PERSONAL_SUBPATH,
     PUSH_SUBPATH,
+    STAGED_CHANNELS,
 )
 from osprey.integrations.canopy import sidecar as sidecar_module
 from osprey.integrations.canopy.sidecar import (
@@ -1112,6 +1113,26 @@ class TestEnvironments:
             == CHANNELS_FILE
             == ("/etc/osprey/channels.json")
         )
+
+    @pytest.mark.parametrize("config_at", [".", "build", "build/alice-readonly"])
+    def test_a_terminal_on_the_host_reads_the_catalog_the_build_staged(self, tmp_path, config_at):
+        """No mount on the host: the build's own copy is named, from any of its configs."""
+        staged = tmp_path / "build" / STAGED_CHANNELS
+        staged.parent.mkdir(parents=True)
+        staged.write_text('["SR:DIAG:DCCT:01:CURRENT:RB"]', encoding="utf-8")
+        config = tmp_path / config_at / "config.yml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+
+        assert CanopySidecar._channels_file(str(config)) == str(staged)
+
+    def test_a_terminal_on_the_host_without_a_staged_catalog_names_the_mount(self, tmp_path):
+        assert CanopySidecar._channels_file(str(tmp_path / "config.yml")) == CHANNELS_FILE
+        assert CanopySidecar._channels_file("") == CHANNELS_FILE
+
+    def test_the_staged_catalog_is_where_the_build_writes_it(self):
+        from osprey.deployment.compose_generator import WEB_TERMINAL_CHANNEL_SNAPSHOT
+
+        assert STAGED_CHANNELS == WEB_TERMINAL_CHANNEL_SNAPSHOT.as_posix()
 
     def test_the_host_stylesheets_are_rendered_in_cascade_order(self, deployment):
         """FRONT is told OSPREY's three sheets unconditionally, tokens first.

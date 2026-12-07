@@ -128,6 +128,10 @@ EXPECTED_DATA_CANOPY_VARS: frozenset[str] = frozenset(
 #: without the mount it answers ``/channels`` with 404.
 CHANNELS_FILE = "/etc/osprey/channels.json"
 
+#: The same snapshot where ``osprey build`` stages it, relative to the build
+#: directory: what a web terminal run on the host reads, having no mount.
+STAGED_CHANNELS = "web_terminals/channels.json"
+
 #: The stylesheets the embedded CANOPY pages link after their own, in cascade
 #: order and relative to the web terminal's static root: OSPREY's design
 #: tokens, its font faces, then the sheet that maps both onto CANOPY's host
@@ -259,6 +263,7 @@ __all__ = [
     "AUDIT_SURFACE",
     "BACKEND_PATH",
     "CHANNELS_FILE",
+    "STAGED_CHANNELS",
     "COLLECTIONS_SUBPATH",
     "CONDITIONAL_DATA_CANOPY_VARS",
     "CONDITIONAL_FRONT_CANOPY_VARS",

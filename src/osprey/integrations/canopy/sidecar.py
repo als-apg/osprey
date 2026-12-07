@@ -94,6 +94,7 @@ from osprey.integrations.canopy import (
     REACH_SINCE_ENV,
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
+    STAGED_CHANNELS,
     STATEMENT_FILENAME,
     TRACE_DIRNAME,
     VIEWS_SUBPATH,
@@ -125,7 +126,7 @@ from osprey_connectors.archive_targets import archive_targets
 from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR
-from osprey_connectors.workspace import repo_root_for_config
+from osprey_connectors.workspace import BUILD_DIR_NAME, repo_root_for_config
 
 logger = logging.getLogger(__name__)
 
@@ -710,6 +711,28 @@ class CanopySidecar:
             return ""
         return os.path.abspath(os.path.expandvars(configured))
 
+    @staticmethod
+    def _channels_file(config_path: str) -> str:
+        """Where this terminal finds the build's channel catalog.
+
+        A web container sees it at :data:`CHANNELS_FILE`, where the render
+        mounts it. A terminal run on the host has no such mount and reads the
+        copy ``osprey build`` staged in its own project, whether its config is
+        the project's own, the build's, or one login's render below the build.
+        The container path is the answer when no file is there, so the panel
+        reports the catalog as absent the same way in both.
+        """
+        if not config_path or Path(CHANNELS_FILE).is_file():
+            return CHANNELS_FILE
+        beside = Path(config_path).parent
+        builds = [beside / BUILD_DIR_NAME]
+        builds += [d for d in (beside, beside.parent) if d.name == BUILD_DIR_NAME]
+        for build in builds:
+            staged = build / STAGED_CHANNELS
+            if staged.is_file():
+                return str(staged)
+        return CHANNELS_FILE
+
     # -- process facts ------------------------------------------------------
 
     @property
@@ -1022,10 +1045,11 @@ class CanopySidecar:
                 # The page about one channel that a channel's menu opens in the
                 # viewer; empty leaves the entry out of the menu.
                 "CANOPY_PV_DETAILS_URL": str(settings.get("pv_details_url") or ""),
-                # The build's channel catalog, at the one path every web
-                # container mounts it at; a container without the mount leaves
-                # FRONT's /channels a 404.
-                "CANOPY_CHANNELS_FILE": CHANNELS_FILE,
+                # The build's channel catalog: the one path every web
+                # container mounts it at, or the build's own copy for a
+                # terminal run on the host. With neither, FRONT's /channels
+                # is a 404.
+                "CANOPY_CHANNELS_FILE": self._channels_file(config_path),
                 # The sheets that restyle the embedded pages with OSPREY's
                 # tokens, in cascade order; always named, as the web terminal
                 # serves all three.
