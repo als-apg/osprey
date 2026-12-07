@@ -186,30 +186,12 @@ class TestUndeclaredWriteTools:
 
 
 class TestPresetChecks:
-    def test_writes_check_beside_writes_is_an_error(self):
-        with pytest.raises(ValueError, match="my-plc"):
-            _server(
-                {
-                    "my-plc": _spec(
-                        writes=["set_output"],
-                        hooks={"pre_tool_use": ["writes_check"]},
-                    )
-                }
-            )
-
-    def test_writes_check_beside_empty_writes_is_an_error(self):
-        with pytest.raises(ValueError, match="writes_check"):
+    @pytest.mark.parametrize("writes", [None, [], ["set_output"]])
+    def test_the_whole_server_writes_check_preset_is_an_error(self, writes):
+        with pytest.raises(ValueError, match="my-plc.*declare `writes:`"):
             _custom_server_from_spec(
-                "my-plc", _spec(writes=[], hooks={"pre_tool_use": ["writes_check"]})
+                "my-plc", _spec(writes=writes, hooks={"pre_tool_use": ["writes_check"]})
             )
-
-    def test_writes_check_alone_warns_and_keeps_whole_server_rule(self, caplog):
-        with caplog.at_level(logging.WARNING, logger="osprey.registry.mcp"):
-            plc = _server({"my-plc": _spec(hooks={"pre_tool_use": ["writes_check"]})})
-        assert [r["matcher"] for r in plc["hooks_pre"]] == ["mcp__my-plc__.*"]
-        assert _gates_writes(plc["hooks_pre"][0])
-        msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        assert any("declare `writes:`" in m and "my-plc" in m for m in msgs), msgs
 
     def test_unknown_preset_is_an_error_naming_the_known_presets(self):
         with pytest.raises(ValueError, match="bogus.*Known presets: approval"):

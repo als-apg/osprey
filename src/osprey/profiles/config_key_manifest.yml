@@ -2469,7 +2469,7 @@ keys:
       or an application's approval tools, never authored in `config:`. Written
       whenever a list is declared, an empty one included.
     default: no-fallback
-    default_note: an absent list means the server declares no write tools, which is not an empty declaration; the registry keeps its whole-server rule
+    default_note: an absent list means the server declares no write tools, which is not an empty declaration; its hooks and permissions decide
   claude_code.servers.<server>:
     covered-by: claude_code.servers
     note: >-
@@ -2501,7 +2501,7 @@ keys:
       duplicate, mcp__-prefixed) are build errors naming the server; the build
       never queries the server. Persisted to `claude_code.servers.<server>.writes`.
     default: no-fallback
-    default_note: an absent list means the server declares no write tools, which is not an empty declaration; the registry keeps its whole-server rule
+    default_note: an absent list means the server declares no write tools, which is not an empty declaration; its hooks and permissions decide
   claude_code.permissions:
     evidence: 'claude_code_config\.get\("permissions", \{\}\)'
     note: >-

@@ -210,6 +210,33 @@ def test_an_unknown_hook_preset_is_refused_by_the_loader_and_the_registry() -> N
         _custom_server_from_spec("facility", spec)
 
 
+@pytest.mark.parametrize(
+    "presets",
+    [["writes_check"], ["writes_check", "approval"], ["approval", "writes_check"]],
+)
+@pytest.mark.parametrize("writes", [None, ["set_mode"]])
+def test_the_whole_server_writes_check_preset_is_refused_by_the_loader_and_the_registry(
+    presets: list[str], writes: list[str] | None
+) -> None:
+    """Fixed by hand: only the author knows which of the server's tools write."""
+    spec: dict = {"url": "http://f:9000/mcp", "hooks": {"pre_tool_use": presets}}
+    if writes is not None:
+        spec["writes"] = writes
+
+    with pytest.raises(BuildProfileError) as refused:
+        _parse_profile({"name": "t", "mcp_servers": {"facility": spec}})
+    message = str(refused.value)
+    assert "MCP server 'facility'" in message
+    assert "'writes_check'" in message
+    assert "declare `writes:` with the tools that write" in message
+    assert "drop" in message
+    assert "revalidate" not in message
+
+    with pytest.raises(ValueError) as registry:
+        _custom_server_from_spec("facility", spec)
+    assert str(registry.value) == message
+
+
 # ── The previous release's repo: refused, revalidated, then clean ───────────
 
 

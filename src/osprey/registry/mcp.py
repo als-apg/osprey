@@ -227,7 +227,6 @@ _CF_FEEDBACK = HookEntry(
 
 HOOK_PRESETS: dict[str, HookEntry] = {
     "approval": _APPROVAL,
-    "writes_check": _WRITES_CHECK,
     "limits": _LIMITS,
 }
 
@@ -1281,8 +1280,7 @@ def governed_write_tools(servers: list[dict]) -> list[str]:
 
     Returns:
         Deduplicated, in resolved-server then hook order, so every render's
-        diff stays quiet. A whole-server rule contributes its ``mcp__<srv>__.*``
-        matcher, which readers honour as a wildcard.
+        diff stays quiet.
     """
     tools: list[str] = []
     for server in servers:
@@ -2287,16 +2285,10 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     # Resolve pre-tool-use hook presets
     hooks_pre: list[HookRule] = []
     pre_presets = spec.get("hooks", {}).get("pre_tool_use", [])
+    refusal = hook_preset_refusal(name, pre_presets)
+    if refusal is not None:
+        raise ValueError(refusal)
     writes = _spec_writes(spec)
-    if writes is not None and _WHOLE_SERVER_WRITES_PRESET in pre_presets:
-        # Two answers to "which tools write": the list names them, the preset
-        # says all of them. Picking either silently gates the wrong set.
-        raise ValueError(
-            f"MCP server '{name}' declares `writes:` and also attaches the "
-            "'writes_check' hook preset. The list already gates each declared "
-            "tool with writes-check and approval; drop 'writes_check' from "
-            "hooks.pre_tool_use."
-        )
     app = spec.get("app")
     # An application's approval may read the panel's state before it asks, so
     # its writes carry the preflight budget; a prompt that fetches nothing
@@ -2319,15 +2311,6 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
         HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_APPROVAL_PREFLIGHT]) for tool in confirms
     )
     if pre_presets:
-        refusal = hook_preset_refusal(name, pre_presets)
-        if refusal is not None:
-            raise ValueError(refusal)
-        if _WHOLE_SERVER_WRITES_PRESET in pre_presets:
-            logger.warning(
-                "Server %r attaches the 'writes_check' hook preset to every tool; "
-                "declare `writes:` with the tools that write instead",
-                name,
-            )
         resolved = [HOOK_PRESETS[preset] for preset in pre_presets]
         if "limits" in pre_presets:
             # The rule below matches every tool on the server, but the limits
@@ -2371,27 +2354,32 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     )
 
 
-#: The hook preset a server may no longer attach to every tool: ``writes:``
-#: names the tools that write, and gates each one.
+#: The hook preset a server may no longer attach to every tool: only the
+#: author knows which of its tools write, and ``writes:`` names and gates each.
 _WHOLE_SERVER_WRITES_PRESET = "writes_check"
 
 
 def hook_preset_refusal(name: str, presets: list[str]) -> str | None:
     """Why a server's ``hooks.pre_tool_use`` presets cannot render, or ``None`` when they can.
 
-    An unknown preset is refused. The registry and the profile loader both
-    refuse with this text.
+    The whole-server ``writes_check`` preset and an unknown preset are
+    refused. The registry and the profile loader both refuse with this text.
 
     Args:
         name: The server's name.
         presets: The preset names, as spelled.
     """
-    known = [preset for preset in HOOK_PRESETS if preset != _WHOLE_SERVER_WRITES_PRESET]
     for preset in presets:
+        if preset == _WHOLE_SERVER_WRITES_PRESET:
+            return (
+                f"MCP server '{name}' attaches the 'writes_check' hook preset to every "
+                "tool, which is retired. Change it by hand: declare `writes:` with the "
+                "tools that write, and drop 'writes_check' from hooks.pre_tool_use."
+            )
         if preset not in HOOK_PRESETS:
             return (
                 f"MCP server '{name}' names the unknown hook preset {preset!r}. Known "
-                f"presets: {', '.join(known)}."
+                f"presets: {', '.join(HOOK_PRESETS)}."
             )
     return None
 
@@ -2399,8 +2387,8 @@ def hook_preset_refusal(name: str, presets: list[str]) -> str | None:
 def _spec_writes(spec: dict) -> tuple[str, ...] | None:
     """A custom spec's ``writes:`` list, deduplicated, or ``None`` when absent.
 
-    Absent and empty differ: no list keeps the whole-server behavior, an empty
-    one declares that nothing writes. The profile loader has already refused a
+    Absent and empty differ: no list leaves gating to the server's ``hooks``
+    and ``permissions``, an empty one declares that nothing writes. The profile loader has already refused a
     malformed list (CC-5), so only the shape a hand-written config could still
     carry is guarded here.
     """

@@ -434,7 +434,7 @@ class TestResolveServers:
                 "my-plc": {
                     "command": "python",
                     "args": ["-m", "my_plc_server"],
-                    "hooks": {"pre_tool_use": ["approval", "writes_check"]},
+                    "hooks": {"pre_tool_use": ["approval", "limits"]},
                     "permissions": {"ask": ["set_output"]},
                 }
             }
@@ -446,7 +446,7 @@ class TestResolveServers:
         assert len(rule["hooks"]) == 2
         commands = [h["command"] for h in rule["hooks"]]
         assert any("osprey_approval.py" in c for c in commands)
-        assert any("osprey_writes_check.py" in c for c in commands)
+        assert any("osprey_limits.py" in c for c in commands)
 
     @pytest.mark.parametrize(
         ("tool", "reserved"),
@@ -596,8 +596,8 @@ class TestResolveServers:
             assert "malformed env" in caplog.text and "my-server" in caplog.text
 
     def test_hook_presets_dict_contains_expected_keys(self):
-        """HOOK_PRESETS has the three expected preset names."""
-        assert set(HOOK_PRESETS.keys()) == {"approval", "writes_check", "limits"}
+        """HOOK_PRESETS has the presets a profile may attach to a whole server."""
+        assert set(HOOK_PRESETS.keys()) == {"approval", "limits"}
 
 
 # ---------------------------------------------------------------------------

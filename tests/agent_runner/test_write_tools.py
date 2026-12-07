@@ -948,17 +948,11 @@ def test_headless_covers_the_registry_facility_set(tmp_path: Path) -> None:
 
     from osprey.registry.mcp import facility_write_tools, resolve_servers
 
-    cfg_text = (
-        _DECLARING_PLC + "    dz:\n"
-        "      command: dz-server\n"
-        "      hooks: {pre_tool_use: [writes_check]}\n"
-    )
+    cfg_text = _DECLARING_PLC
     (tmp_path / "config.yml").write_text(cfg_text)
     servers = resolve_servers(yaml.safe_load(cfg_text)["claude_code"], {})
 
-    expected = [
-        t[: -len("__.*")] if t.endswith("__.*") else t for t in facility_write_tools(servers)
-    ]
+    expected = facility_write_tools(servers)
     result = read_only_disallowed_tools(tmp_path)
 
     assert expected, "fixture must yield a facility write set"

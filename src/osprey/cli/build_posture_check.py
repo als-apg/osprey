@@ -388,7 +388,7 @@ def ask_capable(rendered: Mapping[str, Any], tool: str) -> bool:
     decides for it, and the run-time check must keep requiring the record the
     hook leaves. So is any tool when the governed set cannot be resolved, which
     fails closed. Membership is by short name, so an ``extends`` clone's tool
-    counts; a whole-server matcher names no tool and matches none here.
+    counts.
 
     Any other tool asks when ``approval.enabled`` is ``true`` or unstated (the
     hook reads an unstated switch as on) and its effective policy is not
@@ -471,7 +471,7 @@ def check_approval_hook_selected(
 
     Governed tools come first, because ``approval.*`` has no say over them: the
     first of :data:`GUARDED_TOOLS`, then of :data:`STAGE1_TOOLS`, then of the
-    render's other governed tools (a facility's, a whole-server matcher) is
+    render's other governed tools (a facility's) is
     named when :data:`APPROVAL_HOOK` is not among *selected_hooks*. Only an
     enabled server contributes one: a tool nobody can call asks nobody.
 

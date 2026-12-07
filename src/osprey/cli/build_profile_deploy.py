@@ -705,8 +705,8 @@ def facility_write_errors(
 
     On a server that declares ``writes:``, a tool that asks for permission, or
     whose name carries a destructive marker, and that the list leaves out, is
-    refused, naming the tool to add. A server with no list is not judged: it
-    keeps the whole-server gate its ``hooks`` and ``permissions`` give it.
+    refused, naming the tool to add. A server with no list is not judged: its
+    ``hooks`` and ``permissions`` decide.
 
     ``control_system.write_tools`` is refused, naming the per-server key that
     replaces it. ``osprey init --revalidate`` rewrites neither: each line names
