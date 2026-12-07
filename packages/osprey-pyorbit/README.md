@@ -165,7 +165,7 @@ band is not widened and the reference's step error is not reproduced.
 
 The engine runs only in the virtual accelerator's image, so a machine declares
 it with PyORBIT3 in its `simulation/engines.yaml`
-([Declare an Engine Your Machine Depends On](https://als-apg.github.io/osprey/how-to/control-systems/declare-an-engine.html)):
+([Engine packages: the machine's own code](https://als-apg.github.io/osprey/how-to/control-systems/machine-repository.html#machine-repository-engine-packages)):
 PyORBIT3 as a `path:` -- a git submodule of the
 [PyORBIT3 repository](https://github.com/PyORBIT-Collaboration/PyORBIT3) at
 its `3.1` tag, compiled against FFTW -- and this package as a `wheel:` built
