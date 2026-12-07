@@ -30,6 +30,7 @@ from osprey.agent_runner.build_artifacts.ownership import (
     update_manifest_add_user_owned,
     update_manifest_remove_user_owned,
 )
+from osprey.apps.agents import agent_frontmatter_refusal, is_agent_target
 from osprey.audit.envelope import POSTURE_SOURCE_APP
 from osprey.audit.protected import SURFACE_SCAFFOLD_GALLERY, record_protected_refusal
 from osprey.cli.profile_conventions import (
@@ -124,6 +125,21 @@ def restore_scaffold_bodies(project_dir: Path) -> list[str]:
             ", ".join(sorted(restored)),
         )
     return restored
+
+
+def _refuse_agent_frontmatter(project_dir: Path, output_path: str, content: str) -> None:
+    """Refuse an agent body whose frontmatter holds a key no agent may carry.
+
+    Asked by every gallery writer and claim before either surface is touched,
+    with the same check the Claude-setup panel and the restore ask
+    (:func:`~osprey.apps.agents.agent_frontmatter_refusal`).
+
+    Raises:
+        ValueError: The refusal, naming the keys to remove.
+    """
+    refusal = agent_frontmatter_refusal(output_path, content, project_dir)
+    if refusal is not None:
+        raise ValueError(refusal)
 
 
 # Language inference from file extension
@@ -718,6 +734,10 @@ class ScaffoldGalleryService:
         if name in self._user_owned:
             raise FileExistsError(f"'{name}' is already user-owned")
 
+        # A claim makes the body on disk durable on either path, so it answers
+        # to the same frontmatter check as a save.
+        self._refuse_agent_body_on_disk(art.output_path)
+
         if self._delegates_claims:
             return self._claim_into_profile(name)
 
@@ -831,6 +851,7 @@ class ScaffoldGalleryService:
 
         if not content:
             content = self._starter_content(category, name)
+        _refuse_agent_frontmatter(self.project_dir, output_path, content)
 
         if self._delegates_claims:
             return self._create_in_profile(target, output_path, content)
@@ -946,6 +967,7 @@ class ScaffoldGalleryService:
 
         if name not in self._user_owned:
             raise FileNotFoundError(f"'{name}' is not user-owned — claim first")
+        _refuse_agent_frontmatter(self.project_dir, out, content)
 
         # The write happened either way; ``applies_on_restart`` says whether it
         # reached the tree the agent reads or only the volume that outlives the
@@ -1120,6 +1142,9 @@ class ScaffoldGalleryService:
         full_path = self.project_dir / output_path
         if not full_path.exists():
             raise FileNotFoundError(f"File not found on disk: {output_path}")
+        # Before either branch: both make this body durable.
+        self._refuse_agent_body_on_disk(output_path)
+        body = self._safe_read(full_path)
 
         if self._delegates_claims:
             # The file's durable home is the profile, exactly as for a claim.
@@ -1137,13 +1162,29 @@ class ScaffoldGalleryService:
         # Carry the body into the store too: registering an untracked file in a
         # container that never persists it would lose the very file being
         # registered on the next container recreation.
-        self._record_claim(
-            canonical_name,
-            self._safe_read(full_path),
-            output_path=output_path,
-        )
+        self._record_claim(canonical_name, body, output_path=output_path)
 
         return {"status": "registered", "canonical_name": canonical_name}
+
+    def _refuse_agent_body_on_disk(self, output_path: str) -> None:
+        """Refuse a claim of an agent file whose body on disk fails the frontmatter check.
+
+        A body that cannot be read as text is refused too: its frontmatter
+        cannot be checked, and a claim would make it durable unchecked. A file
+        that is not there yet has nothing to check.
+        """
+        full_path = self.project_dir / output_path
+        if not full_path.exists():
+            return
+        body = self._safe_read(full_path)
+        if body is None:
+            if is_agent_target(output_path, self.project_dir):
+                raise ValueError(
+                    f"Refused: nothing was claimed. {output_path} cannot be read as UTF-8 "
+                    f"text, so its frontmatter cannot be checked."
+                )
+            return
+        _refuse_agent_frontmatter(self.project_dir, output_path, body)
 
     @staticmethod
     def _safe_read(fpath: Path) -> str | None:

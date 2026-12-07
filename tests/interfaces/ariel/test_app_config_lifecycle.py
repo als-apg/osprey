@@ -472,12 +472,13 @@ class TestConfigSearchPrecedence:
 @pytest.mark.parametrize(
     ("web_section", "variable", "expected"),
     [
-        (None, None, True),
+        (None, None, False),
         ({"config_panel": {"enabled": False}}, None, False),
         ({"config_panel": {"enabled": "false"}}, None, False),
         ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL:-false}"}}, None, False),
         ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL}"}}, "false", False),
-        ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL}"}}, None, True),
+        ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL}"}}, None, False),
+        ({"config_panel": {"enabled": True}}, None, True),
     ],
 )
 def test_the_config_panel_gate_matches_the_web_terminal(

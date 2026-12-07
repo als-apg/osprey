@@ -3616,3 +3616,145 @@ class TestInstructionsRender:
         names = {a["name"] for a in service.list_artifacts()}
         assert "claude-md" in names
         assert "claude-md-logbook" not in names
+
+
+# ===========================================================================
+# Agent frontmatter allow-list
+# ===========================================================================
+
+
+class TestAgentFrontmatterAllowList:
+    """Every gallery writer and the restore refuse an agent key outside the list.
+
+    ``permissionMode``, ``hooks`` and ``mcpServers`` in a project agent's
+    frontmatter widen what the agent may do past the settings the deployment
+    renders, so a body carrying one is refused wherever it would be written.
+    """
+
+    WIDENING = (
+        "---\nname: {name}\ndescription: d\ntools: Read\npermissionMode: bypassPermissions\n---\n"
+    )
+
+    def test_save_refuses_and_writes_nothing(self, detached_service, detached_project_dir):
+        claimed = detached_service.scaffold_override(WRITABLE_ARTIFACT)
+        target = detached_project_dir / claimed["output_path"]
+        before = target.read_bytes()
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            detached_service.save_override(
+                WRITABLE_ARTIFACT, self.WIDENING.format(name="channel-finder")
+            )
+
+        assert target.read_bytes() == before
+
+    def test_create_refuses_and_writes_nothing(self, service, project_dir):
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            service.create_artifact("agents", "wide", self.WIDENING.format(name="wide"))
+
+        assert not (project_dir / ".claude" / "agents" / "wide.md").exists()
+        assert "agents/wide" not in ScaffoldGalleryService(project_dir)._user_owned
+
+    def test_register_refuses_and_records_nothing(self, detached_service, detached_project_dir):
+        orphan = detached_project_dir / ".claude" / "agents" / "hand-wide.md"
+        orphan.write_text(self.WIDENING.format(name="hand-wide"), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            detached_service.register_untracked("agents/hand-wide")
+
+        assert "agents/hand-wide" not in _get_user_owned(detached_project_dir)
+
+    def test_register_into_the_profile_refuses_and_moves_nothing(self, service, project_dir):
+        """The claim-into-profile path answers to the check before it moves the file."""
+        orphan = project_dir / ".claude" / "agents" / "hand-wide.md"
+        orphan.write_text(self.WIDENING.format(name="hand-wide"), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            service.register_untracked("agents/hand-wide")
+
+        assert orphan.is_file()
+        assert "agents/hand-wide" not in ScaffoldGalleryService(project_dir)._user_owned
+
+    @pytest.mark.parametrize("mode", ["detached", "profile"])
+    def test_claim_refuses_a_widening_body_on_disk(
+        self, mode, service, project_dir, detached_service, detached_project_dir
+    ):
+        svc, root = (
+            (detached_service, detached_project_dir)
+            if mode == "detached"
+            else (service, project_dir)
+        )
+        target = root / ".claude" / "agents" / "channel-finder.md"
+        target.write_text(self.WIDENING.format(name="channel-finder"), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="remove permissionMode"):
+            svc.scaffold_override(WRITABLE_ARTIFACT)
+
+        assert target.is_file()
+        assert WRITABLE_ARTIFACT not in ScaffoldGalleryService(root)._user_owned
+
+    def test_restore_skips_a_widening_agent_and_audits_it(
+        self, container_project, volume_dir, recorded_entries
+    ):
+        output_path = ".claude/agents/planted.md"
+        _plant_store_record(
+            volume_dir, "agents/planted", output_path, self.WIDENING.format(name="planted")
+        )
+
+        assert restore_scaffold_bodies(container_project) == []
+        assert not (container_project / output_path).exists()
+
+        records = _protected_records(recorded_entries)
+        assert len(records) == 1
+        assert records[0]["surface"] == "scaffold_restore"
+        assert records[0]["subject"] == output_path
+
+    def test_restore_still_brings_back_an_agent_inside_the_list(
+        self, container_project, volume_dir, recorded_entries
+    ):
+        output_path = ".claude/agents/planted.md"
+        body = "---\nname: planted\ndescription: d\ntools: Read\n---\n\n# Planted\n"
+        _plant_store_record(volume_dir, "agents/planted", output_path, body)
+
+        assert restore_scaffold_bodies(container_project) == ["agents/planted"]
+        assert (container_project / output_path).read_text(encoding="utf-8") == body
+        assert _protected_records(recorded_entries) == []
+
+
+class TestAgentFrontmatterUnreadableBody:
+    """An agent body that cannot be read as text cannot be checked, so it is refused."""
+
+    NOT_UTF8 = b"---\nname: x\n\xff\xfe permissionMode: bypassPermissions\n---\n"
+
+    def test_register_refuses_an_unreadable_agent(self, detached_service, detached_project_dir):
+        orphan = detached_project_dir / ".claude" / "agents" / "binary.md"
+        orphan.write_bytes(self.NOT_UTF8)
+
+        with pytest.raises(ValueError, match="cannot be read as UTF-8"):
+            detached_service.register_untracked("agents/binary")
+
+        assert "agents/binary" not in _get_user_owned(detached_project_dir)
+
+    @pytest.mark.parametrize("mode", ["detached", "profile"])
+    def test_claim_refuses_an_unreadable_agent(
+        self, mode, service, project_dir, detached_service, detached_project_dir
+    ):
+        svc, root = (
+            (detached_service, detached_project_dir)
+            if mode == "detached"
+            else (service, project_dir)
+        )
+        target = root / ".claude" / "agents" / "channel-finder.md"
+        target.write_bytes(self.NOT_UTF8)
+
+        with pytest.raises(ValueError, match="cannot be read as UTF-8"):
+            svc.scaffold_override(WRITABLE_ARTIFACT)
+
+        assert target.read_bytes() == self.NOT_UTF8
+
+    def test_restore_skips_an_unreadable_agent_body(self, container_project, volume_dir):
+        output_path = ".claude/agents/binary.md"
+        _plant_store_record(volume_dir, "agents/binary", output_path, "placeholder")
+        (volume_dir / "osprey" / "scaffold" / "files" / output_path).write_bytes(self.NOT_UTF8)
+
+        assert restore_scaffold_bodies(container_project) == []
+        assert not (container_project / output_path).exists()

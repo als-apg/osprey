@@ -414,9 +414,18 @@ def _lock_is_held(state_dir: Path) -> bool:
 
 
 def _web_terminal_config(config: dict[str, Any]) -> dict[str, Any]:
-    """*config* started through the web-terminal path, whose compose ``up`` is one stub."""
+    """*config* started through the web-terminal path, whose compose ``up`` is one stub.
+
+    Its root opens every switch door, so it floors nothing a tier could lift and
+    the unrendered ``ops`` tier is not a privilege question.
+    """
     return {
         **config,
+        "web": {
+            "terminal": True,
+            "config_panel": {"enabled": True},
+            "scaffold_gallery": {"write_enabled": True},
+        },
         "modules": {
             "web_terminals": {
                 "enabled": True,

@@ -1498,6 +1498,44 @@ def test_every_runtime_write_path_key_is_protected():
     assert set(RUNTIME_WRITE_PATH_KEYS) <= set(PROTECTED_CONFIG_KEYS["config.yml"])
 
 
+@pytest.mark.parametrize(
+    ("dotted", "neighbour"),
+    [
+        ("web_terminal.shell", "web_terminal.port"),
+        ("web_terminal.host", "web_terminal_ready_timeout"),
+        ("deployment.bind_address", "deployment.port_base"),
+        ("web.terminal", "web.theme"),
+        ("web.config_panel.enabled", "web.tour"),
+        ("web.scaffold_gallery.write_enabled", "web.default_panel"),
+        ("web.allow_runtime_panels", "web.panels.ariel.enabled"),
+        ("web.panels.lattice.access", "web.panels.lattice.label"),
+        ("web.panels.lattice.agent_routes", "web.panels.lattice.url"),
+        ("web.panels.lattice.confirm_routes", "web.panels.lattice.enabled"),
+    ],
+)
+def test_who_gets_a_shell_or_the_admin_surface_is_protected(dotted: str, neighbour: str):
+    """The keys that open a shell or a deployment-editing surface are protected.
+
+    Setting any of them hands a writer the surface that edits the rest, or
+    widens who reaches it, so the Config panel, the ARIEL config editor and
+    ``setup_patch`` refuse them. A block planted where the switch goes is
+    caught too, and the neighbours that widen nothing stay open.
+    """
+    assert is_protected_key("config.yml", dotted) is True
+    assert is_protected_key("config.yml", f"{dotted}.nested") is True
+    assert is_protected_key("config.yml", neighbour) is False
+
+
+def test_every_deployment_edit_door_switch_is_protected():
+    """A door the build counts as deployment editing is a key no writer may set."""
+    from osprey.deployment.web_terminals.roster import DEPLOYMENT_EDIT_DOORS
+
+    switches = [door.key for door in DEPLOYMENT_EDIT_DOORS if door.is_switch]
+    assert switches
+    for key in switches:
+        assert is_protected_key("config.yml", key) is True, key
+
+
 def test_protection_does_not_cross_files():
     """Each file has its own table; a key protected in one is not in the other."""
     assert is_protected_key(".mcp.json", "control_system.writes_enabled") is False

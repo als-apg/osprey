@@ -309,7 +309,9 @@ one clickable area per storage-ring sector, booster, BTS and GTL, and the status
 rail, binding each LED, dot and readout to its record in device order. Each sector
 screen unrolls one sector, its lattice and peripherals, with every element's records
 device name as its `tooltip`, and opens its vacuum and absorber sub-screens
-(`sr/_vacuum-NN`, `sr/_absorbers-NN`). A missing record, a count the drawing cannot hold or an area whose
+(`sr/_vacuum-NN`, `sr/_absorbers-NN`). A sector offers a handful of hover details: an insertion
+device's name reads in full with its live gap, and a bend magnet's symbol, name and supply row
+hover as one, the symbol reading the supply's current. A missing record, a count the drawing cannot hold or an area whose
 screen the library lacks stops the run with a named error and writes nothing. `check` renders in memory and exits 1 naming each
 committed file that differs. After a `write`, regenerate the library's report
 (`python -m canopy_mcp.report <library> --served-at library --write`).
