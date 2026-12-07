@@ -1,1 +1,0 @@
-The raw terminal beside the agent is off unless `web.terminal: true`, which the `admin` tier and the `hello-world` preset set, and `osprey build` counts it as a deployment-editing door, closed on every shared login.

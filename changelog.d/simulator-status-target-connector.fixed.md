@@ -1,1 +1,0 @@
-`osprey sim status --target` and the `simulator` health category read each target's physics models through that target's own connector. On a deployment that serves both the simulator and the stand-in, the target that is not the baseline was read through the baseline's connector, so its model status channels were asked of the other machine.

@@ -1,1 +1,0 @@
-The CANOPY pins move to the current mirror tips. The panel builder's `screenshot` tool now returns `rendered`, which says whether the screen was fully drawn when it was captured, and the bundled panel-builder skill tells the agent to read it before judging an image. The viewer lets the embedding host add sections to its screen browser.

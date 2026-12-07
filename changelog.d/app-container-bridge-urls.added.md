@@ -1,1 +1,0 @@
-An application container that drives a target is handed each plan lane's in-network bridge address (`BLUESKY_BRIDGE_URL`, `<LANE>_BRIDGE_URL`), as the plan web container is, so `bridges_for_target` reaches the bridges from inside the compose network.

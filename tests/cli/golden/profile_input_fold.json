@@ -17,7 +17,7 @@
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
       }
     ],
-    "profile_hash": "sha256:415c5cfbe12d24fd6aee1569af77b5aa779ef44df602e99292dd3a7bbd60c882",
+    "profile_hash": "sha256:592bb2d97ab6e9c06ca5c9d29b148b31cbcb0da958f65316f85f15b99cde064a",
     "preset_hash": "sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"
   },
   "demo": {
@@ -98,7 +98,7 @@
         "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
       }
     ],
-    "profile_hash": "sha256:5f7d7dd6e460dc305b3c6de2f823ab5a9568953236e28c2d1d9ec18e19291249",
+    "profile_hash": "sha256:4c490b32486e4a63924b613900de1338f318f603e7382b8f0c68ce9b7a5a26b7",
     "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }

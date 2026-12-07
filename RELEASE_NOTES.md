@@ -7,7 +7,7 @@ Install with
 
     uv tool install osprey-framework
 
-It requires `osprey-connectors>=2026.11.16` and `osprey-facility>=2026.11.2`,
+It requires `osprey-connectors>=2026.12.1` and `osprey-facility>=2026.12.2`,
 each released on its own version stream; a deployment that pins versions pins
 all three.
 
@@ -48,13 +48,32 @@ Each item is an entry marked **Breaking change** or **Rebuild required** in
   `apps:` entry. The Bluesky plan `orbit_bump_sweep` stays.
 - **Example facility.** The synthetic line `LINE` is gone, and the booster's
   bends and quadrupoles are driven by one supply per family.
+- **Doors that are now closed unless stated.** The raw terminal beside the
+  agent needs `web.terminal: true`, and the Config panel and the scaffold
+  gallery's writes need `web.config_panel.enabled` and
+  `web.scaffold_gallery.write_enabled`. The `admin` tier and the `hello-world`
+  preset set them; a profile of your own that relied on them states them.
+- **Login passwords.** A published starting password is `password:` on the
+  login's entry under `modules.web_terminals.users`. A profile that still
+  declares `env.defaults.OSPREY_AUTH_PW_<USER>` is refused; `--revalidate`
+  deletes the ones a preset wrote. Existing logins keep their passwords.
+- **Registry deployments.** A `deploy:` block in registry mode now pulls the
+  service images too and builds none on the host; `prebuilt_images: false`
+  under `config:` keeps a host building them.
+- **ALS-APG models.** `claude-fable-5-1` and `claude-sonnet-5` are no longer
+  served; a `providers.yml` that names one on `als-apg` switches to a current
+  model.
 - **Rebuild.** `osprey up` refuses a build made before this release unless you
   pass `--as-built`; the python executor runs no agent code on it.
 
-Also in this release: a `lattice` app computes optics, chromaticity, apertures
-and tune footprint of the facility's decks (off by default), Bluesky plans move
-positioners and trigger detectors, a queued plan waits for write approval at
-*asked*, and an application's backend can search a qmd corpus.
+Also in this release: a deployment brings its own simulation engine packages
+(`simulation/engines.yaml`) and a third engine, `ladder`, ships; `osprey
+facility export mml` writes an mml configuration from the facility description;
+a `lattice` app computes optics, chromaticity, apertures and tune footprint of
+the facility's decks (off by default); Bluesky plans move positioners and
+trigger detectors, and a queued plan waits for write approval at *asked*;
+CANOPY screens queue plans, save and restore value sets, and are served from
+host directories; the web terminal switches between light and dark.
 
 The sections below are the 2026.11.0 notes, written for an upgrade from
 2026.6.2.
