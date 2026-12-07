@@ -27,6 +27,12 @@ characters and capped, and in the description it only ever stands inside a code
 span or a fenced block with its backticks replaced, so it cannot read as this
 application's own words, mention anyone, carry HTML or start a quick action.
 
+The description's first line is the proposal's record: a comment the forge does
+not draw, holding the draft id, the login and the area as JSON
+(:func:`record_line`). :func:`recorded` reads it back from an open request, so
+the draft a request was proposed from is known without guessing it from the
+branch. Nothing the author wrote can stand on that line.
+
 Standard library only. The forge is whatever object is handed in with the
 :class:`proposals_app.forge.Forge` interface, so the tests need no network.
 """
@@ -523,6 +529,67 @@ def build_proposal(
 # ── what the reviewer reads ──────────────────────────────────────────────────
 
 
+#: The record's line: a comment, so neither forge draws it.
+_RECORD_LINE = re.compile(r"<!-- proposals-app: (\{[^\n]{0,600}\}) -->")
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """What an open request says it was proposed from.
+
+    Attributes:
+        draft: The draft's id in the proposer's store.
+        author: The login that proposed it, as the terminal named it.
+        area: The library folder under the target folder.
+    """
+
+    draft: str
+    author: str
+    area: str
+
+
+def record_line(proposal: Proposal) -> str:
+    """The description's first line: the draft, the login and the area, as a comment.
+
+    The three values are a draft id, a login and an area slug, none of which
+    can hold ``>`` or a line break, so the comment always ends where it should.
+    """
+    data = {"draft": proposal.draft_id, "author": proposal.author, "area": proposal.area}
+    return f"<!-- proposals-app: {json.dumps(data, sort_keys=True)} -->"
+
+
+def recorded(description: str, branch: str, settings: Settings) -> Recorded | None:
+    """The record of the open request on *branch*; ``None`` when it carries none.
+
+    Only the description's first line is read, where :func:`describe` writes
+    the record and nothing of the author's can stand. The record is believed
+    only when it is the one this *branch* was made from: a request opened by
+    hand, edited into another shape or carrying another proposal's record has
+    none.
+    """
+    found = _RECORD_LINE.fullmatch(description.split("\n", 1)[0].strip())
+    if found is None:
+        return None
+    try:
+        data = json.loads(found.group(1))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    draft, author, area = (data.get(key) for key in ("draft", "author", "area"))
+    if not isinstance(draft, str) or not ID_PATTERN.fullmatch(draft):
+        return None
+    if not isinstance(area, str) or not AREA.fullmatch(area):
+        return None
+    try:
+        slug = author_slug(author)
+    except ProposalError:
+        return None
+    if branch != f"{settings.branch_prefix}/{slug}/{draft.rsplit('/', 1)[-1]}":
+        return None
+    return Recorded(draft=draft, author=author, area=area)
+
+
 def request_title(proposal: Proposal) -> str:
     """One line that starts with the application's own words, whatever the title holds."""
     title = (
@@ -554,6 +621,8 @@ def describe(
         menu_note: What was done about the library's menu.
     """
     lines = [
+        record_line(proposal),
+        "",
         f"A screen proposed from a CANOPY draft by chat. This {noun} is its review.",
         "",
         f"- Screen file: `{proposal.screen_path}`"

@@ -133,9 +133,12 @@ def test_gitlab_reads_a_file_and_answers_none_for_a_missing_one(wire: Wire) -> N
 
 
 def test_gitlab_lists_the_open_merge_requests(wire: Wire) -> None:
-    wire.answers = [[{"title": "a", "source_branch": "panels/ada/x"}, "junk", {"title": "b"}]]
+    first = {"title": "a", "source_branch": "panels/ada/x", "iid": 41, "description": "words"}
+    wire.answers = [[first, "junk", {"title": "b", "iid": "7", "description": None}]]
     rows = gitlab().open_requests()
     assert [(row.title, row.branch) for row in rows] == [("a", "panels/ada/x"), ("b", "")]
+    assert [(row.number, row.description) for row in rows] == [(41, "words"), (None, "")]
+    assert gitlab().request_mark == "!"
     assert wire.requests[0].full_url.startswith(f"{GITLAB}/merge_requests?state=opened")
 
 
@@ -203,10 +206,22 @@ def test_github_asks_for_a_file_and_reads_it_raw(wire: Wire) -> None:
 
 def test_github_lists_the_open_pull_requests(wire: Wire) -> None:
     wire.answers = [
-        [{"title": "a", "html_url": "https://github.com/p/1", "head": {"ref": "panels/ada/x"}}]
+        [
+            {
+                "title": "a",
+                "html_url": "https://github.com/p/1",
+                "head": {"ref": "panels/ada/x"},
+                "number": 41,
+                "body": "words",
+            },
+            {"title": "b", "head": None, "body": None},
+        ]
     ]
-    [row] = github().open_requests()
+    row, bare = github().open_requests()
     assert (row.title, row.web_url, row.branch) == ("a", "https://github.com/p/1", "panels/ada/x")
+    assert (row.number, row.description) == (41, "words")
+    assert (bare.number, bare.description, bare.branch) == (None, "", "")
+    assert github().request_mark == "#"
 
 
 def test_a_github_enterprise_server_is_named_by_its_address(wire: Wire) -> None:

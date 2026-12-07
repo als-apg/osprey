@@ -14,7 +14,7 @@ from tests.apps.proposals.fakes import PNG, FakeForge, screen
 
 pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
 from fastapi.testclient import TestClient
-from proposals_app import PROPOSALS_ROUTE, SECTION_ROUTE, forge, server
+from proposals_app import DRAFTS_ROUTE, PROPOSALS_ROUTE, forge, server
 from proposals_app.forge import OpenRequest
 
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
@@ -229,79 +229,186 @@ def test_the_backend_serves_no_page(project: FakeForge) -> None:
     assert client(project).get("/", headers=HEADERS).status_code == 404
 
 
-def test_the_section_lists_the_open_proposals_as_the_viewer_draws_them(
-    project: FakeForge,
-) -> None:
-    project.open_rows = [
-        OpenRequest(
-            "Panel rf/rf-overview: RF\x07 overview",
-            "https://forge.example/mr/7",
-            "panels/alice/rf-overview",
-            "2026-12-01T10:00:00Z",
-        ),
-        OpenRequest("chore: repin", "https://forge.example/mr/8", "chore/repin", None),
-        OpenRequest("", "javascript:alert(1)", "panels/a/b/c", None),
-    ]
-    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
+def record(draft: str, author: str = OWNER, area: str = "rf") -> str:
+    """A request's description as the application writes it: the record, then words."""
+    data = json.dumps({"area": area, "author": author, "draft": draft}, sort_keys=True)
+    return f"<!-- proposals-app: {data} -->\n\nA screen proposed from a CANOPY draft by chat.\n"
+
+
+def proposal_row(
+    draft: str, number: int | None = 41, *, author: str = OWNER, area: str = "rf", **changes: Any
+) -> OpenRequest:
+    row = {
+        "title": f"Panel {area}/{draft}: a screen",
+        "web_url": f"https://forge.example/mr/{number}",
+        "branch": f"panels/{author}/{draft.rsplit('/', 1)[-1]}",
+        "created_at": "2026-12-01T10:00:00Z",
+        "number": number,
+        "description": record(draft, author, area),
+    }
+    return OpenRequest(**(row | changes))
+
+
+def test_a_draft_in_review_is_answered_as_the_viewer_shows_it(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("ops/beam-status", area="diagnostics")]
+    answer = client(project).get(DRAFTS_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
     assert answer.json() == {
         "items": [
             {
-                "label": "Panel rf/rf-overview: RF overview",
-                "detail": "proposed by alice · 2026-12-01",
-                "href": "https://forge.example/mr/7",
-            },
-            {"label": "panels/a/b/c"},
+                "screen": "drafts/ops/beam-status",
+                "state": "In review",
+                "detail": "Panels › diagnostics",
+                "href": "https://forge.example/mr/41",
+                "hrefLabel": "Open request !41",
+                "summary": (
+                    f"Proposed by {OWNER} for Panels › diagnostics. It joins the library "
+                    "when a maintainer merges the request."
+                ),
+            }
         ],
-        "note": "2 waiting for review",
+        "draftSummary": "Ask the agent to propose it when it is ready for the library.",
     }
 
 
-def test_the_section_of_no_open_proposal_is_empty_and_says_so(project: FakeForge) -> None:
-    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
-    assert answer.status_code == 200
-    assert answer.json() == {"items": [], "note": "No screen is waiting for review."}
-
-
-def test_the_section_draws_at_most_what_the_viewer_draws(project: FakeForge) -> None:
+def test_the_link_wears_the_forges_own_notation(project: FakeForge) -> None:
+    project.request_mark = "#"
     project.open_rows = [
-        OpenRequest("t" * 300, None, f"panels/alice/screen-{n}", None) for n in range(250)
+        proposal_row("a"),
+        proposal_row("b", None),
+        proposal_row("c", web_url="javascript:alert(1)"),
+        proposal_row("d", web_url=None),
     ]
-    answer = client(project).get(SECTION_ROUTE, headers=HEADERS).json()
-    assert len(answer["items"]) == 200
-    assert len(answer["items"][0]["label"]) == 200
-    assert answer["note"] == "250 waiting for review"
+    items = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert [item.get("hrefLabel") for item in items] == [
+        "Open request #41",
+        "Open request",
+        None,
+        None,
+    ]
+    assert ["href" in item for item in items] == [True, True, False, False]
 
 
-def test_the_section_of_a_forge_that_is_not_set_up_says_so() -> None:
-    answer = client(None, env={}).get(SECTION_ROUTE, headers=HEADERS)
+def test_only_the_calling_logins_own_proposals_mark_its_drafts(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("beam-status", author="alice"), proposal_row("rf-overview")]
+    items = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert [item["screen"] for item in items] == ["drafts/rf-overview"]
+
+
+def test_a_call_that_names_no_login_marks_no_draft(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("rf-overview")]
+    app = server.create_app(env=ENV, forge=lambda: project, secure=False)
+    assert TestClient(app).get(DRAFTS_ROUTE).json()["items"] == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"description": ""}, id="opened-by-hand"),
+        pytest.param({"description": "words\n" + record("rf-overview")}, id="record-not-first"),
+        pytest.param({"description": "| " + record("rf-overview")}, id="record-in-a-quote"),
+        pytest.param({"description": record("gap-control")}, id="another-drafts-record"),
+        pytest.param({"description": record("../rf-overview")}, id="not-a-draft-id"),
+        pytest.param({"description": record("rf-overview", area="../ops")}, id="not-an-area"),
+        pytest.param({"description": "<!-- proposals-app: {not json} -->"}, id="not-json"),
+        pytest.param({"description": "<!-- proposals-app: {} -->"}, id="empty"),
+        pytest.param({"branch": "chore/repin"}, id="not-a-proposal-branch"),
+        pytest.param({"branch": "panels/alice/rf-overview"}, id="another-logins-branch"),
+    ],
+)
+def test_a_request_that_does_not_carry_its_own_record_marks_no_draft(
+    project: FakeForge, changes: dict[str, Any]
+) -> None:
+    project.open_rows = [proposal_row("rf-overview", **changes)]
+    assert client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"] == []
+
+
+def test_a_proposal_this_application_opens_marks_its_draft(project: FakeForge) -> None:
+    api = client(project)
+    request = body(draft_id="ada/rf-overview")
+    assert api.post(PROPOSALS_ROUTE, json=request, headers=HEADERS).status_code == 200
+    [made] = project.requests_created
+    project.open_rows = [
+        OpenRequest(
+            made["title"],
+            "https://forge.example/mr/7",
+            made["source_branch"],
+            None,
+            7,
+            made["description"],
+        )
+    ]
+    [item] = api.get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert item["screen"] == "drafts/ada/rf-overview"
+    assert item["detail"] == "Panels › rf"
+    assert item["hrefLabel"] == "Open request !7"
+
+
+def test_a_deployment_that_leaves_the_menu_alone_names_the_folder(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("rf-overview")]
+    api = client(project, env=ENV | {"PROPOSALS_MENU_GROUP": "none"})
+    [item] = api.get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert item["detail"] == "panels › rf"
+
+
+def test_of_two_requests_for_one_draft_the_newer_is_kept(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("rf-overview", 9), proposal_row("rf-overview", 4)]
+    [item] = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert item["hrefLabel"] == "Open request !9"
+
+
+def test_at_most_the_cap_is_answered(project: FakeForge, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "DRAFT_ITEMS_MAX", 3)
+    project.open_rows = [proposal_row(f"screen-{n}", n) for n in range(5)]
+    items = client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
+    assert [item["screen"] for item in items] == [f"drafts/screen-{n}" for n in range(3)]
+
+
+def test_no_draft_in_review_is_an_empty_list_with_the_hint(project: FakeForge) -> None:
+    answer = client(project).get(DRAFTS_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
     assert answer.json() == {
         "items": [],
-        "note": "Proposing a screen is not set up on this deployment.",
+        "draftSummary": "Ask the agent to propose it when it is ready for the library.",
     }
 
 
-def test_the_section_of_a_forge_that_does_not_answer_says_so_and_no_token(
-    project: FakeForge,
-) -> None:
+def test_a_forge_that_is_not_set_up_says_so_on_every_draft() -> None:
+    answer = client(None, env={}).get(DRAFTS_ROUTE, headers=HEADERS)
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "items": [],
+        "draftSummary": "Proposing a screen is not set up on this deployment.",
+    }
+
+
+def test_a_forge_that_does_not_answer_says_so_and_no_token(project: FakeForge) -> None:
     project.name = "GitHub"
     project.refuse_reads = forge.ForgeError(None, f"timed out with {TOKEN}")
-    answer = client(project).get(SECTION_ROUTE, headers=HEADERS)
+    answer = client(project).get(DRAFTS_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
-    assert answer.json() == {"items": [], "note": "GitHub is not answering; try again later."}
+    assert answer.json() == {
+        "items": [],
+        "draftSummary": (
+            "GitHub is not answering, so whether this draft is in review is not known."
+        ),
+    }
 
 
-def test_the_section_is_refused_without_a_credential(project: FakeForge) -> None:
-    assert client(project).get(SECTION_ROUTE).status_code in (401, 403)
+def test_the_drafts_route_is_refused_without_a_credential(project: FakeForge) -> None:
+    assert client(project).get(DRAFTS_ROUTE).status_code in (401, 403)
 
 
-def test_the_manifest_names_the_section_route() -> None:
+def test_the_old_section_route_is_gone(project: FakeForge) -> None:
+    assert client(project).get("/sections/proposals", headers=HEADERS).status_code == 404
+
+
+def test_the_manifest_names_the_drafts_route_as_an_annotation() -> None:
     from osprey.apps.manifest import parse_manifest
 
     app_yml = Path(server.__file__).resolve().parents[1] / "app.yml"
     manifest = parse_manifest(yaml.safe_load(app_yml.read_text(encoding="utf-8")), app="proposals")
     assert manifest.panel is not None and manifest.panel.door_only
-    assert [(s.id, s.label, s.path) for s in manifest.panel.screens_sections] == [
-        ("proposals", "Proposals", SECTION_ROUTE)
+    assert [(s.id, s.label, s.path, s.annotates) for s in manifest.panel.screens_sections] == [
+        ("proposals", "Proposals", DRAFTS_ROUTE, "drafts")
     ]

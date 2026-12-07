@@ -2,8 +2,9 @@
 
 Three routes behind the panel door, and no page: the panel is door-only.
 ``GET /api/proposals`` lists the open proposals for the read tool.
-``GET /sections/proposals`` lists the same ones as the "Proposals" section of
-the Screens sidebar, in the shape CANOPY's viewer draws. ``POST /api/proposals``
+``GET /sections/drafts`` answers which drafts of the calling login are in
+review, in the shape CANOPY's viewer shows on the rows of its Drafts section.
+``POST /api/proposals``
 takes one draft the tool server read in the caller's terminal, with the drafts
 it refers to, and proposes it; it is the confirm tool's route, so it is reached
 on every login, whatever its write tier, and writes nothing to the control
@@ -30,14 +31,16 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 
 from osprey.apps.sdk import OWNER_STATE_KEY, configure_app, owner_from_header
-from proposals_app import APP_NAME, PROPOSALS_ROUTE, SECTION_ROUTE
+from proposals_app import APP_NAME, DRAFTS_ROUTE, PROPOSALS_ROUTE
 from proposals_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
 from proposals_app.proposal import (
     ProposalError,
+    Recorded,
     Settings,
     build_proposal,
     clean_line,
     propose,
+    recorded,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,11 +50,13 @@ logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = 48 * 2**20
 
 
-#: The longest label the viewer draws, and how many items it draws.
-SECTION_LABEL_MAX = 200
-SECTION_ITEMS_MAX = 200
-#: What the section says when no proposal is open.
-NOTHING_WAITING = "No screen is waiting for review."
+#: How many drafts in review are answered.
+DRAFT_ITEMS_MAX = 200
+#: What a draft in review is called on its row.
+IN_REVIEW = "In review"
+#: What a draft that is not in review says, and what it says when that is not known.
+PROPOSE_HINT = "Ask the agent to propose it when it is ready for the library."
+NOT_SET_UP = "Proposing a screen is not set up on this deployment."
 
 
 def _author(branch: str) -> str | None:
@@ -60,19 +65,43 @@ def _author(branch: str) -> str | None:
     return parts[1] if len(parts) == 3 else None
 
 
-def section_item(row: OpenRequest) -> dict[str, str]:
-    """One open proposal as an item of the Screens sidebar section."""
-    item = {"label": clean_line(row.title, SECTION_LABEL_MAX) or row.branch[:SECTION_LABEL_MAX]}
-    said = []
-    author = _author(row.branch)
-    if author:
-        said.append(f"proposed by {author}")
-    if row.created_at:
-        said.append(row.created_at[:10])
-    if said:
-        item["detail"] = " · ".join(said)
+def draft_screen(draft_id: str) -> str:
+    """The screen id CANOPY's viewer addresses the draft *draft_id* by.
+
+    The one place that form is spelled: the viewer matches an item to a row of
+    its Drafts section by this id.
+    """
+    return f"drafts/{draft_id}"
+
+
+def destination(settings: Settings, area: str) -> str:
+    """Where a proposed screen goes, as the library's menu shows it.
+
+    The menu group and its subgroup for *area*; a deployment that leaves the
+    menu alone has no group, and the folder under the library's screens stands
+    in its place.
+    """
+    return f"{settings.menu_group or settings.target_dir} › {area}"
+
+
+def draft_item(
+    row: OpenRequest, record: Recorded, settings: Settings, target: Forge
+) -> dict[str, str]:
+    """One open proposal as what the viewer shows on its draft's row."""
+    where = destination(settings, record.area)
+    item = {
+        "screen": draft_screen(record.draft),
+        "state": IN_REVIEW,
+        "detail": where,
+        "summary": (
+            f"Proposed by {record.author} for {where}. It joins the library when a "
+            "maintainer merges the request."
+        ),
+    }
     if row.web_url and row.web_url.lower().startswith(("http://", "https://")):
         item["href"] = row.web_url
+        number = f" {target.request_mark}{row.number}" if row.number is not None else ""
+        item["hrefLabel"] = f"Open request{number}"
     return item
 
 
@@ -165,24 +194,47 @@ def create_app(
             "request_noun": target.request_noun,
         }
 
-    @app.get(SECTION_ROUTE)
-    def section() -> dict[str, Any]:
-        """The open proposals as the "Proposals" section of the Screens sidebar.
+    @app.get(DRAFTS_ROUTE)
+    def drafts(request: Request) -> dict[str, Any]:
+        """The calling login's drafts that are in review, for the Screens tab's Drafts section.
 
-        Always a 200 the viewer can draw: a forge that is not set up or does not
-        answer is an empty list with a note that says so.
+        One item per open request this application opened from a draft of the
+        login the terminal named: a draft store belongs to one login, so
+        another login's proposal of a draft with the same id is not this
+        login's draft. A request with no record of its draft (opened by hand,
+        or its description rewritten) is not answered. Newest first; of two
+        requests for one draft the newer is kept.
+
+        Always a 200 the viewer can show: a forge that is not set up or does
+        not answer is an empty list, and ``draftSummary`` says so on every
+        draft's row.
         """
+        owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
         try:
             target = the_forge()
         except HTTPException:
-            return {"items": [], "note": "Proposing a screen is not set up on this deployment."}
+            return {"items": [], "draftSummary": NOT_SET_UP}
         try:
             rows = open_proposals(target)
         except ForgeError as exc:
             logger.warning("the open proposals could not be read: %s", exc.response_code)
-            return {"items": [], "note": f"{target.name} is not answering; try again later."}
-        note = f"{len(rows)} waiting for review" if rows else NOTHING_WAITING
-        return {"items": [section_item(row) for row in rows[:SECTION_ITEMS_MAX]], "note": note}
+            return {
+                "items": [],
+                "draftSummary": (
+                    f"{target.name} is not answering, so whether this draft is in review "
+                    "is not known."
+                ),
+            }
+        items: dict[str, dict[str, str]] = {}
+        for row in rows:
+            record = recorded(row.description, row.branch, settings)
+            if record is None or owner is None or record.author != owner:
+                continue
+            item = draft_item(row, record, settings, target)
+            items.setdefault(item["screen"], item)
+            if len(items) == DRAFT_ITEMS_MAX:
+                break
+        return {"items": list(items.values()), "draftSummary": PROPOSE_HINT}
 
     @app.post(PROPOSALS_ROUTE)
     async def propose_one(request: Request) -> dict[str, Any]:

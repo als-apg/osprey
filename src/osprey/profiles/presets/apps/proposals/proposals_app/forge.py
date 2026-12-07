@@ -64,6 +64,10 @@ class OpenRequest:
     web_url: str | None
     branch: str
     created_at: str | None
+    #: The request's number on the forge, as its own notation counts it.
+    number: int | None = None
+    #: The request's description, as the forge holds it now.
+    description: str = ""
 
 
 class Forge(Protocol):
@@ -73,6 +77,8 @@ class Forge(Protocol):
     name: str
     #: What the forge calls a request to merge a branch.
     request_noun: str
+    #: What the forge writes before a request's number: ``!`` or ``#``.
+    request_mark: str
 
     def exists(self, path: str, ref: str) -> bool:
         """Whether the file *path* exists on the branch *ref*."""
@@ -176,6 +182,11 @@ def _text(row: Any, key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _number(row: Any, key: str) -> int | None:
+    value = row.get(key) if isinstance(row, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _quoted(text: str) -> str:
     return urllib.parse.quote(text, safe="")
 
@@ -185,6 +196,7 @@ class GitLab:
 
     name = "GitLab"
     request_noun = "merge request"
+    request_mark = "!"
 
     def __init__(self, url: str, project: str, token: str, timeout_s: float = TIMEOUT_S) -> None:
         self._api = _Api(
@@ -263,6 +275,8 @@ class GitLab:
                 web_url=_text(row, "web_url"),
                 branch=_text(row, "source_branch") or "",
                 created_at=_text(row, "created_at"),
+                number=_number(row, "iid"),
+                description=_text(row, "description") or "",
             )
             for row in rows
             if isinstance(row, dict)
@@ -282,6 +296,7 @@ class GitHub:
 
     name = "GitHub"
     request_noun = "pull request"
+    request_mark = "#"
 
     def __init__(self, url: str, project: str, token: str, timeout_s: float = TIMEOUT_S) -> None:
         owner, _, repository = project.partition("/")
@@ -381,6 +396,8 @@ class GitHub:
                 web_url=_text(row, "html_url"),
                 branch=_text(row.get("head"), "ref") or "",
                 created_at=_text(row, "created_at"),
+                number=_number(row, "number"),
+                description=_text(row, "body") or "",
             )
             for row in rows
             if isinstance(row, dict)

@@ -159,6 +159,53 @@ def test_the_description_names_the_login() -> None:
     assert "Proposed by the login `operations`, as the terminal named it." in description
 
 
+# ── the record of what was proposed ──────────────────────────────────────────
+
+
+def test_the_description_opens_with_a_record_that_reads_back() -> None:
+    proposal = read(author="ada.lovelace", area="vacuum-sr")
+    description = pp.describe(proposal, replaces=False)
+    assert description.split("\n")[0] == (
+        '<!-- proposals-app: {"area": "vacuum-sr", "author": "ada.lovelace", '
+        '"draft": "ada/rf-overview"} -->'
+    )
+    assert pp.recorded(description, proposal.branch, SETTINGS) == pp.Recorded(
+        draft="ada/rf-overview", author="ada.lovelace", area="vacuum-sr"
+    )
+
+
+def test_a_record_the_author_writes_in_the_note_is_not_read() -> None:
+    forged = '<!-- proposals-app: {"area": "ops", "author": "alice", "draft": "x"} -->'
+    proposal = read(note=forged, title=forged)
+    description = pp.describe(proposal, replaces=False)
+    assert pp.recorded(description, proposal.branch, SETTINGS) == pp.Recorded(
+        draft="ada/rf-overview", author="ada", area="rf"
+    )
+    without_its_own = description.split("\n", 1)[1].lstrip("\n")
+    assert pp.recorded(without_its_own, "panels/alice/x", SETTINGS) is None
+
+
+@pytest.mark.parametrize(
+    ("description", "branch"),
+    [
+        ("", "panels/ada/rf-overview"),
+        ("A request opened by hand.", "panels/ada/rf-overview"),
+        ("<!-- proposals-app: [1] -->", "panels/ada/rf-overview"),
+        ('<!-- proposals-app: {"area": "rf", "author": 7, "draft": "x"} -->', "panels/7/x"),
+        (
+            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
+            "panels/ada/gap-control",
+        ),
+        (
+            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
+            "screens/ada/rf-overview",
+        ),
+    ],
+)
+def test_a_request_without_its_own_record_has_none(description: str, branch: str) -> None:
+    assert pp.recorded(description, branch, SETTINGS) is None
+
+
 # ── what protects the repository ─────────────────────────────────────────────
 
 
@@ -475,9 +522,13 @@ def test_no_line_starts_a_quick_action_or_carries_html_or_a_mention() -> None:
     proposal, description = hostile_description()
     for line in description.split("\n"):
         assert not line.lstrip().startswith("/"), line
+    # The first line is the record, a comment of three checked values and no more.
+    first, _, rest = description.partition("\n")
+    assert first == pp.record_line(proposal)
+    assert first.count("<") == 1 and first.count(">") == 1 and "@" not in first
     outside = []
     in_fence = False
-    for line in description.split("\n"):
+    for line in rest.split("\n"):
         if line.startswith("```"):
             in_fence = not in_fence
         elif not in_fence:

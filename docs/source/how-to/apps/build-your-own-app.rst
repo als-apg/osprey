@@ -572,21 +572,20 @@ A section in the Screens tab
 ----------------------------
 
 An app can list things in the sidebar of the Screens tab instead of taking a
-tab of its own: proposals waiting for review, the screens of one subsystem.
-Declare each list under ``panel.screens_sections`` and serve it from the
-backend:
+tab of its own: the notes of a shift, the screens of one subsystem. Declare
+each list under ``panel.screens_sections`` and serve it from the backend:
 
 .. code-block:: yaml
-   :caption: apps/proposals/app.yml
+   :caption: apps/shift-notes/app.yml
 
    panel:
-     label: Proposals
-     container: proposals
+     label: Shift notes
+     container: shift-notes
      door_only: true                 # no tab; the section is the app's surface
      screens_sections:
-       - id: proposals               # lower-case letters, digits, hyphens; at most 32
-         label: Proposals            # the section's heading, at most 40 characters
-         path: /sections/proposals   # a GET route of the backend
+       - id: shift-notes             # lower-case letters, digits, hyphens; at most 32
+         label: Shift notes          # the section's heading, at most 40 characters
+         path: /sections/open        # a GET route of the backend
 
 The viewer fetches the route through the terminal, at
 ``/panel/<panel id><path>`` under the terminal's own address, with the
@@ -596,10 +595,10 @@ person's sign-in, and draws what it answers:
 
    {
      "items": [
-       {"label": "RF overview", "detail": "proposed by alice · 2026-03-02",
-        "href": "https://forge.example.org/group/project/-/merge_requests/7"}
+       {"label": "Injection tuned", "detail": "alice · 2026-03-02",
+        "href": "https://notes.example.org/shift/7"}
      ],
-     "note": "1 waiting for review"
+     "note": "1 open note"
    }
 
 ``label`` is required, up to 200 characters. ``detail`` is a second line,
@@ -616,6 +615,46 @@ the app and carries the Screens tab; on a login without the Screens tab the
 section is not shown and the build says nothing, because the app's tools work
 there all the same. The sections need a CANOPY that reads
 ``CANOPY_HOST_SECTIONS_FILE``; an older one shows none.
+
+An entry can instead add to the viewer's own *Drafts* section, which has one
+row per draft of the login's draft store. State ``annotates: drafts``: no
+section is drawn for the entry, and what its route answers is shown on the rows
+of the drafts it names. The ``proposals`` app marks the drafts that are in
+review this way:
+
+.. code-block:: yaml
+   :caption: apps/proposals/app.yml
+
+   panel:
+     label: Proposals
+     container: proposals
+     door_only: true
+     screens_sections:
+       - id: proposals
+         label: Proposals            # names the entry in messages; not drawn
+         path: /sections/drafts
+         annotates: drafts           # the only value
+
+.. code-block:: json
+
+   {
+     "items": [
+       {"screen": "drafts/beam-status", "state": "In review",
+        "detail": "Panels › diagnostics",
+        "href": "https://forge.example.org/group/project/-/merge_requests/41",
+        "hrefLabel": "Open request !41",
+        "summary": "Proposed by alice for Panels › diagnostics. It joins the library when a maintainer merges the request."}
+     ],
+     "draftSummary": "Ask the agent to propose it when it is ready for the library."
+   }
+
+``screen`` names the draft's row, as ``drafts/<draft id>``; an item for a draft
+the store does not hold is not shown. ``state`` is the row's short status,
+``detail`` a second line, ``href`` with ``hrefLabel`` a link opened in a new
+tab, ``summary`` the sentence for that draft. ``draftSummary`` is the sentence
+for every draft no item names. The route is fetched with the person's sign-in,
+so answer only what concerns the calling login's drafts: two logins may each
+hold a draft of one id. ``id``, ``label`` and ``path`` follow the rules above.
 
 Logins
 ======
@@ -1081,7 +1120,8 @@ Every level refuses unknown keys. Defaults in brackets.
    * - ``panel.screens_sections``
      - Sections the app adds to the sidebar of the Screens tab (CANOPY), at
        most eight, each ``{id, label, path}`` (`A section in the Screens
-       tab`_).
+       tab`_). An entry with ``annotates: drafts`` draws no section and adds
+       to the rows of the viewer's Drafts section.
    * - ``panel.roster_grant``
      - Required when a roster card shows the panel: ``{}`` hands each such
        card's secret to the panel's container, and on a single-user

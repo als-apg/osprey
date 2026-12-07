@@ -21,6 +21,7 @@ class FakeForge:
 
     name = "Forge"
     request_noun = "merge request"
+    request_mark = "!"
 
     def __init__(
         self,

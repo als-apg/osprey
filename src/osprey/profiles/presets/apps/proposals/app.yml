@@ -9,8 +9,8 @@ contract: 1
 name: proposals
 summary: >-
   Propose a CANOPY screen draft of this login for the shared screen library as a
-  request a maintainer reviews, and list the proposals still open. The skill says
-  how a screen is laid out.
+  request a maintainer reviews, and list the proposals still open. A draft in
+  review says so in the Screens tab. The skill says how a screen is laid out.
 containers:
   proposals:
     runtime: osprey
@@ -42,13 +42,16 @@ panel:
   label: Proposals
   container: proposals
   # No page and no tab: the container is reached through the panel door by the
-  # tools below and by the Screens tab, which lists the open proposals in its
-  # sidebar. A login without the Screens tab has the tools and no list.
+  # tools below and by the Screens tab, which marks each draft of its Drafts
+  # section that is in review, with where it goes and a link to the request. No
+  # section is drawn for the entry; its label names it in messages. A login
+  # without the Screens tab has the tools and no mark.
   door_only: true
   screens_sections:
     - id: proposals
       label: Proposals
-      path: /sections/proposals
+      path: /sections/drafts
+      annotates: drafts
   # The terminals that show the application hand the container their secrets, so
   # its gate admits them; without a grant every proxied request is refused.
   roster_grant: {}

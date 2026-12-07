@@ -132,8 +132,9 @@ committed file.
        ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
 The container reaches the forge through the deployment's proxy variables. With
-no forge configured the *Proposals* section says so, ``propose_panel`` is
-refused with the reason, and the rest of the deployment is unaffected.
+no forge configured each draft's row in the Screens tab says so,
+``propose_panel`` is refused with the reason, and the rest of the deployment
+is unaffected.
 
 The Panel Builder login
 =======================
@@ -204,20 +205,32 @@ pull, then rebuild or restart as you do for any change to ``web/``.
 In the Screens tab and from the agent
 =====================================
 
-The open proposals are listed in the Screens tab, as a *Proposals* section of
-the viewer's sidebar: each row is a proposal's title with the login that
-proposed it and the date, and opens the request on the forge in a new tab. A
-line under the heading counts the proposals waiting for review, or says that
-the forge is not set up or not answering. The app takes no tab of its own: its
-panel is ``door_only``, so no sidebar row and no panel menu offers it, and the
-section is the one place a person sees it. A login that carries the app but not
-the Screens tab has the tools and no list.
+A proposal is shown where its draft is: in the Screens tab, on the draft's row
+of the sidebar's *Drafts* section. A draft with an open request reads *In
+review*, with where it goes in the library as the menu will show it (``Panels ›
+diagnostics``) and a link that opens the request on the forge in a new tab,
+named in the forge's own notation (``!41`` on GitLab, ``#41`` on GitHub). A
+draft with no open request says to ask the agent to propose it, or that the
+forge is not set up or not answering. The mark goes when the request is merged
+or closed. The app takes no tab and no section of its own: its panel is
+``door_only``, so no sidebar row and no panel menu offers it, and the draft's
+row is the one place a person sees it. A login that carries the app but not the
+Screens tab has the tools and no mark.
 
-The section needs a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE``. An older
-one ignores the name and shows no section; proposing works all the same.
+A login sees its own proposals there, since a draft store belongs to one login;
+a shared card is one login, so everyone on it sees the card's. The app knows
+which draft a request came from by a record it writes as the first line of the
+request's description: a comment the forge does not draw, which starts
+``<!-- proposals-app:`` and holds the draft id, the login and the area as JSON.
+A request opened by hand, or one whose first line was edited away, marks no
+draft; ``panel_proposals`` still lists it.
 
-The agent reads the same list with ``panel_proposals`` and does not propose a
-screen that is already waiting under another name.
+The mark needs a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE`` and knows an
+entry that annotates its drafts. An older one shows no mark; proposing works
+all the same.
+
+The agent reads every open proposal with ``panel_proposals`` and does not
+propose a screen that is already waiting under another name.
 
 The app brings two skills. ``canopy-panel-design`` says how a screen is laid
 out, coloured and checked. ``propose-panel`` is what the agent follows when a
