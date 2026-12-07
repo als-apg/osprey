@@ -1600,7 +1600,19 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "id:11"
+          ],
+          "hoverLabel": "U11 (50 mm)",
+          "hoverLabelLines": [
+            {
+              "label": "Gap",
+              "pv": "SR:ID:11:GAP:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "below"
         },
         "geometry": {
           "x": 334,
@@ -3385,7 +3397,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE28"
+          "tooltip": "SR/DIPOLE28",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE28"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:28:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 853.8,
@@ -3410,7 +3433,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE28"
+          ]
         },
         "geometry": {
           "x": 840.8,
@@ -3630,7 +3656,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE29"
+          "tooltip": "SR/DIPOLE29",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE29"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:29:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1191.6,
@@ -3655,7 +3692,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE29"
+          ]
         },
         "geometry": {
           "x": 1178.6,
@@ -3826,7 +3866,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE30"
+          "tooltip": "SR/DIPOLE30",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE30"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:30:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1465.8,
@@ -3851,7 +3902,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE30"
+          ]
         },
         "geometry": {
           "x": 1452.8,
@@ -9335,7 +9389,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE28"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -9830,7 +9887,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE29"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -10226,7 +10286,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE30"
+              ]
             },
             "geometry": {
               "x": 30,
