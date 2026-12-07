@@ -614,8 +614,8 @@ elements = deck.resolve_path(path)
 
 field_maps = {}
 for cavity in deck.cavities_on(path):
-    if cavity.kind == FIELD_MAP and cavity.field_map is not None:
-        name = cavity.field_map.file
+    if cavity.kind == FIELD_MAP and cavity.field_map_file:
+        name = cavity.field_map_file
         field_maps[name] = f"{name}.edz"
         target = deck_file.parent / field_maps[name]
         if not target.is_file():
