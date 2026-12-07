@@ -196,6 +196,11 @@ appear when a release was prepared and never tagged. Their entries are still
 unreleased and belong in this release's section; note them now so the rotation
 in Step 4 folds them in.
 
+Before the fold, search the tree for **sunsets that fall due with this
+release**: a warning that promises a refusal in "the next release", or one
+that names a version at or below the one being cut. Each is a refusal this
+release owes. Land each refusal as its own PR before the release-notes PR.
+
 Confirm theme + version + breaking-changes status with the maintainer before
 proceeding.
 
