@@ -291,7 +291,7 @@ channel:
    * - ``.claude/settings.json``
      - ``config:`` keys — ``claude_code.permissions``, ``claude_code.hooks``
    * - ``.claude/hooks/hook_config.json``
-     - the build, from your ``mcp_servers:`` and ``control_system.write_tools``
+     - the build, from your ``mcp_servers:``
    * - ``.mcp.json``
      - the profile's ``mcp_servers:`` block
    * - ``CLAUDE.md``

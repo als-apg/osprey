@@ -714,22 +714,22 @@ Each entry under ``mcp_servers:`` takes these keys:
      - ``{pre_tool_use: [<preset>, ...]}``: hook presets (``approval``,
        ``writes_check``, ``limits``) attached to every tool of the server.
        ``pre_tool_use`` is the only event; any other is refused, as is a value
-       that is not a list of names. An unknown preset name, and
-       ``writes_check`` on a whole server (declare ``writes`` instead), are
-       read with a warning that names the release that refuses them.
+       that is not a list of names. An unknown preset name is refused.
+       ``writes_check`` on a whole server is read with a warning: declare
+       ``writes`` instead.
    * - ``writes``
      - absent
      - The server's write tools, as bare names: no ``mcp__`` prefix, no
        wildcard or pattern, each listed once. The build gates each one with the
-       writes-check and approval hooks. An unlisted tool is gated the same way
-       when it is in ``permissions.ask``, or in ``permissions.allow`` with a
-       destructive marker in its name. ``[]`` declares that no tool writes;
-       absent leaves gating to the server's ``hooks`` and ``permissions``.
-       A list beside the ``writes_check`` preset is refused, as is a write tool
-       named like a framework tool the write hooks recognise by name
-       (``execute``, ``execute_file``, ``pyaml_measure``, ``channel_write``,
-       ``queue_*``). The build never asks the server for its tool list, so a
-       name it does not serve is not caught.
+       writes-check and approval hooks. A tool missing from the list that is
+       in ``permissions.ask``, or in ``permissions.allow`` with a destructive
+       marker in its name, is refused until it is listed. ``[]`` declares that
+       no tool writes; absent leaves gating to the server's ``hooks`` and
+       ``permissions``. A list beside the ``writes_check`` preset is refused,
+       as is a write tool named like a framework tool the write hooks recognise
+       by name (``execute``, ``execute_file``, ``pyaml_measure``,
+       ``channel_write``, ``queue_*``). The build never asks the server for its
+       tool list, so a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -746,8 +746,8 @@ Each entry under ``mcp_servers:`` takes these keys:
        write tier. Written by the projection of an application's
        ``tools.confirm``, and refused on a server that names no ``app``.
 
-A key the entry does not define is ignored with a warning that names the release
-from which it is refused.
+A key the entry does not define is refused, naming the server and the keys it
+takes.
 
 Shipping the server's code
 --------------------------
@@ -972,10 +972,7 @@ built from three sources, in this order:
 The third source is the one to know about. A profile whose tier is
 ``control_system.writes: never`` does not merely stop the write path at run
 time; it also puts the framework servers' write tools into the rendered deny list. Those entries are
-generated, not authored, and no ``remove_deny`` reaches them. (Tools a profile
-lists under ``control_system.write_tools`` are a different mechanism: they
-never reach ``permissions.deny``, in any render, and are refused by the
-writes-check hook instead.) A ``never`` profile that also writes
+generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profile that also writes
 ``remove_deny: ["mcp__controls__channel_write"]`` still renders that deny —
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.

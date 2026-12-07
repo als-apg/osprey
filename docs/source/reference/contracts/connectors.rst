@@ -531,13 +531,12 @@ Earlier releases armed writes per connector type, with
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
 - **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
-  key in place.
-- **Until you do**, each retired key builds with one warning naming the new
-  key. A layer with a literal ``true`` in its flat or any per-type key reads
-  ``writes: allowed`` --- for every machine, not only the type it named; any
-  other value reads ``never``. A shared login always reads ``never``. A file that
-  spells both the retired and the new key is refused. The retired keys are
-  refused in the next stable release.
+  key in place: a layer with a literal ``true`` in its flat or any per-type key
+  becomes ``writes: allowed`` --- for every machine, not only the type it
+  named; any other value becomes ``never``. A shared login always becomes
+  ``never``.
+- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
+  naming each retired key and the command that rewrites it.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
 - **Every machine starts at off.** After the rebuild, nothing writes until a
@@ -547,14 +546,12 @@ Earlier releases armed writes per connector type, with
   ``claude_code.permissions.remove_deny`` that lifts ``Bash`` or ``Monitor``
   fails the build: a shell reaches the switch and the connectors around every
   gate. On a ``never`` render it stays a warning.
-- **Two countdowns, warn now, refused in the next stable release.** A facility
-  tool that
-  a server lists under ``permissions.ask``, or whose name carries a
-  destructive marker, and that is missing from that server's
-  ``mcp_servers.<server>.writes`` list, is a build warning.
-  ``control_system.write_tools`` still gates its entries per call, now on the
-  real machine's switch, and warns; move them to
-  ``mcp_servers.<server>.writes``.
+- **Two edits by hand.** A facility tool that a server lists under
+  ``permissions.ask``, or whose name carries a destructive marker, and that is
+  missing from that server's ``mcp_servers.<server>.writes`` list, fails the
+  build: add it to the list. A non-empty ``control_system.write_tools`` fails
+  the build too: move each entry to its server's
+  ``mcp_servers.<server>.writes`` and delete the key.
 - **Shared containers read a login→tier map.** The Bluesky queue and dispatch
   workers carry every login's job, so the build renders
   ``control_system.login_tiers`` (``{login: never | asked | allowed}``) into their
