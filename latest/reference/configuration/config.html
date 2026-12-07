@@ -2064,7 +2064,12 @@ default. One row per image:</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">services.virtual_accelerator.image</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-va</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>qmd</p></td>
+<tr class="row-odd"><td><p>model_solver</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">OSPREY_VA_IMAGE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">services.virtual_accelerator.image</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-va</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>qmd</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">OSPREY_QMD_IMAGE</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">services.qmd.image</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-qmd</span></code></p></td>
@@ -2096,6 +2101,37 @@ the history page’s origin, a second server of the web tier on its own port:
 default), or <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.history_origin</span></code>, the address stated
 verbatim beside <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.external_origin</span></code> when a load balancer
 is what browsers reach. The two must share a host.</p>
+<p id="config-model-solver"><code class="docutils literal notranslate"><span class="pre">model_solver</span></code> runs the virtual accelerator’s image and has no image key of
+its own: it answers model requests on the engine packages a machine declares
+in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code> (<a class="reference internal" href="../../how-to/control-systems/machine-repository.html#machine-repository-engine-packages"><span class="std std-ref">Engine packages: the machine’s own code</span></a>),
+which are installed in that image only. The build writes its block when the
+deployment declares engine packages and deploys the virtual accelerator.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 32.0%" />
+<col style="width: 68.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">services.model_solver</span></code></p></td>
+<td><p>Written by the build; never declared in a profile.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">services.model_solver.path</span></code></p></td>
+<td><p>The service directory, <code class="docutils literal notranslate"><span class="pre">./services/model_solver</span></code>. Written by the
+build.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">services.model_solver.port</span></code></p></td>
+<td><p>The port the solver listens on, published on the host’s loopback only.
+Default: the <code class="docutils literal notranslate"><span class="pre">model_solver</span></code> slot of the port layout
+(<a class="reference internal" href="../ports.html#reference-ports"><span class="std std-ref">Ports</span></a>); a value you set under <code class="docutils literal notranslate"><span class="pre">config:</span></code> is kept.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
 <section id="the-two-image-axes">
 <span id="deployment-image-axes"></span><h4>The two image axes<a class="headerlink" href="#the-two-image-axes" title="Link to this heading">#</a></h4>
 <p>An OSPREY-built default is always spelled the same way:</p>

@@ -824,9 +824,10 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 <a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>.</p>
 <p><strong>Any other backend is a plug-in.</strong> A surrogate, Cheetah or Bmad is a different
 <code class="docutils literal notranslate"><span class="pre">LUMEModel</span></code>, so it arrives as an engine module registered under that group,
-whose <code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code> returns it. The image
-the facility builds installs the plug-in beside OSPREY; the entrypoint stays
-the shipped one.</p>
+whose <code class="docutils literal notranslate"><span class="pre">build(model,</span> <span class="pre">wiring,</span> <span class="pre">deck,</span> <span class="pre">settings,</span> <span class="pre">active=...)</span></code> returns it. The
+machine declares the package that carries it in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>
+(<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-engine-packages"><span class="std std-ref">Engine packages: the machine’s own code</span></a>), and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> installs it
+into the virtual accelerator’s image; the entrypoint stays the shipped one.</p>
 <p>Either way the serving layer does not change. Each variable is named for the
 channel address its wiring record claims before the engine sees it, so a
 backend parses no channel names. The extension seam is under

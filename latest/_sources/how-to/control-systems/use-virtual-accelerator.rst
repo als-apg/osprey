@@ -1663,37 +1663,40 @@ is a baseline, so no shot is taken and the arrays stay zeros.
 Another backend
 ---------------
 
-An engine OSPREY does not ship is an engine plug-in. The container looks up
-the ``engine`` each model record names in the
-``osprey_connectors.simulation.engines`` entry-point group. It calls the registered module's ``build``, which returns
-the ``LUMEModel`` serving that model's wiring over its deck. ``osprey build``
-reaches the same module through the same group when it checks the facility
-tree. The shipped ``osprey.simulation.engines.pyat`` is the reference
+An engine OSPREY does not ship is an engine plug-in, and the machine declares
+the package that carries it. The engine runs inside the virtual accelerator's
+image, both when ``osprey build`` checks the facility tree and while the
+container serves; OSPREY never installs it into the Python ``osprey`` itself
+runs in. The shipped ``osprey.simulation.engines.pyat`` is the reference
 implementation of the contract.
 
 1. Write the engine module to the contract
    ``osprey_connectors.simulation.engines.EnginePlugin`` states;
-   ``osprey.simulation.engines.pyat`` implements it.
-2. Register it under the entry-point group in your package's metadata, and
-   install the package where ``osprey build`` runs:
+   ``osprey.simulation.engines.pyat`` implements it. Its ``build`` returns the
+   ``LUMEModel`` serving the model's wiring over its deck.
+2. Register it under the ``osprey_connectors.simulation.engines`` entry-point
+   group in your package's metadata:
 
    .. code-block:: toml
 
       [project.entry-points."osprey_connectors.simulation.engines"]
       my_engine = "my_facility.engine"
 
-3. Build an image that carries OSPREY's virtual-accelerator install and your
-   package. The usual shape is a Dockerfile ``FROM`` the image OSPREY builds
-   for the project, adding your package.
-4. Name it as the service's image with ``services.virtual_accelerator.image``,
-   or ``OSPREY_VA_IMAGE`` for one shell (:ref:`deployment-image-overrides`).
-5. Name the engine in the model's record: ``engine: my_engine``.
+3. Declare the package in the machine's ``simulation/engines.yaml`` -- as a
+   source directory in the tree, a wheel in the tree, or one exact pin from
+   the package index. ``osprey build`` installs it into the image it builds
+   for the virtual accelerator.
+4. Name the engine in the model's record: ``engine: my_engine``.
 
-Naming the image in ``services.virtual_accelerator.image`` renders the service
-without a build, so no deploy rebuilds it from OSPREY's recipe.
-``OSPREY_VA_IMAGE`` keeps it out of every build a start makes. Either way the
-image has to be on the host or pullable where it is named;
-:ref:`deployment-image-builds` says when each start builds.
+The declaration's forms, its compiled dependencies and what the build refuses
+are in :ref:`machine-repository-engine-packages`. A model on a declared engine
+is served by the container, not in process: ``osprey build`` refuses
+``serving: in_process`` for it.
+
+An image you name yourself (``services.virtual_accelerator.image`` or
+``OSPREY_VA_IMAGE``, :ref:`deployment-image-overrides`) is never built or
+changed by OSPREY, so it has to carry every declared engine; ``osprey build``
+and ``osprey up`` refuse one that does not and name the missing engine.
 
 Write limits
 ============

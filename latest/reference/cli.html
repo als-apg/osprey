@@ -877,6 +877,9 @@ variables.</p>
 a build whose output runs somewhere other than where it was made.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--dev</span></code> — Render a dev build: bake the local osprey checkout into the service
 images instead of the published release. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span> <span class="pre">--dev</span></code> starts it.</p>
+<p><code class="docutils literal notranslate"><span class="pre">--force-engine-build</span></code> — Build the virtual-accelerator image carrying the
+declared engine packages even where a registry or prebuilt one would be pulled
+(also <code class="docutils literal notranslate"><span class="pre">OSPREY_FORCE_ENGINE_BUILD=1</span></code>).</p>
 <p><code class="docutils literal notranslate"><span class="pre">--repo</span> <span class="pre">DIRECTORY</span></code> — Deployment repository to act on (default: the nearest
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> at or above the working directory).</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>build

@@ -724,9 +724,10 @@ reference for one that reads no deck and is time-driven.</p>
 <li><p><strong>Registration.</strong> A plug-in is a module registered under the
 <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines</span></code> entry-point group in its package’s
 own <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code>, under the name a model record’s <code class="docutils literal notranslate"><span class="pre">engine</span></code> gives.
-<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.ENGINE_GROUP</span></code> holds that name. The
-composite looks it up with <code class="docutils literal notranslate"><span class="pre">metadata.entry_points(group=ENGINE_GROUP,</span>
-<span class="pre">name=...)</span></code>; an engine no package registers fails that model.</p></li>
+<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.ENGINE_GROUP</span></code> holds that name. Every
+reader looks it up through
+<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engine_runtime.lookup_engine</span></code>; an engine no
+package registers fails that model.</p></li>
 <li><p><strong>Build-time contract.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> calls four pure functions of the
 module, none of which builds a model:</p>
 <ul class="simple">

@@ -566,6 +566,7 @@ deployment of the same machine mounts the same commit of it.</p>
   facility/                   the machine facts
     identity.yaml  records/  limits.yaml  imported/&lt;layer&gt;/
     vocabulary/  provenance/  simulation/
+    simulation/engines.yaml   the engine packages it declares (optional)
 
 my-deployment/                a deployment
   profile.yml                 states machine: vendor/example-machine/facility
@@ -635,6 +636,48 @@ deployment judges its block (<a class="reference internal" href="../pyaml/regist
 except the knowledge index, which goes under the deployment’s
 <code class="docutils literal notranslate"><span class="pre">facility/knowledge/</span></code>. Commit the change in the machine repository, then
 the new submodule commit in the deployment.</p>
+</section>
+<section id="engine-packages-the-machine-s-own-code">
+<span id="machine-repository-engine-packages"></span><h2>Engine packages: the machine’s own code<a class="headerlink" href="#engine-packages-the-machine-s-own-code" title="Link to this heading">#</a></h2>
+<p>A machine whose models run on an engine OSPREY does not ship declares that
+engine’s Python packages in <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>, under the machine
+root. Each entry is a source directory in the tree (<code class="docutils literal notranslate"><span class="pre">path:</span></code>), a wheel in the
+tree (<code class="docutils literal notranslate"><span class="pre">wheel:</span></code>) or one exact pin from the package index (<code class="docutils literal notranslate"><span class="pre">requirement:</span></code>),
+and may name the Debian packages it needs to compile and to run:</p>
+<div class="literal-block-wrapper docutils container" id="id2">
+<div class="code-block-caption"><span class="caption-text">facility/simulation/engines.yaml</span><a class="headerlink" href="#id2" title="Link to this code">#</a></div>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">packages</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">engines/tao</span><span class="w">              </span><span class="c1"># a source directory in the tree</span>
+<span class="w">    </span><span class="nt">system</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">build</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">gfortran</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">libgfortran5</span><span class="p p-Indicator">]</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">requirement</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">pytao==0.4.1</span><span class="w">      </span><span class="c1"># one exact pin from the index</span>
+</pre></div>
+</div>
+</div>
+<p>The declaration is a machine fact like any other: a mounting deployment needs no
+profile edit to use it, and a change to it, or to a declared package’s
+sources, reports the build out of date. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> installs the declared
+packages into the virtual accelerator image and runs every engine call, at
+build time and while serving, inside that image; the <code class="docutils literal notranslate"><span class="pre">model_solver</span></code> service
+answers model requests from it (<a class="reference internal" href="../../reference/configuration/config.html#config-model-solver"><span class="std std-ref">its configuration</span></a>). The image is the
+one engine runtime: OSPREY never installs a declared engine into the Python
+<code class="docutils literal notranslate"><span class="pre">osprey</span></code> itself runs in. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span></code> commands reach the engines in
+the image the last <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> recorded, so build once after a declaration
+appears or changes.</p>
+<p><strong>A machine repository with a declaration is no longer data-only.</strong> Without one,
+the repository holds facts that OSPREY reads. With one, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> compiles
+and runs the repository’s code and installs the system packages it names, on
+the deploy host and in the image every deployment of the machine serves. The
+trust boundary is the machine repository commit the deployment pins: review a
+change to <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code> or to a declared source directory as you
+would a change to the deployment’s own code, before moving the submodule to
+it.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses, naming <code class="docutils literal notranslate"><span class="pre">simulation/engines.yaml</span></code>, the entry and the
+fix, a declared path that is missing, not a Python package or outside the
+machine root; a requirement that is not one exact <code class="docutils literal notranslate"><span class="pre">==</span></code> pin; a declaration
+whose packages register no engine; and an engine name that collides with one
+OSPREY ships or another declared package registers.</p>
 </section>
 <section id="stops">
 <h2>Stops<a class="headerlink" href="#stops" title="Link to this heading">#</a></h2>
@@ -724,6 +767,7 @@ the machine until it moves (<a class="reference internal" href="../build-profile
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-goes-where">What goes where</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-machine-s-own-profile">The machine’s own profile</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mount-it">Mount it</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#engine-packages-the-machine-s-own-code">Engine packages: the machine’s own code</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#stops">Stops</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#upgrade">Upgrade</a></li>
 </ul>
