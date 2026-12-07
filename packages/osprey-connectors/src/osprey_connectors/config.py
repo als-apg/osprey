@@ -302,8 +302,8 @@ _BUILD_OWNED_DATA_DIR = "data"
 _RUNTIME_STATE_DIR = DEFAULT_AGENT_DATA_BASE_DIR
 
 #: Config keys this package reads whose value names a path something writes to
-#: *at run time* (the framework's own, its services' among them, are in
-#: ``osprey.utils.workspace.RUNTIME_WRITE_PATH_KEYS``). These must stay out of
+#: *at run time* (the framework's own, its services' among them, are the
+#: settings registry's ``runtime_write`` keys). These must stay out of
 #: ``data/``: that tree is build-owned and checksummed by
 #: :func:`osprey.cli.templates.manifest.calculate_file_checksums`, so a runtime
 #: write landing there reads as project drift and is erased by the next
