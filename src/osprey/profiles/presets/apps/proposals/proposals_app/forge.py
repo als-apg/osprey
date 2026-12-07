@@ -1,9 +1,9 @@
 """The forge the proposals go to: a GitLab project or a GitHub repository.
 
-A proposal needs six things of a forge, and :class:`Forge` is those six: whether
-a file exists on a branch, a file's bytes, one commit of several files on a new
-branch, a request to merge that branch, the open requests, and removing a
-branch. :class:`GitLab` and :class:`GitHub` answer them over each forge's REST
+A proposal needs seven things of a forge, and :class:`Forge` is those seven:
+whether a file exists on a branch, a file's bytes, one commit of several files
+on a new branch, a request to merge that branch, the open requests, removing a
+branch, and the account the token acts as. :class:`GitLab` and :class:`GitHub` answer them over each forge's REST
 API. Standard library only: the image the application runs in carries no forge
 client. ``urllib`` follows the proxy variables the deployment hands the
 container.
@@ -68,6 +68,10 @@ class OpenRequest:
     number: int | None = None
     #: The request's description, as the forge holds it now.
     description: str = ""
+    #: The forge account that opened the request.
+    opened_by: str | None = None
+    #: Whether the branch is in another repository than the one proposed into.
+    from_fork: bool = False
 
 
 class Forge(Protocol):
@@ -102,6 +106,10 @@ class Forge(Protocol):
 
     def delete_branch(self, branch: str) -> None:
         """Remove *branch*."""
+        ...
+
+    def account(self) -> str:
+        """The forge account the token acts as, as :attr:`OpenRequest.opened_by` names one."""
         ...
 
 
@@ -205,6 +213,9 @@ class GitLab:
             {"PRIVATE-TOKEN": token},
             timeout_s,
         )
+        self._site = _Api(
+            self.name, f"{url.rstrip('/')}/api/v4", {"PRIVATE-TOKEN": token}, timeout_s
+        )
 
     def exists(self, path: str, ref: str) -> bool:
         return self._api.found("HEAD", f"/repository/files/{_quoted(path)}", query={"ref": ref})
@@ -277,6 +288,7 @@ class GitLab:
                 created_at=_text(row, "created_at"),
                 number=_number(row, "iid"),
                 description=_text(row, "description") or "",
+                opened_by=_text(row.get("author"), "username"),
             )
             for row in rows
             if isinstance(row, dict)
@@ -284,6 +296,12 @@ class GitLab:
 
     def delete_branch(self, branch: str) -> None:
         self._api.call("DELETE", f"/repository/branches/{_quoted(branch)}")
+
+    def account(self) -> str:
+        name = _text(self._site.call("GET", "/user"), "username")
+        if not name:
+            raise ForgeError(None, "GitLab named no account for the token")
+        return name
 
 
 class GitHub:
@@ -304,16 +322,24 @@ class GitHub:
             raise ForgeNotConfigured(
                 f"{PROJECT_ENV} names a GitHub repository as owner/name; it is {project!r}"
             )
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+        self._repository = f"{owner}/{repository}".casefold()
         self._api = _Api(
             self.name,
             f"{url.rstrip('/')}/repos/{_quoted(owner)}/{_quoted(repository)}",
-            {
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
+            headers,
             timeout_s,
         )
+        self._site = _Api(self.name, url.rstrip("/"), headers, timeout_s)
+
+    def _from_fork(self, head: Any) -> bool:
+        """Whether a pull request's *head* is in another repository, or in none any more."""
+        repository = _text(head.get("repo") if isinstance(head, dict) else None, "full_name")
+        return repository is None or repository.casefold() != self._repository
 
     @staticmethod
     def _contents(path: str) -> str:
@@ -398,6 +424,8 @@ class GitHub:
                 created_at=_text(row, "created_at"),
                 number=_number(row, "number"),
                 description=_text(row, "body") or "",
+                opened_by=_text(row.get("user"), "login"),
+                from_fork=self._from_fork(row.get("head")),
             )
             for row in rows
             if isinstance(row, dict)
@@ -405,6 +433,12 @@ class GitHub:
 
     def delete_branch(self, branch: str) -> None:
         self._api.call("DELETE", f"/git/refs/heads/{urllib.parse.quote(branch, safe='/')}")
+
+    def account(self) -> str:
+        name = _text(self._site.call("GET", "/user"), "login")
+        if not name:
+            raise ForgeError(None, "GitHub named no account for the token")
+        return name
 
 
 def from_env(env: Mapping[str, str]) -> Forge:

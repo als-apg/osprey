@@ -133,13 +133,30 @@ def test_gitlab_reads_a_file_and_answers_none_for_a_missing_one(wire: Wire) -> N
 
 
 def test_gitlab_lists_the_open_merge_requests(wire: Wire) -> None:
-    first = {"title": "a", "source_branch": "panels/ada/x", "iid": 41, "description": "words"}
+    first = {
+        "title": "a",
+        "source_branch": "panels/ada/x",
+        "iid": 41,
+        "description": "words",
+        "author": {"username": "screen-proposals"},
+    }
     wire.answers = [[first, "junk", {"title": "b", "iid": "7", "description": None}]]
     rows = gitlab().open_requests()
     assert [(row.title, row.branch) for row in rows] == [("a", "panels/ada/x"), ("b", "")]
     assert [(row.number, row.description) for row in rows] == [(41, "words"), (None, "")]
+    assert [row.opened_by for row in rows] == ["screen-proposals", None]
+    assert not any(row.from_fork for row in rows)
     assert gitlab().request_mark == "!"
     assert wire.requests[0].full_url.startswith(f"{GITLAB}/merge_requests?state=opened")
+
+
+def test_gitlab_names_the_account_the_token_acts_as(wire: Wire) -> None:
+    wire.answers = [{"username": "screen-proposals"}, {"message": "ok"}]
+    assert gitlab().account() == "screen-proposals"
+    assert wire.made() == [("GET", "https://git.example/api/v4/user")]
+    assert wire.requests[0].get_header("Private-token") == TOKEN
+    with pytest.raises(forge.ForgeError, match="named no account"):
+        gitlab().account()
 
 
 # ── GitHub ───────────────────────────────────────────────────────────────────
@@ -210,18 +227,36 @@ def test_github_lists_the_open_pull_requests(wire: Wire) -> None:
             {
                 "title": "a",
                 "html_url": "https://github.com/p/1",
-                "head": {"ref": "panels/ada/x"},
+                "head": {"ref": "panels/ada/x", "repo": {"full_name": "Group/Library"}},
                 "number": 41,
                 "body": "words",
+                "user": {"login": "screen-proposals"},
             },
             {"title": "b", "head": None, "body": None},
+            {"title": "c", "head": {"ref": "panels/ada/x", "repo": {"full_name": "eve/library"}}},
+            {"title": "d", "head": {"ref": "panels/ada/x", "repo": None}},
         ]
     ]
-    row, bare = github().open_requests()
+    row, bare, fork, gone = github().open_requests()
+    assert (row.opened_by, row.from_fork) == ("screen-proposals", False)
+    assert (bare.opened_by, bare.from_fork, fork.from_fork, gone.from_fork) == (
+        None,
+        True,
+        True,
+        True,
+    )
     assert (row.title, row.web_url, row.branch) == ("a", "https://github.com/p/1", "panels/ada/x")
     assert (row.number, row.description) == (41, "words")
     assert (bare.number, bare.description, bare.branch) == (None, "", "")
     assert github().request_mark == "#"
+
+
+def test_github_names_the_account_the_token_acts_as(wire: Wire) -> None:
+    wire.answers = [{"login": "screen-proposals"}, {}]
+    assert github().account() == "screen-proposals"
+    assert wire.made() == [("GET", "https://api.github.com/user")]
+    with pytest.raises(forge.ForgeError, match="named no account"):
+        github().account()
 
 
 def test_a_github_enterprise_server_is_named_by_its_address(wire: Wire) -> None:

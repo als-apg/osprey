@@ -245,6 +245,7 @@ def proposal_row(
         "created_at": "2026-12-01T10:00:00Z",
         "number": number,
         "description": record(draft, author, area),
+        "opened_by": FakeForge.account_name,
     }
     return OpenRequest(**(row | changes))
 
@@ -323,6 +324,47 @@ def test_a_request_that_does_not_carry_its_own_record_marks_no_draft(
     assert client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"] == []
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"opened_by": "mallory"}, id="another-account"),
+        pytest.param({"opened_by": None}, id="no-author"),
+        pytest.param({"from_fork": True}, id="a-fork"),
+    ],
+)
+def test_a_request_the_application_did_not_open_marks_no_draft(
+    project: FakeForge, changes: dict[str, Any]
+) -> None:
+    project.open_rows = [proposal_row("rf-overview", **changes)]
+    assert client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"] == []
+
+
+def test_a_forge_that_names_no_account_marks_no_draft(project: FakeForge) -> None:
+    project.name = "GitLab"
+    project.account_name = None
+    project.open_rows = [proposal_row("rf-overview", opened_by=None)]
+    answer = client(project).get(DRAFTS_ROUTE, headers=HEADERS)
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "items": [],
+        "draftSummary": (
+            "GitLab is not answering, so whether this draft is in review is not known."
+        ),
+    }
+    # Not remembered: the next call asks again, and marks the draft once it is named.
+    project.account_name = "screen-proposals"
+    project.open_rows = [proposal_row("rf-overview")]
+    assert len(client(project).get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]) == 1
+
+
+def test_the_account_is_asked_of_the_forge_once(project: FakeForge) -> None:
+    project.open_rows = [proposal_row("rf-overview")]
+    api = client(project)
+    for _ in range(3):
+        assert len(api.get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]) == 1
+    assert project.account_calls == 1
+
+
 def test_a_proposal_this_application_opens_marks_its_draft(project: FakeForge) -> None:
     api = client(project)
     request = body(draft_id="ada/rf-overview")
@@ -336,6 +378,7 @@ def test_a_proposal_this_application_opens_marks_its_draft(project: FakeForge) -
             None,
             7,
             made["description"],
+            FakeForge.account_name,
         )
     ]
     [item] = api.get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]

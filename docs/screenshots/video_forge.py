@@ -32,6 +32,8 @@ PROJECT = "accelerator/screen-library"
 BASE_BRANCH = "main"
 #: Where the take's containers find the recording machine.
 CONTAINER_HOST = "host.docker.internal"
+#: The account every token acts as here, and so the author of every request.
+ACCOUNT = "screen-proposals"
 #: Not a credential: the stand-in accepts any token.
 STAND_IN_TOKEN = "stand-in-forge"  # noqa: S105 -- the stand-in accepts any token
 
@@ -111,6 +113,9 @@ def _handler(project: Project, address: str) -> type[BaseHTTPRequestHandler]:
             self._lookup()
 
         def do_GET(self) -> None:
+            if urllib.parse.urlsplit(self.path).path == "/api/v4/user":
+                self._answer(200, {"username": ACCOUNT})
+                return
             route = self._route()
             if route is not None and route[0] == "/merge_requests":
                 self._answer(200, project.open_requests())
@@ -162,6 +167,7 @@ def _handler(project: Project, address: str) -> type[BaseHTTPRequestHandler]:
                     "source_branch": branch,
                     "target_branch": str(body.get("target_branch") or ""),
                     "created_at": datetime.now(UTC).isoformat(),
+                    "author": {"username": ACCOUNT},
                     "web_url": f"{address}/{PROJECT}/-/merge_requests/{number}",
                 }
                 project.requests.append(row)

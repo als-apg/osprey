@@ -150,6 +150,15 @@ def create_app(
         prefix = f"{settings.branch_prefix}/"
         return [row for row in target.open_requests() if row.branch.startswith(prefix)]
 
+    #: The forge account the token acts as, once the forge has named it.
+    known_account: list[str] = []
+
+    def own_account(target: Forge) -> str:
+        """The account this application opens its requests as; asked of the forge once."""
+        if not known_account:
+            known_account.append(target.account())
+        return known_account[0]
+
     def configured() -> bool:
         try:
             from_env(environment)
@@ -205,6 +214,11 @@ def create_app(
         or its description rewritten) is not answered. Newest first; of two
         requests for one draft the newer is kept.
 
+        A record is believed only on a request the token's own account opened
+        from a branch of the project itself: anyone who may open a request
+        could otherwise write one and put their words on a colleague's draft.
+        When the forge does not name that account, no draft is marked.
+
         Always a 200 the viewer can show: a forge that is not set up or does
         not answer is an empty list, and ``draftSummary`` says so on every
         draft's row.
@@ -215,6 +229,7 @@ def create_app(
         except HTTPException:
             return {"items": [], "draftSummary": NOT_SET_UP}
         try:
+            account = own_account(target)
             rows = open_proposals(target)
         except ForgeError as exc:
             logger.warning("the open proposals could not be read: %s", exc.response_code)
@@ -227,6 +242,8 @@ def create_app(
             }
         items: dict[str, dict[str, str]] = {}
         for row in rows:
+            if row.from_fork or row.opened_by != account:
+                continue
             record = recorded(row.description, row.branch, settings)
             if record is None or owner is None or record.author != owner:
                 continue

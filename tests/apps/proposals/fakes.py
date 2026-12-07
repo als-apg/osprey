@@ -22,6 +22,8 @@ class FakeForge:
     name = "Forge"
     request_noun = "merge request"
     request_mark = "!"
+    #: The account the token acts as; ``None`` is a forge that names none.
+    account_name: str | None = "screen-proposals"
 
     def __init__(
         self,
@@ -38,6 +40,7 @@ class FakeForge:
         self.branches_deleted: list[str] = []
         self.open_rows: list[OpenRequest] = []
         self.refuse_reads: ForgeError | None = None
+        self.account_calls = 0
 
     def exists(self, path: str, ref: str) -> bool:  # noqa: ARG002
         return path in self.existing
@@ -84,6 +87,12 @@ class FakeForge:
 
     def delete_branch(self, branch: str) -> None:
         self.branches_deleted.append(branch)
+
+    def account(self) -> str:
+        self.account_calls += 1
+        if self.account_name is None:
+            raise ForgeError(None, "the forge named no account for the token")
+        return self.account_name
 
 
 def screen(children: list[dict[str, Any]] | None = None) -> dict[str, Any]:

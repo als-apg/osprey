@@ -222,8 +222,12 @@ a shared card is one login, so everyone on it sees the card's. The app knows
 which draft a request came from by a record it writes as the first line of the
 request's description: a comment the forge does not draw, which starts
 ``<!-- proposals-app:`` and holds the draft id, the login and the area as JSON.
-A request opened by hand, or one whose first line was edited away, marks no
-draft; ``panel_proposals`` still lists it.
+The record is believed only on a request the app itself opened: one whose
+author on the forge is the account ``PROPOSALS_TOKEN`` acts as, from a branch
+of the project itself and never from a fork. A request opened by hand or by
+anyone else, or one whose first line was edited away, marks no draft;
+``panel_proposals`` still lists it. The app asks the forge once which account
+its token is (``GET /user``); while the forge does not say, no draft is marked.
 
 The mark needs a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE`` and knows an
 entry that annotates its drafts. An older one shows no mark; proposing works
