@@ -1225,12 +1225,15 @@ reported in the log and <code class="docutils literal notranslate"><span class="
 </section>
 <section id="offering-the-terminal">
 <span id="config-web-terminal"></span><h3>Offering the terminal<a class="headerlink" href="#offering-the-terminal" title="Link to this heading">#</a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">web.terminal:</span> <span class="pre">false</span></code> removes <strong>Open terminal</strong> from the Agent pane’s session
-switcher on every login the render serves, and <code class="docutils literal notranslate"><span class="pre">/ws/terminal</span></code> closes with code
-<code class="docutils literal notranslate"><span class="pre">4403</span></code> before any process starts. The default is <code class="docutils literal notranslate"><span class="pre">true</span></code>. A value that is
-not a boolean is reported in the log and <code class="docutils literal notranslate"><span class="pre">true</span></code> is used; a config file that
-cannot be read closes it. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses a profile that still states
-<code class="docutils literal notranslate"><span class="pre">expert_view</span></code>, the key this one replaced.</p>
+<p>A shell beside the agent reaches everything the container can, so the terminal
+counts as a deployment-editing surface, like the Config panel
+(<a class="reference internal" href="../../how-to/web-terminal/multi-user/tiers.html"><span class="doc">Privilege Tiers</span></a>). <code class="docutils literal notranslate"><span class="pre">web.terminal:</span> <span class="pre">true</span></code>
+puts <strong>Open terminal</strong> in the Agent pane’s session switcher; the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier
+and the <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset set it. The default is <code class="docutils literal notranslate"><span class="pre">false</span></code>: the entry is
+gone and <code class="docutils literal notranslate"><span class="pre">/ws/terminal</span></code> closes with code <code class="docutils literal notranslate"><span class="pre">4403</span></code> before any process starts.
+A value that is not a boolean is reported in the log and the terminal stays
+off, as it does when the config file cannot be read. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses a
+profile that still states <code class="docutils literal notranslate"><span class="pre">expert_view</span></code>, the key this one replaced.</p>
 </section>
 <section id="how-often-the-file-watchers-re-read-the-tree">
 <span id="config-file-watch-reconcile"></span><h3>How often the file watchers re-read the tree<a class="headerlink" href="#how-often-the-file-watchers-re-read-the-tree" title="Link to this heading">#</a></h3>
@@ -2260,7 +2263,12 @@ agent, whichever surface the write arrives through: the rendered
 safety hooks, rules and skills, the limits and plan-device tables — and, inside
 <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>,
 the key families that gate writes and approval (<code class="docutils literal notranslate"><span class="pre">control_system.*</span></code>,
-<code class="docutils literal notranslate"><span class="pre">approval.*</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks.*</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_code.*</span></code>, among others). These artifacts
+<code class="docutils literal notranslate"><span class="pre">approval.*</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks.*</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_code.*</span></code>, among others), and the keys
+that decide who gets a shell, where the terminal listens and who reaches the
+deployment-editing surfaces (<code class="docutils literal notranslate"><span class="pre">web_terminal.*</span></code> except its port,
+<code class="docutils literal notranslate"><span class="pre">deployment.bind_address</span></code>, <code class="docutils literal notranslate"><span class="pre">web.terminal</span></code>, <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>,
+<code class="docutils literal notranslate"><span class="pre">web.scaffold_gallery.write_enabled</span></code>, <code class="docutils literal notranslate"><span class="pre">web.allow_runtime_panels</span></code> and each
+panel’s <code class="docutils literal notranslate"><span class="pre">access</span></code>, <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code> and <code class="docutils literal notranslate"><span class="pre">confirm_routes</span></code>). These artifacts
 are owned by the build profile: edit them in the profile and run
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. Every refused attempt names the owning channel and is
 recorded in <a class="reference internal" href="../contracts/audit-trail.html#reference-audit-trail"><span class="std std-ref">the audit trail</span></a>, under

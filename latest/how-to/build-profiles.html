@@ -1025,6 +1025,14 @@ material.</p></li>
 <p>The web terminal offers the same move from the browser: its scaffold gallery
 overrides a framework-generated artifact by claiming it for you (see
 <a class="reference internal" href="web-terminal/operate.html"><span class="doc">Run the Web Terminal</span></a>).</p>
+<p>Agent files (Markdown under <code class="docutils literal notranslate"><span class="pre">.claude/agents/</span></code>) get one more check there.
+Frontmatter keys such as <code class="docutils literal notranslate"><span class="pre">permissionMode</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks</span></code> or <code class="docutils literal notranslate"><span class="pre">mcpServers</span></code> would
+let an agent do more than the deployment’s settings allow, so an agent file
+saved or claimed from the gallery or the Config panel may carry only the keys
+OSPREY’s own agents use: <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code>, <code class="docutils literal notranslate"><span class="pre">summary</span></code>, <code class="docutils literal notranslate"><span class="pre">tools</span></code>,
+<code class="docutils literal notranslate"><span class="pre">disallowedTools</span></code>, <code class="docutils literal notranslate"><span class="pre">maxTurns</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">delegation</span></code> and <code class="docutils literal notranslate"><span class="pre">delegates</span></code>.
+A save with any other key is refused. A claimed copy that holds one is not
+restored when the container starts, and the audit trail records it.</p>
 <p>Before reaching for a claim, check whether a config key or an environment
 variable already covers your need — most service knobs (ports, images,
 credentials, retention) are configurable without owning the template.</p>

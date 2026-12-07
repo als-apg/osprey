@@ -478,6 +478,15 @@ The web terminal offers the same move from the browser: its scaffold gallery
 overrides a framework-generated artifact by claiming it for you (see
 :doc:`web-terminal/operate`).
 
+Agent files (Markdown under ``.claude/agents/``) get one more check there.
+Frontmatter keys such as ``permissionMode``, ``hooks`` or ``mcpServers`` would
+let an agent do more than the deployment's settings allow, so an agent file
+saved or claimed from the gallery or the Config panel may carry only the keys
+OSPREY's own agents use: ``name``, ``description``, ``summary``, ``tools``,
+``disallowedTools``, ``maxTurns``, ``model``, ``delegation`` and ``delegates``.
+A save with any other key is refused. A claimed copy that holds one is not
+restored when the container starts, and the audit trail records it.
+
 Before reaching for a claim, check whether a config key or an environment
 variable already covers your need — most service knobs (ports, images,
 credentials, retention) are configurable without owning the template.
