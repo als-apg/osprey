@@ -47,6 +47,22 @@ enums:
       output:
         description: Read; the engine computes an optics output such as a tune.
 
+  scenario_clock_enum:
+    description: The clock a simulator instance serves its reads at.
+    permissible_values:
+      wall:
+        description: >-
+          The wall clock: what a client reads depends on when it reads.
+      passes:
+        description: >-
+          The ticks of the step counted since the active set last changed.
+          The keyed motion of a read (drift, couplings, noise, pulse traces)
+          and the time stamp of a post follow the counted ticks, so every
+          read between two ticks reads the same instant; the time-driven
+          evolution of a child and its deadlines stay on the wall clock. The
+          time stamps start again from a fixed epoch at every change of the
+          active set, so they go back in time there.
+
   plane_enum:
     description: The transverse plane a wiring record steers or reads.
     permissible_values:
@@ -896,6 +912,17 @@ classes:
         inlined_as_list: true
         list_elements_ordered: true
         description: The first slice is the element read from.
+      sum:
+        range: SumInput
+        multivalued: true
+        inlined_as_list: true
+        list_elements_ordered: true
+        description: >-
+          A sum input: the record's elements take its own written value plus
+          each listed address's written value times its weight. The record
+          serves what is written to it; the readback paired with it reads the
+          sum. Each address is a written record of the same model, other than
+          this one, that states no sum of its own.
       engine:
         range: Any
         description: The engine's own words for the variable.
@@ -951,6 +978,18 @@ classes:
         description: >-
           This slice's own hardware-to-physics conversion; absent means the
           record's `calibration.curve`. The first slice states none.
+
+  SumInput:
+    description: One further input of a sum input and its weight.
+    attributes:
+      address:
+        required: true
+        description: A written record of the same model, in the record's unit.
+      weight:
+        range: Any
+        description: >-
+          A finite number, or the address of a written record of the same
+          model whose value is the weight; absent means 1.
 
   Calibration:
     attributes:
@@ -1202,6 +1241,13 @@ classes:
           active, those readings serve without drift, couplings or noise. A
           selection is `{model|place, group, signal, engine_role, plane}` and
           names a model or a place.
+      clock:
+        range: scenario_clock_enum
+        description: >-
+          The clock a simulator instance reads its motion and stamps its posts
+          at while the scenario is active; absent means `wall`. A set holding
+          one scenario that states `passes` serves the counted ticks, and
+          every change of the active set counts from zero again.
 
   Relation:
     description: One claim, from one source, that two things are related.

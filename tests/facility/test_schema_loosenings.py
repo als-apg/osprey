@@ -199,6 +199,7 @@ def test_scenario_record_shape(core: dict) -> None:
         "start",
         "start_on",
         "still",
+        "clock",
     ]
     faults = scenario["faults"]
     assert faults["range"] == "Any" and not faults.get("multivalued")

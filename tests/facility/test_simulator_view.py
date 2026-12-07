@@ -1511,6 +1511,18 @@ def test_stopped_servers_of_served_models_are_carried_verbatim(
     assert entry == scenario
 
 
+@pytest.mark.parametrize("clock", ["wall", "passes"])
+def test_a_scenarios_clock_is_carried_verbatim(
+    tmp_path: Path, built_demo: BuiltProject, clock: str
+) -> None:
+    scenario = {"name": "counted", "clock": clock}
+
+    (entry,) = [
+        e for e in _rendered_scenarios(tmp_path, built_demo, [scenario]) if e["name"] == "counted"
+    ]
+    assert entry == scenario
+
+
 def test_stopped_servers_of_an_unserved_model_are_marked_inactive_and_left_out_of_the_stop(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:

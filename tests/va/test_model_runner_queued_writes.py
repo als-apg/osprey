@@ -27,6 +27,8 @@ from typing import Any
 
 import pytest
 
+from osprey_connectors.simulation.step_clock import StepClock
+
 READBACK = "ZZ:RB"
 SETTINGS = tuple(f"ZZ:SP{index:03d}" for index in range(166))
 FIRST, SECOND, THIRD = SETTINGS[:3]
@@ -94,6 +96,7 @@ class _Surface:
 def _runner(module: Any, model: _Model) -> Any:
     """A runner over ``model`` with the state ``__init__`` and the base class would set."""
     runner = object.__new__(module.ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = model
     runner.queue = queue.Queue()
     runner.update_rate = 0.0
