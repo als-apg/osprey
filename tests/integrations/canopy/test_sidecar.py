@@ -35,6 +35,7 @@ from osprey.integrations.canopy import (
     EXPECTED_DATA_CANOPY_VARS,
     EXPECTED_FRONT_CANOPY_VARS,
     FACILITY_COLLECTIONS_SUBPATH,
+    HOST_SECTIONS_ENV,
     HOST_STYLESHEETS,
     HOST_STYLESHEETS_ENV,
     LIBRARY_SUBPATH,
@@ -46,6 +47,7 @@ from osprey.integrations.canopy import (
 from osprey.integrations.canopy import sidecar as sidecar_module
 from osprey.integrations.canopy.sidecar import (
     CanopySidecar,
+    host_sections,
     mole_block,
     rendered_for,
     scrubbed_environment,
@@ -158,7 +160,9 @@ class Deployment:
     def write_config(self, config: dict) -> None:
         self.config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    def sidecar(self, user: str = "alice", *, data: str = "stay", front: str = "stay"):
+    def sidecar(
+        self, user: str = "alice", *, data: str = "stay", front: str = "stay", prefix: str = ""
+    ):
         deployment = self
 
         # ``-S``: the stub is stdlib-only test code, and without ``site`` it does not
@@ -172,7 +176,7 @@ class Deployment:
                 return [sys.executable, "-S", str(deployment.stub), str(deployment.dump), "data",
                         str(fd), data]  # fmt: skip
 
-        built = _Stubbed(self.root / "agent-data" / user, "", None, payload_dir=self.payload)
+        built = _Stubbed(self.root / "agent-data" / user, prefix, None, payload_dir=self.payload)
         self.sidecars.append(built)
         return built
 
@@ -1269,6 +1273,107 @@ class TestEnvironments:
 
 
 # -- key files and children --------------------------------------------------------
+
+
+def sections_config(*sections: dict, **block) -> dict:
+    """A login showing an application whose door-only panel declares *sections*."""
+    panel = {
+        "label": "Proposals",
+        "url": "http://127.0.0.1:19900",
+        "app": "proposals",
+        "door_only": True,
+        "enabled": True,
+        "screens_sections": list(sections),
+        **block,
+    }
+    return {"web": {"panels": {"canopy": {"enabled": True}, "proposals": panel}}}
+
+
+PROPOSALS_SECTION = {"id": "proposals", "label": "Proposals", "path": "/sections/proposals"}
+
+
+class TestHostSections:
+    @pytest.mark.parametrize(
+        ("prefix", "url"),
+        [
+            pytest.param("", "/panel/proposals/sections/proposals", id="single-user"),
+            pytest.param("/u/alice", "/u/alice/panel/proposals/sections/proposals", id="mounted"),
+        ],
+    )
+    def test_the_file_names_each_section_at_its_browser_path(self, deployment, prefix, url):
+        deployment.write_config(sections_config(PROPOSALS_SECTION))
+        sidecar = deployment.sidecar(prefix=prefix)
+        sidecar.spawn()
+        named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
+        assert named.parent == sidecar.key_dir
+        assert json.loads(named.read_text(encoding="utf-8")) == [
+            {"id": "proposals", "label": "Proposals", "url": url}
+        ]
+        [front] = deployment.started("front")
+        assert front["env"][HOST_SECTIONS_ENV] == str(named)
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({}, id="no-application"),
+            pytest.param(sections_config(), id="no-section"),
+            pytest.param(sections_config(PROPOSALS_SECTION, enabled=False), id="not-shown"),
+        ],
+    )
+    def test_without_a_section_there_is_no_file_and_no_name(self, deployment, config):
+        deployment.write_config(config)
+        sidecar = deployment.sidecar(prefix="/u/alice")
+        sidecar.spawn()
+        assert HOST_SECTIONS_ENV not in sidecar.front_env()
+        assert not (sidecar.key_dir / sidecar_module.HOST_SECTIONS_FILENAME).exists()
+        [front] = deployment.started("front")
+        assert HOST_SECTIONS_ENV not in front["env"]
+
+    def test_sections_come_in_block_order_from_every_shown_panel(self):
+        config = sections_config(PROPOSALS_SECTION)
+        config["web"]["panels"]["notes"] = {
+            "url": "http://127.0.0.1:19901",
+            "screens_sections": [{"id": "notes", "label": "Shift notes", "path": "/open"}],
+        }
+        assert host_sections(config, "") == [
+            {"id": "proposals", "label": "Proposals", "url": "/panel/proposals/sections/proposals"},
+            {"id": "notes", "label": "Shift notes", "url": "/panel/notes/open"},
+        ]
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"id": "Proposals"},
+            {"id": "p" * 33},
+            {"label": ""},
+            {"label": "x" * 41},
+            {"label": 7},
+            {"path": "sections/proposals"},
+            {"path": "//example.org/x"},
+            {"path": "/sections\\x"},
+            {"path": "/sections/x?y=1"},
+            {"path": None},
+        ],
+    )
+    def test_an_entry_canopy_would_refuse_is_left_out_with_a_warning(self, bad, caplog):
+        config = sections_config(PROPOSALS_SECTION | bad, {**PROPOSALS_SECTION, "id": "second"})
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "/u/alice")
+        assert [section["id"] for section in found] == ["second"]
+        assert "web.panels.proposals.screens_sections" in caplog.text
+
+    def test_a_repeated_id_and_a_ninth_section_are_left_out(self, caplog):
+        sections = [{**PROPOSALS_SECTION, "id": f"s{n}"} for n in range(9)]
+        config = sections_config(sections[0], *sections)
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "")
+        assert [section["id"] for section in found] == [f"s{n}" for n in range(8)]
+        assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
+
+    def test_a_malformed_block_adds_nothing(self):
+        for panels in (None, [], {"proposals": True}, {"proposals": {"screens_sections": "x"}}):
+            assert host_sections({"web": {"panels": panels}}, "") == []
+        assert host_sections({}, "") == []
 
 
 class TestKeyFiles:

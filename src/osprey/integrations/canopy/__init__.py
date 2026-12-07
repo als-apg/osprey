@@ -188,6 +188,11 @@ HOST_CONTRACT_NAMES: tuple[str, ...] = (
     "series-6",
 )
 
+#: Names the file of the sections applications add to the sidebar of the Screens
+#: tab. Rendered into the front process's environment only when a shown
+#: application declares a section; a CANOPY without the extension ignores it.
+HOST_SECTIONS_ENV = "CANOPY_HOST_SECTIONS_FILE"
+
 #: The names rendered into the front process's environment.
 #: ``CANOPY_THEME_FILE`` is present only when a theme file is configured,
 #: ``CANOPY_TRACE_DIST`` only when the payload carries a built Trace,
@@ -259,6 +264,7 @@ __all__ = [
     "EXPECTED_FRONT_CANOPY_VARS",
     "FACILITY_COLLECTIONS_SUBPATH",
     "HOST_CONTRACT_NAMES",
+    "HOST_SECTIONS_ENV",
     "HOST_STYLESHEETS",
     "HOST_STYLESHEETS_ENV",
     "LIBRARY_SUBPATH",
