@@ -22,12 +22,27 @@
  * guard -- see terminal-resume.test.mjs for that surface).
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
 import {
   initSettings,
   openDrawerTab,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/settings.js';
+
+// The control types GET /api/config serves alongside the sections.
+const SERVED_FIELDS = JSON.parse(
+  readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      '../../fixtures/settings_registry/served_fields.json'
+    ),
+    'utf8'
+  )
+);
 
 /** Mount the minimal DOM `initSettings()` and `applySettings()` need. */
 function mountFixture() {
@@ -268,16 +283,16 @@ describe('form mode: enum fields', () => {
         Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve({ sections, raw: '' }),
+          json: () => Promise.resolve({ sections, raw: '', fields: SERVED_FIELDS }),
         })
       )
     );
   }
 
-  // ENUM_FIELDS is keyed by the full dotted path of a LEAF field, so a key naming
-  // a nested block never matches anything and its enum silently falls through to
-  // a free-text input. Pin the rendered control to a <select>.
-  test('an ENUM_FIELDS leaf renders as a select over its declared options', async () => {
+  // Served field types are keyed by the full dotted path of a LEAF field, so a
+  // key naming a nested block never matches anything and its enum silently falls
+  // through to a free-text input. Pin the rendered control to a <select>.
+  test('a served enum leaf renders as a select over its declared options', async () => {
     stubConfig({
       claude_code: { effort: 'medium', default_model: 'sonnet' },
     });
@@ -296,7 +311,7 @@ describe('form mode: enum fields', () => {
     expect(document.querySelector('[data-key="claude_code.default_model"]')?.tagName).toBe('INPUT');
   });
 
-  // Per-tool approval policies are a PREFIX rule, not a hand-list: the approval
+  // Per-tool approval policies are a served map type, not a hand-list: the approval
   // hook resolves a policy for any tool it gates, so a deployment that states a
   // tool the drawer was never told about still gets the policy select rather
   // than a free-text box that can spell a policy the hook does not know.
@@ -336,8 +351,8 @@ describe('form mode: protected keys', () => {
   function configResponse(sections, protectedKeys) {
     const payload =
       protectedKeys === undefined
-        ? { sections, raw: '' }
-        : { sections, raw: '', protected: protectedKeys };
+        ? { sections, raw: '', fields: SERVED_FIELDS }
+        : { sections, raw: '', fields: SERVED_FIELDS, protected: protectedKeys };
     return { ok: true, status: 200, json: () => Promise.resolve(payload) };
   }
 
@@ -461,7 +476,11 @@ describe('form mode: Apply writes only what the operator changed', () => {
     const fetchMock = vi.fn((/** @type {string} */ _url, /** @type {any} */ opts) =>
       Promise.resolve(
         !opts || !opts.method || opts.method === 'GET'
-          ? { ok: true, status: 200, json: () => Promise.resolve({ sections, raw: '' }) }
+          ? {
+              ok: true,
+              status: 200,
+              json: () => Promise.resolve({ sections, raw: '', fields: SERVED_FIELDS }),
+            }
           : notOkResponse()
       )
     );

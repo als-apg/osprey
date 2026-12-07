@@ -28,6 +28,7 @@ from osprey.interfaces.web_terminal.claude_code_files import (
 )
 from osprey.interfaces.web_terminal.config_view import unreadable_config_refusal
 from osprey.interfaces.web_terminal.routes.agent_activity import record_activity
+from osprey.settings_registry import registry
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +250,11 @@ async def get_config(request: Request):
     ``protected`` lists the dotted protected leaves of ``sections`` -- the
     segment-path walk the write gates decide on, joined for display -- so the
     Form view shows them read-only and leaves them out of every Apply body.
+
+    ``fields`` maps each dotted key the Form view gives a typed control to its
+    field type (``type``, plus ``values`` for an enum and ``item`` for a map's
+    children), as the settings manifest declares it for the served sections.
+    A key it does not name renders by its value's type.
     """
     _require_config_panel(request)
     config_path: Path | None = request.app.state.config_path
@@ -274,6 +280,7 @@ async def get_config(request: Request):
         "protected": sorted(
             ".".join(key_path) for key_path in protected_view(_CONFIG_FILE, sections)
         ),
+        "fields": registry().field_types(_AGENT_CONFIG_SECTIONS),
     }
 
 
