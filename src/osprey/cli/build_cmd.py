@@ -149,6 +149,7 @@ if TYPE_CHECKING:
     from osprey_facility.roots import FacilityRoots
 
     from .build_profile_model import BuildProfile
+    from .build_sources import ConfigProvenance
     from .profile_root import ProfileKind
 
 logger = get_logger("build")
@@ -1876,6 +1877,176 @@ def _rendered_config(render_dir: Path) -> dict[str, Any]:
     return copy.deepcopy(parsed)
 
 
+#: The render's sources file, at the root of every render directory.
+SETTINGS_SOURCES_FILENAME = "settings-sources.json"
+
+#: The leaves the ``config.yml`` template writes from a profile-derived context
+#: value: dotted prefix -> (derivation name, the profile field it reads, or
+#: ``None`` when it reads the repository rather than a field). Read off
+#: ``_repo_render_context`` and ``TemplateManager.create_project``; a template
+#: leaf no prefix matches is the framework default.
+_TEMPLATE_DERIVATIONS: tuple[tuple[str, str, str | None], ...] = (
+    ("project_name", "project_name", "project_name"),
+    ("project_root", "project_root", None),
+    ("build_dir", "build_dir", None),
+    ("agent_data", "agent_data", None),
+    ("file_paths", "file_paths", None),
+    ("execution.environment", "environment", "environment"),
+    ("artifact_server.port", "port_base", "port_base"),
+    ("claude_code.provider", "provider", "provider"),
+    ("claude_code.default_model", "model", "model"),
+    ("channel_finder", "channel_finder_mode", "channel_finder_mode"),
+    ("logbook.composition.provider", "provider", "provider"),
+    ("ariel.enhancement_modules.semantic_processor.provider", "provider", "provider"),
+    ("ariel.enhancement_modules.semantic_processor.model", "model", "model"),
+    ("web.default_panel", "default_panel", "default_panel"),
+    ("web.presets", "panel_presets", "panel_presets"),
+    ("web.panels", "web_panels", "web_panels"),
+    ("api.providers", "provider_catalog", None),
+)
+
+#: The profile field each derived override block reads, for the blocks that
+#: read one.
+_BLOCK_FIELDS: dict[str, str] = {
+    "layout": "port_base",
+    "deploy": "deploy",
+    "images": "deploy",
+    "va_archiver": "va_archiver",
+    "agent_record": "agent_record",
+    "watchdogs": "watchdogs",
+    "virtual_accelerator": "virtual_accelerator",
+}
+
+_ABSENT_LEAF = object()
+
+
+def _under(dotted: str, table: Mapping[str, Any]) -> Any:
+    """The entry of *table* at *dotted* or its nearest ancestor, else ``None``."""
+    parts = dotted.split(".")
+    for cut in range(len(parts), 0, -1):
+        entry = table.get(".".join(parts[:cut]))
+        if entry is not None:
+            return entry
+    return None
+
+
+class SourcesRecorder:
+    """The render stage of the build's provenance record: who wrote each leaf.
+
+    One per render, beside the render's ``config.yml``, made right after the
+    template render, which it records as the first writer: each leaf the
+    template derived from the profile. Every later writer runs inside :meth:`step`,
+    which compares the rendered config before and after and records the
+    writer for each leaf it set, and for every leaf at or under a key it names
+    (so a writer that rewrites an unchanged value still owns it). A later
+    writer overrides an earlier one, as the values do; a list a writer only
+    added to keeps its earlier sources and adds the writer. A leaf no writer
+    recorded is the framework default.
+
+    Args:
+        render_dir: The render directory.
+        provenance: The profile stage's record for this render's profile, or
+            ``None`` when the profile was resolved without one; then a profile
+            leaf names no file and a derivation names no field line.
+    """
+
+    def __init__(self, render_dir: Path, provenance: ConfigProvenance | None) -> None:
+        self._render_dir = render_dir
+        self._provenance = provenance
+        table = {prefix: (name, field) for prefix, name, field in _TEMPLATE_DERIVATIONS}
+        self._keys: dict[str, list[str]] = {}
+        for dotted in self._leaves():
+            entry = _under(dotted, table)
+            if entry is not None:
+                self._keys[dotted] = [self.derivation(*entry)]
+
+    def _leaves(self) -> dict[str, Any]:
+        from .build_sources import config_leaves
+
+        return config_leaves(_rendered_config(self._render_dir))
+
+    def field_source(self, name: str) -> str | None:
+        """Where the profile states the top-level field *name*, or ``None``.
+
+        ``port_base`` is the ``deployment.port_base`` leaf its shorthand folds
+        into, so either spelling names its line.
+        """
+        if self._provenance is None:
+            return None
+        if name == "port_base":
+            folded = self._provenance.sources("deployment.port_base")
+            if folded:
+                return folded[-1]
+        return self._provenance.field_source(name)
+
+    def derivation(self, name: str, field: str | None = None) -> str:
+        """``derived:<name>``, with ``@<source>`` of the field it reads when stated."""
+        stated = None if field is None else self.field_source(field)
+        return f"derived:{name}" if stated is None else f"derived:{name}@{stated}"
+
+    def profile_sources(self, dotted: str) -> list[str]:
+        """The profile stage's sources of the ``config:`` leaf *dotted*."""
+        if self._provenance is not None:
+            sources = self._provenance.sources(dotted)
+            if sources:
+                return list(sources)
+        return ["derived:config"]
+
+    @contextlib.contextmanager
+    def step(self, source: str, forced: Mapping[str, Sequence[str]] | None = None) -> Any:
+        """Record the writer run inside the block as *source*.
+
+        Args:
+            source: The writer's source string.
+            forced: Dotted key -> sources, for the keys the writer names; every
+                leaf at or under one takes those sources whatever its value.
+        """
+        before = self._leaves()
+        yield
+        after = self._leaves()
+        forced = forced or {}
+        for dotted, value in after.items():
+            named = _under(dotted, forced)
+            if named is not None:
+                self._keys[dotted] = list(named)
+                continue
+            earlier = before.get(dotted, _ABSENT_LEAF)
+            if earlier is not _ABSENT_LEAF and earlier == value:
+                continue
+            sources = self._keys.get(dotted)
+            if isinstance(value, list) and isinstance(earlier, list) and earlier:
+                kept = sources or ["default"]
+                self._keys[dotted] = kept if source in kept else [*kept, source]
+            else:
+                self._keys[dotted] = [source]
+        for dotted in [key for key in self._keys if key not in after]:
+            del self._keys[dotted]
+
+    def owning(self, source: str, overrides: Mapping[str, Any]) -> Any:
+        """:meth:`step` for a writer that applies *overrides*: it owns every leaf they spell."""
+        from .build_sources import config_leaves
+
+        return self.step(source, {leaf: [source] for leaf in config_leaves(overrides)})
+
+    def document(self) -> dict[str, Any]:
+        """The sources file's document over the render's final ``config.yml``."""
+        return {
+            "schema": 1,
+            "keys": {
+                dotted: list(self._keys.get(dotted, ["default"]))
+                for dotted in sorted(self._leaves())
+            },
+        }
+
+    def write(self) -> Path:
+        """Write ``settings-sources.json`` at the render root; returns its path."""
+        path = self._render_dir / SETTINGS_SOURCES_FILENAME
+        path.write_text(
+            json.dumps(self.document(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return path
+
+
 def _resolve_rendered_execution_method(render_dir: Path) -> list[str]:
     """Run the execution-backend resolver on a render, writing back what runs.
 
@@ -2519,6 +2690,7 @@ def _render_project(
         watchdog_config_overrides,
     )
     from .build_protected_paths import root_entry_names
+    from .build_sources import config_leaves
     from .profile_conventions import (
         convention_selections,
         library_selection,
@@ -2645,6 +2817,9 @@ def _render_project(
             facility_roots=facility_roots,
         )
         progress("  ✓ Base template rendered")
+        # The template is the first writer of the render's config; every later
+        # writer records the keys it writes, for the sources file below.
+        recorder = SourcesRecorder(render_dir, getattr(resolved, "provenance", None))
         copy_enabled_watchdogs(build_profile.watchdogs, repo_root, render_dir)
 
         # One fact, two homes: a profile that also spells a key the live stand-in
@@ -2751,7 +2926,20 @@ def _render_project(
             # deploying shape. See _attached_service_overrides.
             config_overrides = _attached_service_overrides(config_overrides)
         if config_overrides:
-            _apply_config_overrides(render_dir, config_overrides)
+            override_sources: dict[str, list[str]] = {}
+            for key, value in config_overrides.items():
+                block = next((b for b, entries in derived_by_block.items() if key in entries), None)
+                for leaf in config_leaves({key: value}):
+                    if block is not None:
+                        override_sources[leaf] = [
+                            recorder.derivation(block, _BLOCK_FIELDS.get(block))
+                        ]
+                    elif build_profile.config.get(key, _ABSENT_LEAF) is value:
+                        override_sources[leaf] = recorder.profile_sources(leaf)
+                    else:
+                        override_sources[leaf] = [recorder.derivation("attached")]
+            with recorder.step("derived:config", override_sources):
+                _apply_config_overrides(render_dir, config_overrides)
             progress("  ✓ Applied %d config override(s)", len(config_overrides))
             for block, entries in derived_by_block.items():
                 for key, value in entries.items():
@@ -2815,7 +3003,8 @@ def _render_project(
                     "Profile validation failed:\n  " + "\n  ".join(duplicate_errors)
                 )
             if projected:
-                _apply_config_overrides(render_dir, projected)
+                with recorder.owning(recorder.derivation("attachment"), projected):
+                    _apply_config_overrides(render_dir, projected)
                 progress(
                     "  ✓ Told this attached render %d fact(s) about the host's services",
                     len(projected),
@@ -2837,6 +3026,7 @@ def _render_project(
             render_dir,
             facility_name=context["facility_name"],
             app_manifests=shared.applications.manifests,
+            recorder=recorder,
         )
         if injected_out is not None:
             injected_out.extend(injected)
@@ -2844,11 +3034,14 @@ def _render_project(
         # The panels the build writes as a page (the roster): the bundle goes
         # into this render, and the block that declares it into its config,
         # before the selection is projected onto the blocks below.
-        built_panels = write_build_panels(
-            build_profile.web_panels or (), build_profile.config, repo_root, render_dir
-        )
+        panels_source = recorder.derivation("web_panels", "web_panels")
+        with recorder.step(panels_source):
+            built_panels = write_build_panels(
+                build_profile.web_panels or (), build_profile.config, repo_root, render_dir
+            )
         if built_panels:
-            _apply_config_overrides(render_dir, built_panels)
+            with recorder.owning(panels_source, built_panels):
+                _apply_config_overrides(render_dir, built_panels)
 
         # What this render carries of the applications, before its panels are
         # told whether they show and its servers are persisted. An attached render
@@ -2857,13 +3050,17 @@ def _render_project(
         app_servers: dict[str, Any] = {}
         if shared.applications.manifests:
             login = ROOT_LOGIN if profile_path.parent == repo_root else profile_path.stem
-            app_panels, app_servers = project_app_login(
-                render_dir,
-                shared.applications.manifests,
-                _rendered_config(render_dir) if build_profile.deploy_services else host_config,
-                shared.applications.logins[login],
-                shared.applications.agents,
+            app_reading = (
+                _rendered_config(render_dir) if build_profile.deploy_services else host_config
             )
+            with recorder.step(recorder.derivation("applications")):
+                app_panels, app_servers = project_app_login(
+                    render_dir,
+                    shared.applications.manifests,
+                    app_reading,
+                    shared.applications.logins[login],
+                    shared.applications.agents,
+                )
 
         # The selection, projected. The tab strip is read from `web.panels` alone,
         # and by now every block this render will carry is there: the template's
@@ -2877,7 +3074,11 @@ def _render_project(
             [*(build_profile.web_panels or ()), *app_panels], _rendered_config(render_dir)
         )
         if projected_tabs:
-            apply_panel_selection(render_dir / "config.yml", projected_tabs)
+            with recorder.step(
+                panels_source,
+                {f"web.panels.{pid}.enabled": [panels_source] for pid in projected_tabs},
+            ):
+                apply_panel_selection(render_dir / "config.yml", projected_tabs)
             off = sorted(pid for pid, shown in projected_tabs.items() if not shown)
             if off:
                 progress(
@@ -2900,8 +3101,10 @@ def _render_project(
         # render was made with: a profile that names no artifacts renders with
         # its bundle's own, hooks included.
         selected_hooks = library_selection("hooks", (effective_artifacts or {}).get("hooks", []))
+        with recorder.step(recorder.derivation("execution_method")):
+            execution_errors = _resolve_rendered_execution_method(render_dir)
         unrunnable = [
-            *_resolve_rendered_execution_method(render_dir),
+            *execution_errors,
             *reach_errors(_rendered_config(render_dir), repo_root=repo_root),
             *_incomplete_limits_errors(render_dir),
             *_archiver_settings_errors(render_dir),
@@ -2929,16 +3132,17 @@ def _render_project(
         # the runtime that owns the containers rather than re-detect one. One
         # build has one runtime answer, asked by the deployment's render and
         # written into every render after it.
-        _pin_rendered_container_runtime(
-            render_dir, shared, deployment=deployment, progress=progress
-        )
+        with recorder.step(recorder.derivation("container_runtime")):
+            _pin_rendered_container_runtime(
+                render_dir, shared, deployment=deployment, progress=progress
+            )
         # And who host launches send and record as, recorded once so the two
         # agree whichever account later runs them. The deployment's render
         # only: a render's runs in a container the compose file names.
         if deployment:
-            _record_host_identity(
-                render_dir, _rendered_config(render_dir), said=shared.host_identity_said
-            )
+            identity_reading = _rendered_config(render_dir)
+            with recorder.step(recorder.derivation("host_identity")):
+                _record_host_identity(render_dir, identity_reading, said=shared.host_identity_said)
 
         applied = _apply_conventions(
             repo_root,
@@ -2958,7 +3162,8 @@ def _render_project(
                 applied.copied,
                 ", ".join(f"{count} {key}" for key, count in sorted(applied.by_category.items())),
             )
-            reg_count = _register_convention_artifacts(render_dir, applied)
+            with recorder.step(recorder.derivation("conventions")):
+                reg_count = _register_convention_artifacts(render_dir, applied)
             if reg_count:
                 progress("  ✓ Registered %d profile artifact(s) in config.yml", reg_count)
 
@@ -2984,7 +3189,8 @@ def _render_project(
 
         # The limits database is the limits view, written below with the other
         # facility outputs; the render names it before anything reads the config.
-        _inject_limits_database(render_dir)
+        with recorder.step(recorder.derivation("limits_database")):
+            _inject_limits_database(render_dir)
 
         # The render is on disk, so its config can resolve the two paths that are
         # relative to it: the corpus this render staged and the index derived
@@ -3028,11 +3234,20 @@ def _render_project(
 
         mcp_servers = {**(build_profile.mcp_servers or {}), **app_servers}
         if mcp_servers:
-            _persist_mcp_servers(render_dir, mcp_servers)
+            with recorder.step(recorder.derivation("mcp_servers", "mcp_servers")):
+                _persist_mcp_servers(render_dir, mcp_servers)
             progress("  ✓ Persisted %d MCP server(s) to config.yml", len(mcp_servers))
         if build_profile.artifact_server:
-            _persist_artifact_server(render_dir, build_profile.artifact_server)
+            with recorder.owning(
+                recorder.derivation("artifact_server", "artifact_server"),
+                {"artifact_server": build_profile.artifact_server},
+            ):
+                _persist_artifact_server(render_dir, build_profile.artifact_server)
             progress("  ✓ Merged artifact_server overrides into config.yml")
+
+    # After the last writer of the render's config and before the manifest, so
+    # the manifest checksums the sources file with the rest of the render.
+    recorder.write()
 
     if deployment:
         report_provider_credentials(render_dir, build_profile.provider, profile_dir=repo_root)
@@ -3285,7 +3500,7 @@ def _layer_render(
     from .build_profile_canopy import without_unstaged_panel
 
     project, _ = render_project(project_name, layer.stem)
-    resolved = resolve_build_document(layer, None, shared.profile_overlays)
+    resolved = resolve_build_document(layer, None, shared.profile_overlays, track_provenance=True)
     profile = replace(resolved.profile, provenance=host_profile.provenance)
     # Not a dataclass field, so `replace` does not carry it: set it here.
     profile.inherited_preset = host_profile.inherited_preset
@@ -4401,7 +4616,9 @@ def _build_repo(
         variant = resolve_variant_selection(repo_root)
         profile_overlays: tuple[Path, ...] = (variant.path,) if variant.path is not None else ()
 
-        resolved = resolve_build_document(profile_path, None, profile_overlays)
+        resolved = resolve_build_document(
+            profile_path, None, profile_overlays, track_provenance=True
+        )
         # No CANOPY payload named, or no pre_build step to stage it: the panel
         # leaves this render and every layer's (`_layer_render`), said once here.
         canopy_kept = without_unstaged_panel(
@@ -5665,6 +5882,7 @@ def _inject_services(
     *,
     facility_name: str = "",
     app_manifests: Sequence[AppManifest] = (),
+    recorder: SourcesRecorder | None = None,
 ) -> list[str]:
     """Scaffold the service tree and inject every service the profile declares.
 
@@ -5694,6 +5912,9 @@ def _inject_services(
     ``app_manifests`` are the applications the profile names. Their containers
     join the profile's own services, each with its rendered settings file.
 
+    ``recorder``, when given, records each injector as the writer of the keys
+    it sets, for the render's sources file.
+
     Returns:
         The name of each component injected, in injection order — what the
         build reports as one step line. Empty when nothing was injected.
@@ -5711,12 +5932,19 @@ def _inject_services(
 
     injected: list[str] = []
 
-    svc_count = _copy_service_templates(project_path)
+    def step(name: str, field: str | None = None) -> Any:
+        if recorder is None:
+            return contextlib.nullcontext()
+        return recorder.step(recorder.derivation(name, field))
+
+    with step("services"):
+        svc_count = _copy_service_templates(project_path)
     if svc_count:
         logger.debug("  ✓ Copied %d service template(s)", svc_count)
 
     if build_profile.services:
-        psvc_count = _inject_profile_services(profile_dir, project_path, build_profile.services)
+        with step("services", "services"):
+            psvc_count = _inject_profile_services(profile_dir, project_path, build_profile.services)
         logger.debug("  ✓ Injected %d profile service(s)", psvc_count)
         if psvc_count:
             # Counted rather than named: an unresolvable template is warned
@@ -5725,25 +5953,31 @@ def _inject_services(
             injected.append(f"{psvc_count} profile service(s)")
     app_services = project_app_services(build_profile, app_manifests) if app_manifests else {}
     if app_services:
-        _inject_profile_services(profile_dir, project_path, app_services)
-        write_app_configs(project_path, build_profile, app_services)
+        with step("applications"):
+            _inject_profile_services(profile_dir, project_path, app_services)
+            write_app_configs(project_path, build_profile, app_services)
         injected.append(f"{len(app_services)} application service(s)")
     if build_profile.dispatch is not None:
-        _inject_dispatch(
-            build_profile.dispatch, profile_dir, project_path, facility_name=facility_name
-        )
+        with step("dispatch", "dispatch"):
+            _inject_dispatch(
+                build_profile.dispatch, profile_dir, project_path, facility_name=facility_name
+            )
         injected.append("event dispatch")
     if build_profile.nextcloud_bridge is not None:
-        _inject_nextcloud_bridge(build_profile.nextcloud_bridge, project_path)
+        with step("nextcloud_bridge", "nextcloud_bridge"):
+            _inject_nextcloud_bridge(build_profile.nextcloud_bridge, project_path)
         injected.append("Nextcloud Talk bridge")
     if build_profile.gchat_bridge is not None:
-        _inject_gchat_bridge(build_profile.gchat_bridge, project_path)
+        with step("gchat_bridge", "gchat_bridge"):
+            _inject_gchat_bridge(build_profile.gchat_bridge, project_path)
         injected.append("Google Chat bridge")
     if build_profile.teams_bridge is not None:
-        _inject_teams_bridge(build_profile.teams_bridge, project_path)
+        with step("teams_bridge", "teams_bridge"):
+            _inject_teams_bridge(build_profile.teams_bridge, project_path)
         injected.append("Microsoft Teams bridge")
     if build_profile.slack_bridge is not None:
-        _inject_slack_bridge(build_profile.slack_bridge, project_path)
+        with step("slack_bridge", "slack_bridge"):
+            _inject_slack_bridge(build_profile.slack_bridge, project_path)
         injected.append("Slack bridge")
     if build_profile.bluesky is not None:
         # The VA block is handed over because a two-lane deploy on a live
@@ -5752,24 +5986,29 @@ def _inject_services(
         # The base travels with the call: lane 2's port is re-checked against
         # the layout at the base this deployment resolved, and the injector has
         # no config of its own to read one from.
-        _inject_bluesky(
-            build_profile.bluesky,
-            project_path,
-            build_profile.virtual_accelerator,
-            base=_profile_port_base(build_profile),
-        )
+        with step("bluesky", "bluesky"):
+            _inject_bluesky(
+                build_profile.bluesky,
+                project_path,
+                build_profile.virtual_accelerator,
+                base=_profile_port_base(build_profile),
+            )
         injected.append("bluesky bridge")
     if build_profile.bluesky_web is not None:
-        _inject_bluesky_web(build_profile.bluesky_web, project_path)
+        with step("bluesky_web", "bluesky_web"):
+            _inject_bluesky_web(build_profile.bluesky_web, project_path)
         injected.append("bluesky web")
     if build_profile.optimizer is not None:
-        _inject_optimizer(build_profile.optimizer, project_path)
+        with step("optimizer", "optimizer"):
+            _inject_optimizer(build_profile.optimizer, project_path)
         injected.append("optimizer")
     if build_profile.optimizer_web is not None:
-        _inject_optimizer_web(build_profile.optimizer_web, project_path)
+        with step("optimizer_web", "optimizer_web"):
+            _inject_optimizer_web(build_profile.optimizer_web, project_path)
         injected.append("optimizer web")
     if build_profile.virtual_accelerator is not None:
-        _inject_va(build_profile.virtual_accelerator, project_path)
+        with step("virtual_accelerator", "virtual_accelerator"):
+            _inject_va(build_profile.virtual_accelerator, project_path)
         injected.append("virtual accelerator")
     # Must follow the VA injector: the recorder's compose template gates its
     # image source, startup ordering and Channel Access addressing on
@@ -5779,22 +6018,28 @@ def _inject_services(
     # overrides, which an attached project also gets (see
     # va_archiver_config_overrides).
     if build_profile.va_archiver is not None:
-        _inject_va_archiver(build_profile.va_archiver, project_path)
+        with step("va_archiver", "va_archiver"):
+            _inject_va_archiver(build_profile.va_archiver, project_path)
         injected.append("archiver store")
     # Follows the config rather than a profile block: channel_directory.fleet.
-    if _inject_server_fleet(project_path):
+    with step("server_fleet"):
+        fleet = _inject_server_fleet(project_path)
+    if fleet:
         injected.append("server fleet")
     # Must follow the VA injector, for the recorder's reason: the solver runs
     # the VA image and is wired only beside a deployed virtual accelerator.
     declares_engines = build_profile.virtual_accelerator is not None and _declares_engines(
         build_profile, profile_dir
     )
-    if _inject_model_solver(project_path, declares_engines=declares_engines):
+    with step("model_solver"):
+        solver = _inject_model_solver(project_path, declares_engines=declares_engines)
+    if solver:
         injected.append("model solver")
 
-    _declare_bundled_host_bindings(
-        project_path, profile_dir, {**(build_profile.services or {}), **app_services}
-    )
+    with step("host_bindings"):
+        _declare_bundled_host_bindings(
+            project_path, profile_dir, {**(build_profile.services or {}), **app_services}
+        )
     return injected
 
 

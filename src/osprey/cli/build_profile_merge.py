@@ -43,6 +43,7 @@ from .build_profile_presets import (
     resolve_service_template,
     resolve_triggers_path,
 )
+from .build_sources import ConfigProvenance, ProfileLayer
 from .derived_keys import derived_key_errors
 from .profile_root import resolve_profile_root, symlink_escapes
 
@@ -419,6 +420,22 @@ def _apply_exclude(
             merged[list_field] = [item for item in selecting if item not in qualified_removal]
 
 
+def _apply_exclude_recorded(
+    merged: dict[str, Any],
+    exclude: Any,
+    *,
+    artifacts: set[str] | None,
+    shadow_candidates: set[str] | None,
+    provenance: ConfigProvenance | None,
+    layers: Sequence[ProfileLayer],
+) -> None:
+    """:func:`_apply_exclude`, recording with *provenance* the *layers* that took entries out."""
+    before = None if provenance is None else provenance.snapshot(merged)
+    _apply_exclude(merged, exclude, artifacts=artifacts, shadow_candidates=shadow_candidates)
+    if provenance is not None and before is not None:
+        provenance.exclusion(before, merged, layers)
+
+
 def _resolve_extends(
     raw: dict[str, Any],
     profile_path: Path,
@@ -428,6 +445,8 @@ def _resolve_extends(
     shadow_candidates: set[str] | None = None,
     preset_lineage: list[str] | None = None,
     local_bases: list[Path] | None = None,
+    provenance: ConfigProvenance | None = None,
+    provenance_layers: Sequence[ProfileLayer] | None = None,
 ) -> dict[str, Any]:
     """Resolve ``extends`` chain, returning a fully merged raw YAML dict.
 
@@ -443,6 +462,12 @@ def _resolve_extends(
             nearest layer first, mutated in place. ``None`` skips recording.
         local_bases: List collecting the non-preset files the chain extends,
             nearest layer first, mutated in place. ``None`` skips recording.
+        provenance: Accumulator recording where each ``config:`` leaf and
+            top-level field of the result came from. ``None`` skips recording.
+        provenance_layers: The documents *raw* was merged from, in merge
+            order, when it is more than the file at *profile_path* (a root
+            with its host-variant overlays laid over it, or a bundled preset).
+            Read only with *provenance*.
 
     Returns:
         Merged raw dict with ``extends`` consumed.
@@ -459,8 +484,18 @@ def _resolve_extends(
         raise BuildProfileError(f"Circular extends detected: {cycle}")
     chain.append(resolved)
 
+    layers: Sequence[ProfileLayer] = ()
+    if provenance is not None:
+        layers = (
+            provenance_layers
+            if provenance_layers is not None
+            else (ProfileLayer(raw, path=profile_path),)
+        )
+
     extends_value = raw.pop("extends", None)
     if extends_value is None:
+        if provenance is not None:
+            provenance.merge(None, raw, layers)
         # No base to subtract from — ``exclude`` here can only touch this file's
         # own declarations, which is an author mistake. Apply-to-self (a no-op in
         # practice) and log so it's discoverable, matching the recursive path's
@@ -472,8 +507,13 @@ def _resolve_extends(
                 "affect its own declarations (no inherited entries to remove).",
                 resolved,
             )
-            _apply_exclude(
-                raw, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
+            _apply_exclude_recorded(
+                raw,
+                exclude_value,
+                artifacts=artifacts,
+                shadow_candidates=shadow_candidates,
+                provenance=provenance,
+                layers=layers,
             )
         return raw
 
@@ -528,18 +568,61 @@ def _resolve_extends(
         shadow_candidates=shadow_candidates,
         preset_lineage=preset_lineage,
         local_bases=local_bases,
+        provenance=provenance,
+        provenance_layers=None
+        if provenance is None
+        else (_base_layer(base_raw, base_path, preset_path),),
     )
 
     merged = _deep_merge(base_raw, raw)
+    if provenance is not None:
+        provenance.merge(provenance.snapshot(base_raw), merged, layers)
     # Apply this layer's ``exclude`` to the merged result and consume it. The
     # recursively-resolved ``base_raw`` has already had its own ``exclude``
     # popped, so the only ``exclude`` present here is this layer's own.
     exclude_value = merged.pop("exclude", None)
     if exclude_value is not None:
-        _apply_exclude(
-            merged, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
+        _apply_exclude_recorded(
+            merged,
+            exclude_value,
+            artifacts=artifacts,
+            shadow_candidates=shadow_candidates,
+            provenance=provenance,
+            layers=layers,
         )
     return merged
+
+
+def parsed_config_path(path: tuple[str, ...]) -> tuple[str, ...]:
+    """The ``config:`` path a spelling is read under once the document is parsed.
+
+    The parse point renames the retired write-posture leaves to
+    ``control_system.writes`` and the retired roster keys to their tier
+    spellings; every other path, and every key the parse drops, keeps its
+    spelling. The line reader (:func:`~osprey.cli.build_sources.profile_lines`)
+    maps each key it reads through this, so a leaf the parse renamed names the
+    line of the spelling it was renamed from.
+
+    Args:
+        path: A folded ``config:`` path, as segments.
+    """
+    from .build_profile_document import RETIRED_DEFAULT_TIER_KEY, RETIRED_TIER_KEY
+
+    if path and path[0] == _CONTROL_SYSTEM_SECTION and path[-1] == _document.RETIRED_WRITES_LEAF:
+        return (_CONTROL_SYSTEM_SECTION, _document.WRITES_KEY_LEAF)
+    if path[:2] == ("modules", "web_terminals"):
+        if path[-1] == RETIRED_DEFAULT_TIER_KEY:
+            return (*path[:-1], "default_tier")
+        if path[-1] == RETIRED_TIER_KEY and "roles" in path:
+            return (*path[:-1], "tier")
+    return path
+
+
+def _base_layer(document: dict[str, Any], path: Path, preset_path: Path | None) -> ProfileLayer:
+    """The provenance layer of an ``extends`` base: a bundled preset by name, else its file."""
+    if preset_path is not None:
+        return ProfileLayer(document, preset=preset_path.stem)
+    return ProfileLayer(document, path=path)
 
 
 def merge_layer_delta(
@@ -548,6 +631,8 @@ def merge_layer_delta(
     *,
     artifacts: set[str] | None = None,
     shadow_candidates: set[str] | None = None,
+    provenance: ConfigProvenance | None = None,
+    provenance_layer: ProfileLayer | None = None,
 ) -> dict[str, Any]:
     """Merge a layer over its resolved root profile.
 
@@ -566,16 +651,31 @@ def merge_layer_delta(
             mutated in place. ``None`` skips recording.
         shadow_candidates: Set collecting the delta's bare library-selection
             exclusions, mutated in place. ``None`` skips recording.
+        provenance: Accumulator recording where each leaf of the result came
+            from. ``None`` skips recording.
+        provenance_layer: The delta's provenance layer, naming its file; an
+            in-memory delta (``derived:layer``) when not given. Read only with
+            *provenance*.
 
     Returns:
         A new merged dict; neither argument is mutated.
     """
+    layers: tuple[ProfileLayer, ...] = ()
+    if provenance is not None:
+        layers = (provenance_layer or ProfileLayer(delta, step="layer"),)
     delta = dict(delta)
     exclude_value = delta.pop("exclude", None)
     merged = _deep_merge(root_resolved, delta)
+    if provenance is not None:
+        provenance.merge(provenance.snapshot(root_resolved), merged, layers)
     if exclude_value is not None:
-        _apply_exclude(
-            merged, exclude_value, artifacts=artifacts, shadow_candidates=shadow_candidates
+        _apply_exclude_recorded(
+            merged,
+            exclude_value,
+            artifacts=artifacts,
+            shadow_candidates=shadow_candidates,
+            provenance=provenance,
+            layers=layers,
         )
     return merged
 
@@ -806,8 +906,14 @@ def _strip_attachment(layer: dict[str, Any]) -> dict[str, Any]:
     return stripped
 
 
-def _attach(merged: dict[str, Any]) -> dict[str, Any]:
-    """Set the attachment facts every login render carries."""
+def _attach(
+    merged: dict[str, Any], *, provenance: ConfigProvenance | None = None
+) -> dict[str, Any]:
+    """Set the attachment facts every login render carries.
+
+    With *provenance*, the facts it sets are recorded as ``derived:attachment``.
+    """
+    before = None if provenance is None else provenance.snapshot(merged)
     attached = dict(merged)
     for key, forced in _ATTACHMENT_FACTS:
         attached[key] = forced.copy() if isinstance(forced, dict) else forced
@@ -819,6 +925,8 @@ def _attach(merged: dict[str, Any]) -> dict[str, Any]:
     )
     config[_WEB_TERMINALS_ENABLED] = False
     attached["config"] = config
+    if provenance is not None and before is not None:
+        provenance.derive(before, attached, "attachment", forced=(_WEB_TERMINALS_ENABLED,))
     return attached
 
 
@@ -1212,7 +1320,12 @@ def _without_null_model(layer: dict[str, Any]) -> dict[str, Any]:
 
 
 def compose_own_render(
-    host: dict[str, Any], login: dict[str, Any], *, shared: bool
+    host: dict[str, Any],
+    login: dict[str, Any],
+    *,
+    shared: bool,
+    provenance: ConfigProvenance | None = None,
+    provenance_layer: ProfileLayer | None = None,
 ) -> dict[str, Any]:
     """Compose a ``lists: own`` login's render from its host and its file.
 
@@ -1247,6 +1360,12 @@ def compose_own_render(
         host: The host's resolved root profile.
         login: The login file's document, unresolved.
         shared: Whether the host's ``shared:`` names the login.
+        provenance: Accumulator recording where each leaf of the render came
+            from: the login's file for what it spells, the host's sources for
+            the facts it keeps. ``None`` skips recording.
+        provenance_layer: The login's provenance layer, naming its file; an
+            in-memory login (``derived:login``) when not given. Read only with
+            *provenance*.
 
     Returns:
         The composed render, before it is sealed or the attachment facts are set.
@@ -1292,10 +1411,14 @@ def compose_own_render(
             or (shared and (_is_write_switch(path) or _is_edit_door_switch(path)))
         ),
     )
-    render["config"] = _deep_merge(
-        _without_host_hook_wiring(_flatten_section(host_facts, _CLAUDE_CODE_SECTION)),
-        _flatten_section(login_config, _CLAUDE_CODE_SECTION),
-    )
+    facts = _without_host_hook_wiring(_flatten_section(host_facts, _CLAUDE_CODE_SECTION))
+    render["config"] = _deep_merge(facts, _flatten_section(login_config, _CLAUDE_CODE_SECTION))
+    if provenance is not None:
+        provenance.merge(
+            provenance.snapshot({**host, "config": facts}),
+            render,
+            (provenance_layer or ProfileLayer(login, step="login"),),
+        )
     return render
 
 
@@ -1371,6 +1494,30 @@ def seal_login_render(render: dict[str, Any], seal: RenderSeal) -> dict[str, Any
     if findings:
         raise BuildProfileError(f"{seal.login_rel}: {findings[0].message}")
     return render
+
+
+def seal_recorded(
+    render: dict[str, Any], seal: RenderSeal, provenance: ConfigProvenance | None
+) -> dict[str, Any]:
+    """:func:`seal_login_render`, recording what the seal sets as ``derived:login-seal``.
+
+    A shared login's write pin and closed doors are recorded whatever they held
+    before, since the seal sets them regardless; everything else the seal
+    changed is recorded where it changed. With no *provenance*, exactly
+    :func:`seal_login_render`.
+    """
+    if provenance is None:
+        return seal_login_render(render, seal)
+    before = provenance.snapshot(render)
+    sealed = seal_login_render(render, seal)
+    forced: tuple[str, ...] = ()
+    if seal.shared:
+        from osprey.deployment.web_terminals.roster import DEPLOYMENT_EDIT_DOORS
+        from osprey_connectors.types import WRITES_KEY
+
+        forced = (WRITES_KEY, *(door.key for door in DEPLOYMENT_EDIT_DOORS))
+    provenance.derive(before, sealed, "login-seal", forced=forced)
+    return sealed
 
 
 # ── Today's write posture beside the tier's ─────────────────────────────────
@@ -1677,6 +1824,7 @@ def render_document(
     host_chain: Sequence[Path] = (),
     layer_path: Path | None = None,
     warn: bool = True,
+    provenance: ConfigProvenance | None = None,
 ) -> dict[str, Any]:
     """The profile document one login renders from.
 
@@ -1714,6 +1862,9 @@ def render_document(
             holding no files passes neither, and the check is skipped.
         layer_path: The layer's file.
         warn: Whether :func:`judge_retired_posture` logs its warnings.
+        provenance: Accumulator, already holding the host's sources, that
+            records the login's merge or composition and its seal. ``None``
+            skips recording.
 
     Returns:
         The rendered document, before the attachment facts are set.
@@ -1727,27 +1878,48 @@ def render_document(
     """
     seal = RenderSeal.of(host_resolved, layer_rel)
     shared = seal.shared
+
+    def login_layer(document: dict[str, Any]) -> ProfileLayer | None:
+        if provenance is None:
+            return None
+        if layer_path is not None:
+            return ProfileLayer(document, path=layer_path)
+        return ProfileLayer(document, step="login")
+
     if legacy:
+        stripped = _strip_attachment(layer)
         rendered = merge_layer_delta(
             host_resolved,
-            _strip_attachment(layer),
+            stripped,
             artifacts=artifacts,
             shadow_candidates=shadow_candidates,
+            provenance=provenance,
+            provenance_layer=login_layer(stripped),
         )
     else:
         _refuse_unlisted_selection(host_resolved, layer, layer_rel)
         _refuse_login_image_platform(layer, layer_rel)
         if layer.get(LISTS_KEY) == LISTS_OWN:
-            rendered = compose_own_render(host_resolved, layer, shared=shared)
+            rendered = compose_own_render(
+                host_resolved,
+                layer,
+                shared=shared,
+                provenance=provenance,
+                provenance_layer=login_layer(layer),
+            )
         else:
-            rendered = _deep_merge(host_resolved, _without_null_model(layer))
+            login = _without_null_model(layer)
+            rendered = _deep_merge(host_resolved, login)
+            merged_layer = login_layer(login)
+            if provenance is not None and merged_layer is not None:
+                provenance.merge(provenance.snapshot(host_resolved), rendered, (merged_layer,))
     if shared:
         login_config = layer.get("config")
         _judge_shared_posture(
             login_config if isinstance(login_config, dict) else {}, layer_rel, layer_path
         )
     if shared or not legacy:
-        rendered = seal_login_render(rendered, seal)
+        rendered = seal_recorded(rendered, seal, provenance)
     if not shared:
         origin_paths = [*host_chain, *([layer_path] if layer_path is not None else [])]
         judge_retired_posture(
@@ -1809,6 +1981,8 @@ def resolve_profile_document(
     *,
     warn: bool = True,
     root_overlays: Sequence[dict[str, Any]] = (),
+    root_overlay_paths: Sequence[Path] = (),
+    provenance: ConfigProvenance | None = None,
 ) -> ResolvedProfileDocument:
     """Resolve a profile document, following the implicit render merge.
 
@@ -1840,6 +2014,12 @@ def resolve_profile_document(
             variant only through the root it merges over, and the layer-file
             refusals judge what the layer file itself spells, never what the
             host's variant said.
+        root_overlay_paths: The files *root_overlays* were read from, in the
+            same order, for *provenance* to name; an overlay without one is
+            recorded as ``derived:overlay``.
+        provenance: Accumulator recording where each ``config:`` leaf and
+            top-level field of the resolved document came from, through every
+            merge step. ``None`` skips recording.
 
     Returns:
         The resolved document and its anchor.
@@ -1881,7 +2061,24 @@ def resolve_profile_document(
             seal,
         )
 
+    def root_layers(document: dict[str, Any], path: Path) -> tuple[ProfileLayer, ...] | None:
+        """The provenance layers of a root and the host-variant overlays laid over it."""
+        if provenance is None:
+            return None
+        overlay_paths: list[Path | None] = [*root_overlay_paths]
+        overlay_paths += [None] * (len(root_overlays) - len(overlay_paths))
+        return (
+            ProfileLayer(document, path=path),
+            *(
+                ProfileLayer(overlay, path=overlay_path)
+                if overlay_path is not None
+                else ProfileLayer(overlay, step="overlay")
+                for overlay, overlay_path in zip(root_overlays, overlay_paths, strict=False)
+            ),
+        )
+
     if not is_layer:
+        layers = root_layers(normalized, profile_path)
         for overlay in root_overlays:
             normalized = _deep_merge(normalized, overlay)
         chain: list[Path] = []
@@ -1893,6 +2090,8 @@ def resolve_profile_document(
             shadow_candidates=shadowed,
             preset_lineage=lineage,
             local_bases=local_bases,
+            provenance=provenance,
+            provenance_layers=layers,
         )
         judge_retired_posture(
             resolved.get("config"),
@@ -1938,6 +2137,7 @@ def resolve_profile_document(
     root_raw = _read_profile_document(root_path)
     if not isinstance(root_raw, dict):
         raise BuildProfileError(f"Profile root must be a YAML mapping: {root_path}")
+    host_layers = root_layers(root_raw, root_path)
     for overlay in root_overlays:
         root_raw = _deep_merge(root_raw, overlay)
     host_chain: list[Path] = []
@@ -1949,6 +2149,8 @@ def resolve_profile_document(
         shadow_candidates=shadowed,
         preset_lineage=lineage,
         local_bases=local_bases,
+        provenance=provenance,
+        provenance_layers=host_layers,
     )
     _refuse_root_lists(root_resolved, str(root_path))
     # The delta goes into the merge unresolved on purpose: it carries no
@@ -1966,7 +2168,9 @@ def resolve_profile_document(
             host_chain=host_chain[::-1],
             layer_path=Path(profile_path),
             warn=warn,
-        )
+            provenance=provenance,
+        ),
+        provenance=provenance,
     )
     from .build_profile_load import render_served_models_error
 

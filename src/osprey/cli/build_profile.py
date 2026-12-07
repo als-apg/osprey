@@ -22,6 +22,8 @@ one per concern:
 - :mod:`osprey.cli.build_profile_resolve` — the multi-source resolution the
   ``build`` command calls: preset or file, plus host-variant overlays and
   ``--set`` edits.
+- :mod:`osprey.cli.build_sources` — the provenance accumulator resolution
+  records each ``config:`` leaf's sources into.
 
 This module holds no logic of its own. The names those modules export are
 re-exported below so ``from osprey.cli.build_profile import <helper>`` keeps
@@ -76,6 +78,7 @@ from .build_profile_schema import (
     TeamsBridgeProfileConfig,
     VAConfig,
 )
+from .build_sources import ConfigProvenance
 
 __all__ = [
     "EXTENDS_OVERRIDE_REFUSAL",
@@ -84,6 +87,7 @@ __all__ = [
     "BlueskyExternalConfig",
     "BlueskyWebConfig",
     "BuildProfile",
+    "ConfigProvenance",
     "DispatchConfig",
     "EnvConfig",
     "EnvironmentConfig",

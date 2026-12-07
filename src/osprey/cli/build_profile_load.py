@@ -16,6 +16,7 @@ assembled its own raw dict.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import logging
 import re
@@ -106,6 +107,7 @@ from .build_profile_schema import (
     TeamsBridgeProfileConfig,
     VAConfig,
 )
+from .build_sources import ConfigProvenance
 from .profile_root import ProfileKind, resolve_profile_root
 
 
@@ -128,6 +130,9 @@ class LoadedProfile:
             line edits folded in, with the files the chain read. It is what
             the protected-path emitter reads, because the parsed model drops
             the ``config:`` spellings and the extends files it needs.
+        provenance: Where each ``config:`` leaf and top-level field of
+            ``document`` came from, anchored at ``profile_dir``; ``None`` when
+            resolution was not asked to record it.
     """
 
     profile: BuildProfile
@@ -135,6 +140,7 @@ class LoadedProfile:
     document: ResolvedProfileDocument
     is_layer: bool = False
     excluded_artifacts: frozenset[str] = field(default_factory=frozenset)
+    provenance: ConfigProvenance | None = None
 
 
 def layer_file_label(path: Path) -> str:
@@ -157,7 +163,7 @@ def load_profile(path: Path) -> BuildProfile:
     return load_profile_document(path).profile
 
 
-def load_profile_document(path: Path) -> LoadedProfile:
+def load_profile_document(path: Path, *, track_provenance: bool = False) -> LoadedProfile:
     """Load a build profile, keeping what resolution derived alongside it.
 
     :func:`load_profile` is the answer to "what does this profile say"; this is
@@ -170,6 +176,8 @@ def load_profile_document(path: Path) -> LoadedProfile:
 
     Args:
         path: Path to the profile YAML file.
+        track_provenance: Record where each ``config:`` leaf and top-level
+            field came from (:attr:`LoadedProfile.provenance`).
 
     Returns:
         The parsed, validated profile with its root and exclusion record.
@@ -189,7 +197,11 @@ def load_profile_document(path: Path) -> LoadedProfile:
     if kind.is_layer:
         reject_unknown_kind_keys(raw, kind, layer_file_label(path))
 
-    document = resolve_profile_document(raw, path)
+    provenance = ConfigProvenance() if track_provenance else None
+    document = resolve_profile_document(raw, path, provenance=provenance)
+    if provenance is not None:
+        provenance.root = document.root_dir
+        provenance.settle(record_shorthand_folds(document.raw, provenance))
 
     profile = _parse_profile(document.raw)
     # Resolution consumed the preset-side `app_template:` on the way through, so
@@ -205,7 +217,32 @@ def load_profile_document(path: Path) -> LoadedProfile:
         document=document,
         is_layer=document.is_layer,
         excluded_artifacts=document.excluded_artifacts,
+        provenance=provenance,
     )
+
+
+def record_shorthand_folds(raw: dict[str, Any], provenance: ConfigProvenance) -> dict[str, Any]:
+    """Record the ``config:`` leaves the top-level shorthands fold into, on a copy.
+
+    The ``connector:`` and ``port_base:`` shorthands are folded into the
+    ``config:`` keys they stand for (:func:`_apply_connector_shorthand`,
+    :func:`_apply_port_base_shorthand`); each leaf a fold sets takes the line
+    of the shorthand that set it. *raw* itself is left as it is.
+
+    Returns:
+        The folded copy.
+
+    Raises:
+        BuildProfileError: Whatever the folds raise.
+    """
+    folded = copy.deepcopy(raw)
+    before = provenance.snapshot(folded)
+    _apply_connector_shorthand(folded)
+    provenance.shorthand(before, folded, CONNECTOR_PROFILE_KEY)
+    before = provenance.snapshot(folded)
+    _apply_port_base_shorthand(folded)
+    provenance.shorthand(before, folded, PORT_BASE_PROFILE_KEY)
+    return folded
 
 
 # Minimum OSPREY release that understands the current profile schema — the one

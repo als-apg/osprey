@@ -56,6 +56,7 @@ from .build_profile_load import (
     _apply_connector_shorthand,
     _apply_port_base_shorthand,
     _parse_profile,
+    record_shorthand_folds,
 )
 from .build_profile_merge import (
     ResolvedProfileDocument,
@@ -63,10 +64,11 @@ from .build_profile_merge import (
     _resolve_extends,
     refuse_inputs_outside_repository,
     resolve_profile_document,
-    seal_login_render,
+    seal_recorded,
 )
 from .build_profile_model import BuildProfile
 from .build_profile_presets import _load_preset_raw
+from .build_sources import ConfigProvenance, ProfileLayer, config_leaves
 
 logger = get_logger("build")
 
@@ -400,7 +402,12 @@ def cli_edit_layer(set_pairs: tuple[str, ...]) -> dict[str, Any]:
     return _apply_port_base_shorthand(_apply_connector_shorthand(layer))
 
 
-def apply_cli_edits(resolved: dict[str, Any], set_pairs: tuple[str, ...]) -> dict[str, Any]:
+def apply_cli_edits(
+    resolved: dict[str, Any],
+    set_pairs: tuple[str, ...],
+    *,
+    provenance: ConfigProvenance | None = None,
+) -> dict[str, Any]:
     """Apply ``--set`` pairs to a resolved raw profile, replacing at each key.
 
     A ``--set`` pair is an edit of the profile — the edit ``osprey set`` makes
@@ -431,17 +438,26 @@ def apply_cli_edits(resolved: dict[str, Any], set_pairs: tuple[str, ...]) -> dic
     Args:
         resolved: The profile as resolved so far, ``extends`` already applied.
         set_pairs: ``--set KEY=VALUE`` pairs.
+        provenance: Accumulator recording the leaves a shorthand fold sets
+            (under the shorthand's line) and the leaves an edit states (as
+            ``derived:set``). ``None`` skips recording.
 
     Raises:
         BuildProfileError: Whatever :func:`cli_edit_layer` raises.
     """
+    if provenance is not None:
+        record_shorthand_folds(resolved, provenance)
     folded = _apply_port_base_shorthand(_apply_connector_shorthand(resolved))
     if not set_pairs:
         return folded
     layer = cli_edit_layer(set_pairs)
     stated = _stated_config_paths(layer)
+    before = None if provenance is None else provenance.snapshot(folded)
     claimed = _drop_shadowed_config_keys(folded, stated)
-    return _replace_leaves(_release_stated_keys(claimed, stated), _flatten_override_layer(layer))
+    edited = _replace_leaves(_release_stated_keys(claimed, stated), _flatten_override_layer(layer))
+    if provenance is not None and before is not None:
+        provenance.derive(before, edited, "set", forced=config_leaves(layer.get("config")))
+    return edited
 
 
 def _release_stated_keys(raw: dict[str, Any], stated: list[tuple[str, ...]]) -> dict[str, Any]:
@@ -529,6 +545,8 @@ def resolve_build_document(
     preset: str | None,
     overlays: tuple[Path, ...] = (),
     set_pairs: tuple[str, ...] = (),
+    *,
+    track_provenance: bool = False,
 ) -> LoadedProfile:
     """Resolve a build profile from a preset or a file, plus overlays and edits.
 
@@ -552,6 +570,11 @@ def resolve_build_document(
     Returning the record rather than a widening tuple is what keeps the next
     thing resolution learns from breaking every callsite.
 
+    With *track_provenance*, every merge step records where each ``config:``
+    leaf and top-level field came from, and the record rides on the result
+    (:attr:`~osprey.cli.build_profile_load.LoadedProfile.provenance`), its
+    file sources relative to the profile root.
+
     Returns:
         The parsed, validated profile with its root and exclusion record.
 
@@ -573,11 +596,19 @@ def resolve_build_document(
     # that still says which packaged data bundle its tree is from, now that the
     # preset-side `app_template:` is consumed during resolution.
     inherited_preset: str | None = None
+    provenance = ConfigProvenance() if track_provenance else None
 
     if preset is not None:
         raw, base_anchor = _load_preset_raw(preset)
         profile_dir = base_anchor.parent
-        raw = _resolve_extends(raw, base_anchor)
+        raw = _resolve_extends(
+            raw,
+            base_anchor,
+            provenance=provenance,
+            provenance_layers=(
+                None if provenance is None else (ProfileLayer(raw, preset=base_anchor.stem),)
+            ),
+        )
         # In preset mode the named preset IS the nearest one; what it extends is
         # followed from there by `preset_data_bundle`.
         inherited_preset = preset
@@ -585,7 +616,7 @@ def resolve_build_document(
         # the list the profile then holds rather than one more layer for the
         # inheritance merge to union with the preset's, and a subtree it names
         # outranks the deeper keys the preset or a parent spells beneath.
-        raw = apply_cli_edits(raw, set_pairs)
+        raw = apply_cli_edits(raw, set_pairs, provenance=provenance)
         # A preset has no file of its own in the deployment and reads no
         # extends file there, so its resolved document is the raw mapping
         # anchored at the package directory.
@@ -603,11 +634,9 @@ def resolve_build_document(
         raw = _read_profile_document(profile_path)
         if not isinstance(raw, dict):
             raise BuildProfileError(f"Profile must be a YAML mapping, got {type(raw).__name__}")
-        read_overlays = [
-            overlay
-            for overlay in (_read_overlay(overlay_path) for overlay_path in overlays)
-            if overlay is not None
-        ]
+        read = [(_read_overlay(overlay_path), overlay_path) for overlay_path in overlays]
+        read_overlays = [overlay for overlay, _path in read if overlay is not None]
+        overlay_paths = [path for overlay, path in read if overlay is not None]
         # Resolution goes through the one call that decides what a profile file
         # *means* — the same one the loader and the content hash make. A file
         # under `tiers/` is a delta merged over the `profile.yml` beside it
@@ -618,7 +647,11 @@ def resolve_build_document(
         # login sees it through the deployment it merges over and is
         # never refused for a key only the variant spells.
         document = resolve_profile_document(
-            raw, profile_path.resolve(), root_overlays=read_overlays
+            raw,
+            profile_path.resolve(),
+            root_overlays=read_overlays,
+            root_overlay_paths=overlay_paths,
+            provenance=provenance,
         )
         raw, profile_dir = document.raw, document.root_dir
         is_layer = document.is_layer
@@ -628,7 +661,7 @@ def resolve_build_document(
         # file, its variant overlay, an extends parent, a render base, all
         # merged — because only here does the whole picture an edit outranks
         # exist: every literal dotted key any layer contributes.
-        raw = apply_cli_edits(raw, set_pairs)
+        raw = apply_cli_edits(raw, set_pairs, provenance=provenance)
         if set_pairs and not is_layer:
             # An edit may not spell on the root what the file may not.
             _refuse_root_lists(raw, str(profile_path))
@@ -636,11 +669,15 @@ def resolve_build_document(
         # again: no edit drops a host guard, and none arms a shared login or
         # opens a deployment-edit door on it.
         if document.seal is not None and set_pairs:
-            raw = seal_login_render(raw, document.seal)
+            raw = seal_recorded(raw, document.seal, provenance)
         # Checked on the edited document, so a `--set` edit cannot name an
         # input the repository does not hold.
         document = dataclasses.replace(document, raw=raw)
         refuse_inputs_outside_repository(document)
+
+    if provenance is not None:
+        provenance.root = profile_dir
+        provenance.settle(raw)
 
     profile = _parse_profile(raw)
     profile.inherited_preset = inherited_preset
@@ -651,6 +688,7 @@ def resolve_build_document(
         document=document,
         is_layer=is_layer,
         excluded_artifacts=excluded_artifacts,
+        provenance=provenance,
     )
 
 
