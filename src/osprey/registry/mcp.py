@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey import bluesky_tool_names as bsky
+from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT, POSTURE_ENV_VAR
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.phoebus_agent_access import DRIVE_TOOL, READ, READ_WRITE, SERVER_TEMPLATE
@@ -176,6 +177,30 @@ class ServerDefinition:
 # Hook helpers (reduce repetition in FRAMEWORK_SERVERS)
 # ---------------------------------------------------------------------------
 
+_HOOK_CATALOG = BuildArtifactCatalog.default()
+
+
+def _hook_command(name: str) -> str:
+    """The command that runs the catalog hook ``name`` from the project root.
+
+    The script path is the catalog row's ``output_path``, the same path the
+    build renders the hook to, so a rule cannot name a script the build does
+    not write.
+
+    Args:
+        name: Canonical catalog name, e.g. ``"hooks/approval"``.
+
+    Returns:
+        ``python3 "$CLAUDE_PROJECT_DIR/<output_path>"``.
+
+    Raises:
+        KeyError: ``name`` is not a catalog row.
+    """
+    artifact = _HOOK_CATALOG.get(name)
+    if artifact is None:
+        raise KeyError(f"no build artifact named {name!r}")
+    return f'python3 "$CLAUDE_PROJECT_DIR/{artifact.output_path}"'
+
 
 def _approval_entry(timeout: int) -> HookEntry:
     """An approval hook entry whose preview budget is its harness timeout.
@@ -194,9 +219,7 @@ def _approval_entry(timeout: int) -> HookEntry:
         number as its ``HookEntry.timeout``.
     """
     return HookEntry(
-        command=(
-            f'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py" --budget {timeout}'
-        ),
+        command=f"{_hook_command('hooks/approval')} --budget {timeout}",
         timeout=timeout,
     )
 
@@ -208,19 +231,19 @@ _APPROVAL = _approval_entry(5)
 #: hook already holds and keeps the default.
 _APPROVAL_PREFLIGHT = _approval_entry(30)
 _WRITES_CHECK = HookEntry(
-    command='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_writes_check.py"',
+    command=_hook_command("hooks/writes-check"),
     timeout=5,
 )
 _LIMITS = HookEntry(
-    command='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_limits.py"',
+    command=_hook_command("hooks/limits"),
     timeout=10,
 )
 _ERROR_GUIDANCE = HookEntry(
-    command='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_error_guidance.py"',
+    command=_hook_command("hooks/error-guidance"),
     timeout=5,
 )
 _CF_FEEDBACK = HookEntry(
-    command='python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_cf_feedback_capture.py"',
+    command=_hook_command("hooks/cf-feedback-capture"),
     timeout=10,
 )
 

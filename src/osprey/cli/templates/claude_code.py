@@ -1089,6 +1089,16 @@ def _policy_unit_of(tool: str, units: dict[str, tuple[str, frozenset[str]]]) -> 
     )
 
 
+def framework_agent_names() -> list[str]:
+    """Names of the framework agents, read from the catalog's ``agents/*`` rows."""
+    prefix = "agents/"
+    return sorted(
+        name.removeprefix(prefix)
+        for name in BuildArtifactCatalog.default().all_names()
+        if name.startswith(prefix)
+    )
+
+
 def build_claude_code_context(
     template_root: Path,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
     jinja_env,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
@@ -1271,6 +1281,9 @@ def build_claude_code_context(
 
     ctx["enabled_servers"] = {s["name"] for s in ctx["servers"] if s["enabled"]}
     ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
+    # The agents CLAUDE.md introduces in prose of their own: every catalog
+    # `agents/<name>` row. The generic roster loop lists only the rest.
+    ctx["framework_agent_names"] = framework_agent_names()
 
     # Read/write-mixed tools of THIS render, fully qualified, computed here
     # rather than in a template: this is the first point where both halves are
@@ -1911,11 +1924,31 @@ _FRAMEWORK_EVENT_HOOKS: tuple[tuple[str, str | None, tuple[tuple[str, int], ...]
     ("StopFailure", None, (("turn-state", 3), ("approval", 5))),
 )
 
+
+def _hook_output_path(short_name: str) -> str:
+    """Where the build writes a framework hook, as its catalog row places it.
+
+    Args:
+        short_name: The profile-facing short name (``approval``, ``edit-guard``).
+
+    Returns:
+        The row's ``output_path``, relative to the project root.
+
+    Raises:
+        LookupError: The catalog has no ``hooks/<short_name>`` row.
+    """
+    name = f"hooks/{short_name}"
+    artifact = BuildArtifactCatalog.default().get(name)
+    if artifact is None:
+        raise LookupError(f"the build catalog has no {name!r} row")
+    return artifact.output_path
+
+
 #: The hook that hands each prompt to the deployment's watchdogs. It follows the
 #: ``watchdogs:`` block, not the profile's ``hooks:`` list (see
 #: :func:`watchdog_hook_selection`).
 WATCHDOG_TRIGGER_HOOK = "watchdog-trigger"
-_WATCHDOG_TRIGGER_OUTPUT = ".claude/hooks/osprey_watchdog_trigger.py"
+_WATCHDOG_TRIGGER_OUTPUT = _hook_output_path(WATCHDOG_TRIGGER_HOOK)
 
 #: The hooks that stand between the agent and a control-system write: the kill
 #: switch, the human gate and the per-channel limits. A deployment that arms
@@ -1969,7 +2002,7 @@ def watchdog_hook_selection(hooks: Iterable[str], watching: bool) -> list[str]:
 #: ``claude_code.permissions.remove_deny``, not the profile's ``hooks:`` list
 #: (see :func:`edit_guard_hook_selection`).
 EDIT_GUARD_HOOK = "edit-guard"
-_EDIT_GUARD_OUTPUT = ".claude/hooks/osprey_edit_guard.py"
+_EDIT_GUARD_OUTPUT = _hook_output_path(EDIT_GUARD_HOOK)
 
 #: The tool whose lift the edit guard follows, as ``DENY_DEFAULTS`` spells it.
 _EDIT_TOOL = "Edit"
@@ -2066,7 +2099,7 @@ def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, lis
 
 #: The command the approval hook's outcome rules run. No ``--budget``: nothing
 #: is previewed after a call has run.
-_APPROVAL_OUTCOME_COMMAND = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py"'
+_APPROVAL_OUTCOME_COMMAND = f'python3 "$CLAUDE_PROJECT_DIR/{_hook_output_path("approval")}"'
 
 
 def _approval_outcome_rules(wired_servers: Iterable[dict]) -> list[dict]:

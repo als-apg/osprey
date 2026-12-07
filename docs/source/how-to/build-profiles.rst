@@ -300,6 +300,9 @@ channel:
      - the profile's own ``.env`` file and ``env:`` keys
    * - ``.osprey-manifest.json``
      - the build itself
+   * - ``settings-sources.json``
+     - the build itself: it records where each rendered ``config.yml`` key
+       came from
    * - ``data/channel_limits.json``
      - the build, from ``facility/limits.yaml``
    * - ``data/pyaml/<model>/``
@@ -1274,11 +1277,13 @@ What the build does
 9. Copy service templates and inject the profile's own services.
 10. Apply the convention directories, and register what was copied as yours.
 11. Persist ``mcp_servers:`` into ``config.yml``.
-12. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
+12. Write the sources file (``settings-sources.json``), naming where each key of
+    the finished ``config.yml`` came from.
+13. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
     ``osprey up`` compares the profile against before it starts anything.
-13. Re-render the agent artifacts against the complete config, and validate that
+14. Re-render the agent artifacts against the complete config, and validate that
     every tool an agent declares is backed by a permission.
-14. Run ``post_build`` and ``validate`` commands on the project venv, then swap
+15. Run ``post_build`` and ``validate`` commands on the project venv, then swap
     the finished render in as ``build/``.
 
 The venv is created before rendering so templates can reference the resolved
@@ -1302,6 +1307,7 @@ What gets generated
    ├── .mcp.json             # MCP server configurations
    ├── CLAUDE.md             # generated system prompt
    ├── config.yml            # config with the profile's overrides applied
+   ├── settings-sources.json # where each config.yml key came from, no values
    ├── data/                 # facility/ and web/ as the render reads them, and the facility views
    ├── _mcp_servers/         # facility server code from the profile
    └── .env.example          # every variable this deployment reads, no values
@@ -1309,6 +1315,55 @@ What gets generated
 Which built-in agents, rules, hooks and skills are installed comes from the
 ``agents:``, ``rules:``, ``hooks:`` and ``skills:`` lists in ``profile.yml``.
 Your own files come from the convention directories and are marked as yours.
+
+.. _build-settings-sources:
+
+Where each setting came from
+----------------------------
+
+``settings-sources.json`` answers, for every key of the rendered
+``config.yml``, which input set it. It holds no values — only the dotted key
+and its sources — so it is safe to share where ``config.yml`` itself is not.
+The build writes it after the last step that changes ``config.yml`` and before
+the manifest stamp, so it ships with the render it describes and the manifest
+covers it like any other file of ``build/``. A login's render carries its own.
+
+.. code-block:: json
+
+   {
+     "keys": {
+       "approval.default_policy": ["profile.yml:41"],
+       "claude_code.default_model": ["derived:model@profile.yml:3"],
+       "control_system.type": ["preset:hello-world"],
+       "python_executor.execution_timeout_seconds": ["default"]
+     },
+     "schema": 1
+   }
+
+Each key maps to a list of sources, most often one. A list setting that several
+layers added to names each contributor in merge order. A source is one of:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Source
+     - Meaning
+   * - ``<path>:<line>``
+     - The profile file and line that spell the key — ``profile.yml``, a host
+       variant, a login file or a local ``extends`` base, relative to the
+       deployment repository.
+   * - ``preset:<name>``
+     - A bundled preset, reached by name or through ``extends``.
+   * - ``derived:<step>``
+     - A build step that sets the value itself, with no profile line behind it.
+   * - ``derived:<step>@<path>:<line>``
+     - A build step that works the value out from a profile field, and the
+       line that states that field.
+   * - ``default``
+     - No input set the key; the value is the framework's own.
+
+The file is rewritten on every build. Edit the profile, never this file.
 
 
 Troubleshooting

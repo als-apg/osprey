@@ -17,8 +17,42 @@ import pytest
 
 from osprey.cli.build_profile import BuildProfile
 from osprey.cli.derived_keys import DERIVED_KEYS, derived_key_errors, is_derived_key
+from osprey.settings_registry import registry
 from osprey.utils.workspace import PROTECTED_PATHS_CONFIG_KEY
 from osprey_connectors.errors import BuildProfileError
+
+#: The derived keys and their fix phrases as the manifest must state them. The
+#: refusal text an operator reads is built from these phrases, so a manifest
+#: edit that moves a key or rewords a phrase fails here first.
+_PINNED_DERIVED_KEY_PHRASES: dict[str, str] = {
+    "project_name": "the top-level `project_name:` field sets it",
+    "project_root": "the build takes it from the repository it renders into",
+    "build_dir": "the build takes it from the repository it renders into",
+    "file_paths": "the build derives these paths from the project layout",
+    "agent_data.base_dir": "the build derives it from the project layout",
+    "protected_paths": "the build derives it from the paths the profile names",
+    "execution.environment.python": "the build derives it from the deployment's Python environment",
+    "execution.environment.packages": (
+        "the build derives it from the deployment's Python environment"
+    ),
+    "execution.environment.inherit_exclude": (
+        "the build derives it from the deployment's Python environment"
+    ),
+    "artifact_server.port": "the build derives it from `deployment.port_base`",
+    "claude_code.provider": "the top-level `provider:` field sets it",
+    "claude_code.default_model": "the top-level `model:` field sets it",
+    "logbook.composition.provider": "the top-level `provider:` field sets it",
+    "ariel.enhancement_modules.semantic_processor.provider": (
+        "the top-level `provider:` field sets it"
+    ),
+    "ariel.enhancement_modules.semantic_processor.model.model_id": (
+        "the top-level `model:` field sets it"
+    ),
+    "channel_finder.pipeline_mode": "the top-level `channel_finder_mode:` field sets it",
+    "channel_finder.pipelines": "the top-level `channel_finder_mode:` field sets it",
+    "web.default_panel": "the top-level `default_panel:` field sets it",
+    "web.presets": "the top-level `panel_presets:` field sets it",
+}
 
 
 def _nested(dotted_key: str, value: object) -> dict:
@@ -28,6 +62,25 @@ def _nested(dotted_key: str, value: object) -> dict:
         node = {segment: node}
     assert isinstance(node, dict)
     return node
+
+
+def test_the_manifest_states_the_pinned_derived_key_phrases() -> None:
+    """The manifest's derived keys and phrases are exactly the pinned record."""
+    assert dict(registry().derived_key_phrases()) == _PINNED_DERIVED_KEY_PHRASES
+
+
+def test_derived_keys_are_the_manifest_derived_keys() -> None:
+    """DERIVED_KEYS is the manifest's key set, nothing added or dropped."""
+    assert frozenset(_PINNED_DERIVED_KEY_PHRASES) == DERIVED_KEYS
+
+
+@pytest.mark.parametrize("dotted_key", sorted(_PINNED_DERIVED_KEY_PHRASES))
+def test_each_refusal_carries_the_pinned_phrase(dotted_key: str) -> None:
+    """The refusal text is the manifest phrase, verbatim."""
+    assert derived_key_errors({dotted_key: "x"}, source="profile.yml") == [
+        f"config: {dotted_key} is rendered by the build; "
+        f"{_PINNED_DERIVED_KEY_PHRASES[dotted_key]}. Remove it from profile.yml."
+    ]
 
 
 @pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))

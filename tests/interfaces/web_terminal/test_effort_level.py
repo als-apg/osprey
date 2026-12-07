@@ -1,24 +1,13 @@
 """Tests for effort level reading from config."""
 
-import re
-from pathlib import Path
-
 import pytest
 import yaml
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from osprey.cli.chat_cmd import chat as chat_command
+from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.websocket import _read_effort_level
-
-_SETTINGS_JS = (
-    Path(__file__).parents[3]
-    / "src"
-    / "osprey"
-    / "interfaces"
-    / "web_terminal"
-    / "static"
-    / "js"
-    / "settings.js"
-)
 
 
 class TestReadEffortLevel:
@@ -62,17 +51,26 @@ def _cli_effort_choices() -> list[str]:
     raise AssertionError("osprey chat has no --effort option")
 
 
-def test_the_settings_drawer_offers_the_cli_effort_vocabulary() -> None:
+def test_the_settings_drawer_offers_the_cli_effort_vocabulary(tmp_path) -> None:
     """The drawer's effort select and the CLI flag speak one vocabulary.
 
     The drawer writes ``claude_code.effort`` straight into the deployment's
     config; a value the CLI would reject is a setting that looks applied and
-    then falls back at the next launch, with nothing said. JavaScript cannot
-    import the click option, so the list is pinned here instead.
+    then falls back at the next launch, with nothing said. The drawer offers
+    exactly the ``values`` that ``GET /api/config`` serves for the key, so the
+    served choices are pinned here against the click option.
     """
-    match = re.search(
-        r"'claude_code\.effort':\s*\[([^\]]*)\]", _SETTINGS_JS.read_text(encoding="utf-8")
-    )
-    assert match, f"no claude_code.effort entry in {_SETTINGS_JS}"
-    rendered = re.findall(r"'([^']+)'", match.group(1))
-    assert rendered == _cli_effort_choices()
+    config = tmp_path / "config.yml"
+    config.write_text(yaml.dump({"claude_code": {"effort": "high"}}), encoding="utf-8")
+    app = FastAPI()
+    app.include_router(router)
+    app.state.config_path = config
+    app.state.project_cwd = str(tmp_path)
+    app.state.config_panel_enabled = True
+    with TestClient(app) as client:
+        response = client.get("/api/config")
+    assert response.status_code == 200, response.text
+    served = response.json()["fields"].get("claude_code.effort")
+    assert served, "GET /api/config serves no field type for claude_code.effort"
+    assert served["type"] == "enum"
+    assert served["values"] == _cli_effort_choices()

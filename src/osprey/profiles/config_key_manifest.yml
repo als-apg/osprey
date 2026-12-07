@@ -2,7 +2,9 @@
 #
 # Consumed by the guard tool (task 7.2). Four required top-level sections —
 # `keys`, `deleted`, `orphan_sites`, `render_contexts` — plus three advisory
-# ones (`governed_sets`, `keeps`, `notes`).
+# ones (`governed_sets`, `keeps`, `notes`). The settings registry's two
+# sections, `page_sections` and `setting_families`, close the file; the guard
+# does not read them (see THE SETTINGS REGISTRY below).
 #
 # Parity marks (`all-templates: true`) come from scripts/config_key_parity.md.
 # The mark kept its name and changed its meaning when the app templates were
@@ -119,6 +121,76 @@
 #
 # The keys marked `protect` are exactly the build's table; the guard checks
 # both directions (failure mode 12).
+#
+# THE SETTINGS REGISTRY — what each setting IS, for the readers that show or
+# guard it. The guard ignores everything in this part; the registry loader
+# (osprey.settings_registry) reads it and refuses malformed data at load. Two
+# top-level sections at the end of the file, and a few optional key columns.
+#
+# `page_sections:` is the ordered list of settings-page sections, each
+#
+#   id       what a family's `page` names;
+#   label    the section's name on the page; the one place it is written.
+#
+# `setting_families:` maps a family id (kebab-case) to
+#
+#   label             the family's name on the page and in a refusal;
+#   meaning           one sentence saying what the family decides;
+#   scope             deployment (one value for the deployment) or tier (a
+#                     login's tier may set its own);
+#   change_by         profile (an edit to the deployment profile) or build
+#                     (the build works it out from other inputs);
+#   agent_may_change  false protects every key of the family from an
+#                     agent-side writer — see PROTECTION below;
+#   safety            whether the family is part of what keeps the agent
+#                     within bounds;
+#   takes_effect      rebuild: build, then recreate the containers;
+#   page              optional; the section id that shows the family. A
+#                     shown family's keys each need a `type` and a `label`;
+#   keys              globs claiming the family's keys — see GRAMMAR below;
+#   protects_unlisted optional, only where agent_may_change is false: a
+#                     list of `{path, reason}`, protection patterns for paths
+#                     no key declares;
+#   exempts_unlisted  optional, only where agent_may_change is true: a list
+#                     of `{path, reason}`, exact paths no key declares that a
+#                     protected glob covers but the agent may change.
+#
+# GRAMMAR. A glob is written in key syntax: `<name>` (or `*`) stands for one
+# segment, and a trailing `.*` for the key and its whole subtree. A key
+# belongs to the family whose matching glob is most specific — more literal
+# segments first, then fewer wildcards. A key in no family, a tie between two
+# families, and a glob that matches no key are load errors, so every key has
+# exactly one family. A block whose children span families belongs to the
+# family that claims the block key itself.
+#
+# PROTECTION. The rendered-config keys an agent-side writer may not set are
+# derived from the families, not listed anywhere else. Each glob of a family
+# with `agent_may_change: false` becomes a pattern with its placeholders
+# written as `*` and `.*` appended (a `.*` glob is kept as written), so a
+# block planted where a scalar goes cannot slip past as a child; the one
+# exception is the exact glob of a `runtime_write` key, written bare so the
+# deployment can still write beneath it. A block that is only an ancestor of
+# a protected key is protected by the matcher in code, not here. A key the
+# agent may change that a protected glob covers directly is an exemption: its
+# family must claim it by an exact glob naming that key, which is why
+# Diagnostics claims one key that Guards would otherwise cover.
+#
+# Optional key columns the loader reads and the guard ignores:
+#
+#   type          bool, enum, int, number, text, list or map — the control
+#                 the settings page draws for the key;
+#   values        the choices of an `enum` (required with it);
+#   item          `{type, values?}` of each child of a `map`;
+#   label         the key's name on the settings page;
+#   runtime_write true when the running deployment writes beneath the path
+#                 the key names; see PROTECTION;
+#   derived_from  the phrase naming what the build derives the key from;
+#   form_control  true when the Config form takes the key's control from
+#                 its `type` rather than from its current value.
+#
+# Labels and meanings are page copy: OSPREY words in an engineering register,
+# one fact per sentence — never an assistant product's own names, a file
+# path, a tool id or a config key.
 
 # ---------------------------------------------------------------------------
 # keys — every dotted path the framework template renders or a preset's
@@ -127,10 +199,12 @@
 keys:
   # ── Identity / roots ────────────────────────────────────────────────
   project_name:
+    derived_from: the top-level `project_name:` field sets it
     evidence: 'config\.get\("project_name", project_dir\.name\)'
     default: derived
     default_note: the profile's top-level `project_name:` field
   build_dir:
+    derived_from: the build takes it from the repository it renders into
     path: {exempt: 'derived-not-statable (and build/ is already protected)'}
     evidence: 'config\.get\("build_dir", "\./build"\)'
     default: ./build
@@ -197,6 +271,7 @@ keys:
     default_note: >-
       registry-mode web terminals are refused with no url (REGISTRY_MODE_MISSING_URL)
   project_root:
+    derived_from: the build takes it from the repository it renders into
     path: {exempt: 'derived-not-statable'}
     evidence: 'config\.get\("project_root"\)'
     default: derived
@@ -260,7 +335,7 @@ keys:
   # `watchdogs:` block into this key, each saying `enabled: true`, and writes no
   # key when none is enabled. Names are the deployment's own, so the map's leaves
   # are data; the parser in services/watchdog/config.py holds their shape.
-  watchdogs: {rendered: false, data-map: true, evidence: 'WATCHDOGS_BLOCK = "watchdogs"', default: {}}
+  watchdogs: {type: map, label: Watchdog, rendered: false, data-map: true, evidence: 'WATCHDOGS_BLOCK = "watchdogs"', default: {}}
   # The agent record's block, written by the build from the profile's
   # top-level `agent_record:` block (defaults included) into the top-level
   # `agent_record` key the record service reads. No preset spells it under
@@ -271,6 +346,7 @@ keys:
   # render, an empty list when the profile names no path. No template renders it
   # and the profile parser refuses a spelling of it.
   protected_paths:
+    derived_from: the build derives it from the paths the profile names
     path: {exempt: 'derived-not-statable (the build writes the list itself)'}
     rendered: false
     evidence: 'PROTECTED_PATHS_CONFIG_KEY: Final = "protected_paths"'
@@ -306,11 +382,11 @@ keys:
   agent_record.clickhouse.memory: {rendered: false, evidence: '"agent_record\.clickhouse\.memory"', default: 2g}
   # ── Code review ─────────────────────────────────────────────────────
   # Read uncached from the rendered file by osprey.services.code_review.settings.
-  code_review.enabled: {rendered: false, evidence: 'code_review\.enabled must be', default: false}
-  code_review.level: {rendered: false, evidence: 'code_review\.level must be', default: block}
-  code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
-  code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
-  code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  code_review.enabled: {type: bool, label: Code review, rendered: false, evidence: 'code_review\.enabled must be', default: false}
+  code_review.level: {type: enum, values: [flag, block], label: When it objects, rendered: false, evidence: 'code_review\.level must be', default: block}
+  code_review.prompt: {type: text, label: Reviewer rules, rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
+  code_review.modes: {type: list, label: Execution modes reviewed, rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
+  code_review.time_limit: {type: number, label: Review time limit (s), rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
   deployment.bind_address:
     rendered: false
     evidence: 'deployment\.get\("bind_address"\)'
@@ -1327,10 +1403,15 @@ keys:
 
   # ── Safety / approval ───────────────────────────────────────────────
   approval:
+    type: map
+    label: Approval rules
     all-templates: true
     evidence: 'config\.get\("approval", \{\}\)'
     default: {}
   approval.enabled:
+    type: bool
+    label: Approval in force
+    form_control: true
     all-templates: true
     same-value: true
     covered-by: approval
@@ -1340,6 +1421,10 @@ keys:
       call follows the policies below; false applies none of them and leaves
       those tools to the rendered settings.json permissions alone.
   approval.default_policy:
+    type: enum
+    values: [always, selective, skip]
+    label: Policy for unlisted actions
+    form_control: true
     all-templates: true
     same-value: true
     evidence: 'default_policy'
@@ -1349,6 +1434,10 @@ keys:
       of its own. selective is content-aware for `execute` and reads as always
       everywhere else.
   approval.tools:
+    type: map
+    item: {type: enum, values: [always, selective, skip]}
+    label: Policy per action
+    form_control: true
     covered-by: approval
     note: >-
       A deployment may ship no approval.tools block at all; every tool its
@@ -1357,6 +1446,9 @@ keys:
   # A tool's policy follows what the tool does, not which deployment serves it, so every
   # preset that lists a tool lists it at one policy; an unlisted tool falls to default_policy.
   approval.tools.channel_read:
+    type: enum
+    values: [always, selective, skip]
+    label: Read channel values
     same-value: true
     evidence: 'approval\.tools\.channel_read'
     note: >-
@@ -1366,13 +1458,16 @@ keys:
       vacuity guard -- a match that no longer proved a reader existed.
     default: derived
     default_note: falls through to approval.default_policy
-  approval.tools.archiver_read: {same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
-  approval.tools.setup_patch: {same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.setup_patch: {type: enum, values: [always, selective, skip], label: Change the deployment setup, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
   # The logbook write pair is stated by demo and by the `logbook`
   # app, and parity compares root presets only, so neither carries a same-value
   # mark: with one root stating it, the mark would compare nothing.
-  approval.tools.entry_create: {evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft a logbook entry, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
   approval.tools.entry_publish:
+    type: enum
+    values: [always, selective, skip]
+    label: Publish a logbook entry
     evidence: 'entry_publish'
     note: >-
       The second half of the logbook write: entry_create drafts, entry_publish
@@ -1385,13 +1480,16 @@ keys:
   # because the reader is the same approval table `execute` is read from, and a
   # bare literal would pin the tool name instead of the policy key.
   approval.tools.add_panel_to_rail:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [always, selective, skip], label: Add a panel to the rail,
+     same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_panel_from_rail:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [always, selective, skip], label: Remove a panel from the rail,
+     same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.register_panel:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [always, selective, skip], label: Register a new panel,
+     same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   hooks:
     all-templates: true
@@ -1431,6 +1529,7 @@ keys:
       the resolver holds the default; a value at or below 0 stops the build
     default: 0.1
   simulation.state_dir:
+    runtime_write: true
     rendered: false
     evidence: 'SIMULATION_STATE_DIR_CONFIG_KEY = "simulation\.state_dir"'
     path: {exempt: 'runtime-output (written by the simulator at run time, inside the agent data zone by default; no build reads it)'}
@@ -1484,6 +1583,10 @@ keys:
       leaf, the one name the parse point and the merge both read it by.
     default: false
   control_system.writes:
+    type: enum
+    values: [never, asked, allowed]
+    label: Machine writes
+    form_control: true
     evidence: 'WRITES_KEY_LEAF = "writes"'
     note: >-
       The tier's write ceiling: `never`, `asked` or `allowed`. The build writes
@@ -1492,6 +1595,8 @@ keys:
       `write_verdict`.
     default: never
   control_system.login_tiers:
+    type: map
+    label: Write tier per login
     rendered: false
     data-map: true
     evidence: 'LOGIN_TIERS_KEY = "login_tiers"'
@@ -1504,8 +1609,10 @@ keys:
       carry none, and no preset spells it. A profile that spells it is refused.
     default: derived
     default_note: computed by the build from modules.web_terminals and the renders; never spelled
-  control_system.limits_checking: {evidence: 'limits_checking', default: no-fallback, default_note: "an absent block states no posture; both leaves read as unstated and limits checking is off"}
+  control_system.limits_checking: {type: map, label: Limits, evidence: 'limits_checking', default: no-fallback, default_note: "an absent block states no posture; both leaves read as unstated and limits checking is off"}
   control_system.limits_checking.enabled:
+    type: bool
+    label: Limits checking
     evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
     note: >-
       Deployment-wide limits posture, and no longer read by a dotted
@@ -1524,6 +1631,8 @@ keys:
     default_note: >-
       an unstated leaf is not False — it means the deployment configured no limits checking, and the write paths fail closed
   control_system.limits_checking.database_path:
+    type: text
+    label: Limits database
     path: {exempt: 'derived-not-statable (its source, facility/limits.yaml, is under facility/)'}
     rendered: false
     evidence: 'config_lookup\(LIMITS_DATABASE_CONFIG_KEY, None\)'
@@ -1542,6 +1651,9 @@ keys:
     default_note: >-
       the build writes `data/channel_limits.json`, the file the limits view renders from `facility/limits.yaml`, into every render that states a limits block; a profile that states the key, at either scope, stops the build (`profile-invalid`)
   control_system.limits_checking.mode:
+    type: enum
+    values: [exclusive, optional]
+    label: Channels not in the table
     evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
     note: >-
       The limits mode, one of `exclusive` or `optional`. `exclusive`: only
@@ -1557,6 +1669,8 @@ keys:
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
   control_system.write_tools:
+    type: list
+    label: Extra tools that write to the machine
     rendered: false
     evidence: 'control_system\.get\("write_tools", \[\]\)'
     note: >-
@@ -1998,6 +2112,8 @@ keys:
 
   # ── Control-system target switch ────────────────────────────────────
   control_system.target_switch:
+    type: map
+    label: Control target switch
     evidence: 'section\.get\("target_switch"\)'
     note: >-
       Tuning + acknowledgment block for the running-session control-system
@@ -2008,12 +2124,16 @@ keys:
       no-fallback: an absent block leaves each leaf at the default its own
       reader supplies
   control_system.target_switch.drain_timeout_s:
+    type: number
+    label: Drain timeout (s)
     evidence: 'DRAIN_TIMEOUT_KEY = "drain_timeout_s"'
     note: >-
       How long a target switch waits for the outgoing connector host to drain
       before it is killed. Read by the connector host manager.
     default: 5.0
   control_system.target_switch.probe_timeout_s:
+    type: number
+    label: Probe timeout (s)
     evidence: 'PROBE_TIMEOUT_KEY = "probe_timeout_s"'
     note: >-
       How long a target switch waits for the newly started connector host to
@@ -2021,12 +2141,16 @@ keys:
       the connector host manager.
     default: 5.0
   control_system.target_switch.probe_interval_s:
+    type: number
+    label: Probe interval (s)
     evidence: 'PROBE_INTERVAL_KEY = "control_system\.target_switch\.probe_interval_s"'
     note: >-
       Sweep period for the endpoint prober's reachability probe of every target
       this deployment has.
     default: 30.0
   control_system.target_switch.live_gateway_acknowledged:
+    type: text
+    label: Acknowledged live gateway
     rendered: false
     evidence: 'ACK_KEY = "control_system\.target_switch\.live_gateway_acknowledged"'
     note: >-
@@ -2221,9 +2345,9 @@ keys:
     default: no-fallback
     default_note: >-
       the build derives the block from the deployment's Python environment; no runtime reader
-  execution.environment.python: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader", path: {exempt: 'derived-not-statable (its source, environment.python, is a protected profile field)'}}
-  execution.environment.packages: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
-  execution.environment.inherit_exclude: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
+  execution.environment.python: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader", path: {exempt: 'derived-not-statable (its source, environment.python, is a protected profile field)'}}
+  execution.environment.packages: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
+  execution.environment.inherit_exclude: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
   python_executor:
     path: {exempt: 'not-a-path (a block; its members are decided one by one)'}
     rendered: false
@@ -2280,6 +2404,7 @@ keys:
     evidence: '\(config or \{\}\)\.get\("agent_data"\) or \{\}'
     default: {}
   agent_data.base_dir:
+    derived_from: the build derives it from the project layout
     path: {exempt: 'derived-not-statable (it is the permitted root)'}
     evidence: 'section\.get\("base_dir"\) or DEFAULT_AGENT_DATA_BASE_DIR'
     note: >-
@@ -2289,6 +2414,7 @@ keys:
       so it would have stayed green if the reader itself were deleted.
     default: var/agent_data
   file_paths:
+    derived_from: the build derives these paths from the project layout
     path: {exempt: 'derived-not-statable'}
     evidence: 'config\.get\("file_paths", \{\}\)'
     default: {}
@@ -2320,9 +2446,13 @@ keys:
 
   # ── API providers ───────────────────────────────────────────────────
   api:
+    type: map
+    label: Model access
     evidence: 'api_providers'
     default: {}
   api.providers:
+    type: map
+    label: Providers
     data-map: true
     key-shape:
       required: [base_url, default_model, models]
@@ -2344,6 +2474,8 @@ keys:
   # preset spells it — a deployment that changes the route or a budget writes
   # the block into its own config — hence `rendered: false` throughout.
   api.jev:
+    type: map
+    label: Judge model
     rendered: false
     evidence: 'block = api\.get\("jev"\) if isinstance\(api, Mapping\)'
     note: >-
@@ -2355,19 +2487,21 @@ keys:
       missing block gives every default; a partial budget overrides only the
       keys it names.
     default: {}
-  api.jev.route: {covered-by: api.jev, rendered: false, default: typesafe}
-  api.jev.max_choice_options: {covered-by: api.jev, rendered: false, default: 255}
-  api.jev.max_concurrency: {covered-by: api.jev, rendered: false, default: 4}
-  api.jev.input_cost_per_million_tokens: {covered-by: api.jev, rendered: false, default: 0.042}
-  api.jev.budgets.interactive.timeout_s: {covered-by: api.jev, rendered: false, default: 2.0}
-  api.jev.budgets.interactive.max_retries: {covered-by: api.jev, rendered: false, default: 1}
-  api.jev.budgets.interactive.total_s: {covered-by: api.jev, rendered: false, default: 3.0}
-  api.jev.budgets.batch.timeout_s: {covered-by: api.jev, rendered: false, default: 10.0}
-  api.jev.budgets.batch.max_retries: {covered-by: api.jev, rendered: false, default: 2}
-  api.jev.budgets.batch.total_s: {covered-by: api.jev, rendered: false, default: 30.0}
-  api.jev.routes.typesafe.model: {covered-by: api.jev, rendered: false, default: jev-1.13.0}
-  api.jev.routes.typesafe.base_url: {covered-by: api.jev, rendered: false, default: 'https://api.typesafe.ai'}
+  api.jev.route: {type: enum, values: [typesafe, openrouter, openai], label: Judge route, covered-by: api.jev, rendered: false, default: typesafe}
+  api.jev.max_choice_options: {type: int, label: 'Judge: most choices per question', covered-by: api.jev, rendered: false, default: 255}
+  api.jev.max_concurrency: {type: int, label: 'Judge: concurrent requests', covered-by: api.jev, rendered: false, default: 4}
+  api.jev.input_cost_per_million_tokens: {type: number, label: 'Judge: input cost per million tokens', covered-by: api.jev, rendered: false, default: 0.042}
+  api.jev.budgets.interactive.timeout_s: {type: number, label: 'Judge, interactive: request timeout (s)', covered-by: api.jev, rendered: false, default: 2.0}
+  api.jev.budgets.interactive.max_retries: {type: int, label: 'Judge, interactive: retries', covered-by: api.jev, rendered: false, default: 1}
+  api.jev.budgets.interactive.total_s: {type: number, label: 'Judge, interactive: total time (s)', covered-by: api.jev, rendered: false, default: 3.0}
+  api.jev.budgets.batch.timeout_s: {type: number, label: 'Judge, batch: request timeout (s)', covered-by: api.jev, rendered: false, default: 10.0}
+  api.jev.budgets.batch.max_retries: {type: int, label: 'Judge, batch: retries', covered-by: api.jev, rendered: false, default: 2}
+  api.jev.budgets.batch.total_s: {type: number, label: 'Judge, batch: total time (s)', covered-by: api.jev, rendered: false, default: 30.0}
+  api.jev.routes.typesafe.model: {type: text, label: 'Judge via TypeSafe: model', covered-by: api.jev, rendered: false, default: jev-1.13.0}
+  api.jev.routes.typesafe.base_url: {type: text, label: 'Judge via TypeSafe: address', covered-by: api.jev, rendered: false, default: 'https://api.typesafe.ai'}
   api.jev.routes.typesafe.api_key:
+    type: text
+    label: 'Judge via TypeSafe: access key'
     covered-by: api.jev
     rendered: false
     default: derived
@@ -2375,30 +2509,40 @@ keys:
       the TYPESAFE_API_KEY environment variable when this key is null, empty
       or an unresolved reference; the openrouter route takes its key from
       api.providers.openrouter.api_key, else OPENROUTER_API_KEY
-  api.jev.routes.typesafe.max_request_tokens: {covered-by: api.jev, rendered: false, default: 60000}
-  api.jev.routes.typesafe.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openrouter.model: {covered-by: api.jev, rendered: false, default: typesafe/jev-1.13, path: {exempt: 'not-a-path (a model name)'}}
-  api.jev.routes.openrouter.max_request_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openrouter.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openai.model: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.base_url: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.api_key: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.max_request_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openai.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.typesafe.max_request_tokens: {type: int, label: 'Judge via TypeSafe: request token limit', covered-by: api.jev, rendered: false, default: 60000}
+  api.jev.routes.typesafe.max_state_plus_question_tokens: {type: int, label: 'Judge via TypeSafe: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openrouter.model: {type: text, label: 'Judge via OpenRouter: model', covered-by: api.jev, rendered: false, default: typesafe/jev-1.13, path: {exempt: 'not-a-path (a model name)'}}
+  api.jev.routes.openrouter.max_request_tokens: {type: int, label: 'Judge via OpenRouter: request token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openrouter.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenRouter: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openai.model: {type: text, label: 'Judge via OpenAI: model', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.base_url: {type: text, label: 'Judge via OpenAI: address', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.api_key: {type: text, label: 'Judge via OpenAI: access key', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.max_request_tokens: {type: int, label: 'Judge via OpenAI: request token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openai.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenAI: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
 
   # ── Claude Code ─────────────────────────────────────────────────────
   claude_code:
+    type: map
+    label: Assistant model
     all-templates: true
     evidence: 'get_config_value\("claude_code", \{\}\)'
     default: {}
   claude_code.provider:
+    type: text
+    label: Provider
+    derived_from: the top-level `provider:` field sets it
     evidence: 'get_config_value\("claude_code\.provider", ""\)'
     default: ''
   claude_code.default_model:
+    type: text
+    label: Model
+    derived_from: the top-level `model:` field sets it
     evidence: 'claude_code_config\.get\("default_model"\)'
     default: derived
     default_note: the provider entry's default_model
   claude_code.aliases:
+    type: map
+    label: Model tier aliases
     data-map: true
     rendered: false
     evidence: 'claude_code_config\.get\("aliases"\)'
@@ -2412,6 +2556,8 @@ keys:
       per alias, the provider entry's claude_code_aliases, else the newest
       served id of that Claude family, else the deployment's main model
   claude_code.agent_models:
+    type: map
+    label: Model per helper
     data-map: true
     rendered: false
     evidence: 'claude_code_config\.get\("agent_models"\)'
@@ -2510,13 +2656,13 @@ keys:
       demo ships one; it is the floor every tier inherits.
     default: {}
   claude_code.permissions.deny: {covered-by: claude_code.permissions, default: []}
-  claude_code.agents: {evidence: 'resolve_agents', default: {}}
-  claude_code.agents.logbook-search: {evidence: 'logbook-search', default: n/a}
-  claude_code.agents.logbook-search.enabled: {covered-by: claude_code.agents.logbook-search, default: derived, default_note: the logbook-search agent's FRAMEWORK_AGENTS default_enabled}
-  claude_code.agents.logbook-deep-research: {evidence: 'logbook-deep-research', default: n/a}
-  claude_code.agents.logbook-deep-research.enabled: {covered-by: claude_code.agents.logbook-deep-research, default: derived, default_note: the logbook-deep-research agent's FRAMEWORK_AGENTS default_enabled}
-  claude_code.agents.facility-knowledge: {rendered: false, evidence: '"facility-knowledge": AgentDefinition\(', default: n/a}
-  claude_code.agents.facility-knowledge.enabled: {rendered: false, covered-by: claude_code.agents.facility-knowledge, default: derived, default_note: the facility-knowledge agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents: {type: map, label: Helpers, evidence: 'resolve_agents', default: {}}
+  claude_code.agents.logbook-search: {type: map, label: Logbook search helper, evidence: 'logbook-search', default: n/a}
+  claude_code.agents.logbook-search.enabled: {type: bool, label: Logbook search helper on, covered-by: claude_code.agents.logbook-search, default: derived, default_note: the logbook-search agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents.logbook-deep-research: {type: map, label: Logbook research helper, evidence: 'logbook-deep-research', default: n/a}
+  claude_code.agents.logbook-deep-research.enabled: {type: bool, label: Logbook research helper on, covered-by: claude_code.agents.logbook-deep-research, default: derived, default_note: the logbook-deep-research agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents.facility-knowledge: {type: map, label: Facility knowledge helper, rendered: false, evidence: '"facility-knowledge": AgentDefinition\(', default: n/a}
+  claude_code.agents.facility-knowledge.enabled: {type: bool, label: Facility knowledge helper on, rendered: false, covered-by: claude_code.agents.facility-knowledge, default: derived, default_note: the facility-knowledge agent's FRAMEWORK_AGENTS default_enabled}
   # The rest of the permissions layer: what settings.json.j2 adds to `allow`
   # and `ask`, and the two subtractions from the framework's lists.
   claude_code.permissions.allow:
@@ -2540,6 +2686,10 @@ keys:
       the framework's edit-guard hook for the render.
     default: []
   claude_code.effort:
+    type: enum
+    values: [low, medium, high, max]
+    label: Reasoning effort
+    form_control: true
     rendered: false
     evidence: 'effort = cc_config\.get\("effort"\)'
     note: >-
@@ -2563,6 +2713,8 @@ keys:
   claude_code.hooks.Notification: {rendered: false, covered-by: claude_code.hooks, default: n/a}
   claude_code.hooks.PreCompact: {rendered: false, covered-by: claude_code.hooks, default: n/a}
   claude_code.allow_personal_login:
+    type: bool
+    label: Personal subscription sign-in
     rendered: false
     evidence: 'get\("allow_personal_login"\)'
     note: >-
@@ -2581,8 +2733,11 @@ keys:
       Pins the Claude Code CLI every launch runs, as one exact version; OSPREY
       then launches it through `npx`. Unset, the installed `claude` runs.
     default: null
-  claude_code.thinking: {rendered: false, evidence: 'get\("thinking"\)', default: {}}
+  claude_code.thinking: {type: map, label: Reasoning display, rendered: false, evidence: 'get\("thinking"\)', default: {}}
   claude_code.thinking.display:
+    type: enum
+    values: [summarized, omitted]
+    label: Reasoning shown
     rendered: false
     evidence: '_thinking_display'
     note: >-
@@ -2609,8 +2764,8 @@ keys:
   channel_finder.web.host: {rendered: false, covered-by: channel_finder.web, default: 127.0.0.1}
   channel_finder.web.port: {rendered: false, covered-by: channel_finder.web, default: derived, default_note: the layout's channel_finder slot at this deployment's port base}
   channel_finder.web.auto_launch: {rendered: false, covered-by: channel_finder.web, default: true}
-  channel_finder.pipeline_mode: {evidence: 'pipeline_mode', default: derived, default_note: "the paradigm implied by whichever pipeline database paths are configured"}
-  channel_finder.pipelines: {covered-by: channel_finder, default: {}}
+  channel_finder.pipeline_mode: {derived_from: "the top-level `channel_finder_mode:` field sets it", evidence: 'pipeline_mode', default: derived, default_note: "the paradigm implied by whichever pipeline database paths are configured"}
+  channel_finder.pipelines: {derived_from: "the top-level `channel_finder_mode:` field sets it", covered-by: channel_finder, default: {}}
   channel_finder.pipelines.in_context: {covered-by: channel_finder.pipelines, default: {}}
   channel_finder.pipelines.in_context.database: {covered-by: channel_finder.pipelines.in_context, default: {}}
   channel_finder.pipelines.in_context.database.path: {covered-by: channel_finder.pipelines.in_context.database, default: '', path: {exempt: 'derived-not-statable'}}
@@ -3191,9 +3346,9 @@ keys:
     default: {}
   ariel.enhancement_modules.semantic_processor: {evidence: 'semantic_processor', default: {}}
   ariel.enhancement_modules.semantic_processor.enabled: {covered-by: ariel.enhancement_modules.semantic_processor, default: false}
-  ariel.enhancement_modules.semantic_processor.provider: {covered-by: ariel.enhancement_modules.semantic_processor, default: null}
+  ariel.enhancement_modules.semantic_processor.provider: {derived_from: "the top-level `provider:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor, default: null}
   ariel.enhancement_modules.semantic_processor.model: {covered-by: ariel.enhancement_modules.semantic_processor, default: {}}
-  ariel.enhancement_modules.semantic_processor.model.model_id: {covered-by: ariel.enhancement_modules.semantic_processor.model, default: n/a}
+  ariel.enhancement_modules.semantic_processor.model.model_id: {derived_from: "the top-level `model:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor.model, default: n/a}
   ariel.enhancement_modules.semantic_processor.model.max_tokens: {evidence: 'max_tokens', default: n/a}
   ariel.enhancement_modules.image_caption:
     evidence: 'IMAGE_CAPTION_KEY = "ariel\.enhancement_modules\.image_caption"'
@@ -3452,7 +3607,7 @@ keys:
   # ── Logbook / facility knowledge / panels ───────────────────────────
   logbook: {evidence: 'get_config_value\("logbook\.composition", \{\}\)', default: {}}
   logbook.composition: {evidence: 'get_config_value\("logbook\.composition", \{\}\)', default: {}}
-  logbook.composition.provider: {covered-by: logbook.composition, default: derived, default_note: claude_code.provider}
+  logbook.composition.provider: {derived_from: "the top-level `provider:` field sets it", covered-by: logbook.composition, default: derived, default_note: claude_code.provider}
   logbook.composition.model:
     rendered: false
     evidence: 'comp\.get\("model"\)'
@@ -3498,8 +3653,8 @@ keys:
     default_note: unset, qmd's own candidateLimit (40) applies
   artifact_server: {all-templates: true, evidence: 'config\.get\("artifact_server"\) or \{\}', default: {}}
   artifact_server.host: {all-templates: true, same-value: true, covered-by: artifact_server, default: 127.0.0.1}
-  artifact_server.port: {covered-by: artifact_server, default: derived, default_note: the layout's artifact slot at this deployment's port base}
-  artifact_server.auto_launch: {all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
+  artifact_server.port: {derived_from: "the build derives it from `deployment.port_base`", covered-by: artifact_server, default: derived, default_note: the layout's artifact slot at this deployment's port base}
+  artifact_server.auto_launch: {type: bool, form_control: true, all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
   artifact_server.extension_types:
     rendered: false
     data-map: true
@@ -3980,6 +4135,7 @@ keys:
       configuration writes the key, which is what `rendered: false` records.
     default: []
   web.default_panel:
+    derived_from: the top-level `default_panel:` field sets it
     evidence: 'web_config\.get\("default_panel"\)'
     note: >-
       Derived: the profile's `default_panel:` field writes it, and a `config:`
@@ -3987,6 +4143,7 @@ keys:
     default: derived
     default_note: '"artifacts" — the Workspace tab, which every deployment serves'
   web.presets:
+    derived_from: the top-level `panel_presets:` field sets it
     data-map: true
     evidence: 'load_osprey_config\(\)\.get\("web", \{\}\)\.get\("presets", \{\}\)'
     note: >-
@@ -5499,3 +5656,363 @@ notes:
       apart. build_profile_load.service_family is the rule in code; the profile
       parser closes an instance's block with it and the guard maps a rendered
       instance key with it before looking for a row.
+
+# ---------------------------------------------------------------------------
+# page_sections — the settings page's rows, in page order. The one place a
+# section's name lives; a family names its section by `id`. Provisional.
+# ---------------------------------------------------------------------------
+page_sections:
+  - id: channel-limits
+    label: Channel limits
+  - id: permissions
+    label: Permissions
+  - id: checks
+    label: Checks
+  - id: notes
+    label: Notes
+  - id: assistant
+    label: Assistant
+
+# ---------------------------------------------------------------------------
+# setting_families — every key above belongs to exactly one family; see the
+# header for the fields, the glob grammar and how protection is derived.
+# ---------------------------------------------------------------------------
+setting_families:
+  write-access:
+    label: Write access
+    meaning: >-
+      Whether the agent may change machine values, which logins may, and the
+      checks every write passes first.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: checks
+    keys:
+      - control_system.writes
+      - control_system.login_tiers
+      - control_system.limits_checking.*
+      - control_system.write_tools
+      - control_system.target_switch.*
+  approval:
+    label: Approval
+    meaning: >-
+      Which actions wait for a person to approve them, and what happens when
+      nobody answers.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: permissions
+    keys:
+      - approval.*
+  guards:
+    label: Guards
+    meaning: >-
+      The checks that run before and after each agent action and can refuse it.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - hooks.*
+      - claude_code.hooks.*
+  watchdogs-and-code-review:
+    label: Watchdogs and code review
+    meaning: >-
+      What watches the agent's session, what reviews the code it writes, and
+      the model those judges run on.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: checks
+    keys:
+      - watchdogs.*
+      - code_review.*
+      - api.jev.*
+  agent-permissions:
+    label: Agent permissions
+    meaning: >-
+      Which tools the agent may use without asking, which it must ask for, and
+      which places it may never write to.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - claude_code.permissions.*
+      - dangerously_allow_bash.*
+      - protected_paths.*
+    protects_unlisted:
+      - path: artifacts.*
+        reason: >-
+          Its guard entries are rendered into the agent's guard wiring. No
+          rendered key declares the block, so its protection is stated here.
+  tool-servers:
+    label: Tool servers
+    meaning: >-
+      Which tool servers the agent can reach, how each one is started, and
+      which of their tools change the machine.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - claude_code.servers.*
+  model:
+    label: Model
+    meaning: >-
+      Which provider and model the assistant runs on, how much it reasons, and
+      which helpers it may hand work to.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    page: assistant
+    keys:
+      - claude_code.*
+      - api
+      - api.providers.*
+  control-system:
+    label: Control system
+    meaning: >-
+      Which control system the agent talks to, and how each connector reaches
+      the machine.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - control_system.*
+  archiver:
+    label: Archiver
+    meaning: >-
+      Where the agent reads the history of channel values from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - archiver.*
+  channel-finder:
+    label: Channel finder
+    meaning: >-
+      How the agent finds channels by name or description, and the channel
+      directory it searches.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - channel_finder.*
+      - channel_directory.*
+  channel-databases:
+    label: Channel databases
+    meaning: >-
+      Which channel database or knowledge graph the list of devices a plan may
+      drive is built from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - channel_finder.pipelines.*.database.path
+      - services.graphdb.ttl_path
+  logbook:
+    label: Logbook
+    meaning: >-
+      How the agent searches the electronic logbook and writes entries to it.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - ariel.*
+      - logbook.*
+  facility-knowledge:
+    label: Facility knowledge
+    meaning: >-
+      The facility documents, graph and simulation models the agent answers
+      from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - facility_knowledge.*
+      - facility_graph.*
+      - simulation.*
+  code-execution:
+    label: Code execution
+    meaning: >-
+      How and where the agent's code and scan plans run, and how long they may
+      take.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - execution.*
+      - python_executor.*
+      - bluesky.*
+  access-and-logins:
+    label: Access and logins
+    meaning: >-
+      Who gets a shell or the screens that edit the deployment, the address
+      they are reached on, and who may open each application panel.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - web_terminal.*
+      - deployment.bind_address
+      - web.terminal
+      - web.config_panel.enabled
+      - web.scaffold_gallery.write_enabled
+      - web.allow_runtime_panels
+      - web.panels.<app-panel>.access
+      - web.panels.<app-panel>.agent_routes
+      - web.panels.<app-panel>.confirm_routes
+  login-service:
+    label: Login service
+    meaning: >-
+      How people sign in to a multi-user deployment, the tier each login gets,
+      and what the landing page shows.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - modules.web_terminals.*
+  workspace:
+    label: Workspace
+    meaning: >-
+      The web interface: its panels, theme, tour, feedback and the control-room
+      displays the assistant opens.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - web.*
+      - phoebus.*
+      - screen_capture.*
+  services-and-network:
+    label: Services and network
+    meaning: >-
+      Which services run beside the assistant, the images they run from, and
+      the ports and names they are reached by.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - services.*
+      - images.*
+      - registry.*
+      - prebuilt_images
+      - compose_up_timeout
+      - web_terminal_ready_timeout
+      - container_runtime
+      - deployed_services
+      - deployment.*
+      - deploy.*
+      - offline
+      - dispatch.*
+      - artifact_server.*
+      - modules.*
+      - claude_code.cli_version
+    exempts_unlisted:
+      - path: web_terminal.port
+        reason: >-
+          Moves the terminal to another port on the same interface; it widens
+          no one's reach.
+  data-locations:
+    label: Data locations
+    meaning: >-
+      Where the agent's data and the framework's files live; the areas the
+      agent may write to are worked out from them.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - agent_data.*
+      - file_paths.*
+      - simulation.state_dir
+  records-and-housekeeping:
+    label: Records and housekeeping
+    meaning: >-
+      What the deployment records about each session, how long it keeps it,
+      and the health checks it runs.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - agent_record.*
+      - health.*
+      - system.*
+      - cli.*
+      - provenance.*
+  diagnostics:
+    label: Diagnostics
+    meaning: >-
+      Extra output that helps find a fault; it changes nothing the agent may do.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - hooks.debug
+  applications:
+    label: Applications
+    meaning: >-
+      What each added application and facility tool server brings: its tools,
+      the confirmations they ask for and their approvals.
+    scope: tier
+    change_by: build
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - apps.*
+      - mcp_servers.*
+  identity-and-layout:
+    label: Identity and layout
+    meaning: >-
+      The deployment's name and where its build and project files sit.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - project_name
+      - build_dir
+      - project_root
+      - registry_path
+      - application.*

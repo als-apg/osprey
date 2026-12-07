@@ -1762,6 +1762,24 @@ recorded in :ref:`the audit trail <reference-audit-trail>`, under
 an ``audit`` entry filed under the acting identity, whose ``surface`` names
 the surface that refused it.
 
+.. note:: **For maintainers: where the key families are defined**
+
+   The protected ``config.yml`` keys are not listed by hand. They are derived
+   from the config-key manifest, ``src/osprey/profiles/config_key_manifest.yml``,
+   which records every key the framework reads. Its ``setting_families:``
+   section sorts each key into exactly one family by glob, the most specific
+   glob winning; a key no family claims, or two families claim equally, fails
+   the load. A family states what it decides (``meaning``), whether a login's
+   tier may set its own value (``scope``), whether the profile or the build
+   sets it (``change_by``), and ``agent_may_change`` — every key of a family
+   with ``agent_may_change: false`` is in the protected set. Its
+   ``page_sections:`` section orders the settings page that shows the
+   families. A key's own row may add the page control it is drawn with
+   (``type``, ``values``, ``label``) and, for a key the build works out,
+   ``derived_from``, the phrase a refusal uses to name its origin. The
+   manifest's header comment is the full field reference, and the loader
+   refuses a malformed entry when it reads the file.
+
 .. seealso::
 
    :doc:`profile`

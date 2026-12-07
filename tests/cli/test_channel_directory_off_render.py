@@ -175,6 +175,18 @@ OFF_SPELLING = Allowed(
 )
 
 
+SOURCES_MARK = "<sources map>"
+
+#: Each render directory's sources map names the file and line each key comes from, so
+#: the two spellings, which set the section on different profile lines, record different
+#: provenance. Its path and mode are compared; its content and its checksum row are not.
+SOURCES_MAP = Allowed(
+    ("**/settings-sources.json",),
+    "the sources map records each key's profile line, which the two spellings place apart",
+    lambda _text: SOURCES_MARK,
+)
+
+
 def _match_parts(parts: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
     if not pattern:
         return not parts
@@ -529,7 +541,7 @@ def test_the_digests_seen_reuses_are_the_ones_a_snapshot_computes(tmp_path: Path
 
 def test_the_off_spelling_renders_what_no_section_renders(store: Path, no_section: Path) -> None:
     off = _render_kept(ROOT, store, "guard-off", DEMO, switch_section_off)
-    changed, report = compare(no_section, off, (OFF_SPELLING,))
+    changed, report = compare(no_section, off, (OFF_SPELLING, SOURCES_MAP))
     assert changed == [], report
     rendered = yaml.safe_load((off / "build" / "config.yml").read_text(encoding="utf-8"))
     assert rendered[SECTION] is None

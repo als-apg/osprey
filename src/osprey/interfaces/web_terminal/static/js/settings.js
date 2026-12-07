@@ -14,6 +14,7 @@ import { initSettingsWarningGate, runWarningGate } from './settings-warning-gate
  * @property {string} raw  the raw YAML file text
  * @property {string} [path]
  * @property {string[]} [protected]  dotted leaf keys the form shows read-only
+ * @property {Record<string, FieldType>} [fields]  control types by dotted key
  */
 
 /**
@@ -32,6 +33,10 @@ let currentConfig = null;
 // Dotted leaf keys the build owns: rendered disabled and never sent on Apply.
 /** @type {Set<string>} */
 let protectedKeys = new Set();
+// Typed controls the server names by dotted key; any other key renders by its
+// value's type.
+/** @type {Record<string, FieldType>} */
+let fieldTypes = {};
 let isDirty = false;
 let currentMode = 'form'; // 'form' | 'raw'
 
@@ -45,45 +50,31 @@ let agentPanel = null;
 /** @type {DrawerElement|null} */
 let settingsDrawer = null;
 
-// The policy vocabulary a per-tool approval entry offers. The approval hook
-// resolves a policy for ANY tool it gates, by short name, so which tools a
-// deployment states here is the deployment's business — the drawer renders the
-// select for whatever keys the config carries and never decides the roster.
-const APPROVAL_POLICIES = ['always', 'selective', 'skip'];
-
-// Every leaf under this prefix is a per-tool approval policy.
-const APPROVAL_TOOL_PREFIX = 'approval.tools.';
-
-// Known enum values for select dropdowns, keyed by the full dotted path of a
-// LEAF field. Per-tool approval policies are not here: they are the prefix
-// rule above.
-/** @type {Record<string, string[]>} */
-const ENUM_FIELDS = {
-  'claude_code.effort': ['low', 'medium', 'high', 'max'],
-  'approval.default_policy': APPROVAL_POLICIES,
-  // The write ceiling: one of three words, never a boolean.
-  'control_system.writes': ['never', 'asked', 'allowed'],
-};
+/**
+ * The control type the server names for one dotted key. An `enum` carries its
+ * choices; a `map` names the type every entry under it takes.
+ * @typedef {object} FieldType
+ * @property {string} type  'enum' | 'bool' | 'map'
+ * @property {string[]} [values]  the choices of an enum
+ * @property {FieldType} [item]  the type each entry of a map takes
+ */
 
 /**
- * The option list a key renders as a select over, or null for a plain input.
+ * The served control type for a leaf: its own entry, else the entry of the
+ * map it sits in. Null when the server names neither, so the leaf renders by
+ * its value's type.
  *
  * @param {string} fullKey
- * @returns {string[]|null}
+ * @returns {FieldType|null}
  */
-function enumOptionsFor(fullKey) {
-  if (fullKey.startsWith(APPROVAL_TOOL_PREFIX)) return APPROVAL_POLICIES;
-  return ENUM_FIELDS[fullKey] ?? null;
+function fieldTypeFor(fullKey) {
+  const own = fieldTypes[fullKey];
+  if (own) return own;
+  const dot = fullKey.lastIndexOf('.');
+  if (dot < 0) return null;
+  const parent = fieldTypes[fullKey.slice(0, dot)];
+  return parent?.type === 'map' && parent.item ? parent.item : null;
 }
-
-// Fields that should render as toggles even when the current value is null or
-// absent. A field whose value is already a boolean gets a toggle regardless
-// (see createInputForValue), so this set only matters for unset keys.
-const BOOLEAN_FIELDS = new Set([
-  'approval.enabled',
-  'ariel.enabled',
-  'artifact_server.auto_launch',
-]);
 
 /**
  * Initialize the settings panel. Call once on DOMContentLoaded.
@@ -226,6 +217,7 @@ async function loadConfig() {
     if (loading) loading.style.display = 'none';
 
     protectedKeys = new Set(currentConfig.protected ?? []);
+    fieldTypes = currentConfig.fields ?? {};
 
     // Populate form view
     renderFormSections(currentConfig.sections);
@@ -359,7 +351,8 @@ function renderFields(container, obj, prefix, depth = 0, sectionProtected = fals
 function createInputForValue(fullKey, value) {
   if (Array.isArray(value) && !isSimpleList(value)) return readOnlyValue(fullKey, value);
 
-  const options = enumOptionsFor(fullKey);
+  const field = fieldTypeFor(fullKey);
+  const options = field?.type === 'enum' ? (field.values ?? []) : null;
   if (options) {
     const select = document.createElement('select');
     select.className = 'settings-select';
@@ -383,7 +376,7 @@ function createInputForValue(fullKey, value) {
     return select;
   }
 
-  if (typeof value === 'boolean' || BOOLEAN_FIELDS.has(fullKey)) {
+  if (typeof value === 'boolean' || field?.type === 'bool') {
     const toggle = document.createElement('label');
     toggle.className = 'toggle-switch';
     const checkbox = document.createElement('input');

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from osprey.cli.templates.claude_code import framework_agent_names
 from osprey.registry.mcp import FRAMEWORK_AGENTS, resolve_agents, resolve_servers
 from osprey_connectors.simulation.view import VIEW_RELPATH
 from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -382,6 +383,7 @@ class TestPyatSpecialistClaudeMd:
         ctx["agents"] = resolve_agents(claude_code_cfg, ctx, resolved_servers=ctx["servers"])
         ctx["enabled_servers"] = {s["name"] for s in ctx["servers"] if s["enabled"]}
         ctx["enabled_agents"] = {a["name"] for a in ctx["agents"] if a["enabled"]}
+        ctx["framework_agent_names"] = framework_agent_names()
         return ctx
 
     def _render(self, tm, ctx: dict) -> str:

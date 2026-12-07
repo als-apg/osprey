@@ -43,7 +43,6 @@ from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 from osprey_connectors.workspace import (
     BUILD_DIR_NAME,
     DEFAULT_AGENT_DATA_BASE_DIR,
-    SIMULATION_STATE_DIR_CONFIG_KEY,
     anchored_path,
     repo_root_for_config,
 )
@@ -63,7 +62,6 @@ __all__ = [
     "RECORD_DIR_RELPATH",
     "RETIRED_LAYER_DIRS",
     "RUNTIME_DIR_RELPATH",
-    "RUNTIME_WRITE_PATH_KEYS",
     "SIMULATOR_STANDIN_LOG_SUBDIR",
     "SPOOL_DIR_RELPATH",
     "STATE_DIR_NAME",
@@ -206,19 +204,10 @@ STATE_ZONE_DIRS: tuple[str, ...] = (DEFAULT_AGENT_DATA_BASE_DIR,)
 #: that directory. Spelled once so the store and the rule cannot name two places.
 CHAT_UPLOADS_SUBDIR = "uploads"
 
-#: Config keys whose value names a path something writes to *at run time*.
-#: These must stay out of ``data/``: that tree is build-owned and checksummed by
-#: :func:`osprey.cli.templates.manifest.calculate_file_checksums`, so a runtime
-#: write landing there reads as project drift and is erased by the next
-#: ``osprey build``. The protected-key table unpacks this tuple. The connector
-#: package warns about the same keys when it loads a config, from its own
-#: private copy; a test holds the two equal.
-RUNTIME_WRITE_PATH_KEYS = (SIMULATION_STATE_DIR_CONFIG_KEY,)
-
 #: The rendered config key carrying the paths the profile names: every input
 #: the deployment's agent reads its instructions, code or data from. It is the
-#: opposite of :data:`RUNTIME_WRITE_PATH_KEYS` — nothing writes these at run
-#: time, so the python executor adds them to the roots agent code may not
+#: opposite of the settings registry's runtime-write keys — nothing writes these
+#: at run time, so the python executor adds them to the roots agent code may not
 #: write. The value is a list of strings, each absolute or relative to the
 #: rendered ``project_root``; ``~`` and ``${VAR}`` placeholders are written
 #: verbatim and expanded by :func:`anchor_protected_entry`, because the build's
