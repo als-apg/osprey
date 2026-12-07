@@ -528,8 +528,9 @@ def _tier_files() -> dict[str, str]:
 
     ``operator`` states no differences: it renders the deployment's own posture,
     and its image is the production project image, so alice's terminal is the
-    real app. ``probe`` states the three deployment-editing floors — the Config
-    panel off, the scaffold gallery read-only and the setup tool denied. It is the default tier and the tier
+    real app. ``probe`` states the four deployment-editing floors — the Config
+    panel off, the scaffold gallery read-only, the raw terminal off and the setup
+    tool denied. It is the default tier and the tier
     of the shared card, and the build refuses either unless its render holds
     neither surface; the guard is satisfied by the render being harmless, never
     by the check being skipped.
@@ -542,6 +543,7 @@ def _tier_files() -> dict[str, str]:
                 "config": {
                     "web.config_panel.enabled": False,
                     "web.scaffold_gallery.write_enabled": False,
+                    "web.terminal": False,
                     "claude_code.permissions.deny": [_SETUP_PATCH_TOOL],
                 },
             },
