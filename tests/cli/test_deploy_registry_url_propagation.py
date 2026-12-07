@@ -140,7 +140,14 @@ def test_the_spelling_probe(config: Any, expected: str | None) -> None:
 
 def test_the_filled_url_satisfies_the_lint() -> None:
     deploy = _parsed(DEPLOY_BLOCK)
-    config = {"modules.web_terminals": dict(WEB_TERMINALS_CATALOG)}
+    # The render is built from hello-world, which opens every deployment-editing
+    # door; a root that opens them too draws no privilege split to report.
+    config = {
+        "modules.web_terminals": dict(WEB_TERMINALS_CATALOG),
+        "web.config_panel.enabled": True,
+        "web.scaffold_gallery.write_enabled": True,
+        "web.terminal": True,
+    }
 
     merged = deploy_aware_config_errors(deploy, config)
     raw = profile_config_errors(config)

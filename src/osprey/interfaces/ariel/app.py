@@ -259,7 +259,7 @@ class _ConfigState:
     errors: list[str]
     status: str
     remedy: str | None
-    config_panel_enabled: bool = True
+    config_panel_enabled: bool = False
     config_unreadable_path: Path | None = None
 
 

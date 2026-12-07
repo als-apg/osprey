@@ -987,6 +987,9 @@ config:
   # skill library is ordinary work. What this turns off is writing to it: the
   # gallery's edit, create and delete surfaces are shared deployment state.
   web.scaffold_gallery.write_enabled: false
+  # The raw terminal beside the chat is a shell next to the agent, so it is a
+  # privilege too: off here, on in the admin tier.
+  web.terminal: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.
@@ -1801,7 +1804,7 @@ config:
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed
-  # The axis this tier is defined by: the three privileges the deployment
+  # The axis this tier is defined by: the four privileges the deployment
   # floors, all lifted here and nowhere else.
   #
   # The deployment-editing tool. `remove_deny` subtracts the deployment's deny
@@ -1817,6 +1820,9 @@ config:
   # delete surfaces back on. Its contents are shared deployment state, which is
   # exactly what this tier is for.
   web.scaffold_gallery.write_enabled: true
+  # The raw terminal beside the chat: a shell next to the agent, so a
+  # privilege like the three above and lifted here alone.
+  web.terminal: true
 
 # What this file was materialized from. Emitted, not hand-written: `osprey
 # validate` mentions it when the tier has changed since the repo last

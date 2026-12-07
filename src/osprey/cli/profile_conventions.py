@@ -630,8 +630,10 @@ RESERVED_MIRROR_PATTERNS: tuple[str, ...] = tuple(
 #: Config keys no agent-side writer may set, keyed by the file that carries
 #: them. A key belongs here when it does any of the following: gates writes,
 #: approval, or limits; anchors a filesystem path the safety layers derive their
-#: allow and deny areas from; or is rendered into ``.claude/settings.json`` or
-#: ``.mcp.json``, where it becomes the agent's own permission surface.
+#: allow and deny areas from; is rendered into ``.claude/settings.json`` or
+#: ``.mcp.json``, where it becomes the agent's own permission surface; or
+#: decides who gets a shell or the deployment-editing surfaces of the web
+#: terminal.
 #:
 #: A pattern is a dotted key path in which a ``*`` segment stands for exactly
 #: one level, and a trailing ``*`` covers the family prefix itself along with
@@ -683,6 +685,24 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
         # Imported like the runtime-write keys; trailing ``*`` because the
         # value is a list, and a block planted there must not pass as a child.
         f"{PROTECTED_PATHS_CONFIG_KEY}.*",
+        # Who gets a shell or the deployment-editing surfaces, and who can
+        # reach them: the web terminal's block (the command its PTY spawns and
+        # the address it binds; its port is exempt below), the address every
+        # service publishes on, the raw terminal itself, the Config panel, the
+        # gallery's writes, the panels a running agent writes to disk, and
+        # who may open an application panel and which of its routes the agent
+        # may call or must confirm. A writer that could set one of these could
+        # hand itself the surface that edits the rest, or widen who reaches
+        # it. Trailing ``*`` for the descent reason above.
+        "web_terminal.*",
+        "deployment.bind_address.*",
+        "web.terminal.*",
+        "web.config_panel.enabled.*",
+        "web.scaffold_gallery.write_enabled.*",
+        "web.allow_runtime_panels.*",
+        "web.panels.*.access.*",
+        "web.panels.*.agent_routes.*",
+        "web.panels.*.confirm_routes.*",
     ),
     ".mcp.json": (
         "mcpServers.*.command",
@@ -698,8 +718,9 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 #: The inclusion rule a protected key has to meet is that setting it changes
 #: what the agent may do: it gates writes, approval or limits; or it anchors a
 #: filesystem path a safety layer derives an allow or deny zone from; or it is
-#: rendered into ``.claude/settings.json`` or ``.mcp.json``. ``hooks.debug``
-#: meets none of the three -- it toggles diagnostic verbosity in the hook
+#: rendered into ``.claude/settings.json`` or ``.mcp.json``; or it decides who
+#: gets a shell or the deployment-editing surfaces. ``hooks.debug``
+#: meets none of these -- it toggles diagnostic verbosity in the hook
 #: scripts and nothing else, is rendered into no artifact, and moves no zone.
 #: The ``hooks.*`` family is there for the hook *wiring*, and it over-matched
 #: this one key, which is a shipped operator control: the Web Terminal's Hook
@@ -713,9 +734,13 @@ PROTECTED_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
 #: family, so an exemption is allowed to name one key and nothing else. In
 #: particular, exempting ``("hooks", "debug")`` does not exempt ``("hooks",)``:
 #: replacing the whole block still rewrites the wiring, so it stays protected.
+#: ``web_terminal.port`` is the second exemption: the ``web_terminal.*`` family
+#: is there for the PTY command and the bind address, and the port moves the
+#: terminal to another number on the same interface, widening no one's reach.
+#:
 #: Pinned in both directions by test_profile_conventions.py.
 PROTECTED_KEY_EXEMPTIONS: dict[str, frozenset[tuple[str, ...]]] = {
-    "config.yml": frozenset({("hooks", "debug")}),
+    "config.yml": frozenset({("hooks", "debug"), ("web_terminal", "port")}),
 }
 
 

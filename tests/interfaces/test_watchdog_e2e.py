@@ -305,6 +305,13 @@ def _claude_state_of_the_test(
     monkeypatch.setattr(sdk_helpers, "harness_config_dir", config_dir)
 
 
+def _offer_the_terminal(config_path: Path) -> None:
+    """Turn the raw terminal on in the render: the demo preset leaves it off."""
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config.setdefault("web", {})["terminal"] = True
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+
 @pytest.fixture(scope="module")
 def deployment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A demo repo with two watchdogs on and writes armed."""
@@ -338,6 +345,7 @@ def served(
     conductor.install()
 
     config_path = _point_jev_at(deployment, jev.url)
+    _offer_the_terminal(config_path)
     render = render_dir(deployment)
     trust_render(deployment)
     # The deployment's own agent-data tree, as a launch from its render resolves it.

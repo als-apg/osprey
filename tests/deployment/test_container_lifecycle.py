@@ -699,7 +699,9 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
     Always carries a render catalog + default_tier (satisfies local
     mode's own configuration requirement, matching build_render_images'
     ValueError guard) even for registry-mode tests, so the same helper
-    covers both branches without a second config shape.
+    covers both branches without a second config shape. The root opens every
+    switch door, so it floors nothing a tier could lift and the unrendered
+    ``ops`` tier is not a privilege question.
     """
     web_terminals = {
         "enabled": True,
@@ -719,6 +721,11 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "deployed_services": [],
         "facility": {"prefix": "test"},
         "registry": {"url": "registry.example.org/test"},
+        "web": {
+            "terminal": True,
+            "config_panel": {"enabled": True},
+            "scaffold_gallery": {"write_enabled": True},
+        },
         "modules": {"web_terminals": web_terminals},
     }
 

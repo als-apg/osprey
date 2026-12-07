@@ -355,8 +355,8 @@ if the feature were not there.
 To pause the watchdogs of one web terminal without a rebuild:
 
 #. Open **Settings > Safety** in an admin-tier web terminal. The panel needs
-   ``web.config_panel.enabled``, which is on by default outside the tier
-   presets.
+   ``web.config_panel.enabled``, which is off unless the profile or the tier
+   turns it on.
 #. Turn **Safety watchdog** off. From then on, prompts in that terminal are not
    judged and no new hold opens.
 
