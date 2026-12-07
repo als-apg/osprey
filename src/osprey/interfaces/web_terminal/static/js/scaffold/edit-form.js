@@ -23,12 +23,13 @@ import { fetchJSON } from '../api.js';
 import { parseFrontMatter, lockEditor } from './utils.js';
 
 /**
- * `detailContentEl` grows `_frontMatterFields`/`_bodyTextarea` when the
- * front-matter form is mounted below -- both read back by
- * ArtifactGallery.saveOverride() (scaffold/edit.js).
+ * `detailContentEl` grows `_frontMatterFields`/`_bodyTextarea`/
+ * `_frontMatterSource` when the front-matter form is mounted below -- all read
+ * back by ArtifactGallery.saveOverride() (scaffold/edit.js).
  * @typedef {HTMLElement & {
  *   _frontMatterFields?: Record<string, HTMLInputElement>,
  *   _bodyTextarea?: HTMLTextAreaElement,
+ *   _frontMatterSource?: string,
  * }} EditContentElement
  */
 
@@ -67,10 +68,14 @@ export function createScaffoldGalleryEditForm(gallery) {
 
     if (!gallery.detailContentEl || gallery.detailRenderSeq !== render) return;
 
-    // Clear content area
+    // Clear content area, and the previous artifact's form references with
+    // it: the element is reused, and a save reads whichever are present.
     while (gallery.detailContentEl.firstChild) {
       gallery.detailContentEl.removeChild(gallery.detailContentEl.firstChild);
     }
+    delete gallery.detailContentEl._frontMatterFields;
+    delete gallery.detailContentEl._bodyTextarea;
+    delete gallery.detailContentEl._frontMatterSource;
 
     const { frontMatter, body } = parseFrontMatter(content);
     if (frontMatter && frontMatter.model) {
@@ -163,9 +168,12 @@ export function createScaffoldGalleryEditForm(gallery) {
 
     container.appendChild(bodyTextarea);
 
-    // Store references for saveOverride()
+    // Store references for saveOverride(). The loaded front matter goes with
+    // them: the form shows five keys, and the save rewrites only the ones the
+    // operator changed, so every other key in the file survives.
     container._frontMatterFields = fieldRefs;
     container._bodyTextarea = bodyTextarea;
+    container._frontMatterSource = fullContent.slice(0, fullContent.length - body.length);
   }
 
   /**

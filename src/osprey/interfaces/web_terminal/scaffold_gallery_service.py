@@ -32,7 +32,12 @@ from osprey.agent_runner.build_artifacts.ownership import (
 )
 from osprey.audit.envelope import POSTURE_SOURCE_APP
 from osprey.audit.protected import SURFACE_SCAFFOLD_GALLERY, record_protected_refusal
-from osprey.cli.profile_conventions import NOT_PROJECT_RELATIVE_CHANNEL
+from osprey.cli.profile_conventions import (
+    CONTEXT_BASELINE_FILENAME,
+    CONTEXT_RULE_PATH,
+    NOT_PROJECT_RELATIVE_CHANNEL,
+    PER_USER_CONTEXT_DIRNAME,
+)
 from osprey.cli.templates.manager import TemplateManager
 from osprey.cli.templates.manifest import load_project_manifest, recorded_claude_md_template
 from osprey.interfaces.web_terminal.ownership import (
@@ -48,6 +53,7 @@ from osprey.interfaces.web_terminal.ownership import (
     reserved_write_channel,
     resolve_ownership,
 )
+from osprey.repo_layout import display_path
 from osprey_connectors.config import resolve_env_vars
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime, annotation only
@@ -538,6 +544,11 @@ class ScaffoldGalleryService:
                         "language": self._infer_language(art.output_path),
                     }
                 )
+            elif rel_path == CONTEXT_RULE_PATH:
+                # The user's context, written here by web-terminal seeding:
+                # neither a template nor the user's file, and read-only
+                # because the profile's context files are where it changes.
+                result.append(self._seeded_context_entry())
             else:
                 # Not in registry — check if it's a registered custom artifact
                 canonical = self._path_to_canonical(rel_path)
@@ -590,11 +601,35 @@ class ScaffoldGalleryService:
 
         return result
 
+    def _seeded_context_entry(self) -> dict[str, Any]:
+        """The gallery card for the context web-terminal seeding wrote."""
+        baseline = display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)
+        extra = display_path(PER_USER_CONTEXT_DIRNAME, "<user>", "extra.md")
+        return {
+            "name": self._path_to_canonical(CONTEXT_RULE_PATH),
+            "category": "rules",
+            "summary": "This terminal's user context, seeded from the profile",
+            "description": (
+                f"Written by web-terminal seeding from the profile's `{baseline}` and "
+                f"`{extra}`; edit those files to change it."
+            ),
+            "output_path": CONTEXT_RULE_PATH,
+            "status": "framework",
+            "custom": False,
+            "read_only": True,
+            "language": "markdown",
+        }
+
     # ── Content retrieval ─────────────────────────────────────────────
 
     def get_content(self, name: str) -> dict[str, Any]:
         """Get the active content for an artifact (always reads from disk)."""
         art = self._registry.get(name)
+        if art is None and name == self._path_to_canonical(CONTEXT_RULE_PATH):
+            content = self._safe_read(self.project_dir / CONTEXT_RULE_PATH)
+            if content is None:
+                raise FileNotFoundError(f"Seeded context not found: {CONTEXT_RULE_PATH}")
+            return {"content": content, "source": "seeded", "language": "markdown"}
         if art is None:
             return self._get_custom_content(name)
 
