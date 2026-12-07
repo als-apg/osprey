@@ -681,7 +681,10 @@ result’s address holds <code class="docutils literal notranslate"><span class=
 </div>
 <p><strong>Channels</strong> are the control-system addresses. A channel’s id is its full
 address, written exactly as the control system serves it; no part of the
-address means anything to OSPREY. A setpoint may be a command: a channel
+address means anything to OSPREY. One ending is refused: an address must not
+end in <code class="docutils literal notranslate"><span class="pre">.VAL</span></code>. That names the value field of the record before it, and the
+simulator already answers under <code class="docutils literal notranslate"><span class="pre">&lt;record&gt;.VAL</span></code> for every record, so state
+the record. A setpoint may be a command: a channel
 written to start something, such as a reset, rather than to hold a value. The
 build marks it <code class="docutils literal notranslate"><span class="pre">command:</span> <span class="pre">true</span></code> when its <code class="docutils literal notranslate"><span class="pre">signal</span></code> is a command word or a
 model’s engine marks it (<a class="reference internal" href="../reference/contracts/facility-kinds.html"><span class="doc">Facility Kinds Contract</span></a>). Its

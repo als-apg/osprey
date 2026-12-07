@@ -621,6 +621,11 @@ transcripts and artifacts. You can open and resume them (see
 project’s <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, and the agent’s own setup and memory files, from the
 browser. You rarely need to drop back to an editor. Changes prompt you to
 restart the terminal so the agent picks them up.</p>
+<p id="web-terminal-edit-switches"><code class="docutils literal notranslate"><span class="pre">config.yml</span></code> and the setup files decide what the agent may do, so their
+editors are off unless the profile sets <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>; the
+scaffold gallery writes only with <code class="docutils literal notranslate"><span class="pre">web.scaffold_gallery.write_enabled</span></code>. The
+<code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset and the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier set both; a terminal without
+them has no Config tab and a read-only gallery.</p>
 <p>Copying text works the way it does in a desktop terminal: drag over the
 agent’s output and the selection is already on your clipboard, with no key to
 press.</p>
