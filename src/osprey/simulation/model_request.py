@@ -13,16 +13,24 @@ wiring calibration, so the physics span of every column is exactly
 
 A request that cannot be resolved raises :class:`ModelRequestRefused`, which
 carries the message and the remedy; each caller words it its own way.
+
+A deployment that declares its own engine packages writes
+``engine-packages.json`` into the render; a model on a declared engine is
+solved by the deployment's ``model_solver`` service (the ``service`` route),
+since the declared engine is installed in the engine image and not in the
+caller's Python. Every other model is solved in a child of the caller (the
+``local`` route). :func:`child_script` is the one switch between the two.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from osprey.simulation.response import (
     CAUSES,
@@ -39,6 +47,8 @@ __all__ = [
     "RESPONSE_KINDS",
     "RESULT_TAG",
     "ROW_POSITIONS_KEY",
+    "SERVICE_DEADLINE_GRACE_S",
+    "SOLVER_URL_ENV_VAR",
     "STEP_KEY",
     "UNSOLVED_KEY",
     "ModelRequest",
@@ -50,6 +60,8 @@ __all__ = [
     "line_positions",
     "resolve_model_request",
     "result_line",
+    "service_body",
+    "solve_script",
 ]
 
 #: The measurement-file key holding the kick-angle change, in radians.
@@ -57,6 +69,19 @@ STEP_KEY = "corrector_delta"
 
 #: The key of a solved result line mapping each unsolved corrector to its text.
 UNSOLVED_KEY = "missing"
+
+#: The variable naming the model solver's URL outright, set by a compose service
+#: that reaches the solver from a network of its own (an application container).
+SOLVER_URL_ENV_VAR = "MODEL_SOLVER_URL"
+
+#: How much longer than the caller's own kill the model solver lets a solve
+#: run: the caller always stops first, and the solver's kill only stops a solve
+#: whose caller vanished without hanging up.
+SERVICE_DEADLINE_GRACE_S = 5.0
+
+#: How much longer than the solver's deadline the service client waits on its
+#: socket for the reply; the caller's kill comes first in any case.
+_REPLY_MARGIN_S = 10.0
 
 #: The planes a corrector setpoint steers, in column order when none are named.
 _PLANES = ("x", "y")
@@ -86,28 +111,38 @@ class ModelRequest:
     Attributes:
         render_root: The directory holding the rendered ``config.yml``.
         model: The served model solved.
-        engine_module: The module of the model's engine plug-in.
+        engine_module: The module of the model's engine plug-in; ``None`` on
+            the ``service`` route, where the model solver resolves it.
         correctors: The corrector setpoint addresses, one column each, in order.
         corrector_delta: The kick-angle change of every column, in radians.
         steps: Each corrector's full step width in its hardware unit.
         devices: Each corrector's device id, ``None`` when it is on none.
         view: The render's simulator view the request was resolved against.
         kind: The response asked for, one of :data:`RESPONSE_KINDS`.
+        route: ``local`` when a child of the caller solves, ``service`` when
+            the deployment's model solver does.
+        service_url: The model solver's base URL on the ``service`` route,
+            chosen for where the caller runs; ``None`` on the ``local`` route.
     """
 
     render_root: Path
     model: str
-    engine_module: str
+    engine_module: str | None
     correctors: tuple[str, ...]
     corrector_delta: float
     steps: Mapping[str, float]
     devices: Mapping[str, str | None]
     view: Any = field(default=None, repr=False, compare=False)
     kind: str = DEFAULT_KIND
+    route: Literal["local", "service"] = "local"
+    service_url: str | None = None
 
 
 #: The remedy for a facility file the request cannot read.
 _REBUILD = "Run `osprey build`; the facility file is written by the build."
+
+#: The remedy for an engine record the request cannot read.
+_REBUILD_RECORD = "Run `osprey build`; the engine record is written by the build."
 
 
 def _refuse(message: str, suggestion: str) -> NoReturn:
@@ -120,17 +155,79 @@ def engine_module(engine: str) -> str:
     Raises:
         ModelRequestRefused: No plug-in is installed for ``engine``.
     """
-    from importlib import metadata
+    from osprey_connectors.simulation.engine_runtime import engine_module_name
 
-    from osprey_connectors.simulation.engines import ENGINE_GROUP
-
-    found = metadata.entry_points(group=ENGINE_GROUP)
-    if engine not in found.names:
+    module = engine_module_name(engine)
+    if module is None:
         _refuse(
             f"no simulation engine plug-in is installed for engine {engine!r}",
             "Install the engine's plug-in and rebuild.",
         )
-    return str(found[engine].module)
+    return str(module)
+
+
+def _engine_record(render_root: Path) -> dict[str, Any] | None:
+    """The render's engine record; ``None`` when the deployment declares no engine."""
+    from osprey.deployment.engine_image import ENGINE_RECORD_FILE
+
+    path = Path(render_root) / ENGINE_RECORD_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        _refuse(f"{path} cannot be read: {exc}", _REBUILD_RECORD)
+    try:
+        record = json.loads(text)
+    except ValueError as exc:
+        _refuse(f"{path} is not JSON: {exc}", _REBUILD_RECORD)
+    if not isinstance(record, dict) or not isinstance(record.get("engines"), dict):
+        _refuse(f"{path} names no declared engines", _REBUILD_RECORD)
+    return record
+
+
+def _url_key(render_root: Path) -> str:
+    """Which of the solver's URLs a caller here dials: ``host_url`` or ``docker_url``.
+
+    The render's ``health.auto.mcp.url_key`` is where a deployment states the
+    network position of the processes its agent runs in (a web terminal is in
+    a container on the host's network, where no compose name resolves). A
+    render that states none is read by where this process runs: on the host,
+    the loopback publish; in a container, the compose name.
+    """
+    import yaml
+
+    from osprey.health.derive import in_container
+
+    try:
+        config = yaml.safe_load((Path(render_root) / "config.yml").read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        config = None
+    stated: Any = config
+    for key in ("health", "auto", "mcp", "url_key"):
+        stated = stated.get(key) if isinstance(stated, Mapping) else None
+    if stated in ("host_url", "docker_url"):
+        return str(stated)
+    return "docker_url" if in_container() else "host_url"
+
+
+def _service_url(render_root: Path, record: Mapping[str, Any], model: str, engine: str) -> str:
+    """The model solver URL this caller dials for *model*, chosen here, in the parent."""
+    source = str(record.get("source") or "simulation/engines.yaml")
+    solver = record.get("solver")
+    if not isinstance(solver, Mapping):
+        _refuse(
+            f"model {model!r} runs on engine {engine!r}, which {source} declares, and this "
+            "deployment runs no model_solver to solve it: the virtual accelerator is not deployed",
+            "Deploy the virtual accelerator and run `osprey build`; model_solver runs beside it.",
+        )
+    stated = os.environ.get(SOLVER_URL_ENV_VAR)
+    if stated:
+        return stated.rstrip("/")
+    url = solver.get(_url_key(render_root))
+    if not isinstance(url, str) or not url:
+        _refuse(f"the engine record names no model_solver URL for {model!r}", _REBUILD_RECORD)
+    return url.rstrip("/")
 
 
 def device_of(view: Any, address: str) -> str | None:
@@ -301,9 +398,16 @@ def resolve_model_request(
     Returns:
         The resolved request.
 
+    A render carrying an engine record (the deployment declares engine
+    packages) routes a model whose engine the record declares to the model
+    solver: the caller needs no plug-in for it. A model on an engine neither
+    declared nor installed here is refused naming the declaration. A render
+    without an engine record resolves every model to the ``local`` route.
+
     Raises:
         ModelRequestRefused: The kind is unknown, the view is missing or
-            defective, or the argument, the model or the facility file is at
+            defective, the engine is neither declared nor installed, or the
+            argument, the model, the facility file or the engine record is at
             fault; the message names which.
     """
     chosen_kind = _kind(kind)
@@ -319,16 +423,36 @@ def resolve_model_request(
     steps = {
         address: _hardware_width(address, record, delta) for address, record in records.items()
     }
+    engine = str(chosen.engine)
+    engines = _engine_record(Path(render_root))
+    module: str | None = None
+    url: str | None = None
+    if engines is not None and engine in engines["engines"]:
+        url = _service_url(Path(render_root), engines, chosen.name, engine)
+    else:
+        try:
+            module = engine_module(engine)
+        except ModelRequestRefused:
+            if engines is None:
+                raise
+            source = str(engines.get("source") or "simulation/engines.yaml")
+            _refuse(
+                f"model {chosen.name!r} runs on engine {engine!r}, which {source} does not "
+                "declare and no installed plug-in registers",
+                f"Declare the engine's package in {source} and run `osprey build`.",
+            )
     return ModelRequest(
         render_root=Path(render_root),
         model=chosen.name,
-        engine_module=engine_module(str(chosen.engine)),
+        engine_module=module,
         correctors=tuple(records),
         corrector_delta=delta,
         steps=steps,
         devices={address: device_of(view, address) for address in records},
         view=view,
         kind=chosen_kind,
+        route="local" if url is None else "service",
+        service_url=url,
     )
 
 
@@ -344,12 +468,96 @@ def child_payload(request: ModelRequest) -> dict[str, Any]:
     }
 
 
-def child_script(request: ModelRequest) -> str:
-    """The script a child interpreter runs: one call to the child's solve."""
-    payload = child_payload(request)
+def service_body(request: ModelRequest, *, timeout_s: float) -> dict[str, Any]:
+    """The model solver's request body for *request*, solved within *timeout_s*.
+
+    ``deadline_s`` is *timeout_s* plus :data:`SERVICE_DEADLINE_GRACE_S`, held
+    to the solver's ceiling, so the caller's own kill fires first.
+    """
+    from osprey.services.model_solver.server import DEFAULT_MAX_DEADLINE_S
+
+    return {
+        "model": request.model,
+        "correctors": list(request.correctors),
+        "steps": dict(request.steps),
+        "kind": request.kind,
+        "deadline_s": min(float(timeout_s) + SERVICE_DEADLINE_GRACE_S, DEFAULT_MAX_DEADLINE_S),
+    }
+
+
+#: The service client: the standard library only, its inputs baked in as
+#: literals. It prints the solver's result line verbatim; a solver it cannot
+#: reach or that refuses the call prints a ``service`` refusal; a solve the
+#: solver stopped at its deadline, or one that ended without a line, prints
+#: nothing and exits nonzero with the reason on stderr.
+_SERVICE_CLIENT = """\
+import json, sys, urllib.error, urllib.request
+URL = {url}
+BODY = json.loads({body})
+TAG = {tag}
+
+def refuse(text):
+    print(TAG, json.dumps({{"refused": text, "cause": "service"}}), flush=True)
+    sys.exit(0)
+
+request = urllib.request.Request(
+    URL, data=json.dumps(BODY).encode("ascii"),
+    headers={{"Content-Type": "application/json"}}, method="POST",
+)
+try:
+    with urllib.request.urlopen(request, timeout={timeout}) as response:
+        reply = json.loads(response.read())
+except urllib.error.HTTPError as exc:
+    try:
+        text = json.loads(exc.read()).get("error") or exc.reason
+    except Exception:
+        text = exc.reason
+    refuse(f"the model_solver at {{URL}} refused the request ({{exc.code}}): {{text}}")
+except (urllib.error.URLError, OSError, ValueError) as exc:
+    reason = getattr(exc, "reason", exc)
+    refuse(f"the model_solver at {{URL}} cannot be reached: {{reason}}")
+if reply.get("timed_out"):
+    sys.stderr.write("the model_solver stopped the solve at its deadline\\n")
+    sys.exit(3)
+line = reply.get("line")
+if line is None:
+    sys.stderr.write(str(reply.get("stderr_tail") or ""))
+    sys.exit(4)
+print(TAG, json.dumps(line), flush=True)
+"""
+
+
+def child_script(request: ModelRequest, *, timeout_s: float | None = None) -> str:
+    """The script a child interpreter runs, killed by its caller at *timeout_s*.
+
+    On the ``local`` route, one call to the child's solve. On the ``service``
+    route, a standard-library client posting :func:`service_body` to the model
+    solver the resolver chose, printing the solver's result line verbatim.
+
+    Raises:
+        ValueError: A ``service`` request is given no *timeout_s*: the solver's
+            deadline is derived from it.
+    """
+    if request.route == "service":
+        if timeout_s is None:
+            raise ValueError("a service request's child script needs the caller's timeout_s")
+        from osprey.services.model_solver import RESPONSE_MATRIX_PATH
+
+        body = service_body(request, timeout_s=timeout_s)
+        return _SERVICE_CLIENT.format(
+            url=repr(f"{request.service_url}{RESPONSE_MATRIX_PATH}"),
+            body=repr(json.dumps(body, ensure_ascii=True)),
+            tag=repr(RESULT_TAG),
+            timeout=repr(float(body["deadline_s"]) + _REPLY_MARGIN_S),
+        )
+    return solve_script(child_payload(request))
+
+
+def solve_script(payload: Mapping[str, Any]) -> str:
+    """The script that solves *payload* (a :func:`child_payload`) in this interpreter."""
     return (
         "from osprey.simulation.response import solve_and_print\n"
-        f"solve_and_print({json.dumps(payload, ensure_ascii=True)})\n"
+        f"solve_and_print({json.dumps(dict(payload), ensure_ascii=True)})\n"
     )
 
 

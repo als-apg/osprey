@@ -26,9 +26,10 @@ __all__ = [
 #: The tag of the child's one result line.
 RESULT_TAG = "OSPREY_MODEL_RESPONSE_MATRIX"
 
-#: Why the engine answered no matrix: the request is one it does not answer,
-#: the facility file is defective, or the whole request has no solve.
-CAUSES: tuple[str, ...] = ("request", "facility", "solve")
+#: Why no matrix was answered: the request is one the engine does not answer,
+#: the facility file is defective, the whole request has no solve, or the
+#: model solver that solves a declared engine's model could not be asked.
+CAUSES: tuple[str, ...] = ("request", "facility", "solve", "service")
 
 #: The responses a request may ask for: the orbit readbacks' response, or the
 #: first-turn response of the monitors' turn-buffer records.

@@ -1496,7 +1496,9 @@ jobs:
     # The build + deploy pipeline.
     name: Deploy E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The engine-package lane compiles the engine kernel and builds the VA image twice (dev and release
+    # path) on a cold layer cache.
+    timeout-minutes: 100
     # Same-repo only even without secrets: house policy for every image build-and-deploy job. No base
     # clause: the trigger admits only main and epic/** (test_same_repo_gate_matches_the_trigger_bases),
     # so a safety lane also runs on epic phase PRs, not first after the epic merged.
@@ -1546,6 +1548,24 @@ jobs:
       if: always()
       run: scripts/ci/cleanup_stacks.sh hello-world-test
 
+    # A machine's declared engine packages, end to end on the same `osprey build --dev` / `osprey up
+    # --dev` path: a rebuild recompiles nothing, the VA serves the fixture model, the refusals hold, and a
+    # release-path build installs and serves it (scripts/va/engine_package_check.sh, which tears its own
+    # stack down). Every case the script cannot run fails the lane; none skips. The engine stages build
+    # cold: deploy-cache-warmup writes no tag for the engine-lane recipe. The young-pin and release cases
+    # reach the lane's own package index by a public wildcard-DNS name (<gateway>.sslip.io), since pip
+    # verifies TLS by name; ENGINE_LANE_INDEX_NAME names another resolvable name where that DNS is barred.
+    - name: Engine package lane
+      timeout-minutes: 75
+      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short
+
+    # A killed lane step never runs the script's EXIT trap; remove its stack and images by exact name.
+    - name: Clean up any stranded engine-lane resources
+      if: always()
+      run: >-
+        scripts/ci/cleanup_stacks.sh --image 'engine-lane-*' --image 'osprey-engine-lane-bundled-only:lane'
+        engine-lane
+
   dispatch-stack-e2e:
     name: Dispatch Stack E2E — ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -1555,12 +1575,15 @@ jobs:
     # rendered-name prefix in LANES, so the release gate and full_ci_on_main require every cell.
     # `cli` installs the pinned Claude Code CLI on the host, `qmd_image` builds the qmd sidecar image the
     # stack runs, `dispatch_tokens` exports the dispatcher's dev tokens, `cleanup` names the stranded
-    # resources. A cell's timeout sits above its fixture's own caps, so a timeout report is not cut off.
+    # resources. A cell's timeout sits above its fixture's own caps, so a timeout report is not cut off;
+    # where a fixture's cap is above the step's (Deploy), `pytest_args` carries a per-test bound instead.
     strategy:
       fail-fast: false
       matrix:
         include:
-        # Deploy: full Docker stack + real agent runs + multi-user web tier.
+        # Deploy: full Docker stack + real agent runs + multi-user web tier. The deploy runs inside the
+        # first test, about 16 min of it; its own cap is 60 min, above this step's, so a deploy that
+        # hangs is failed at 30 min, as a test, with the capture and cleanup steps still to run.
         - lane: dispatch-deploy-e2e
           name: Deploy
           module: tests/e2e/test_dispatch_deploy.py
@@ -1569,6 +1592,7 @@ jobs:
           dispatch_tokens: true
           timeout: 60
           step_timeout: 55
+          pytest_args: --timeout=1800 --timeout-method=signal
         # Owner-narrowed dispatch run on a single-user stack.
         - lane: single-user-narrowing-e2e
           name: Single-User Narrowing
@@ -1632,13 +1656,16 @@ jobs:
         ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
         DISPATCH_TOKENS: ${{ matrix.dispatch_tokens }}
         MODULE: ${{ matrix.module }}
+        PYTEST_ARGS: ${{ matrix.pytest_args }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         # Only the dispatch cells' shells carry the tokens: compose reads the shell over a project's .env.
         if [ "$DISPATCH_TOKENS" = true ]; then
           export EVENT_DISPATCHER_TOKEN=dev-token DISPATCH_WORKER_TOKEN=dev-token
         fi
-        uv run pytest "$MODULE" -v --tb=short \
+        # The cell's pytest_args are empty or several flags: split on purpose.
+        # shellcheck disable=SC2086
+        uv run pytest "$MODULE" -v $PYTEST_ARGS --tb=short \
           -p no_skips --no-skips-message "✅ every test of $MODULE ran; none skipped"
     - &capture-diagnostics-per-lane
       name: Capture failure diagnostics

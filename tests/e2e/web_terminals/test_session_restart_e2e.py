@@ -339,6 +339,9 @@ def test_browser_session_survives_a_server_restart(
                 "connector": {"virtual_accelerator": {"serving": "in_process"}},
                 "writes": "never",
             },
+            # The operator route this test drives sits behind the Config
+            # panel, which is off unless the config turns it on.
+            "web": {"config_panel": {"enabled": True}},
         },
         record_port,
     )

@@ -2946,16 +2946,17 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 
 # ── Deployment-editing privilege ─────────────────────────────────────────────
 #
-# Three config keys decide whether a render can edit the deployment it runs
+# Four config keys decide whether a render can edit the deployment it runs
 # in, listed once in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
 # (``claude_code.permissions.deny``, read through
 # :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`), the
-# browser's Config panel (``web.config_panel.enabled``) and the scaffold
-# gallery's writes (``web.scaffold_gallery.write_enabled``). They are doors
-# onto one capability — the agent edits ``config.yml`` through the tool, a
-# person edits the same file through the panel, and the gallery authors the
-# rules, skills and agents the deployment's agent reads — so everything below
-# treats holding ANY of them as privileged.
+# browser's Config panel (``web.config_panel.enabled``), the scaffold
+# gallery's writes (``web.scaffold_gallery.write_enabled``) and the raw
+# terminal (``web.terminal``). They are doors onto one capability — the agent
+# edits ``config.yml`` through the tool, a person edits the same file through
+# the panel, the gallery authors the rules, skills and agents the deployment's
+# agent reads, and the terminal is a shell beside all of them — so everything
+# below treats holding ANY of them as privileged.
 #
 # The judgement lives in this neutral module because three commands ask it at
 # three different altitudes, from three shapes of input, and they must not
@@ -2985,6 +2986,9 @@ PRIVILEGE_CONFIG_PANEL = "the web Config panel"
 #: How the scaffold-gallery privilege is named inside a guard message.
 PRIVILEGE_SCAFFOLD_WRITES = "the scaffold gallery's writes"
 
+#: How the raw-terminal privilege is named inside a guard message.
+PRIVILEGE_RAW_TERMINAL = "the raw terminal"
+
 
 #: The bundled tier every remedy below points at. Quoted rather than described
 #: because a remedy an operator can paste is worth more than one they have to
@@ -2998,6 +3002,7 @@ _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 _CONFIG_PANEL_KEY = "web.config_panel.enabled"
 _SCAFFOLD_WRITES_KEY = "web.scaffold_gallery.write_enabled"
+_RAW_TERMINAL_KEY = "web.terminal"
 
 
 @dataclass(frozen=True)
@@ -3007,9 +3012,9 @@ class DeploymentEditDoor:
     Attributes:
         key: The door's dotted config key.
         closed: What closes it. ``False`` for a switch the server reads as a
-            boolean (the door is open unless every spelling says ``False``);
-            a tool name for a permissions list, which closes the door by
-            containing it.
+            boolean (the door is closed unless a spelling turns it on); a tool
+            name for a permissions list, which closes the door by containing
+            it.
         privilege: How holding the door open is named in a guard message.
     """
 
@@ -3034,6 +3039,7 @@ DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
     DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL),
     DeploymentEditDoor(_SCAFFOLD_WRITES_KEY, False, PRIVILEGE_SCAFFOLD_WRITES),
+    DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
 #: Every privilege :func:`tier_privileges` can report, in its order. Read by
@@ -3119,10 +3125,10 @@ def _switch_flag(value: Any) -> bool:
 
     A real boolean is honoured as written and a quoted boolean word with it
     (``"false"`` is a human writing a boolean). Anything else is a value the
-    server itself discards in favour of the shipped default, which for both
-    switch doors is ON — so it is read as ON here too, rather than as a quiet
-    OFF that would let an unreadable value walk a privileged tier past the
-    guard.
+    server discards in favour of its closed default; it is read as ON here
+    all the same, because a guard that leans toward reporting a privilege
+    refuses a config nobody can read, and one that leaned the other way would
+    let an unreadable value walk a privileged tier past it.
     """
     if isinstance(value, bool):
         return value
@@ -3188,12 +3194,11 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     check: every door in :data:`DEPLOYMENT_EDIT_DOORS`, reported together so a
     message can name what an operator actually gets.
 
-    The Config panel and the gallery's writes are ON unless a layer turns them
-    off — that is the server's shipped default, so a render that never
-    mentions a key has that door open, and reading an unmentioned key as "off"
-    would walk exactly the tier this guards past it. Later layers win over
-    earlier ones; a single layer that spells a key twice is read as ON unless
-    *every* spelling turns it off, which is the same lean.
+    A switch door is OFF unless a layer turns it on — that is the server's
+    default, so a render that never mentions a key has that door closed.
+    Later layers win over earlier ones; a single layer that spells a key twice
+    is read as ON unless *every* spelling turns it off, which leans toward
+    reporting the privilege.
 
     Args:
         *layers: Config documents, base first — see
@@ -3208,7 +3213,7 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     privileges: list[str] = []
     for door in DEPLOYMENT_EDIT_DOORS:
         if door.is_switch:
-            open_ = True
+            open_ = False
             for layer in layers:
                 declarations = [_switch_flag(value) for value in _declared_values(layer, door.key)]
                 if declarations:
@@ -3251,12 +3256,11 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
     :func:`tier_privileges` answers an absolute question — can this document
     reach the setup tool, is the Config panel live — and every way of not having
     gated a surface reads as holding it, because that is the truth about the
-    render. Refusing a build on that answer alone would refuse nearly every
-    deployment in existence: the base tier's deny floor and
-    ``web.config_panel.enabled: false`` are new, so a profile written before them
-    opens every door for every render it has, and its ``default_tier``
-    would fail a gate whose remedy ("point it at a tier that holds none of them") it
-    has no such tier to satisfy.
+    render. Refusing a build on that answer alone would refuse deployments that
+    never drew a split: a profile without the base tier's deny floor holds the
+    setup tool in every render it has, and its ``default_tier`` would fail a
+    gate whose remedy ("point it at a tier that holds none of them") it has no
+    such tier to satisfy.
 
     What these guards actually protect is the privilege SPLIT a deployment
     declared: a base that floors a capability and a tier that lifts it back for
@@ -3269,7 +3273,7 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
     The deliberate consequence, and the cost of being shippable: a deployment
     that floors nothing draws no ``default_tier`` finding even when every
     tier it has can edit it. That much is the *base tier's* to fix — it is what
-    the shipped base's deny floor and panel default exist for. What it is NOT
+    the shipped base's deny floor and the closed web gates exist for. What it is NOT
     is a licence to serve such a render without a login; see the second bullet
     above.
 
@@ -4074,7 +4078,7 @@ def resolve_cards(
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's ``CLAUDE.md``. Optional ``"display_name"``,
+        seeding this entry's context. Optional ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``

@@ -1869,10 +1869,11 @@ def _create_lifespan(
 
         # ── The terminal gate (web.terminal) ──
         # Server-rendered onto <html data-terminal="off"> when false, and
-        # /ws/terminal refuses to open a PTY session (routes/websocket.py). Read
-        # like the privilege gates below — the server refuses a route on it —
-        # so an unreadable config closes it.
-        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", True)
+        # /ws/terminal refuses to open a PTY session (routes/websocket.py). A
+        # shell beside the agent is a privilege, so it is off unless the file
+        # turns it on, and read like the privilege gates below: an unreadable
+        # config closes it.
+        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", False)
 
         # ── Onboarding-tour invite policy ──
         # OSPREY_WEB_TOUR (the per-user roster path) outranks web.tour, the
@@ -1925,12 +1926,11 @@ def _create_lifespan(
         # skipped this lifespan has made no tier decision, and the write routes
         # refuse it.
         #
-        # Both gates answer out of the file this terminal resolved: with none
-        # resolved, the shipped defaults (both open); with one that cannot be
-        # read, closed, because an unreadable config is not permission to
-        # author what the agent obeys. An absent key is the default every
-        # single-user deployment has always had. They come from one read, so
-        # they cannot disagree about the file.
+        # Both gates answer out of the file this terminal resolved: closed
+        # unless the file turns them on by name, and closed when the file
+        # cannot be read, because an unreadable config is not permission to
+        # author what the agent obeys. A preset or tier that offers them says
+        # so. They come from one read, so they cannot disagree about the file.
         gates = app.state.terminal_config.gates()
         app.state.config_panel_enabled = gates.config_panel_enabled
         app.state.scaffold_write_enabled = gates.scaffold_write_enabled
@@ -2581,7 +2581,7 @@ def create_app(
         app_name = getattr(request.app.state, "app_name", "")
         web_theme_id = getattr(request.app.state, "web_theme_id", "dark")
         web_theme_mode = getattr(request.app.state, "web_theme_mode", None)
-        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", True))
+        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", False))
         terminal_user = getattr(request.app.state, "terminal_user", "")
         landing_url = getattr(request.app.state, "landing_url", "")
         # The role nginx forwarded on THIS request, and where that role came

@@ -49,6 +49,7 @@ __all__ = [
     "DeclaredPackage",
     "EngineDeclaration",
     "enumerate_engine_inputs",
+    "package_files",
     "read_declaration",
     "with_engine_paths",
 ]

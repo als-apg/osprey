@@ -83,6 +83,40 @@ variables:
 render-build:
   stage: validate
   image: {{ ctx.upstream_image("ci_python") }}
+{% if ctx.declares_engines %}
+  # The machine tree declares engine packages (simulation/engines.yaml), and
+  # `osprey build` runs the declared engines inside the virtual accelerator's
+  # image — so this job builds that image, on a docker daemon of its own. The
+  # daemon is the dind service below; it sees the project directory the runner
+  # shares with it, which is why the facility roots must live inside it. TLS
+  # to the daemon needs the runner to share /certs/client with its services
+  # (`volumes = ["/certs/client"]` in the runner's config).
+  services:
+    - name: {{ ctx.upstream_image("ci_dind") }}
+      alias: docker
+  variables:
+    # Full history: the engine packages' cutoff and versions are read off git,
+    # and a shallow clone would make them depend on the fetch depth.
+    GIT_DEPTH: 0
+{% if ctx.engine_submodules %}
+    # `machine:` names a machine repository kept in this repo as a submodule.
+    GIT_SUBMODULE_STRATEGY: recursive
+{% endif %}
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_CERT_PATH: /certs/client
+    DOCKER_TLS_VERIFY: "1"
+    # Build the engine image here, from this commit's declaration, rather than
+    # pull one: the image the pipeline ships is the one this job proved.
+    {{ prebuilt_images_env }}: "0"
+    {{ force_engine_build_env }}: "1"
+{% if ctx.registry_url %}
+    # The engine image's layers go to a registry cache, which the
+    # {{ engine_image_job }} job builds from instead of compiling them again.
+    {{ cache_from_env }}: type=registry,ref={{ engine_cache_repo }}:{{ cache_key }}
+    {{ cache_to_env }}: type=registry,ref={{ engine_cache_repo }}:{{ cache_key }},mode=max
+{% endif %}
+{% endif %}
   before_script:
     # The floor the profile itself declares (requires_osprey_version), so the
     # pipeline can never run an OSPREY that does not understand it.
@@ -94,6 +128,21 @@ render-build:
     # newest connectors pre-release.
     {% endif %}
     - pip install --no-cache-dir {% if ctx.requirement_pins_prerelease %}--pre {% endif %}"{{ ctx.requirement }}"
+{% if ctx.declares_engines %}
+    # A pinned docker client and its buildx plugin, on the images' own Python.
+    - |
+      python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+        "https://download.docker.com/linux/static/stable/$(uname -m)/docker-{{ docker_cli_version }}.tgz" /tmp/docker.tgz
+      tar -xzf /tmp/docker.tgz -C /usr/local/bin --strip-components=1 docker/docker
+      mkdir -p /usr/local/lib/docker/cli-plugins
+      python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+        "https://github.com/docker/buildx/releases/download/v{{ buildx_version }}/buildx-v{{ buildx_version }}.linux-$(dpkg --print-architecture)" \
+        /usr/local/lib/docker/cli-plugins/docker-buildx
+      chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
+{% if ctx.registry_url %}
+    - docker login -u "$CI_REGISTRY_USER" -p "${{ ctx.registry_token_var }}" "$REGISTRY_HOST"
+{% endif %}
+{% endif %}
   script:
     - osprey validate
     - osprey build --skip-lifecycle --skip-deps
@@ -139,6 +188,40 @@ image:{{ service }}:
   variables:
     SERVICE: {{ service }}
 {% endfor %}
+{% endif %}
+{% if ctx.pushes_engine_image %}
+
+# -----------------------------------------------------------------------------
+# The virtual accelerator's image, with the declared engine packages.
+#
+# render-build built it to run the engines; this job builds the rendered
+# context it left in {{ build_dir }}/ again from the registry layer cache that
+# build wrote, so nothing is compiled twice, and pushes it. The tag is the one
+# the render recorded in {{ engine_record }} — the image identity's —
+# read when the job runs, and the build args are the ones the render's compose
+# fragment carries for it. The deploy host's `osprey build` pulls that tag.
+# -----------------------------------------------------------------------------
+{{ engine_image_job }}:
+  stage: images
+  image: {{ ctx.upstream_image("ci_docker") }}
+  services:
+    - name: {{ ctx.upstream_image("ci_dind") }}
+      alias: docker
+  needs:
+    - render-build
+  before_script:
+    - apk add --no-cache python3 py3-yaml
+    - docker login -u "$CI_REGISTRY_USER" -p "${{ ctx.registry_token_var }}" "$REGISTRY_HOST"
+  script:
+    - |
+      VA_IMAGE=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["image"])' {{ engine_record }})
+    # Assigned before it is expanded, so a fragment that cannot be read fails
+    # the job instead of building without its args.
+    - |
+      VA_BUILD_ARGS=$(python3 -c 'import shlex, sys, yaml; args = yaml.safe_load(open(sys.argv[1]))["services"][sys.argv[2]]["build"].get("args") or {}; print(" ".join(shlex.quote(f"--build-arg={k}={v}") for k, v in args.items()))' {{ va_rendered_compose }} {{ va_compose_service }})
+    - eval "set -- $VA_BUILD_ARGS"
+    - docker build "$@" {% if ctx.image_platform %}--platform {{ ctx.image_platform }} {% endif %}--cache-from type=registry,ref={{ engine_cache_repo }}:{{ va_context }} -t "$VA_IMAGE" {{ va_rendered_context }}
+    - docker push "$VA_IMAGE"
 {% endif %}
 {% if ctx.external_projects %}
 
@@ -205,6 +288,9 @@ deploy:
   image: {{ ctx.upstream_image("ci_alpine") }}
   needs:
     - render-build
+{% if ctx.pushes_engine_image %}
+    - {{ engine_image_job }}
+{% endif %}
   before_script:
     - apk add --no-cache openssh-client git
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh

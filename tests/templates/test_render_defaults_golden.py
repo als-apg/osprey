@@ -158,6 +158,7 @@ def _pinned_context(config: dict) -> dict:
     where the scenario differs.
     """
     from osprey.deployment.compose_generator import _inject_project_metadata
+    from osprey.deployment.engine_image import va_image_identity_from_config
 
     config = _inject_project_metadata(config)
     config["project_root"] = _PINNED_PROJECT_ROOT
@@ -170,6 +171,14 @@ def _pinned_context(config: dict) -> dict:
         "project_root": _PINNED_PROJECT_ROOT,
         "repo_id": _PINNED_REPO_ID,
     }
+    # The VA image's build args carry the version too, so its identity is
+    # derived again at the pinned one, from the same render facts.
+    config["va_image"] = va_image_identity_from_config(
+        config,
+        dev_wheel_staged=bool(config.get("dev_mode")),
+        site_build_args=config.get("site_image_build_args") or {},
+        osprey_version=_PINNED_OSPREY_VERSION,
+    )
     return config
 
 
