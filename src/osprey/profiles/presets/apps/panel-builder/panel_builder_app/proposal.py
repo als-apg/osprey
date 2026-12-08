@@ -42,7 +42,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
@@ -625,6 +625,7 @@ def describe(
     proposal: Proposal,
     *,
     replaces: bool,
+    replaced: Collection[str] = (),
     noun: str = "merge request",
     absent: list[str] | None = None,
     menu_note: str = "",
@@ -634,6 +635,8 @@ def describe(
     Args:
         proposal: The proposal.
         replaces: Whether the screen file is on the target branch already.
+        replaced: The other committed files (carried screens, images) that are
+            on the target branch already, so the request overwrites them.
         noun: What the forge calls the request.
         absent: The screens referred to that are neither carried nor in the
             library, as the screens spell them.
@@ -668,7 +671,22 @@ def describe(
     ]
     if proposal.parts:
         lines += ["**Screens it refers to, committed with it**", ""]
-        lines += [f"- {code(path)}" for path in proposal.parts]
+        lines += [
+            f"- {code(path)}"
+            + (" (replaces the file on the target branch)" if path in replaced else "")
+            for path in proposal.parts
+        ]
+        lines.append("")
+    others = sorted(path for path in replaced if path not in proposal.parts)
+    if others:
+        lines += [
+            "**Other files this replaces.** These are on the target branch already and the "
+            "request overwrites them:",
+            "",
+        ]
+        lines += [f"- {code(path)}" for path in others[:MAX_ROWS]]
+        if len(others) > MAX_ROWS:
+            lines.append(f"- and {len(others) - MAX_ROWS} more; read the files.")
         lines.append("")
     files = "these files" if proposal.parts else "this file"
     lines += [f"**Channels {files} can write**", ""]
@@ -769,6 +787,9 @@ def propose(forge: Any, settings: Settings, proposal: Proposal) -> dict[str, Any
             raise ProposalError("internal error: a file outside the panel folder")
     base = settings.base_branch
     replaces = forge.exists(proposal.screen_path, base)
+    replaced = [
+        path for path in proposal.files if path != proposal.screen_path and forge.exists(path, base)
+    ]
     absent = [ref for path, ref in proposal.expected.items() if not forge.exists(path, base)]
     files, menu_note = _with_menu(forge, settings, proposal)
     forge.commit(branch=proposal.branch, base=base, message=commit_message(proposal), files=files)
@@ -780,6 +801,7 @@ def propose(forge: Any, settings: Settings, proposal: Proposal) -> dict[str, Any
             description=describe(
                 proposal,
                 replaces=replaces,
+                replaced=replaced,
                 noun=forge.request_noun,
                 absent=absent,
                 menu_note=menu_note,
