@@ -270,9 +270,9 @@ Where to go next
   tools on your deployment: the manifest, the backend, the tool server, the
   panel, writes and approvals, logins, skills and subagents.
 - :doc:`lattice` — the bundled lattice app: its decks, engines and tools.
-- :doc:`build-a-screen-by-chat` — ask the agent for a screen of your own,
-  then share it for the library as a merge request or a pull request (the
-  bundled ``panel-builder`` app).
+- :doc:`build-a-screen-by-chat` — ask the agent for a screen of your own.
+  With the bundled ``panel-builder`` app you can then propose it for the
+  screen library as a merge request or a pull request.
 - :ref:`osprey app <cli-osprey-app>` — the command reference.
 - :doc:`/reference/contracts/app-contract` — what the contract number covers
   and what each number broke.
