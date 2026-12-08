@@ -162,6 +162,11 @@ them into a folder:
 * ``mml_generated_load.m``: the MATLAB function the start-up calls with the
   folder: it reads each part and installs it, the AO with ``setao``, the AD with
   ``setad``, and every other part as the global of its name.
+* ``mml_generated_lattice.m``, only where the AD names the lattice-only loader
+  (``AD.ATModel`` is :data:`LATTICE_LOADER`): the function that loader calls with
+  the folder. It sets each lattice part as the global of its name and installs
+  neither the AO nor the AD, so the Middle Layer's reload of the model (which
+  evaluates ``AD.ATModel``) leaves every family's mode as it was.
 * ``record.json``: the typed record of the generated part A, a scalar struct of
   the parts in order, so it compares with a recorded start-up value by value
   (:func:`~osprey_facility.layers.mml.record.compare`).
@@ -214,6 +219,7 @@ __all__ = [
     "GenerateError",
     "Generated",
     "GuardError",
+    "LATTICE_LOADER",
     "Lattice",
     "LatticeHook",
     "Missing",
@@ -250,6 +256,20 @@ PARTS = ("AO", "AD")
 
 #: The MATLAB function that installs the generated parts, and its file.
 _LOADER = "mml_generated_load"
+
+#: The lattice-only loader: the lattice function an AD names (its ``ATModel``) to have
+#: the Middle Layer's reload of the model install the generated lattice parts and
+#: nothing else. A configuration whose AD names it ships it under ``install/``, and its
+#: own lattice loader (:data:`_LATTICE_LOADER`) beside ``mml_generated_load.m``. Like
+#: the start-up loader it reads the folder from ``MMLGEN_CONFIG`` when it is called, so a
+#: session that reloads the model must still have that variable naming the configuration
+#: it started from (otherwise the reload errors ``mmlgen:config`` or loads another one).
+LATTICE_LOADER = "mmlgen_lattice"
+#: The AD field that names the lattice function.
+_LATTICE_FIELD = "ATModel"
+#: The function the lattice-only loader calls with the folder: it installs the
+#: lattice parts of that configuration, and neither the AO nor the AD.
+_LATTICE_LOADER = "mml_generated_lattice"
 
 _HEADER = "# Written by the part A generator of osprey-facility; do not edit."
 _OWNER_COLUMNS = ("value_path", "owner", "fact_path", "status", "reason")
@@ -1466,15 +1486,31 @@ class Generated:
     parts: Mapping[str, Value]
     owners: tuple[Owner, ...]
     missing: tuple[Missing, ...] = ()
+    #: The parts the lattice hook added, in order: the parts the lattice-only loader
+    #: installs (:data:`LATTICE_LOADER`).
+    lattice_parts: tuple[str, ...] = ()
 
     def record(self) -> bytes:
         """The typed record of the parts, a scalar struct of them in order."""
         return record.dumps(record.scalar_struct(self.parts.items()))
 
+    @property
+    def lattice_loader(self) -> bool:
+        """Whether the AD names the lattice-only loader (:data:`LATTICE_LOADER`) as its
+        lattice function, so the configuration ships it."""
+        ad = self.parts.get("AD")
+        if not isinstance(ad, Struct) or _LATTICE_FIELD not in ad.fields:
+            return False
+        named = ad[_LATTICE_FIELD]
+        return isinstance(named, Char) and named.text == LATTICE_LOADER
+
     def files(self) -> dict[str, bytes]:
-        """Every output file by name, as bytes."""
+        """Every output file by name, as bytes. Where the AD names the lattice-only
+        loader, its lattice loader ``mml_generated_lattice.m`` is one of them."""
         files = {f"{name}.json": record.dumps(value) for name, value in self.parts.items()}
         files[f"{_LOADER}.m"] = _loader(tuple(self.parts)).encode("ascii")
+        if self.lattice_loader:
+            files[f"{_LATTICE_LOADER}.m"] = _lattice_loader(self.lattice_parts).encode("ascii")
         files["record.json"] = self.record()
         files["owners.csv"] = _owners_csv(self.owners).encode("utf-8")
         return dict(sorted(files.items()))
@@ -1502,6 +1538,29 @@ def _loader(parts: Sequence[str]) -> str:
             lines.append(f"setad({read});")
         else:
             lines += [f"global {name}", f"{name} = {read};"]
+    lines.append("end")
+    return "\n".join(lines) + "\n"
+
+
+def _lattice_loader(parts: Sequence[str]) -> str:
+    """The lattice loader of a configuration: each lattice part set as the global of its
+    name, and no other part installed."""
+    lines = [
+        f"function {_LATTICE_LOADER}(folder)",
+        f"%{_LATTICE_LOADER.upper()} Install the generated lattice, and nothing else.",
+        "%",
+        f"%   {_LATTICE_LOADER.upper()}(FOLDER) reads the typed records of the lattice parts",
+        "%   the generator wrote into FOLDER and sets each as the global of its name.",
+        "%   It installs neither the AO nor the AD, so a reload of the model leaves",
+        "%   every family's mode as it was.",
+        "%",
+        "%   Written by the part A generator of osprey-facility; do not edit.",
+        "%",
+        f"%   See also MML_RECORD_READ, {LATTICE_LOADER.upper()}.",
+        "",
+    ]
+    for name in parts:
+        lines += [f"global {name}", f"{name} = mml_record_read(fullfile(folder, '{name}.json'));"]
     lines.append("end")
     return "\n".join(lines) + "\n"
 
@@ -1607,7 +1666,13 @@ def generate(
         ]
         parts[name] = _struct(f".{name}", _tree(values), shape)
     parts.update(added.parts)
-    return Generated(parts, tuple(owners), tuple(missing))
+    generated = Generated(parts, tuple(owners), tuple(missing), tuple(added.parts))
+    if generated.lattice_loader and not generated.lattice_parts:
+        raise GenerateError(
+            f".AD.{_LATTICE_FIELD} names the lattice-only loader {LATTICE_LOADER}, and the "
+            "configuration has no lattice part for it to install"
+        )
+    return generated
 
 
 def _write(generated: Generated, out: str | Path) -> list[Path]:
@@ -1650,6 +1715,9 @@ _WRITES_FILES = {
     "mml_generated_writes.m": ("writes", "mml_generated_writes.m"),
     "mmlgen_load.m": ("writes", "mmlgen_load.m"),
 }
+#: The lattice-only loader a configuration ships where its AD names it: its name under
+#: ``install/`` and its path in the package folder.
+_LATTICE_FILES = {f"{LATTICE_LOADER}.m": ("lattice", f"{LATTICE_LOADER}.m")}
 _HEADERS = {
     "B": "# Written by the part B generator of osprey-facility; do not edit.",
     "C": "# Written by the part C generator of osprey-facility; do not edit.",
@@ -2097,19 +2165,23 @@ def _plain_struct(tree: Mapping[str, Any]) -> Struct:
     )
 
 
-def install_files(parts: Sequence[str] = ()) -> dict[str, bytes]:
+def install_files(parts: Sequence[str] = (), *, lattice_loader: bool = False) -> dict[str, bytes]:
     """The MATLAB install files of the package, by their path under ``install/``.
 
     A configuration without part D has the four files of the package folder, byte
     for byte. One with part D has, besides, the write-file step, the load statement
     and an install step that runs the step of the other parts and then the
     write-file step; the step of the other parts is there under a second name, the
-    same bytes from the same package file.
+    same bytes from the same package file. With ``lattice_loader`` (the AD names
+    it), the lattice-only loader is there besides, the package file byte for byte.
     """
     folder = _package_files("osprey_facility.layers.mml").joinpath("matlab", "generated")
     out = {f"{_INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
     if "D" in parts:
         for name, path in _WRITES_FILES.items():
+            out[f"{_INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
+    if lattice_loader:
+        for name, path in _LATTICE_FILES.items():
             out[f"{_INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
     return dict(sorted(out.items()))
 
@@ -2133,22 +2205,28 @@ def export(
     ``install/`` (:func:`install_files`, copied byte for byte from the package; a
     configuration without part D has the files it had before) and ``config.json``, its
     one manifest: the parts written, the install folder and step, the path step,
-    and the control-room block where part A is written. Generation is strict: a
-    missing fact stops it before any file is formed.
+    and the control-room block where part A is written. Where the generated AD names
+    the lattice-only loader (:data:`LATTICE_LOADER`) as its lattice function, the
+    configuration ships it under ``install/`` and the manifest names it
+    (``lattice_loader``); a configuration whose AD names another lattice has the
+    files it had before. Generation is strict: a missing fact stops it before any
+    file is formed.
     """
     files: dict[str, bytes] = {}
     parts = [p for p in ALL_PARTS if p in tables]
+    lattice_loader = False
     for part in parts:
         if part == "A":
             generated = generate(
                 facility, tables[part], form=form, guard=guard, lattice=lattice, strict=True
             )
+            lattice_loader = generated.lattice_loader
             files.update(generated.files())
             room = _control_room(facility, control_room_facts, control_room_stated)
             files.update(room.files())
         else:
             files.update(generate_records(facility, tables[part], part, strict=True).files())
-    files.update(install_files(parts))
+    files.update(install_files(parts, lattice_loader=lattice_loader))
     manifest: dict[str, Any] = {
         "schema": 1,
         "parts": parts,
@@ -2158,6 +2236,8 @@ def export(
     }
     if "A" in parts:
         manifest["loader"] = f"{_LOADER}.m"
+        if lattice_loader:
+            manifest["lattice_loader"] = f"{_INSTALL}/{LATTICE_LOADER}.m"
         manifest["control_room"] = {
             "values": _CONTROL_ROOM[0],
             "owners": _CONTROL_ROOM[1],

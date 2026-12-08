@@ -1887,6 +1887,134 @@ def test_part_d_adds_install_files_and_changes_none_of_the_package() -> None:
         assert with_d[f"install/{name}"] == added.joinpath(name).read_bytes()
 
 
+# ── The lattice-only loader ──────────────────────────────────────────────────
+
+
+def _lattice_hook(_model: gen.Model, _rows: tuple[gen.Row, ...]) -> gen.Lattice:
+    return gen.Lattice(parts={"THERING": Cell((1, 1), (char("INJ"),))})
+
+
+def _naming(facility: Path, lattice: str) -> None:
+    """The AD names ``lattice`` as its lattice function (``AD.ATModel``)."""
+    ad = facility / "only" / "ad.csv"
+    row = [".AD.ATModel", "data file name", "char", f"1x{len(lattice)}", lattice, "b.m:5"]
+    ad.write_text(ad.read_text("utf-8") + _csv(VALUE_COLUMNS, [row]).split("\n", 1)[1], "utf-8")
+    _table_with(
+        facility, [".AD.ATModel", "data file name", "ml-only", "only/ad.csv#path=.AD.ATModel/value"]
+    )
+
+
+def test_an_ad_naming_the_lattice_loader_ships_a_loader_of_the_lattice_alone(
+    facility: Path,
+) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    result = _run(facility, lattice=_lattice_hook)
+    assert _ad(result, ".ATModel") == char(gen.LATTICE_LOADER)
+    assert result.lattice_loader and result.lattice_parts == ("THERING",)
+    files = result.files()
+    assert set(files) == {
+        "AD.json",
+        "AO.json",
+        "THERING.json",
+        "mml_generated_lattice.m",
+        "mml_generated_load.m",
+        "owners.csv",
+        "record.json",
+    }
+    loader = files["mml_generated_lattice.m"].decode()
+    assert loader.startswith("function mml_generated_lattice(folder)\n")
+    body = [line for line in loader.splitlines() if line and not line.startswith("%")]
+    assert body == [
+        "function mml_generated_lattice(folder)",
+        "global THERING",
+        "THERING = mml_record_read(fullfile(folder, 'THERING.json'));",
+        "end",
+    ]
+    for word in ("setao", "setad", "AO.json", "AD.json", "setappdata"):
+        assert word not in loader, word
+    assert files["mml_generated_load.m"] == gen._loader(("AO", "AD", "THERING")).encode()
+
+
+def test_an_ad_naming_another_lattice_ships_no_lattice_loader(facility: Path) -> None:
+    before = _run(facility, lattice=_lattice_hook).files()
+    _naming(facility, "lattice_deck")
+    result = _run(facility, lattice=_lattice_hook)
+    assert not result.lattice_loader
+    assert set(result.files()) == set(before)
+    assert not gen.Generated({"AO": Struct((1, 1), (), ((),))}, ()).lattice_loader
+
+
+def test_the_lattice_loader_installs_the_parts_the_hook_added_and_no_other() -> None:
+    """A part beside the AO and the AD that the hook did not add is not reinstalled."""
+    parts = {
+        "AO": Struct((1, 1), (), ((),)),
+        "AD": Struct((1, 1), ("ATModel",), ((char(gen.LATTICE_LOADER),),)),
+        "THERING": Cell((1, 1), (char("INJ"),)),
+        "OTHER": Cell((1, 1), (char("X"),)),
+    }
+    result = gen.Generated(parts, (), (), ("THERING",))
+    assert result.lattice_loader and result.lattice_parts == ("THERING",)
+    loader = result.files()["mml_generated_lattice.m"].decode()
+    assert "THERING.json" in loader and "OTHER" not in loader
+
+
+def test_the_lattice_loader_without_a_lattice_part_is_refused(facility: Path) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    with pytest.raises(gen.GenerateError, match="no lattice part"):
+        _run(facility)
+
+
+def test_the_lattice_loader_install_file_is_the_package_file_and_adds_nothing_else() -> None:
+    from importlib.resources import files
+
+    folder = files("osprey_facility.layers.mml").joinpath("matlab", "generated", "lattice")
+    assert sorted(p.name for p in folder.iterdir() if p.name.endswith(".m")) == [
+        f"{gen.LATTICE_LOADER}.m"
+    ]
+    for parts in ((), ("A", "D")):
+        plain, with_lattice = (
+            gen.install_files(parts),
+            gen.install_files(parts, lattice_loader=True),
+        )
+        name = f"install/{gen.LATTICE_LOADER}.m"
+        assert set(with_lattice) - set(plain) == {name}
+        assert {n: with_lattice[n] for n in plain} == plain
+        assert with_lattice[name] == folder.joinpath(f"{gen.LATTICE_LOADER}.m").read_bytes()
+    text = folder.joinpath(f"{gen.LATTICE_LOADER}.m").read_text("utf-8")
+    assert text.startswith(f"function {gen.LATTICE_LOADER}()\n")
+    body = [line.strip() for line in text.splitlines() if line.strip() and line[0] != "%"]
+    assert "mml_generated_lattice(folder);" in body
+    for word in ("setao", "setad", "mml_generated_load", "setappdata"):
+        assert word not in text, word
+
+
+def test_the_lattice_function_the_ad_names_is_a_file_the_install_ships(facility: Path) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    table = facility / "own" / "PART-A.csv"
+    form = facility / "only" / "form.csv"
+    files = gen.export(facility, {"A": table}, form=form, lattice=_lattice_hook)
+    named = record.loads(files["AD.json"])
+    assert isinstance(named, Struct)
+    function = named["ATModel"]
+    assert isinstance(function, Char)
+    assert f"install/{function.text}.m" in files
+    manifest = json.loads(files["config.json"])
+    assert manifest["lattice_loader"] == f"install/{gen.LATTICE_LOADER}.m"
+    assert {n for n in files if n.startswith("install/")} == set(
+        gen.install_files(["A"], lattice_loader=True)
+    )
+    assert "mml_generated_lattice.m" in files
+
+
+def test_an_export_whose_ad_names_another_lattice_is_what_it_was(facility: Path) -> None:
+    table = facility / "own" / "PART-A.csv"
+    form = facility / "only" / "form.csv"
+    files = gen.export(facility, {"A": table}, form=form, lattice=_lattice_hook)
+    assert "lattice_loader" not in json.loads(files["config.json"])
+    assert {n for n in files if n.startswith("install/")} == set(gen.install_files(["A"]))
+    assert "mml_generated_lattice.m" not in files
+
+
 def _installed(files: dict[str, bytes]) -> list[str]:
     """What the install step of a configuration must write and return, by the files
     of the configuration: the copy path of each data-file record, and one file
