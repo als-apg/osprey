@@ -225,6 +225,7 @@ __all__ = [
     "generate",
     "generate_records",
     "install_files",
+    "no_value_counts",
     "write_files",
 ]
 
@@ -234,6 +235,12 @@ _OWNERS = ("generic", "ml-only", "logic")
 #: The item statuses of the ownership table, and the one that is marked.
 _ITEM_STATUSES = ("measured", "design", "stand-in", "not-measured")
 _STAND_IN = "stand-in"
+#: The item status of an item the model holds no value for, and the table class of
+#: a file that has no site; a row of either without a fact path generates nothing.
+_NOT_MEASURED = "not-measured"
+_FUNCTION_FILE = "function file"
+#: The owner status of such a row.
+_NO_VALUE = "no value"
 
 #: The parts this generator writes; the lattice hook adds its own.
 PARTS = ("AO", "AD")
@@ -314,6 +321,19 @@ class Row:
     def mark(self) -> str:
         """``STAND-IN: <stand_in>`` for a stand-in item; empty for any other."""
         return f"STAND-IN: {self.stand_in}" if self.item_status == _STAND_IN else ""
+
+    @property
+    def no_value(self) -> str:
+        """Why the row holds no value (its item status ``not-measured``, or its class
+        ``function file``, a file with no site), where it names no fact path; empty
+        for any other row. Such a row generates nothing and is no error."""
+        if self.fact_path:
+            return ""
+        if self.item_status == _NOT_MEASURED:
+            return _NOT_MEASURED
+        if self.klass == _FUNCTION_FILE:
+            return _FUNCTION_FILE
+        return ""
 
     @property
     def part(self) -> str:
@@ -1843,6 +1863,24 @@ class Records:
         return dict(sorted(out.items()))
 
 
+def no_value_counts(files: Mapping[str, bytes]) -> dict[str, dict[str, int]]:
+    """The rows of each part of a configuration that hold no value, by why (the item
+    status ``not-measured``, or the class ``function file``), read from its owner
+    files ``owners-<part>.csv``; parts without such rows are left out."""
+    counts: dict[str, dict[str, int]] = {}
+    for part in sorted(_FOLDERS):
+        data = files.get(f"owners-{part}.csv")
+        if data is None:
+            continue
+        for entry in _read_csv(data.decode("utf-8")):
+            if entry.get("status") != _NO_VALUE:
+                continue
+            why = (entry.get("reason") or "").rpartition("; ")[2]
+            kinds = counts.setdefault(part, {})
+            kinds[why] = kinds.get(why, 0) + 1
+    return counts
+
+
 def _split_b(value_path: str) -> tuple[str, list[tuple[str, str | int]]]:
     """The copy path and the record steps of a part B value path
     ``<copy path>#<variable><field path>``: the variable is the value of
@@ -1891,6 +1929,15 @@ def generate_records(
     missing where the values differ with none). A ``logic`` row is no value of a
     generated record: parts C and D leave its site out, part B refuses it.
 
+    A row that names no fact path and whose item status is ``not-measured`` (the
+    model holds no value for the item), or whose class is ``function file`` (a file
+    with no site), generates nothing and is no error: its owner row has the status
+    ``no value`` and its reason names which of the two it is
+    (:func:`no_value_counts` counts them). A part B file whose frame row
+    (``<copy path>#``) is such a row is not written; a part C or D row of the kind
+    adds no site and no file. Every other row without a fact the model holds is
+    missing, as before.
+
     Raises:
         GenerateError: The table is malformed, names a logic row of part B, or a
             path its record does not hold.
@@ -1909,6 +1956,9 @@ def generate_records(
                 raise GenerateError(f"{row.value_path}: a part B value has no logic owner")
             owners.append(_owner(row, "logic"))
             continue
+        if row.no_value:
+            owners.append(_owner(row, _NO_VALUE, row.no_value))
+            continue
         try:
             values[row.value_path] = _fact_value(model, row.fact_path)
         except _Unstated as exc:
@@ -1926,6 +1976,8 @@ def generate_records(
     if part != "B":
         sites: dict[str, list[tuple[str, Value]]] = {}
         for row in table:
+            if row.no_value:
+                continue
             stem, site = _split_c(row.value_path, part)
             sites.setdefault(stem, [])
             if row.value_path in values:

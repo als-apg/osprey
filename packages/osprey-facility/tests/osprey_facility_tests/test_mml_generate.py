@@ -1711,6 +1711,97 @@ def test_a_stand_in_of_a_record_part_is_marked_in_its_owner_row(
     assert [p for p, r in owners.items() if r["reason"]] == ["first.s1"]
 
 
+_STATUS_HEAD = (
+    "value_path,class,owner,fact_path,held,derived_from,reason,source,item_status,stand_in\n"
+)
+
+
+def _status_table(path: Path, rows: list[tuple[str, str, str, str, str]]) -> Path:
+    """An ownership table whose rows state an item status (last element)."""
+    body = "".join(f"{v},{c},{o},{f},,,,,{s},\n" for v, c, o, f, s in rows)
+    path.write_text(_STATUS_HEAD + body)
+    return path
+
+
+B_NO_VALUE = [
+    *[(*row, "design") for row in B_TABLE],
+    ("data/gone.mat#", "data file", "generic", "", "not-measured"),
+    ("data/gone.mat#Rmat", "held data", "generic", "", "not-measured"),
+    ("data/pick.mat#Extra", "held data", "generic", "", "not-measured"),
+]
+
+
+def test_a_not_measured_row_without_a_fact_generates_nothing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row the model holds no value for is no error: its owner row says ``no
+    value`` and why, a file whose frame row is such a row is not written, and the
+    other records are the bytes they are without those rows."""
+    plain = gen.generate_records(records_facility, _ownership(tmp_path / "b.csv", B_TABLE), "B")
+    table = _status_table(tmp_path / "b-status.csv", B_NO_VALUE)
+    result = gen.generate_records(records_facility, table, "B")
+    assert result.missing == ()
+    assert set(result.records) == set(plain.records) == {"data/pick.mat", "data/ramp.txt"}
+    assert result.records == plain.records
+    files = result.files()
+    assert files["files/SHA256SUMS"] == plain.files()["files/SHA256SUMS"]
+    assert not any("gone" in name for name in files)
+    owners = _owner_rows(files, "owners-B.csv")
+    no_value = {p: r["reason"] for p, r in owners.items() if r["status"] == "no value"}
+    assert no_value == {
+        "data/gone.mat#": "not-measured",
+        "data/gone.mat#Rmat": "not-measured",
+        "data/pick.mat#Extra": "not-measured",
+    }
+    assert gen.no_value_counts(files) == {"B": {"not-measured": 3}}
+
+
+def test_a_function_file_without_a_site_generates_nothing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A function-file row of part C or D (a file, no site) adds no site and no
+    record, even where its value path is no ``<stem>.<site>``; a stand-in of the
+    kind keeps its mark."""
+    plain = gen.generate_records(records_facility, _ownership(tmp_path / "c.csv", C_TABLE), "C")
+    head = _STATUS_HEAD
+    body = "".join(f"{v},{c},{o},{f},,,,,,\n" for v, c, o, f in C_TABLE)
+    body += "dir/third.m,function file,ml-only,,,,,,stand-in,the code of a prototype\n"
+    body += "dir/fourth.m,function file,ml-only,,,,,,design,\n"
+    table = tmp_path / "c-files.csv"
+    table.write_text(head + body)
+    result = gen.generate_records(records_facility, table, "C")
+    assert result.records == plain.records
+    owners = _owner_rows(result.files(), "owners-C.csv")
+    assert owners["dir/third.m"]["status"] == "no value"
+    assert owners["dir/third.m"]["reason"] == "STAND-IN: the code of a prototype; function file"
+    assert owners["dir/fourth.m"]["reason"] == "function file"
+    assert gen.no_value_counts(result.files()) == {"C": {"function file": 2}}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        ("data/pick.mat#Lost", "held data", "generic", "nowhere.yaml#x", "not-measured"),
+        ("data/pick.mat#Lost", "held data", "generic", "", "design"),
+        ("data/pick.mat#Lost", "function file", "generic", "nowhere.yaml#x", "design"),
+    ],
+)
+def test_a_row_with_a_fact_the_model_does_not_hold_stays_missing(
+    records_facility: Path, tmp_path: Path, row: tuple[str, str, str, str, str]
+) -> None:
+    """Only a row with no fact path is a row of no value: a fact path the model
+    does not hold, or a design row with none, is missing."""
+    table = _status_table(tmp_path / "b-lost.csv", [*B_NO_VALUE, row])
+    with pytest.raises(gen.MissingFact) as raised:
+        gen.generate_records(records_facility, table, "B")
+    assert [m.value_path for m in raised.value.missing] == ["data/pick.mat#Lost"]
+
+
+def test_no_value_counts_is_empty_without_such_rows(records_facility: Path, tmp_path: Path) -> None:
+    tables = {"B": _ownership(tmp_path / "b.csv", B_TABLE)}
+    assert gen.no_value_counts(gen.export(records_facility, tables)) == {}
+
+
 def test_the_loader_does_not_read_the_control_room_block() -> None:
     assert "control-room" not in gen._loader(("AO", "AD", "THERING"))
 

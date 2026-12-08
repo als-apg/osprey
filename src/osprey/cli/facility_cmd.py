@@ -1229,6 +1229,10 @@ def export_mml(
          install step that also writes the write files, and the load statement
       install/ (the install and path steps) and config.json, the manifest
 
+    A row that names no fact path and is ``not-measured`` (the model holds no
+    value) or a ``function file`` (a file with no site) generates nothing; its
+    owner row says so, and the report counts these rows by part and kind.
+
     Two runs on one model write the same bytes. Exits 1 and writes no file when
     the model does not state a value (each value path and its fact path are
     named), when a guarded value disagrees with its guard, when a table is
@@ -1238,7 +1242,11 @@ def export_mml(
     from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
     from osprey_facility.layers.mml.configuration import export_configuration
-    from osprey_facility.layers.mml.generate import GenerateError, write_files
+    from osprey_facility.layers.mml.generate import (
+        GenerateError,
+        no_value_counts,
+        write_files,
+    )
 
     repo_root = deployment_root(repo)
     try:
@@ -1256,3 +1264,8 @@ def export_mml(
 
     for path in write_files(files, out):
         report(f"wrote {_shown(path, repo_root)}")
+    for part, kinds in no_value_counts(files).items():
+        counted = ", ".join(f"{kind} {n}" for kind, n in sorted(kinds.items()))
+        report(
+            f"part {part}: {sum(kinds.values())} row(s) hold no value ({counted}); nothing written for them"
+        )
