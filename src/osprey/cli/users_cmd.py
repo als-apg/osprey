@@ -612,7 +612,8 @@ def _own_file_cell(card: dict[str, Any], not_built: Sequence[str]) -> str:
     """A person's own settings file, flagged when the last build did not render it."""
     if not card["own_file"]:
         return "—"
-    return card["own_file"] + (" (not built yet)" if card["name"] in not_built else "")
+    own_file = str(card["own_file"])
+    return own_file + (" (not built yet)" if card["name"] in not_built else "")
 
 
 def _print_roster(document: dict[str, Any]) -> None:
