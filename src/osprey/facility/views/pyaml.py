@@ -27,9 +27,11 @@ that names a deck and has a ``simulation/measurement/<model>.yaml``::
                          is added only when the matrix can drive a two-plane
                          correction (rank two)
 
-A model solved ``single_pass`` has no design simulator (``simulators: []``):
-pyAML's design simulator solves a periodic orbit. Every other model the render
-serves names a note on stderr saying why it has no view. A setpoint pyAML cannot
+A model whose path does not close (the built ``periodic`` is false) has no
+design simulator (``simulators: []``): pyAML's design simulator solves a
+periodic orbit. A measured model whose deck pyAT cannot load stops the render
+before it writes anything (:func:`check_measured_decks`). Every other model the
+render serves names a note on stderr saying why it has no view. A setpoint pyAML cannot
 convert is left out of the view and named in a note.
 
 Every name the configuration holds comes from :mod:`pyaml_cs_osprey.names`, so
@@ -67,6 +69,7 @@ __all__ = [
     "CONFIGURATION_FILE",
     "LATTICE_FILE",
     "PYAML_DIR",
+    "check_measured_decks",
     "kind_records",
     "measured_models",
     "pyaml_view_wanted",
@@ -114,9 +117,6 @@ CONTROL_SYSTEM_NAME = "live"
 
 #: The speed of light in m/s, exact; pyAML's rigidity is the energy in eV over it.
 _SPEED_OF_LIGHT = 299792458.0
-
-#: The solve whose model has no design simulator.
-_SINGLE_PASS = "single_pass"  # noqa: S105 -- names a lattice mode, holds no secret
 
 #: Wide enough that no generated string or reference is folded across lines.
 _YAML_WIDTH = 4096
@@ -258,6 +258,47 @@ def _load_deck(path: Path) -> _Deck:
     for element in lattice:
         lengths.setdefault(str(element.FamName), float(element.Length))
     return _Deck(energy_ev=float(lattice.energy), lengths=lengths, lattice=lattice)
+
+
+def check_measured_decks(inputs: ViewInputs) -> None:
+    """Stop when a model the view is written for has a deck pyAT cannot load.
+
+    Each model :func:`measured_models` writes a view for is loaded once with
+    pyAT, the loader the view reads its deck with; what decides is whether the
+    load succeeds, never the model's engine. Called before a render writes
+    anything, so a stop leaves no file behind.
+
+    Args:
+        inputs: The render's view inputs.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported`` naming the model, its
+            measurement kinds and its deck, chained to pyAT's error.
+    """
+    from osprey_facility.errors import FacilityBuildError
+    from osprey_facility.validate import stating_files
+
+    written, _ = measured_models(inputs)
+    for model in written:
+        record = inputs.records.require("model", model)
+        deck = str(record["deck"])
+        try:
+            _load_deck(inputs.facility_dir / deck)
+        except Exception as failure:  # any loader failure is the same stop
+            kinds = ", ".join(str(kind) for kind in (record["measurement"].get("kinds") or []))
+            measures = f"measures {kinds}" if kinds else "has a measurement file"
+            raise FacilityBuildError(
+                "view-unsupported",
+                model,
+                stating_files(record, None, fallback=_MODELS_FILE),
+                f"give model {model} a deck pyAT loads, or remove "
+                f"{source_tree.keyed_file('measurement', model)}",
+                record_kind="model",
+                detail=(
+                    f"model {model} {measures}, but its deck {deck} cannot be loaded by "
+                    f"the measurement view (pyAT): {failure}"
+                ),
+            ) from failure
 
 
 def _mixes_thin_and_thick(magnet: _Magnet, deck: _Deck) -> bool:
@@ -612,8 +653,7 @@ def _configuration(
     records = inputs.records
     record = records.require("model", model)
     measurement = record.get("measurement") or {}
-    solve = ((record.get("settings") or {}).get(str(record["engine"])) or {}).get("solve")
-    periodic = solve != _SINGLE_PASS
+    periodic = bool(record["periodic"])
     deck = _load_deck(inputs.facility_dir / str(record["deck"]))
     groups = measurement_groups(records, model)
     groups_named = measurement.get("groups") or {}
