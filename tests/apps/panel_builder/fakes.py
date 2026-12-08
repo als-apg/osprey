@@ -6,7 +6,7 @@ import base64
 from collections.abc import Mapping
 from typing import Any
 
-from proposals_app.forge import ForgeError, OpenRequest
+from panel_builder_app.forge import ForgeError, OpenRequest
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
 

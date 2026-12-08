@@ -9,7 +9,7 @@ import urllib.error
 from typing import Any
 
 import pytest
-from proposals_app import forge
+from panel_builder_app import forge
 
 TOKEN = "tok-" + "t" * 20
 GITLAB = "https://git.example/api/v4/projects/group%2Flibrary"
@@ -57,14 +57,14 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
 
 def env(kind: str, **more: str) -> dict[str, str]:
     return {
-        "PROPOSALS_FORGE": kind,
-        "PROPOSALS_TOKEN": TOKEN,
-        "PROPOSALS_PROJECT": "group/library",
+        "PANEL_BUILDER_FORGE": kind,
+        "PANEL_BUILDER_TOKEN": TOKEN,
+        "PANEL_BUILDER_PROJECT": "group/library",
     } | more
 
 
 def gitlab() -> forge.Forge:
-    return forge.from_env(env("gitlab", PROPOSALS_FORGE_URL="https://git.example/"))
+    return forge.from_env(env("gitlab", PANEL_BUILDER_FORGE_URL="https://git.example/"))
 
 
 def github() -> forge.Forge:
@@ -261,7 +261,9 @@ def test_github_names_the_account_the_token_acts_as(wire: Wire) -> None:
 
 def test_a_github_enterprise_server_is_named_by_its_address(wire: Wire) -> None:
     wire.answers = [[]]
-    forge.from_env(env("github", PROPOSALS_FORGE_URL="https://ghe.example/api/v3")).open_requests()
+    forge.from_env(
+        env("github", PANEL_BUILDER_FORGE_URL="https://ghe.example/api/v3")
+    ).open_requests()
     assert wire.requests[0].full_url.startswith("https://ghe.example/api/v3/repos/group/library/")
 
 
@@ -321,7 +323,9 @@ def test_a_file_larger_than_the_cap_is_not_read(wire: Wire) -> None:
 # ── the environment ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("missing", ["PROPOSALS_FORGE", "PROPOSALS_TOKEN", "PROPOSALS_PROJECT"])
+@pytest.mark.parametrize(
+    "missing", ["PANEL_BUILDER_FORGE", "PANEL_BUILDER_TOKEN", "PANEL_BUILDER_PROJECT"]
+)
 def test_without_a_forge_a_token_or_a_project_there_is_no_forge(missing: str) -> None:
     values = env("github") | {missing: " "}
     with pytest.raises(forge.ForgeNotConfigured, match="not set up"):
@@ -331,10 +335,10 @@ def test_without_a_forge_a_token_or_a_project_there_is_no_forge(missing: str) ->
 @pytest.mark.parametrize(
     ("values", "said"),
     [
-        (env("gitlab"), "PROPOSALS_FORGE_URL"),
+        (env("gitlab"), "PANEL_BUILDER_FORGE_URL"),
         (env("bitbucket"), "gitlab or github"),
-        (env("github", PROPOSALS_PROJECT="library"), "owner/name"),
-        (env("github", PROPOSALS_PROJECT="a/b/c"), "owner/name"),
+        (env("github", PANEL_BUILDER_PROJECT="library"), "owner/name"),
+        (env("github", PANEL_BUILDER_PROJECT="a/b/c"), "owner/name"),
     ],
 )
 def test_a_forge_that_is_named_wrongly_is_refused_in_words(

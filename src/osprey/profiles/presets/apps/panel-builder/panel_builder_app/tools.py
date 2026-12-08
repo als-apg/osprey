@@ -27,8 +27,8 @@ from osprey.apps.sdk import (
     serve_tools,
     web_terminal_url,
 )
-from proposals_app import APP_NAME, APPROVED_FIELD, PROPOSALS_ROUTE, PROPOSE_TOOL
-from proposals_app.proposal import MAX_PARTS, find_writes, referred_draft
+from panel_builder_app import APP_NAME, APPROVED_FIELD, PROPOSALS_ROUTE, PROPOSE_TOOL
+from panel_builder_app.proposal import MAX_PARTS, find_writes, referred_draft
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP

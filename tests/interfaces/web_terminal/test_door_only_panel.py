@@ -16,17 +16,17 @@ import pytest
 from tests.interfaces.web_terminal._started_app import terminal_client
 
 BACKEND = "http://127.0.0.1:9300"
-SECTION = "/sections/proposals"
+SECTION = "/sections/panel-builder"
 
 
 def _config(**door: object) -> dict:
     return {
         "web": {
             "panels": {
-                "proposals": {
-                    "label": "Proposals",
+                "panel-builder": {
+                    "label": "Panel Builder",
                     "url": BACKEND,
-                    "app": "proposals",
+                    "app": "panel-builder",
                     "icon": "share",
                     "agent_routes": [{"method": "GET", "path": "/api/proposals"}],
                     **door,
@@ -34,7 +34,7 @@ def _config(**door: object) -> dict:
                 "plots": {"label": "Plots", "url": "http://127.0.0.1:9301"},
             },
             "presets": {
-                "Review": {"tabs": ["proposals"]},
+                "Review": {"tabs": ["panel-builder"]},
                 "Plots": {"tabs": ["plots"]},
             },
         }
@@ -62,9 +62,9 @@ def test_the_panel_list_offers_a_door_only_panel_nowhere(terminal):
     door_only, client, _sent = terminal
     listed = client.get("/api/panels").json()
     offered = not door_only
-    assert ("proposals" in [cp["id"] for cp in listed["custom"]]) is offered
-    assert ("proposals" in listed["visible"]) is offered
-    assert ("proposals" in listed["loopback_ports"]) is offered
+    assert ("panel-builder" in [cp["id"] for cp in listed["custom"]]) is offered
+    assert ("panel-builder" in listed["visible"]) is offered
+    assert ("panel-builder" in listed["loopback_ports"]) is offered
     assert ("Review" in [preset["name"] for preset in listed["presets"]]) is offered
     assert "plots" in listed["visible"]
     assert "Plots" in [preset["name"] for preset in listed["presets"]]
@@ -73,21 +73,21 @@ def test_the_panel_list_offers_a_door_only_panel_nowhere(terminal):
 def test_the_page_names_a_door_only_panel_in_no_stamp(terminal):
     door_only, client, _sent = terminal
     page = client.get("/").text
-    assert ("Proposals" in page) is not door_only
+    assert ("Panel Builder" in page) is not door_only
     assert "Plots" in page
 
 
 def test_a_door_only_panel_cannot_be_focused_or_shown(terminal):
     door_only, client, _sent = terminal
     expected = 422 if door_only else 200
-    assert client.post("/api/panel-focus", json={"panel": "proposals"}).status_code == expected
-    shown = client.post("/api/panel-visibility", json={"panel": "proposals", "visible": True})
+    assert client.post("/api/panel-focus", json={"panel": "panel-builder"}).status_code == expected
+    shown = client.post("/api/panel-visibility", json={"panel": "panel-builder", "visible": True})
     assert shown.status_code == expected
 
 
 def test_the_door_stays_open(terminal):
     _door_only, client, sent = terminal
-    answer = client.get(f"/panel/proposals{SECTION}")
+    answer = client.get(f"/panel/panel-builder{SECTION}")
     assert answer.status_code == 200
     assert answer.json() == {"items": []}
     assert sent == [("GET", f"{BACKEND}{SECTION}")]

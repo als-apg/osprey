@@ -1,4 +1,4 @@
-# Proposals: a CANOPY screen a person built by chat, proposed for the shared screen
+# Panel builder: a CANOPY screen a person built by chat, proposed for the shared screen
 # library as a request on the deployment's forge (a GitLab merge request or a GitHub
 # pull request). The tool server runs in the caller's terminal and reads that login's
 # own drafts; the backend holds the forge token and opens the request. No login's
@@ -6,32 +6,32 @@
 # application writes nothing to the control system, so every login may propose, the
 # read-only ones included: the person at the terminal is asked on every call.
 contract: 1
-name: proposals
+name: panel-builder
 summary: >-
   Propose a CANOPY screen draft of this login for the shared screen library as a
   request a maintainer reviews, and list the proposals still open. A draft in
   review says so in the Screens tab. The skill says how a screen is laid out.
 containers:
-  proposals:
+  panel-builder:
     runtime: osprey
-    command: [python, -m, proposals_app.server]
+    command: [python, -m, panel_builder_app.server]
     health: /health
-    # The forge and where proposals go. PROPOSALS_FORGE is gitlab or github,
-    # PROPOSALS_PROJECT the project or owner/name, PROPOSALS_TOKEN a token that may
-    # push a branch and open a request; a GitLab is named by PROPOSALS_FORGE_URL. The
+    # The forge and where proposals go. PANEL_BUILDER_FORGE is gitlab or github,
+    # PANEL_BUILDER_PROJECT the project or owner/name, PANEL_BUILDER_TOKEN a token that may
+    # push a branch and open a request; a GitLab is named by PANEL_BUILDER_FORGE_URL. The
     # other four have defaults. They reach this container and nothing else of the
     # application. The forge is called through urllib, which follows the proxy
     # variables.
     env:
-      - PROPOSALS_FORGE
-      - PROPOSALS_FORGE_URL
-      - PROPOSALS_PROJECT
-      - PROPOSALS_TOKEN
-      - PROPOSALS_LIBRARY_PATH
-      - PROPOSALS_TARGET_DIR
-      - PROPOSALS_BRANCH_PREFIX
-      - PROPOSALS_BASE_BRANCH
-      - PROPOSALS_MENU_GROUP
+      - PANEL_BUILDER_FORGE
+      - PANEL_BUILDER_FORGE_URL
+      - PANEL_BUILDER_PROJECT
+      - PANEL_BUILDER_TOKEN
+      - PANEL_BUILDER_LIBRARY_PATH
+      - PANEL_BUILDER_TARGET_DIR
+      - PANEL_BUILDER_BRANCH_PREFIX
+      - PANEL_BUILDER_BASE_BRANCH
+      - PANEL_BUILDER_MENU_GROUP
       - HTTP_PROXY
       - HTTPS_PROXY
       - NO_PROXY
@@ -39,8 +39,8 @@ containers:
       - https_proxy
       - no_proxy
 panel:
-  label: Proposals
-  container: proposals
+  label: Panel Builder
+  container: panel-builder
   # No page and no tab: the container is reached through the panel door by the
   # tools below and by the Screens tab, which marks each draft of its Drafts
   # section that is in review, with where it goes and a link to the request. No
@@ -48,8 +48,8 @@ panel:
   # without the Screens tab has the tools and no mark.
   door_only: true
   screens_sections:
-    - id: proposals
-      label: Proposals
+    - id: panel-builder
+      label: Panel Builder
       path: /sections/drafts
       annotates: drafts
   # The terminals that show the application hand the container their secrets, so
@@ -60,7 +60,7 @@ panel:
   agent_routes:
     - [GET, /api/proposals]
 tools:
-  module: proposals_app.tools
+  module: panel_builder_app.tools
   read: [panel_proposals]
   # Acts outside the control system: asked on every login whatever its write
   # tier, never run in a dispatch job, recorded as an approval is.
@@ -78,7 +78,7 @@ tools:
   errors:
     unreachable: >-
       The proposal backend or the forge is not answering; nothing was proposed.
-      Check the proposals container with osprey health and try again.
+      Check the panel-builder container with osprey health and try again.
     refused: >-
       The proposal was refused and nothing was proposed. The reason is in the
       answer; fix the draft id, the area or the title and ask the person again.

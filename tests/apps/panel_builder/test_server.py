@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.apps.proposals.fakes import PNG, FakeForge, screen
+from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
 
 pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
 from fastapi.testclient import TestClient
-from proposals_app import DRAFTS_ROUTE, PROPOSALS_ROUTE, forge, server
-from proposals_app.forge import OpenRequest
+from panel_builder_app import DRAFTS_ROUTE, PROPOSALS_ROUTE, forge, server
+from panel_builder_app.forge import OpenRequest
 
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
 from osprey.interfaces.web_auth import WebCredentials
@@ -28,7 +28,11 @@ OWNER = "bertwistle"
 SECRET = "login-secret-" + "s" * 32
 HEADERS = {OPERATOR_SECRET_HEADER: SECRET}
 TOKEN = "tok-" + "t" * 20
-ENV = {"PROPOSALS_FORGE": "github", "PROPOSALS_TOKEN": TOKEN, "PROPOSALS_PROJECT": "group/library"}
+ENV = {
+    "PANEL_BUILDER_FORGE": "github",
+    "PANEL_BUILDER_TOKEN": TOKEN,
+    "PANEL_BUILDER_PROJECT": "group/library",
+}
 
 
 def b64(data: bytes) -> str:
@@ -235,7 +239,7 @@ def record(draft: str, author: str = OWNER, area: str = "rf", store: str | None 
         {"area": area, "author": author, "draft": draft, "store": store or author},
         sort_keys=True,
     )
-    return f"<!-- proposals-app: {data} -->\n\nA screen proposed from a CANOPY draft by chat.\n"
+    return f"<!-- panel-builder: {data} -->\n\nA screen proposed from a CANOPY draft by chat.\n"
 
 
 def proposal_row(
@@ -329,11 +333,11 @@ def test_a_call_that_names_no_login_marks_no_draft(project: FakeForge) -> None:
         pytest.param({"description": record("gap-control")}, id="another-drafts-record"),
         pytest.param({"description": record("../rf-overview")}, id="not-a-draft-id"),
         pytest.param({"description": record("rf-overview", area="../ops")}, id="not-an-area"),
-        pytest.param({"description": "<!-- proposals-app: {not json} -->"}, id="not-json"),
-        pytest.param({"description": "<!-- proposals-app: {} -->"}, id="empty"),
+        pytest.param({"description": "<!-- panel-builder: {not json} -->"}, id="not-json"),
+        pytest.param({"description": "<!-- panel-builder: {} -->"}, id="empty"),
         pytest.param(
             {
-                "description": '<!-- proposals-app: {"area": "rf", "author": "'
+                "description": '<!-- panel-builder: {"area": "rf", "author": "'
                 + OWNER
                 + '", "draft": "rf-overview"} -->'
             },
@@ -415,7 +419,7 @@ def test_a_proposal_this_application_opens_marks_its_draft(project: FakeForge) -
 
 def test_a_deployment_that_leaves_the_menu_alone_names_the_folder(project: FakeForge) -> None:
     project.open_rows = [proposal_row("rf-overview")]
-    api = client(project, env=ENV | {"PROPOSALS_MENU_GROUP": "none"})
+    api = client(project, env=ENV | {"PANEL_BUILDER_MENU_GROUP": "none"})
     [item] = api.get(DRAFTS_ROUTE, headers=HEADERS).json()["items"]
     assert item["detail"] == "panels › rf"
 
@@ -469,15 +473,17 @@ def test_the_drafts_route_is_refused_without_a_credential(project: FakeForge) ->
 
 
 def test_the_old_section_route_is_gone(project: FakeForge) -> None:
-    assert client(project).get("/sections/proposals", headers=HEADERS).status_code == 404
+    assert client(project).get("/sections/panel-builder", headers=HEADERS).status_code == 404
 
 
 def test_the_manifest_names_the_drafts_route_as_an_annotation() -> None:
     from osprey.apps.manifest import parse_manifest
 
     app_yml = Path(server.__file__).resolve().parents[1] / "app.yml"
-    manifest = parse_manifest(yaml.safe_load(app_yml.read_text(encoding="utf-8")), app="proposals")
+    manifest = parse_manifest(
+        yaml.safe_load(app_yml.read_text(encoding="utf-8")), app="panel-builder"
+    )
     assert manifest.panel is not None and manifest.panel.door_only
     assert [(s.id, s.label, s.path, s.annotates) for s in manifest.panel.screens_sections] == [
-        ("proposals", "Proposals", DRAFTS_ROUTE, "drafts")
+        ("panel-builder", "Panel Builder", DRAFTS_ROUTE, "drafts")
     ]

@@ -39,7 +39,7 @@ it, and the draft stays in the draft store meanwhile.
 
 A draft that is waiting for review says so in the Screens tab: its row in the
 sidebar's Drafts section reads "In review", with where it goes in the library
-and a link to the request. There is no separate Proposals panel or section.
+and a link to the request. There is no separate panel or section for proposals.
 Point the person there when they ask where to see their proposals; the list of
 everyone's is what `panel_proposals` answers.
 

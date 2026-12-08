@@ -619,19 +619,19 @@ there all the same. The sections need a CANOPY that reads
 An entry can instead add to the viewer's own *Drafts* section, which has one
 row per draft of the login's draft store. State ``annotates: drafts``: no
 section is drawn for the entry, and what its route answers is shown on the rows
-of the drafts it names. The ``proposals`` app marks the drafts that are in
-review this way:
+of the drafts it names. The bundled ``panel-builder`` app marks the drafts
+that are in review this way:
 
 .. code-block:: yaml
-   :caption: apps/proposals/app.yml
+   :caption: apps/panel-builder/app.yml
 
    panel:
-     label: Proposals
-     container: proposals
+     label: Panel Builder
+     container: panel-builder
      door_only: true
      screens_sections:
-       - id: proposals
-         label: Proposals            # names the entry in messages; not drawn
+       - id: panel-builder
+         label: Panel Builder        # names the entry in messages; not drawn
          path: /sections/drafts
          annotates: drafts           # the only value
 

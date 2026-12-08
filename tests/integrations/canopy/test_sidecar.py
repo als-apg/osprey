@@ -634,13 +634,13 @@ class TestEnvironments:
                 "web": {
                     "panels": {
                         "canopy": {"theme_file": "/app/theme.css", "home_screen": "sr/home"},
-                        "proposals": {
+                        "panel-builder": {
                             "enabled": True,
                             "screens_sections": [
                                 {
-                                    "id": "proposals",
-                                    "label": "Proposals",
-                                    "path": "/sections/proposals",
+                                    "id": "panel-builder",
+                                    "label": "Panel Builder",
+                                    "path": "/sections/panel-builder",
                                 }
                             ],
                         },
@@ -1311,36 +1311,42 @@ class TestEnvironments:
 def sections_config(*sections: dict, **block) -> dict:
     """A login showing an application whose door-only panel declares *sections*."""
     panel = {
-        "label": "Proposals",
+        "label": "Panel Builder",
         "url": "http://127.0.0.1:19900",
-        "app": "proposals",
+        "app": "panel-builder",
         "door_only": True,
         "enabled": True,
         "screens_sections": list(sections),
         **block,
     }
-    return {"web": {"panels": {"canopy": {"enabled": True}, "proposals": panel}}}
+    return {"web": {"panels": {"canopy": {"enabled": True}, "panel-builder": panel}}}
 
 
-PROPOSALS_SECTION = {"id": "proposals", "label": "Proposals", "path": "/sections/proposals"}
+PANEL_BUILDER_SECTION = {
+    "id": "panel-builder",
+    "label": "Panel Builder",
+    "path": "/sections/panel-builder",
+}
 
 
 class TestHostSections:
     @pytest.mark.parametrize(
         ("prefix", "url"),
         [
-            pytest.param("", "/panel/proposals/sections/proposals", id="single-user"),
-            pytest.param("/u/alice", "/u/alice/panel/proposals/sections/proposals", id="mounted"),
+            pytest.param("", "/panel/panel-builder/sections/panel-builder", id="single-user"),
+            pytest.param(
+                "/u/alice", "/u/alice/panel/panel-builder/sections/panel-builder", id="mounted"
+            ),
         ],
     )
     def test_the_file_names_each_section_at_its_browser_path(self, deployment, prefix, url):
-        deployment.write_config(sections_config(PROPOSALS_SECTION))
+        deployment.write_config(sections_config(PANEL_BUILDER_SECTION))
         sidecar = deployment.sidecar(prefix=prefix)
         sidecar.spawn()
         named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
         assert named.parent == sidecar.key_dir
         assert json.loads(named.read_text(encoding="utf-8")) == [
-            {"id": "proposals", "label": "Proposals", "url": url}
+            {"id": "panel-builder", "label": "Panel Builder", "url": url}
         ]
         [front] = deployment.started("front")
         assert front["env"][HOST_SECTIONS_ENV] == str(named)
@@ -1350,7 +1356,7 @@ class TestHostSections:
         [
             pytest.param({}, id="no-application"),
             pytest.param(sections_config(), id="no-section"),
-            pytest.param(sections_config(PROPOSALS_SECTION, enabled=False), id="not-shown"),
+            pytest.param(sections_config(PANEL_BUILDER_SECTION, enabled=False), id="not-shown"),
         ],
     )
     def test_without_a_section_there_is_no_file_and_no_name(self, deployment, config):
@@ -1363,25 +1369,29 @@ class TestHostSections:
         assert HOST_SECTIONS_ENV not in front["env"]
 
     def test_sections_come_in_block_order_from_every_shown_panel(self):
-        config = sections_config(PROPOSALS_SECTION)
+        config = sections_config(PANEL_BUILDER_SECTION)
         config["web"]["panels"]["notes"] = {
             "url": "http://127.0.0.1:19901",
             "screens_sections": [{"id": "notes", "label": "Shift notes", "path": "/open"}],
         }
         assert host_sections(config, "") == [
-            {"id": "proposals", "label": "Proposals", "url": "/panel/proposals/sections/proposals"},
+            {
+                "id": "panel-builder",
+                "label": "Panel Builder",
+                "url": "/panel/panel-builder/sections/panel-builder",
+            },
             {"id": "notes", "label": "Shift notes", "url": "/panel/notes/open"},
         ]
 
     @pytest.mark.parametrize(
         "bad",
         [
-            {"id": "Proposals"},
+            {"id": "Panel Builder"},
             {"id": "p" * 33},
             {"label": ""},
             {"label": "x" * 41},
             {"label": 7},
-            {"path": "sections/proposals"},
+            {"path": "sections/panel-builder"},
             {"path": "//example.org/x"},
             {"path": "/sections\\x"},
             {"path": "/sections/x?y=1"},
@@ -1389,49 +1399,53 @@ class TestHostSections:
         ],
     )
     def test_an_entry_canopy_would_refuse_is_left_out_with_a_warning(self, bad, caplog):
-        config = sections_config(PROPOSALS_SECTION | bad, {**PROPOSALS_SECTION, "id": "second"})
+        config = sections_config(
+            PANEL_BUILDER_SECTION | bad, {**PANEL_BUILDER_SECTION, "id": "second"}
+        )
         with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
             found = host_sections(config, "/u/alice")
         assert [section["id"] for section in found] == ["second"]
-        assert "web.panels.proposals.screens_sections" in caplog.text
+        assert "web.panels.panel-builder.screens_sections" in caplog.text
 
     def test_an_annotating_entry_is_passed_on_with_what_it_annotates(self, deployment):
         annotating = {
-            "id": "proposals",
-            "label": "Proposals",
+            "id": "panel-builder",
+            "label": "Panel Builder",
             "path": "/sections/drafts",
             "annotates": "drafts",
         }
-        deployment.write_config(sections_config(annotating, {**PROPOSALS_SECTION, "id": "second"}))
+        deployment.write_config(
+            sections_config(annotating, {**PANEL_BUILDER_SECTION, "id": "second"})
+        )
         sidecar = deployment.sidecar(prefix="/u/alice")
         sidecar.spawn()
         named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
         assert json.loads(named.read_text(encoding="utf-8")) == [
             {
-                "id": "proposals",
-                "label": "Proposals",
-                "url": "/u/alice/panel/proposals/sections/drafts",
+                "id": "panel-builder",
+                "label": "Panel Builder",
+                "url": "/u/alice/panel/panel-builder/sections/drafts",
                 "annotates": "drafts",
             },
             {
                 "id": "second",
-                "label": "Proposals",
-                "url": "/u/alice/panel/proposals/sections/proposals",
+                "label": "Panel Builder",
+                "url": "/u/alice/panel/panel-builder/sections/panel-builder",
             },
         ]
 
     @pytest.mark.parametrize("bad", ["library", "Drafts", "", True, ["drafts"]])
     def test_an_entry_that_annotates_anything_else_is_left_out(self, bad, caplog):
         config = sections_config(
-            PROPOSALS_SECTION | {"annotates": bad}, {**PROPOSALS_SECTION, "id": "second"}
+            PANEL_BUILDER_SECTION | {"annotates": bad}, {**PANEL_BUILDER_SECTION, "id": "second"}
         )
         with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
             found = host_sections(config, "")
         assert [section["id"] for section in found] == ["second"]
-        assert "web.panels.proposals.screens_sections" in caplog.text
+        assert "web.panels.panel-builder.screens_sections" in caplog.text
 
     def test_a_repeated_id_and_a_ninth_section_are_left_out(self, caplog):
-        sections = [{**PROPOSALS_SECTION, "id": f"s{n}"} for n in range(9)]
+        sections = [{**PANEL_BUILDER_SECTION, "id": f"s{n}"} for n in range(9)]
         config = sections_config(sections[0], *sections)
         with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
             found = host_sections(config, "")
@@ -1439,7 +1453,12 @@ class TestHostSections:
         assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
 
     def test_a_malformed_block_adds_nothing(self):
-        for panels in (None, [], {"proposals": True}, {"proposals": {"screens_sections": "x"}}):
+        for panels in (
+            None,
+            [],
+            {"panel-builder": True},
+            {"panel-builder": {"screens_sections": "x"}},
+        ):
             assert host_sections({"web": {"panels": panels}}, "") == []
         assert host_sections({}, "") == []
 

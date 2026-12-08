@@ -1,6 +1,6 @@
 """A stand-in forge for the recording of a proposal: one GitLab project, in memory.
 
-The proposals app opens a real request on a real forge. A recording cannot
+The panel-builder app opens a real request on a real forge. A recording cannot
 depend on one: it would need a token, and every take would leave a branch and
 an open request behind. :func:`serving` runs the part of GitLab's REST API the
 app calls (file lookups, one commit on a new branch, merge requests, a branch
@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-#: The project the recording proposes into, as the Proposals panel names it.
+#: The project the recording proposes into, as the panel-builder app names it.
 PROJECT = "accelerator/screen-library"
 BASE_BRANCH = "main"
 #: Where the take's containers find the recording machine.
@@ -230,10 +230,10 @@ def serving(host: str = CONTAINER_HOST) -> Iterator[Serving]:
     stand_in = Serving(
         project=project,
         environment={
-            "PROPOSALS_FORGE": "gitlab",
-            "PROPOSALS_FORGE_URL": address,
-            "PROPOSALS_PROJECT": PROJECT,
-            "PROPOSALS_TOKEN": STAND_IN_TOKEN,
+            "PANEL_BUILDER_FORGE": "gitlab",
+            "PANEL_BUILDER_FORGE_URL": address,
+            "PANEL_BUILDER_PROJECT": PROJECT,
+            "PANEL_BUILDER_TOKEN": STAND_IN_TOKEN,
         },
     )
     _RUNNING.append(stand_in)

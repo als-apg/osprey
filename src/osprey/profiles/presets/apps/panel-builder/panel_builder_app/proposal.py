@@ -34,7 +34,7 @@ the draft a request was proposed from is known without guessing it from the
 branch. Nothing the author wrote can stand on that line.
 
 Standard library only. The forge is whatever object is handed in with the
-:class:`proposals_app.forge.Forge` interface, so the tests need no network.
+:class:`panel_builder_app.forge.Forge` interface, so the tests need no network.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
 
-from proposals_app import menu
+from panel_builder_app import menu
 
 # ── the draft store's own rules (CANOPY's) ───────────────────────────────────
 
@@ -137,18 +137,18 @@ class Settings:
             return env.get(name, "").strip() or default
 
         settings = cls(
-            library_path=stated("PROPOSALS_LIBRARY_PATH", cls.library_path).strip("/"),
-            target_dir=stated("PROPOSALS_TARGET_DIR", cls.target_dir).strip("/"),
-            branch_prefix=stated("PROPOSALS_BRANCH_PREFIX", cls.branch_prefix).strip("/"),
-            base_branch=stated("PROPOSALS_BASE_BRANCH", cls.base_branch),
-            menu_group=clean_line(stated("PROPOSALS_MENU_GROUP", cls.menu_group), 80),
+            library_path=stated("PANEL_BUILDER_LIBRARY_PATH", cls.library_path).strip("/"),
+            target_dir=stated("PANEL_BUILDER_TARGET_DIR", cls.target_dir).strip("/"),
+            branch_prefix=stated("PANEL_BUILDER_BRANCH_PREFIX", cls.branch_prefix).strip("/"),
+            base_branch=stated("PANEL_BUILDER_BASE_BRANCH", cls.base_branch),
+            menu_group=clean_line(stated("PANEL_BUILDER_MENU_GROUP", cls.menu_group), 80),
         )
         if settings.menu_group.lower() == "none":
             settings = replace(settings, menu_group="")
         for name in (settings.target_dir, settings.branch_prefix):
             if not SLUG.fullmatch(name):
                 raise ProposalError(
-                    "PROPOSALS_TARGET_DIR and PROPOSALS_BRANCH_PREFIX must be plain names"
+                    "PANEL_BUILDER_TARGET_DIR and PANEL_BUILDER_BRANCH_PREFIX must be plain names"
                 )
         return settings
 
@@ -536,7 +536,7 @@ def build_proposal(
 
 
 #: The record's line: a comment, so neither forge draws it.
-_RECORD_LINE = re.compile(r"<!-- proposals-app: (\{[^\n]{0,600}\}) -->")
+_RECORD_LINE = re.compile(r"<!-- panel-builder: (\{[^\n]{0,600}\}) -->")
 
 
 @dataclass(frozen=True)
@@ -570,7 +570,7 @@ def record_line(proposal: Proposal) -> str:
         "author": proposal.author,
         "area": proposal.area,
     }
-    return f"<!-- proposals-app: {json.dumps(data, sort_keys=True)} -->"
+    return f"<!-- panel-builder: {json.dumps(data, sort_keys=True)} -->"
 
 
 def recorded(description: str, branch: str, settings: Settings) -> Recorded | None:

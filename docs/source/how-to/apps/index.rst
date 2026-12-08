@@ -272,7 +272,7 @@ Where to go next
 - :doc:`lattice` — the bundled lattice app: its decks, engines and tools.
 - :doc:`build-a-screen-by-chat` — ask the agent for a screen of your own,
   then share it for the library as a merge request or a pull request (the
-  bundled ``proposals`` app).
+  bundled ``panel-builder`` app).
 - :ref:`osprey app <cli-osprey-app>` — the command reference.
 - :doc:`/reference/contracts/app-contract` — what the contract number covers
   and what each number broke.

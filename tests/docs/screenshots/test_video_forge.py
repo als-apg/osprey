@@ -1,4 +1,4 @@
-"""The stand-in forge of the proposal video, called as the proposals app calls GitLab.
+"""The stand-in forge of the proposal video, called as the panel-builder app calls GitLab.
 
 CI-safe: the stand-in is an HTTP server on loopback and holds its one project
 in memory.
@@ -20,7 +20,7 @@ from docs.screenshots import video_forge
 from docs.screenshots.videos import video_named
 
 PROJECT = urllib.parse.quote(video_forge.PROJECT, safe="")
-SCREEN = "web/canopy/library/screens/proposals/rf/overview.screen.json"
+SCREEN = "web/canopy/library/screens/panels/rf/overview.screen.json"
 
 
 def _call(base: str, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -55,7 +55,7 @@ def _commit(branch: str) -> dict[str, Any]:
 @pytest.fixture
 def forge():
     with video_forge.serving(host="127.0.0.1") as stand_in:
-        yield stand_in.environment["PROPOSALS_FORGE_URL"], stand_in.project
+        yield stand_in.environment["PANEL_BUILDER_FORGE_URL"], stand_in.project
 
 
 def test_a_proposal_is_a_commit_on_a_new_branch_and_one_open_request(forge):
@@ -115,20 +115,20 @@ def test_the_running_stand_in_is_the_one_a_storyboard_reads():
 
 
 def test_a_videos_environment_is_set_for_its_stack_and_put_back(monkeypatch):
-    monkeypatch.setenv("PROPOSALS_PROJECT", "the/shell's own")
-    monkeypatch.delenv("PROPOSALS_TOKEN", raising=False)
+    monkeypatch.setenv("PANEL_BUILDER_PROJECT", "the/shell's own")
+    monkeypatch.delenv("PANEL_BUILDER_TOKEN", raising=False)
     video = video_named("proposal")
 
     with cli._environment(video):
-        during = (os.environ["PROPOSALS_PROJECT"], os.environ["PROPOSALS_TOKEN"])
+        during = (os.environ["PANEL_BUILDER_PROJECT"], os.environ["PANEL_BUILDER_TOKEN"])
 
     assert during == (video_forge.PROJECT, video_forge.STAND_IN_TOKEN)
-    assert os.environ["PROPOSALS_PROJECT"] == "the/shell's own"
-    assert "PROPOSALS_TOKEN" not in os.environ
+    assert os.environ["PANEL_BUILDER_PROJECT"] == "the/shell's own"
+    assert "PANEL_BUILDER_TOKEN" not in os.environ
 
 
 def test_a_video_without_an_environment_changes_nothing(monkeypatch):
-    monkeypatch.setenv("PROPOSALS_PROJECT", "the/shell's own")
+    monkeypatch.setenv("PANEL_BUILDER_PROJECT", "the/shell's own")
 
     with cli._environment(replace(video_named("proposal"), environment=None)):
-        assert os.environ["PROPOSALS_PROJECT"] == "the/shell's own"
+        assert os.environ["PANEL_BUILDER_PROJECT"] == "the/shell's own"

@@ -11,7 +11,7 @@ keeping for everyone, ask the agent to share it: a maintainer reviews it and
 adds it to the deployment's screen library.
 
 Building works on every login that shows the Screens tab. Sharing by chat is
-one bundled app, ``proposals``, which is off by default; `Set up sharing`_
+one bundled app, ``panel-builder``, which is off by default; `Set up sharing`_
 turns it on.
 
 .. raw:: html
@@ -109,16 +109,16 @@ This part is for whoever runs the deployment.
 
 .. code-block:: bash
 
-   osprey init --preset demo --set 'apps.proposals={}'
+   osprey init --preset demo --set 'apps.panel-builder={}'
 
-Init copies the app into ``apps/proposals/`` and lists it under ``apps:`` in
+Init copies the app into ``apps/panel-builder/`` and lists it under ``apps:`` in
 ``profile.yml``. Select it on each login that should carry it, in that login's
 file under ``tiers/``:
 
 .. code-block:: yaml
 
    apps:
-     proposals: {shown: true}
+     panel-builder: {shown: true}
 
 A login needs the Screens tab as well: without it there is no draft to
 propose. The app brings two tools, ``propose_panel`` and ``panel_proposals``
@@ -140,32 +140,32 @@ secret and belongs in no committed file.
 
    * - Variable
      - Value
-   * - ``PROPOSALS_FORGE``
+   * - ``PANEL_BUILDER_FORGE``
      - ``gitlab`` or ``github``.
-   * - ``PROPOSALS_FORGE_URL``
+   * - ``PANEL_BUILDER_FORGE_URL``
      - The forge's address. Required for GitLab (``https://gitlab.com`` or your
        own server). For GitHub it defaults to ``https://api.github.com``; set
        it to the API address of a GitHub Enterprise server.
-   * - ``PROPOSALS_PROJECT``
+   * - ``PANEL_BUILDER_PROJECT``
      - The repository that holds the library: ``group/project`` on GitLab,
        ``owner/name`` on GitHub.
-   * - ``PROPOSALS_TOKEN``
+   * - ``PANEL_BUILDER_TOKEN``
      - A token that may push a new branch and open a request, and nothing
        more: on GitLab a project access token with the ``api`` scope and the
        Developer role, on GitHub a fine-grained token with read and write
        access to the repository's contents and pull requests. Protect the base
        branch on the forge, so the token cannot write to it.
-   * - ``PROPOSALS_LIBRARY_PATH``
+   * - ``PANEL_BUILDER_LIBRARY_PATH``
      - The library's folder in the repository. Default ``web/canopy/library``.
-   * - ``PROPOSALS_TARGET_DIR``
+   * - ``PANEL_BUILDER_TARGET_DIR``
      - The folder under the library's ``screens/`` that proposals go to.
        Default ``panels``.
-   * - ``PROPOSALS_BRANCH_PREFIX``
+   * - ``PANEL_BUILDER_BRANCH_PREFIX``
      - The first part of a proposal's branch,
        ``<prefix>/<login>/<screen>``. Default ``panels``.
-   * - ``PROPOSALS_BASE_BRANCH``
+   * - ``PANEL_BUILDER_BASE_BRANCH``
      - The branch a proposal asks to be merged into. Default ``main``.
-   * - ``PROPOSALS_MENU_GROUP``
+   * - ``PANEL_BUILDER_MENU_GROUP``
      - The label of the menu group proposed screens are added under. Default
        ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
@@ -201,7 +201,7 @@ nothing that moves the machine. Save this as ``tiers/panels.yml``:
    mcp_servers: {}
 
    apps:
-     proposals: {shown: true}
+     panel-builder: {shown: true}
 
    config:
      control_system.writes: never
@@ -244,7 +244,7 @@ only. Read it, then the files:
   screens.
 
 Leave the first line of the description as it is. It is a comment the forge
-does not draw (``<!-- proposals-app: …``), and it is how the app knows which
+does not draw (``<!-- panel-builder: …``), and it is how the app knows which
 draft the request came from. Only a request the app itself opened marks a
 draft: one opened by hand or from a fork, or one whose first line was edited
 away, marks none.

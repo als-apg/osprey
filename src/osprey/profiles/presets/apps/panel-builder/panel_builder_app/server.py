@@ -11,7 +11,7 @@ on every login, whatever its write tier, and writes nothing to the control
 system.
 
 The forge is a GitLab project or a GitHub repository, named by the container's
-environment (:mod:`proposals_app.forge`).
+environment (:mod:`panel_builder_app.forge`).
 
 The author is the login the terminal named on the request, never an argument.
 """
@@ -31,9 +31,9 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 
 from osprey.apps.sdk import OWNER_STATE_KEY, configure_app, owner_from_header
-from proposals_app import APP_NAME, DRAFTS_ROUTE, PROPOSALS_ROUTE
-from proposals_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
-from proposals_app.proposal import (
+from panel_builder_app import APP_NAME, DRAFTS_ROUTE, PROPOSALS_ROUTE
+from panel_builder_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
+from panel_builder_app.proposal import (
     ProposalError,
     Recorded,
     Settings,

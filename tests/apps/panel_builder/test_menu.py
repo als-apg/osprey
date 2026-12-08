@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 import pytest
-from proposals_app import menu
+from panel_builder_app import menu
 
 ENTRY = {"group": "Panels", "area": "rf", "screen_id": "panels/rf/overview", "label": "RF overview"}
 

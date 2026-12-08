@@ -1,7 +1,7 @@
-"""Proposals: a CANOPY screen built by chat, proposed for the shared screen library."""
+"""Panel builder: a CANOPY screen built by chat, proposed for the shared screen library."""
 
 #: The application's name, which is also its panel id and its tool server's name.
-APP_NAME = "proposals"
+APP_NAME = "panel-builder"
 #: The backend's routes. The first answers both methods: GET lists the open
 #: proposals, POST opens one and is the confirm tool's route.
 PROPOSALS_ROUTE = "/api/proposals"

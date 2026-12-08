@@ -40,7 +40,7 @@ PROMPT = (
 #: The operator the recorded terminal names, where a page shows one (a
 #: proposal's author): a placeholder, never the account that happens to record.
 OPERATOR = "alice"
-INIT_SETS = ("apps.proposals={}", f"config.deployment.host_identity={OPERATOR}")
+INIT_SETS = ("apps.panel-builder={}", f"config.deployment.host_identity={OPERATOR}")
 PANEL = "canopy"
 
 PENDING = '#operator-container .op-card.op-approval[data-state="pending"]'

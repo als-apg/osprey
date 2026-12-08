@@ -1,7 +1,7 @@
 """The tool server: the draft it reads, what it hands the backend, what the manifest binds.
 
 Each tool's HTTP call goes through :class:`Door`, which stands in for the
-terminal's proxy: it strips the ``/panel/proposals`` prefix, presents the login's
+terminal's proxy: it strips the ``/panel/panel-builder`` prefix, presents the login's
 credential as the proxy does, and hands the request to the real backend.
 """
 
@@ -14,11 +14,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import proposals_app
+import panel_builder_app
 import pytest
 import yaml
 from fastmcp.exceptions import ToolError
-from proposals_app import (
+from panel_builder_app import (
     APP_NAME,
     APPROVED_FIELD,
     BOUND_ARGUMENTS,
@@ -26,16 +26,16 @@ from proposals_app import (
     PROPOSE_TOOL,
     tools,
 )
-from proposals_app.forge import OpenRequest
+from panel_builder_app.forge import OpenRequest
 
 from osprey.apps.sdk import ApprovalRefused, CanopyDraft, CanopyDraftUnavailable
-from tests.apps.proposals.fakes import PNG, FakeForge, screen
-from tests.apps.proposals.test_server import HEADERS, OWNER, client
+from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
+from tests.apps.panel_builder.test_server import HEADERS, OWNER, client
 
 pytestmark = pytest.mark.no_auth_seam
 
 MANIFEST = yaml.safe_load(
-    (Path(proposals_app.__file__).resolve().parents[1] / "app.yml").read_text()
+    (Path(panel_builder_app.__file__).resolve().parents[1] / "app.yml").read_text()
 )
 PREFIX = f"/panel/{APP_NAME}"
 
@@ -118,13 +118,13 @@ def test_the_person_confirms_every_argument_the_proposal_is_made_from() -> None:
 def test_the_backend_holds_the_forge_token_and_the_terminal_does_not() -> None:
     [container] = MANIFEST["containers"].values()
     assert {
-        "PROPOSALS_FORGE",
-        "PROPOSALS_FORGE_URL",
-        "PROPOSALS_PROJECT",
-        "PROPOSALS_TOKEN",
+        "PANEL_BUILDER_FORGE",
+        "PANEL_BUILDER_FORGE_URL",
+        "PANEL_BUILDER_PROJECT",
+        "PANEL_BUILDER_TOKEN",
     } <= set(container["env"])
     source = (Path(tools.__file__)).read_text()
-    assert "PROPOSALS_TOKEN" not in source and "os.environ" not in source
+    assert "PANEL_BUILDER_TOKEN" not in source and "os.environ" not in source
 
 
 # ── proposing ────────────────────────────────────────────────────────────────

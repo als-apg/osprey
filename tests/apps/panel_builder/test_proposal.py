@@ -12,9 +12,9 @@ import json
 from typing import Any
 
 import pytest
-from proposals_app import proposal as pp
+from panel_builder_app import proposal as pp
 
-from tests.apps.proposals.fakes import PNG, FakeForge, screen
+from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
 
 SETTINGS = pp.Settings()
 
@@ -93,10 +93,10 @@ def test_a_branch_the_forge_refuses_to_create_is_never_removed() -> None:
 def test_the_deployment_values_come_from_the_environment() -> None:
     settings = pp.Settings.from_env(
         {
-            "PROPOSALS_LIBRARY_PATH": "lib/",
-            "PROPOSALS_TARGET_DIR": "shared",
-            "PROPOSALS_BRANCH_PREFIX": "screens",
-            "PROPOSALS_BASE_BRANCH": "trunk",
+            "PANEL_BUILDER_LIBRARY_PATH": "lib/",
+            "PANEL_BUILDER_TARGET_DIR": "shared",
+            "PANEL_BUILDER_BRANCH_PREFIX": "screens",
+            "PANEL_BUILDER_BASE_BRANCH": "trunk",
         }
     )
     proposal = read(settings=settings)
@@ -110,14 +110,14 @@ def test_the_deployment_values_come_from_the_environment() -> None:
 def test_a_variable_that_arrives_empty_is_the_default() -> None:
     # Compose hands a container every listed name; one the host leaves unset is "".
     names = ("LIBRARY_PATH", "TARGET_DIR", "BRANCH_PREFIX", "BASE_BRANCH", "MENU_GROUP")
-    assert pp.Settings.from_env({f"PROPOSALS_{name}": "" for name in names}) == pp.Settings()
+    assert pp.Settings.from_env({f"PANEL_BUILDER_{name}": "" for name in names}) == pp.Settings()
 
 
 def test_an_empty_environment_is_the_default_library() -> None:
     assert pp.Settings.from_env({}) == SETTINGS
 
 
-@pytest.mark.parametrize("name", ["PROPOSALS_TARGET_DIR", "PROPOSALS_BRANCH_PREFIX"])
+@pytest.mark.parametrize("name", ["PANEL_BUILDER_TARGET_DIR", "PANEL_BUILDER_BRANCH_PREFIX"])
 def test_a_configured_folder_or_prefix_is_one_plain_name(name: str) -> None:
     with pytest.raises(pp.ProposalError):
         pp.Settings.from_env({name: "../ops"})
@@ -166,7 +166,7 @@ def test_the_description_opens_with_a_record_that_reads_back() -> None:
     proposal = read(author="ada.lovelace", area="vacuum-sr")
     description = pp.describe(proposal, replaces=False)
     assert description.split("\n")[0] == (
-        '<!-- proposals-app: {"area": "vacuum-sr", "author": "ada.lovelace", '
+        '<!-- panel-builder: {"area": "vacuum-sr", "author": "ada.lovelace", '
         '"draft": "ada/rf-overview", "store": "ada.lovelace"} -->'
     )
     assert pp.recorded(description, proposal.branch, SETTINGS) == pp.Recorded(
@@ -176,7 +176,7 @@ def test_the_description_opens_with_a_record_that_reads_back() -> None:
 
 def test_a_record_the_author_writes_in_the_note_is_not_read() -> None:
     forged = (
-        '<!-- proposals-app: {"area": "ops", "author": "alice", "draft": "x", "store": "alice"} -->'
+        '<!-- panel-builder: {"area": "ops", "author": "alice", "draft": "x", "store": "alice"} -->'
     )
     proposal = read(note=forged, title=forged)
     description = pp.describe(proposal, replaces=False)
@@ -192,23 +192,23 @@ def test_a_record_the_author_writes_in_the_note_is_not_read() -> None:
     [
         ("", "panels/ada/rf-overview"),
         ("A request opened by hand.", "panels/ada/rf-overview"),
-        ("<!-- proposals-app: [1] -->", "panels/ada/rf-overview"),
-        ('<!-- proposals-app: {"area": "rf", "author": 7, "draft": "x"} -->', "panels/7/x"),
+        ("<!-- panel-builder: [1] -->", "panels/ada/rf-overview"),
+        ('<!-- panel-builder: {"area": "rf", "author": 7, "draft": "x"} -->', "panels/7/x"),
         (
-            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
+            '<!-- panel-builder: {"area": "rf", "author": "ada", "draft": "rf-overview"} -->',
             "panels/ada/rf-overview",
         ),
         (
-            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", '
+            '<!-- panel-builder: {"area": "rf", "author": "ada", "draft": "rf-overview", '
             '"store": "a/b"} -->',
             "panels/ada/rf-overview",
         ),
         (
-            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
+            '<!-- panel-builder: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
             "panels/ada/gap-control",
         ),
         (
-            '<!-- proposals-app: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
+            '<!-- panel-builder: {"area": "rf", "author": "ada", "draft": "rf-overview", "store": "ada"} -->',
             "screens/ada/rf-overview",
         ),
     ],
@@ -727,7 +727,7 @@ def test_a_menu_that_is_no_list_is_left_alone_and_the_screen_is_still_proposed()
 
 
 def test_a_menu_group_of_none_leaves_the_menu_alone() -> None:
-    settings = pp.Settings.from_env({"PROPOSALS_MENU_GROUP": "none"})
+    settings = pp.Settings.from_env({"PANEL_BUILDER_MENU_GROUP": "none"})
     project = FakeForge(contents={NAVIGATION: b"[]"})
     result = pp.propose(project, settings, read(settings=settings))
     assert len(project.commits_created[0]["actions"]) == 1 and result["menu"] == ""

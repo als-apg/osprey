@@ -24,10 +24,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 #: The variables the deployment hands the container.
-KIND_ENV = "PROPOSALS_FORGE"
-URL_ENV = "PROPOSALS_FORGE_URL"
-PROJECT_ENV = "PROPOSALS_PROJECT"
-TOKEN_ENV = "PROPOSALS_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
+KIND_ENV = "PANEL_BUILDER_FORGE"
+URL_ENV = "PANEL_BUILDER_FORGE_URL"
+PROJECT_ENV = "PANEL_BUILDER_PROJECT"
+TOKEN_ENV = "PANEL_BUILDER_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
 #: GitHub's own address; a GitHub Enterprise server is named with ``URL_ENV``.
 GITHUB_API = "https://api.github.com"
 #: One request's bound, in seconds.
