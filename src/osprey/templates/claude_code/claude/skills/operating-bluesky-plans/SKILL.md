@@ -561,8 +561,10 @@ Its refusals each say precisely what did and did not happen:
 - **`manager_unreachable`** — the manager did not answer. The plan was **not**
   stopped.
 
-A successful abort returns `abort_pending: true` while the manager is still
-unwinding the run. That is the abort landing, not failing.
+A successful abort returns `abort_pending: false` once the run has ended.
+`abort_pending: true` means the bridge waited and the run had not ended: the
+plan may still be running. Say so, and check `queue_status` before reporting
+it stopped.
 
 An abort is not the end of the story for the queue. The aborted item goes back
 to the front of it, and the next `queue_start` is refused with

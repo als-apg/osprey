@@ -489,13 +489,36 @@ async def test_abort_survives_a_failed_follow_up_status_read(fast_abort_backend)
 
     assert result["aborted"] is True
     assert result["manager_state"] is None
-    # Unknown state reads as still unwinding, never as settled.
+    # Unknown state reads as not yet ended, never as settled.
     assert result["abort_pending"] is True
 
 
-async def test_abort_reports_pending_while_the_manager_is_still_unwinding(
+async def test_abort_waits_for_an_unwinding_manager_to_settle(fast_abort_backend) -> None:
+    """A manager still active on the first read after ``re_abort`` is
+    unwinding the run; the answer waits for it to settle rather than
+    reporting an ordinary unwind as an abort that has not taken effect."""
+    manager = FakeManager(
+        status=[
+            status_doc(manager_state="paused"),
+            status_doc(manager_state="executing_queue"),
+            status_doc(manager_state="idle"),
+        ]
+    )
+
+    result = await fast_abort_backend(manager).abort()
+
+    assert result["aborted"] is True
+    assert result["abort_pending"] is False
+    assert result["manager_state"] == "idle"
+    assert manager.method_names()[-3:] == ["re_abort", "status", "status"]
+
+
+async def test_abort_says_so_when_the_manager_stays_active_after_the_abort(
     fast_abort_backend,
 ) -> None:
+    """The plan ran on after ``re_abort``: the manager never leaves
+    ``executing_queue``. The answer must not read as a settled abort — it
+    carries ``abort_pending`` and the live state, after a bounded wait."""
     manager = FakeManager(
         status=[status_doc(manager_state="paused"), status_doc(manager_state="executing_queue")]
     )
@@ -504,6 +527,10 @@ async def test_abort_reports_pending_while_the_manager_is_still_unwinding(
 
     assert result["aborted"] is True
     assert result["abort_pending"] is True
+    assert result["manager_state"] == "executing_queue"
+    # One opening read, then exactly `abort_pause_polls` (3) reads after the abort.
+    calls = manager.method_names()
+    assert calls[calls.index("re_abort") + 1 :] == ["status"] * 3
 
 
 @pytest.mark.parametrize("method", ["abort", "devices_allowed"])
