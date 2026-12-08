@@ -104,7 +104,8 @@ Turn the app on
 The demo preset already includes the app: ``osprey init --preset demo`` copies
 it into ``apps/panel-builder/`` and lists it under ``apps:`` in
 ``profile.yml``. With another preset, add ``--set 'apps.panel-builder={}'`` to
-``osprey init``.
+``osprey init``. In a deployment you already have, run
+``osprey app add panel-builder`` in the repository instead.
 
 The readonly, readwrite and admin tiers get the app without further setup;
 these are the tiers that show the Screens tab. A login whose file under

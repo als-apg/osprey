@@ -272,3 +272,83 @@ def test_the_copied_application_is_not_a_convention_artifact(repo: Path) -> None
 
 def test_vendor_files_are_ignored_by_git(repo: Path) -> None:
     assert "\n/apps/*/panel/vendor/\n" in (repo / ".gitignore").read_text(encoding="utf-8")
+
+
+def _unlist(app_preset: Path, repo: Path) -> None:
+    """Put *repo* where it stood before the preset listed the application."""
+    preset_file = app_preset / f"{PRESET}.yml"
+    preset = yaml.safe_load(preset_file.read_text(encoding="utf-8"))
+    _write_yaml(preset_file, {key: value for key, value in preset.items() if key != "apps"})
+    shutil.rmtree(repo / "apps")
+    result = _init(CliRunner(), repo, "--force")
+    assert result.exit_code == 0, result.output
+    assert not (repo / "apps").exists()
+    assert "apps" not in yaml.safe_load((repo / "profile.yml").read_text(encoding="utf-8"))
+    _write_yaml(preset_file, preset)
+
+
+def test_revalidate_copies_an_application_the_preset_lists_since(
+    app_preset: Path, repo: Path, runner: CliRunner
+) -> None:
+    _unlist(app_preset, repo)
+
+    first = runner.invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
+
+    assert first.exit_code == 0, first.output
+    assert "profile.yml: added apps" in first.output
+    assert f"apps/{APP}/: copied from the {PRESET} preset" in first.output
+    copied = _files(repo / "apps" / APP)
+    sidecar = yaml.safe_load(copied.pop(APP_PROVENANCE_FILENAME))
+    assert copied == {
+        "app.yml": (app_preset / "apps" / APP / "app.yml").read_bytes(),
+        "panel/index.html": b"<p>knob</p>\n",
+    }
+    assert sidecar == {
+        "preset": PRESET,
+        "preset_hash": compute_preset_hash(PRESET),
+        "tree_digest": app_tree_digest(repo / "apps" / APP),
+    }
+    assert read_saved_copy(repo)["apps.yml"] == {APP: app_tree_digest(app_preset / "apps" / APP)}
+    assert set(resolve_build_profile(repo / "profile.yml", None)[0].apps) == {APP}
+
+    again = runner.invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
+    assert again.exit_code == 0, again.output
+    assert "already current" in again.output
+
+
+def test_revalidate_keeps_a_directory_the_repo_already_has(
+    app_preset: Path, repo: Path, runner: CliRunner
+) -> None:
+    _unlist(app_preset, repo)
+    own = repo / "apps" / APP
+    _write_yaml(
+        own / "app.yml", with_contract({"name": APP, "containers": {APP: {"runtime": "osprey"}}})
+    )
+    (own / "mine.txt").write_text("mine\n", encoding="utf-8")
+    before = _files(own)
+
+    result = runner.invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
+
+    assert result.exit_code == 0, result.output
+    assert "profile.yml: added apps" in result.output
+    assert "copied from" not in result.output
+    assert f"apps/{APP}/: the {PRESET} preset now lists this application" in result.output
+    assert _files(own) == before
+    assert "apps.yml" not in read_saved_copy(repo)
+
+
+def test_revalidate_copies_nothing_for_an_application_the_profile_dropped(
+    repo: Path, runner: CliRunner
+) -> None:
+    profile = repo / "profile.yml"
+    profile.write_text(
+        profile.read_text(encoding="utf-8").replace(f"apps:\n  {APP}: {{}}\n", "apps: {}\n"),
+        encoding="utf-8",
+    )
+    shutil.rmtree(repo / "apps")
+
+    result = runner.invoke(init, [str(repo), "--revalidate"], catch_exceptions=False)
+
+    assert result.exit_code == 0, result.output
+    assert not (repo / "apps").exists()
+    assert "apps" not in result.output
