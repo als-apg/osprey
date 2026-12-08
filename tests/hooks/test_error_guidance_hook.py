@@ -472,6 +472,7 @@ EXPECTED_ERROR_CLASSES = {
     "browse_only_connector": "Safety",
     "unsupported_connector": "Safety",
     "not_supported": "Safety",
+    "container_render": "Safety",
     "no_archive": "Safety",
     "interrupted_item_in_queue": "Safety",
     "queue_changed_since_approval": "Safety",

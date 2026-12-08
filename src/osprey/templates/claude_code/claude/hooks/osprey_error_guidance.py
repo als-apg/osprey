@@ -219,6 +219,9 @@ ERROR_CLASS_MAP = {
     "browse_only_connector": "Safety",
     "unsupported_connector": "Safety",
     "not_supported": "Safety",
+    # A container image leaves its render root-owned: a setting changes in the
+    # deployment's own files and a rebuild, never through another tool.
+    "container_render": "Safety",
     # The session's target has no archive here: the deployment's archive holds
     # other machines' past, and showing it would answer from the wrong machine.
     "no_archive": "Safety",
