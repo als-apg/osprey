@@ -54,6 +54,7 @@ PAGE_SECTIONS = (
 #: ones whose keys back a row of the page.
 SHOWN_FAMILIES = {
     "approval": "permissions",
+    "per-action-approval": "permissions",
     "write-access": "checks",
     "watchdogs-and-code-review": "checks",
     "model": "assistant",

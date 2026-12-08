@@ -72,12 +72,20 @@ class SettingsRegistryError(ValueError):
 
 
 class Scope(StrEnum):
-    """Where a family's value is decided."""
+    """Where a family's value is decided — a ladder from widest to narrowest.
+
+    Each rung may set what the rungs below it name, never what a wider rung
+    names: the deployment profile sets every value, an access level's tier file
+    sets ``tier`` and ``login`` values, and one person's file only ``login``
+    values. :meth:`SettingsRegistry.scope_of_path` gives any config path its rung.
+    """
 
     #: One value for the whole deployment.
     DEPLOYMENT = "deployment"
     #: A value a tier may set differently.
     TIER = "tier"
+    #: A value the access level or one person may set: this login only.
+    LOGIN = "login"
 
 
 class ChangeBy(StrEnum):
@@ -282,6 +290,13 @@ class _Glob:
         return ".".join(segments)
 
 
+def _path_segments(path: str | Sequence[str]) -> tuple[str, ...]:
+    """A config path's segments, every dotted segment expanded."""
+    if isinstance(path, str):
+        path = (path,)
+    return tuple(part for dotted in path for part in dotted.split("."))
+
+
 def _parse_glob(text: str) -> _Glob:
     """Parse ``text`` in manifest key syntax; ``<name>`` and ``*`` stand for one segment."""
     segments = text.split(".")
@@ -378,6 +393,10 @@ class SettingsRegistry:
     _protection_memo: dict[str, tuple[tuple[str, ...], frozenset[tuple[str, ...]]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    #: Each key as a parsed glob, by depth, filled on first use by :meth:`scope_of_path`.
+    _key_globs_memo: dict[int, tuple[tuple[str, _Glob], ...]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     def family_of(self, dotted: str) -> Family:
         """The family a manifest key belongs to.
@@ -386,6 +405,76 @@ class SettingsRegistry:
             KeyError: ``dotted`` is not a manifest key.
         """
         return self._family(self._family_ids[dotted])
+
+    def scope_of_path(self, path: str | Sequence[str]) -> Scope | None:
+        """The rung of the ladder that decides the config value at ``path``.
+
+        ``path`` is a dotted string or a sequence of segments; a segment written
+        dotted is expanded first, so ``("approval.tools", "x")`` reads as three
+        segments. A path that is, or lies below, a manifest key takes the scope
+        of that nearest key's family — a ``<name>`` segment of a key standing for
+        any one segment — unless a family glob deeper than that key claims the
+        path, which then decides: a tool no key names under a map key is still
+        classified by the glob for one tool. A path under no key is classified
+        by the most specific family glob claiming it, and ``None`` is returned
+        when nothing does. A glob claims every path at or below what it names.
+        """
+        segments = _path_segments(path)
+        depth, family_id = self._nearest_key_family(segments)
+        best: tuple[tuple[int, int], str] | None = None
+        for family in self.families:
+            for text in family.keys:
+                glob = _parse_glob(text)
+                if len(glob.parts) <= depth or not glob.prefix_matches(segments):
+                    continue
+                score = glob.specificity()
+                if best is None or score > best[0]:
+                    best = (score, family.id)
+        if best is not None:
+            family_id = best[1]
+        return None if family_id is None else self._family(family_id).scope
+
+    def is_keyed(self, path: str | Sequence[str]) -> bool:
+        """Whether ``path`` is, or lies below, a manifest key.
+
+        ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` segment
+        of a key stands for any one segment.
+        """
+        return self._nearest_key_family(_path_segments(path))[0] > 0
+
+    def _nearest_key_family(self, segments: tuple[str, ...]) -> tuple[int, str | None]:
+        """The depth and family id of the deepest key at or above ``segments``.
+
+        A key spelled exactly as the prefix wins; otherwise the most specific
+        placeholder key matching it. ``(0, None)`` when no key lies above.
+        """
+        by_depth = self._key_globs()
+        for depth in range(len(segments), 0, -1):
+            prefix = segments[:depth]
+            dotted = ".".join(prefix)
+            if dotted in self._family_ids:
+                return depth, self._family_ids[dotted]
+            matches = [
+                (glob.specificity(), key)
+                for key, glob in by_depth.get(depth, ())
+                if glob.matches(prefix)
+            ]
+            if matches:
+                return depth, self._family_ids[max(matches)[1]]
+        return 0, None
+
+    def _key_globs(self) -> dict[int, tuple[tuple[str, _Glob], ...]]:
+        """Every key holding a placeholder as a glob, grouped by depth, computed once."""
+        memo = self._key_globs_memo
+        if not memo:
+            grouped: dict[int, list[tuple[str, _Glob]]] = {}
+            for dotted in self._family_ids:
+                glob = _parse_glob(dotted)
+                if None in glob.parts:
+                    grouped.setdefault(len(glob.parts), []).append((dotted, glob))
+            memo.update({depth: tuple(rows) for depth, rows in grouped.items()})
+            memo.setdefault(0, ())
+        return memo
 
     def agent_protected_patterns(self) -> tuple[str, ...]:
         """The rendered-config patterns an agent-side writer may not set, in manifest order."""
