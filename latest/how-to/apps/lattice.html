@@ -557,11 +557,15 @@
 <span id="how-to-lattice"></span><h1>Lattice<a class="headerlink" href="#lattice" title="Link to this heading">#</a></h1>
 <p>The lattice app shows the optics, tunes, chromaticity and apertures of a
 facility’s lattice decks, computed by pyAT, elegant or the facility’s own
-code. Each analysis is computed once per deployment: every terminal, the agent
-and the file downloads read the same result, cached by the deck’s content, the
-engine and its settings, the analysis settings and the energy. A restart
-recomputes nothing; a changed deck or setting computes again. The app reads no
-channel and writes none.</p>
+code. Each analysis of a deck is computed once per deployment: every terminal,
+the agent and the file downloads read the same result, cached by the deck’s
+content, the engine and its settings, the analysis settings and the energy. A
+restart recomputes nothing; a changed deck or setting computes again.</p>
+<p>For a single-pass model of the simulator it shows instead the beam profile
+and BPM readings the simulator serves, read fresh on every request (see
+<a class="reference internal" href="#single-pass-models">Single-pass models</a>). The app writes no channel: it reads only the
+channels of those models, through a connection that refuses every write
+(<code class="docutils literal notranslate"><span class="pre">reads_target</span></code> under <a class="reference internal" href="../../reference/contracts/app-contract.html"><span class="doc">The Application Contract</span></a>).</p>
 <p>It ships with OSPREY and is off by default. For a new deployment, turn it on
 with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span> <span class="pre">--set</span> <span class="pre">'apps.lattice={}'</span></code>: init copies the app
 into <code class="docutils literal notranslate"><span class="pre">apps/lattice/</span></code> and lists it under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. In a
@@ -590,7 +594,8 @@ pyAT. Captured with OSPREY v2026.9.0b3.post6849+gc2c5062ce.d20261110.</p>
 <section id="configuration">
 <h2>Configuration<a class="headerlink" href="#configuration" title="Link to this heading">#</a></h2>
 <p>The app’s <code class="docutils literal notranslate"><span class="pre">config</span></code> block in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. With no <code class="docutils literal notranslate"><span class="pre">models</span></code> the app
-offers the deployment’s simulator decks, computed by pyAT.</p>
+offers the deployment’s simulator decks, computed by pyAT, and every
+single-pass model the simulator serves (see <a class="reference internal" href="#single-pass-models">Single-pass models</a>).</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">apps</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">lattice</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">config</span><span class="p">:</span>
@@ -790,6 +795,67 @@ It lists every scalar by name; further columns and tables are kept.</p>
 </table>
 </div>
 </section>
+<section id="single-pass-models">
+<h2>Single-pass models<a class="headerlink" href="#single-pass-models" title="Link to this heading">#</a></h2>
+<p>A single-pass model, one the simulator serves whose facts say
+<code class="docutils literal notranslate"><span class="pre">periodic:</span> <span class="pre">false</span></code>, has no closed orbit, tunes or chromaticity, so no deck
+analysis fits it. The app offers every such model, whatever its engine, beside
+the <code class="docutils literal notranslate"><span class="pre">models</span></code> block or without one, and reads it from the simulator. It has
+no deck engine and no energies; <code class="docutils literal notranslate"><span class="pre">engine_settings</span></code> and <code class="docutils literal notranslate"><span class="pre">analyses</span></code> do not
+apply to it. Two entries make the app’s config unusable: a <code class="docutils literal notranslate"><span class="pre">models</span></code> entry
+that takes a single-pass model’s name, and one that names its deck. The app
+still starts, with no model, and the panel shows the error.</p>
+<p>A single-pass model offers the analyses its wiring serves:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+<col style="width: 30.0%" />
+<col style="width: 34.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Analysis</p></th>
+<th class="head"><p>Table</p></th>
+<th class="head"><p>Columns (units)</p></th>
+<th class="head"><p>Offered when the wiring serves</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">beam_profile</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">profile</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">s</span></code> (m), <code class="docutils literal notranslate"><span class="pre">energy_mev</span></code> (MeV), <code class="docutils literal notranslate"><span class="pre">size_x_m</span></code>, <code class="docutils literal notranslate"><span class="pre">size_y_m</span></code>,
+<code class="docutils literal notranslate"><span class="pre">size_z_m</span></code> (m)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">s</span></code>, <code class="docutils literal notranslate"><span class="pre">energy</span></code>, <code class="docutils literal notranslate"><span class="pre">size_x</span></code>, <code class="docutils literal notranslate"><span class="pre">size_y</span></code>, <code class="docutils literal notranslate"><span class="pre">size_z</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bpm_readings</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bpms</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bpm</span></code>, <code class="docutils literal notranslate"><span class="pre">s</span></code> (m), <code class="docutils literal notranslate"><span class="pre">x_m</span></code>, <code class="docutils literal notranslate"><span class="pre">y_m</span></code> (m), <code class="docutils literal notranslate"><span class="pre">phase_advance_deg</span></code> (deg)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bpm_x</span></code>, <code class="docutils literal notranslate"><span class="pre">bpm_y</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">energy_mev</span></code> is the kinetic energy along the path and <code class="docutils literal notranslate"><span class="pre">size_*_m</span></code> the rms
+beam sizes. <code class="docutils literal notranslate"><span class="pre">bpms</span></code> has one row per BPM of the model, in order of <code class="docutils literal notranslate"><span class="pre">s</span></code>; a
+cell is null where the simulator serves no value. A BPM’s phase is shown only
+as its advance from the upstream BPM, never as an absolute phase, and a BPM
+with no advance is a gap in its line, never a zero. A model offered neither
+analysis says which quantities each one reads.</p>
+<p>Neither analysis is computed or cached. Each answer is the state the simulator
+serves when it is read: a fresh read through a connector to the deployment’s
+baseline target, stamped with its <code class="docutils literal notranslate"><span class="pre">read_at</span></code> time, so two reads can differ.
+The panel names that time under the toolbar. The baseline target must be the
+virtual accelerator. Whatever stops a read (another baseline target, a model
+the simulator no longer serves, a simulator that refuses, fails or does not
+answer within 4 s) makes the analysis <em>unavailable</em> with its reason, never a
+failure; the next request reads again. The model has no energy, so a
+request that names one is refused. A download is a fresh read with its own
+<code class="docutils literal notranslate"><span class="pre">read_at</span></code> and no deck hash in its header, and is refused while the analysis
+is unavailable.</p>
+<p>The panel plots <code class="docutils literal notranslate"><span class="pre">beam_profile</span></code> as the energy and the three beam sizes
+against <code class="docutils literal notranslate"><span class="pre">s</span></code>, and <code class="docutils literal notranslate"><span class="pre">bpm_readings</span></code> as the BPM positions and the phase advance
+from the upstream BPM against <code class="docutils literal notranslate"><span class="pre">s</span></code>.</p>
+</section>
 <section id="from-the-agent">
 <h2>From the agent<a class="headerlink" href="#from-the-agent" title="Link to this heading">#</a></h2>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -820,6 +886,11 @@ row, with the scalars and provenance in the header; cut at
 </tbody>
 </table>
 </div>
+<p>For a single-pass model the agent omits <code class="docutils literal notranslate"><span class="pre">energy_gev</span></code>. <code class="docutils literal notranslate"><span class="pre">lattice_result</span></code> reads
+the model now and does not wait: its analysis is <code class="docutils literal notranslate"><span class="pre">ready</span></code> or <code class="docutils literal notranslate"><span class="pre">unavailable</span></code>
+with a <code class="docutils literal notranslate"><span class="pre">reason</span></code>. <code class="docutils literal notranslate"><span class="pre">lattice_state</span></code> reads the model once to report each
+analysis’s status, and <code class="docutils literal notranslate"><span class="pre">lattice_export</span></code> reads it again, so its values may
+differ from an earlier <code class="docutils literal notranslate"><span class="pre">lattice_result</span></code>.</p>
 </section>
 </section>
 
@@ -873,6 +944,7 @@ row, with the scalars and provenance in the header; cut at
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#from-the-panel">From the panel</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#configuration">Configuration</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#engines">Engines</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#single-pass-models">Single-pass models</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#from-the-agent">From the agent</a></li>
 </ul>
   </nav></div>

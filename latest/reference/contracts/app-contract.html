@@ -547,7 +547,8 @@ environment variables handed to its container and tool server</p></td>
 <p>The <code class="docutils literal notranslate"><span class="pre">OSPREY_*</span></code> variables are <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_BIND</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_CONFIG</span></code>,
 <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_CORPORA</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_NAME</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_PORT</span></code>,
 <code class="docutils literal notranslate"><span class="pre">OSPREY_APP_STATE_DIRS</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_AUDIT_IDENTITY</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_CONFIG</span></code>,
-<code class="docutils literal notranslate"><span class="pre">OSPREY_CONTROL_CONTEXT_TREE</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_GUARDED_RUN_DIR</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_QMD_&lt;NAME&gt;_URL</span></code>,
+<code class="docutils literal notranslate"><span class="pre">OSPREY_CONTROL_CONTEXT_TREE</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_EXECUTION_MODE</span></code> (<code class="docutils literal notranslate"><span class="pre">readonly</span></code> in a
+<code class="docutils literal notranslate"><span class="pre">reads_target</span></code> container), <code class="docutils literal notranslate"><span class="pre">OSPREY_GUARDED_RUN_DIR</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_QMD_&lt;NAME&gt;_URL</span></code>,
 one per corpus a container declares, <code class="docutils literal notranslate"><span class="pre">OSPREY_SESSION_ID</span></code> (inherited by the tool
 server from the agent’s session), <code class="docutils literal notranslate"><span class="pre">OSPREY_SPOOL_DIR</span></code>, <code class="docutils literal notranslate"><span class="pre">OSPREY_TERMINAL_ACCEPT_ROSTER_SECRETS</span></code>,
 <code class="docutils literal notranslate"><span class="pre">OSPREY_TERMINAL_ROSTER_OWNERS</span></code> and <code class="docutils literal notranslate"><span class="pre">OSPREY_TERMINAL_SECRET_&lt;user&gt;</span></code>, one per roster
@@ -560,6 +561,40 @@ user of a panel grant. Names an app declares under <code class="docutils literal
 <li><p>the template context of a container’s compose fragment;</p></li>
 <li><p>underscore-led modules.</p></li>
 </ul>
+</section>
+<section id="container-roles">
+<h2>Container roles<a class="headerlink" href="#container-roles" title="Link to this heading">#</a></h2>
+<p>A container states what it does to the control system with one of two keys of
+<code class="docutils literal notranslate"><span class="pre">app.yml</span></code>. Each is false by default, needs <code class="docutils literal notranslate"><span class="pre">runtime:</span> <span class="pre">osprey</span></code>, and a container sets
+at most one of them.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>What the container is given</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">containers.&lt;key&gt;.drives_target</span></code></p></td>
+<td><p>The connection to the control system and what an owned write is judged by:
+the deployment’s config with the login→tier map, the control-context tree and
+the guarded-run directory. Its writes are judged per login.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">containers.&lt;key&gt;.reads_target</span></code></p></td>
+<td><p>The connection to the control system and nothing a write needs: the
+deployment’s config, without the login→tier map, in a read-only run. Every
+write it makes through a connector is refused as <code class="docutils literal notranslate"><span class="pre">readonly_run</span></code>, whatever
+the tier or switch say. On the compose bridge it reaches a co-deployed
+simulator or stand-in by its service name, and Channel Access through the
+target’s name server; when none can be derived it starts without one.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A container that sets neither is not connected to the control system.</p>
 </section>
 <section id="the-bump-rule">
 <h2>The bump rule<a class="headerlink" href="#the-bump-rule" title="Link to this heading">#</a></h2>
@@ -731,6 +766,7 @@ and <code class="docutils literal notranslate"><span class="pre">WriteVerdictVie
   <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-contract-covers">What the contract covers</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#container-roles">Container roles</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-bump-rule">The bump rule</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-refusal">The refusal</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-holds-the-contract">What holds the contract</a></li>
