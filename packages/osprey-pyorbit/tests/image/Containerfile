@@ -1,0 +1,91 @@
+# The osprey-pyorbit test image: PyORBIT3 built from source against FFTW, the
+# workspace's locked dev environment, and the repository's files. The package's
+# orbit-dependent tests and the engine's acceptance suite run here; the host
+# runs the rest of the package suite with no PyORBIT3 installed.
+#
+# Build context: the repository's tracked and unignored files, which run.sh
+# streams as a tar. Never the checkout directory itself, which also holds
+# .venv/, worktrees and caches.
+#
+# Not a deployment image. A deployment installs PyORBIT3 through its own engine
+# declaration; nothing here reaches `osprey build`.
+#
+# Multi-arch on purpose: CI builds it on amd64, and a developer on arm64 runs
+# the same run.sh natively.
+
+ARG PYTHON_IMAGE=python:3.11-slim-trixie
+
+# The compiler and headers: PyORBIT3 builds here, and so does any locked
+# dependency that publishes no wheel for the build's architecture. None of it
+# reaches the final stage.
+FROM ${PYTHON_IMAGE} AS toolchain
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential pkg-config libfftw3-dev \
+    && rm -rf /var/lib/apt/lists/*
+# uv pinned: what a sync installs from a given lock is uv's behaviour, not the
+# lock's.
+COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /usr/local/bin/uv
+
+# PyORBIT3 at a fixed commit (tag 3.1). The tarball is checked against its
+# sha256, so a re-uploaded archive fails the build rather than changing the
+# engine under the tests. The archive holds no git history, so setuptools-scm,
+# which PyORBIT3's meson build asks for its version, is given the tag's.
+FROM toolchain AS pyorbit-build
+ARG PYORBIT_COMMIT=51f0568f166cbc256f80f1b839617cd784b2e0d6
+ARG PYORBIT_SHA256=b63d1395aa8456e3f31f0d643d9343ba34f7e1ca0b5e4452569a2788a85ba3f3
+ARG PYORBIT_VERSION=3.1
+WORKDIR /build
+ADD --checksum=sha256:${PYORBIT_SHA256} \
+    https://github.com/PyORBIT-Collaboration/PyORBIT3/archive/${PYORBIT_COMMIT}.tar.gz \
+    /build/pyorbit.tar.gz
+RUN tar -xzf pyorbit.tar.gz \
+    && SETUPTOOLS_SCM_PRETEND_VERSION="${PYORBIT_VERSION}" \
+       pip wheel --no-cache-dir --no-deps --wheel-dir /wheels "./PyORBIT3-${PYORBIT_COMMIT}" \
+    && test -n "$(ls /wheels/*.whl)"
+
+# The workspace's manifests and lock, and nothing else, so the layer that
+# installs the locked environment is cached on them alone: a change to any
+# source file leaves this stage's output byte-identical.
+FROM ${PYTHON_IMAGE} AS manifests
+WORKDIR /in
+COPY pyproject.toml uv.lock /out/
+COPY packages/ /in/packages/
+RUN for manifest in packages/*/pyproject.toml; do \
+        mkdir -p "/out/${manifest%/*}" && cp "$manifest" "/out/$manifest" || exit 1; \
+    done
+
+# The locked dev environment without the workspace's own distributions, which
+# need the source, plus PyORBIT3, which the lock does not name.
+FROM toolchain AS environment
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+WORKDIR /work
+COPY --from=manifests /out/ /work/
+RUN uv sync --locked --extra dev --no-install-workspace
+COPY --from=pyorbit-build /wheels/ /wheels/
+RUN uv pip install --python /opt/venv/bin/python --no-deps /wheels/*.whl
+
+FROM ${PYTHON_IMAGE}
+# The FFTW runtime the PyORBIT3 extension links against.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfftw3-double3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy \
+    PATH=/opt/venv/bin:$PATH
+WORKDIR /work
+COPY --from=environment /opt/venv/ /opt/venv/
+RUN python -c "import orbit.core"
+
+# The repository's files, then the workspace's distributions from them.
+# `--inexact` keeps PyORBIT3. The context carries no git history, so every
+# member builds at one version set above every floor the members declare on
+# one another.
+COPY . /work/
+ARG WORKSPACE_VERSION=9999.0.0
+RUN SETUPTOOLS_SCM_PRETEND_VERSION="${WORKSPACE_VERSION}" \
+    uv sync --locked --extra dev --inexact \
+    && python -c "import orbit.core, osprey_pyorbit"

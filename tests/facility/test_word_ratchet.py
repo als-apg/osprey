@@ -173,6 +173,7 @@ ENGINE_SCAN_PATHS: tuple[str, ...] = (
 #: Where the engine words belong, each with why.
 ENGINE_ZONES: dict[str, str] = {
     "src/osprey/simulation/engines/**": "the engine plug-ins translate wiring into engine words",
+    "packages/osprey-pyorbit/**": "an engine package translates wiring into its engine's words",
     "packages/osprey-connectors/src/osprey_connectors/simulation/engines.py": (
         "the engine plug-in contract's protocol table names the engine words a plug-in reads"
     ),

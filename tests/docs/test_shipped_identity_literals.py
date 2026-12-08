@@ -36,6 +36,13 @@ absence and so has to spell it, the project's own packaging metadata, and the
 packaging and escalation metadata that has to spell the upstream project's own
 ``owner/repo`` — the last of these is out of scope here, because a project's
 own address is not a facility's.
+
+The same table holds a simulation engine neutral. An engine package reads a
+published accelerator deck, and its tests are measured against one real
+machine's deck; the entries on :data:`ENGINE_NEUTRAL_ROOTS` keep that
+machine's name, section and device names and constants out of the engine and
+the framework, so the engine stays a reader of the format rather than a model
+of one site.
 """
 
 from __future__ import annotations
@@ -59,6 +66,15 @@ _THIS_FILE = Path(__file__).resolve()
 #: framework, so each is read as a whole tree rather than one package or plugin
 #: at a time.
 SHIPPED_ROOTS = ("src/osprey", "docs/source", "packages", "plugins")
+
+#: The trees a simulation engine's neutrality is held in: the framework, and
+#: the installable engine package that reads an Open XAL deck. The engine is
+#: written against the deck format, never against the reference machine whose
+#: published deck its tests are measured on, so that machine's name, its
+#: section and device names and its constants stay out of both. The reference
+#: deck itself, vendored as test data outside these trees, is exempt by
+#: construction rather than by an ``allow`` entry.
+ENGINE_NEUTRAL_ROOTS = ("src/osprey", "packages/osprey-pyorbit")
 
 #: The trees that describe what ships without shipping themselves. An identity
 #: reaches them once the repo is clean of it there, so a sweep stays swept
@@ -295,6 +311,62 @@ DENIED: tuple[Denied, ...] = (
         ),
     ),
     Denied(
+        name="reference linac facility",
+        pattern=re.compile(r"\bESS\b|European Spallation Source|\bess\.eu\b"),
+        why=(
+            "the facility whose public deck the engine is measured against is "
+            "that facility's machine, not one the engine or the framework knows"
+        ),
+        sample="    # the ESS linac starts its MEBT at 3.62 MeV",
+        roots=ENGINE_NEUTRAL_ROOTS,
+    ),
+    Denied(
+        # Whole tokens, case-sensitive, with an optional index (``DTL3``): the
+        # Open XAL type codes the deck reader parses — ``DTLTank``, ``RFM``,
+        # ``PQ``, ``RG`` — run on into a word character and so never match, and
+        # ``RFQ`` is left out because it is an Open XAL node type as well as a
+        # section name.
+        name="reference deck section names",
+        pattern=re.compile(
+            r"\b(?:ISRC|ISrc|LEBT|MEBT|DTL|SPK|Spk|MBL|Mbl|HBL|Hbl|HEBT|A2T|DMPL|DmpL)\d*\b"
+        ),
+        why=(
+            "a section of the reference machine is that machine's layout; the "
+            "engine reads sections from whatever deck it is handed"
+        ),
+        sample='    path = ("MEBT", "DTL")',
+        roots=ENGINE_NEUTRAL_ROOTS,
+    ),
+    Denied(
+        name="reference deck device names",
+        pattern=re.compile(
+            r"\b(?:ISS|PBI|RFQ_CELL)\b"
+            r"|\b(?:TS|ST)\d+-[HV]C\b"
+            r"|\b[A-Z][A-Za-z0-9]*-\d{3}[A-Za-z]*:[A-Z][A-Za-z]{2}-"
+            r"|\b(?:Spoke|MB|HB)_W_coupler\b"
+        ),
+        why=(
+            "a device or field-map file of the reference machine names that "
+            "machine's hardware, not an element the engine can assume exists"
+        ),
+        sample='    corrector = deck.find("TS15-VC")',
+        roots=ENGINE_NEUTRAL_ROOTS,
+    ),
+    Denied(
+        name="reference linac constants",
+        pattern=re.compile(
+            r"(?<![\d.])(?:352\.21|704\.42|3\.5221[eE]\+?0?8|7\.0442[eE]\+?0?8"
+            r"|3621785(?:\.3)?|3\.6217\d*)(?!\d)"
+        ),
+        why=(
+            "the reference machine's RF frequencies and injection energy are "
+            "that machine's settings; the engine takes them from the deck and "
+            "the probe it is given"
+        ),
+        sample="RF_FREQUENCY_MHZ = 352.21",
+        roots=ENGINE_NEUTRAL_ROOTS,
+    ),
+    Denied(
         name="named external control system",
         pattern=re.compile(r"GEECS", re.IGNORECASE),
         why="another site's control system is that site's own stack, not a shipped example",
@@ -480,3 +552,42 @@ def test_an_entry_on_the_repo_roots_reaches_them() -> None:
         "tests/vitest.setup.mjs",
     ):
         assert required in scanned, f"{required} is in the repo but the sweep cannot see it"
+
+
+def test_the_deck_formats_own_words_are_not_swept() -> None:
+    """The engine has to name the Open XAL types it parses.
+
+    A deck reader that could not spell ``DTLTank`` or ``RFM`` could not read a
+    deck at all, so the section and device entries match whole tokens only and
+    leave the format's own type codes, and the engine's kinds built from them,
+    to the reader.
+    """
+    format_words = (
+        'type="DTLTank"',
+        "DTL_TANK",
+        "dtl_tank",
+        'type="RFM"',
+        'type="PQ"',
+        'type="RG"',
+        'type="RFQ"',
+        'type="DCH"',
+        "steerer@orientation",
+    )
+    neutral = [denied for denied in DENIED if denied.roots == ENGINE_NEUTRAL_ROOTS]
+    assert neutral, "no entry holds the engine trees neutral"
+    for denied in neutral:
+        for word in format_words:
+            assert not denied.pattern.search(word), f"{denied.name} condemns {word!r}"
+
+
+def test_the_neutral_sweep_reaches_the_engine_package() -> None:
+    """The engine trees have to be opened for their entries to mean anything."""
+    scanned = {
+        str(path.relative_to(_REPO_ROOT)) for path in _sources(_REPO_ROOT, ENGINE_NEUTRAL_ROOTS)
+    }
+    for required in (
+        "packages/osprey-pyorbit/src/osprey_pyorbit/deck.py",
+        "packages/osprey-pyorbit/README.md",
+        "src/osprey/simulation/engines/pyat.py",
+    ):
+        assert required in scanned, f"{required} is shipped but the neutral sweep cannot see it"

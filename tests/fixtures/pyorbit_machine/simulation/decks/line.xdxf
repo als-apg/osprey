@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A short synthetic linac on one sequence, LINE, from s=0 m to s=3 m: a
+     horizontal and a vertical corrector, a focusing quadrupole, a BPM, a
+     two-gap cavity, a defocusing quadrupole and two more BPMs. Positions are
+     node centres in m from the sequence start. -->
+<xdxf system="synthetic">
+    <sequence id="LINE" len="3.0" pos="0.0">
+        <node id="HC1" len="0.0" pos="0.15" type="DCH">
+            <attributes><steerer dfltMagFld="0.0" len="0.1" /></attributes>
+        </node>
+        <node id="VC1" len="0.0" pos="0.3" type="DCV">
+            <attributes><steerer dfltMagFld="0.0" len="0.1" /></attributes>
+        </node>
+        <node id="QF1" len="0.1" pos="0.5" type="Q">
+            <attributes>
+                <aperture shape="1" x="0.015" y="0.015" />
+                <magnet dfltMagFld="3.0" len="0.1" />
+            </attributes>
+        </node>
+        <node id="BPM1" len="0.0" pos="0.8" type="BPM">
+            <attributes><bpm frequency="3.5e8" /></attributes>
+        </node>
+        <sequence id="CAV1" len="0.2" pos="1.0" type="RF">
+            <attributes>
+                <rfcavity amp="5.0" ampFactor="1.0" freq="350.0" phase="-30.0" />
+            </attributes>
+            <node id="CAV1G1" len="0.0" pos="0.05" type="RG">
+                <attributes>
+                    <rfgap ampFactor="1.0" length="0.03" phaseFactor="0.0" />
+                </attributes>
+            </node>
+            <node id="CAV1G2" len="0.0" pos="0.1125" type="RG">
+                <attributes>
+                    <rfgap ampFactor="1.0" length="0.03" phaseFactor="0.0" />
+                </attributes>
+            </node>
+        </sequence>
+        <node id="QD1" len="0.1" pos="1.5" type="Q">
+            <attributes>
+                <aperture shape="1" x="0.015" y="0.015" />
+                <magnet dfltMagFld="-3.0" len="0.1" />
+            </attributes>
+        </node>
+        <node id="BPM2" len="0.0" pos="1.9" type="BPM">
+            <attributes><bpm frequency="3.5e8" /></attributes>
+        </node>
+        <node id="BPM3" len="0.0" pos="2.8" type="BPM">
+            <attributes><bpm frequency="3.5e8" /></attributes>
+        </node>
+    </sequence>
+</xdxf>

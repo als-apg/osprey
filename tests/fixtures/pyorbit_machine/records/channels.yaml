@@ -1,0 +1,21 @@
+# The line's corrector, quadrupole and cavity setpoints, each paired with its
+# readback, then its monitors.
+- {id: LN:HC1:FIELD:SP, role: setpoint, pair: LN:HC1:FIELD:RB}
+- {id: LN:HC1:FIELD:RB}
+- {id: LN:VC1:FIELD:SP, role: setpoint, pair: LN:VC1:FIELD:RB}
+- {id: LN:VC1:FIELD:RB}
+- {id: LN:QF1:FIELD:SP, role: setpoint, pair: LN:QF1:FIELD:RB}
+- {id: LN:QF1:FIELD:RB}
+- {id: LN:CAV1:AMP:SP, role: setpoint, pair: LN:CAV1:AMP:RB}
+- {id: LN:CAV1:AMP:RB}
+- {id: LN:CAV1:PHASE:SP, role: setpoint, pair: LN:CAV1:PHASE:RB}
+- {id: LN:CAV1:PHASE:RB}
+- {id: LN:BPM1:POSITION:X}
+- {id: LN:BPM1:POSITION:Y}
+- {id: LN:BPM1:PHASE}
+- {id: LN:BPM2:POSITION:X}
+- {id: LN:BPM2:POSITION:Y}
+- {id: LN:BPM2:PHASE}
+- {id: LN:BPM3:POSITION:X}
+- {id: LN:BPM3:POSITION:Y}
+- {id: LN:BPM3:PHASE}

@@ -71,6 +71,19 @@ beside the module in that directory's LUCIDE-LICENSE.txt.
   Lucide           Copyright (c) 2025 Lucide Contributors; portions Copyright (c) 2013-2023 Cole Bemis (Feather, MIT)
 
 
+Third-party test data
+---------------------
+
+Osprey Framework redistributes a linac deck, its RF field maps and TraceWin
+reference runs from the Open XAL repository in tests/fixtures/openxal_linac/,
+which its acceptance tests read. They are not covered by the BSD 3-Clause
+License above: they are licensed under Open XAL's own BSD 3-Clause License,
+whose full text and copyright notice ship beside the files in that directory's
+LICENSE.txt.
+
+  Open XAL         Copyright (c) 2018, Open XAL Collaboration
+
+
 Contact
 -------
 

@@ -36,6 +36,7 @@ if "changelog_fragments" not in sys.modules:
     _cf_spec.loader.exec_module(cf)
 
 BY_KEY = {stream.key: stream for stream in rs.STREAMS}
+UNRELEASED_BY_KEY = {package.key: package for package in rs.UNRELEASED}
 
 #: GitHub's single-line output form: ``name=value``, the name an identifier,
 #: the value free of newlines; ``name<<DELIM`` is the multi-line form.
@@ -79,16 +80,21 @@ def test_the_streams_are_connectors_and_facility_in_order():
     assert [stream.key for stream in rs.STREAMS] == ["connectors", "facility"]
 
 
-def test_panels_is_a_walked_package_and_no_stream():
-    assert [package.key for package in rs.UNRELEASED] == ["panels"]
+def test_the_unreleased_packages_are_panels_and_pyorbit_in_order():
+    assert [package.key for package in rs.UNRELEASED] == ["panels", "pyorbit"]
     assert rs.PACKAGES == (*rs.STREAMS, *rs.UNRELEASED)
-    (panels,) = rs.UNRELEASED
-    assert not isinstance(panels, rs.Stream)
-    for name in ("tag_prefix", "tag_glob", "environment", "changelog", "required_lanes"):
-        assert not hasattr(panels, name), f"the unreleased panels record carries {name}"
+    for package in rs.UNRELEASED:
+        assert not isinstance(package, rs.Stream)
+        for name in ("tag_prefix", "tag_glob", "environment", "changelog", "required_lanes"):
+            assert not hasattr(package, name), f"the unreleased {package.key} record carries {name}"
+        init = REPO_ROOT / package.package_dir / "src" / package.import_name / "__init__.py"
+        assert init.is_file()
+        assert not package.typed
+
+
+def test_panels_is_a_walked_package_and_no_stream():
+    panels = UNRELEASED_BY_KEY["panels"]
     assert (panels.dist, panels.import_name) == ("osprey-panels", "osprey_panels")
-    assert (REPO_ROOT / panels.package_dir / "src" / panels.import_name / "__init__.py").is_file()
-    assert not panels.typed
     assert panels.lean_entry_modules == ("osprey_panels", "osprey_panels.cli")
     assert panels.lean_forbidden == frozenset(
         {
@@ -96,6 +102,19 @@ def test_panels_is_a_walked_package_and_no_stream():
             *("osprey", "osprey_facility", "osprey_connectors"),
         }
     )
+
+
+def test_pyorbit_is_a_walked_package_and_no_stream():
+    """The engine may import the engine contract and the facility package, never
+    the framework, and no module of it loads PyORBIT3 on import."""
+    pyorbit = UNRELEASED_BY_KEY["pyorbit"]
+    assert (pyorbit.dist, pyorbit.import_name) == ("osprey-pyorbit", "osprey_pyorbit")
+    assert pyorbit.package_dir == "packages/osprey-pyorbit"
+    assert pyorbit.lean_entry_modules == ("osprey_pyorbit",)
+    assert pyorbit.lean_forbidden == frozenset(
+        {*("litellm", "openai", "anthropic", "fastapi", "playwright"), "osprey", "orbit"}
+    )
+    assert not {"osprey_connectors", "osprey_facility"} & pyorbit.lean_forbidden
 
 
 EXPECTED = {
@@ -309,6 +328,7 @@ def test_dists_prints_every_component_packages_wheel_prefix():
         "osprey_connectors-",
         "osprey_facility-",
         "osprey_panels-",
+        "osprey_pyorbit-",
     ]
 
 
@@ -318,7 +338,12 @@ def test_dists_joined_fits_one_name_value_line():
     value = result.stdout.rstrip("\n")
     assert "\n" not in value and "\r" not in value
     assert _parse_outputs(f"dists={value}") == {"dists": value}
-    assert shlex.split(value) == ["osprey_connectors-", "osprey_facility-", "osprey_panels-"]
+    assert shlex.split(value) == [
+        "osprey_connectors-",
+        "osprey_facility-",
+        "osprey_panels-",
+        "osprey_pyorbit-",
+    ]
 
 
 def test_prefixes_and_changelogs_equal_the_changelog_trees():

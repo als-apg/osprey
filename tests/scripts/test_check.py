@@ -207,6 +207,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "facility-wheel-build",
         "panels-public-names",
         "panels-wheel-build",
+        "pyorbit-public-names",
         "canopy-marker",
         "canopy-contract",
     ]
@@ -1125,6 +1126,7 @@ SHARD_SELECTIONS = {
         "packages/osprey-connectors/tests",
         "packages/osprey-facility/tests",
         "packages/osprey-panels/tests",
+        "packages/osprey-pyorbit/tests",
         "--ignore=tests/cli",
         "--ignore=tests/facility",
         "--ignore=tests/deployment",
@@ -1593,6 +1595,7 @@ def test_the_shards_cover_the_sweep_roots_exactly_once() -> None:
         | {(REPO_ROOT / "packages/osprey-connectors/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-facility/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-panels/tests").as_posix()}
+        | {(REPO_ROOT / "packages/osprey-pyorbit/tests").as_posix()}
     )
 
     def owners(top: str) -> list[str]:
@@ -4966,11 +4969,13 @@ def test_the_connectors_package_declares_its_own_lanes() -> None:
     connectors = "packages/osprey-connectors/repo_checks.py"
     facility = "packages/osprey-facility/repo_checks.py"
     panels = "packages/osprey-panels/repo_checks.py"
+    pyorbit = "packages/osprey-pyorbit/repo_checks.py"
     assert list(check.DECLARED.modules) == [
         check.FRAMEWORK_MODULE,
         connectors,
         facility,
         panels,
+        pyorbit,
         CANOPY_MODULE,
     ]
     own = {lane.job for lane in check.DECLARED.modules[connectors].LANES}
@@ -5000,6 +5005,18 @@ def test_the_panels_package_declares_its_own_lane() -> None:
         lane.job for lane in check.DECLARED.modules["packages/osprey-panels/repo_checks.py"].LANES
     }
     assert own == {"osprey-panels-standalone"}
+    assert own <= {lane.job for lane in check.LANES}
+    assert not own & {lane.job for lane in fw.LANES}
+
+
+def test_the_pyorbit_package_declares_its_own_lane() -> None:
+    """The lane that installs the engine package without the framework and runs
+    its test image is the package's, declared beside it and collected with the
+    others."""
+    own = {
+        lane.job for lane in check.DECLARED.modules["packages/osprey-pyorbit/repo_checks.py"].LANES
+    }
+    assert own == {"osprey-pyorbit"}
     assert own <= {lane.job for lane in check.LANES}
     assert not own & {lane.job for lane in fw.LANES}
 
