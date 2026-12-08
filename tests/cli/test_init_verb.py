@@ -179,7 +179,7 @@ def exemplar_repo(runner: CliRunner, tmp_path: Path) -> Path:
 def test_authored_files_match_the_exemplar_byte_for_byte(exemplar_repo: Path, name: str) -> None:
     assert (
         exemplar_repo.joinpath(name).read_text(encoding="utf-8")
-        == (exemplar_source_files(with_ci=False)[name])
+        == (exemplar_source_files(with_ci=False, with_apps=True)[name])
     )
 
 
@@ -215,7 +215,7 @@ def test_every_source_path_the_exemplar_names_is_emitted(exemplar_repo: Path) ->
     """Shape, not bytes: the exemplar's data tree pins paths, not the whole bundle."""
     missing = sorted(
         relative
-        for relative in exemplar_source_files(with_ci=False)
+        for relative in exemplar_source_files(with_ci=False, with_apps=True)
         if not exemplar_repo.joinpath(relative).exists()
     )
     assert missing == []
@@ -327,7 +327,7 @@ RENDERED_FILES = (
 
 def test_rendered_files_match_the_exemplar_byte_for_byte(exemplar_repo: Path) -> None:
     """TR-4 in full: init emits the exemplar, down to the byte, for what it renders."""
-    expected = exemplar_source_files(with_ci=False)
+    expected = exemplar_source_files(with_ci=False, with_apps=True)
     differing = [
         name
         for name in RENDERED_FILES
@@ -336,9 +336,10 @@ def test_rendered_files_match_the_exemplar_byte_for_byte(exemplar_repo: Path) ->
     assert differing == []
 
 
-def test_the_preset_lists_no_application(exemplar_repo: Path) -> None:
-    """``demo`` turns no application on, so init copies none."""
-    assert not (exemplar_repo / APPS_DIRNAME).exists()
+def test_the_preset_lists_one_application_and_init_copies_it(exemplar_repo: Path) -> None:
+    """``demo`` turns ``panel-builder`` on, so init copies that application and no other."""
+    assert [path.name for path in (exemplar_repo / APPS_DIRNAME).iterdir()] == ["panel-builder"]
+    assert (exemplar_repo / APPS_DIRNAME / "panel-builder" / "app.yml").is_file()
 
 
 def test_source_lives_at_the_repo_root(exemplar_repo: Path) -> None:

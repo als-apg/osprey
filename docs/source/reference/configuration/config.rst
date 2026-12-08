@@ -922,6 +922,11 @@ Each entry has a ``type`` and an optional ``label``:
 Left out, the page shows ``[{type: users}, {type: shared}]``. A section with no
 cards shows no heading.
 
+``modules.web_terminals.landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
+``signed_in`` only a signed-in browser sees the page, with the cards its
+sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
+``oidc`` (:ref:`multi-user-landing-signed-in`).
+
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and

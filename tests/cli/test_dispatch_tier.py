@@ -27,7 +27,7 @@ from tests.cli._lifecycle_build import invoke_build_in
 _READONLY = """\
 name: Read-Only
 config:
-  control_system.writes_enabled: false
+  control_system.writes: never
   web.theme: main
 """
 

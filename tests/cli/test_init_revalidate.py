@@ -554,8 +554,14 @@ def test_an_edited_tier_retired_tier_is_kept_as_written(tmp_path: Path) -> None:
 
     result = _revalidate(root)
 
+    assert result.exit_code == 0, result.output
     assert (root / "tiers" / "readwrite.yml").read_text(encoding="utf-8") == edited
     assert "tiers/readwrite.yml was made from `control-assistant-readwrite`" in result.output
+    # The edit writes `web_panels` twice, which the in-place rewrite will not
+    # touch, so the retired write keys are left for the operator by name.
+    assert "tiers/readwrite.yml spells the retired `writes_enabled` keys but could not be" in (
+        " ".join(result.output.split())
+    )
 
 
 def test_catalog_knobs_move_to_the_top_of_the_tier_file(tmp_path: Path) -> None:
@@ -611,21 +617,24 @@ def test_variant_overlays_are_rewritten(tmp_path: Path) -> None:
     )
 
 
-def test_one_key_spelled_both_ways_is_refused_and_nothing_is_touched(tmp_path: Path) -> None:
+def test_one_key_spelled_both_ways_with_two_values_is_refused_and_nothing_is_touched(
+    tmp_path: Path,
+) -> None:
     root = _previous_release_repo(tmp_path / "als-exemplar")
     profile = root / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    retired = f"        {RETIRED_TIER_KEY}: readonly\n"
+    assert retired in text
     profile.write_text(
-        profile.read_text(encoding="utf-8").replace(
-            f"        {RETIRED_TIER_KEY}: readonly\n", "        tier: readonly\n"
-        ),
-        encoding="utf-8",
+        text.replace(retired, retired + "        tier: admin\n", 1), encoding="utf-8"
     )
     before = _repo_files(root)
 
     result = CliRunner().invoke(init, [str(root), "--revalidate"])
 
     assert result.exit_code == 2
-    assert f"users[].{RETIRED_TIER_KEY}" in result.output and "users[].tier" in result.output
+    assert f"].{RETIRED_TIER_KEY}`" in result.output and "].tier`" in result.output
+    assert "delete `modules.web_terminals.users[name=" in result.output
     assert _repo_files(root) == before
 
 

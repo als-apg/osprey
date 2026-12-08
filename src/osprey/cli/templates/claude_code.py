@@ -1367,9 +1367,7 @@ def build_claude_code_context(
     # * `never` — no write succeeds on any machine a session here reaches, so
     #   the write-only tools are denied statically, in settings.json: the
     #   writes-check-gated framework matchers, every facility write tool
-    #   `facility_write_tools` produces (exact names; a list-less writes_check
-    #   server whole, as `mcp__<srv>`, since a `mcp__<srv>__.*` regex is not
-    #   permission syntax). The deny takes the tool out of the agent's view and
+    #   `facility_write_tools` produces (exact names). The deny takes the tool out of the agent's view and
     #   no profile `remove_deny` can lift it (see `killswitch_deny` below).
     #   Read/write-mixed tools (python's execute, execute_file) and
     #   `control_system.write_tools` entries keep their reads: they stay out of
@@ -1490,8 +1488,7 @@ def build_claude_code_context(
         if not srv.get("is_custom"):
             continue
         # A facility server. On an arming render its writes-check rules that
-        # also carry approval leave `ask`; a whole-server regex rule covers
-        # every ask entry of the server it matches.
+        # also carry approval leave `ask`.
         asked = [f"mcp__{srv['name']}__{t}" for t in srv.get("permissions_ask") or []] + list(
             srv.get("fixed_ask") or []
         )
@@ -1510,7 +1507,7 @@ def build_claude_code_context(
     if never:
         # The facility set from its one producer (C-FW), never inferred here.
         for matcher in ctx["facility_write_tools"]:
-            _deny(_permission_matcher(matcher))
+            _deny(matcher)
         # `control_system.write_tools` entries keep their reads and are never
         # denied. One leaves `ask` only when a wired writes-check rule matches
         # it — that hook is then what refuses its writes per call. An entry no
@@ -1599,38 +1596,13 @@ def _approval_policy_reader(config: Mapping[str, Any]) -> Callable[[str], tuple[
     return read
 
 
-#: A list-less facility server's whole-server hook matcher, ``mcp__<srv>__.*``.
-_WHOLE_SERVER_MATCHER = re.compile(r"^(?P<server>mcp__[A-Za-z0-9_-]+?)__\.\*$")
-
-
-def _permission_matcher(matcher: str) -> str:
-    """A facility write matcher spelled as Claude Code permission syntax.
-
-    ``facility_write_tools`` yields hook matchers, where a list-less server's
-    rule is the regex ``mcp__<srv>__.*``. A permission rule is an exact tool name
-    or a whole server, never a regex, so that one becomes ``mcp__<srv>``; an
-    exact ``mcp__<srv>__<tool>`` is returned unchanged.
-    """
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match.group("server") if match else matcher
-
-
-def _whole_server_covers(matcher: str, tool: str) -> bool:
-    """Whether a whole-server hook matcher ``mcp__<srv>__.*`` covers ``tool``."""
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match is not None and tool.startswith(match.group("server") + "__")
-
-
 def _hook_matcher_covers(matcher: str, tool: str) -> bool:
     """Whether a PreToolUse hook ``matcher`` fires on ``tool``.
 
-    Claude Code reads a hook matcher as a regex over the whole tool name; an
-    exact name and the whole-server ``mcp__<srv>__.*`` are the common cases.
-    ``tool`` may itself be a whole-server ``mcp__<srv>__.*`` entry, which only
-    the identical matcher covers. A matcher that is not a valid regex covers
-    only the identical name.
+    Claude Code reads a hook matcher as a regex over the whole tool name. A
+    matcher that is not a valid regex covers only the identical name.
     """
-    if matcher == tool or _whole_server_covers(matcher, tool):
+    if matcher == tool:
         return True
     try:
         return re.fullmatch(matcher, tool) is not None

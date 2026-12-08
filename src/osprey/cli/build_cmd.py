@@ -4775,6 +4775,11 @@ def _build_repo(
         resolved = resolve_build_document(
             profile_path, None, profile_overlays, track_provenance=True
         )
+        # Each login is merged over this root only once its render is built,
+        # so a retired spelling in one is refused here, before anything is.
+        from .build_profile_document import refuse_layer_file_spellings
+
+        refuse_layer_file_spellings(repo_root)
         # No CANOPY payload named, or no pre_build step to stage it: the panel
         # leaves this render and every layer's (`_layer_render`), said once here.
         canopy_kept = without_unstaged_panel(
@@ -4841,6 +4846,7 @@ def _build_repo(
             project_name=name,
             dispatch_tier=dispatch_tier,
             agent_record=build_profile.agent_record,
+            mcp_servers=build_profile.mcp_servers,
         )
         # A sibling call, exactly as `osprey validate` makes it — see the note
         # beside the same line in `validate_cmd.py`. Raising here, profile-side,

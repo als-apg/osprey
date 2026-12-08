@@ -113,6 +113,12 @@ HOVER_LABEL = "hoverLabel"
 # pinned runtime does not show it yet (it hovers only clickable nodes); the name is
 # in the screen as data so a runtime that reads it needs no regeneration.
 TOOLTIP = "tooltip"
+# The props of a hover a sector screen offers beyond a click's: the nodes of one group
+# highlight together, and the label can carry lines with a channel's live value. The
+# label shows where the user has switched hover details on.
+HOVER_GROUPS = "hoverGroups"
+HOVER_LINES = "hoverLabelLines"
+HOVER_PLACEMENT = "hoverLabelPlacement"
 
 # Text sizes of the overview, px at authored size.
 TEXT_SECTION = 18
@@ -1587,6 +1593,11 @@ def straight_devices(records: Records, sector: int) -> tuple[str, list[tuple[str
     return "", []
 
 
+def magnet_group(device: str) -> str:
+    """The hover group of a magnet's nodes on a sector screen: its symbol, name and supply row."""
+    return f"magnet:{device}"
+
+
 def short(device: str) -> str:
     """A device's short name on the sector screen: ``SR/QF05`` reads ``QF 05``."""
     name = device.split("/", 1)[-1]
@@ -1955,7 +1966,19 @@ class SectorDrawing:
             else:
                 self.id_icon(name, device, cx)
                 self.id_x[name] = cx
-            s.label(cx - w / 2, ty, w, 16, text, size=size, align="center")
+            caption = s.label(cx - w / 2, ty, w, 16, text, size=size, align="center")
+            if kind == "id":
+                # The strip cuts the name at its period length; the hover gives the
+                # whole name and the gap the magnet rows are drawn at.
+                gap_rb = r.need(f"{INSERTION_DEVICE}:{name}:GAP:RB")
+                caption["props"].update(
+                    {
+                        HOVER_GROUPS: [f"id:{name}"],
+                        HOVER_LABEL: record_label(r, device),
+                        HOVER_LINES: [{"label": "Gap", "pv": gap_rb, "precision": 2}],
+                        HOVER_PLACEMENT: "below",
+                    }
+                )
         if self.parts.tcs:
             self.heat_strip(self.x0 + 124, self.xs - 40)
 
@@ -2005,11 +2028,25 @@ class SectorDrawing:
                 r.device_records.get(device, {}).get("names") or []
             )
             if superbend:
-                self.superbend_icon(cx, device)
+                symbol = self.superbend_icon(cx, device)
             else:
-                s.bar(cx, y, 0.0, length, thick, KIND_ROLE[SYMBOL_KIND[family]], tooltip=device)
+                symbol = s.bar(
+                    cx, y, 0.0, length, thick, KIND_ROLE[SYMBOL_KIND[family]], tooltip=device
+                )
             ty = y + 20 + (i % 2) * 16
-            s.label(cx - 30, ty, 60, 16, short(device), size=11, align="center")
+            caption = s.label(cx - 30, ty, 60, 16, short(device), size=11, align="center")
+            if family == "DIPOLE":
+                # A bend hovers as one thing with its row under Magnet supplies, and
+                # its symbol reads the supply's current.
+                current = r.need(f"SR:MAG:{family}:{number:02d}:CURRENT:RB")
+                symbol["props"].update(
+                    {
+                        HOVER_GROUPS: [magnet_group(device)],
+                        HOVER_LINES: [{"label": "Current", "pv": current, "precision": 2}],
+                        HOVER_PLACEMENT: "above",
+                    }
+                )
+                caption["props"][HOVER_GROUPS] = [magnet_group(device)]
 
         self.hcm = sector_numbers(r, "SR:MAG:HCM", sector, "HCM correctors")
         self.vcm = sector_numbers(r, "SR:MAG:VCM", sector, "VCM correctors")
@@ -2151,8 +2188,8 @@ class SectorDrawing:
                 ]
                 s.add("rectangle", cx - bar / 2, zero, bar, 1, props, rules=rules)
 
-    def superbend_icon(self, cx: float, device: str) -> None:
-        """A superconducting bend: the dipole bar inside a cryostat outline."""
+    def superbend_icon(self, cx: float, device: str) -> dict[str, Any]:
+        """A superconducting bend: the dipole bar inside a cryostat outline. Returns the bar."""
         s, y = self.screen, self.y
         s.add(
             "rectangle",
@@ -2162,7 +2199,7 @@ class SectorDrawing:
             32,
             {"lineColor": DIPOLE, "lineWidth": 2, "fill": False, TOOLTIP: device},
         )
-        s.bar(cx, y, 0.0, 34, 14, DIPOLE, tooltip=device)
+        return s.bar(cx, y, 0.0, 34, 14, DIPOLE, tooltip=device)
 
     def vacuum_strip(self) -> None:
         y = self.y
@@ -2474,7 +2511,9 @@ class SectorDrawing:
             prefix = f"SR:MAG:{family}:{number:02d}"
             ry = y + PITCH * i
             device = r.device_name(f"SR:MAG:{family}", number)
-            s.label(mx + 14, ry, 120, ROW_H, short(device), size=TEXT_SMALL, parent=mag)
+            row = s.label(mx + 14, ry, 120, ROW_H, short(device), size=TEXT_SMALL, parent=mag)
+            if family == "DIPOLE":
+                row["props"][HOVER_GROUPS] = [magnet_group(device)]
             s.led(mx + 173, ry + 4, LED, r.need(f"{prefix}:STATUS:ON"), parent=mag)
             s.led(mx + 243, ry + 4, LED, r.need(f"{prefix}:STATUS:READY"), parent=mag)
             s.field(mx + 300, ry, 160, r.need(f"{prefix}:CURRENT:RB"), parent=mag)

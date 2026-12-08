@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from osprey.cli.build_profile_document import RetiredSpellingError
 from osprey.cli.build_profile_load import load_person_document
 from osprey.cli.build_profile_person import (
     SETTINGS_EDITING_SKILL,
@@ -85,7 +86,7 @@ def test_deployment_scoped_setting_is_refused(tmp_path: Path) -> None:
 
 
 def test_access_level_scoped_setting_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  control_system:\n    writes: always\n") == [
+    assert _errors(tmp_path, "config:\n  control_system:\n    writes: allowed\n") == [
         "users/alice.yml:3: `control_system.writes` is set per access level, in the access "
         "level's file under tiers/, not for one person. Remove it from person file "
         "`users/alice.yml`; " + ONLY
@@ -148,12 +149,17 @@ def test_choice_other_than_always_or_skip_is_refused(tmp_path: Path, value: obje
     ]
 
 
-def test_tool_the_write_switch_decides_is_refused(tmp_path: Path) -> None:
-    assert _errors(tmp_path, "config:\n  approval.tools.execute: skip\n") == [
-        "users/alice.yml:2: `execute` is decided by the write switch (control_system.writes) "
-        "of access level `readonly`, not by an approval choice. Remove "
-        "`approval.tools.execute` from person file `users/alice.yml`."
-    ]
+def test_framework_tool_the_write_switch_decides_is_refused_at_the_parse_point(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(RetiredSpellingError) as exc:
+        _errors(tmp_path, "config:\n  approval.tools.execute: skip\n")
+    assert str(exc.value) == (
+        "users/alice.yml: `approval.tools.execute` is retired; the write switch's slider "
+        "on the control-target chip (off / asked / allowed) decides whether a governed "
+        "write asks, so a per-tool policy for it is not read. Run "
+        "`osprey init --revalidate` to drop it."
+    )
 
 
 def test_any_choice_under_approval_off_is_refused(tmp_path: Path) -> None:
@@ -250,7 +256,7 @@ def test_skill_that_grants_tools_is_refused(tmp_path: Path) -> None:
 def test_every_refusal_is_reported_together(tmp_path: Path) -> None:
     errors = _errors(
         tmp_path,
-        "config:\n  system.timezone: UTC\n  approval.tools.execute: skip\n"
+        "config:\n  system.timezone: UTC\n  approval.tools.channel_reed: skip\n"
         "skills:\n  - no-such-skill\n",
     )
     assert [e.split(":", 2)[1] for e in errors] == ["2", "3", "4"]
@@ -352,7 +358,7 @@ def test_deployment_without_apps_adds_nothing(tmp_path: Path) -> None:
 # --- write ceiling and deployment-editing doors -----------------------------
 
 _DOOR_AND_CEILING_ATTEMPTS = [
-    "config:\n  control_system.writes: always\n",
+    "config:\n  control_system.writes: allowed\n",
     f"config:\n  claude_code.permissions.remove_deny:\n    - {SETUP_PATCH_TOOL}\n",
     "config:\n  web.config_panel.enabled: true\n",
     "config:\n  web.scaffold.writes.enabled: true\n",

@@ -58,6 +58,7 @@ from osprey.interfaces.web_terminal.routes.proxy import (
     _backend_is_loopback,
     _resolve_panel_url,
     caller_opens_panel,
+    panel_offered,
 )
 from osprey.profiles.web_panels import (
     BUILTIN_PANELS,
@@ -495,8 +496,13 @@ async def get_panels(request: Request):
     enabled = in_catalog_order(getattr(request.app.state, "enabled_panels", set()))
     custom_raw = getattr(request.app.state, "custom_panels", [])
     # A panel whose `access` does not admit this caller is left out as if it
-    # were not published; the set itself never reaches the browser.
-    withheld = {cp["id"] for cp in custom_raw if not caller_opens_panel(request, cp)}
+    # were not published, and so is a door-only one for every caller; the set
+    # itself never reaches the browser.
+    withheld = {
+        cp["id"]
+        for cp in custom_raw
+        if not panel_offered(cp) or not caller_opens_panel(request, cp)
+    }
     custom = [
         {**{k: v for k, v in cp.items() if k != "access"}, "url": _browser_panel_url(cp)}
         for cp in custom_raw
@@ -632,10 +638,11 @@ def _known_panel_ids(request: Request) -> set[str]:
     """Return the set of valid panel ids: enabled built-ins plus custom panels.
 
     Single source of truth for the membership check shared by the focus and
-    visibility endpoints — both reject panel ids that are not in this set.
+    visibility endpoints — both reject panel ids that are not in this set. A
+    door-only panel is not in it: nothing may focus, show or place it.
     """
     known: set[str] = set(getattr(request.app.state, "enabled_panels", set()))
-    known |= {p["id"] for p in getattr(request.app.state, "custom_panels", [])}
+    known |= {p["id"] for p in getattr(request.app.state, "custom_panels", []) if panel_offered(p)}
     return known
 
 

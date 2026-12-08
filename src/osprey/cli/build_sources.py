@@ -103,8 +103,7 @@ class ProfileLines:
     Attributes:
         fields: Top-level key -> line.
         keys: Folded dotted ``config:`` path -> line of the key that ends it,
-            for every leaf and every mapping on the way to one; a retired
-            spelling is also listed under the key the parse rewrites it to.
+            for every leaf and every mapping on the way to one.
         exclusions: Dotted key named under ``exclude.config`` -> line.
         config: The line of the ``config:`` key, or ``None``.
     """
@@ -135,15 +134,11 @@ def _line(node: yaml.Node) -> int:
 
 
 def _walk_config(node: yaml.MappingNode, prefix: tuple[str, ...], keys: dict[str, int]) -> None:
-    from .build_profile_merge import parsed_config_path
-
     for key_node, value_node in node.value:
         if not isinstance(key_node, yaml.ScalarNode):
             continue
         path = (*prefix, *str(key_node.value).split("."))
-        line = _line(key_node)
-        for dotted in {".".join(path), ".".join(parsed_config_path(path))}:
-            keys.setdefault(dotted, line)
+        keys.setdefault(".".join(path), _line(key_node))
         if isinstance(value_node, yaml.MappingNode) and value_node.value:
             _walk_config(value_node, path, keys)
 

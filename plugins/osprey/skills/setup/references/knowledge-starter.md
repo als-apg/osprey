@@ -350,10 +350,9 @@ file or warns about context for a name not on the roster.
 
 The demo logins are removed, not renamed. In
 `src/osprey/profiles/presets/demo.yml` they are the roster entries
-`alice`, `bob` and `carol` under `modules.web_terminals.users`, plus
-`OSPREY_AUTH_PW_ALICE`, `OSPREY_AUTH_PW_BOB` and `OSPREY_AUTH_PW_CAROL` under
-`env.defaults`. Renaming a demo login keeps its password and its index. Delete
-the entry, then add the facility's own.
+`alice`, `bob` and `carol` under `modules.web_terminals.users`, each with its
+demo password as `password:` on the entry. Renaming a demo login keeps its
+password and its index. Delete the entry, then add the facility's own.
 
 ## 7. Reference-facility material
 
@@ -374,7 +373,7 @@ the devil's advocate walks the same list against the ledger afterwards.
 | `web/landing/working-safely.md` | the demo product's safety notice |
 | `agent/context/base.md` | opens by naming the demo product |
 | `profile.yml` roster entries `alice`, `bob`, `carol` | demo logins |
-| `.env` keys `OSPREY_AUTH_PW_ALICE`, `_BOB`, `_CAROL` | demo passwords |
+| `password:` on those roster entries | demo passwords |
 | `tiers/*.yml` that no roster entry, `default_tier` or `shared:` names | orphaned login files |
 | `facility/limits.yaml` still holding hello-world's demo records | the base's own emitted demo records, §5 |
 | `agent/context/<name>/` for a name no roster entry has | seeded by an earlier build for a user since deleted |

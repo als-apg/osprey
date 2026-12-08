@@ -180,7 +180,13 @@ class _Normalizer:
             (spelling.encode(), REPO_PLACEHOLDER.encode())
             for spelling in sorted(spellings, key=len, reverse=True)
         ]
-        self._replacements.append((repo_identity(repo).encode(), REPO_ID_PLACEHOLDER.encode()))
+        # A YAML writer quotes an identity that reads as a number (``096780950e46``)
+        # and leaves any other bare, so both spellings become the one placeholder.
+        identity = repo_identity(repo)
+        self._replacements.extend(
+            (spelling.encode(), REPO_ID_PLACEHOLDER.encode())
+            for spelling in (f'"{identity}"', identity)
+        )
         interpreters = {sys.executable, str(Path(sys.executable).resolve())}
         self._replacements.extend(
             (spelling.encode(), PYTHON_PLACEHOLDER.encode())
@@ -285,6 +291,17 @@ def observed(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, An
         )
         for deployment in DEPLOYMENTS
     }
+
+
+def test_a_quoted_repo_identity_normalizes_as_a_bare_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import osprey.deployment.compose_generator as compose_generator
+
+    monkeypatch.setattr(compose_generator, "repo_identity", lambda _repo: "096780950e46")
+    normalizer = _Normalizer(tmp_path)
+    assert normalizer.bytes(b'id: "096780950e46"') == normalizer.bytes(b"id: 096780950e46")
+    assert normalizer.bytes(b"id: 096780950e46") == f"id: {REPO_ID_PLACEHOLDER}".encode()
 
 
 def test_the_golden_names_its_base_and_its_exclusions() -> None:

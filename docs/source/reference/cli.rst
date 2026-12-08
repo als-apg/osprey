@@ -181,7 +181,7 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 ``lists: own`` and, unless it states its writes, ``control_system.writes:
 never``; where the ``tiers/`` file already exists, the output says to merge the
 two by hand. A ``landing.groups`` entry ``type: apps`` becomes
-``type: shared``; until then it reads as ``shared`` for one release.
+``type: shared``; until then the build refuses it.
 Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
@@ -393,7 +393,8 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    Print which login shows which panel: one row per panel, one column for the
    deployment's own profile and for every file under ``tiers/``. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
-   hidden, so reachable from the panel menu only) or ``-``. It reads each
+   hidden, so reachable from the panel menu only), ``door`` (an application's
+   ``door_only`` panel: served to the application, no tab) or ``-``. It reads each
    login's resolved profile, the way the build does; nothing is built.
    ``--json`` prints the table as one document in which every cell names the
    file whose line selects the panel and the file whose line hides it.

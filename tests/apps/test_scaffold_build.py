@@ -31,16 +31,18 @@ def _listed_apps(repo: Path) -> list[str]:
 
 def test_the_deployment_packages_exactly_this_app(built_demo_app: BuiltProject) -> None:
     repo = built_demo_app.repo
-    assert _listed_apps(repo) == [LISTED_APP]
-    assert sorted(path.name for path in (repo / "apps").iterdir()) == [LISTED_APP]
-    assert deployment_packages(repo, [], apps=_listed_apps(repo)) == [
+    # Beside the application the demo preset carries.
+    assert _listed_apps(repo) == [LISTED_APP, "panel-builder"]
+    assert sorted(path.name for path in (repo / "apps").iterdir()) == _listed_apps(repo)
+    assert deployment_packages(repo, [], apps=[LISTED_APP]) == [
         repo / "apps" / LISTED_APP / "pyproject.toml"
     ]
 
 
 def test_the_build_makes_the_wheel_with_its_panel_and_skill(built_demo_app: BuiltProject) -> None:
-    """The one wheel holds the modules, the panel and the skill, no tests, and no dependency."""
-    [wheel] = (built_demo_app.build_dir / DEPLOYMENT_PACKAGES_DIRNAME).glob("*.whl")
+    """Its wheel holds the modules, the panel and the skill, no tests, and no dependency."""
+    packages = built_demo_app.build_dir / DEPLOYMENT_PACKAGES_DIRNAME
+    [wheel] = packages.glob(f"{PACKAGE}-*.whl")
     assert wheel.name.startswith(f"{PACKAGE}-0.1.0-")
     names = zipfile.ZipFile(wheel).namelist()
     assert {

@@ -39,30 +39,6 @@ def _rendered_config(render_dir: Path) -> dict[str, Any]:
         return yaml_loader.safe_load(fh) or {}
 
 
-def _tier_key(section: dict[str, Any]) -> str:
-    """The key that set an ``allowed`` tier, as the render spells it.
-
-    ``control_system.writes`` whenever the render carries it. A hand-written
-    render that still spells only the retired leaves answers through
-    :func:`~osprey_connectors.types.tier_writes`' fallback, and the line names
-    the leaf that armed it rather than a key the file does not contain.
-    """
-    from osprey.cli.build_profile_document import RETIRED_WRITES_LEAF
-    from osprey_connectors.types import WRITES_KEY
-
-    section_name, _, tier_leaf = WRITES_KEY.rpartition(".")
-    if tier_leaf in section:
-        return WRITES_KEY
-    if section.get(RETIRED_WRITES_LEAF) is True:
-        return f"{section_name}.{RETIRED_WRITES_LEAF}"
-    connector = section.get("connector")
-    if isinstance(connector, dict):
-        for connector_type, block in connector.items():
-            if isinstance(block, dict) and block.get(RETIRED_WRITES_LEAF) is True:
-                return f"{section_name}.connector.{connector_type}.{RETIRED_WRITES_LEAF}"
-    return WRITES_KEY
-
-
 def limits_database_errors(render_dir: Path) -> list[str]:
     """The limits database a render will start on, parsed; one line when it cannot be.
 
@@ -91,7 +67,11 @@ def limits_database_errors(render_dir: Path) -> list[str]:
         LimitsValidator,
         mapping_config_lookup,
     )
-    from osprey_connectors.types import target_limits_posture, tier_limits_database_targets
+    from osprey_connectors.types import (
+        WRITES_KEY,
+        target_limits_posture,
+        tier_limits_database_targets,
+    )
 
     config = _rendered_config(render_dir)
     section = config.get("control_system")
@@ -110,7 +90,7 @@ def limits_database_errors(render_dir: Path) -> list[str]:
         posture = target_limits_posture(section, target)
         if posture.incomplete:
             continue
-        armed = (target, _tier_key(section), posture.key("enabled"))
+        armed = (target, WRITES_KEY, posture.key("enabled"))
         break
     if armed is None or not path_configured:
         return []

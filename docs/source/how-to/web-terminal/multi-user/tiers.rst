@@ -383,9 +383,7 @@ holds is file ownership, not a permission list.
 **Layer 1** is what makes the readonly tier certain. A ``never`` tier does not
 merely tell the agent not to write; it renders the framework servers'
 write-gated tools into a deny list that the agent runtime checks before any
-OSPREY code runs, and no tier setting can subtract from that list. Tools a
-project adds under ``control_system.write_tools`` are not in that list in any
-render — they are refused by the writes-check hook, which is Layer 2.
+OSPREY code runs, and no tier setting can subtract from that list.
 
 An armed tier cannot get that static deny: the switch changes at run time,
 so the boundary is carried per call instead — the safety hook asks the verdict,

@@ -326,6 +326,7 @@ services:
     port: 10090
   mongodb:
     compression: zstd
+    memory: 2g
     path: ./services/mongodb
     port_host: 10801
     username: osprey

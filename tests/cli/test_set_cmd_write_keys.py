@@ -739,6 +739,9 @@ def test_a_move_that_breaks_a_retired_root_is_taken_back(runner, tmp_path, line,
 
     assert result.exit_code != 0
     assert "osprey init --revalidate" in result.output, result.output
+    # The refusal is the root's own retired leaf, not a clash with the line
+    # this command wrote and then took back.
+    assert "spell one key twice" not in result.output, result.output
     assert _profile_bytes(repo) == before
 
 

@@ -33,7 +33,6 @@ warning naming the rewrite.
 
 from __future__ import annotations
 
-import logging
 import os
 from dataclasses import dataclass
 from enum import Enum, StrEnum
@@ -49,8 +48,6 @@ from osprey.utils.workspace import (
     USERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class ProfileKind(StrEnum):
@@ -190,11 +187,6 @@ def layer_files(root_dir: Path) -> list[tuple[ProfileKind, Path]]:
     return found
 
 
-#: ``tiers/`` files already warned about in this process, so a build that
-#: resolves the same file several times prints the deprecation line once.
-_WARNED_LAYER_FILES: set[Path] = set()
-
-
 def _is_bundled_preset_dir(path: Path) -> bool:
     # Imported here: the presets module sits above this one in the import graph.
     from osprey.cli.build_profile_presets import is_bundled_preset_dir
@@ -231,23 +223,19 @@ def refuse_plain_app_files(root_dir: Path) -> None:
             raise BuildProfileError(plain_app_file_refusal(entry.name))
 
 
-def _warn_layer_file(path: Path, root_dir: Path) -> None:
-    if path in _WARNED_LAYER_FILES:
-        return
-    _WARNED_LAYER_FILES.add(path)
-    # Imported here: build_profile_load imports this module.
-    from osprey.cli.build_profile_load import RETIRED_ROSTER_KEYS_REFUSED_FROM
+def refuse_retired_layer_dirs(root_dir: Path) -> None:
+    """Refuse a profile root that still keeps login files in a retired layer directory.
 
-    successor = RETIRED_LAYER_DIRS[path.parent.name]
-    _LOGGER.warning(
-        "%s is read as the tier %s; the '%s/' directory is deprecated and refused "
-        "in %s. To move every file into '%s/', run `osprey init --revalidate`",
-        path,
-        root_dir / successor / path.name,
-        path.parent.name,
-        RETIRED_ROSTER_KEYS_REFUSED_FROM,
-        successor,
-    )
+    Raises:
+        BuildProfileError: Naming the first such directory and its successor.
+    """
+    for retired, successor in RETIRED_LAYER_DIRS.items():
+        if (root_dir / retired).is_dir():
+            raise BuildProfileError(
+                f"{root_dir / retired}: the '{retired}/' directory is retired; login files "
+                f"live in '{successor}/'. Run `osprey init --revalidate` to move every "
+                f"file into '{successor}/'."
+            )
 
 
 def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
@@ -270,7 +258,8 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
             which only the build of the deployment reads.
         BuildProfileError: If the file sits in ``tiers/`` or a retired layer
             directory with no ``profile.yml`` beside it, or is a plain login
-            file in ``apps/`` beside one.
+            file in ``apps/`` beside one, or the profile root keeps a retired
+            layer directory (:func:`refuse_retired_layer_dirs`).
     """
     if (name := person_name(profile_path)) is not None:
         raise PersonFileError(person_file_refusal(profile_path, name))
@@ -281,10 +270,12 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
     if kind is None:
         if parent.name == APPS_DIRNAME and (parent.parent / PROFILE_FILENAME).is_file():
             raise BuildProfileError(plain_app_file_refusal(path.name))
+        if path.name == PROFILE_FILENAME:
+            refuse_retired_layer_dirs(parent)
         return parent, ProfileKind.ROOT
 
     root_dir = parent.parent
-    if parent.name not in RETIRED_LAYER_DIRS and _is_bundled_preset_dir(root_dir):
+    if _is_bundled_preset_dir(root_dir):
         return root_dir, kind
 
     root_profile = root_dir / PROFILE_FILENAME
@@ -298,8 +289,7 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
             "profile."
         )
 
-    if parent.name in RETIRED_LAYER_DIRS:
-        _warn_layer_file(path, root_dir)
+    refuse_retired_layer_dirs(root_dir)
     return root_dir, kind
 
 

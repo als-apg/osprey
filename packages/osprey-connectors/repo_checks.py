@@ -222,9 +222,6 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.write_authorization.Revocation": (
         "a revoked grant says whose stop ended it in this type"
     ),
-    "osprey_connectors.write_authorization.decline_request": (
-        "an approval surface declines a waiting write request with it"
-    ),
     "osprey_connectors.write_target.UNRESOLVED": (
         "a caller tells an unplaced write by this sentinel"
     ),

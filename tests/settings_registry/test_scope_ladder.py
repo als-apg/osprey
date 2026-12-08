@@ -67,6 +67,14 @@ ACCESS_LEVEL_KEYS = (
 #: and the second to ``deployment`` hashes to this value.
 RECORD_BEFORE_LOGIN_SHA256 = "037533c79062731ea8f945ac55fcf494916b5e85c98058193387caab01c503c6"
 
+#: Keys the record gained after that pin, each answering ``deployment``:
+#: ``services.mongodb.memory`` and ``modules.web_terminals.landing.visibility``.
+#: Their lines are dropped before hashing; every other answer stays held to the pin.
+ADDED_AFTER_PIN = (
+    "services.mongodb.memory",
+    "modules.web_terminals.landing.visibility",
+)
+
 
 @pytest.fixture(scope="module")
 def packaged() -> Iterator[SettingsRegistry]:
@@ -108,6 +116,10 @@ def test_the_record_answers_login_for_exactly_the_login_keys() -> None:
 
 def test_every_other_recorded_answer_is_unchanged() -> None:
     text = _record_text()
+    for dotted in ADDED_AFTER_PIN:
+        line = "  " + json.dumps({"key": dotted, "scope": "deployment"}) + ",\n"
+        assert text.count(line) == 1, dotted
+        text = text.replace(line, "")
     for dotted in LOGIN_KEYS:
         line = json.dumps({"key": dotted, "scope": "login"})
         assert text.count(line) == 1, dotted

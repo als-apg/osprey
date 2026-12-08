@@ -1,7 +1,7 @@
 """``control_system.writes`` takes exactly the strings ``never``, ``asked`` and ``allowed``.
 
-Every layer is checked at parse, after the retired write keys are rewritten to
-the tier key, so a normalized document is checked too. Anything else — a
+Every layer is checked at parse, once the retired write keys are refused there.
+Anything else — a
 boolean, a differently-cased string, ``yes``, ``null``, a list — is refused
 with an error naming the document and the three values. Whether a login may
 spell an arming word is its audience's question (a login ``shared:`` names may
@@ -22,16 +22,6 @@ from osprey.cli.build_profile_merge import _judge_shared_posture, render_documen
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
-
-
-@pytest.fixture(autouse=True)
-def _fresh_state():
-    doc._WARNED_RETIRED_KEYS.clear()
-    doc._RETIRED_WRITE_ORIGINS.clear()
-    yield
-    doc._WARNED_RETIRED_KEYS.clear()
-    doc._RETIRED_WRITE_ORIGINS.clear()
-
 
 #: Invalid values, as YAML text.
 _INVALID = {
@@ -150,7 +140,7 @@ def test_the_shared_composer_refuses_an_arming_word_itself(word, key):
     """A shared login's document reaches the composer's own door, with its refusal."""
     config = {key: word if key == "control_system.writes" else {"writes": word}}
     with pytest.raises(BuildProfileError) as excinfo:
-        _judge_shared_posture(config, "tiers/viewer.yml", None)
+        _judge_shared_posture(config, "tiers/viewer.yml")
     message = str(excinfo.value)
     assert "tiers/viewer.yml" in message
     assert f"cannot spell `control_system.writes: {word}`" in message
@@ -160,28 +150,7 @@ def test_the_shared_composer_refuses_an_arming_word_itself(word, key):
 
 @pytest.mark.parametrize("value", ["never", "on", None])
 def test_the_shared_composer_passes_what_arms_nothing(value):
-    _judge_shared_posture({"control_system.writes": value}, "tiers/viewer.yml", None)
-
-
-def test_a_normalized_login_reads_its_retired_answer(tmp_path):
-    """The retired keys in a login normalize to the answer they give, which the check accepts."""
-    path = _write(
-        tmp_path,
-        TIERS_DIRNAME,
-        "config:\n  control_system:\n    writes_enabled: true\n",
-    )
-    raw = _read_profile_document(path, source="tiers/viewer.yml")
-    assert raw["config"]["control_system"]["writes"] == "allowed"
-
-
-def test_a_normalized_tier_reads_allowed_and_passes(tmp_path):
-    path = _write(
-        tmp_path,
-        TIERS_DIRNAME,
-        "config:\n  control_system.writes_enabled: true\n",
-    )
-    raw = _read_profile_document(path, source="tier.yml")
-    assert raw["config"]["control_system.writes"] == "allowed"
+    _judge_shared_posture({"control_system.writes": value}, "tiers/viewer.yml")
 
 
 def test_a_silent_document_is_untouched():
@@ -295,8 +264,6 @@ def test_a_login_held_in_memory_is_refused_naming_the_file(tmp_path):
         "config:\n  simulation.models: [texture]\n",
         # Under no manifest key.
         "config:\n  no_such_family.knob: 1\n",
-        # A retired spelling the reader rewrites to the tier's key.
-        "config:\n  control_system:\n    writes_enabled: true\n",
         # Top-level items.
         "skills: [one]\n",
     ],

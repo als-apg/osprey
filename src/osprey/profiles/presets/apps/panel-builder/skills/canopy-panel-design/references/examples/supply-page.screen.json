@@ -1,0 +1,389 @@
+{
+ "schemaVersion": "1.1",
+ "kind": "screen",
+ "id": "supply-page",
+ "metadata": {
+  "title": "AR sector 1 · horizontal correctors",
+  "source": {
+   "type": "native"
+  },
+  "size": {
+   "width": 800,
+   "height": 524
+  },
+  "description": "The six horizontal corrector supplies of AR sector 1, each as one row with its setpoint beside its readback, and the orbit at the sector's monitors."
+ },
+ "macros": [],
+ "root": {
+  "id": "root",
+  "type": "absolute-canvas",
+  "props": {
+   "backgroundColor": {
+    "$role": "Display_Background",
+    "fallback": "#fafbfc",
+    "fallbackDark": "#181b1f"
+   }
+  },
+  "geometry": {
+   "x": 0,
+   "y": 0,
+   "width": 800,
+   "height": 524
+  },
+  "children": [
+   {
+    "id": "title",
+    "type": "text-label",
+    "props": {
+     "text": "AR sector 1 · horizontal correctors",
+     "fontSize": 20,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     }
+    },
+    "geometry": {
+     "x": 24,
+     "y": 16,
+     "width": 520,
+     "height": 28
+    }
+   },
+   {
+    "id": "what",
+    "type": "text-label",
+    "props": {
+     "text": "setpoint and readback in mrad · the orbit at the sector's six monitors below",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 24,
+     "y": 46,
+     "width": 640,
+     "height": 18
+    }
+   },
+   {
+    "id": "to-ring",
+    "type": "regular-button",
+    "props": {
+     "label": "Sector 1 ›",
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "sector-strip.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 680,
+     "y": 16,
+     "width": 96,
+     "height": 28
+    }
+   },
+   {
+    "id": "tile",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Grid",
+      "fallback": "#d8d9da",
+      "fallbackDark": "#2c3235"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "Tile_Background",
+      "fallback": "#ffffff",
+      "fallbackDark": "#22252b"
+     },
+     "cornerRadius": 4
+    },
+    "geometry": {
+     "x": 16,
+     "y": 76,
+     "width": 768,
+     "height": 220
+    }
+   },
+   {
+    "id": "head-0",
+    "type": "text-label",
+    "props": {
+     "text": "SUPPLY",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 86,
+     "width": 120,
+     "height": 16
+    }
+   },
+   {
+    "id": "head-1",
+    "type": "text-label",
+    "props": {
+     "text": "ON",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 158,
+     "y": 86,
+     "width": 30,
+     "height": 16
+    }
+   },
+   {
+    "id": "head-2",
+    "type": "text-label",
+    "props": {
+     "text": "SET, mrad",
+     "fontSize": 11,
+     "align": "right",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 204,
+     "y": 86,
+     "width": 110,
+     "height": 16
+    }
+   },
+   {
+    "id": "head-3",
+    "type": "text-label",
+    "props": {
+     "text": "READS, mrad",
+     "fontSize": 11,
+     "align": "right",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 330,
+     "y": 86,
+     "width": 110,
+     "height": 16
+    }
+   },
+   {
+    "id": "head-4",
+    "type": "text-label",
+    "props": {
+     "text": "−0.5 … +0.5 mrad",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 464,
+     "y": 86,
+     "width": 220,
+     "height": 16
+    }
+   },
+   {
+    "id": "head-5",
+    "type": "text-label",
+    "props": {
+     "text": "FAULT",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 706,
+     "y": 86,
+     "width": 60,
+     "height": 16
+    }
+   },
+   {
+    "id": "row-1",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM1",
+      "NAME": "HCM 1"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 108,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "row-2",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM2",
+      "NAME": "HCM 2"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 138,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "row-3",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM4",
+      "NAME": "HCM 4"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 168,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "row-4",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM5",
+      "NAME": "HCM 5"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 198,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "row-5",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM7",
+      "NAME": "HCM 7"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 228,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "row-6",
+    "type": "embedded-display",
+    "props": {
+     "file": "_supply-row.screen.json",
+     "macros": {
+      "DEV": "AR01:HCM8",
+      "NAME": "HCM 8"
+     }
+    },
+    "geometry": {
+     "x": 28,
+     "y": 258,
+     "width": 760,
+     "height": 28
+    }
+   },
+   {
+    "id": "orbit",
+    "type": "pv-array-plot",
+    "props": {
+     "title": "Horizontal orbit, sector 1 (mm)",
+     "mode": "bar",
+     "curves": [
+      {
+       "name": "x",
+       "color": {
+        "$role": "ActiveText",
+        "fallback": "#1f62c4",
+        "fallbackDark": "#6e9fff"
+       },
+       "y_channels": [
+        "AR01C:BPM1:SA:X",
+        "AR01C:BPM2:SA:X",
+        "AR01C:BPM3:SA:X",
+        "AR01C:BPM4:SA:X",
+        "AR01C:BPM5:SA:X",
+        "AR01C:BPM6:SA:X"
+       ]
+      }
+     ],
+     "yAxes": [
+      {
+       "name": "mm",
+       "label": "mm"
+      }
+     ],
+     "xLabels": [
+      "BPM 1",
+      "BPM 2",
+      "BPM 3",
+      "BPM 4",
+      "BPM 5",
+      "BPM 6"
+     ]
+    },
+    "geometry": {
+     "x": 16,
+     "y": 308,
+     "width": 768,
+     "height": 200
+    }
+   }
+  ]
+ }
+}

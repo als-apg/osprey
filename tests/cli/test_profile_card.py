@@ -189,16 +189,6 @@ def test_a_tier_value_outside_the_three_words_prints_no_right(value: object) -> 
     assert _write_rights(SimpleNamespace(config={_TIER_KEY: value}), {}, "plain") == []
 
 
-def test_a_retired_spelling_that_armed_prints_allowed_never_asked() -> None:
-    """The rewrite of a retired armed leaf is ``allowed``; only the tier key says ``asked``."""
-    from types import SimpleNamespace
-
-    from osprey.cli.profile_card import _write_rights
-
-    host = SimpleNamespace(config={"control_system.writes_enabled": True})
-    assert _write_rights(host, {}, "plain") == ["rights allowed"]
-
-
 def test_the_roster_row_prints_each_tier_word() -> None:
     profile = BuildProfile(
         name="three-tiers",
@@ -235,10 +225,9 @@ def test_a_switch_capable_render_answers_once_for_its_tier(exemplar_lines: list[
     assert "read-only" not in bob
 
 
-def test_a_render_arming_one_block_is_allowed_on_every_machine() -> None:
-    # A retired spelling that armed only the simulator's block is rewritten to
-    # `control_system.writes: allowed` (PR-3), and the tier allows writes for
-    # every machine — so the card no longer splits the login by target.
+def test_an_allowed_tier_on_a_two_machine_render_is_allowed_on_every_machine() -> None:
+    # The tier allows writes for every machine the render reaches, so the card
+    # does not split the login by target.
     profile = BuildProfile(
         name="mixed",
         config={
@@ -252,8 +241,7 @@ def test_a_render_arming_one_block_is_allowed_on_every_machine() -> None:
     deltas = {
         "va-write": {
             "config": {
-                "control_system.writes_enabled": False,
-                "control_system.connector.virtual_accelerator.writes_enabled": True,
+                "control_system.writes": "allowed",
             }
         }
     }

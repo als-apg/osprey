@@ -35,7 +35,7 @@
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "ee3d77fc0b1888ca6a61ed1fc88568004d259eea6ba7bf411f9b38f8f849c41d"
+        "digest": "8ba82aae9fd33158e7c39853bc54e332ef60159a602c006907c026d19146502f"
       },
       {
         "key": "web/canopy/collections/",
@@ -96,9 +96,14 @@
         "key": "tiers/readwrite.yml",
         "label": "tier",
         "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
+      },
+      {
+        "key": "apps/panel-builder/",
+        "label": "app:panel-builder",
+        "digest": "eeda51015b521e3c4d7438dd1aa3df8168f74e9e933f723978e37c66eca8d9a5"
       }
     ],
-    "profile_hash": "sha256:1c9e59bfa4221b75b36c333259dd42a445dd0b187b018cd912b93d10c2db91d8",
+    "profile_hash": "sha256:a99421e50c2d541e1d2e8c11659671fc70c0e5427d58bef26ea4b3651b644c18",
     "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }

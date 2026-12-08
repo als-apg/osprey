@@ -434,7 +434,7 @@ PARITY_ROWS = [
         id="c5-deployment-scoped",
     ),
     pytest.param(
-        _added_choice("control_system.writes: always"),
+        _added_choice("control_system.writes: allowed"),
         PERSON,
         "users/alice.yml:3: `control_system.writes` is set per access level, in the access "
         "level's file under tiers/, not for one person. Remove it from person file "
@@ -486,9 +486,11 @@ PARITY_ROWS = [
     pytest.param(
         _added_choice("approval.tools.execute: skip"),
         PERSON,
-        "users/alice.yml:3: `execute` is decided by the write switch (control_system.writes) "
-        "of access level `readonly`, not by an approval choice. Remove "
-        "`approval.tools.execute` from person file `users/alice.yml`.",
+        # A framework-governed tool is refused at the one parse point.
+        "users/alice.yml: `approval.tools.execute` is retired; the write switch's slider "
+        "on the control-target chip (off / asked / allowed) decides whether a governed "
+        "write asks, so a per-tool policy for it is not read. Run "
+        "`osprey init --revalidate` to drop it.",
         id="c5-write-switch-tool",
     ),
     pytest.param(

@@ -434,7 +434,7 @@ class TestResolveServers:
                 "my-plc": {
                     "command": "python",
                     "args": ["-m", "my_plc_server"],
-                    "hooks": {"pre_tool_use": ["approval", "writes_check"]},
+                    "hooks": {"pre_tool_use": ["approval", "limits"]},
                     "permissions": {"ask": ["set_output"]},
                 }
             }
@@ -446,7 +446,7 @@ class TestResolveServers:
         assert len(rule["hooks"]) == 2
         commands = [h["command"] for h in rule["hooks"]]
         assert any("osprey_approval.py" in c for c in commands)
-        assert any("osprey_writes_check.py" in c for c in commands)
+        assert any("osprey_limits.py" in c for c in commands)
 
     @pytest.mark.parametrize(
         ("tool", "reserved"),
@@ -499,8 +499,8 @@ class TestResolveServers:
             "mcp__magnets__execute_ramp",
         ]
 
-    def test_custom_server_invalid_preset_warns(self, caplog):
-        """Unknown hook preset logs a warning and is skipped."""
+    def test_custom_server_invalid_preset_is_refused(self):
+        """An unknown hook preset is refused, naming the known ones."""
         ctx = _base_ctx()
         cfg = {
             "servers": {
@@ -512,15 +512,8 @@ class TestResolveServers:
                 }
             }
         }
-        with caplog.at_level(logging.WARNING):
-            servers = resolve_servers(cfg, ctx)
-        plc = [s for s in servers if s["name"] == "my-plc"][0]
-        # Only the valid preset should be in the hooks
-        assert len(plc["hooks_pre"]) == 1
-        assert len(plc["hooks_pre"][0]["hooks"]) == 1
-        assert "osprey_approval.py" in plc["hooks_pre"][0]["hooks"][0]["command"]
-        # Warning should have been logged
-        assert any("bogus" in r.message for r in caplog.records)
+        with pytest.raises(ValueError, match="bogus.*Known presets: approval, limits"):
+            resolve_servers(cfg, ctx)
 
     def test_limits_preset_warns_that_it_only_knows_channel_write(self, caplog):
         """`limits` on a custom server reads like a guarantee it cannot give.
@@ -603,8 +596,8 @@ class TestResolveServers:
             assert "malformed env" in caplog.text and "my-server" in caplog.text
 
     def test_hook_presets_dict_contains_expected_keys(self):
-        """HOOK_PRESETS has the three expected preset names."""
-        assert set(HOOK_PRESETS.keys()) == {"approval", "writes_check", "limits"}
+        """HOOK_PRESETS has the presets a profile may attach to a whole server."""
+        assert set(HOOK_PRESETS.keys()) == {"approval", "limits"}
 
 
 # ---------------------------------------------------------------------------

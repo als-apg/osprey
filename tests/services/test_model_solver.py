@@ -137,11 +137,17 @@ def _post(url: str, body: Any, *, timeout: float = 120.0) -> tuple[int, dict[str
 
 
 def _started_pids(marker: Path, *, count: int = 1, within: float = 30.0) -> list[int]:
+    """The pids of the fixture engine's started processes, one marker file each.
+
+    Read from the marker's name, which carries the pid from the moment the file
+    exists; its content arrives a write later, so a reader that sees the file
+    first would find it empty.
+    """
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
         found = sorted(marker.parent.glob(marker.name + ".*"))
         if len(found) >= count:
-            return [int(path.read_text()) for path in found]
+            return [int(path.name.rpartition(".")[2]) for path in found]
         time.sleep(0.05)
     raise AssertionError(f"no fixture engine child started within {within}s")
 
