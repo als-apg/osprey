@@ -287,6 +287,8 @@ class RevalidateResult:
     """``config:`` keys a preset change touched that are never written → why."""
     left_for_you: list[str] = field(default_factory=list)
     """Preset changes not applied that the operator may want, one line each: said once."""
+    copied_apps: list[str] = field(default_factory=list)
+    """The applications a preset lists since the saved copy, copied into ``apps/<name>/``."""
     filled_once: list[str] = field(default_factory=list)
     """Files no saved copy covered, whose preset had moved on: filled the old way, once."""
     switched_from: str | None = None
@@ -4209,6 +4211,16 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         path.write_text(text, encoding="utf-8")
     for rel in sweeps:
         shutil.rmtree(root / rel)
+    if resolved is not None:
+        from .build_profile_updates import bundled_app_dir, copy_bundled_app
+
+        for name in result.copied_apps:
+            copy_bundled_app(
+                bundled_app_dir(resolved, name),
+                root / APPS_DIRNAME / name,
+                resolved,
+                compute_preset_hash(resolved),
+            )
 
     renamed = {layer.origin: layer.rel for layer in layers.values() if layer.origin != layer.rel}
     renamed.update(moved)
@@ -4251,9 +4263,15 @@ def _apply_presets(
     that changes is put in *writes*. What is applied, skipped and left alone
     goes into *result*.
 
+    An application the preset's change adds to ``profile.yml`` and the preset
+    bundles is named in :attr:`RevalidateResult.copied_apps`, for the caller
+    to copy; where the repo has a directory of that name already, the
+    directory is the operator's and is left as it is.
+
     Returns:
         The ``providers.yml`` plan, and the covered files and the copied
-        applications' digests (what the saved copy is rewritten from).
+        applications' digests (what the saved copy is rewritten from), those
+        of the applications to copy among them.
 
     Raises:
         BuildProfileError: A covered file does not parse, a preset will not
@@ -4317,6 +4335,7 @@ def _apply_presets(
             label = item.key.removesuffix(".yml") if is_tier else preset or ""
             source = _reference_text(root, item, document, None)
             skips = None
+        listed = set(_listed_apps(document)) if item.rel == PROFILE_FILENAME else set()
         done = _apply_preset_changes(
             target,
             item,
@@ -4332,6 +4351,8 @@ def _apply_presets(
         result.applied.extend(done.applied)
         result.skipped.update(done.skipped)
         result.left_for_you.extend(done.left)
+        if item.rel == PROFILE_FILENAME and preset:
+            _plan_app_copies(root, preset, set(_listed_apps(document)) - listed, digests, result)
         if done.applied and item.rel != PROFILE_FILENAME:
             writes[item.rel] = _dump_text(target)
         if item.rel.startswith(f"{TIERS_DIRNAME}/") and item.recorded_hash != item.installed_hash:
@@ -4347,6 +4368,46 @@ def _apply_presets(
     if plan is None:
         plan = _plan_providers(root, None, {}, result)
     return plan, covered, digests
+
+
+def _plan_app_copies(
+    root: Path,
+    preset: str,
+    added: set[str],
+    digests: dict[str, tuple[str, str]],
+    result: RevalidateResult,
+) -> None:
+    """Plan the copy of each application in *added* that *preset* bundles.
+
+    *added* is what this run added to ``profile.yml``'s ``apps:`` block:
+    without its directory the profile names an application the repo does not
+    hold. Each one to copy goes into :attr:`RevalidateResult.copied_apps` and,
+    with the digest its sidecar will record, into *digests*. A directory of
+    that name the repo has already is the operator's: it is kept, and said.
+    """
+    from .build_profile_updates import app_tree_digest, bundled_app_dir
+
+    for name in sorted(added):
+        bundled = bundled_app_dir(preset, name)
+        if not bundled.is_dir():
+            continue
+        if (root / APPS_DIRNAME / name).exists():
+            result.left_for_you.append(
+                f"{APPS_DIRNAME}/{name}/: the {preset} preset now lists this application, "
+                f"and this repo has a directory of that name already, which was kept; "
+                f"compare the two and take what you want by hand"
+            )
+            continue
+        result.copied_apps.append(name)
+        result.applied.append(f"{APPS_DIRNAME}/{name}/: copied from the {preset} preset")
+        digest = app_tree_digest(bundled)
+        digests[name] = (digest, digest)
+
+
+def _listed_apps(document: Any) -> list[str]:
+    """The applications *document*'s ``apps:`` block lists, by name."""
+    apps = document.get(APPS_DIRNAME) if isinstance(document, dict) else None
+    return [str(name) for name in apps] if isinstance(apps, dict) else []
 
 
 def _text_of(root: Path, rel: str, texts: dict[str, str]) -> str:

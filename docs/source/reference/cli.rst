@@ -167,7 +167,11 @@ every render keeps what it carried.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
-alone, and a key, entry or provider you deleted is not added back. What it does
+alone, and a key, entry or provider you deleted is not added back. When a
+preset has gained a bundled application, revalidate adds the entry to your
+``apps:`` block and copies the application into ``apps/<name>/``, the same way
+``osprey init`` does. If you already have a directory of that name, revalidate
+keeps yours and says so under "left for you". What it does
 not apply but you may want is printed once, under "left for you". Drop any
 change you do not want from the diff before you commit: it is not offered
 again. ``--preset NAME`` switches the profile to that preset and fills in what
@@ -387,7 +391,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    deployment's own profile and for every file under ``tiers/``. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
    hidden, so reachable from the panel menu only), ``door`` (an application's
-   ``door_only`` panel: served to the application, no tab) or ``-``. It reads each
+   ``door_only`` panel, which is served to the application and has no tab) or ``-``. It reads each
    login's resolved profile, the way the build does; nothing is built.
    ``--json`` prints the table as one document in which every cell names the
    file whose line selects the panel and the file whose line hides it.
@@ -1220,6 +1224,19 @@ is :doc:`/how-to/apps/index`.
    ``/apps/*/panel/vendor/`` when it lacks it. No port is pinned. A name whose
    package would be a Python keyword or shadow a standard-library or OSPREY module
    is refused, and whatever exists at ``apps/NAME/`` unless ``--force`` replaces it.
+
+``osprey app add NAME [--repo DIRECTORY]``
+   Copy an application that ships with OSPREY, such as ``panel-builder`` or
+   ``lattice``, into ``apps/NAME/`` of a deployment you already have. You get
+   the same copy that ``osprey init`` makes when a preset lists the
+   application. The command also adds ``NAME: {}`` to the ``apps:`` block of
+   ``profile.yml`` and records the copy, so a later ``osprey init
+   --revalidate`` tells you when OSPREY's version of the application has
+   changed. If ``profile.yml`` already lists the application and the directory
+   is missing, the command copies the directory and leaves your entry as you
+   wrote it. It never overwrites a directory: when ``apps/NAME/`` exists, the
+   command stops and changes nothing. A name that OSPREY does not ship is
+   refused, and the message lists the names you can use.
 
 ``osprey app check [--repo DIRECTORY]``
    Run what ``osprey build`` checks of the applications the ``apps:`` block of

@@ -174,6 +174,43 @@ def app_provenance_text(app_dir: Path, preset: str, preset_hash: str | None) -> 
     )
 
 
+def bundled_app_dir(preset: str, name: str) -> Path:
+    """Where *preset* bundles the application *name*: ``apps/<name>/`` beside the preset.
+
+    Raises:
+        BuildProfileError: *preset* is not a bundled preset.
+    """
+    from .build_profile_presets import _load_preset_raw, _normalize_preset_name
+
+    return _load_preset_raw(_normalize_preset_name(preset))[1].parent / APPS_DIRNAME / name
+
+
+def bundled_app_names(preset: str) -> list[str]:
+    """The applications bundled beside *preset*, by name: each directory with an ``app.yml``.
+
+    Raises:
+        BuildProfileError: *preset* is not a bundled preset.
+    """
+    apps_dir = bundled_app_dir(preset, "")
+    if not apps_dir.is_dir():
+        return []
+    return sorted(path.name for path in apps_dir.iterdir() if (path / "app.yml").is_file())
+
+
+def copy_bundled_app(source: Path, target: Path, preset: str, preset_hash: str | None) -> None:
+    """Copy the bundled application at *source* to *target*, with its sidecar.
+
+    What ``osprey init`` does for each application its preset lists, and
+    ``osprey init --revalidate`` for one a preset lists since. Byte-code is
+    dropped, so the copy from a source checkout is the copy from a wheel.
+    *target* must not exist.
+    """
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.py[co]"))
+    (target / APP_PROVENANCE_FILENAME).write_text(
+        app_provenance_text(target, preset, preset_hash), encoding="utf-8"
+    )
+
+
 def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
     """Each copied application: ``name → (bundled digest today, digest its sidecar records)``.
 
@@ -184,8 +221,6 @@ def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
     Raises:
         PresetRecordError: A sidecar cannot be read.
     """
-    from .build_profile_presets import _load_preset_raw, _normalize_preset_name
-
     digests: dict[str, tuple[str, str]] = {}
     for app_dir in application_dirs(root):
         sidecar = app_dir / APP_PROVENANCE_FILENAME
@@ -195,10 +230,9 @@ def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
         if not isinstance(recorded, Mapping) or not recorded.get("preset"):
             continue
         try:
-            preset_path = _load_preset_raw(_normalize_preset_name(str(recorded["preset"])))[1]
+            bundled = bundled_app_dir(str(recorded["preset"]), app_dir.name)
         except BuildProfileError:
             continue
-        bundled = preset_path.parent / APPS_DIRNAME / app_dir.name
         if bundled.is_dir():
             digests[app_dir.name] = (
                 app_tree_digest(bundled),
@@ -432,6 +466,29 @@ def saved_copy_texts(
     if apps:
         texts[f"{base}/{_APPS_BASE}"] = _dump(dict(sorted(apps.items())))
     return texts
+
+
+def record_copied_app(root: Path, name: str) -> None:
+    """Record the copied application *name* in *root*'s saved copy, as ``osprey init`` does.
+
+    Only that one entry is written: the rest of the saved copy still says what
+    the repo last took, so ``osprey init --revalidate`` applies what a preset
+    changed since. A repo with no saved copy gets none here, because a saved
+    copy holding the applications alone would read as one that covers the
+    profile; the application's sidecar is then what the comparison reads.
+
+    Raises:
+        PresetRecordError: A file of the saved copy or the sidecar cannot be read.
+    """
+    if not has_saved_copy(root):
+        return
+    held = read_saved_copy(root).get(_APPS_BASE)
+    apps = dict(held) if isinstance(held, Mapping) else {}
+    digests = _bundled_app_digests(root)
+    if name in digests:
+        apps[name] = digests[name][0]
+        path = root / PRESET_BASE_DIR / _APPS_BASE
+        path.write_text(_dump(dict(sorted(apps.items()))), encoding="utf-8")
 
 
 def write_saved_copy(root: Path, texts: Mapping[str, str]) -> None:

@@ -243,6 +243,7 @@ REFUSING: dict[str, list[list[str]]] = {
         ["scaffold", "web-terminals", "render", "-o", "{out}", "--repo", "{repo}"]
     ],
     "app new": [["app", "new", "beam-tool", "--repo", "{repo}"]],
+    "app add": [["app", "add", "lattice", "--repo", "{repo}"]],
     "app check": [["app", "check", "--repo", "{repo}"]],
     "users list": [["users", "list", "--repo", "{repo}"]],
     "users remove": [["users", "remove", "alice", "-y", "--repo", "{repo}"]],

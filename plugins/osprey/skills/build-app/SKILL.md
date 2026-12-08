@@ -153,6 +153,10 @@ layout is refused by both commands with the script that moves it; run that
 script first. Read the copied files before changing them:
 they are the reference implementation of every pattern below.
 
+`osprey app add <name>` is a different command: it copies an app that ships
+with OSPREY (`panel-builder`, `lattice`) into the repo unchanged and lists it.
+Use it when the user wants one of those, not an app of their own.
+
 Give it its config:
 
 ```yaml

@@ -70,10 +70,10 @@ They are a starting point to replace with your facility's own.
 Accept a screen a user shared
 -----------------------------
 
-This section is the review on the host. A deployment that reviews changes to
-its library as merge requests or pull requests can let users share by chat
-instead (:doc:`/how-to/apps/build-a-screen-by-chat`): the agent opens the
-request for the draft, and the review happens on the forge.
+This section describes the review on the host. If your deployment reviews
+changes to its library as merge requests or pull requests, users can share
+from the chat instead: the agent opens a request for the draft and you review
+it on the forge. See :doc:`/how-to/apps/build-a-screen-by-chat`.
 
 A user asks the agent to share a screen. The agent's ``request_push`` files a
 **push request** in that user's own data: the screen, every screen and image
