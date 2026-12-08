@@ -180,7 +180,7 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 ``lists: own`` and, unless it states its writes, ``control_system.writes:
 never``; where the ``tiers/`` file already exists, the output says to merge the
 two by hand. A ``landing.groups`` entry ``type: apps`` becomes
-``type: shared``; until then it reads as ``shared`` for one release.
+``type: shared``; until then the build refuses it.
 Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key

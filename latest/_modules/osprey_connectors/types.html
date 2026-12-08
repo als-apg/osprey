@@ -1261,8 +1261,7 @@
 <span class="sd">    any other string (the switch&#39;s retired ``&quot;on&quot;`` among them), ``True``, ``None``</span>
 <span class="sd">    and every other value answer ``never``. When the key is absent the tier is</span>
 <span class="sd">    ``never``: the retired arming leaves are not read at run time, so a render</span>
-<span class="sd">    built before the tier key existed writes nowhere until it is rebuilt (the</span>
-<span class="sd">    build&#39;s normalizer writes the key into every render).</span>
+<span class="sd">    built before the tier key existed writes nowhere until it is rebuilt.</span>
 
 <span class="sd">    Target-blind by design: a tier that allows writes allows them for every</span>
 <span class="sd">    machine. The tier is a ceiling, not a selection — the session&#39;s switch picks</span>

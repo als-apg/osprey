@@ -840,8 +840,7 @@ run, removing a queued item, validating a plan and the full health check stay av
 do the tools the registry names as audited reads, such as reading a channel or the archiver:
 they ask for approval because what they read is sensitive, and they change nothing. A
 custom server follows its <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>: its <code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code> tools are refused, and so is
-every tool of a server that declares <code class="docutils literal notranslate"><span class="pre">writes_check</span></code>; a tool it lists in neither <code class="docutils literal notranslate"><span class="pre">allow</span></code> nor
-<code class="docutils literal notranslate"><span class="pre">ask</span></code> is not.
+every tool its <code class="docutils literal notranslate"><span class="pre">writes:</span></code> list names; a tool it lists in neither <code class="docutils literal notranslate"><span class="pre">allow</span></code> nor <code class="docutils literal notranslate"><span class="pre">ask</span></code> is not.
 Plan mode and a watchdog’s hold are independent refusals with different escapes: plan mode
 refuses <code class="docutils literal notranslate"><span class="pre">control_target_set</span></code> and ends when the agent leaves plan mode; a hold never holds the
 control target and ends only when an operator answers the flag.</p>

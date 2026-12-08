@@ -1035,13 +1035,12 @@ the next listing (the chip’s, or <code class="docutils literal notranslate"><s
 <code class="docutils literal notranslate"><span class="pre">control_system.connector.&lt;type&gt;.writes_enabled</span></code>. Those keys are retired.</p>
 <ul class="simple">
 <li><p><strong>Run</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>. It rewrites every layer to the tier
-key in place.</p></li>
-<li><p><strong>Until you do</strong>, each retired key builds with one warning naming the new
-key. A layer with a literal <code class="docutils literal notranslate"><span class="pre">true</span></code> in its flat or any per-type key reads
-<code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">allowed</span></code> — for every machine, not only the type it named; any
-other value reads <code class="docutils literal notranslate"><span class="pre">never</span></code>. A shared login always reads <code class="docutils literal notranslate"><span class="pre">never</span></code>. A file that
-spells both the retired and the new key is refused. The retired keys are
-refused in the next stable release.</p></li>
+key in place: a layer with a literal <code class="docutils literal notranslate"><span class="pre">true</span></code> in its flat or any per-type key
+becomes <code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">allowed</span></code> — for every machine, not only the type it
+named; any other value becomes <code class="docutils literal notranslate"><span class="pre">never</span></code>. A shared login always becomes
+<code class="docutils literal notranslate"><span class="pre">never</span></code>.</p></li>
+<li><p><strong>Until you do</strong>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse the profile,
+naming the retired key and the command that rewrites it.</p></li>
 <li><p><strong>A render built before this release</strong> is not reread with the old rule: at
 run time it has no tier key and reads <code class="docutils literal notranslate"><span class="pre">never</span></code> until it is rebuilt.</p></li>
 <li><p><strong>Every machine starts at off.</strong> After the rebuild, nothing writes until a
@@ -1051,14 +1050,12 @@ queue item with no owner no longer writes at all.</p></li>
 <code class="docutils literal notranslate"><span class="pre">claude_code.permissions.remove_deny</span></code> that lifts <code class="docutils literal notranslate"><span class="pre">Bash</span></code> or <code class="docutils literal notranslate"><span class="pre">Monitor</span></code>
 fails the build: a shell reaches the switch and the connectors around every
 gate. On a <code class="docutils literal notranslate"><span class="pre">never</span></code> render it stays a warning.</p></li>
-<li><p><strong>Two countdowns, warn now, refused in the next stable release.</strong> A facility
-tool that
-a server lists under <code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code>, or whose name carries a
-destructive marker, and that is missing from that server’s
-<code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code> list, is a build warning.
-<code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> still gates its entries per call, now on the
-real machine’s switch, and warns; move them to
-<code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code>.</p></li>
+<li><p><strong>Two edits by hand.</strong> A facility tool that a server lists under
+<code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code>, or whose name carries a destructive marker, and that is
+missing from that server’s <code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code> list, fails the
+build: add it to the list. A non-empty <code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> fails
+the build too: move each entry to its server’s
+<code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code> and delete the key.</p></li>
 <li><p><strong>Shared containers read a login→tier map.</strong> The Bluesky queue and dispatch
 workers carry every login’s job, so the build renders
 <code class="docutils literal notranslate"><span class="pre">control_system.login_tiers</span></code> (<code class="docutils literal notranslate"><span class="pre">{login:</span> <span class="pre">never</span> <span class="pre">|</span> <span class="pre">asked</span> <span class="pre">|</span> <span class="pre">allowed}</span></code>) into their

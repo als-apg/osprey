@@ -642,7 +642,7 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> and, unless it states its writes, <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span>
 <span class="pre">never</span></code>; where the <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> file already exists, the output says to merge the
 two by hand. A <code class="docutils literal notranslate"><span class="pre">landing.groups</span></code> entry <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">apps</span></code> becomes
-<code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code>; until then it reads as <code class="docutils literal notranslate"><span class="pre">shared</span></code> for one release.
+<code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code>; until then the build refuses it.
 Your deployment’s own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key

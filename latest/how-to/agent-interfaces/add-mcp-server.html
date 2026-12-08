@@ -635,8 +635,7 @@ approval hooks, and a read-only run blocks them. A write tool may not take
 the name of a framework tool the write hooks recognise by name
 (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_write</span></code>, or any
 <code class="docutils literal notranslate"><span class="pre">queue_*</span></code> name); the build refuses it. A key the entry does not
-define is ignored with a warning that names the release from which it is
-refused.</p>
+define is refused.</p>
 <p>One preset is narrower than attaching it to a whole server suggests:
 <code class="docutils literal notranslate"><span class="pre">limits</span></code> validates only <code class="docutils literal notranslate"><span class="pre">channel_write</span></code>-shaped input — a call carrying a
 <code class="docutils literal notranslate"><span class="pre">channel</span></code>/<code class="docutils literal notranslate"><span class="pre">value</span></code> pair, or an <code class="docutils literal notranslate"><span class="pre">operations</span></code> list. It abstains on any

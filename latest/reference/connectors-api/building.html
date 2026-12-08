@@ -1899,8 +1899,7 @@ literal strings <code class="docutils literal notranslate"><span class="pre">&qu
 any other string (the switch’s retired <code class="docutils literal notranslate"><span class="pre">&quot;on&quot;</span></code> among them), <code class="docutils literal notranslate"><span class="pre">True</span></code>, <code class="docutils literal notranslate"><span class="pre">None</span></code>
 and every other value answer <code class="docutils literal notranslate"><span class="pre">never</span></code>. When the key is absent the tier is
 <code class="docutils literal notranslate"><span class="pre">never</span></code>: the retired arming leaves are not read at run time, so a render
-built before the tier key existed writes nowhere until it is rebuilt (the
-build’s normalizer writes the key into every render).</p>
+built before the tier key existed writes nowhere until it is rebuilt.</p>
 <p>Target-blind by design: a tier that allows writes allows them for every
 machine. The tier is a ceiling, not a selection — the session’s switch picks
 the machine.</p>

@@ -1260,25 +1260,23 @@ sets it is refused.</p></td>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">hooks</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{pre_tool_use:</span> <span class="pre">[&lt;preset&gt;,</span> <span class="pre">...]}</span></code>: hook presets (<code class="docutils literal notranslate"><span class="pre">approval</span></code>,
-<code class="docutils literal notranslate"><span class="pre">writes_check</span></code>, <code class="docutils literal notranslate"><span class="pre">limits</span></code>) attached to every tool of the server.
-<code class="docutils literal notranslate"><span class="pre">pre_tool_use</span></code> is the only event; any other is refused, as is a value
-that is not a list of names. An unknown preset name, and
-<code class="docutils literal notranslate"><span class="pre">writes_check</span></code> on a whole server (declare <code class="docutils literal notranslate"><span class="pre">writes</span></code> instead), are
-read with a warning that names the release that refuses them.</p></td>
+<code class="docutils literal notranslate"><span class="pre">limits</span></code>) attached to every tool of the server. <code class="docutils literal notranslate"><span class="pre">pre_tool_use</span></code> is
+the only event; any other is refused, as is a value that is not a list
+of names. An unknown preset name is refused, and so is <code class="docutils literal notranslate"><span class="pre">writes_check</span></code>:
+declare <code class="docutils literal notranslate"><span class="pre">writes</span></code> instead.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes</span></code></p></td>
 <td><p>absent</p></td>
 <td><p>The server’s write tools, as bare names: no <code class="docutils literal notranslate"><span class="pre">mcp__</span></code> prefix, no
 wildcard or pattern, each listed once. The build gates each one with the
-writes-check and approval hooks. An unlisted tool is gated the same way
-when it is in <code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code>, or in <code class="docutils literal notranslate"><span class="pre">permissions.allow</span></code> with a
-destructive marker in its name. <code class="docutils literal notranslate"><span class="pre">[]</span></code> declares that no tool writes;
-absent leaves gating to the server’s <code class="docutils literal notranslate"><span class="pre">hooks</span></code> and <code class="docutils literal notranslate"><span class="pre">permissions</span></code>.
-A list beside the <code class="docutils literal notranslate"><span class="pre">writes_check</span></code> preset is refused, as is a write tool
-named like a framework tool the write hooks recognise by name
-(<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_write</span></code>,
-<code class="docutils literal notranslate"><span class="pre">queue_*</span></code>). The build never asks the server for its tool list, so a
-name it does not serve is not caught.</p></td>
+writes-check and approval hooks. A tool missing from the list that is
+in <code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code>, or in <code class="docutils literal notranslate"><span class="pre">permissions.allow</span></code> with a destructive
+marker in its name, fails the build until it is listed. <code class="docutils literal notranslate"><span class="pre">[]</span></code> declares
+that no tool writes; absent leaves gating to the server’s <code class="docutils literal notranslate"><span class="pre">hooks</span></code> and
+<code class="docutils literal notranslate"><span class="pre">permissions</span></code>. A write tool named like a framework tool the write
+hooks recognise by name (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>,
+<code class="docutils literal notranslate"><span class="pre">channel_write</span></code>, <code class="docutils literal notranslate"><span class="pre">queue_*</span></code>) is refused. The build never asks the
+server for its tool list, so a name it does not serve is not caught.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">condition</span></code></p></td>
 <td><p>absent</p></td>
@@ -1301,8 +1299,8 @@ write tier. Written by the projection of an application’s
 </tbody>
 </table>
 </div>
-<p>A key the entry does not define is ignored with a warning that names the release
-from which it is refused.</p>
+<p>A key the entry does not define is refused; the error lists the keys an entry
+takes.</p>
 <section id="shipping-the-server-s-code">
 <h3>Shipping the server’s code<a class="headerlink" href="#shipping-the-server-s-code" title="Link to this heading">#</a></h3>
 <p>Put the package in the profile’s <code class="docutils literal notranslate"><span class="pre">agent/mcp_servers/</span></code> directory — one directory
@@ -1536,10 +1534,7 @@ subtract what a profile added</p></td>
 <p>The third source is the one to know about. A profile whose tier is
 <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span> <span class="pre">never</span></code> does not merely stop the write path at run
 time; it also puts the framework servers’ write tools into the rendered deny list. Those entries are
-generated, not authored, and no <code class="docutils literal notranslate"><span class="pre">remove_deny</span></code> reaches them. (Tools a profile
-lists under <code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> are a different mechanism: they
-never reach <code class="docutils literal notranslate"><span class="pre">permissions.deny</span></code>, in any render, and are refused by the
-writes-check hook instead.) A <code class="docutils literal notranslate"><span class="pre">never</span></code> profile that also writes
+generated, not authored, and no <code class="docutils literal notranslate"><span class="pre">remove_deny</span></code> reaches them. A <code class="docutils literal notranslate"><span class="pre">never</span></code> profile that also writes
 <code class="docutils literal notranslate"><span class="pre">remove_deny:</span> <span class="pre">[&quot;mcp__controls__channel_write&quot;]</span></code> still renders that deny —
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.</p>

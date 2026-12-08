@@ -961,9 +961,7 @@ holds is file ownership, not a permission list.</p>
 <p><strong>Layer 1</strong> is what makes the readonly tier certain. A <code class="docutils literal notranslate"><span class="pre">never</span></code> tier does not
 merely tell the agent not to write; it renders the framework servers’
 write-gated tools into a deny list that the agent runtime checks before any
-OSPREY code runs, and no tier setting can subtract from that list. Tools a
-project adds under <code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> are not in that list in any
-render — they are refused by the writes-check hook, which is Layer 2.</p>
+OSPREY code runs, and no tier setting can subtract from that list.</p>
 <p>An armed tier cannot get that static deny: the switch changes at run time,
 so the boundary is carried per call instead — the safety hook asks the verdict,
 and the connector asks it again behind it. Layer 1 is the stronger guarantee,
