@@ -42,14 +42,14 @@ def test_served_decks_are_the_served_physics_models_with_a_deck(tmp_path: Path) 
         _model("SR", "pyat", True),
         _model("BTS", "pyat", True),
         _model("LTB", "pyat", False),
-        _model("AR", "pyat", True),
+        _model("RING2", "pyat", True),
         _model(TEXTURE, TEXTURE, True),
     ]
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(facts), encoding="utf-8")
     facility = {
         "models": [
-            {"name": "AR", "engine": "pyat", "deck": "simulation/decks/ar_lattice.mat"},
+            {"name": "RING2", "engine": "pyat", "deck": "simulation/decks/ring2_lattice.mat"},
             {"name": "BTS", "engine": "pyat"},
             {"name": "LTB", "engine": "pyat", "deck": "simulation/decks/LTB.json"},
             {"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"},
@@ -58,7 +58,7 @@ def test_served_decks_are_the_served_physics_models_with_a_deck(tmp_path: Path) 
     write_facility_v4(tmp_path, facility)
 
     assert config_derived_context({}, tmp_path)["served_decks"] == [
-        {"model": "AR", "path": "build/data/simulator/decks/AR.mat"},
+        {"model": "RING2", "path": "build/data/simulator/decks/RING2.mat"},
         {"model": "SR", "path": "build/data/simulator/decks/SR.json"},
     ]
 
