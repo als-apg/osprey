@@ -167,7 +167,11 @@ every render keeps what it carried.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
-alone, and a key, entry or provider you deleted is not added back. What it does
+alone, and a key, entry or provider you deleted is not added back. When the
+preset has started to list a bundled application and the entry is added to your
+``apps:`` block, the application is copied into ``apps/<name>/`` as ``osprey
+init`` would have copied it; if you already have a directory of that name, it
+is kept and you are told so under "left for you". What it does
 not apply but you may want is printed once, under "left for you". Drop any
 change you do not want from the diff before you commit: it is not offered
 again. ``--preset NAME`` switches the profile to that preset and fills in what

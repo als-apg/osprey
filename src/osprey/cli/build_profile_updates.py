@@ -174,6 +174,31 @@ def app_provenance_text(app_dir: Path, preset: str, preset_hash: str | None) -> 
     )
 
 
+def bundled_app_dir(preset: str, name: str) -> Path:
+    """Where *preset* bundles the application *name*: ``apps/<name>/`` beside the preset.
+
+    Raises:
+        BuildProfileError: *preset* is not a bundled preset.
+    """
+    from .build_profile_presets import _load_preset_raw, _normalize_preset_name
+
+    return _load_preset_raw(_normalize_preset_name(preset))[1].parent / APPS_DIRNAME / name
+
+
+def copy_bundled_app(source: Path, target: Path, preset: str, preset_hash: str | None) -> None:
+    """Copy the bundled application at *source* to *target*, with its sidecar.
+
+    What ``osprey init`` does for each application its preset lists, and
+    ``osprey init --revalidate`` for one a preset lists since. Byte-code is
+    dropped, so the copy from a source checkout is the copy from a wheel.
+    *target* must not exist.
+    """
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", "*.py[co]"))
+    (target / APP_PROVENANCE_FILENAME).write_text(
+        app_provenance_text(target, preset, preset_hash), encoding="utf-8"
+    )
+
+
 def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
     """Each copied application: ``name → (bundled digest today, digest its sidecar records)``.
 
@@ -184,8 +209,6 @@ def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
     Raises:
         PresetRecordError: A sidecar cannot be read.
     """
-    from .build_profile_presets import _load_preset_raw, _normalize_preset_name
-
     digests: dict[str, tuple[str, str]] = {}
     for app_dir in application_dirs(root):
         sidecar = app_dir / APP_PROVENANCE_FILENAME
@@ -195,10 +218,9 @@ def _bundled_app_digests(root: Path) -> dict[str, tuple[str, str]]:
         if not isinstance(recorded, Mapping) or not recorded.get("preset"):
             continue
         try:
-            preset_path = _load_preset_raw(_normalize_preset_name(str(recorded["preset"])))[1]
+            bundled = bundled_app_dir(str(recorded["preset"]), app_dir.name)
         except BuildProfileError:
             continue
-        bundled = preset_path.parent / APPS_DIRNAME / app_dir.name
         if bundled.is_dir():
             digests[app_dir.name] = (
                 app_tree_digest(bundled),

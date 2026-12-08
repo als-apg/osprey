@@ -1147,7 +1147,10 @@ Upgrading OSPREY
 
 ``osprey init --revalidate`` applies only what the presets changed since the
 repository last took them, and only where you kept the preset's old value. Your
-own edits are left alone, and anything you deleted stays deleted. A change you
+own edits are left alone, and anything you deleted stays deleted. If a preset
+has started to list a bundled application since, you get the application's
+directory under ``apps/`` together with its entry in ``profile.yml``, unless you
+already have a directory of that name, which is kept as it is. A change you
 drop from the diff before committing is not offered again; to take it later,
 copy it from the preset by hand.
 
