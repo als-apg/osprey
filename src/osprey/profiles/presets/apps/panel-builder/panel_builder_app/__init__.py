@@ -13,3 +13,7 @@ PROPOSE_TOOL = "propose_panel"
 APPROVED_FIELD = "approved_request"
 #: The arguments the person is shown and the digest is taken over.
 BOUND_ARGUMENTS = ("draft_id", "area", "title", "note")
+#: The backend's status on a deployment that names no forge: sharing is not set
+#: up, which is neither a backend that is down (502, 503) nor a request that is
+#: wrong (4xx). The tools answer it as a refusal that names the variables to set.
+NOT_SET_UP_STATUS = 501

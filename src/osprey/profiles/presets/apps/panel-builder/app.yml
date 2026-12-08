@@ -16,28 +16,17 @@ containers:
     runtime: osprey
     command: [python, -m, panel_builder_app.server]
     health: /health
-    # The forge and where proposals go. PANEL_BUILDER_FORGE is gitlab or github,
-    # PANEL_BUILDER_PROJECT the project or owner/name, PANEL_BUILDER_TOKEN a token that may
-    # push a branch and open a request; a GitLab is named by PANEL_BUILDER_FORGE_URL. The
-    # other four have defaults. They reach this container and nothing else of the
-    # application. The forge is called through urllib, which follows the proxy
-    # variables.
-    env:
-      - PANEL_BUILDER_FORGE
-      - PANEL_BUILDER_FORGE_URL
-      - PANEL_BUILDER_PROJECT
-      - PANEL_BUILDER_TOKEN
-      - PANEL_BUILDER_LIBRARY_PATH
-      - PANEL_BUILDER_TARGET_DIR
-      - PANEL_BUILDER_BRANCH_PREFIX
-      - PANEL_BUILDER_BASE_BRANCH
-      - PANEL_BUILDER_MENU_GROUP
-      - HTTP_PROXY
-      - HTTPS_PROXY
-      - NO_PROXY
-      - http_proxy
-      - https_proxy
-      - no_proxy
+    # No `env:` here. The forge and where proposals go are the deployment's: it
+    # names the variables it sets under apps.panel-builder.services.panel-builder.env
+    # in profile.yml, and they reach this container and nothing else of the
+    # application. PANEL_BUILDER_FORGE is gitlab or github, PANEL_BUILDER_PROJECT
+    # the project or owner/name, PANEL_BUILDER_TOKEN a token that may push a branch
+    # and open a request; a GitLab is named by PANEL_BUILDER_FORGE_URL. Five more
+    # have defaults: PANEL_BUILDER_LIBRARY_PATH, _TARGET_DIR, _BRANCH_PREFIX,
+    # _BASE_BRANCH and _MENU_GROUP. The forge is called through urllib, which
+    # follows the proxy variables when the deployment names those too. A
+    # deployment that names none builds and starts as any other: screens are
+    # built, and propose_panel says which variables sharing needs.
 panel:
   label: Panel Builder
   container: panel-builder
@@ -81,5 +70,8 @@ tools:
       Check the panel-builder container with osprey health and try again.
     refused: >-
       The proposal was refused and nothing was proposed. The reason is in the
-      answer; fix the draft id, the area or the title and ask the person again.
+      answer. When it says sharing is not set up, tell the person: the draft
+      stays theirs, and whoever runs the deployment sets the variables the
+      answer names; do not try again. Otherwise fix the draft id, the area or
+      the title and ask the person again.
 skills: [canopy-panel-design, propose-panel]

@@ -66,6 +66,12 @@ from tests.fixtures.explicit_config.freeze import (
 PRESET = "demo"
 MODE = "graph"
 
+#: The containers of the applications the preset lists, in listing order.
+PRESET_APP_CONTAINERS = ("panel-builder",)
+
+#: The first service an injector adds, after the profile's own and the applications'.
+FIRST_INJECTED_SERVICE = "event_dispatcher"
+
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
 EXTERNAL_GRAPH_URI = "bolt://graph.example.invalid:7687"
@@ -101,12 +107,21 @@ def _expected_deployed_services() -> list[str]:
 
     The frozen baseline's list, then the server fleet: the demo preset's
     ``channel_directory.fleet`` block postdates the baseline, and its injector
-    runs last.
+    runs last. The baseline is frozen with no application, so the container of
+    the one the preset lists joins it where the build projects applications:
+    after the profile's own services, before the first injected one.
 
     Returns:
         The ordered list the deploying render must carry.
     """
-    return [*(_baseline_root().get("deployed_services") or []), SERVER_FLEET_SERVICE]
+    baseline = list(_baseline_root().get("deployed_services") or [])
+    declared = baseline.index(FIRST_INJECTED_SERVICE)
+    return [
+        *baseline[:declared],
+        *PRESET_APP_CONTAINERS,
+        *baseline[declared:],
+        SERVER_FLEET_SERVICE,
+    ]
 
 
 def _preset_config() -> dict[str, Any]:

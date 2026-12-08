@@ -11,8 +11,8 @@ keeping for everyone, ask the agent to share it: a maintainer reviews it and
 adds it to the deployment's screen library.
 
 Building works on every login that shows the Screens tab. Sharing by chat is
-one bundled app, ``panel-builder``, which is off by default; `Set up sharing`_
-turns it on.
+the bundled ``panel-builder`` app. The demo preset carries it, and it shares
+once the deployment names a forge; `Set up sharing`_ says how.
 
 .. raw:: html
 
@@ -75,9 +75,13 @@ share too.
 From then on the draft's row under *Drafts* reads *In review*, with where the
 screen goes in the library as the menu will show it (``Panels › diagnostics``)
 and a link to the request (``!41`` on GitLab, ``#41`` on GitHub). The mark
-goes when the request is merged or closed. A draft with no open request says
-to ask the agent to propose it, or that the forge is not set up or not
-answering.
+goes when the request is merged or closed. A draft with no open request is a
+plain draft; opened, it says to ask the agent to propose it, or that the forge
+is not answering.
+
+On a deployment with no forge set up, every row is a plain draft and nothing
+more, and the agent answers a request to share with the variables whoever runs
+the deployment has to set. Nothing is sent and the draft stays yours.
 
 A personal login has drafts of its own and shows its own requests; a shared
 login has one set of drafts, so everyone who opens it sees every request made
@@ -107,13 +111,13 @@ Set up sharing
 
 This part is for whoever runs the deployment.
 
-.. code-block:: bash
-
-   osprey init --preset demo --set 'apps.panel-builder={}'
-
-Init copies the app into ``apps/panel-builder/`` and lists it under ``apps:`` in
-``profile.yml``. Select it on each login that should carry it, in that login's
-file under ``tiers/``:
+The demo preset lists the app, so ``osprey init --preset demo`` copies it into
+``apps/panel-builder/`` and names it under ``apps:`` in ``profile.yml``. The
+readonly, readwrite and admin tiers show it, which are the ones that show the
+Screens tab; the shared logins, which state their own lists, do not. Another
+deployment adds it with ``--set 'apps.panel-builder={}'`` at ``osprey init``.
+A login whose file under ``tiers/`` states ``lists: own`` selects the app
+itself:
 
 .. code-block:: yaml
 
@@ -131,8 +135,25 @@ not get a host-side request by mistake.
 The app's container holds the forge token and opens the requests. The token
 never reaches a terminal, and no login's draft store is mounted into the
 container: the tool reads the draft where the person is signed in and hands it
-over. Put the forge's values in the deployment's ``.env``; the token is a
-secret and belongs in no committed file.
+over.
+
+Sharing needs a forge. Put its values in the deployment's ``.env`` (the token
+is a secret and belongs in no committed file), and name the variables you set
+under the app's entry in ``profile.yml``, which is what hands them to the
+container:
+
+.. code-block:: yaml
+
+   # profile.yml
+   apps:
+     panel-builder:
+       services:
+         panel-builder:
+           env: [PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL,
+                 PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]
+
+Then run ``osprey build`` and ``osprey up`` again. A name listed there and set
+nowhere is reported when the deployment starts.
 
 .. list-table::
    :header-rows: 1
@@ -169,10 +190,17 @@ secret and belongs in no committed file.
      - The label of the menu group proposed screens are added under. Default
        ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
-The container reaches the forge through the deployment's proxy variables. With
-no forge configured each draft's row in the Screens tab says so,
-``propose_panel`` fails with the reason, and the rest of the deployment is
-unaffected.
+A deployment that reaches the forge through a proxy names its proxy variables
+(``HTTPS_PROXY``, ``NO_PROXY`` and the like) in the same ``env:`` list.
+
+Until a forge is named the deployment builds and starts as any other, with
+nothing to set and nothing reported: the app's container runs, screens are
+built, and every draft's row in the Screens tab is a plain draft.
+``propose_panel`` and ``panel_proposals`` are refused with a message that
+names the variables to set (``PANEL_BUILDER_FORGE``,
+``PANEL_BUILDER_PROJECT``, ``PANEL_BUILDER_TOKEN``, and
+``PANEL_BUILDER_FORGE_URL`` for a GitLab) and where they are named, and the
+agent passes it on.
 
 A login for building screens
 ============================

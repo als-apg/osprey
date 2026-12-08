@@ -31,7 +31,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 
 from osprey.apps.sdk import OWNER_STATE_KEY, configure_app, owner_from_header
-from panel_builder_app import APP_NAME, DRAFTS_ROUTE, PROPOSALS_ROUTE
+from panel_builder_app import APP_NAME, DRAFTS_ROUTE, NOT_SET_UP_STATUS, PROPOSALS_ROUTE
 from panel_builder_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
 from panel_builder_app.proposal import (
     ProposalError,
@@ -54,9 +54,8 @@ MAX_BODY_BYTES = 48 * 2**20
 DRAFT_ITEMS_MAX = 200
 #: What a draft in review is called on its row.
 IN_REVIEW = "In review"
-#: What a draft that is not in review says, and what it says when that is not known.
+#: What a draft that is not in review says.
 PROPOSE_HINT = "Ask the agent to propose it when it is ready for the library."
-NOT_SET_UP = "Proposing a screen is not set up on this deployment."
 
 
 def _author(branch: str) -> str | None:
@@ -143,7 +142,7 @@ def create_app(
         try:
             return forge() if forge is not None else from_env(environment)
         except ForgeNotConfigured as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            raise HTTPException(status_code=NOT_SET_UP_STATUS, detail=str(exc)) from exc
 
     def open_proposals(target: Forge) -> list[OpenRequest]:
         """The forge's open requests whose branch is a proposal's, newest first."""
@@ -221,15 +220,17 @@ def create_app(
         could otherwise write one and put their words on a colleague's draft.
         When the forge does not name that account, no draft is marked.
 
-        Always a 200 the viewer can show: a forge that is not set up or does
-        not answer is an empty list, and ``draftSummary`` says so on every
-        draft's row.
+        Always a 200 the viewer can show. A deployment that names no forge
+        answers an empty list and nothing else: every draft stays a plain
+        draft, with no mark and no sentence about sharing. A forge that is set
+        up and does not answer is an empty list too, and ``draftSummary`` says
+        that whether the draft is in review is not known.
         """
         owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
         try:
             target = the_forge()
         except HTTPException:
-            return {"items": [], "draftSummary": NOT_SET_UP}
+            return {"items": []}
         try:
             account = own_account(target)
             rows = open_proposals(target)
@@ -267,6 +268,7 @@ def create_app(
             raise HTTPException(
                 status_code=403, detail="the terminal named no login; nothing was proposed"
             )
+        target = the_forge()
         declared = request.headers.get("content-length", "")
         if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
             raise HTTPException(status_code=413, detail="the draft is too large to propose")
@@ -296,7 +298,6 @@ def create_app(
             )
         except ProposalError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        target = the_forge()
         try:
             result = propose(target, settings, proposal)
         except ProposalError as exc:

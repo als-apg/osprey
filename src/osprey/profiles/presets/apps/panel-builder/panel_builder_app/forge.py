@@ -28,6 +28,8 @@ KIND_ENV = "PANEL_BUILDER_FORGE"
 URL_ENV = "PANEL_BUILDER_FORGE_URL"
 PROJECT_ENV = "PANEL_BUILDER_PROJECT"
 TOKEN_ENV = "PANEL_BUILDER_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
+#: Where a deployment names the variables it hands the container.
+PROFILE_ENV_KEY = "apps.panel-builder.services.panel-builder.env"
 #: GitHub's own address; a GitHub Enterprise server is named with ``URL_ENV``.
 GITHUB_API = "https://api.github.com"
 #: One request's bound, in seconds.
@@ -452,10 +454,18 @@ def from_env(env: Mapping[str, str]) -> Forge:
     token = env.get(TOKEN_ENV, "").strip()
     project = env.get(PROJECT_ENV, "").strip()
     url = env.get(URL_ENV, "").strip()
-    if not kind or not token or not project:
+    unset = [
+        name
+        for name, value in ((KIND_ENV, kind), (PROJECT_ENV, project), (TOKEN_ENV, token))
+        if not value
+    ]
+    if unset:
         raise ForgeNotConfigured(
-            f"proposing a screen is not set up on this deployment: {KIND_ENV}, {TOKEN_ENV} or "
-            f"{PROJECT_ENV} is unset in the application's container"
+            f"sharing a screen is not set up on this deployment: {', '.join(unset)} "
+            f"{'is' if len(unset) == 1 else 'are'} not set. Whoever runs the deployment sets "
+            f"{KIND_ENV} (gitlab or github), {PROJECT_ENV} and {TOKEN_ENV} in its .env, and "
+            f"{URL_ENV} for a GitLab, and names them under "
+            f"{PROFILE_ENV_KEY} in profile.yml"
         )
     if kind == "github":
         return GitHub(url or GITHUB_API, project, token)

@@ -24,6 +24,7 @@ from panel_builder_app import (
     BOUND_ARGUMENTS,
     PROPOSALS_ROUTE,
     PROPOSE_TOOL,
+    forge,
     tools,
 )
 from panel_builder_app.forge import OpenRequest
@@ -116,13 +117,9 @@ def test_the_person_confirms_every_argument_the_proposal_is_made_from() -> None:
 
 
 def test_the_backend_holds_the_forge_token_and_the_terminal_does_not() -> None:
-    [container] = MANIFEST["containers"].values()
-    assert {
-        "PANEL_BUILDER_FORGE",
-        "PANEL_BUILDER_FORGE_URL",
-        "PANEL_BUILDER_PROJECT",
-        "PANEL_BUILDER_TOKEN",
-    } <= set(container["env"])
+    """The deployment hands the forge's variables to the backend's container by name."""
+    assert forge.PROFILE_ENV_KEY == f"apps.{APP_NAME}.services.{APP_NAME}.env"
+    assert list(MANIFEST["containers"]) == [APP_NAME]
     source = (Path(tools.__file__)).read_text()
     assert "PANEL_BUILDER_TOKEN" not in source and "os.environ" not in source
 
@@ -249,6 +246,33 @@ def test_a_silent_backend_or_forge_is_unreachable(
     with pytest.raises(ToolError) as raised:
         propose()
     assert "GitHub refused" in json.loads(str(raised.value))["error_message"]
+
+
+@pytest.mark.usefixtures("approved")
+def test_without_a_forge_both_tools_are_refused_with_the_variables_to_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = Door(client(None, env={}).app)
+    monkeypatch.setattr(tools, "TRANSPORT", httpx.ASGITransport(app=backend))
+    monkeypatch.setattr(tools, "web_terminal_url", lambda: "http://terminal")
+    monkeypatch.setattr(tools, "agent_panel_headers", lambda: {})
+    monkeypatch.setattr(tools, "read_canopy_draft", lambda draft_id: draft())
+    for call in (propose, lambda: asyncio.run(tools.panel_proposals())):
+        with pytest.raises(ApprovalRefused) as raised:
+            call()
+        assert raised.value.reason == "sharing_not_set_up"
+        message = raised.value.message
+        assert message.startswith("sharing a screen is not set up on this deployment: ")
+        assert "PANEL_BUILDER_FORGE, PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN are not set" in (
+            message
+        )
+        assert message.endswith("Nothing was proposed.")
+
+
+def test_the_manifest_declares_no_variable_a_deployment_may_leave_unset() -> None:
+    """A declared name that is unset is reported at every start; sharing is optional."""
+    assert all("env" not in container for container in MANIFEST["containers"].values())
+    assert "not set up" in MANIFEST["tools"]["errors"]["refused"]
 
 
 # ── reading ──────────────────────────────────────────────────────────────────

@@ -40,7 +40,13 @@ PROMPT = (
 #: The operator the recorded terminal names, where a page shows one (a
 #: proposal's author): a placeholder, never the account that happens to record.
 OPERATOR = "alice"
-INIT_SETS = ("apps.panel-builder={}", f"config.deployment.host_identity={OPERATOR}")
+#: The demo preset carries the app; the take names the variables the stand-in
+#: forge is handed to its container by.
+INIT_SETS = (
+    "apps.panel-builder.services.panel-builder.env="
+    "[PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL, PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]",
+    f"config.deployment.host_identity={OPERATOR}",
+)
 PANEL = "canopy"
 
 PENDING = '#operator-container .op-card.op-approval[data-state="pending"]'

@@ -1428,9 +1428,24 @@ services:
     template: osprey.archive
 
 # ── Applications ─────────────────────────────────────────────────────────────
-# Each entry runs the application in apps/<name>/; none is on by default.
-# `osprey app new <name>` copies the scaffold into apps/<name>/ and lists it as
-# apps: {<name>: {}}
+# Each entry runs the application in apps/<name>/. `osprey app new <name>`
+# copies the scaffold into apps/<name>/ and lists it here as <name>: {}.
+#
+# `panel-builder` ships with OSPREY: ask the agent for a CANOPY screen, then
+# ask it to share the draft for the screen library as a merge request or a
+# pull request. The readonly, readwrite and admin tiers show it, as they show
+# the Screens tab; the shared logins in tiers/, which state their own lists,
+# do not. Building a screen needs nothing more. Sharing needs a forge: until
+# one is named, `propose_panel` answers which PANEL_BUILDER_* variables to
+# set. Set them in .env and name them in the entry, in place of its {}:
+#   panel-builder:
+#     services:
+#       panel-builder:
+#         env: [PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL,
+#               PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]
+# Delete the entry to turn the application off.
+apps:
+  panel-builder: {}
 
 # ── Build checks ─────────────────────────────────────────────────────────────
 # `canopy-payload` copies the prebuilt CANOPY payload (the wheels, the viewer,
@@ -2386,12 +2401,12 @@ in `profile.yml`, not the folder name.
 
 | What | Where | In git? | Kept? |
 | --- | --- | --- | --- |
-| Your settings | `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `triggers.yml`, `agent/context/`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/` | yes | yes |
+| Your settings | `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `triggers.yml`, `agent/context/`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/` | yes | yes |
 | Your API keys | `.env` | no | yes |
 | Generated files | `build/` | no | no, safe to delete |
 | The agent's memory and record | `var/agent_data/`, `var/agent_record/` | no | yes |
 
-In full, the first row is: `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `.osprey/`, `triggers.yml`, `agent/context/`, `.env.example`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/`, `.gitignore`, `.env.shared`, `README.md`, `ops/ci-extra.yml`.
+In full, the first row is: `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `.osprey/`, `triggers.yml`, `agent/context/`, `.env.example`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/`, `.gitignore`, `.env.shared`, `README.md`, `ops/ci-extra.yml`.
 
 `build/` is generated from your settings every time you run `osprey build`.
 Deleting it is always safe: no settings, no keys and no agent memory live there.
@@ -3302,7 +3317,11 @@ def lay_preset_applications(preset: str, root: Path) -> None:
         )
 
 
-def exemplar_source_files(*, with_ci: bool = False) -> dict[str, str]:
+#: The entry of ``profile.yml`` that lists the application the preset carries.
+PRESET_APPS_ENTRY = "apps:\n  panel-builder: {}\n"
+
+
+def exemplar_source_files(*, with_ci: bool = False, with_apps: bool = False) -> dict[str, str]:
     """The exemplar's source zone as repo-relative posix path -> final text.
 
     Sentinels are expanded, so this is byte-for-byte what
@@ -3314,13 +3333,20 @@ def exemplar_source_files(*, with_ci: bool = False) -> dict[str, str]:
             are rendered from. The default False is the init-reproducible
             shape — a bare ``osprey init --preset demo`` has no
             coordinates to render a pipeline from, so it emits neither.
+        with_apps: Keep the application the preset lists: its entry in
+            ``profile.yml`` and its directory under ``apps/``, which is what
+            ``osprey init --preset demo`` writes. The default False is the
+            exemplar: the same deployment with that entry deleted, the base a
+            test adds its own application to.
     """
     # A fresh mapping every call: callers edit what they are handed.
-    return dict(_exemplar_source_files_in(with_ci, _presets_root()))
+    return dict(_exemplar_source_files_in(with_ci, with_apps, _presets_root()))
 
 
 @functools.cache
-def _exemplar_source_files_in(with_ci: bool, _presets_dir_key: Path) -> Mapping[str, str]:
+def _exemplar_source_files_in(
+    with_ci: bool, with_apps: bool, _presets_dir_key: Path
+) -> Mapping[str, str]:
     """:func:`exemplar_source_files` once per shape and preset directory.
 
     Everything it reads is this module's constants and installed package
@@ -3332,6 +3358,29 @@ def _exemplar_source_files_in(with_ci: bool, _presets_dir_key: Path) -> Mapping[
         for path, text in _exemplar_source_texts(with_ci=with_ci).items()
     }
     files.update(saved_preset_copy(files))
+    if with_apps:
+        files.update(preset_application_files(EXEMPLAR_PRESET))
+    else:
+        assert files["profile.yml"].count(PRESET_APPS_ENTRY) == 1
+        files["profile.yml"] = files["profile.yml"].replace(PRESET_APPS_ENTRY, "")
+    return files
+
+
+def preset_application_files(preset: str) -> dict[str, str]:
+    """The applications *preset* lists, as ``osprey init`` copies them: ``apps/<name>/...`` -> text.
+
+    Read from the package rather than frozen, as ``providers.yml`` is: it is
+    whatever application tree the installed preset ships.
+    """
+    from osprey.cli.build_profile_presets import _presets_dir, preset_apps
+
+    files: dict[str, str] = {}
+    for name in preset_apps(preset):
+        bundled = _presets_dir() / "apps" / name
+        for path in sorted(bundled.rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                relative = path.relative_to(bundled).as_posix()
+                files[f"apps/{name}/{relative}"] = path.read_text(encoding="utf-8")
     return files
 
 

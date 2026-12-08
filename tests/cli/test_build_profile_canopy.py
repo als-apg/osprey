@@ -491,6 +491,17 @@ def _canopy_enabled(config: Path) -> bool:
     return bool(panels.get("canopy", {}).get("enabled"))
 
 
+def _rendered_canopy_skills(repo: Path) -> list[Path]:
+    """The panel's own skills in any render; an application's skill is not one of them."""
+    from osprey.cli.build_profile_canopy import CANOPY_SKILLS
+
+    return [
+        path
+        for name in CANOPY_SKILLS
+        for path in (repo / "build").glob(f"**/.claude/skills/{name}")
+    ]
+
+
 def test_a_build_naming_no_payload_leaves_the_panel_out_and_says_so_once(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -502,7 +513,7 @@ def test_a_build_naming_no_payload_leaves_the_panel_out_and_says_so_once(
     configs = _rendered_configs(repo)
     assert len(configs) > 1
     assert [c for c in configs if _canopy_enabled(c)] == []
-    assert list((repo / "build").glob("**/.claude/skills/canopy-*")) == []
+    assert _rendered_canopy_skills(repo) == []
 
 
 def test_a_skip_lifecycle_build_leaves_the_panel_out_though_a_payload_is_named(
@@ -515,7 +526,7 @@ def test_a_skip_lifecycle_build_leaves_the_panel_out_though_a_payload_is_named(
     assert result.exit_code == 0, result.output
     assert result.output.count("CANOPY panel off: --skip-lifecycle") == 1
     assert [c for c in _rendered_configs(repo) if _canopy_enabled(c)] == []
-    assert list((repo / "build").glob("**/.claude/skills/canopy-*")) == []
+    assert _rendered_canopy_skills(repo) == []
 
 
 def test_a_skip_lifecycle_build_with_staging_switched_off_keeps_the_panel(

@@ -1243,9 +1243,24 @@ services:
     template: osprey.archive
 
 # ── Applications ─────────────────────────────────────────────────────────────
-# Each entry runs the application in apps/<name>/; none is on by default.
-# `osprey app new <name>` copies the scaffold into apps/<name>/ and lists it as
-# apps: {<name>: {}}
+# Each entry runs the application in apps/<name>/. `osprey app new <name>`
+# copies the scaffold into apps/<name>/ and lists it here as <name>: {}.
+#
+# `panel-builder` ships with OSPREY: ask the agent for a CANOPY screen, then
+# ask it to share the draft for the screen library as a merge request or a
+# pull request. The readonly, readwrite and admin tiers show it, as they show
+# the Screens tab; the shared logins in tiers/, which state their own lists,
+# do not. Building a screen needs nothing more. Sharing needs a forge: until
+# one is named, `propose_panel` answers which PANEL_BUILDER_* variables to
+# set. Set them in .env and name them in the entry, in place of its {}:
+#   panel-builder:
+#     services:
+#       panel-builder:
+#         env: [PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL,
+#               PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]
+# Delete the entry to turn the application off.
+apps:
+  panel-builder: {}
 
 # ── Build checks ─────────────────────────────────────────────────────────────
 # `canopy-payload` copies the prebuilt CANOPY payload (the wheels, the viewer,

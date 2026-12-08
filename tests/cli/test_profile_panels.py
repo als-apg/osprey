@@ -186,24 +186,19 @@ def test_a_login_that_selects_the_roster_shows_it_and_no_other_does(repo: Path) 
     assert shown == {"tiers/admin.yml"}
 
 
-def _add_panel_builder(repo: Path) -> Path:
-    """Give *repo* the bundled panel-builder application, whose panel is door-only."""
-    import shutil
+def _panel_builder_profile(repo: Path) -> Path:
+    """The profile of *repo*, which carries the panel-builder application the demo preset lists.
 
-    import osprey.profiles
-
-    bundled = Path(osprey.profiles.__file__).parent / "presets" / "apps" / "panel-builder"
-    shutil.copytree(bundled, repo / "apps" / "panel-builder")
-    profile_yml = repo / "profile.yml"
-    with profile_yml.open("a", encoding="utf-8") as handle:
-        handle.write("\napps:\n  panel-builder: {}\n")
-    return profile_yml
+    Its panel is door-only.
+    """
+    assert (repo / "apps" / "panel-builder" / "app.yml").is_file()
+    return repo / "profile.yml"
 
 
 def test_a_door_only_application_panel_is_a_door_and_never_a_tab(repo: Path) -> None:
     from osprey.cli.profile_panels import STATE_DOOR
 
-    _add_panel_builder(repo)
+    _panel_builder_profile(repo)
 
     matrix = panel_matrix(repo)
     assert {"id": "panel-builder", "label": "Panel Builder"} in matrix["panels"]
@@ -224,7 +219,7 @@ def test_a_door_only_panel_is_no_default_panel(repo: Path) -> None:
     from osprey.cli.build_profile import resolve_build_profile
     from osprey.cli.build_profile_model import BuildProfileError
 
-    profile_yml = _add_panel_builder(repo)
+    profile_yml = _panel_builder_profile(repo)
     resolve_build_profile(profile_yml, None)
     text = profile_yml.read_text(encoding="utf-8")
     assert "\ndefault_panel:" in text

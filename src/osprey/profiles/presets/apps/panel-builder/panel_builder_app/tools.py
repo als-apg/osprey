@@ -27,7 +27,13 @@ from osprey.apps.sdk import (
     serve_tools,
     web_terminal_url,
 )
-from panel_builder_app import APP_NAME, APPROVED_FIELD, PROPOSALS_ROUTE, PROPOSE_TOOL
+from panel_builder_app import (
+    APP_NAME,
+    APPROVED_FIELD,
+    NOT_SET_UP_STATUS,
+    PROPOSALS_ROUTE,
+    PROPOSE_TOOL,
+)
 from panel_builder_app.proposal import MAX_PARTS, find_writes, referred_draft
 
 if TYPE_CHECKING:
@@ -35,6 +41,8 @@ if TYPE_CHECKING:
 
 #: A panel call's bound, in seconds: one proposal is a handful of forge requests.
 TIMEOUT_S = 120.0
+#: The reason a call is refused with when the deployment names no forge.
+NOT_SET_UP = "sharing_not_set_up"
 #: The transport panel calls go over; ``None`` is the network. Tests route it to the backend.
 TRANSPORT: httpx.AsyncBaseTransport | None = None
 
@@ -55,6 +63,8 @@ async def _panel_call(method: str, route: str, body: dict[str, Any] | None = Non
             response = await client.request(method, url, headers=agent_panel_headers(), json=body)
     except httpx.HTTPError as exc:
         make_error("unreachable", f"{route} could not be reached: {type(exc).__name__}")
+    if response.status_code == NOT_SET_UP_STATUS:
+        raise ApprovalRefused(NOT_SET_UP, f"{_detail(response)}. Nothing was proposed.")
     if response.status_code in (502, 503) or response.status_code >= 504:
         make_error("unreachable", f"{route} answered {response.status_code}: {_detail(response)}")
     if response.is_error:

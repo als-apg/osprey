@@ -14,7 +14,7 @@ from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
 
 pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
 from fastapi.testclient import TestClient
-from panel_builder_app import DRAFTS_ROUTE, PROPOSALS_ROUTE, forge, server
+from panel_builder_app import DRAFTS_ROUTE, NOT_SET_UP_STATUS, PROPOSALS_ROUTE, forge, server
 from panel_builder_app.forge import OpenRequest
 
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
@@ -183,12 +183,27 @@ def test_a_forge_refusal_is_a_502_and_carries_no_token() -> None:
     assert TOKEN not in answer.text
 
 
-def test_without_a_token_proposing_says_it_is_not_set_up() -> None:
+def test_without_a_forge_proposing_names_the_variables_to_set() -> None:
     api = client(None, env={})
-    answer = api.post(PROPOSALS_ROUTE, json=body(), headers=HEADERS)
-    assert answer.status_code == 503
-    assert "not set up" in answer.json()["detail"]
+    for answer in (
+        api.post(PROPOSALS_ROUTE, json=body(), headers=HEADERS),
+        # Said before the draft is looked at: a wrong area is not the news here.
+        api.post(PROPOSALS_ROUTE, json=body(area="../ops"), headers=HEADERS),
+        api.get(PROPOSALS_ROUTE, headers=HEADERS),
+    ):
+        assert answer.status_code == NOT_SET_UP_STATUS == 501
+        detail = answer.json()["detail"]
+        assert "not set up" in detail
+        for name in ("PANEL_BUILDER_FORGE", "PANEL_BUILDER_PROJECT", "PANEL_BUILDER_TOKEN"):
+            assert name in detail
+        assert "apps.panel-builder.services.panel-builder.env" in detail
     assert api.get("/health").json()["forge_configured"] is False
+
+
+def test_a_forge_missing_one_variable_names_that_one() -> None:
+    api = client(None, env={k: v for k, v in ENV.items() if k != "PANEL_BUILDER_TOKEN"})
+    detail = api.get(PROPOSALS_ROUTE, headers=HEADERS).json()["detail"]
+    assert "not set up on this deployment: PANEL_BUILDER_TOKEN is not set" in detail
 
 
 def test_health_says_where_proposals_go_and_never_the_token(project: FakeForge) -> None:
@@ -446,13 +461,11 @@ def test_no_draft_in_review_is_an_empty_list_with_the_hint(project: FakeForge) -
     }
 
 
-def test_a_forge_that_is_not_set_up_says_so_on_every_draft() -> None:
+def test_without_a_forge_every_draft_stays_a_plain_draft() -> None:
+    """No item and no sentence: the viewer shows each row as the draft it is."""
     answer = client(None, env={}).get(DRAFTS_ROUTE, headers=HEADERS)
     assert answer.status_code == 200
-    assert answer.json() == {
-        "items": [],
-        "draftSummary": "Proposing a screen is not set up on this deployment.",
-    }
+    assert answer.json() == {"items": []}
 
 
 def test_a_forge_that_does_not_answer_says_so_and_no_token(project: FakeForge) -> None:
@@ -473,7 +486,7 @@ def test_the_drafts_route_is_refused_without_a_credential(project: FakeForge) ->
 
 
 def test_the_old_section_route_is_gone(project: FakeForge) -> None:
-    assert client(project).get("/sections/panel-builder", headers=HEADERS).status_code == 404
+    assert client(project).get("/sections/proposals", headers=HEADERS).status_code == 404
 
 
 def test_the_manifest_names_the_drafts_route_as_an_annotation() -> None:
