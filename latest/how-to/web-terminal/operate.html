@@ -825,15 +825,19 @@ that you attach but never send is deleted after 24 hours.</p>
 <p>The chip shows which machine the agent writes to and whether it may. It sits
 in the sidebar and answers, at a glance, the question every write depends on:
 <em>if the agent writes now, which machine does it land on, and may it?</em></p>
-<p>It is one row: an icon with the machine’s dot, the machine’s name, the write
-state, a dot for the health of the deployment’s services, and an arrow. It
-reads like this:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>⌖ Rehearsal  writes asked  •  ⇕
+<p>It is one row: an icon for the machine, the machine’s name, the write state
+with the machine’s dot before it, and an arrow. It reads like this:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>⌖ Rehearsal  • asked  ⇕
 </pre></div>
 </div>
 <p>Put the pointer on the chip to see the same facts as one sentence, for
-example <em>Control system: Rehearsal, writes asked</em>. Put the pointer on the small
-health dot to see the health of the services.</p>
+example <em>Control system: Rehearsal, writes asked</em>.</p>
+<p>When programs wait for your approval (see
+<a class="reference internal" href="#web-terminal-approve-program"><span class="std std-ref">Approve a program’s writes</span></a>), a number on the corner of the icon
+shows how many. The row gets a second line, for example <em>2 write requests
+waiting · Review</em>, and an accent outline. The number stays on the icon when
+the sidebar shows icons only. With no request, the row has no number and no
+second line.</p>
 <p>The first part names the machine this deployment stands on, by what it <strong>is</strong>:</p>
 <ul class="simple">
 <li><p><strong>Live</strong> — the facility’s own. Writes move hardware.</p></li>
@@ -907,12 +911,20 @@ a program authorization of yours is in force.</p>
 for a <strong>write authorization</strong>: these channels, inside these ranges, this many
 writes, until this time. To approve a request that names your login:</p>
 <ol class="arabic">
-<li><p>Click the chip. The request appears in the popover under <strong>Programs</strong>, with
-<strong>Review</strong>.</p></li>
-<li><p>Click <strong>Review</strong>.</p>
-<p>While the current values are read, the request line says
-<em>reading values…</em> in place of <strong>Review</strong>; a machine that does not answer
-within a few seconds leaves them <em>not read</em>. The card then shows:</p>
+<li><p>Open the review dialog. Use one of these:</p>
+<ul class="simple">
+<li><p>Click the second line of the chip, <em>N write requests waiting · Review</em>.</p></li>
+<li><p>Click the number on the chip’s icon.</p></li>
+<li><p>Click the chip, then click <strong>Review</strong> beside the request under
+<strong>Programs</strong>.</p></li>
+</ul>
+<p>A panel can also open the dialog on a request that its program made.</p>
+</li>
+<li><p>Select the request in the list on the left. Each request shows its label,
+its number of channels and writes, and the time until it expires.</p>
+<p>The right side shows the selected request. While the current values are
+read, it says <em>Reading current values</em>. A machine that does not answer
+within a few seconds leaves them <em>not read</em>. The request then shows:</p>
 <ul class="simple">
 <li><p>every channel with the range asked for, the limits-database bound it sits
 inside, and its current value;</p></li>
@@ -922,19 +934,32 @@ expiry, the lease the program renews while it runs, the program (holder)
 and the run’s label;</p></li>
 <li><p>that a write the limits refuse still costs its step.</p></li>
 </ul>
+<p>The bottom of the dialog says in one sentence what an approval lets the
+program do.</p>
 </li>
-<li><p>Click <strong>Approve</strong> to issue the authorization.</p>
+<li><p>Click <strong>Approve</strong> to issue the authorization, or <strong>Decline</strong> to refuse it.</p>
 <p>Approving is the confirmation for every write the run makes inside it,
 even when your tier is <em>asked</em>: the program’s writes are not prompted one
 by one. Once approved, the machine’s word reads <strong>· program</strong> after it.
 The authorization is listed under <strong>Programs</strong> with its steps used of its
 total, when it ends (the time left; hover for the exact time) and
 <strong>Revoke</strong>.</p>
+<p>Declining removes the request from the list. The program stops its wait at
+once with <code class="docutils literal notranslate"><span class="pre">auth_revoked</span></code> (<em>Declined by</em> your login), and does not wait
+until the request expires. A declined request cannot be approved later;
+the program must ask again.</p>
+<p>After an answer to the last waiting request, the dialog closes and a short
+notice at the control-target row names the answer. While other requests
+wait, the dialog stays open and no request is selected. The right side
+tells you what occurred. To answer the next request, select it in the
+list. This also occurs when the selected request leaves the list before
+you answer it.</p>
 </li>
+<li><p>Press Escape or click <strong>Close</strong> to close the dialog without an answer.</p></li>
 </ol>
 <p>What can go wrong:</p>
 <ul class="simple">
-<li><p><strong>Approve</strong> is refused, with the reason on the card, when any of these
+<li><p><strong>Approve</strong> is refused, with the reason in the dialog, when any of these
 holds:</p>
 <ul>
 <li><p>your tier is <code class="docutils literal notranslate"><span class="pre">never</span></code> or cannot be read;</p></li>
@@ -951,6 +976,10 @@ approval refuses to overlap it. It has no <strong>Revoke</strong>: moving the ma
 switch off <em>allowed</em> ends it.</p></li>
 <li><p><strong>Revoke</strong> on an authorization that had already ended says
 <em>Already stopped</em>.</p></li>
+<li><p><strong>Decline</strong> is refused only for a request that already has an answer, that
+names another login, or that names a machine that this deployment does not
+configure. Your tier and the locks do not refuse it: a decline allows no
+write.</p></li>
 </ul>
 <p>An authorization ends when its steps are used, at its expiry, when the
 program stops renewing its lease, or at a stop. One whose steps are used or
