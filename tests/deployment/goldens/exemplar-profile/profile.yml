@@ -260,9 +260,6 @@ config:
   # `allowed`, each login's own write switch for each machine decides the next
   # write, so allowing writes arms no machine by itself.
   control_system.writes: allowed
-  # Extra tools the kill switch refuses while writes are off. Framework write
-  # tools are covered automatically; list your own servers' write tools here.
-  # control_system.write_tools: [mcp__my_server__dangerous_write]
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
   # control_system.target_display_names.live: Live

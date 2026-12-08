@@ -1812,7 +1812,7 @@ def _profile_composed_layers(
     except Exception:
         return _UnreadableRender(build_profile, str(app_file), None)
     try:
-        composed = render_document(host, dict(app_raw), build_profile, layer_path=app_file)
+        composed = render_document(host, dict(app_raw), build_profile)
     except BuildProfileError as refusal:
         # The files read; the composition refused the login, and says why. That
         # reason is the instruction, so it travels instead of "cannot be read".
@@ -2631,18 +2631,10 @@ def _layer_writes(layer: Any) -> str | None:
     """The ``control_system.writes`` one config layer states, read as the build reads it.
 
     ``never``, ``asked`` or ``allowed``, the words the parse admits: the tier
-    key's value when the layer spells it (any spelling, later wins);
-    else what the layer's retired ``writes_enabled`` leaves amount to — the
-    rewrite the normalizer applies to every parsed document, applied here too
-    because a layer this module reads may be a raw mapping; else ``None``, a
-    layer that says nothing about the posture.
+    key's value when the layer spells it (any spelling, later wins); else
+    ``None``, a layer that says nothing about the posture.
     """
-    from osprey.cli.build_profile_document import retired_write_answer
-
-    leaves = _config_leaves(layer)
-    if WRITES_KEY in leaves:
-        return cast(str | None, leaves[WRITES_KEY])
-    return retired_write_answer(as_dict(layer))
+    return cast(str | None, _config_leaves(layer).get(WRITES_KEY))
 
 
 def _check_readonly_tier_inherits_writes(
@@ -4959,32 +4951,28 @@ def _check_notice_docs(root: dict[str, Any], web_terminals: dict[str, Any]) -> l
     return findings
 
 
+#: The retired spelling of a landing section's ``type: shared``.
+_RETIRED_SHARED_GROUP_TYPE = "apps"
+
+
 def _check_landing_group_types(web_terminals: dict[str, Any]) -> list[Finding]:
-    """A ``type: apps`` landing section is the retired spelling of ``type: shared``.
-
-    Read as ``type: shared`` until the roster window closes, with one warning
-    naming the rewrite; ``osprey init --revalidate`` makes it.
-    """
-    from osprey.cli.build_profile_load import RETIRED_ROSTER_KEYS_REFUSED_FROM
-    from osprey.deployment.web_terminals.render import RETIRED_SHARED_GROUP_TYPE
-
+    """Refuse a ``type: apps`` landing section, the retired spelling of ``type: shared``."""
     groups = as_dict(web_terminals.get("landing")).get("groups")
     if not isinstance(groups, list):
         return []
     return [
         Finding(
-            severity="warn",
+            severity="error",
             code="web_terminals.retired_landing_group_type",
             message=(
                 f"modules.web_terminals.landing.groups[{i}] spells `type: "
-                f"{RETIRED_SHARED_GROUP_TYPE}`, which is read as `type: shared` (the shared "
-                "logins section); `type: apps` is deprecated and refused in "
-                f"{RETIRED_ROSTER_KEYS_REFUSED_FROM}. To rewrite it, run "
-                "`osprey init --revalidate`"
+                f"{_RETIRED_SHARED_GROUP_TYPE}`, which is retired; the shared logins "
+                "section is spelled `type: shared`. Run `osprey init --revalidate` to "
+                "rewrite it."
             ),
         )
         for i, entry in enumerate(groups)
-        if isinstance(entry, dict) and entry.get("type") == RETIRED_SHARED_GROUP_TYPE
+        if isinstance(entry, dict) and entry.get("type") == _RETIRED_SHARED_GROUP_TYPE
     ]
 
 

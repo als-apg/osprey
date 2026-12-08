@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from osprey.cli.build_profile_load import _parse_profile
-from osprey.cli.build_profile_merge import merge_layer_delta
+from osprey.cli.build_profile_merge import _deep_merge
 from osprey.cli.build_profile_resolve import apply_cli_edits
 from osprey.repo_layout import display_path
 from osprey_facility.errors import FacilityBuildError
@@ -81,7 +81,7 @@ def test_a_layer_delta_stating_the_key_is_refused_when_merged() -> None:
     root = {"config": {"control_system.limits_checking.enabled": True}}
     delta = {"config": {WIDE: "data/render_limits.json"}}
 
-    assert _refusal(merge_layer_delta(root, delta)) == _line(WIDE)
+    assert _refusal(_deep_merge(root, delta)) == _line(WIDE)
 
 
 def test_a_set_edit_stating_the_key_is_refused() -> None:

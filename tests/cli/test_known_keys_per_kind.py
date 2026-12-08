@@ -30,7 +30,7 @@ from osprey.cli.build_profile_load import (
     reject_unknown_kind_keys,
 )
 from osprey.cli.profile_root import ProfileKind
-from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
+from osprey.utils.workspace import LAYER_DIR_KINDS
 from osprey_connectors.errors import BuildProfileError
 
 _DEPLOYMENT_KEYS = frozenset(
@@ -160,16 +160,7 @@ def test_a_retired_preset_key_keeps_its_own_message_in_a_layer() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("dirname", "kind_word"),
-    [
-        ("tiers", "tier"),
-        *(
-            (retired, LAYER_DIR_KINDS[successor])
-            for retired, successor in RETIRED_LAYER_DIRS.items()
-        ),
-    ],
-)
+@pytest.mark.parametrize(("dirname", "kind_word"), list(LAYER_DIR_KINDS.items()))
 def test_the_loader_refuses_a_deployment_key_in_a_layer(
     tmp_path: Path, dirname: str, kind_word: str
 ) -> None:
@@ -204,7 +195,7 @@ def test_the_loader_accepts_a_tier_that_only_adds(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     layer = _write_yaml(
         repo / "tiers" / "rw.yml",
-        {"name": "rw", "config": {"control_system.writes_enabled": True}},
+        {"name": "rw", "config": {"control_system.writes": "allowed"}},
     )
 
     loaded = load_profile_document(layer)

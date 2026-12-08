@@ -1036,9 +1036,8 @@ def built_project(tmp_path_factory):
 def _render(built_project, tmp_path, *, writes: str):
     """Render a demo project's hook_config and deny at ``writes``.
 
-    The project is a copy of ``built_project``. The servers are a declaring
-    facility server, a list-less writes_check one (with and without approval)
-    and Bluesky; the project also appends a ``control_system.write_tools``
+    The project is a copy of ``built_project``. The servers are two declaring
+    facility servers (one with approval beside its list) and Bluesky; the project also appends a ``control_system.write_tools``
     entry. Returns the paths of config.yml and of the rendered hook_config.json
     and settings.json.
     """
@@ -1098,7 +1097,7 @@ def test_the_compared_set_matches_the_rendered_kill_switch(
 
     assert "mcp__controls__channel_write" in tools
     assert "mcp__plc__set_value" in tools
-    assert "mcp__sitectl" in tools and "mcp__rawctl" in tools
+    assert "mcp__sitectl__set_point" in tools
     # Mixed tools and the project's write_tools entry never count.
     assert "mcp__plc__get_value" not in tools
     assert not set(tools) & set(ctx["mixed_read_write_tools"])

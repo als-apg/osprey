@@ -286,20 +286,6 @@ def test_a_custom_servers_ask_tools_are_denied_and_its_reads_are_not():
     assert "mcp__sitecam__snapshot" not in denied
 
 
-def test_a_custom_writes_check_server_is_denied_whole():
-    custom = {
-        "sitectl": {
-            "command": "node",
-            "args": ["sitectl.js"],
-            "hooks": {"pre_tool_use": ["writes_check"]},
-        }
-    }
-
-    denied = plan_mode_denied_tools(_resolve(custom), [])
-
-    assert "mcp__sitectl__.*" in denied
-
-
 def test_a_disabled_server_contributes_nothing():
     servers = _resolve({"bluesky": {"enabled": False}})
     bluesky = _by_name(servers)["bluesky"]

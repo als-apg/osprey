@@ -251,7 +251,7 @@ def _declared_write_tools(name: str, spec: dict, perms: dict) -> list[str]:
 
     Uses the registry's own classifier, so the headless block names exactly the
     tools the render's per-tool writes-check rules gate: the declared tools plus
-    the warning window (undeclared asked or destructive-named tools). A
+    the undeclared asked or destructive-named tools. A
     declaring server's other tools stay callable. A list that cannot be read,
     or one combined with the whole-server ``writes_check`` preset (a spec the
     registry refuses), fails closed with a server-level ``mcp__<name>``.

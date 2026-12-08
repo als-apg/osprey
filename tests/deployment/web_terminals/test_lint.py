@@ -4714,9 +4714,6 @@ def test_lint_write_hole_skips_an_authored_word_that_is_not_never(tmp_path, monk
         pytest.param(({WRITES_KEY: "asked"}, {}), True, id="silent-layer-inherits"),
         pytest.param(({WRITES_KEY: True},), False, id="raw-non-string-is-never"),
         pytest.param(({WRITES_KEY: "on"},), False, id="retired-word-is-never"),
-        pytest.param(
-            ({"control_system.writes_enabled": True},), True, id="retired-leaf-reads-allowed"
-        ),
     ],
 )
 def test_layers_allow_writes_reads_the_resolved_word(layers, expected) -> None:
@@ -5756,10 +5753,10 @@ def test_lint_control_identity_shipped_preset_reports_nothing() -> None:
 _LIVE_WRITER_CODE = "web_terminals.live_writer_without_control_identity"
 
 # A render that writes to the facility's real machine: `live` is the baseline
-# and its own block arms writes.
+# and the tier arms writes.
 _LIVE_WRITER_DELTA = {
     "control_system.type": "epics",
-    "control_system.connector.epics.writes_enabled": True,
+    "control_system.writes": "allowed",
 }
 
 
@@ -5799,11 +5796,11 @@ def test_lint_live_writer_without_control_identity_is_a_warn(tmp_path) -> None:
     assert "control_identity" in findings[0].message
 
 
-def test_lint_live_writer_inheriting_the_global_flag_is_a_warn(tmp_path) -> None:
-    """A live type with no per-type block inherits the flat key, and is armed."""
+def test_lint_live_writer_armed_by_a_nested_tier_key_is_a_warn(tmp_path) -> None:
+    """The tier key spelled inside a ``control_system:`` block arms `live` too."""
     # Arrange
     config = _live_writer_config(
-        tmp_path, {"control_system.type": "epics", "control_system.writes_enabled": True}
+        tmp_path, {"control_system": {"type": "epics", "writes": "allowed"}}
     )
 
     # Act
@@ -5865,9 +5862,7 @@ def test_lint_live_writer_rule_reads_a_rendered_render(tmp_path) -> None:
     render_dir = tmp_path / "build" / "ca-tier"
     render_dir.mkdir(parents=True)
     (render_dir / "config.yml").write_text(
-        yaml.safe_dump(
-            {"control_system": {"type": "epics", "connector": {"epics": {"writes_enabled": True}}}}
-        )
+        yaml.safe_dump({"control_system": {"type": "epics", "writes": "allowed"}})
     )
     config = _auth_config({"method": "password"})
     web_terminals = config["modules"]["web_terminals"]
@@ -5893,7 +5888,7 @@ def test_lint_walled_mock_deployment_armed_for_writes_reports_nothing(tmp_path) 
         {
             "control_system.type": "virtual_accelerator",
             "control_system.connector.virtual_accelerator.serving": "in_process",
-            "control_system.writes_enabled": True,
+            "control_system.writes": "allowed",
         },
     )
 
@@ -5902,26 +5897,6 @@ def test_lint_walled_mock_deployment_armed_for_writes_reports_nothing(tmp_path) 
 
     # Assert
     assert _live_writer_findings(findings) == []
-
-
-def test_lint_live_type_pinned_off_under_an_armed_flat_key_is_a_live_writer(tmp_path) -> None:
-    """The tier is target-blind (PR-3): any literal `true` rewrites to `allowed`,
-    and an `allowed` tier may write to `live` whatever its type's retired leaf says."""
-    # Arrange
-    config = _live_writer_config(
-        tmp_path,
-        {
-            "control_system.type": "epics",
-            "control_system.writes_enabled": True,
-            "control_system.connector.epics.writes_enabled": False,
-        },
-    )
-
-    # Act
-    findings = lint_profile_config(config, profile_root=tmp_path)
-
-    # Assert
-    assert [f.severity for f in _live_writer_findings(findings)] == ["warn"], findings
 
 
 @pytest.mark.parametrize("auth", [{"method": "none"}, {"method": "token"}])

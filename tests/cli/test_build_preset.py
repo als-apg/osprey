@@ -37,7 +37,6 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
 from tests._preset_data import bundle_source_root
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
 from tests.cli._lifecycle_build import invoke_build
 
 
@@ -1221,7 +1220,7 @@ def test_layer_delta_build_resolves_from_the_profile_root(tmp_path: Path) -> Non
 
 
 def test_render_exclusion_keeps_the_artifact_out_of_the_built_project(tmp_path: Path) -> None:
-    """FR-10: an excluded convention artifact must not reach the project at all.
+    """FR-10: an artifact a login leaves out must not reach its project at all.
 
     Copying it anyway is worse than a no-op: the file shadows the framework's
     own version of that artifact, and the build then registers it as user-owned,
@@ -1236,62 +1235,42 @@ def test_render_exclusion_keeps_the_artifact_out_of_the_built_project(tmp_path: 
     (`_apply_conventions(excluded=...)`) were each green in their own unit
     tests while the record between them was dropped — so only a test that
     crosses the seam can catch it.
-
-    A nested artifact is excluded alongside the flat one because the exclusion
-    vocabulary keeps the full path below the convention destination
-    (`commands/osprey/scan`, not `commands/scan`): a basename rule would pass
-    the flat case and silently miss the namespaced one.
     """
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
+    (root / "tiers").mkdir(parents=True)
     (root / "agent" / "agents").mkdir(parents=True)
-    (root / "agent" / "commands" / "osprey").mkdir(parents=True)
     shutil.copytree(bundle_source_root("hello_world"), root, dirs_exist_ok=True)
     (root / "agent" / "agents" / "orbit-writer.md").write_text(
         "---\nname: orbit-writer\ndescription: profile-shipped agent\n---\n\nBody.\n"
-    )
-    (root / "agent" / "commands" / "osprey" / "scan.md").write_text(
-        "---\ndescription: profile-shipped namespaced command\n---\n\nBody.\n"
     )
     (root / "profile.yml").write_text(
         "name: RootProfile\nproject_name: prof\nextends: hello-world\nprovider: anthropic\n"
         "model: claude-sonnet-5\nagents: [agents/orbit-writer]\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\n"
-        "exclude:\n"
-        "  agents:\n"
-        "    - agents/orbit-writer\n"
-        "  commands:\n"
-        "    - commands/osprey/scan\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nagents: []\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output
 
     project = _render_project(root, "narrow")
     assert not (project / ".claude" / "agents" / "orbit-writer.md").exists()
-    assert not (project / ".claude" / "commands" / "osprey" / "scan.md").exists()
     # Absence from the project is only half of it: the original defect also
     # REGISTERED the copied artifact as user-owned, freezing the shadow against
     # regen. A test that checked only the file would miss that half.
     user_owned = _config_yaml(project).get("scaffold", {}).get("user_owned", []) or []
     assert not any("orbit-writer" in str(entry) for entry in user_owned), user_owned
-    assert not any("scan" in str(entry) for entry in user_owned), user_owned
 
     # Control: the deployment's own render, from the SAME build, does ship it —
     # so the assertions above cannot pass just because the artifact never
     # applied. One build produces both, which is what makes this a control.
     wide = root / "build"
     assert (wide / ".claude" / "agents" / "orbit-writer.md").is_file()
-    assert (wide / ".claude" / "commands" / "osprey" / "scan.md").is_file()
     wide_owned = [str(entry) for entry in _config_yaml(wide)["scaffold"]["user_owned"]]
     assert "agents/orbit-writer" in wide_owned, wide_owned
-    assert "commands/osprey/scan" in wide_owned, wide_owned
 
 
 def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: Path) -> None:
-    """``exclude: web_panels:`` must reach the render, not just the selection.
+    """A login's ``web_panels`` must reach the render, not just the selection.
 
     The web terminal reads its tab strip from ``web.panels.<id>`` alone. A
     render subtracts a tab from ``web_panels``, but every ``config:`` fact
@@ -1307,7 +1286,7 @@ def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: 
     from osprey.profiles.web_panels import UNIVERSAL_PANELS
 
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
+    (root / "tiers").mkdir(parents=True)
     _facility_data(root, "demo")
     (root / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
@@ -1323,9 +1302,7 @@ def test_render_exclusion_of_a_panel_switches_its_inherited_block_off(tmp_path: 
         "  web.panels.grafana.label: GRAFANA\n"
         "  web.panels.grafana.url: http://grafana.local:3000\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\nexclude:\n  web_panels:\n    - system-health\n    - grafana\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nweb_panels: [okf]\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output
@@ -1363,7 +1340,7 @@ def test_a_dotted_panel_id_is_projected_into_its_own_block(tmp_path: Path) -> No
     from osprey.interfaces.web_terminal.app import _load_panel_config
 
     root = tmp_path / "prof"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
+    (root / "tiers").mkdir(parents=True)
     _facility_data(root, "demo")
     (root / repo_layout.entry("facility").path / "knowledge").mkdir(parents=True, exist_ok=True)
     (root / "profile.yml").write_text(
@@ -1380,9 +1357,7 @@ def test_a_dotted_panel_id_is_projected_into_its_own_block(tmp_path: Path) -> No
         "      label: BEAM\n"
         "      url: http://beam.local:9000\n"
     )
-    (root / RETIRED_LAYER_DIRNAME / "narrow.yml").write_text(
-        "name: Narrow\nexclude:\n  web_panels:\n    - beam.viewer\n"
-    )
+    (root / "tiers" / "narrow.yml").write_text("name: Narrow\nlists: own\nweb_panels: [okf]\n")
 
     result = _render_from(str(root / "profile.yml"))
     assert result.exit_code == 0, result.output
