@@ -1,0 +1,951 @@
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Build a Screen by Chat &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script src="../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+
+    <script src="../../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=30646c52"></script>
+    <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'how-to/apps/build-a-screen-by-chat';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.16.1';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/how-to/apps/build-a-screen-by-chat.html" />
+    <link rel="icon" href="../../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+    <link rel="next" title="Architecture" href="../../architecture/index.html" />
+    <link rel="prev" title="Lattice" href="lattice.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 08, 2026"/>
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item">
+<nav class="bd-docs-nav bd-links"
+     aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
+  <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/compose-templates.html">Compose Templates and Images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/networking.html">Network Binding and Security</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/env-chain.html">Environment Variables (the <code class="docutils literal notranslate"><span class="pre">.env</span></code> chain)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/project-image.html">The Project Image</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../llm-providers/index.html">LLM Providers</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../llm-providers/configure-providers.html">Configure LLM Providers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
+</ul>
+</details></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../web-terminal/index.html">Web Terminal</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/operate.html">Run the Web Terminal</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/theming.html">Theming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/panels.html">Panels</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/notebooks.html">Notebooks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/canopy.html">CANOPY</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/canopy-library.html">Share CANOPY Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../web-terminal/send-feedback.html">Send and Retrieve Feedback</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../web-terminal/multi-user/index.html">Multi-User Support</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../web-terminal/multi-user/tiers.html">Privilege Tiers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../web-terminal/multi-user/login.html">Require a Login</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../agent-interfaces/index.html">Agent Interfaces</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../agent-interfaces/cli-agent.html">Run the Agent from the Command Line</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../agent-interfaces/event-dispatch.html">Event Dispatch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../agent-interfaces/add-mcp-server.html">Add an MCP Server</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../agent-interfaces/chat-bridges/index.html">Chat Bridges</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../agent-interfaces/chat-bridges/nextcloud-talk.html">Nextcloud Talk</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../agent-interfaces/chat-bridges/google-chat.html">Google Chat</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../agent-interfaces/chat-bridges/microsoft-teams.html">Microsoft Teams</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../agent-interfaces/chat-bridges/slack.html">Slack</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../control-systems/index.html">Control Systems</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../control-systems/use-connectors.html">Use Connectors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../control-systems/use-connectors-standalone.html">Use the Connectors Without the Framework</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../control-systems/use-virtual-accelerator.html">Use the Virtual Accelerator</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="../control-systems/machine-repository.html">Serve the Virtual Accelerator from a Machine Repository</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2"><a class="reference internal" href="../control-systems/switch-control-target.html">Switch the Control Target at Run Time</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../control-systems/phoebus-bridge.html">Connect the Agent to Phoebus Displays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../control-systems/code-review.html">Review the Agent’s Code</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="../safety-watchdogs.html">Safety Watchdogs</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../health-and-monitoring/index.html">Health and Monitoring</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../health-and-monitoring/configure-health-checks.html">Configure Health Checks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../health-and-monitoring/agent-record.html">The Agent Record</a></li>
+</ul>
+</details></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Facility</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../describe-your-facility.html">Describe Your Facility</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../import-mml-export.html">Import a MATLAB Middle Layer export</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="../use-channel-finder.html">Channel Finder</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../facility-knowledge/index.html">Facility Knowledge</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../facility-knowledge/facility-rules.html">Facility Rules</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../facility-knowledge/okf-bundle.html">The OKF Bundle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../facility-knowledge/use-facility-graph.html">Search the Facility Graph</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../ariel/index.html">ARIEL Logbook Search</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../ariel/data-ingestion.html">Data Ingestion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../ariel/search-modes.html">Search Modes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../ariel/web-interface.html">Web Interface</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../ariel/search-sidecar.html">The Search Sidecar (<code class="docutils literal notranslate"><span class="pre">qmd</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../ariel/picture-search.html">Picture Captions and Picture Search</a></li>
+</ul>
+</details></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Integrations</span></p>
+<ul class="current nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../pyaml/index.html">Python Accelerator Middle Layer (pyAML)</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../bluesky/index.html">Bluesky Integration</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../bluesky/run-first-plan.html">Run Your First Plan</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../bluesky/queue.html">Plans and the Queue</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../bluesky/write-plans.html">Write Your Own Plans</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 current active has-children"><a class="reference internal" href="index.html">OSPREY Apps</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="build-your-own-app.html">Build Your Own App</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lattice.html">Lattice</a></li>
+<li class="toctree-l2 current active"><a class="current reference internal" href="#">Build a Screen by Chat</a></li>
+</ul>
+</details></li>
+</ul>
+</div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-home"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../index.html" class="nav-link">How-To Guides</a></li>
+    
+    
+    <li class="breadcrumb-item"><a href="index.html" class="nav-link">Build Your Own OSPREY Apps</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Build a Screen by Chat</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="build-a-screen-by-chat">
+<span id="how-to-screen-by-chat"></span><h1>Build a Screen by Chat<a class="headerlink" href="#build-a-screen-by-chat" title="Link to this heading">#</a></h1>
+<p>You do not need to know a screen editor to get a screen of your own. Say what
+you want to see, and the agent finds the channels, builds a CANOPY screen and
+shows it to you in the Screens tab, reading the machine. When it is worth
+keeping for everyone, ask the agent to share it: a maintainer reviews it and
+adds it to the deployment’s screen library.</p>
+<p>Building works on every login that shows the Screens tab. Sharing by chat is
+the bundled <code class="docutils literal notranslate"><span class="pre">panel-builder</span></code> app. The demo preset carries it, and it shares
+once the deployment names a forge; <a class="reference internal" href="#set-up-sharing">Set up sharing</a> says how.</p>
+<div class="osprey-demo">
+  <video id="panel-proposal-demo" preload="metadata" muted loop playsinline controls
+         poster="../../_static/demo/panel-proposal-light-poster.jpg"
+         aria-label="Demo video of a screen built by chat and shared for the library"
+         aria-describedby="panel-proposal-demo-note">
+    <source src="../../_static/demo/panel-proposal-light.mp4" type="video/mp4">
+    <img src="../../_static/demo/panel-proposal-light-poster.jpg"
+         alt="The Screens tab showing the built screen, its row under Drafts marked in review, beside the chat that proposed it.">
+  </video>
+  <p class="osprey-demo-note" id="panel-proposal-demo-note">
+    The operator asks for a screen and for it to be shared with everyone. Draft edits are allowed once
+    for the session, and the new draft is opened from the Drafts section of the Screens
+    tab. Sharing asks again, and the draft's row then says it is in review and
+    where in the library it will go. One unedited session; the agent's working time is sped up (marked
+    ⏩&nbsp;with its factor), and the clock in the corner shows the real elapsed time. The
+    forge in the recording is a stand-in that runs beside the recorder and speaks GitLab's
+    API; the app and the agent are the shipped ones.
+  </p>
+  <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
+    <span>Speed</span>
+    <button type="button" data-rate="1">1×</button>
+    <button type="button" data-rate="1.5">1.5×</button>
+    <button type="button" data-rate="2">2×</button>
+    <button type="button" data-rate="3">3×</button>
+  </div>
+</div>
+<script src="../../_static/js/doc-video.js"></script><section id="ask-for-a-screen">
+<h2>Ask for a screen<a class="headerlink" href="#ask-for-a-screen" title="Link to this heading">#</a></h2>
+<p>Describe the screen in your own words, as in the recording: <em>build a screen
+named beam-status with two large readouts, the storage ring beam current and
+the beam lifetime</em>. Name the things, not the channel addresses; the agent
+looks those up.</p>
+<p>The first time the agent edits your drafts it asks, and you can allow draft
+edits for the rest of the chat session. The new screen then appears under
+<em>Drafts</em> at the top of the Screens tab’s sidebar. Open it there and watch: the
+agent checks the screen, looks at it in the light and the dark theme, and
+fixes what does not fit. Ask for changes the same way, in plain words.</p>
+<p>A draft stays a draft, in the drafts of the login you built it on, until you
+share it.</p>
+</section>
+<section id="share-it-with-everyone">
+<h2>Share it with everyone<a class="headerlink" href="#share-it-with-everyone" title="Link to this heading">#</a></h2>
+<p>Ask the agent to share the draft, and say where it belongs (<em>propose it for
+the library under diagnostics</em>). The agent asks you before it sends anything,
+on every login, and answers with the address of the review request: a merge
+request on GitLab or a pull request on GitHub, in the repository that holds
+the library. Nothing reaches the library until a maintainer merges it there,
+and sharing writes nothing to the control system, so a read-only login may
+share too.</p>
+<p>From then on the draft’s row under <em>Drafts</em> reads <em>In review</em>, with where the
+screen goes in the library as the menu will show it (<code class="docutils literal notranslate"><span class="pre">Panels</span> <span class="pre">›</span> <span class="pre">diagnostics</span></code>)
+and a link to the request (<code class="docutils literal notranslate"><span class="pre">!41</span></code> on GitLab, <code class="docutils literal notranslate"><span class="pre">#41</span></code> on GitHub). The mark
+goes when the request is merged or closed. A draft with no open request is a
+plain draft; opened, it says to ask the agent to propose it, or that the forge
+is not answering.</p>
+<p>On a deployment with no forge set up, every row is a plain draft and nothing
+more, and the agent answers a request to share with the variables whoever runs
+the deployment has to set. Nothing is sent and the draft stays yours.</p>
+<p>A personal login has drafts of its own and shows its own requests; a shared
+login has one set of drafts, so everyone who opens it sees every request made
+there. The other way to share a screen, <code class="docutils literal notranslate"><span class="pre">request_push</span></code> with a review on the
+host, is described in <a class="reference internal" href="../web-terminal/canopy-library.html"><span class="doc">Share CANOPY Screens</span></a> and stays as
+it is.</p>
+</section>
+<section id="what-a-shared-request-holds">
+<h2>What a shared request holds<a class="headerlink" href="#what-a-shared-request-holds" title="Link to this heading">#</a></h2>
+<p>One request holds:</p>
+<ul class="simple">
+<li><p>the screen, at <code class="docutils literal notranslate"><span class="pre">&lt;library&gt;/screens/&lt;target&gt;/&lt;area&gt;/&lt;name&gt;.screen.json</span></code>.
+<code class="docutils literal notranslate"><span class="pre">area</span></code> is the folder the person names (<code class="docutils literal notranslate"><span class="pre">rf</span></code>, <code class="docutils literal notranslate"><span class="pre">vacuum-sr</span></code>); no argument
+can name another path;</p></li>
+<li><p>the drafts the screen embeds or opens, when they sit in the screen’s own
+folder or below it, at the same places below the screen. A page and its row
+template, or an overview and its detail pages, arrive together and their
+references still hold;</p></li>
+<li><p>the images those screens show;</p></li>
+<li><p>one new entry in the library’s <code class="docutils literal notranslate"><span class="pre">navigation.json</span></code>, under a group for
+proposed screens and a subgroup for the area, so the merged screen is in the
+viewer’s menu. A library without that file gets none.</p></li>
+</ul>
+</section>
+<section id="set-up-sharing">
+<h2>Set up sharing<a class="headerlink" href="#set-up-sharing" title="Link to this heading">#</a></h2>
+<p>This part is for whoever runs the deployment.</p>
+<p>The demo preset lists the app, so <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span></code> copies it into
+<code class="docutils literal notranslate"><span class="pre">apps/panel-builder/</span></code> and names it under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. The
+readonly, readwrite and admin tiers show it, which are the ones that show the
+Screens tab; the shared logins, which state their own lists, do not. Another
+deployment adds it with <code class="docutils literal notranslate"><span class="pre">--set</span> <span class="pre">'apps.panel-builder={}'</span></code> at <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>.
+A login whose file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> states <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> selects the app
+itself:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>A login needs the Screens tab as well: without it there is no draft to
+propose. The app brings two tools, <code class="docutils literal notranslate"><span class="pre">propose_panel</span></code> and <code class="docutils literal notranslate"><span class="pre">panel_proposals</span></code>
+(the open proposals, which the agent reads so that a screen already waiting is
+not proposed twice), and two skills. <code class="docutils literal notranslate"><span class="pre">canopy-panel-design</span></code> says how a screen
+is laid out, coloured and checked. <code class="docutils literal notranslate"><span class="pre">propose-panel</span></code> names <code class="docutils literal notranslate"><span class="pre">propose_panel</span></code> as
+the way to the library, so a deployment that also has <code class="docutils literal notranslate"><span class="pre">request_push</span></code> does
+not get a host-side request by mistake.</p>
+<p>The app’s container holds the forge token and opens the requests. The token
+never reaches a terminal, and no login’s draft store is mounted into the
+container: the tool reads the draft where the person is signed in and hands it
+over.</p>
+<p>Sharing needs a forge. Put its values in the deployment’s <code class="docutils literal notranslate"><span class="pre">.env</span></code> (the token
+is a secret and belongs in no committed file), and name the variables you set
+under the app’s entry in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, which is what hands them to the
+container:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">services</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">panel-builder</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">env</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">PANEL_BUILDER_FORGE</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">PANEL_BUILDER_FORGE_URL</span><span class="p p-Indicator">,</span>
+<span class="w">              </span><span class="nv">PANEL_BUILDER_PROJECT</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">PANEL_BUILDER_TOKEN</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>Then run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> again. A name listed there and set
+nowhere is reported when the deployment starts.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Variable</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_FORGE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">gitlab</span></code> or <code class="docutils literal notranslate"><span class="pre">github</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_FORGE_URL</span></code></p></td>
+<td><p>The forge’s address. Required for GitLab (<code class="docutils literal notranslate"><span class="pre">https://gitlab.com</span></code> or your
+own server). For GitHub it defaults to <code class="docutils literal notranslate"><span class="pre">https://api.github.com</span></code>; set
+it to the API address of a GitHub Enterprise server.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_PROJECT</span></code></p></td>
+<td><p>The repository that holds the library: <code class="docutils literal notranslate"><span class="pre">group/project</span></code> on GitLab,
+<code class="docutils literal notranslate"><span class="pre">owner/name</span></code> on GitHub.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_TOKEN</span></code></p></td>
+<td><p>A token that may push a new branch and open a request, and nothing
+more: on GitLab a project access token with the <code class="docutils literal notranslate"><span class="pre">api</span></code> scope and the
+Developer role, on GitHub a fine-grained token with read and write
+access to the repository’s contents and pull requests. Protect the base
+branch on the forge, so the token cannot write to it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_LIBRARY_PATH</span></code></p></td>
+<td><p>The library’s folder in the repository. Default <code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_TARGET_DIR</span></code></p></td>
+<td><p>The folder under the library’s <code class="docutils literal notranslate"><span class="pre">screens/</span></code> that proposals go to.
+Default <code class="docutils literal notranslate"><span class="pre">panels</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_BRANCH_PREFIX</span></code></p></td>
+<td><p>The first part of a proposal’s branch,
+<code class="docutils literal notranslate"><span class="pre">&lt;prefix&gt;/&lt;login&gt;/&lt;screen&gt;</span></code>. Default <code class="docutils literal notranslate"><span class="pre">panels</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_BASE_BRANCH</span></code></p></td>
+<td><p>The branch a proposal asks to be merged into. Default <code class="docutils literal notranslate"><span class="pre">main</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_MENU_GROUP</span></code></p></td>
+<td><p>The label of the menu group proposed screens are added under. Default
+<code class="docutils literal notranslate"><span class="pre">Panels</span></code>. <code class="docutils literal notranslate"><span class="pre">none</span></code> leaves <code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> alone.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A deployment that reaches the forge through a proxy names its proxy variables
+(<code class="docutils literal notranslate"><span class="pre">HTTPS_PROXY</span></code>, <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> and the like) in the same <code class="docutils literal notranslate"><span class="pre">env:</span></code> list.</p>
+<p>Until a forge is named the deployment builds and starts as any other, with
+nothing to set and nothing reported: the app’s container runs, screens are
+built, and every draft’s row in the Screens tab is a plain draft.
+<code class="docutils literal notranslate"><span class="pre">propose_panel</span></code> and <code class="docutils literal notranslate"><span class="pre">panel_proposals</span></code> are refused with a message that
+names the variables to set (<code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_FORGE</span></code>,
+<code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_PROJECT</span></code>, <code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_TOKEN</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_FORGE_URL</span></code> for a GitLab) and where they are named, and the
+agent passes it on.</p>
+</section>
+<section id="a-login-for-building-screens">
+<h2>A login for building screens<a class="headerlink" href="#a-login-for-building-screens" title="Link to this heading">#</a></h2>
+<p>Every login that shows the Screens tab can build a screen and, with this app
+selected, share it. A deployment that wants one place for the job adds a
+shared login for it: a chat beside the Screens tab with the CANOPY skills and
+nothing that moves the machine. Save this as <code class="docutils literal notranslate"><span class="pre">tiers/panels.yml</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Panel Builder</span>
+<span class="nt">lists</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">own</span><span class="w">                    </span><span class="c1"># the lists below are the whole selection</span>
+<span class="nt">claude_md_template</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CLAUDE.md.j2</span>
+<span class="nt">default_panel</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">canopy</span><span class="w">         </span><span class="c1"># the chat builds, the tab shows</span>
+<span class="nt">channel_finder_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">graph</span>
+
+<span class="nt">hooks</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">approval</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">error-guidance</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">memory-guard</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">notebook-update</span><span class="p p-Indicator">,</span>
+<span class="w">        </span><span class="nv">cf-feedback-capture</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">config-drift</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">focus-validate</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">panels-context</span><span class="p p-Indicator">,</span>
+<span class="w">        </span><span class="nv">workspace-delta</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">control-context</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">turn-state</span><span class="p p-Indicator">]</span>
+<span class="nt">rules</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">safety</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">error-handling</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">artifacts</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">facility</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">timezone</span><span class="p p-Indicator">]</span>
+<span class="nt">skills</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">canopy-panel-builder</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">canopy-operator</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">canopy-screens</span><span class="p p-Indicator">]</span>
+<span class="nt">agents</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">channel-finder</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">facility-knowledge-graph</span><span class="p p-Indicator">]</span>
+<span class="nt">output_styles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">control-operator</span><span class="p p-Indicator">]</span>
+<span class="nt">web_panels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">canopy</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">channel-finder</span><span class="p p-Indicator">]</span>
+<span class="nt">mcp_servers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span>
+
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">control_system.writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">never</span>
+<span class="w">  </span><span class="nt">claude_code.servers.python.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="w">  </span><span class="nt">claude_code.servers.bluesky.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="w">  </span><span class="nt">claude_code.servers.ariel.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+<span class="w">  </span><span class="c1"># One draft store for everyone who opens the card: every edit asks.</span>
+<span class="w">  </span><span class="nt">approval.tools.new_screen</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="w">  </span><span class="nt">approval.tools.add_node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="w">  </span><span class="nt">approval.tools.patch_node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="w">  </span><span class="nt">approval.tools.remove_node</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="w">  </span><span class="nt">approval.tools.convert_legacy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+</pre></div>
+</div>
+<p>and name it under <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.shared</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> to put
+its card on the landing page. A shared login has one draft store for everyone
+who opens it, which is why each tool that edits a draft is set to ask on every
+call there; on a personal login the person can allow them once for the chat
+session. A button or slider on a screen built on this login is refused like
+every write on it. Try a screen that writes on a login whose tier may.</p>
+</section>
+<section id="review-a-shared-screen">
+<h2>Review a shared screen<a class="headerlink" href="#review-a-shared-screen" title="Link to this heading">#</a></h2>
+<p>The request is the review. Its description is written for the reviewer; text
+that comes from the draft or the chat stands in code spans and fenced blocks
+only. Read it, then the files:</p>
+<ul class="simple">
+<li><p>the channels the screens can write, and whether any rule can retarget a
+write at run time;</p></li>
+<li><p>the references that were not followed (a screen outside the proposed
+screen’s folder) and the ones that lead nowhere (a screen that is neither
+among the drafts nor in the library): the screen shows nothing in place of
+the latter;</p></li>
+<li><p>the menu entry, if you want the screen somewhere else in the menu;</p></li>
+<li><p>the library’s report. <code class="docutils literal notranslate"><span class="pre">LIBRARY-REPORT.md</span></code> and <code class="docutils literal notranslate"><span class="pre">.json</span></code> are not part of
+the change. Regenerate them on the branch
+(<a class="reference internal" href="../web-terminal/canopy-library.html#canopy-library-report"><span class="std std-ref">Regenerate the report</span></a>), read the diff and commit it: it is the full
+list of what the library can write, run and open with the new screen in it,
+and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses a library whose report does not match its
+screens.</p></li>
+</ul>
+<p>Leave the first line of the description as it is. It is a comment the forge
+does not draw (<code class="docutils literal notranslate"><span class="pre">&lt;!--</span> <span class="pre">panel-builder:</span> <span class="pre">…</span></code>), and it is how the app knows which
+draft the request came from. Only a request the app itself opened marks a
+draft: one opened by hand or from a fork, or one whose first line was edited
+away, marks none.</p>
+<p>A merged proposal is in the library once the deployment’s checkout has it:
+pull, then build as you do for any change to the library.</p>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="lattice.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Lattice</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="../../architecture/index.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Architecture</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ask-for-a-screen">Ask for a screen</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#share-it-with-everyone">Share it with everyone</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-shared-request-holds">What a shared request holds</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#set-up-sharing">Set up sharing</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-login-for-building-screens">A login for building screens</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#review-a-shared-screen">Review a shared screen</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/als-apg/osprey/edit/main/docs/source/how-to/apps/build-a-screen-by-chat.rst">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+    <br/>
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.16.1.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>
