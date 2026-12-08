@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent.parent
 APP_DIR = REPO_ROOT / "src/osprey/profiles/presets/apps/lattice"
-DECK = REPO_ROOT / "src/osprey/templates/facilities/example/decks/SR.json"
+DECK = REPO_ROOT / "src/osprey/templates/facilities/example/simulation/decks/SR.json"
 
 #: The analysis the capture opens on, computed ahead of it.
 ANALYSIS = "optics"

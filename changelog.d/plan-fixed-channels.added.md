@@ -1,1 +1,0 @@
-A plan states the channels no operator chooses with `fixed(...)` on a role-typed field: they are checked, shown for approval and recorded like typed ones, the plan form draws no control for them, and any other value is refused.

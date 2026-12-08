@@ -355,7 +355,8 @@ _PROJECT_NAME_COMMENT = (
 # The stamp is always written, so it carries its explanation rather than a
 # synthesis rationale: it is a floor for readers, not a preset choice.
 _REQUIRES_VERSION_COMMENT = (
-    "# Minimum OSPREY release that understands this profile's keys. Builds below it abort."
+    "# Minimum OSPREY release that understands this profile and its repo layout. "
+    "Builds below it abort."
 )
 
 # Same rationale as the version stamp: always written, so it explains itself.

@@ -1,1 +1,0 @@
-The public API of `osprey_connectors` is frozen at the V1 contract release: the new `connectors-v1-freeze` check compares it with the `osprey-connectors-v2026.12.1` tag and fails on a public module, name or class member added or removed, or a signature changed; the contribute skill states the rule.

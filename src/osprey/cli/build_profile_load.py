@@ -208,17 +208,26 @@ def load_profile_document(path: Path) -> LoadedProfile:
     )
 
 
-# Minimum OSPREY release that understands the current profile schema — the one
-# whose ``config:`` block is the deployment's whole declarative statement, and whose roster speaks the login vocabulary
-# (``tiers/``, ``users[].tier``, ``default_tier``, ``shared:``). A
-# release older than this reads a repo spelled that way only in part, so it
-# must refuse it with the version message instead. Emitted profiles stamp
-# ``requires_osprey_version`` from this constant (as ``>=<value>``) rather than
-# from the running ``__version__``: the stamp must name the floor a *reader*
-# needs, and a dynamic stamp would let the emitting release satisfy its own
-# gate while silently ignoring the keys it just wrote. Pinned by test — bump it
-# only when a release adds profile keys older releases cannot honor.
-_PROFILE_SCHEMA_MIN_OSPREY = "2026.10.0"
+# Minimum OSPREY release that understands the current profile schema and the
+# deployment repo layout around it: a ``config:`` block that is the deployment's
+# whole declarative statement, a roster in the login vocabulary (``tiers/``,
+# ``users[].tier``, ``default_tier``, ``shared:``), and the regrouped root
+# (``facility/``, ``web/``, ``agent/``, ``ops/``; no ``data/``). A release older
+# than this reads such a repo only in part, so it must refuse it with the
+# version message instead. Emitted profiles stamp ``requires_osprey_version``
+# from this constant (as ``>=<value>``) rather than from the running
+# ``__version__``: the stamp must name the floor a *reader* needs, and a
+# dynamic stamp would let the emitting release satisfy its own gate while
+# silently ignoring the keys it just wrote. Pinned by test — bump it only when
+# a release adds profile keys or a repo layout older releases cannot honor.
+_PROFILE_SCHEMA_MIN_OSPREY = "2026.12.0"
+
+#: The release that introduced the login vocabulary. A render stamped by an
+#: older release predates it (:func:`osprey.deployment.staleness.predates_vocabulary`),
+#: and the retired roster spellings are read for one stable line after it
+#: (:data:`RETIRED_SPELLINGS_LAST_RELEASE_LINE`). Fixed: it names a past
+#: release, not a floor that moves.
+_LOGIN_VOCABULARY_RELEASE = "2026.10.0"
 
 # Top-level keys recognized by BuildProfile. Anything else is almost certainly
 # a typo of one of these (e.g. mcp_server vs mcp_servers).

@@ -1,1 +1,0 @@
-Aborting a run while a detector or another triggered device is acquiring ends the run as aborted. The pause that begins the abort now waits for the trigger it cut to end; before, the abort could arrive first and the run ended as failed.

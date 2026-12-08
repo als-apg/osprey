@@ -1,1 +1,0 @@
-A CANOPY screen's `save_values` and `restore_values` presses keep their set of values with the web terminal, one store per control target under `var/canopy_value_sets/`, shared by every terminal of the deployment.

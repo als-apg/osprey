@@ -1,1 +1,0 @@
-The pyaml-tools skill names each pyAML view by its path from the deployment root (`build/data/pyaml/<model>/configuration.yaml`), so the `Accelerator.load` call it hands the Python executor finds the file.

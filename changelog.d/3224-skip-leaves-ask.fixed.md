@@ -1,1 +1,0 @@
-`approval.tools.<tool>: skip` now silences the prompt for a tool the write switch does not govern. The static `ask` rule in `settings.json` used to prompt for it although the approval hook allowed the call.

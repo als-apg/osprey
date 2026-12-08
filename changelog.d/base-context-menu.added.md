@@ -1,1 +1,0 @@
-The web terminal switches between light and dark with ⌘⇧L (Ctrl+Shift+L on other systems), from the command palette, and from a right-click menu that opens wherever the terminal had none; the theme, palette, settings and sidebar shortcuts now also work while a panel has the focus.

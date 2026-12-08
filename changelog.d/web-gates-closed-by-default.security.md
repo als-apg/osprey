@@ -1,1 +1,0 @@
-The Config panel and the scaffold gallery's writes are off when `web.config_panel.enabled` or `web.scaffold_gallery.write_enabled` is absent, so a profile that offers them states them; the `hello-world` preset turns both on.
