@@ -1372,11 +1372,14 @@ def _roster_layers(config: Mapping[str, Any], dispatch_tier: Any) -> tuple[list[
 
     The served set itself is
     :func:`~osprey.deployment.web_terminals.roster.served_render_names`; this
-    splits it by use. A ``shared:`` name the served set already counts as a
+    splits it by use and lists no person render. A ``shared:`` name the served set already counts as a
     tier is listed under both, so the caller's refusal that a card renders
     from one file reports it.
     """
-    from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED
+    from osprey.deployment.web_terminals.render_naming import (
+        RENDER_KIND_SHARED,
+        RENDER_KIND_TIER,
+    )
     from osprey.deployment.web_terminals.roster import served_render_names, shared_app_name
 
     from .build_profile_emit import effective_web_terminals
@@ -1385,7 +1388,8 @@ def _roster_layers(config: Mapping[str, Any], dispatch_tier: Any) -> tuple[list[
     if not web_terminals.get("enabled"):
         web_terminals = {}
     served = served_render_names(web_terminals, dispatch_tier)
-    tiers = {name for name, kind in served.items() if kind != RENDER_KIND_SHARED}
+    # A person render is neither: it is built from its person's tier.
+    tiers = {name for name, kind in served.items() if kind == RENDER_KIND_TIER}
     apps = {name for name, kind in served.items() if kind == RENDER_KIND_SHARED}
     shared = web_terminals.get("shared")
     for item in shared if isinstance(shared, list) else []:

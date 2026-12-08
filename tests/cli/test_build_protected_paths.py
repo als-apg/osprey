@@ -489,12 +489,12 @@ def test_the_union_covers_a_login_file(tmp_path: Path) -> None:
     base = _deployment(tmp_path, config={"bluesky.plan_dirs": ["plans/base"]})
     login = _write_yaml(
         tmp_path / "tiers" / "ops.yml",
-        {"name": "Ops", "config": {"images.site_ca": "/etc/login-ca.pem"}},
+        {"name": "Ops", "config": {"phoebus.panels": {"main": {"file": "/etc/login/main.bob"}}}},
     )
 
     entries = _emit(tmp_path, _load(base), _load(login)).entries
 
-    assert {"plans/base", "/etc/login-ca.pem", "tiers/ops.yml"} <= set(entries)
+    assert {"plans/base", "/etc/login/main.bob", "tiers/ops.yml"} <= set(entries)
 
 
 # ── decision 6: no protected path in the agent data zone ─────────────────────

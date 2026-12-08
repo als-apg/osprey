@@ -1275,7 +1275,9 @@ def _read_profile_document(path: Path, source: str | None = None) -> Any:
     )
 
 
-def _parse_profile_document(text: str, source: str, *, path: Path | None = None) -> Any:
+def _parse_profile_document(
+    text: str, source: str, *, path: Path | None = None, normalize: bool = True
+) -> Any:
     """Parse one raw profile-YAML document.
 
     The only YAML parse of a profile document in the pipeline (pinned
@@ -1291,9 +1293,15 @@ def _parse_profile_document(text: str, source: str, *, path: Path | None = None)
         path: Private: the file the text was read from, passed by
             :func:`_read_profile_document`. The retired write keys read the
             document's kind from it and record their origin under it.
+        normalize: Whether to run the empty-collection and retired-spelling
+            normalizers. A person file is read with ``False``: it may spell
+            only what a person may choose, so a retired or governed spelling
+            must reach its rules as written and be refused there, never
+            silently rewritten or dropped.
 
     Returns:
-        The parsed document — normalized in place when it is a mapping.
+        The parsed document — normalized in place when it is a mapping and
+        *normalize* holds.
 
     Raises:
         BuildProfileError: On invalid YAML.
@@ -1302,6 +1310,8 @@ def _parse_profile_document(text: str, source: str, *, path: Path | None = None)
         raw = yaml_loader.safe_load(text)
     except yaml.YAMLError as e:
         raise BuildProfileError(f"Invalid YAML in {source}: {e}") from e
+    if not normalize:
+        return raw
     if isinstance(raw, dict):
         _normalize_empty_collections(raw)
         _normalize_retired_roster_keys(raw, source)

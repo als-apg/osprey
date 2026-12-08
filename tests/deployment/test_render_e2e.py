@@ -263,7 +263,7 @@ def test_editing_a_layer_delta_is_drift_the_next_start_refuses(built_repo):
     original = delta.read_text(encoding="utf-8")
     assert original.count(anchor) == 1, "the edit must land, or the drift check is never asked"
     delta.write_text(
-        original.replace(anchor, f"{anchor}\n  system.timezone: America/Los_Angeles"),
+        original.replace(anchor, f"{anchor}\n  web.theme: dark"),
         encoding="utf-8",
     )
 
@@ -280,7 +280,7 @@ def test_editing_a_layer_delta_is_drift_the_next_start_refuses(built_repo):
     rendered = yaml.safe_load(
         (_render_project(built_repo, "readonly") / "config.yml").read_text(encoding="utf-8")
     )
-    assert rendered["system"]["timezone"] == "America/Los_Angeles"
+    assert rendered["web"]["theme"] == "dark"
 
 
 def test_a_render_that_will_not_resolve_leaves_the_previous_build_untouched(built_repo):

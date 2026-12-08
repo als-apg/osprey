@@ -315,6 +315,11 @@ A roster entry carries ``role:`` or ``tier:``, never both. The rules:
   provider or in the roster reaches the *next* login. Short of the next login,
   the one way to end a role now is to end the person's access:
   ``osprey users remove <name>``.
+- With a ``claims`` stanza under ``oidc``, a person whose card names no
+  ``role:`` has their tier decided at sign-in,
+  so no build can say which tier a :ref:`person file <multi-user-person-file>`
+  of theirs would be laid over: ``users/<name>.yml`` is refused for them until
+  ``role:`` is pinned on their card.
 
 Every login and refusal is recorded as an ``audit`` entry in the agent record,
 filed under the authentication service's own identity (``sidecar``) and naming
@@ -457,6 +462,10 @@ not be on the roster: they reach that card and nothing else.
 
 A card whose set is anything but ``[self]`` is a **shared card**: one
 terminal, one tier, one audit directory, opened by more than one person.
+A :ref:`person file <multi-user-person-file>` is laid over one person's own
+card only, so ``users/<name>.yml`` is refused for a shared card and for a
+shared login; a setting everyone on the card should have belongs in its tier
+file.
 Here is one shared with the whole roster:
 
 .. code-block:: yaml
@@ -990,7 +999,9 @@ A credential can outlive an account, so:
   removing the entry alone leaves her hash in ``.env.auth``, and adding the
   name back months later revives her password. ``remove`` (or ``prune``, for
   names already edited out) retires the credential and ends the person's
-  login-page session.
+  login-page session. ``remove`` also deletes her person file,
+  ``users/alice.yml``, when she has one: a person file left for a name no
+  longer on the roster fails the next build until it is deleted.
 - **A shared card is revoked per person, through their own credential.**
   ``osprey users passwd alice`` ends every shared-card session alice opened
   along with her own (see above); under ``oidc``, editing or removing her

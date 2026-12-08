@@ -488,8 +488,8 @@ deployment root, and the paths the profile names.
 
   - ``profile.yml``, with ``providers.yml``, ``triggers.yml`` and
     ``.dockerignore`` beside it
-  - the ``facility/``, ``web/``, ``tiers/``, ``apps/``, ``profiles/`` and
-    ``.osprey/`` directories
+  - the ``facility/``, ``web/``, ``tiers/``, ``users/``, ``apps/``, ``profiles/``
+    and ``.osprey/`` directories
   - ``agent/`` and ``ops/`` whole, and the same entries at their former paths
     in a repository still at a :ref:`retired layout <profile-root-migration>`
 

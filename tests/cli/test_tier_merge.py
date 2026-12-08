@@ -243,12 +243,15 @@ def test_container_runtime_spelled_in_a_retired_layer_is_refused(tmp_path: Path)
 
 
 def test_other_web_terminals_keys_in_a_tier_are_not_attachment(tmp_path: Path) -> None:
+    """Another login-service key is the deployment's setting, not an attachment fact."""
     path = _repo(
         tmp_path, "tiers/readonly.yml", {"config": {"modules.web_terminals.idle_timeout": 30}}
     )
-    config = _resolve(path).raw["config"]
-    assert config["modules.web_terminals.idle_timeout"] == 30
-    assert config["modules.web_terminals.enabled"] is False
+    with pytest.raises(BuildProfileError) as excinfo:
+        _resolve(path)
+    message = str(excinfo.value)
+    assert message.startswith("tiers/readonly.yml:2 sets modules.web_terminals.idle_timeout,")
+    assert "set it in profile.yml" in message
 
 
 # ── exclude: refused in every login ──────────────────────────────────────────

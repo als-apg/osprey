@@ -47,7 +47,13 @@ from osprey.bluesky_bridge_connection import (
 from osprey.cli.profile_conventions import SETUP_PATCH_TOOL
 from osprey.deployment.control_identity import validate_identity
 from osprey.deployment.graphdb_service import resolve_graphdb_service_config
-from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED, RENDER_KIND_TIER
+from osprey.deployment.web_terminals.render_naming import (
+    RENDER_KIND_PERSON,
+    RENDER_KIND_SHARED,
+    RENDER_KIND_TIER,
+    render_kind_conflict,
+    render_project,
+)
 from osprey.profiles.sidecar_panels import SIDECAR_PANELS
 from osprey.profiles.web_panels import panel_spec_enabled
 from osprey.registry.mcp import FRAMEWORK_SERVERS
@@ -826,14 +832,22 @@ def served_render_names(
     then ``default_tier``, then the roles, then the dispatch tier — each name
     once, at its first appearance. A reader that reports sorts.
 
-    The kind is ``"shared"`` for a name only ``shared:`` names and ``"tier"``
-    for every other: a name that both a tier source and ``shared:`` name is a
-    tier here, and the refusal that a card renders from one file reports the
-    collision (:func:`resolve_cards`).
+    A rendered subtree adds one more source last: every person render its
+    projection lists (``modules.web_terminals.renders.<p>`` with ``kind:
+    person``, which only the build writes). A person with their own settings
+    file runs that render, so it is built, verified and granted like any other;
+    the authored view lists no person render, so its served set is the four
+    sources above.
+
+    The kind is ``"shared"`` for a name only ``shared:`` names, ``"person"``
+    for a person render, and ``"tier"`` for every other: a name that both a
+    tier source and ``shared:`` name is a tier here, and the refusal that a card
+    renders from one file reports the collision (:func:`resolve_cards`).
 
     Args:
         web_terminals: The ``modules.web_terminals`` subtree, as authored or
-            as rendered; the renders projection is not read.
+            as rendered; of the renders projection only its ``kind: person``
+            entries are read.
         dispatch_tier: The dispatch workers' tier name, or ``None``. Anything
             that is not a non-empty string names nothing.
         strict: ``True`` — the binding surfaces — raises on an
@@ -845,7 +859,8 @@ def served_render_names(
             that raised would hide every other one.
 
     Returns:
-        ``{render name: RENDER_KIND_TIER | RENDER_KIND_SHARED}``.
+        ``{render name: RENDER_KIND_TIER | RENDER_KIND_SHARED |
+        RENDER_KIND_PERSON}``.
 
     Raises:
         ValueError: Only when *strict*; see above.
@@ -879,6 +894,18 @@ def served_render_names(
     for tier in roles.values():
         serve(tier, RENDER_KIND_TIER)
     serve(dispatch_tier, RENDER_KIND_TIER)
+    projection = subtree.get("renders")
+    if isinstance(projection, Mapping):
+        for name, render in projection.items():
+            # Never over a name an earlier source already claimed: the
+            # build refuses a person who shares a name with an access level
+            # or a shared login.
+            if (
+                isinstance(render, Mapping)
+                and render.get("kind") == RENDER_KIND_PERSON
+                and name not in served
+            ):
+                serve(name, RENDER_KIND_PERSON)
     return served
 
 
@@ -893,8 +920,9 @@ class ServedRender:
 
     #: The render's name: a login file's stem.
     name: str
-    #: ``RENDER_KIND_TIER`` or ``RENDER_KIND_SHARED`` — how the served set
-    #: uses the render: a person's tier, or a card ``shared:`` names.
+    #: ``RENDER_KIND_TIER``, ``RENDER_KIND_SHARED`` or ``RENDER_KIND_PERSON``
+    #: — how the served set uses the render: a person's tier, a card
+    #: ``shared:`` names, or one person's own render.
     kind: str
     #: The image tag prefix the projection names, or ``None``.
     project: str | None
@@ -4040,6 +4068,20 @@ def resolve_cards(
       ``container_project_dir`` is derived from the render's own
       ``/app/<project>``.
 
+    * **A person with their own settings file** (the rendered catalog lists
+      ``renders.<name>`` with ``kind: person`` and ``tier`` equal to the
+      resolved access level): ``render`` stays the access level — principals,
+      ``self``, grants, reports and ``login_tiers`` all read it — and the card
+      adds ``own_render`` (the person's name), the render it actually runs.
+      ``project``, ``container_project_dir``, ``extra_mounts`` and
+      ``seed_base`` come from the person's entry, and the image is named from
+      ``own_render`` alone: ``<registry_url>/web-terminal-<name>:<tag>`` in
+      registry mode — never the default tier's un-suffixed image, even for a
+      person on the default tier — and ``<person.project>:local`` locally. A
+      person entry bound to another access level than the roster resolves is
+      a build older than the roster: the strict path refuses it, the lenient
+      path resolves the card from its access level alone.
+
     The resolution stays total: an empty ``registry_url`` still yields a
     leading-slash image name, and :func:`render_web_terminals` is where registry
     mode without one is refused.
@@ -4078,7 +4120,9 @@ def resolve_cards(
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's context. Optional ``"display_name"``,
+        seeding this entry's context. An ``"own_render"`` key is added only
+        for a person who runs their own render (see above). Optional
+        ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``
@@ -4098,11 +4142,6 @@ def resolve_cards(
     Raises:
         ValueError: See ``strict`` above.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_TIER,
-        render_kind_conflict,
-    )
-
     entries = roster_entries(web_terminals, strict=strict, shared_titles=shared_titles)
     normalized = [entry for entry in entries if not is_app_entry(entry)]
     apps = [entry for entry in entries if is_app_entry(entry)]
@@ -4237,6 +4276,32 @@ def resolve_cards(
             resolved.append(_unresolved_entry(name, index, render_ref, entry))
             continue
 
+        # A person with their own settings file runs their own render, built
+        # from their access level: identity and knobs come from that entry,
+        # while `render` stays the access level every grant is keyed by.
+        own_render: str | None = None
+        person_entry = renders_catalog.get(name)
+        if isinstance(person_entry, dict) and person_entry.get("kind") == RENDER_KIND_PERSON:
+            person_project = person_entry.get("project")
+            if person_entry.get("tier") != render_ref:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] is built from access "
+                        f"level {person_entry.get('tier')!r}, but the roster gives {name!r} "
+                        f"{render_ref!r}; run `osprey build` so the person's render "
+                        "follows the roster"
+                    )
+            elif not isinstance(person_project, str) or not person_project:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] has no project; "
+                        "osprey build writes it for every person render"
+                    )
+            else:
+                own_render = name
+                catalog_entry = person_entry
+                project = person_project
+
         # Render-level host mounts, applied to every user of this render. A
         # non-list drops to []; individual non-string/empty entries are dropped
         # (well-formedness — the colon-part syntax — is lint's job).
@@ -4256,7 +4321,7 @@ def resolve_cards(
         if not isinstance(seed_base, bool):
             seed_base = True
 
-        is_default = render_ref == default_tier_name
+        is_default = render_ref == default_tier_name and own_render is None
 
         if image_source == "local":
             # A render image IS its render — the render name never reaches
@@ -4270,24 +4335,23 @@ def resolve_cards(
         elif is_default:
             image = default_tier_image
         else:
-            image = f"{registry_url}/web-terminal-{render_ref}:{image_tag}"
+            image = f"{registry_url}/web-terminal-{own_render or render_ref}:{image_tag}"
 
         container_project_dir = f"/app/{project}"
 
-        entry_resolved = _with_optional_fields(
-            {
-                "name": name,
-                "index": index,
-                "render": render_ref,
-                "image": image,
-                "project": project,
-                "container_project_dir": container_project_dir,
-                "extra_mounts": extra_mounts,
-                "seed_base": seed_base,
-            },
-            entry,
-        )
-        resolved.append(entry_resolved)
+        card: dict[str, Any] = {
+            "name": name,
+            "index": index,
+            "render": render_ref,
+            "image": image,
+            "project": project,
+            "container_project_dir": container_project_dir,
+            "extra_mounts": extra_mounts,
+            "seed_base": seed_base,
+        }
+        if own_render is not None:
+            card["own_render"] = own_render
+        resolved.append(_with_optional_fields(card, entry))
 
     resolved.extend(
         _resolve_app_card(
@@ -4337,12 +4401,6 @@ def _resolve_app_card(
         ValueError: Under *strict*, when the app is also a tier or its render
             cannot be named.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_SHARED,
-        render_kind_conflict,
-        render_project,
-    )
-
     name = app_entry["name"]
     card: dict[str, Any] = {
         "kind": app_entry["kind"],

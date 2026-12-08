@@ -22,6 +22,11 @@ standalone build: it is a layer, so building it alone would silently produce a
 profile missing everything the root was meant to supply. ``apps/`` holds
 applications, never logins: a plain ``<name>.yml`` there is refused by name.
 
+A **person file**, ``users/<name>.yml`` beside a ``profile.yml``, is neither kind:
+the build lays it over its person's login, and no caller reads it as a root or a
+layer. :func:`person_name` is the one predicate that says a path is one, and
+:func:`resolve_profile_root` refuses it with :class:`PersonFileError`.
+
 The retired layer directory is read as ``tiers/`` until the roster sunset, with a single
 warning naming the rewrite.
 """
@@ -41,6 +46,7 @@ from osprey.utils.workspace import (
     PROFILE_FILENAME,
     RETIRED_LAYER_DIRS,
     TIERS_DIRNAME,
+    USERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
 
@@ -73,6 +79,70 @@ _LAYER_KINDS: dict[str, ProfileKind] = {
     **{d: ProfileKind(word) for d, word in LAYER_DIR_KINDS.items()},
     **{d: ProfileKind(LAYER_DIR_KINDS[live]) for d, live in RETIRED_LAYER_DIRS.items()},
 }
+
+
+class PersonFileError(BuildProfileError):
+    """A person file was handed to something that reads a deployment or a login."""
+
+
+def person_name(path: Path) -> str | None:
+    """The person a person file belongs to, or ``None`` when *path* is not one.
+
+    A person file is a file whose parent directory is named ``users`` **and**
+    has a ``profile.yml`` beside it: the same one-level predicate as a layer
+    file, never an upward walk.
+    """
+    resolved = Path(path).resolve()
+    parent = resolved.parent
+    if parent.name != USERS_DIRNAME or not (parent.parent / PROFILE_FILENAME).is_file():
+        return None
+    return resolved.stem
+
+
+def person_file_refusal(path: Path, name: str) -> str:
+    """The refusal of a person file handed to a reader of deployments and logins."""
+    root_profile = Path(path).resolve().parent.parent / PROFILE_FILENAME
+    return (
+        f"{path} is the person file `{USERS_DIRNAME}/{name}.yml`, which is laid over "
+        f"its person's login and is never read on its own: build the deployment "
+        f"({root_profile}) instead."
+    )
+
+
+def person_files(root_dir: Path) -> dict[str, Path]:
+    """Every person file a profile root carries, as ``{name: path}`` sorted by name.
+
+    The direct children of ``users/``. Dot-prefixed entries are skipped, as
+    :func:`layer_files` skips them, so a ``.gitkeep`` keeps the directory in git.
+    ``users/`` holds person files and nothing else, so any other entry — a file
+    not named ``<name>.yml``, or a subdirectory — is refused by name rather than
+    walked past.
+
+    Returns:
+        An empty mapping when *root_dir* has no ``users/`` directory.
+
+    Raises:
+        PersonFileError: On the first entry that is not a person file.
+    """
+    users_dir = root_dir / USERS_DIRNAME
+    if not users_dir.is_dir():
+        return {}
+    found: dict[str, Path] = {}
+    for entry in sorted(users_dir.iterdir(), key=lambda entry: entry.name):
+        if entry.name.startswith("."):
+            continue
+        if entry.is_dir():
+            raise PersonFileError(
+                f"{USERS_DIRNAME}/{entry.name}/ is a directory; {USERS_DIRNAME}/ holds one "
+                f"<name>.yml person file per person and nothing else."
+            )
+        if entry.suffix != ".yml":
+            raise PersonFileError(
+                f"{USERS_DIRNAME}/{entry.name} is not a person file; {USERS_DIRNAME}/ holds "
+                f"one <name>.yml person file per person and nothing else."
+            )
+        found[entry.stem] = entry
+    return found
 
 
 def symlink_escapes(path: Path, root: Path) -> bool:
@@ -196,10 +266,14 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
         root profile, :attr:`ProfileKind.ROOT` otherwise.
 
     Raises:
+        PersonFileError: If the file is a person file (:func:`person_name`),
+            which only the build of the deployment reads.
         BuildProfileError: If the file sits in ``tiers/`` or a retired layer
             directory with no ``profile.yml`` beside it, or is a plain login
             file in ``apps/`` beside one.
     """
+    if (name := person_name(profile_path)) is not None:
+        raise PersonFileError(person_file_refusal(profile_path, name))
     path = Path(profile_path).resolve()
     parent = path.parent
     kind = _LAYER_KINDS.get(parent.name)

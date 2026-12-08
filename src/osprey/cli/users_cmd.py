@@ -283,6 +283,26 @@ def _drop_user_from_profile_roster(profile_path: Path, user: str) -> _RosterEdit
     return _RosterEdit(changed=True, expanded_bare_entries=expanded)
 
 
+def _person_file(root: Path, user: str) -> Path | None:
+    """*user*'s person file ``users/<user>.yml``, or ``None`` when there is none.
+
+    A name that is not a plain file name never resolves to a path: ``remove``
+    deletes what this returns.
+    """
+    from osprey.utils.workspace import USERS_DIRNAME
+
+    if not user or user.startswith(".") or Path(user).name != user:
+        return None
+    path = root / USERS_DIRNAME / f"{user}.yml"
+    return path if path.is_file() else None
+
+
+def _delete_person_file(root: Path, path: Path) -> None:
+    """Delete a person file and say so, naming it as the repo spells it."""
+    path.unlink()
+    report(f"✓ Deleted {path.relative_to(root).as_posix()}", style=Styles.SUCCESS)
+
+
 def _roster_usernames(config_path: str) -> list[str]:
     """The web-terminal roster the running stack was rendered with.
 
@@ -588,6 +608,14 @@ def _sign_in_cell(when: str | None) -> str:
     return moment.strftime("%Y-%m-%d %H:%M")
 
 
+def _own_file_cell(card: dict[str, Any], not_built: Sequence[str]) -> str:
+    """A person's own settings file, flagged when the last build did not render it."""
+    if not card["own_file"]:
+        return "—"
+    own_file = str(card["own_file"])
+    return own_file + (" (not built yet)" if card["name"] in not_built else "")
+
+
 def _print_roster(document: dict[str, Any]) -> None:
     """The cards tables, the access grid and the footer."""
     auth = document["auth"]
@@ -600,12 +628,22 @@ def _print_roster(document: dict[str, Any]) -> None:
     if live:
         columns += ["state", "last sign-in (UTC)"]
     columns.append("opened by")
+    not_built = document["own_files_not_built"]
     for title, kind, label in (("PEOPLE", "user", "identity"), ("SHARED APPS", "app", "title")):
         cards = [card for card in document["cards"] if card["kind"] == kind]
-        if cards:
-            report("")
-            report(title)
-            _table([["card", label, *columns], *(_card_row(card, live=live) for card in cards)])
+        if not cards:
+            continue
+        header = ["card", label, *columns]
+        rows = [_card_row(card, live=live) for card in cards]
+        if kind == "user" and any(card["own_file"] for card in cards):
+            header.append("own file")
+            rows = [
+                [*row, _own_file_cell(card, not_built)]
+                for row, card in zip(rows, cards, strict=True)
+            ]
+        report("")
+        report(title)
+        _table([header, *rows])
 
     if not auth["enforced"]:
         report("")
@@ -632,6 +670,12 @@ def _print_roster(document: dict[str, Any]) -> None:
                 report(f"off the roster: {name} also opens to {', '.join(members)}")
         else:
             report("not on the roster: nothing")
+    if not_built:
+        report("")
+        report(
+            f"not built yet: {', '.join(not_built)} (the last build's renders disagree "
+            "with users/; run `osprey build`)"
+        )
     if document["unused_tiers"]:
         names = ", ".join(document["unused_tiers"])
         report("")
@@ -780,11 +824,19 @@ def remove(user: str, repo: Path | None, archive: bool, purge: bool, yes: bool) 
         # rendered roster and on the profile's. The engine has nothing left to
         # act on there and would only raise its "not present" error, so the
         # re-run skips it and finishes the half-done job. When neither roster
-        # lists the user the engine IS called, so that its own message — the
-        # single definition of that wording — is what the operator reads.
-        resuming = not _rendered_roster_lists(session.config, user) and _profile_roster_lists(
-            profile_path, user
-        )
+        # lists the user and no person file is left, the engine IS called, so
+        # that its own message — the single definition of that wording — is
+        # what the operator reads.
+        on_rendered = _rendered_roster_lists(session.config, user)
+        on_profile = _profile_roster_lists(profile_path, user)
+        own_file = _person_file(session.root, user)
+        if own_file is not None and not on_rendered and not on_profile:
+            # Only the person file is left — a hand-edited roster, or a removal
+            # from before person files existed. There is nothing for the engine
+            # to decommission, and the file alone would fail the next build.
+            _delete_person_file(session.root, own_file)
+            return
+        resuming = not on_rendered and on_profile
         incomplete: RemovalIncompleteError | None = None
         if resuming:
             warn(
@@ -847,6 +899,11 @@ def remove(user: str, repo: Path | None, archive: bool, purge: bool, yes: bool) 
         if edit.changed:
             report("")
             report(f"✓ Removed {user} from the roster in {profile_path}", style=Styles.SUCCESS)
+            # Only once the roster edit has landed: a person file for a name the
+            # roster no longer lists fails the next build, and a later re-add of
+            # the same name must start from their access level, not inherit it.
+            if own_file is not None:
+                _delete_person_file(session.root, own_file)
             if edit.expanded_bare_entries:
                 note(
                     "The remaining roster entries were written out with explicit "
@@ -972,6 +1029,7 @@ def list_users(user: str | None, as_json: bool, live: bool, repo: Path | None) -
         machine_mode() if as_json else nullcontext(),
         _users_session(repo, announce=False) as session,
     ):
+        from osprey.cli.profile_root import person_files
         from osprey.deployment.compose_generator import resolve_project_name
         from osprey.deployment.web_terminals.roster import login_titles_in
         from osprey.deployment.web_terminals.roster_report import (
@@ -987,6 +1045,7 @@ def list_users(user: str | None, as_json: bool, live: bool, repo: Path | None) -
             session.root,
             project_name=resolve_project_name(config),
             shared_titles=login_titles_in(session.root / TIERS_DIRNAME),
+            person_files=person_files(session.root),
         )
         if live:
             attach_live(document, config, session.root)

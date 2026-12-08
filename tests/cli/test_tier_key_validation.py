@@ -236,8 +236,73 @@ def test_a_login_naming_the_image_platform_is_refused_naming_the_profile(tmp_pat
     assert "images.platform" in message and "profile.yml" in message
 
 
-def test_a_login_naming_another_image_key_is_not_refused_for_it(tmp_path):
+@pytest.mark.parametrize(
+    ("text", "key", "line"),
+    [
+        ("name: x\nconfig:\n  images.tag: dev\n", "images.tag", 3),
+        ("config:\n  web.theme: dark\n  images:\n    tag: dev\n", "images.tag", 4),
+        (
+            "config:\n  modules.web_terminals:\n    idle_timeout: 30\n",
+            "modules.web_terminals.idle_timeout",
+            3,
+        ),
+        ("lists: own\nconfig:\n  health.plugins: [a.b]\n", "health.plugins", 3),
+        ("config:\n  system.timezone: UTC\n", "system.timezone", 2),
+        (
+            "config:\n  control_system.connector.epics.timeout_s: 2\n",
+            "control_system.connector.epics.timeout_s",
+            2,
+        ),
+        # The deployment's neighbours of the two keys an access level sets.
+        ("config:\n  hooks.debug: true\n", "hooks.debug", 2),
+        ("config:\n  simulation.tick_s: 1\n", "simulation.tick_s", 2),
+    ],
+)
+def test_a_login_setting_a_deployment_key_is_refused_naming_file_and_line(
+    tmp_path, text, key, line
+):
+    """A key the registry scopes to the deployment is the deployment's alone."""
+    path = _write(tmp_path, TIERS_DIRNAME, text)
+    layer = _read_profile_document(path, source=f"{TIERS_DIRNAME}/x.yml")
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        render_document({"name": "host"}, layer, f"{TIERS_DIRNAME}/x.yml", layer_path=path)
+
+    message = str(excinfo.value)
+    assert message.startswith(f"{TIERS_DIRNAME}/x.yml:{line} sets {key},")
+    assert "set it in profile.yml" in message
+
+
+def test_a_login_held_in_memory_is_refused_naming_the_file(tmp_path):
     path = _write(tmp_path, TIERS_DIRNAME, "config:\n  images.tag: dev\n")
     layer = _read_profile_document(path, source=f"{TIERS_DIRNAME}/x.yml")
 
-    render_document({"name": "host"}, layer, f"{TIERS_DIRNAME}/x.yml")
+    with pytest.raises(BuildProfileError) as excinfo:
+        render_document({"name": "host"}, layer, f"{TIERS_DIRNAME}/x.yml")
+
+    assert str(excinfo.value).startswith(f"{TIERS_DIRNAME}/x.yml sets images.tag,")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Scoped to the login's tier by a family deeper than the deployment key above it.
+        "config:\n  control_system.writes: asked\n",
+        "config:\n  phoebus.panels:\n    main:\n      file: a.bob\n",
+        "config:\n  approval.tools.channel_read: always\n",
+        # The facility hook wiring and the served-model list are the access level's.
+        "config:\n  claude_code.hooks.PreToolUse:\n    - {script: a.py}\n",
+        "config:\n  simulation.models: [texture]\n",
+        # Under no manifest key.
+        "config:\n  no_such_family.knob: 1\n",
+        # A retired spelling the reader rewrites to the tier's key.
+        "config:\n  control_system:\n    writes_enabled: true\n",
+        # Top-level items.
+        "skills: [one]\n",
+    ],
+)
+def test_a_login_setting_no_deployment_key_renders(tmp_path, text):
+    path = _write(tmp_path, TIERS_DIRNAME, text)
+    layer = _read_profile_document(path, source=f"{TIERS_DIRNAME}/x.yml")
+
+    render_document({"name": "host"}, layer, f"{TIERS_DIRNAME}/x.yml", layer_path=path)

@@ -310,6 +310,45 @@ def _write_yaml(path: Path, document: dict) -> Path:
     return path
 
 
+_EPICS_TIMEOUT = "control_system.connector.epics.timeout_s"
+_CONNECTOR_TABLE = "control_system.connector"
+
+
+def _split_connection_keys(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """*config* without its connector blocks' connection keys, and those keys alone.
+
+    A connection key is the deployment's to state, so a tier or login never
+    spells one: the per-type leaf a login spells finds its block's connection
+    key in ``profile.yml``, which keeps the merged block configured.
+    """
+    posture = dict(config)
+    connection: dict[str, Any] = {}
+    if _EPICS_TIMEOUT in posture:
+        connection[_EPICS_TIMEOUT] = posture.pop(_EPICS_TIMEOUT)
+    table = posture.get(_CONNECTOR_TABLE)
+    if isinstance(table, dict):
+        posture[_CONNECTOR_TABLE] = {
+            kind: {k: v for k, v in block.items() if k == "writes_enabled"}
+            for kind, block in table.items()
+        }
+        connection[_CONNECTOR_TABLE] = {
+            kind: {k: v for k, v in block.items() if k != "writes_enabled"}
+            for kind, block in table.items()
+        }
+    return posture, connection
+
+
+def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """*base* with *over* merged in, mappings merged key by key."""
+    merged = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merged(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def _deployment(
     tmp_path: Path,
     root: dict[str, Any],
@@ -326,6 +365,9 @@ def _deployment(
     """
     repo = tmp_path / "repo"
     root_config = dict(root)
+    if layer is not None:
+        layer, connection = _split_connection_keys(layer)
+        root_config = _merged(root_config, connection)
     if layer_dir == "shared":
         root_config["modules.web_terminals.shared"] = ["logbook"]
     root_doc: dict[str, Any] = {"name": "Facility", "config": root_config}
@@ -553,6 +595,26 @@ def test_an_invalid_tier_value_in_a_set_edit_is_refused(where, edit, tmp_path):
         resolve_build_document(path, None, (), INVALID_SET_EDITS[edit])
     with pytest.raises(BuildProfileError):
         resolve_build_profile(None, "hello-world", set_pairs=INVALID_SET_EDITS[edit])
+
+
+_CONNECTION_SPELLINGS: dict[str, dict[str, Any]] = {
+    "per-type": {_EPICS_TIMEOUT: 5},
+    "custom-type": {_CONNECTOR_TABLE: {"mypkg.Mod": {"option": 1}}},
+}
+
+
+@pytest.mark.parametrize("connection", list(_CONNECTION_SPELLINGS))
+@pytest.mark.parametrize("where", ["tiers", "shared", "own"])
+def test_a_login_spelling_a_connection_key_is_refused(where, connection, tmp_path):
+    """A connector block's connection key is the deployment's: a login is told to move it."""
+    config = _CONNECTION_SPELLINGS[connection]
+    path = _deployment(tmp_path, {}, layer={}, layer_dir=where)
+    layer = yaml.safe_load(path.read_text(encoding="utf-8"))
+    layer["config"] = {**(layer.get("config") or {}), **config}
+    _write_yaml(path, layer)
+    with pytest.raises(BuildProfileError, match=r"set it in profile\.yml") as excinfo:
+        resolve_build_document(path, None)
+    assert "control_system.connector" in str(excinfo.value)
 
 
 # ── settings.json: the two arming words render alike ─────────────────────────

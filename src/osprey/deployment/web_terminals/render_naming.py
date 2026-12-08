@@ -14,6 +14,11 @@ A login is used one of two ways: as a person's tier, or as a shared card that
 ``modules.web_terminals.shared`` names. One file has one audience, so a name
 used both ways is refused: :func:`render_kind_conflict` states the refusal and
 :func:`render_project` raises it when told which names are used which way.
+
+A person with a settings file of their own, ``users/<p>.yml``, gets a render of
+their own as well, ``build/<project>-<p>``: their access level's login with
+their file laid over it. Its catalog entry (:func:`person_projection`) names
+the access level it is built from and carries that login's knobs.
 """
 
 from __future__ import annotations
@@ -30,9 +35,11 @@ from osprey_connectors.workspace import BUILD_DIR_NAME
 __all__ = [
     "RENDERS_KEY",
     "RENDER_FILE_KNOBS",
+    "RENDER_KIND_PERSON",
     "RENDER_KIND_SHARED",
     "RENDER_KIND_TIER",
     "derived_renders",
+    "person_projection",
     "render_project",
     "render_kind_conflict",
     "render_projection",
@@ -45,6 +52,10 @@ RENDER_KIND_TIER = "tier"
 #: The use of a render as a shared card: ``modules.web_terminals.shared``
 #: names it.
 RENDER_KIND_SHARED = "shared"
+
+#: The render of one person's settings file ``users/<p>.yml`` laid over their
+#: access level's login.
+RENDER_KIND_PERSON = "person"
 
 
 def render_kind_conflict(
@@ -170,18 +181,69 @@ def render_projection(repo_root: Path, project_name: str) -> dict[str, dict[str,
                 "Keep one of them"
             )
         sources[name] = path
-        project, project_path = render_project(project_name, name)
-        entry: dict[str, Any] = {
-            "kind": RENDER_KIND_TIER,
-            "project": project,
-            "project_path": project_path,
-        }
-        top = _layer_top_level(path)
-        for knob in RENDER_FILE_KNOBS:
-            if knob in top:
-                entry[knob] = copy.deepcopy(top[knob])
-        projection[name] = entry
+        projection[name] = _render_entry(RENDER_KIND_TIER, project_name, name, path)
     return projection
+
+
+def person_projection(
+    repo_root: Path, project_name: str, web_terminals: Any
+) -> dict[str, dict[str, Any]]:
+    """Every person render the build makes of *repo_root*, as the rendered config states it.
+
+    One entry per person file the roster binds
+    (:func:`~osprey.cli.build_profile_person_binding.person_access_levels`):
+    ``kind`` (:data:`RENDER_KIND_PERSON`), ``project`` and ``project_path``
+    from :func:`render_project` under the person's name, ``tier`` — the access
+    level the render is built from — and the ``RENDER_FILE_KNOBS`` that
+    access level's login file sets, copied verbatim. A person file cannot set
+    a knob, so the person's render runs with their access level's.
+
+    Args:
+        repo_root: The deployment repo, the directory holding ``profile.yml``.
+        project_name: The deployment's ``project_name``.
+        web_terminals: The deployment's ``modules.web_terminals`` subtree.
+
+    Returns:
+        ``{person: {kind, project, project_path, tier, ...}}`` in name order;
+        empty when the deployment has no person file or serves no web terminal.
+
+    Raises:
+        BuildProfileError: When ``users/`` holds an entry that is not a person
+            file (:func:`~osprey.cli.profile_root.person_files`).
+    """
+    from osprey.cli.build_profile_person_binding import person_access_levels
+    from osprey.cli.profile_root import ProfileKind, layer_files, person_files
+
+    if not (isinstance(web_terminals, Mapping) and web_terminals.get("enabled")):
+        return {}
+    files = person_files(repo_root)
+    if not files:
+        return {}
+    tiers = {path.stem: path for kind, path in layer_files(repo_root) if kind is ProfileKind.TIER}
+    levels = person_access_levels(files, web_terminals, tier_stems=set(tiers), app_renders=())
+    return {
+        name: _render_entry(RENDER_KIND_PERSON, project_name, name, tiers[level], tier=level)
+        for name, level in levels.items()
+    }
+
+
+def _render_entry(
+    kind: str, project_name: str, name: str, login_file: Path, **fields: Any
+) -> dict[str, Any]:
+    """One catalog entry: *kind*, the project of render *name*, *fields*, then
+    the ``RENDER_FILE_KNOBS`` *login_file* sets, copied verbatim."""
+    project, project_path = render_project(project_name, name)
+    entry: dict[str, Any] = {
+        "kind": kind,
+        "project": project,
+        "project_path": project_path,
+        **fields,
+    }
+    top = _layer_top_level(login_file)
+    for knob in RENDER_FILE_KNOBS:
+        if knob in top:
+            entry[knob] = copy.deepcopy(top[knob])
+    return entry
 
 
 def _layer_top_level(path: Path) -> Mapping[str, Any]:

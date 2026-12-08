@@ -454,7 +454,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "health.plugins",
         "health.plugins",
-        LOGIN,
+        BASE,
         ["facility.health.module", "plugins/check.py"],
         "file",
         "resolve_config_relative_path",
@@ -472,7 +472,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.vocabulary.path",
         "ariel.vocabulary.path",
-        LOGIN,
+        EXTENDED,
         "vocab/terms.yaml",
         "file",
         "resolve_config_relative_path",
@@ -490,7 +490,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.ingestion.source_url",
         "ariel.ingestion.source_url",
-        LOGIN,
+        VARIANT,
         "logbook/export.json",
         "file",
         "resolve_config_relative_path",
@@ -499,7 +499,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "phoebus.panels",
         "phoebus.panels",
-        BASE,
+        LOGIN,
         {"main": {"file": "displays/main.bob"}},
         "file",
         "resolve_config_relative_path",
@@ -508,7 +508,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "web.panels.canopy.theme_file",
         "web.panels.canopy.theme_file",
-        BASE,
+        LOGIN,
         "theme/site.json",
         "file",
         "resolve_config_relative_path",
@@ -562,7 +562,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "ariel.ingestion.ca_bundle",
         "ariel.ingestion.ca_bundle",
-        LOGIN,
+        BASE,
         "certs/ariel-ca.pem",
         "file",
         "resolve_config_relative_path",
@@ -580,7 +580,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "bluesky.plan_dirs",
         "bluesky.plan_dirs",
-        LOGIN,
+        EXTENDED,
         ["login-plans"],
         "dir",
         "resolve_config_relative_path",
@@ -616,7 +616,7 @@ STATED: tuple[Stated, ...] = (
     Stated(
         "modules.web_terminals.landing.notices",
         "modules.web_terminals.landing.notices",
-        LOGIN,
+        VARIANT,
         ["notices/one.md"],
         "file",
         "resolve_config_relative_path",

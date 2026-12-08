@@ -403,6 +403,71 @@ rendering it. The tier key needs no change: it is target-blind
    the flat form.
 
 
+.. _profile-layer-scope:
+
+What a tier file and a person file may set
+==========================================
+
+A multi-user deployment renders each login from up to three files, merged in
+this order: ``profile.yml``, then the login's file under ``tiers/`` (its
+access level), then — for a person who has one — the person file
+``users/<name>.yml``. Each later file wins where it may set something.
+
+.. raw:: html
+   :file: ../../_diagrams/person-layer.html
+
+Every config key has a **scope**, the narrowest file allowed to set it:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 42 40
+
+   * - Scope
+     - Means
+     - Set in
+   * - ``deployment``
+     - One value for every login: the roster, connections, images, the
+       time zone, service paths
+     - ``profile.yml`` only
+   * - ``tier``
+     - One value per access level: the write ceiling
+       (``control_system.writes``), the approval switch and default, hook
+       declarations (``claude_code.hooks``), simulation models
+     - ``profile.yml`` or a file under ``tiers/``
+   * - ``login``
+     - One value per person: per-action approval choices
+       (``approval.tools.<tool>``)
+     - Any of the three, a person file included
+
+A key nested under another takes the scope of the nearest key the settings
+registry names.
+
+**A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
+for a login, and under ``config:`` any key of scope ``tier`` or ``login``. A key
+of scope ``deployment``, or a key nested under one, is refused by ``osprey
+build`` and ``osprey validate``, naming its line and its home — for
+``images.tag`` on line 4 of ``tiers/readwrite.yml``: *tiers/readwrite.yml:4
+sets images.tag, which the deployment decides for every login: set it in
+profile.yml and remove it from tiers/readwrite.yml.*
+
+**A person file** carries two top-level keys and nothing else:
+
+- ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
+  first) or ``skip`` (run without asking), for an action the person's access
+  level serves. Not ``approval.tools.setup_patch``, ``approval.enabled`` or
+  ``approval.default_policy``, and never an action the write switch decides,
+  whatever the registry says of them.
+- ``skills:`` — skills to turn **on**, from OSPREY's library or the
+  deployment's own ``skills/<name>``. Removal marks (``-``, ``!``, ``~``) are
+  refused: a skill is turned off for every login of an access level, in its
+  file under ``tiers/``.
+
+Any other key, a value of the wrong scope, and a file that does not belong to
+exactly one person's own card are refused with the fix; :ref:`One person's own
+settings <multi-user-person-file>` lists every refusal. ``osprey validate
+users/<name>.yml`` checks one person file against the deployment it sits in.
+
+
 .. _profile-derived-keys:
 
 Keys the build renders

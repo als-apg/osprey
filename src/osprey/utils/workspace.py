@@ -68,6 +68,7 @@ __all__ = [
     "STATE_DIR_RELPATH",
     "STATE_ZONE_DIRS",
     "TIERS_DIRNAME",
+    "USERS_DIRNAME",
     "AnchoredEntry",
     "ProtectedPathsReading",
     "ProtectedPathsState",
@@ -96,6 +97,11 @@ PROFILE_FILENAME = entry("profile.yml").path
 #: Directory beside ``profile.yml`` (or in the bundled presets) holding the
 #: logins: one file per login of the deployment's agent.
 TIERS_DIRNAME: Final = entry("tiers").path
+
+#: Directory beside ``profile.yml`` holding the person files, one
+#: ``users/<name>.yml`` each. Not a layer directory: a person file is laid over
+#: its person's login by the build, never read as a login itself.
+USERS_DIRNAME: Final = entry("users").path
 
 #: Directory beside ``profile.yml`` holding the applications, one
 #: ``apps/<name>/`` directory each. Not a layer directory: no file in it is a

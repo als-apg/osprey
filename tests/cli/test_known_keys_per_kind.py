@@ -245,9 +245,45 @@ def test_the_parser_accepts_a_profile_spelling_the_tier_roster() -> None:
     assert profile.config["modules.web_terminals.default_tier"] == "readonly"
 
 
-def test_a_tier_may_carry_roster_config() -> None:
-    """``config:`` is legal in a tier; the dotted roster keys live inside it."""
-    reject_unknown_kind_keys({"config": dict(_ROSTER_CONFIG)}, ProfileKind.TIER, "tiers/a.yml")
+@pytest.mark.parametrize("key", sorted(_ROSTER_CONFIG))
+def test_a_tier_carrying_roster_config_is_refused(tmp_path: Path, key: str) -> None:
+    """The roster is the deployment's: a login file stating it is refused at render."""
+    from osprey.cli.validate_cmd import validate
+
+    repo = _repo(tmp_path)
+    layer = _write_yaml(
+        repo / "tiers" / "ro.yml", {"name": "ro", "config": {key: _ROSTER_CONFIG[key]}}
+    )
+
+    result = CliRunner().invoke(validate, [str(layer)])
+
+    assert result.exit_code == 2, result.output
+    assert "tiers/ro.yml:3 sets modules.web_terminals." in result.output
+    assert "set it in profile.yml" in result.output
+
+
+def test_build_and_validate_refuse_a_deployment_key_in_a_tier_alike(tmp_path: Path) -> None:
+    """The build and ``osprey validate`` take one path, so they say one thing."""
+    from osprey.cli.build_profile_resolve import resolve_build_document
+    from osprey.cli.validate_cmd import validate
+
+    repo = _repo(tmp_path)
+    layer = _write_yaml(
+        repo / "tiers" / "ro.yml",
+        {"name": "ro", "config": {"web.theme": "dark", "images": {"tag": "dev"}}},
+    )
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        resolve_build_document(layer, None)
+    result = CliRunner().invoke(validate, [str(layer)])
+
+    message = str(excinfo.value)
+    assert message == (
+        "tiers/ro.yml:5 sets images.tag, which the deployment decides for every login: "
+        "set it in profile.yml and remove it from tiers/ro.yml."
+    )
+    assert result.exit_code == 2, result.output
+    assert " ".join(result.output.split()).endswith(f"Error: {message}")
 
 
 # ---------------------------------------------------------------------------

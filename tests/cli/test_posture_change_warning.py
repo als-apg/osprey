@@ -349,7 +349,7 @@ def test_block_held_only_by_a_retired_leaf_is_refused(tmp_path):
     message = str(excinfo.value)
     assert "tiers/ops.yml" in message
     assert "control_system.connector.virtual_accelerator" in message
-    assert "connection key" in message and "delete the block" in message
+    assert "connection keys in profile.yml" in message and "delete the block" in message
 
 
 def test_unarmed_block_held_only_by_a_retired_leaf_warns_and_builds(tmp_path, caplog):
@@ -444,10 +444,14 @@ def test_a_leaf_spelled_inside_a_mapping_is_read_where_it_stood(tmp_path, caplog
 
 
 def test_a_later_mapping_replacing_the_block_takes_its_leaf_with_it(tmp_path):
-    """A tier's whole ``control_system`` mapping replaces the root's leaf-only block."""
+    """A tier's whole ``control_system`` mapping replaces the root's leaf-only block.
+
+    The tier's mapping holds only its posture: the connector type is the
+    deployment's, so ``profile.yml`` states it.
+    """
     path = _repo(
         tmp_path,
         {**_EPICS_ONLY, "control_system.connector.virtual_accelerator.writes_enabled": True},
-        {"control_system": {"type": "epics", "writes": "never"}},
+        {"control_system": {"writes": "never"}},
     )
     assert _tier(_resolve(path, warn=False)) == "never"

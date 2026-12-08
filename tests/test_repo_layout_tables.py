@@ -30,6 +30,7 @@ def test_source_zone_entries() -> None:
         "providers.yml",
         "tiers",
         "triggers.yml",
+        "users",
         "web",
         "agent",
     }
@@ -73,6 +74,7 @@ def test_known_root_entries() -> None:
         "providers.yml",
         "tiers",
         "triggers.yml",
+        "users",
         "var",
         "web",
     }
@@ -254,6 +256,7 @@ def test_facility_rule_dir() -> None:
 
 def test_preserved_by_force() -> None:
     assert tuple(init_cmd.PRESERVED_BY_FORCE) == (
+        "users/",
         ".env",
         ".git",
         "var/",
@@ -277,6 +280,7 @@ def test_non_source_root_entries() -> None:
         ".git",
         ".osprey-compose.yml",
         "build",
+        "users",
         "var",
     }
 
@@ -317,6 +321,7 @@ def test_profile_source_entries() -> None:
         "data",
         "tiers",
         "personas",  # retired-spelling
+        "users",
         "apps",
         "profiles",
         "scripts",

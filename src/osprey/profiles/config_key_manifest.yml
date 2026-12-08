@@ -136,8 +136,16 @@
 #
 #   label             the family's name on the page and in a refusal;
 #   meaning           one sentence saying what the family decides;
-#   scope             deployment (one value for the deployment) or tier (a
-#                     login's tier may set its own);
+#   scope             the rung of the ladder that decides the value, widest
+#                     first: deployment (one value for the deployment), tier
+#                     (an access level's tier file may set its own) or login
+#                     (the access level or one person's own file may set it,
+#                     for that login only). A file may set what its rung and
+#                     the rungs below it name, never a wider rung: a tier file
+#                     sets tier and login values, a person file only login
+#                     values. A path no key names takes the scope of the
+#                     nearest key above it, unless a family glob deeper than
+#                     that key claims it;
 #   change_by         profile (an edit to the deployment profile) or build
 #                     (the build works it out from other inputs);
 #   agent_may_change  false protects every key of the family from an
@@ -5708,6 +5716,22 @@ setting_families:
     page: permissions
     keys:
       - approval.*
+      # Changing the deployment setup stays the access level's decision, so
+      # this tool is claimed here, above the per-action glob.
+      - approval.tools.setup_patch
+  per-action-approval:
+    label: Per-action approval
+    meaning: >-
+      Whether each action waits for a person to approve it, which one login may
+      decide for itself.
+    scope: login
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: permissions
+    keys:
+      - approval.tools.<tool>
   guards:
     label: Guards
     meaning: >-
@@ -5719,6 +5743,17 @@ setting_families:
     takes_effect: rebuild
     keys:
       - hooks.*
+  access-level-guards:
+    label: Access-level guards
+    meaning: >-
+      The facility's own checks wired around each agent action, which an
+      access level may add to for its logins.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
       - claude_code.hooks.*
   watchdogs-and-code-review:
     label: Watchdogs and code review
@@ -5856,6 +5891,18 @@ setting_families:
       - facility_knowledge.*
       - facility_graph.*
       - simulation.*
+  simulation-models:
+    label: Simulation models
+    meaning: >-
+      Which simulation models the agent may run, which an access level may
+      narrow or widen for its logins.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - simulation.models
   code-execution:
     label: Code execution
     meaning: >-

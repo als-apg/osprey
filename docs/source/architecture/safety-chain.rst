@@ -55,7 +55,11 @@ drive meet the first and the last:
 3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
-   policy: ``always``, ``selective``, or ``skip``. When a Python run
+   policy: ``always``, ``selective``, or ``skip``. One person's file
+   (``users/<name>.yml``) may set that policy to ``always`` or ``skip`` for their own login,
+   for a tool their tier serves — never for a governed write, never for the settings-editing
+   tool (``setup_patch``), and never the approval switch or default, which the build refuses in
+   a person file by name, whatever the settings registry says of them. When a Python run
    needs approval, the exact code is saved as an **Approval preview** notebook in the
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
    The approval is the terminal prompt; the preview only shows the code.
@@ -79,7 +83,9 @@ application arms on a login whose tier is ``asked`` or ``allowed``. See :doc:`/h
 Which machine the deployment points at, and the login's switch position for it, come
 from the records the deployment keeps --- one per login --- read fresh on every call, so a
 flip reaches the agent's next tool call. The tier is rendered at build time and takes a
-rebuild to change. See :ref:`web-terminal-session-posture` for the switch and
+rebuild to change. A person file never moves it: a person runs with exactly their tier's
+write ceiling (``control_system.writes``) and deployment-editing doors, because neither is a
+setting a person file may hold (:ref:`multi-user-person-file`). See :ref:`web-terminal-session-posture` for the switch and
 :doc:`/how-to/control-systems/switch-control-target` for the machine.
 
 .. _architecture-safety-chain-order:
