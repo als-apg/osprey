@@ -424,6 +424,9 @@ def _design_optics(deck: _Deck) -> _Optics | None:
 
     A deck with no stable closed solution has no optics. A deck that bends
     nothing has no momentum compaction, and its ``alphac`` is ``None``.
+    ``alphac`` is kept to 12 significant digits: the last digits of the pyAT
+    result differ between CPU architectures, and a deployment builds to the
+    same bytes on every host.
     """
     import at
     import numpy as np
@@ -434,7 +437,7 @@ def _design_optics(deck: _Deck) -> _Optics | None:
     except at.AtError:
         return None
     try:
-        alphac: float | None = float(at.get_mcf(lattice))
+        alphac: float | None = float(f"{float(at.get_mcf(lattice)):.12g}")
     except (at.AtError, IndexError):
         alphac = None
     try:
