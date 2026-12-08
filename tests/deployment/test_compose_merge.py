@@ -362,6 +362,29 @@ def test_the_artifact_never_enters_a_container_image() -> None:
     assert MERGED_COMPOSE_FILENAME in _NON_SOURCE_ROOT_ENTRIES
 
 
+def test_the_person_files_never_enter_a_container_image() -> None:
+    """``users/`` is source the build reads on the host; no image carries it whole."""
+    assert "users" in _NON_SOURCE_ROOT_ENTRIES
+
+
+def test_reset_keeps_the_person_files(repo: Path, monkeypatch) -> None:
+    """A person's settings are source: reset clears the render and the state, never them."""
+    monkeypatch.setattr(reset_mod, "down_deployment", lambda root, **_: None)
+    person = repo / "users" / "alice.yml"
+    person.parent.mkdir()
+    person.write_text("config: {}\n", encoding="utf-8")
+    (repo / "var" / "agent_data").mkdir(parents=True)
+    (repo / "build" / "config.yml").write_text(
+        "project_name: als-exemplar\nbuild_dir: ./build\n", encoding="utf-8"
+    )
+    plan = plan_reset(repo, probe=RuntimeProbe("docker", run=_no_resources))
+
+    reset_mod.execute_reset(plan, probe=RuntimeProbe("docker", run=_no_resources))
+
+    assert person.read_text(encoding="utf-8") == "config: {}\n"
+    assert not (repo / "build").exists()
+
+
 def test_reset_removes_the_artifact_and_says_so(repo: Path) -> None:
     (repo / "var" / "agent_data").mkdir(parents=True)
     (repo / "build" / "config.yml").write_text(

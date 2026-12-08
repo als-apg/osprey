@@ -290,6 +290,15 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         retired_paths=("personas",),  # retired-spelling
     ),
     RootEntry(
+        "users",
+        "users",
+        _DIR,
+        "The person files, one <name>.yml each, laid over that person's login.",
+        zone=Zone.SOURCE,
+        init=InitRole.UNTOUCHED,
+        image_excluded=True,
+    ),
+    RootEntry(
         "apps",
         "apps",
         _DIR,

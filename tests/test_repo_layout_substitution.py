@@ -52,8 +52,8 @@ _SOURCE_INSTRUCTIONS = "Watch from the authored source.\n"
 _RENDER_INSTRUCTIONS = "Watch from the render.\n"
 
 #: A deployment root in the moved layout: one rule (and one rule no list selects),
-#: one watchdog, one MCP-server package, one user's context, the CI verifier, and
-#: the watchdog's render under ``build/``.
+#: one watchdog, one MCP-server package, one user's context, the CI verifier, one
+#: person file (which no image carries), and the watchdog's render under ``build/``.
 _MOVED_ROOT: dict[str, str] = {
     "profile.yml": "name: moved\nwatchdogs:\n  sentinel:\n    enabled: true\n    engine: agent\n",
     "facility/identity.yaml": "name: moved\n",
@@ -65,6 +65,7 @@ _MOVED_ROOT: dict[str, str] = {
     "agent/context/alice/CLAUDE.md": "# alice\n",
     "ops/scripts/verify.sh": "#!/bin/sh\n",
     "build/watchdogs/sentinel/instructions.md": _RENDER_INSTRUCTIONS,
+    "users/alice.yml": "config: {}\n",
 }
 
 #: The same deployment root with a wrong file under the moved rules directory.

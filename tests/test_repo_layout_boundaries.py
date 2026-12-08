@@ -32,6 +32,7 @@ EXAMPLE_ROOT_ENTRIES: tuple[str, ...] = (
     "web/",
     "data/",
     "tiers/",
+    "users/",
     "personas/",  # retired-spelling
     "apps/",
     "profiles/",
@@ -111,6 +112,7 @@ def test_executed_code_may_not_write_exactly_these_paths(deployment: Path) -> No
         "facility",
         "web",
         "tiers",
+        "users",
         "personas",  # retired-spelling
         "apps",
         "profiles",
@@ -193,6 +195,8 @@ def test_image_staging_leaves_out_exactly_these_root_entries(
         ".env.users",
         ".env.local",
         ".env.shared",
+        # The person files, merged into their own renders at build time.
+        "users",
         # The repo's own Claude Code files.
         "CLAUDE.md",
         "CLAUDE.local.md",
