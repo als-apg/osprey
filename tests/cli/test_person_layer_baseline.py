@@ -12,6 +12,8 @@ What does not belong to the build is taken out before hashing, and nothing else:
 
 - the repo's absolute path is replaced by ``<repo>``, and the repo identity derived from
   it (:func:`~osprey.deployment.compose_generator.repo_identity`) by ``<repo-id>``;
+- the path of the interpreter running the build, which the build writes into every tool
+  server and hook command, is replaced by ``<python>``;
 - in every ``.osprey-manifest.json`` the ``creation.osprey_version`` and
   ``creation.timestamp`` fields are dropped, and a ``file_checksums`` entry that is the
   checksum of its file is replaced by that file's recorded digest, so the manifest pins
@@ -39,6 +41,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -68,6 +71,7 @@ DEPLOYMENTS = ("hello-world", "demo", FIXTURE)
 #: Placeholders the recorded bytes carry where the build wrote a value of the host.
 REPO_PLACEHOLDER = "<repo>"
 REPO_ID_PLACEHOLDER = "<repo-id>"
+PYTHON_PLACEHOLDER = "<python>"
 
 #: The OSPREY version every deployment is made and built under. ``osprey init`` writes
 #: an ``emitted by OSPREY <version>`` line into the files it emits, which the image
@@ -102,6 +106,7 @@ MANIFEST_EXCLUDED_FIELDS = (("creation", "osprey_version"), ("creation", "timest
 EXCLUDED = (
     f"the repo's absolute path, replaced by {REPO_PLACEHOLDER} in every file",
     f"the repo identity derived from that path, replaced by {REPO_ID_PLACEHOLDER}",
+    f"the path of the interpreter running the build, replaced by {PYTHON_PLACEHOLDER}",
     *(f"{MANIFEST_NAME} field {'.'.join(field)}, dropped" for field in MANIFEST_EXCLUDED_FIELDS),
     f"{MANIFEST_NAME} file_checksums entries equal to their file's raw sha256, "
     "replaced by that file's recorded digest",
@@ -176,6 +181,11 @@ class _Normalizer:
             for spelling in sorted(spellings, key=len, reverse=True)
         ]
         self._replacements.append((repo_identity(repo).encode(), REPO_ID_PLACEHOLDER.encode()))
+        interpreters = {sys.executable, str(Path(sys.executable).resolve())}
+        self._replacements.extend(
+            (spelling.encode(), PYTHON_PLACEHOLDER.encode())
+            for spelling in sorted(interpreters, key=len, reverse=True)
+        )
 
     def bytes(self, data: bytes) -> bytes:
         for old, new in self._replacements:
