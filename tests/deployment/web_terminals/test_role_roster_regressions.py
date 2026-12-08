@@ -384,6 +384,8 @@ class TestRoleOnlyRosterIsIndistinguishable:
             for entry in config[_PROFILE_WEB_KEY]["users"]:
                 if entry["name"] == "carol":
                     entry["access"] = "any"
+                    # A shared card is opened with the opener's own login.
+                    entry.pop("password", None)
 
         # Act
         findings_pinned = lint_profile_config(pinned, profile_root=_presets_dir())

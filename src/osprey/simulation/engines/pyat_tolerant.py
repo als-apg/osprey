@@ -1,9 +1,9 @@
 """The pyat engine's tolerant periodic solve: a lost closed orbit is a state, not a refusal.
 
-A periodic model that states where a tracked particle is launched can still be
-driven when its lattice has no closed orbit: the particle is tracked from the
-launch whatever the lattice does to it. :class:`TolerantPeriodicSimulator`
-therefore solves the closed orbit exactly as
+A supply takes its set point whatever the beam does, and a load of many
+settings may pass through a lattice with no closed orbit on its way to one
+that has it. A periodic model is therefore still driven when its lattice has
+no closed orbit: :class:`TolerantPeriodicSimulator` solves the closed orbit exactly as
 :class:`~lume_pyat.simulator.PyATSimulator` does, and where that solve fails it
 installs a solution that reads NaN at every monitor instead of raising. That
 solution is a :class:`NoClosedOrbit`, and it is the flag: the simulator has no

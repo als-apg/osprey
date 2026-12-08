@@ -989,3 +989,95 @@ class TestTranscriptDirIsResolvedOnce:
         # The session resolved from the state-held directory rather than the cwd.
         assert [Path(d) for d in session_record.dirs] == [agent_project_dir]
         assert "channel_read" in self._get_user_prompt(mock_llm)
+
+
+class TestFacilityInThePrompts:
+    """The compose prompts name the deployment's facility and no domain of their own."""
+
+    FACILITY = "Example Research Facility"
+    ABOUT = "A test stand with two cooling loops."
+    SENTENCE = f"The facility is {FACILITY}: {ABOUT}"
+
+    def _facility(self, app_client, tmp_path, identity):
+        from osprey_facility.validate import FACILITY_HEADER
+
+        render = tmp_path / "render"
+        render.mkdir()
+        if identity is not None:
+            document = {"schema": FACILITY_HEADER, "identity": identity}
+            (render / "facility.json").write_text(json.dumps(document), encoding="utf-8")
+        app_client.app.state.agent_project_dir = render
+
+    def _composed_system_message(self, app_client, body):
+        entry = _make_artifact(app_client.app.state.artifact_store)
+        mock_llm = AsyncMock(return_value=_llm_json_response())
+        p1, p2 = _patch_model_resolution()
+        with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
+            resp = app_client.post("/api/logbook/compose", json={"artifact_id": entry.id, **body})
+        assert resp.status_code == 200
+        return mock_llm.call_args.kwargs["chat_request"].messages[0].content
+
+    def test_the_framework_prompts_name_no_domain(self):
+        from osprey.interfaces.artifacts.logbook import BASE_PREAMBLE, SYSTEM_PROMPT
+
+        for prompt in (SYSTEM_PROMPT, BASE_PREAMBLE):
+            assert "accelerator" not in prompt.lower()
+            assert prompt.startswith("You are a logbook entry composer for a control room. Write ")
+
+    @pytest.mark.parametrize("body", [{}, {"purpose": "anomaly", "detail_level": "brief"}])
+    def test_compose_says_the_authored_facility(self, app_client, tmp_path, body):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        system = self._composed_system_message(app_client, body)
+
+        assert "accelerator" not in system.lower()
+        assert system.startswith(
+            f"You are a logbook entry composer for a control room. {self.SENTENCE} Write "
+        )
+
+    def test_compose_says_the_name_alone_without_a_description(self, app_client, tmp_path):
+        self._facility(app_client, tmp_path, {"code": "ex", "name": self.FACILITY})
+
+        system = self._composed_system_message(app_client, {})
+
+        assert f"control room. The facility is {self.FACILITY}. Write " in system
+
+    def test_compose_without_an_identity_sends_the_framework_prompt(self, app_client, tmp_path):
+        from osprey.interfaces.artifacts.logbook import SYSTEM_PROMPT
+
+        self._facility(app_client, tmp_path, None)
+
+        assert self._composed_system_message(app_client, {}) == SYSTEM_PROMPT
+
+    def test_compose_with_an_unreadable_facility_file_sends_the_framework_prompt(
+        self, app_client, tmp_path, caplog
+    ):
+        from osprey.interfaces.artifacts.logbook import SYSTEM_PROMPT
+
+        self._facility(app_client, tmp_path, None)
+        (tmp_path / "render" / "facility.json").write_text("{not json", encoding="utf-8")
+
+        assert self._composed_system_message(app_client, {}) == SYSTEM_PROMPT
+        assert "facility.json" in caplog.text
+
+    def test_the_assembled_prompt_the_panel_shows_says_the_facility(self, app_client, tmp_path):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        resp = app_client.post("/api/logbook/assemble-prompt", json={})
+
+        assert resp.status_code == 200
+        assert self.SENTENCE in resp.json()["prompt"]
+        assert "accelerator" not in resp.json()["prompt"].lower()
+
+    def test_a_custom_prompt_is_sent_as_written(self, app_client, tmp_path):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        system = self._composed_system_message(app_client, {"custom_prompt": "Write a haiku."})
+
+        assert system == "Write a haiku."

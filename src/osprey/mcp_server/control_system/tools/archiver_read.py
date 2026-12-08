@@ -5,10 +5,9 @@ import logging
 import math
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
-import pandas as pd
 
 from osprey.channel_roster import registered_channels
 from osprey.mcp_server.control_system import target_banner
@@ -21,6 +20,9 @@ from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.refusals import KIND_WORDS
 from osprey_connectors.simulation.values import LABELLED_TYPES, channel_labels
 from osprey_connectors.types import published_machine_kind, resolve_archiver_type
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger("osprey.mcp_server.tools.archiver_read")
 
@@ -334,6 +336,8 @@ def _trace_stats(trace: Any) -> dict[str, Any]:
 
 def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | None:
     """The median spacing of a channel's traces, in seconds; None below two traces."""
+    import pandas as pd
+
     if len(timestamps) < 2:
         return None
     seconds = float(pd.Series(timestamps).diff().dropna().median().total_seconds())
@@ -440,6 +444,8 @@ async def archiver_read(
         (32 000) waveform points over all its waveform channels; a larger
         read is refused, naming the budget, and a shorter time range fits.
     """
+    import pandas as pd
+
     if not channels:
         return make_error(
             "validation_error",

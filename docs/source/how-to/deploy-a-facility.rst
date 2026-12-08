@@ -292,13 +292,14 @@ place OSPREY takes it from: the agent quotes times in it, and each page that
 shows times is stamped with it.
 
 While you are in the ``modules.web_terminals:`` block, note the ``auth:``
-stanza the preset ships: the terminals ask for a login, with demo passwords
-that ``osprey init`` seeded into this repository's ``.env``
+stanza the preset ships: the terminals ask for a login, with a demo password
+published as ``password:`` on each roster entry
 (``alice``/``alice``, ``bob``/``bob``, and ``carol``/``carol``, the admin
 card) and ``allow_insecure_http: true`` keeping the login flow on plain HTTP.
 That is a demo posture: ``osprey up`` refuses to start once ``deploy.fqdn``
-names a real host while any of these passwords is still set. For a facility
-host, set real passwords in ``.env`` (or rotate with ``osprey users passwd``)
+names a real host while any login still accepts its published password. For a
+facility host, delete ``password:`` from the entries you keep, set real
+passwords in ``.env`` (or rotate with ``osprey users passwd``)
 and serve TLS — :doc:`web-terminal/multi-user/login` walks through both, and through single
 sign-on if your site runs one.
 

@@ -40,13 +40,13 @@ logger = logging.getLogger(__name__)
 #: exit, before it cancels whatever is still running and moves on to the
 #: application's lifespan shutdown. Uvicorn's default is *no* bound: it waits
 #: for every connection and every in-flight handler to finish, and only then
-#: runs the lifespan shutdown. A proxied WebSocket still closing upstream, or a
-#: handler stuck behind a slow peer, therefore holds the lifespan shutdown open
-#: for as long as it likes — and everything that shutdown owns (the notebook
-#: sidecar and its kernels, the file watcher, PTY children) keeps running with
-#: it. The callers here have already closed their pages by the time they stop
-#: the server, so a connection that has not gone in this long is not going to.
-_DRAIN_TIMEOUT = 5
+#: runs the lifespan shutdown. An event stream an open page holds never
+#: finishes on its own, and a proxied WebSocket still closing upstream or a
+#: handler stuck behind a slow peer can take as long as it likes, so without
+#: the bound a server told to exit keeps running, and everything its lifespan
+#: shutdown owns (the notebook sidecar and its kernels, the file watcher, PTY
+#: children) with it. Every server here, and the web terminal, serves with it.
+DRAIN_TIMEOUT_S = 5
 
 #: Seconds to wait for the serving thread to finish after ``should_exit``.
 #: Covers the drain above plus a lifespan shutdown that terminates
@@ -280,7 +280,7 @@ def run_app_server(app: FastAPI) -> Iterator[str]:
         host="127.0.0.1",
         port=port,
         log_level="warning",
-        timeout_graceful_shutdown=_DRAIN_TIMEOUT,
+        timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
     )
     server = uvicorn.Server(config)
     thread_error: list[BaseException] = []

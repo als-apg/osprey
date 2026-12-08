@@ -16,8 +16,9 @@
  *
  * Invite policy (`GET /api/panels` → `tour.policy`, resolved server-side
  * from `web.tour` / `OSPREY_WEB_TOUR`):
- *   once   — invite until this browser dismisses it ("Don't show this
- *            again", or completing the tour)
+ *   once   — invite on every load until this browser answers it: Skip,
+ *            or taking the tour, however far. A session is not a load, so
+ *            a new session never asks again.
  *   always — invite on every load, no permanent dismissal (shared screens)
  *   never  — no automatic invite
  * ☰ More in the sidebar and the command palette start the tour on demand
@@ -45,7 +46,7 @@ import { KIND_REAL, KIND_REHEARSAL, KIND_SIMULATOR, KIND_WORDS } from './control
 import { capabilitySentence, chipRow, starterPrompts } from './first-contact.js';
 import { createSpotlight } from './tour-spotlight.js';
 
-/** Dismissal flag ("Don't show this again" / completed). Scoped per user. */
+/** Dismissal flag: the invite was answered, or the tour seen. Scoped per user. */
 const DISMISS_BASE = 'osprey-tour-dismissed-v2';
 
 /** Delay between boot and the automatic invite, so the shell settles. */
@@ -90,11 +91,9 @@ const isDismissed = () => {
   }
 };
 
-/** @param {boolean} on */
-const setDismissed = (on) => {
+const markDismissed = () => {
   try {
-    if (on) localStorage.setItem(dismissKey(), '1');
-    else localStorage.removeItem(dismissKey());
+    localStorage.setItem(dismissKey(), '1');
   } catch {
     /* storage unavailable — the invite just shows again next time */
   }
@@ -254,7 +253,7 @@ const STEPS = [
     ],
   },
   {
-    // With no control target the block holds only the health dot: nothing to tour.
+    // With no control target the block is empty: nothing to tour.
     anchor: () =>
       document.documentElement.dataset.controlTarget === 'off'
         ? null
@@ -399,6 +398,12 @@ const tour = {
   },
 
   stop() {
+    // Under `once`, closing the card is the answer, whichever control closed
+    // it: Skip, Done, ✕ or Esc. The operator who left has been asked, and the
+    // card that would otherwise return on the next load covers the whole
+    // shell until it is answered again. A page that reloads under an open
+    // invite never gets here, so an invite nobody answered is offered again.
+    if (this.open && facts.policy === 'once') markDismissed();
     this.runCleanup();
     this.open = false;
     if (this.els.card) removeFocusTrap(this.els.card);
@@ -410,15 +415,8 @@ const tour = {
     }
   },
 
-  finish() {
-    // Completing the tour counts as "seen" under the `once` policy; an
-    // Esc/✕ mid-tour does not — the invite returns next load.
-    if (facts.policy === 'once') setDismissed(true);
-    this.stop();
-  },
-
   next() {
-    if (this.i >= this.steps.length - 1) return this.finish();
+    if (this.i >= this.steps.length - 1) return this.stop();
     this.i++;
     this.render();
   },
@@ -612,22 +610,9 @@ const tour = {
     // Under `always` there is no permanent dismissal — the skip is "Not now".
     const skip = el('button', 'tour-btn', facts.policy === 'always' ? 'Not now' : 'Skip');
     skip.type = 'button';
+    skip.onclick = () => this.stop();
     actions.append(take, skip);
     card.append(title, body, actions);
-
-    if (facts.policy === 'once') {
-      const remember = el('label', 'tour-remember');
-      const box = el('input');
-      box.setAttribute('type', 'checkbox');
-      remember.append(box, document.createTextNode(' Don’t show this again'));
-      card.appendChild(remember);
-      skip.onclick = () => {
-        setDismissed(/** @type {HTMLInputElement} */ (box).checked);
-        this.stop();
-      };
-    } else {
-      skip.onclick = () => this.stop();
-    }
 
     installFocusTrap(card);
     take.focus();
@@ -669,9 +654,11 @@ export function applyTourConfig(panelsPayload) {
   if (!cfg) return;
   facts = { policy: typeof cfg.policy === 'string' ? cfg.policy : 'never' };
 
-  const invite = facts.policy === 'always' || (facts.policy === 'once' && !isDismissed());
-  if (!invite || document.body.classList.contains('embedded')) return;
+  const offered = () => facts.policy === 'always' || (facts.policy === 'once' && !isDismissed());
+  if (!offered() || document.body.classList.contains('embedded')) return;
+  // Asked again when the delay is over: a tour started from the menu and
+  // closed in the meantime has answered the invite.
   setTimeout(() => {
-    if (!tour.open) tour.start();
+    if (!tour.open && offered()) tour.start();
   }, INVITE_DELAY_MS);
 }

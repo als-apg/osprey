@@ -1732,6 +1732,8 @@ _EXPECTED_PANEL_ROUTES = {
     ("POST", "/api/panel-op/open-arrangement"),
     ("POST", "/api/agent-activity"),
     ("POST", "/api/agent-turn"),
+    # A turn start in a transcript; the answer says whether the build changed.
+    ("POST", "/api/agent-build"),
     # The trigger hook's door. Reading and answering flags stay operator tier.
     ("POST", "/api/watchdog/prompt"),
     ("POST", "/api/focus"),

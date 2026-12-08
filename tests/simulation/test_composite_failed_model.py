@@ -14,6 +14,7 @@ import importlib.metadata
 import json
 import math
 import re
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -205,7 +206,7 @@ def test_an_unstable_active_quadrupole_fails_sr_with_the_solve_error(
 
 
 @pytest.mark.slow
-async def test_a_live_quadrupole_write_that_destabilises_the_orbit_is_refused(
+async def test_a_live_quadrupole_write_that_destabilises_the_orbit_lands_and_alarms_the_readings(
     demo_view: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     raised = _record_solve_errors(monkeypatch)
@@ -214,16 +215,39 @@ async def test_a_live_quadrupole_write_that_destabilises_the_orbit_is_refused(
     assert composite is not None
     setpoints = _sr_setpoints(demo_view)
     before = composite.held(setpoints)
-    journal = simulation_state_dir(demo_view) / "inprocess" / "writes.json"
+    readbacks = _sr_float_readbacks(demo_view)
 
     result = await connector.write_channel(QUADRUPOLE, UNSTABLE_CURRENT)
+    reading = await connector.read_channel(BPM_X)
+    setpoint = await connector.read_channel(QUADRUPOLE)
+    status = model_status(connector, "SR")
+    alarmed = composite.output_severity([*readbacks, *setpoints])
+    nan_readbacks = {
+        address for address, value in composite.get(readbacks).items() if math.isnan(value)
+    }
 
-    assert result.outcome is WriteOutcome.REFUSED
+    restored = await connector.write_channel(QUADRUPOLE, before[QUADRUPOLE])
+    after = await connector.read_channel(BPM_X)
+
+    # The write landed: the supply holds what it was told, and nothing else moved.
+    assert result.outcome is WriteOutcome.CONFIRMED
+    assert composite.held(setpoints) == before  # restored below; read after the second write
+    assert setpoint.value == UNSTABLE_CURRENT
+    assert setpoint.metadata.alarm_severity is None
+    # The model is not failed; its status carries the solve's own reason.
     assert raised
-    assert result.error_message == str(raised[-1])
-    assert composite.held(setpoints) == before
+    assert status == str(raised[0])
+    # A reading with no value carries the undefined alarm, and only such a reading.
+    assert math.isnan(reading.value)
+    assert reading.metadata.alarm_severity == 3
+    assert BPM_X in nan_readbacks
+    assert alarmed == dict.fromkeys(nan_readbacks, {"condition": "udf"})
+    # The next good pass clears it.
+    assert restored.outcome is WriteOutcome.CONFIRMED
+    assert math.isfinite(after.value)
+    assert after.metadata.alarm_severity is None
     assert model_status(connector, "SR") == "ok"
-    assert not journal.exists()
+    assert composite.output_severity([*readbacks, *setpoints]) == {}
     await connector.disconnect()
 
 
@@ -337,22 +361,26 @@ def _stub_build(model: str, wiring: Any, deck: Any, settings: Any, active: Any =
 
 
 STUB = SimpleNamespace(build=_stub_build, error_text=lambda exc: " ".join(str(exc).split()))
+#: The module name the ``stub`` engine's entry point loads :data:`STUB` from.
+STUB_MODULE = "_osprey_failed_model_stub_engine"
 
 
 @pytest.fixture
 def stub_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register :data:`STUB` as engine ``stub`` in the entry-point lookup."""
+    """Register :data:`STUB` as engine ``stub`` beside every engine this Python registers."""
+    monkeypatch.setitem(sys.modules, STUB_MODULE, STUB)
     real = importlib.metadata.entry_points
+    stub = importlib.metadata.EntryPoint(name="stub", value=STUB_MODULE, group=ENGINE_GROUP)
 
     def entry_points(**selection: Any) -> Any:
-        if selection == {"group": ENGINE_GROUP, "name": "stub"}:
-            return [SimpleNamespace(load=lambda: STUB)]
-        return real(**selection)
+        if selection.get("group") != ENGINE_GROUP:
+            return real(**selection)
+        return importlib.metadata.EntryPoints((*real(**selection), stub)).select(**selection)
 
-    monkeypatch.setattr(composite_module, "metadata", SimpleNamespace(entry_points=entry_points))
+    monkeypatch.setattr(importlib.metadata, "entry_points", entry_points)
 
 
-def _stub_view(root: Path, settings: Mapping[str, Any] | None = None) -> Path:
+def _stub_view(root: Path, settings: Mapping[str, Any] | None = None, engine: str = "stub") -> Path:
     channels = [
         view_channel("M:RB", "M"),
         view_channel(FLAG, "M", value_type="bool"),
@@ -381,7 +409,7 @@ def _stub_view(root: Path, settings: Mapping[str, Any] | None = None) -> Path:
             "models": [
                 {
                     "name": "M",
-                    "engine": "stub",
+                    "engine": engine,
                     "served": True,
                     "settings": dict(settings or {}),
                     "deck": None,
@@ -433,6 +461,44 @@ def test_a_stub_that_never_built_reads_its_bool_and_enum_as_zero(tmp_path: Path)
     composite = _composite(_stub_view(tmp_path, {"fail": "the stub has no deck"}))
 
     assert composite.get([FLAG, MODE]) == {FLAG: "FALSE", MODE: "IDLE"}
+    assert composite.output_severity([FLAG, MODE]) == {
+        FLAG: {"condition": "udf"},
+        MODE: {"condition": "udf"},
+    }
+    assert composite.get("T:SP") == 5.0
+
+
+@pytest.mark.usefixtures("stub_engine")
+def test_readings_named_with_no_reason_are_alarmed_and_the_status_stays_ok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stated: list[tuple[str | None, frozenset[str]] | None] = [(None, frozenset({"M:RB"}))]
+    monkeypatch.setattr(STUB, "undefined", lambda model: stated[0], raising=False)
+    composite = _composite(_stub_view(tmp_path))
+
+    # No reason: the model serves what it is configured to serve.
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {"M:RB": {"condition": "udf"}}
+    # The same readings with a reason put it on the status.
+    stated[0] = ("no solve for these settings", frozenset({"M:RB"}))
+    assert composite.status("M") == "no solve for these settings"
+    assert composite.output_severity(["M:RB", FLAG]) == {"M:RB": {"condition": "udf"}}
+    # Nothing named: no condition, and the status is the model's own.
+    stated[0] = None
+    assert composite.status("M") == "ok"
+    assert composite.output_severity(["M:RB", FLAG, MODE, "T:SP"]) == {}
+
+
+@pytest.mark.usefixtures("stub_engine")
+def test_a_model_whose_engine_nothing_registers_is_failed_naming_the_group(
+    tmp_path: Path,
+) -> None:
+    composite = _composite(_stub_view(tmp_path, engine="unregistered"))
+
+    status = composite.status("M")
+
+    assert "'unregistered'" in status
+    assert ENGINE_GROUP in status
     assert composite.output_severity([FLAG, MODE]) == {
         FLAG: {"condition": "udf"},
         MODE: {"condition": "udf"},

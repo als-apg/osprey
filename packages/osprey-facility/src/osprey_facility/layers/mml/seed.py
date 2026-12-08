@@ -645,11 +645,11 @@ def _roster(entry: dict[str, Any]) -> set[tuple[str, str]]:
         ImportStop: ``reference-missing`` when no plug-in is registered under
             the model's engine.
     """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
     from osprey_connectors.simulation.engines import ENGINE_GROUP
-    from osprey_facility.scenarios import engine_plugin
 
     engine = str(entry.get("engine"))
-    plugin = engine_plugin(engine)
+    plugin = lookup_engine(engine)
     if plugin is None:
         raise ImportStop(
             "reference-missing",
@@ -684,7 +684,7 @@ def _readout(
     Every other value is carried on the readback address of its device's
     ``Monitor`` field where the model's engine declares that field as a fault
     of that address (its plug-in's ``fault_variables``, resolved through
-    :func:`~osprey_facility.scenarios.engine_plugin`): a monitor reading takes
+    :func:`~osprey_connectors.simulation.engine_runtime.lookup_engine`): a monitor reading takes
     its polarity, and its element's roll sits on the x-axis reading only.
 
     Returns:

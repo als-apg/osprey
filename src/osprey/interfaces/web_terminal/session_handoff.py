@@ -1903,8 +1903,13 @@ def _record_spawn(app: Any, key: str, resume_id: str | None) -> None:
     the key as its session id, so the key's first transcript is the key itself.
     A non-UUID embedder key gets no row until a turn reports its transcript.
     Runs off the loop (it reads and may write the ledger file); never raises.
+
+    The transcript is also stamped with this hub's build when it has no stamp.
     """
     try:
+        transcript = resume_id or key
+        if is_posture_key(transcript):
+            session_meta.stamp_build(app, transcript)
         if resume_id:
             if is_posture_key(resume_id):
                 session_meta.record_transcript_move(app, key, resume_id)

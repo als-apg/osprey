@@ -220,6 +220,29 @@ class TestWriteFileProtectedSet:
             project_dir / ".claude" / "agents" / "test-agent.md"
         ).read_text() == "# Reworked agent\n"
 
+    def test_write_file_refuses_an_agent_key_outside_the_allow_list(self, service, project_dir):
+        """``permissionMode`` would widen the agent past the deployment's settings."""
+        path = project_dir / ".claude" / "agents" / "test-agent.md"
+        before = path.read_bytes()
+
+        with pytest.raises(ValueError, match="remove permissionMode") as excinfo:
+            service.write_file(
+                ".claude/agents/test-agent.md",
+                "---\nname: test-agent\ndescription: d\npermissionMode: bypassPermissions\n---\n",
+            )
+
+        assert "nothing was written" in str(excinfo.value)
+        assert path.read_bytes() == before
+
+    def test_write_file_refuses_an_agent_reached_through_a_link(self, service, project_dir):
+        """The check follows the path a link resolves to, not only the one typed."""
+        (project_dir / ".claude" / "commands" / "alias.md").symlink_to(
+            project_dir / ".claude" / "agents" / "test-agent.md"
+        )
+
+        with pytest.raises(ValueError, match="remove hooks"):
+            service.write_file(".claude/commands/alias.md", "---\nname: x\nhooks: {}\n---\n")
+
     def test_write_file_refusal_precedes_content_validation(self, service, project_dir):
         """Invalid JSON aimed at a reserved file is refused as reserved, not as syntax."""
         before = (project_dir / ".claude" / "settings.json").read_bytes()
@@ -275,6 +298,14 @@ class TestCreateFile:
         """A writable file that exists is still a conflict, not a refusal."""
         with pytest.raises(FileExistsError):
             service.create_file(".claude/agents/test-agent.md", "# Duplicate\n")
+
+    def test_create_refuses_an_agent_key_outside_the_allow_list(self, service, project_dir):
+        with pytest.raises(ValueError, match="remove mcpServers"):
+            service.create_file(
+                ".claude/agents/new.md", "---\nname: new\ndescription: d\nmcpServers: [x]\n---\n"
+            )
+
+        assert not (project_dir / ".claude" / "agents" / "new.md").exists()
 
     def test_create_validates_json(self, service):
         with pytest.raises(ValueError, match="Invalid JSON"):

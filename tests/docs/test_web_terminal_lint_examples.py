@@ -68,9 +68,13 @@ _CASES = (
         "login-open-mode",
         _LOGIN,
         "method: none",
-        # The preset's carol is on the admin tier; with no login wall,
-        # `osprey profile validate` prints this advisory and passes.
-        expected=("web_terminals.unauthenticated_privileged_deployment",),
+        # The preset's carol is on the admin tier, and its three logins each
+        # publish a `password:` nothing checks once the login wall is gone;
+        # `osprey profile validate` prints both advisories and passes.
+        expected=(
+            "web_terminals.unauthenticated_privileged_deployment",
+            "web_terminals.user_password_unused",
+        ),
     ),
     _Case("login-password-tls", _LOGIN, "host_cert_dir: /etc/ssl/facility     # host side"),
     _Case("login-oidc", _LOGIN, _OIDC[1]),
@@ -101,8 +105,10 @@ _CASES = (
         expected=(
             "web_terminals.landing_names_hidden_without_sign_in",
             "web_terminals.unauthenticated_privileged_deployment",
+            "web_terminals.user_password_unused",
         ),
     ),
+    _Case("login-landing-signed-in", _LOGIN, "visibility: signed_in"),
     _Case(
         "login-control-identity",
         _LOGIN,
@@ -114,6 +120,7 @@ _CASES = (
         "external_origin: https://terminals.example.org",
     ),
     _Case("login-throttle", _LOGIN, "forget_after_s: 300"),
+    _Case("login-published-password", _LOGIN, "password: alice"),
     _Case("index-landing-notices", _MULTI_USER, "web/landing/working-safely.md"),
     _Case(
         "index-history-scope",

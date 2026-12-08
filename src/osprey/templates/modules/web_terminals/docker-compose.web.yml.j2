@@ -798,6 +798,11 @@ services:
       - OSPREY_STATE_DIR={{ auth_container_state_dir }}
       - OSPREY_AUTH_METHOD={{ auth_method }}
       - OSPREY_AUTH_SESSION_LIFETIME={{ auth_session_lifetime }}
+{%- if landing_signed_in %}
+      {#- `landing.visibility: signed_in`: the sidecar serves the landing page
+          from the context the build wrote, bound read-only below. #}
+      - OSPREY_AUTH_LANDING_CONTEXT={{ landing_context_container_path }}
+{%- endif %}
 {%- if auth_throttle.initial_delay is defined %}
       - OSPREY_AUTH_THROTTLE_INITIAL_DELAY={{ auth_throttle.initial_delay }}
 {%- endif %}
@@ -1030,6 +1035,9 @@ services:
          root-owned-bind-source reason. #}
       - {{ auth_spool_mount_source }}:{{ auth_container_spool_dir }}
       - {{ auth_state_mount_source }}:{{ auth_container_state_dir }}
+{%- if landing_signed_in %}
+      - ./build/auth/landing-context.json:{{ landing_context_container_path }}:ro
+{%- endif %}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://{{ bind_host }}:{{ auth_port }}/health').status==200 else 1)\""]
       interval: 15s

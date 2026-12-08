@@ -30,10 +30,11 @@ from osprey.deployment.web_terminals.auth_credentials import (
     ensure_auth_credentials,
     ensure_auth_session_secrets,
     ensure_terminal_secrets,
+    published_passwords,
     purge_auth_credentials,
     purge_orphan_terminal_secrets,
     purge_terminal_secret,
-    seeded_logins,
+    retired_password_default_errors,
     seeded_logins_report,
     seeded_password_users,
     set_auth_password,
@@ -935,77 +936,297 @@ def test_set_auth_password_write_failure_never_names_the_password(tmp_path: Path
 
 
 # ---------------------------------------------------------------------------
-# seeded_logins: the narrow case where a password may be printed
+# The roster entry's `password:`: the one place a published password is declared
 # ---------------------------------------------------------------------------
 
 
-def write_seeded_repo(root: Path, declared: str, in_env: str) -> None:
-    """A deployment repo whose profile declares one login and whose .env sets it."""
+def write_profile(root: Path, users: str, *, extra: str = "") -> None:
+    """A deployment repo whose profile carries the roster entries in ``users``."""
     (root / "profile.yml").write_text(
-        f"name: demo\nenv:\n  defaults:\n    {PW_PLAINTEXT_VAR_PREFIX}ALICE: {declared}\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    enabled: true\n"
+        "    auth: {method: password}\n"
+        "    users:\n" + users + extra
     )
-    (root / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE={in_env}\n")
+
+
+def write_seeded_repo(root: Path, published: str, in_env: str | None = None) -> None:
+    """A repo whose roster publishes alice's password, with an optional ``.env`` override."""
+    write_profile(root, f"      - {{name: alice, index: 0, password: {published}}}\n")
+    if in_env is not None:
+        (root / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE={in_env}\n")
+
+
+def test_published_passwords_reads_the_roster_entries(tmp_path: Path) -> None:
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0, password: alice}\n"
+        "      - {name: bob, index: 1}\n"
+        "      - {name: carol, index: 2, password: '  padded  '}\n",
+    )
+
+    assert published_passwords(tmp_path) == {"alice": "alice", "carol": "padded"}
+
+
+@pytest.mark.parametrize("value", ["1234", "true", "''", "'   '", "[a, b]", "null"])
+def test_published_passwords_skips_a_value_that_is_not_a_usable_string(
+    tmp_path: Path, value: str
+) -> None:
+    """YAML reads `1234` as a number; hashing its text would be a password nobody typed."""
+    write_profile(tmp_path, f"      - {{name: alice, index: 0, password: {value}}}\n")
+
+    assert published_passwords(tmp_path) == {}
+
+
+def test_published_passwords_reads_the_dotted_users_key(tmp_path: Path) -> None:
+    (tmp_path / "profile.yml").write_text(
+        "config:\n  modules.web_terminals.users:\n    - {name: alice, index: 0, password: alice}\n"
+    )
+
+    assert published_passwords(tmp_path) == {"alice": "alice"}
+
+
+def test_published_passwords_ignores_env_defaults(tmp_path: Path) -> None:
+    """The retired home publishes nothing: the roster entry is the one place."""
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0}\n",
+        extra=f"env:\n  defaults:\n    {PW_PLAINTEXT_VAR_PREFIX}ALICE: alice\n",
+    )
+
+    assert published_passwords(tmp_path) == {}
+
+
+def test_published_passwords_follows_the_host_variant(tmp_path: Path) -> None:
+    """The profile is read as this host builds it: a variant's roster entries
+    join the tracked ones, exactly as they do in the build."""
+    write_seeded_repo(tmp_path, "alice")
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "site.yml").write_text(
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: dana, index: 0, password: dana}\n"
+    )
+    (tmp_path / ".env.variant").write_text("OSPREY_PROFILE_VARIANT=site\n")
+
+    assert published_passwords(tmp_path) == {"alice": "alice", "dana": "dana"}
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        pytest.param(None, id="absent"),
+        pytest.param("config:\n  modules.web_terminals:\n  bad: [\n", id="unparseable"),
+        pytest.param("- just\n- a list\n", id="not-a-mapping"),
+        pytest.param("config: 3\n", id="config-not-a-mapping"),
+    ],
+)
+def test_a_profile_that_cannot_be_read_publishes_nothing(
+    tmp_path: Path, profile: str | None
+) -> None:
+    """Advisory: a start of the built stack must not fail on a profile mid-edit."""
+    if profile is not None:
+        (tmp_path / "profile.yml").write_text(profile)
+
+    assert published_passwords(tmp_path) == {}
+    assert seeded_logins_report(tmp_path, ["alice"]) == SeededLoginsReport()
+    assert seeded_password_users(tmp_path, ["alice"]) == ()
+
+
+# ---------------------------------------------------------------------------
+# ensure_auth_credentials: where the roster password sits in the precedence
+# ---------------------------------------------------------------------------
+
+
+def test_the_roster_password_is_hashed_in_for_a_user_with_no_credential(tmp_path: Path) -> None:
+    write_seeded_repo(tmp_path, "alice")
+    echo = Echo()
+
+    result = ensure_auth_credentials(["alice"], tmp_path, echo=echo)
+
+    assert result.hashed_from_roster == ("alice",)
+    assert result.minted == () and result.hashed_from_plaintext == ()
+    assert result.changed
+    assert verify_password("alice", read_auth_env(tmp_path)[f"{PW_HASH_VAR_PREFIX}ALICE"])
+    # Nothing is echoed: the closing card is what prints a published password.
+    assert echo.lines == []
+
+
+def test_a_stored_hash_wins_over_the_roster_password(tmp_path: Path) -> None:
+    """No silent password change: publishing or editing `password:` never touches a login."""
+    write_seeded_repo(tmp_path, "alice")
+    existing = hash_password("chosen-by-the-operator")
+    (tmp_path / AUTH_ENV_FILENAME).write_text(f"{PW_HASH_VAR_PREFIX}ALICE={existing}\n")
+
+    result = ensure_auth_credentials(["alice"], tmp_path, echo=Echo())
+
+    assert result.preexisting == ("alice",)
+    assert result.hashed_from_roster == ()
+    assert not result.changed
+    assert read_auth_env(tmp_path)[f"{PW_HASH_VAR_PREFIX}ALICE"] == existing
+
+
+def test_a_private_env_password_wins_over_the_roster_password(tmp_path: Path) -> None:
+    """`.env` is how an operator sets a real password without committing it."""
+    write_seeded_repo(tmp_path, "alice", in_env="private-and-uncommitted")
+
+    result = ensure_auth_credentials(["alice"], tmp_path, echo=Echo())
+
+    assert result.hashed_from_plaintext == ("alice",)
+    assert result.hashed_from_roster == ()
+    stored = read_auth_env(tmp_path)[f"{PW_HASH_VAR_PREFIX}ALICE"]
+    assert verify_password("private-and-uncommitted", stored)
+    assert not verify_password("alice", stored)
+
+
+def test_a_user_whose_entry_publishes_nothing_still_gets_a_minted_password(
+    tmp_path: Path,
+) -> None:
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0, password: alice}\n      - {name: bob, index: 1}\n",
+    )
+    echo = Echo()
+
+    result = ensure_auth_credentials(["alice", "bob"], tmp_path, echo=echo)
+
+    assert result.hashed_from_roster == ("alice",)
+    assert result.minted == ("bob",)
+    assert any("'bob'" in line for line in echo.lines)
+    assert not any("'alice'" in line for line in echo.lines)
+
+
+def test_the_roster_password_never_reaches_the_log_or_any_file_but_its_hash(
+    tmp_path: Path, caplog
+) -> None:
+    write_seeded_repo(tmp_path, "published-pw-7Q")
+
+    with caplog.at_level(logging.DEBUG):
+        ensure_auth_credentials(["alice"], tmp_path, echo=Echo())
+
+    assert "published-pw-7Q" not in caplog.text
+    for path in tmp_path.iterdir():
+        if path.name != "profile.yml" and path.is_file():
+            assert "published-pw-7Q" not in path.read_text(), path.name
+
+
+def test_a_pre_roster_project_keeps_its_logins(tmp_path: Path) -> None:
+    """Migration: a project made from an older demo, with the `.env` lines
+    `osprey init` wrote then and the hashes an earlier deploy stored."""
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0}\n      - {name: bob, index: 1}\n",
+    )
+    (tmp_path / ".env").write_text(
+        f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n{PW_PLAINTEXT_VAR_PREFIX}BOB=bob\n"
+    )
+    rotated = hash_password("rotated-since")
+    (tmp_path / AUTH_ENV_FILENAME).write_text(f"{PW_HASH_VAR_PREFIX}ALICE={rotated}\n")
+    echo = Echo()
+
+    result = ensure_auth_credentials(["alice", "bob"], tmp_path, echo=echo)
+
+    # alice's stored hash is untouched; bob, never deployed, still gets the
+    # password his `.env` line names rather than a random one.
+    assert result.preexisting == ("alice",)
+    assert result.hashed_from_plaintext == ("bob",)
+    assert result.minted == ()
+    stored = read_auth_env(tmp_path)
+    assert stored[f"{PW_HASH_VAR_PREFIX}ALICE"] == rotated
+    assert verify_password("bob", stored[f"{PW_HASH_VAR_PREFIX}BOB"])
+    assert echo.lines == []
+
+
+def test_a_login_password_under_env_defaults_is_refused_by_name() -> None:
+    errors = retired_password_default_errors(
+        {
+            f"{PW_PLAINTEXT_VAR_PREFIX}BOB": "bob-published",
+            f"{PW_PLAINTEXT_VAR_PREFIX}ALICE": "alice-published",
+            "LOG_LEVEL": "info",
+        }
+    )
+
+    assert len(errors) == 1
+    assert f"{PW_PLAINTEXT_VAR_PREFIX}ALICE, {PW_PLAINTEXT_VAR_PREFIX}BOB" in errors[0]
+    assert "`password:`" in errors[0]
+    assert "osprey init . --revalidate" in errors[0]
+    # Names only: every refused build prints this.
+    assert "alice-published" not in errors[0]
+    assert "bob-published" not in errors[0]
+
+
+@pytest.mark.parametrize(
+    "defaults",
+    [
+        {},
+        None,
+        {"LOG_LEVEL": "info"},
+        ["not", "a", "mapping"],
+        # A hash is not a password, and `.env.auth` is where one lives.
+        {f"{PW_HASH_VAR_PREFIX}ALICE": "scrypt.1.1.1.a.b"},
+    ],
+)
+def test_env_defaults_without_a_login_password_are_not_refused(defaults) -> None:
+    assert retired_password_default_errors(defaults) == []
+
+
+# ---------------------------------------------------------------------------
+# seeded_logins_report: the narrow case where a password may be printed
+# ---------------------------------------------------------------------------
+
+
+def _printable(root: Path, usernames: list[str]) -> list[tuple[str, str]]:
+    return list(seeded_logins_report(root, usernames).printable)
 
 
 @pytest.mark.parametrize(
     "in_env",
     [
-        # The whole point: `osprey init` wrote this value from the profile, so
-        # nobody was ever told it, and both files it lives in are tracked.
-        pytest.param("alice", id="still-matching"),
-        # `ensure_auth_credentials` trims before hashing, so a padded value IS the
-        # default: the two readings have to agree about what was deployed.
+        pytest.param(None, id="no-env-line"),
+        pytest.param("alice", id="env-repeats-it"),
+        # `ensure_auth_credentials` trims before hashing, so a padded value IS
+        # the published one: the two readings have to agree.
         pytest.param("alice  ", id="whitespace-padded"),
     ],
 )
-def test_a_password_matching_the_profile_default_is_named(tmp_path: Path, in_env: str) -> None:
+def test_a_published_password_nothing_contradicts_is_named(
+    tmp_path: Path, in_env: str | None
+) -> None:
     write_seeded_repo(tmp_path, "alice", in_env)
 
-    assert seeded_logins(tmp_path, ["alice"]) == [("alice", "alice")]
+    assert _printable(tmp_path, ["alice"]) == [("alice", "alice")]
 
 
-def test_a_password_the_operator_changed_is_not_named(tmp_path: Path) -> None:
-    """One edit to .env and the value is theirs, not the profile's."""
+def test_a_private_env_password_keeps_the_login_off_the_card(tmp_path: Path) -> None:
+    """A different `.env` value outranks the published one at the next deploy,
+    and it is the operator's own."""
     write_seeded_repo(tmp_path, "alice", "s3cret-for-the-control-room")
 
-    assert seeded_logins(tmp_path, ["alice"]) == []
+    report = seeded_logins_report(tmp_path, ["alice"])
+
+    assert report == SeededLoginsReport()
 
 
-def test_a_password_the_profile_never_declared_is_not_named(tmp_path: Path) -> None:
-    """A plaintext .env password with no profile default behind it is the
+def test_a_password_the_roster_never_published_is_not_named(tmp_path: Path) -> None:
+    """A plaintext `.env` password with no roster password behind it is the
     operator's own, and stays unprinted."""
-    (tmp_path / "profile.yml").write_text("name: demo\nenv:\n  defaults:\n    OTHER_VAR: x\n")
+    write_profile(tmp_path, "      - {name: alice, index: 0}\n")
     (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
 
-    assert seeded_logins(tmp_path, ["alice"]) == []
-
-
-def test_a_repo_with_no_profile_names_nothing(tmp_path: Path) -> None:
-    """Advisory: nothing here is load-bearing for a deployment already running."""
-    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
-
-    assert seeded_logins(tmp_path, ["alice"]) == []
-
-
-def test_an_unparseable_profile_names_nothing(tmp_path: Path) -> None:
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / "profile.yml").write_text("env:\n  defaults:\n   - not: a mapping\n  bad: [\n")
-
-    assert seeded_logins(tmp_path, ["alice"]) == []
+    assert _printable(tmp_path, ["alice"]) == []
 
 
 def test_logins_come_back_in_roster_order(tmp_path: Path) -> None:
-    (tmp_path / "profile.yml").write_text(
-        "env:\n"
-        "  defaults:\n"
-        f"    {PW_PLAINTEXT_VAR_PREFIX}ALICE: alice\n"
-        f"    {PW_PLAINTEXT_VAR_PREFIX}BOB: bob\n"
-    )
-    (tmp_path / ".env").write_text(
-        f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n{PW_PLAINTEXT_VAR_PREFIX}BOB=bob\n"
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0, password: alice}\n"
+        "      - {name: bob, index: 1, password: bob}\n",
     )
 
-    assert seeded_logins(tmp_path, ["bob", "alice"]) == [("bob", "bob"), ("alice", "alice")]
+    assert _printable(tmp_path, ["bob", "alice"]) == [("bob", "bob"), ("alice", "alice")]
 
 
 # ---------------------------------------------------------------------------
@@ -1019,30 +1240,36 @@ def _store_hash(root: Path, name: str, stored: str) -> None:
     (root / AUTH_ENV_FILENAME).write_text(f"{PW_HASH_VAR_PREFIX}{name.upper()}={stored}\n")
 
 
-def test_seeded_password_users_names_a_default_nothing_has_hashed_yet(tmp_path: Path) -> None:
-    """No hash yet: the next deploy hashes the `.env` value, which is the default."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+def test_seeded_password_users_names_a_published_password_nothing_has_hashed_yet(
+    tmp_path: Path,
+) -> None:
+    """No hash yet: the next deploy hashes the roster entry's value."""
+    write_seeded_repo(tmp_path, "alice")
 
     assert seeded_password_users(tmp_path, ["alice"]) == ("alice",)
 
 
-def test_seeded_password_users_names_a_stored_hash_of_the_default_after_the_env_line_is_gone(
+def test_seeded_password_users_skips_a_login_a_private_env_password_will_set(
     tmp_path: Path,
 ) -> None:
-    """A stored hash outlives its `.env` line, and it still accepts the default."""
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / ".env").write_text("")
+    write_seeded_repo(tmp_path, "alice", "private-and-uncommitted")
+
+    assert seeded_password_users(tmp_path, ["alice"]) == ()
+
+
+def test_seeded_password_users_names_a_stored_hash_of_the_published_password(
+    tmp_path: Path,
+) -> None:
+    """The stored hash decides alone, whatever `.env` says now."""
+    write_seeded_repo(tmp_path, "alice", "private-and-uncommitted")
     _store_hash(tmp_path, "alice", hash_password("alice"))
 
-    assert seeded_logins_report(tmp_path, ["alice"]).printable == ()
     assert seeded_password_users(tmp_path, ["alice"]) == ("alice",)
 
 
-def test_seeded_password_users_skips_a_rotated_hash_even_while_env_keeps_the_default(
-    tmp_path: Path,
-) -> None:
-    """The stored hash is what the login wall checks; a rotated one refuses the default."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+def test_seeded_password_users_skips_a_rotated_hash(tmp_path: Path) -> None:
+    """The stored hash is what the login wall checks; a rotated one refuses the published one."""
+    write_seeded_repo(tmp_path, "alice")
     _store_hash(tmp_path, "alice", hash_password("chosen"))
 
     assert seeded_password_users(tmp_path, ["alice"]) == ()
@@ -1051,8 +1278,8 @@ def test_seeded_password_users_skips_a_rotated_hash_even_while_env_keeps_the_def
 def test_seeded_password_users_counts_a_shared_card_only_by_its_stored_hash(
     tmp_path: Path,
 ) -> None:
-    """A shared card is never hashed from `.env`, so only a stored hash can make it seeded."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+    """A shared card is never given a hash, so only a stored one can make it seeded."""
+    write_seeded_repo(tmp_path, "alice")
 
     assert seeded_password_users(tmp_path, ["alice"], shared=frozenset({"alice"})) == ()
 
@@ -1062,30 +1289,95 @@ def test_seeded_password_users_counts_a_shared_card_only_by_its_stored_hash(
 
 
 def test_seeded_password_users_skips_an_unevaluable_stored_hash(tmp_path: Path) -> None:
-    """A hash nothing can verify refuses every password, the default included."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+    """A hash nothing can verify refuses every password, the published one included."""
+    write_seeded_repo(tmp_path, "alice")
     _store_hash(tmp_path, "alice", BROKEN_HASH)
 
     assert seeded_password_users(tmp_path, ["alice"]) == ()
 
 
-def test_seeded_password_users_names_nothing_without_a_profile(tmp_path: Path) -> None:
-    """With no `profile.yml`, nothing is published."""
-    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
+def _write_older_demo(root: Path) -> None:
+    """A project made from an older demo: no roster entry publishes a password."""
+    write_profile(root, "      - {name: alice, index: 0}\n")
+
+
+def test_seeded_password_users_counts_a_hash_of_the_username(tmp_path: Path) -> None:
+    """The pair every demo shipped is known whatever the profile says today, and
+    with or without the `.env` line it was hashed from."""
+    _write_older_demo(tmp_path)
     _store_hash(tmp_path, "alice", hash_password("alice"))
+
+    assert seeded_password_users(tmp_path, ["alice"]) == ("alice",)
+
+
+def test_seeded_password_users_counts_the_username_still_in_env(tmp_path: Path) -> None:
+    """No hash yet: the next deploy hashes the `.env` line an older `init` wrote."""
+    _write_older_demo(tmp_path)
+    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
+
+    assert seeded_password_users(tmp_path, ["alice"]) == ("alice",)
+
+
+def test_seeded_password_users_clears_a_login_nothing_known_reaches(tmp_path: Path) -> None:
+    """No hash, no `.env` line, nothing published: the login is minted."""
+    _write_older_demo(tmp_path)
 
     assert seeded_password_users(tmp_path, ["alice"]) == ()
 
 
+def test_seeded_password_users_clears_a_rotated_older_demo(tmp_path: Path) -> None:
+    _write_older_demo(tmp_path)
+    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
+    _store_hash(tmp_path, "alice", hash_password("chosen"))
+
+    assert seeded_password_users(tmp_path, ["alice"]) == ()
+
+
+def test_seeded_password_users_never_counts_a_shared_card_by_its_env_line(
+    tmp_path: Path,
+) -> None:
+    _write_older_demo(tmp_path)
+    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
+
+    assert seeded_password_users(tmp_path, ["alice"], shared=frozenset({"alice"})) == ()
+
+
+@pytest.mark.parametrize("accepted", ["alice", "on-the-roster"])
+def test_a_login_is_seeded_by_its_published_password_or_its_username(
+    tmp_path: Path, accepted: str
+) -> None:
+    write_seeded_repo(tmp_path, "on-the-roster")
+    _store_hash(tmp_path, "alice", hash_password(accepted))
+
+    assert seeded_password_users(tmp_path, ["alice"]) == ("alice",)
+
+
+def test_the_card_never_prints_a_password_the_roster_does_not_publish(tmp_path: Path) -> None:
+    """The username pair refuses a start; only a published password is printed."""
+    _write_older_demo(tmp_path)
+    (tmp_path / ".env").write_text(f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n")
+    _store_hash(tmp_path, "alice", hash_password("alice"))
+
+    assert seeded_logins_report(tmp_path, ["alice"]) == SeededLoginsReport()
+
+
+def test_the_card_names_a_published_password_a_hash_of_the_username_refuses(
+    tmp_path: Path,
+) -> None:
+    write_seeded_repo(tmp_path, "on-the-roster")
+    _store_hash(tmp_path, "alice", hash_password("alice"))
+
+    report = seeded_logins_report(tmp_path, ["alice"])
+
+    assert report.printable == ()
+    assert report.stale == ("alice",)
+
+
 def test_seeded_password_users_keeps_roster_order(tmp_path: Path) -> None:
-    (tmp_path / "profile.yml").write_text(
-        "env:\n"
-        "  defaults:\n"
-        f"    {PW_PLAINTEXT_VAR_PREFIX}ALICE: alice\n"
-        f"    {PW_PLAINTEXT_VAR_PREFIX}BOB: bob\n"
-    )
-    (tmp_path / ".env").write_text(
-        f"{PW_PLAINTEXT_VAR_PREFIX}ALICE=alice\n{PW_PLAINTEXT_VAR_PREFIX}BOB=bob\n"
+    write_profile(
+        tmp_path,
+        "      - {name: alice, index: 0, password: alice}\n"
+        "      - {name: bob, index: 1, password: bob}\n",
     )
 
     assert seeded_password_users(tmp_path, ["bob", "alice"]) == ("bob", "alice")
@@ -1534,37 +1826,22 @@ def test_a_purge_holds_the_lock_a_concurrent_append_must_wait_for(tmp_path: Path
     assert stored[f"{TERMINAL_SECRET_VAR_PREFIX}BOB"]
 
 
-def test_a_default_password_confirmed_by_the_deployed_hash_is_named(tmp_path: Path) -> None:
-    """A stored hash minted from the seeded default keeps the login printable:
+def test_a_published_password_confirmed_by_the_deployed_hash_is_named(tmp_path: Path) -> None:
+    """A stored hash made from the published password keeps the login printable:
     verification is a gate, not a blanket suppression."""
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / AUTH_ENV_FILENAME).write_text(
-        f"{PW_HASH_VAR_PREFIX}ALICE={hash_password('alice')}\n"
-    )
+    write_seeded_repo(tmp_path, "alice")
+    _store_hash(tmp_path, "alice", hash_password("alice"))
 
-    assert seeded_logins(tmp_path, ["alice"]) == [("alice", "alice")]
+    assert _printable(tmp_path, ["alice"]) == [("alice", "alice")]
 
 
-def test_a_default_password_contradicted_by_the_deployed_hash_is_not_named(tmp_path: Path) -> None:
-    """The 2026-08-30 field failure: `.env` still carries the profile default,
-    but `.env.auth` holds a hash minted from something else (an older deploy's
-    random mint). Printing "carol / carol" then is a lie the operator debugs at
-    the login wall."""
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / AUTH_ENV_FILENAME).write_text(
-        f"{PW_HASH_VAR_PREFIX}ALICE={hash_password('minted-by-an-older-deploy')}\n"
-    )
-
-    assert seeded_logins(tmp_path, ["alice"]) == []
-
-
-def test_the_report_names_the_contradicted_user_as_stale(tmp_path: Path) -> None:
-    """The card needs to say WHY a seeded login is missing, so the report keeps
-    the contradicted names alongside the printable pairs."""
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / AUTH_ENV_FILENAME).write_text(
-        f"{PW_HASH_VAR_PREFIX}ALICE={hash_password('minted-by-an-older-deploy')}\n"
-    )
+def test_the_report_names_a_login_the_deployed_hash_contradicts_as_stale(tmp_path: Path) -> None:
+    """The profile still publishes a password, but `.env.auth` holds a hash made
+    from something else (a rotation, or an older deploy's random mint). Printing
+    "alice / alice" then is a lie the operator debugs at the login wall, and the
+    card needs the name to say why the login is missing."""
+    write_seeded_repo(tmp_path, "alice")
+    _store_hash(tmp_path, "alice", hash_password("minted-by-an-older-deploy"))
 
     report = seeded_logins_report(tmp_path, ["alice"])
 
@@ -1573,9 +1850,9 @@ def test_the_report_names_the_contradicted_user_as_stale(tmp_path: Path) -> None
 
 
 def test_an_unevaluable_hash_demotes_a_seeded_login_to_stale(tmp_path: Path) -> None:
-    """A hash the login service cannot read will refuse the seeded default too,
-    so the card must not print it."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+    """A hash the login service cannot read will refuse the published password
+    too, so the card must not print it."""
+    write_seeded_repo(tmp_path, "alice")
     _store_hash(tmp_path, "alice", BROKEN_HASH)
 
     report = seeded_logins_report(tmp_path, ["alice"])
@@ -1584,24 +1861,13 @@ def test_an_unevaluable_hash_demotes_a_seeded_login_to_stale(tmp_path: Path) -> 
     assert report.stale == ("alice",)
 
 
-def test_a_user_with_no_stored_hash_is_still_named_and_not_stale(tmp_path: Path) -> None:
-    """Before the first deploy no hash exists and nothing contradicts the
-    seeded default — `ensure_auth_credentials` will hash exactly this value."""
-    write_seeded_repo(tmp_path, "alice", "alice")
-
-    report = seeded_logins_report(tmp_path, ["alice"])
-
-    assert report.printable == (("alice", "alice"),)
-    assert report.stale == ()
-
-
 def test_an_unreadable_env_auth_stays_advisory(tmp_path: Path) -> None:
     """A malformed `.env.auth` must not fail the closing card; the login is
-    printed exactly as it was before verification existed."""
-    write_seeded_repo(tmp_path, "alice", "alice")
+    printed exactly as it is when no hash exists."""
+    write_seeded_repo(tmp_path, "alice")
     (tmp_path / AUTH_ENV_FILENAME).write_bytes(b"\xff\xfe not a dotenv file")
 
-    assert seeded_logins(tmp_path, ["alice"]) == [("alice", "alice")]
+    assert _printable(tmp_path, ["alice"]) == [("alice", "alice")]
 
 
 # ---------------------------------------------------------------------------
@@ -1609,25 +1875,27 @@ def test_an_unreadable_env_auth_stays_advisory(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_an_unreadable_env_prints_no_seeded_login(tmp_path: Path) -> None:
-    """With no readable plaintext there is no candidate, so the report is empty."""
+def test_an_unreadable_env_overrides_nothing(tmp_path: Path) -> None:
+    """An unreadable `.env` sets no private password, so the published one stands."""
     # Arrange
-    write_seeded_repo(tmp_path, "alice", "alice")
+    write_seeded_repo(tmp_path, "alice")
     (tmp_path / ".env").write_bytes(_UNREADABLE_DOTENV)
 
     # Act
     report = seeded_logins_report(tmp_path, ["alice"])
+    users = seeded_password_users(tmp_path, ["alice"])
 
     # Assert
-    assert report == SeededLoginsReport()
+    assert report.printable == (("alice", "alice"),)
+    assert users == ("alice",)
 
 
 def test_seeded_password_users_reads_an_unreadable_env_auth_as_holding_no_hashes(
     tmp_path: Path,
 ) -> None:
-    """With no hash to contradict it, the `.env` value decides."""
+    """With no hash to contradict it, the published password decides."""
     # Arrange
-    write_seeded_repo(tmp_path, "alice", "alice")
+    write_seeded_repo(tmp_path, "alice")
     (tmp_path / AUTH_ENV_FILENAME).write_bytes(_UNREADABLE_DOTENV)
 
     # Act
@@ -1635,21 +1903,6 @@ def test_seeded_password_users_reads_an_unreadable_env_auth_as_holding_no_hashes
 
     # Assert
     assert users == ("alice",)
-
-
-def test_seeded_password_users_reads_an_unreadable_env_as_setting_nothing(
-    tmp_path: Path,
-) -> None:
-    """An unreadable `.env` sets no password, so no user is still on the seed."""
-    # Arrange
-    write_seeded_repo(tmp_path, "alice", "alice")
-    (tmp_path / ".env").write_bytes(_UNREADABLE_DOTENV)
-
-    # Act
-    users = seeded_password_users(tmp_path, ["alice"])
-
-    # Assert
-    assert users == ()
 
 
 def test_advisory_dotenv_parses_a_readable_file(tmp_path: Path) -> None:

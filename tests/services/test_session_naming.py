@@ -30,6 +30,7 @@ from osprey.interfaces.web_terminal import session_meta
 from osprey.interfaces.web_terminal.routes import session as session_routes
 from osprey.models import completion
 from osprey.models import config as model_config
+from osprey.services import session_naming
 from osprey.services.session_naming import (
     MAX_TITLE_CHARS,
     NAMING_MAX_TOKENS,
@@ -42,6 +43,7 @@ from osprey.services.session_naming import (
 )
 from osprey.stores.session_ledger import aware_time
 from osprey_connectors import control_context, posture_store
+from osprey_facility.validate import FACILITY_HEADER
 from tests.agent_record.fakes import FakeRecordClient
 
 ME = "alice"
@@ -566,14 +568,14 @@ class TestListingHook:
 # --- no API key: no namer, no call ------------------------------------------------------
 
 
-def _render(tmp_path: Path, api_key: str) -> Path:
+def _render(tmp_path: Path, api_key: str, project_name: str | None = "demo") -> Path:
     """A render on ``anthropic`` whose key is *api_key*; returns its ``config.yml``."""
     render = tmp_path / "render"
     render.mkdir()
     config = render / "config.yml"
     config.write_text(
-        "project_name: demo\n"
-        "claude_code:\n  provider: anthropic\n"
+        (f"project_name: {project_name}\n" if project_name else "")
+        + "claude_code:\n  provider: anthropic\n"
         f"api:\n  providers:\n    anthropic:\n      api_key: {api_key}\n",
         encoding="utf-8",
     )
@@ -617,3 +619,79 @@ class TestNoKeyNoNamer:
     def test_an_unreadable_render_leaves_the_failure_to_the_call(self, app, tmp_path):
         namer = session_namer_for(app, tmp_path / "render" / "config.yml")
         assert isinstance(namer, SessionNamer)
+
+
+# --- the facility the conversations are about ---------------------------------------------
+
+FACILITY = "Example Research Facility"
+ABOUT = "A test stand with two cooling loops."
+
+
+def _facility_file(config: Path, identity: dict[str, str]) -> None:
+    document = {"schema": FACILITY_HEADER, "identity": identity}
+    (config.parent / "facility.json").write_text(json.dumps(document), encoding="utf-8")
+
+
+async def _system_message(app, config: Path, monkeypatch) -> str:
+    """The system message of the one naming call the hub's namer makes for *config*."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant")
+    calls = _completion(monkeypatch, "Loop two flow")
+    namer = session_namer_for(app, config)
+    assert isinstance(namer, SessionNamer)
+    assert namer.schedule([_row(T1, prompt="what is the flow in loop two")]) == [T1]
+    await namer.wait_idle()
+    (kwargs,) = calls
+    assert session_meta.get(app, T1)["auto_title"] == "Loop two flow"
+    system = kwargs["chat_request"].messages[0]
+    assert system.role == "system"
+    return str(system.content)
+
+
+@pytest.mark.usefixtures("spec")
+class TestFacilitySentence:
+    def test_the_framework_prompt_holds_no_domain_examples(self):
+        prompt = session_naming._SYSTEM_PROMPT
+        assert "such as '" not in prompt
+        assert " or '" not in prompt
+        for word in ("SR", "RF", "vacuum", "cavity", "accelerator", "beam"):
+            assert word not in prompt.replace("'", " ").split()
+
+    async def test_an_authored_description_is_said_with_the_name(self, app, tmp_path, monkeypatch):
+        config = _render(tmp_path, "${ANTHROPIC_API_KEY}")
+        _facility_file(config, {"code": "ex", "name": FACILITY, "description": ABOUT})
+
+        system = await _system_message(app, config, monkeypatch)
+
+        assert system == f"{session_naming._SYSTEM_PROMPT} The facility is {FACILITY}: {ABOUT}"
+
+    async def test_without_a_description_the_name_is_said_alone(self, app, tmp_path, monkeypatch):
+        config = _render(tmp_path, "${ANTHROPIC_API_KEY}")
+        _facility_file(config, {"code": "ex", "name": FACILITY})
+
+        system = await _system_message(app, config, monkeypatch)
+
+        assert system == f"{session_naming._SYSTEM_PROMPT} The facility is {FACILITY}."
+
+    async def test_without_an_identity_the_prompt_is_unchanged(self, app, tmp_path, monkeypatch):
+        config = _render(tmp_path, "${ANTHROPIC_API_KEY}", project_name=None)
+
+        assert await _system_message(app, config, monkeypatch) == session_naming._SYSTEM_PROMPT
+
+    async def test_an_unreadable_facility_file_is_logged_once_and_naming_proceeds(
+        self, app, tmp_path, monkeypatch, caplog
+    ):
+        config = _render(tmp_path, "${ANTHROPIC_API_KEY}")
+        (config.parent / "facility.json").write_text("{not json", encoding="utf-8")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant")
+        calls = _completion(monkeypatch, "Loop two flow")
+
+        namer = session_namer_for(app, config)
+        assert isinstance(namer, SessionNamer)
+        namer.schedule([_row(T1), _row(T2, prompt="check loop one")])
+        await namer.wait_idle()
+
+        assert [c["chat_request"].messages[0].content for c in calls] == [
+            session_naming._SYSTEM_PROMPT
+        ] * 2
+        said = [r.getMessage() for r in caplog.records if "facility" in r.getMessage().lower()]
+        assert len(said) == 1 and "facility.json" in said[0]

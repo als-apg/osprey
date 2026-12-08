@@ -10,6 +10,8 @@
  *     is a textarea, so the shell completes), the command palette, any form.
  *   - OPEN LAYERS. Focus inside a popover, menu, dialog or the settings
  *     drawer, where Tab moves between that layer's own controls.
+ *   - WAITING CARDS. Focus on or inside a chat card that waits for an answer:
+ *     Tab is the way from the card to its buttons.
  *   - HANDLED. A keydown another handler already consumed.
  *
  * Shift+Tab still moves focus backwards. A panel is an iframe on this page's
@@ -29,7 +31,8 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
 export const TAB_TOGGLE_KEY = 'osprey-sidebar-tab-toggle';
 
 /** Layers where Tab moves between the layer's own controls. */
-const LAYER_SELECTOR = '.osprey-popover, [role="menu"], [role="dialog"], osprey-drawer';
+const LAYER_SELECTOR =
+  '.osprey-popover, [role="menu"], [role="dialog"], osprey-drawer, .op-card[data-state="pending"]';
 
 /** @returns {boolean} whether Tab toggles the sidebar (on unless turned off) */
 export function tabToggleOn() {

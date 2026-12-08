@@ -1,13 +1,14 @@
-"""``web.terminal: false`` — a deployment that offers no terminal.
+"""``web.terminal`` — the raw terminal is a privilege, off unless turned on.
 
-With it ``false``:
+With it ``false`` or absent:
 
 - the page carries ``<html data-terminal="off">``, which the pre-paint boot
   script and frame-params.js read, so the Agent tile's ⋯ menu has no entry to it;
 - ``/ws/terminal`` — the terminal's PTY session — is refused before
   anything is spawned.
 
-With the key absent nothing changes: the terminal is an opt-in away.
+With it ``true`` the page offers the terminal. A tier or preset that should
+have it says so by name.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from tests.interfaces.web_terminal._started_app import terminal_client
 
 def resolve_terminal_offered(config_file):
     """``web.terminal`` as the lifespan reads it."""
-    return TerminalConfigView(config_file).flag("web.terminal", True)
+    return TerminalConfigView(config_file).flag("web.terminal", False)
 
 
 class TestResolveTerminalOffered:
@@ -35,15 +36,21 @@ class TestResolveTerminalOffered:
         config_file.write_text(yaml.dump({"web": web}))
         return config_file
 
-    def test_no_config_file_offers_the_terminal(self):
-        assert resolve_terminal_offered(None) is True
+    def test_no_config_file_offers_no_terminal(self):
+        assert resolve_terminal_offered(None) is False
 
-    def test_an_absent_key_offers_the_terminal(self, tmp_path):
-        assert resolve_terminal_offered(self._write(tmp_path, {"theme": "dark"})) is True
+    def test_an_absent_key_offers_no_terminal(self, tmp_path):
+        assert resolve_terminal_offered(self._write(tmp_path, {"theme": "dark"})) is False
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [(False, False), ("false", False), (True, True), (["not", "a", "flag"], True)],
+        [
+            (False, False),
+            ("false", False),
+            (True, True),
+            ("on", True),
+            (["not", "a", "flag"], False),
+        ],
     )
     def test_the_key_is_read_as_a_flag(self, tmp_path, value, expected):
         assert resolve_terminal_offered(self._write(tmp_path, {"terminal": value})) is expected
@@ -55,7 +62,7 @@ class TestResolveTerminalOffered:
 
 
 def test_the_refusal_names_the_key():
-    assert "web.terminal: false" in TERMINAL_REFUSAL
+    assert "web.terminal" in TERMINAL_REFUSAL
 
 
 # ---- Startup: the page and the PTY socket ----
@@ -77,14 +84,22 @@ def test_the_page_says_off(workspace_dir):
     assert "terminal" not in payload
 
 
-def test_an_absent_key_changes_nothing(workspace_dir):
+def test_an_absent_key_says_off(workspace_dir):
     with _client(workspace_dir, {"theme": "dark"}) as client:
+        body = client.get("/").text
+
+    assert 'data-terminal="off"' in body
+
+
+def test_a_tier_that_turns_it_on_offers_it(workspace_dir):
+    with _client(workspace_dir, {"terminal": True}) as client:
         body = client.get("/").text
 
     assert "data-terminal" not in body
 
 
-def test_the_pty_socket_is_refused_and_nothing_is_spawned(workspace_dir):
+@pytest.mark.parametrize("web", [{"terminal": False}, {"theme": "dark"}])
+def test_the_pty_socket_is_refused_and_nothing_is_spawned(workspace_dir, web):
     def no_spawn(*args, **kwargs):
         pytest.fail("no PTY may be spawned when web.terminal is false")
 
@@ -93,7 +108,7 @@ def test_the_pty_socket_is_refused_and_nothing_is_spawned(workspace_dir):
             "osprey.interfaces.web_terminal.routes.websocket._spawn_pooled_pty",
             no_spawn,
         ),
-        _client(workspace_dir, {"terminal": False}) as client,
+        _client(workspace_dir, web) as client,
     ):
         for query in (
             "",

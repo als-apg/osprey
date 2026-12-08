@@ -83,6 +83,7 @@ from osprey.deployment.web_terminals.roster import (
     APP_ENTRY_KIND,
     REGISTRY_MODE_MISSING_URL,
     RENDER_CATALOG_REQUIRED,
+    ROSTER_PASSWORD_KEY,
     SUPPORTED_MCP_TOPOLOGY,
     TIER_PRINCIPAL_PREFIX,
     USERNAME_CHARSET_RE,
@@ -113,6 +114,7 @@ from osprey.deployment.web_terminals.roster import (
     resolve_access_principals,
     resolve_cards,
     roster_entries,
+    roster_password_problem,
     roster_people,
     served_render_names,
     shared_app_name,
@@ -233,6 +235,7 @@ def lint_web_terminals(
     findings.extend(_check_username_charset(users))
     findings.extend(_check_reserved_audit_identities(users, deployed_app_audit_identities(root)))
     findings.extend(_check_display_name(users))
+    findings.extend(_check_user_password(web_terminals, users))
     findings.extend(_check_user_theme(users))
     findings.extend(_check_user_tour(users))
     findings.extend(_check_user_access(users))
@@ -341,6 +344,7 @@ def lint_web_terminals(
     findings.extend(_check_auth_transport(root, web_terminals))
     findings.extend(_check_auth_oidc(root, web_terminals))
     findings.extend(_check_landing_names(web_terminals))
+    findings.extend(_check_landing_visibility(web_terminals))
     findings.extend(_check_landing_group_types(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
     findings.extend(_check_shared_card_duplicate_subject(web_terminals, users))
@@ -569,6 +573,89 @@ def _check_display_name(users: list[Any]) -> list[Finding]:
                 ),
             )
         )
+    return findings
+
+
+def _check_user_password(web_terminals: dict[str, Any], users: list[Any]) -> list[Finding]:
+    """An entry's optional ``password`` must be usable, and must be checked by something.
+
+    ``password`` is the starting password a login publishes: ``osprey up``
+    hashes it into ``.env.auth`` for a login that has no stored hash and no
+    ``OSPREY_AUTH_PW_<USER>`` in ``.env``. Two findings:
+
+    * ``web_terminals.invalid_user_password``, an ERROR: the value is not a
+      string, or is empty. YAML reads an unquoted ``1234`` as a number, and a
+      password silently turned into text nobody typed is a lockout.
+    * ``web_terminals.user_password_unused``, a WARN: the value is well formed
+      but nothing will ever check it. Under any ``auth.method`` other than
+      ``password`` no password hash is provisioned, and a shared card is
+      opened with the opener's own credential. The key is ignored there; the
+      warning keeps a profile from publishing a password that reads as live.
+
+    A rendered ``config.yml`` never carries the key, so both speak at profile
+    altitude only.
+    """
+    findings: list[Finding] = []
+    carrying: list[tuple[str, dict[str, Any]]] = []
+    for user in users:
+        if not isinstance(user, dict) or ROSTER_PASSWORD_KEY not in user:
+            continue
+        name = user.get("name", user)
+        problem = roster_password_problem(user[ROSTER_PASSWORD_KEY])
+        if problem is not None:
+            findings.append(
+                Finding(
+                    severity="error",
+                    code="web_terminals.invalid_user_password",
+                    message=(
+                        f"modules.web_terminals.users entry {name!r} has a password that "
+                        f"{problem}; give it a non-empty string, or delete the key and "
+                        "set the password in .env or with `osprey users passwd`"
+                    ),
+                )
+            )
+            continue
+        carrying.append((str(name), user))
+    if not carrying:
+        return findings
+
+    context = _auth_context(web_terminals)
+    if context is None:
+        return findings
+    method = context["auth_method"]
+    if method != "password":
+        names = ", ".join(repr(name) for name, _ in carrying)
+        findings.append(
+            Finding(
+                severity="warn",
+                code="web_terminals.user_password_unused",
+                message=(
+                    f"modules.web_terminals.users publishes a password for {names}, but "
+                    f"auth.method is {method!r}, which checks no password; the key is "
+                    "ignored. Delete it, or set auth.method: password"
+                ),
+            )
+        )
+        return findings
+    for name, user in carrying:
+        try:
+            shared = entry_is_shared(user)
+        except ValueError:
+            # An unreadable `access` is `_check_user_access`'s finding.
+            continue
+        if shared:
+            findings.append(
+                Finding(
+                    severity="warn",
+                    code="web_terminals.user_password_unused",
+                    message=(
+                        f"modules.web_terminals.users entry {name!r} publishes a password "
+                        "and is a shared card. A shared card is opened with the opener's "
+                        "own login and has no password of its own; the key is ignored. "
+                        "Delete it"
+                    ),
+                )
+            )
     return findings
 
 
@@ -2455,7 +2542,8 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel and gallery writes off. Every
+    the tier key included), the Config panel, gallery writes and raw terminal
+    off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
     checked; the tier key must be present, and only the literal ``never``
@@ -3568,7 +3656,7 @@ def _check_nginx_image(web_terminals: dict[str, Any]) -> list[Finding]:
                 message=(
                     f"modules.web_terminals.nginx_image {value!r} is not a string; "
                     "it must be an image reference, e.g. "
-                    "'registry.example.com:5050/mirrors/nginx:1.31.9-alpine'"
+                    "'registry.example.com:5050/mirrors/nginx:1.31.10-alpine'"
                 ),
             )
         ]
@@ -4089,19 +4177,21 @@ def _check_auth_transport(root: dict[str, Any], web_terminals: dict[str, Any]) -
 def _check_seeded_passwords(
     root: dict[str, Any], web_terminals: dict[str, Any], *, project_root: Path | None
 ) -> list[Finding]:
-    """A login that still accepts a published password, on an origin off this machine.
+    """A login that still accepts a known password, on an origin off this machine.
 
-    ``profile.yml`` publishes demo passwords under ``env.defaults``, and anyone
-    who can read that file can sign in with them. That is harmless while the
-    origin browsers use is on a loopback host, and an open login once it is not.
-    HTTPS does not change this: it keeps a password from being sniffed, not a
-    published one secret. An origin that cannot be derived is not read as
-    loopback.
+    A roster entry's ``password:`` in ``profile.yml`` is published, and anyone
+    who can read that file can sign in with it. A password equal to the
+    username is as well known: it is the pair every OSPREY demo shipped. Either
+    is harmless while the origin browsers use is on a loopback host, and an
+    open login once it is not. HTTPS does not change this: it keeps a password
+    from being sniffed, not a known one secret. An origin that cannot be
+    derived is not read as loopback.
 
     Keyed on what the login wall accepts
     (:func:`~osprey.deployment.web_terminals.auth_credentials.seeded_password_users`),
-    so a stored hash of the published value counts after its ``.env`` line is
-    gone. A shared card's password cannot be changed while it is shared, so its
+    not on what the profile says today, so a stored hash of a known value
+    counts after the line it was hashed from is gone, and a start of an
+    existing ``build/`` is refused like any other. A shared card's password cannot be changed while it is shared, so its
     remedy is deleting the card's stored hash from ``.env.auth`` and running
     ``osprey up``, which mints no password for a shared card.
 
@@ -4121,6 +4211,15 @@ def _check_seeded_passwords(
     roster = roster_people(web_terminals, strict=False)
     shared = frozenset(entry["name"] for entry in roster if entry_is_shared(entry))
 
+    try:
+        origin = deployment_origin(root)
+    except ValueError as exc:
+        where = f"this deployment's origin cannot be derived ({exc})"
+    else:
+        if origin.is_loopback:
+            return []
+        where = f"browsers reach this deployment at {origin.origin}"
+
     from osprey.deployment.web_terminals.auth_credentials import seeded_password_users
 
     seeded = seeded_password_users(
@@ -4130,14 +4229,6 @@ def _check_seeded_passwords(
     )
     if not seeded:
         return []
-    try:
-        origin = deployment_origin(root)
-    except ValueError as exc:
-        where = f"this deployment's origin cannot be derived ({exc})"
-    else:
-        if origin.is_loopback:
-            return []
-        where = f"browsers reach this deployment at {origin.origin}"
     names = ", ".join(repr(name) for name in seeded)
     steps: list[str] = []
     own = [name for name in seeded if name not in shared]
@@ -4153,9 +4244,10 @@ def _check_seeded_passwords(
             severity="error",
             code="web_terminals.auth_seeded_password",
             message=(
-                f"{where}, and these logins still accept the password profile.yml "
-                "publishes under env.defaults, so anyone who can read that file can sign "
-                f"in: {names}. {remedy[0].upper()}{remedy[1:]}"
+                f"{where}, and these logins still accept a password that is no "
+                "secret, the one profile.yml publishes for them or their own "
+                f"username, so anyone can sign in: {names}. "
+                f"{remedy[0].upper()}{remedy[1:]}"
             ),
         )
     ]
@@ -4971,6 +5063,47 @@ def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:
             )
         )
     return findings
+
+
+def _check_landing_visibility(web_terminals: dict[str, Any]) -> list[Finding]:
+    """A landing page behind sign-in needs a sign-in to stand behind.
+
+    ``landing.visibility: signed_in`` moves the landing page behind the auth
+    sidecar, which serves it only to a browser holding a session. Under
+    ``token`` and ``none`` no sidecar runs and nobody signs in, so the page
+    would have no server. The render reads the value as a literal
+    ``== "signed_in"``, so anything other than ``public`` or ``signed_in`` is
+    refused too: it would leave public a page the operator meant to hide.
+    """
+    landing = as_dict(web_terminals.get("landing"))
+    if "visibility" not in landing:
+        return []
+    where = "modules.web_terminals.landing.visibility"
+    value = landing["visibility"]
+    if value not in ("public", "signed_in"):
+        return [
+            Finding(
+                severity="error",
+                code="web_terminals.invalid_landing_visibility",
+                message=f"{where} is {value!r}; expected public or signed_in.",
+            )
+        ]
+    if value != "signed_in":
+        return []
+    ctx = _auth_context(web_terminals)
+    if ctx is None or ctx["walled"]:
+        return []
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.landing_signed_in_without_sign_in",
+            message=(
+                f"{where} is signed_in, but under auth.method: {ctx['auth_method']} nobody "
+                "signs in, so nothing could serve the page. Set visibility: public, or put "
+                "a login in front of the roster with auth.method: password or oidc."
+            ),
+        )
+    ]
 
 
 # --- authorization (role) checks ---------------------------------------------

@@ -658,6 +658,8 @@ UNIT_SELECTION = UnitSelection(
         ("tests/va/test_turn_by_turn_live.py", "live-ca"),
         ("tests/va/test_stopped_servers_live.py", "live-ca"),
         ("tests/va/test_server_fleet_live.py", "live-ca"),
+        ("tests/va/test_put_kinds_live.py", "live-ca"),
+        ("tests/va/test_put_record_live.py", "live-ca"),
         ("tests/integration/test_build_boot.py", "build-boot-smoke"),
         ("tests/integration/test_preset_static.py", "static-checks"),
         ("tests/integration/test_preset_build.py", "static-checks"),
@@ -2073,6 +2075,8 @@ CHECKS: tuple[Check, ...] = (
             "tests/va/test_turn_by_turn_live.py",
             "tests/va/test_stopped_servers_live.py",
             "tests/va/test_server_fleet_live.py",
+            "tests/va/test_put_kinds_live.py",
+            "tests/va/test_put_record_live.py",
             "scripts/va/live_ca/**",
             "src/osprey/services/virtual_accelerator/**",
         ),
@@ -2318,6 +2322,7 @@ LANES: tuple[Lane, ...] = (
                 "test_dispatch_deploy_render.py",
                 "web_terminals/test_scaffold_render_roundtrip.py",
                 "web_terminals/test_skills_overlay_discovery.py",
+                "web_terminals/test_context_rule_reaches_the_model.py",
                 "web_terminals/test_loopback_chokepoint.py",
                 "web_terminals/test_session_restart_e2e.py",
                 "web_terminals/test_web_stop_e2e.py",
@@ -2331,7 +2336,15 @@ LANES: tuple[Lane, ...] = (
             )
         ),
     ),
-    Lane("deploy-e2e", "containers", ("src/osprey/**",)),
+    Lane(
+        "deploy-e2e",
+        "containers",
+        (
+            "src/osprey/**",
+            "scripts/va/engine_package_check.sh",
+            "tests/e2e/test_engine_package_lane.py",
+        ),
+    ),
     *(
         _e2e(
             "dispatch-stack-e2e",

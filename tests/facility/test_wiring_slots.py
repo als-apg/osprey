@@ -541,10 +541,11 @@ class TestEntryPoint:
             groups.append(kwargs.get("group"))
             return real(**kwargs)
 
-        monkeypatch.setattr(wiring_module.metadata, "entry_points", spy)
+        monkeypatch.setattr(metadata, "entry_points", spy)
         result = _run(tmp_path, _files())
         assert result.ok, _lines(result)
-        assert groups == [ENGINE_GROUP]
+        assert groups
+        assert set(groups) == {ENGINE_GROUP}
 
 
 def test_an_authored_computed_slot_is_never_overwritten() -> None:

@@ -12,6 +12,7 @@ replace the launcher with ``launch``.
 from __future__ import annotations
 
 import sys
+import tempfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from pathlib import Path
@@ -26,6 +27,26 @@ from tests.interfaces._panel_launch import publish_artifact_url
 
 #: The shell a hub that never reads its terminal is launched with.
 HUB_SHELL = ("echo", "hello")
+
+#: The single-user deployment these hubs stand for: the terminal, the Config
+#: panel and gallery writes are each off unless the config turns them on.
+SINGLE_USER_CONFIG = (
+    "web:\n"
+    "  terminal: true\n"
+    "  config_panel:\n"
+    "    enabled: true\n"
+    "  scaffold_gallery:\n"
+    "    write_enabled: true\n"
+)
+
+
+def single_user_config(directory: Path) -> Path:
+    """Write :data:`SINGLE_USER_CONFIG` into *directory* and return its path."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "config.yml"
+    path.write_text(SINGLE_USER_CONFIG, encoding="utf-8")
+    return path
+
 
 #: The shell a hub whose terminal must stay up is launched with. It outlives the
 #: test AND tolerates the ``--session-id <id>`` / ``--resume <id>`` (and any
@@ -80,6 +101,9 @@ def hub_app(
         )
         for extra in patches:
             stack.enter_context(extra)
+        if "config_path" not in create_app_kw:
+            scratch = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+            create_app_kw["config_path"] = str(single_user_config(scratch))
         yield create_app(shell_command=list(shell_command), **create_app_kw)
 
 

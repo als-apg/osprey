@@ -18,6 +18,30 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-06
+
+### Added
+
+- A machine repository can declare the engine packages it needs in `simulation/engines.yaml`, and the facility loader and validator read that file.
+
+### Fixed
+
+- `osprey facility validate` holds a response block of origin `model` against the model as designed, every slice `factor` taken as 1, so a facility that states a magnet's own `factor` no longer fails the response check of a matrix computed from the design deck; a measured block is still held against the model as wired, factors included.
+
+## [2026.12.1] - 2026-12-04
+
+### Added
+
+- `osprey_facility.layers.mml` writes a configuration in the mml format from
+  the facility description. `configuration.export_configuration` gives every
+  file of it for one ring and mode of a facility folder. `generate` forms the
+  start-up state, the data files, the stage files and the write files from the
+  model and an ownership table, `lattice` adds the parts that come from the
+  deck, `record` reads and writes MATLAB values as typed JSON, and `state`
+  reads and writes a state record whole or as a chain of deltas. The MATLAB
+  files the layer ships record a running session in the same form, so a
+  generated configuration can be compared with a recorded one value by value.
+
 ## [2026.12.0] - 2026-12-03
 
 ### Added

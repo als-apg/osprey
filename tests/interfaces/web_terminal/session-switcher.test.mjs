@@ -222,6 +222,31 @@ describe('the header label', () => {
     expect(label.querySelector('.session-switcher-title')?.textContent).toBe('Renamed by hand');
   });
 
+  test('says rebuilt while the listing does, until the agent turn is reported', async () => {
+    const label = mountLabel('op-session-label');
+    expect(label.querySelector('.session-switcher-rebuilt')).toBeNull();
+    const fetchMock = /** @type {any} */ (globalThis.fetch);
+    const base = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (/** @type {string} */ url, /** @type {any} */ init) => {
+      const res = await base(url, init);
+      if (!url.includes('/api/sessions?') && !url.endsWith('/api/sessions')) return res;
+      const body = await res.json();
+      body.sessions[0].rebuilt = true;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    model.refresh();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush();
+
+    const mark = /** @type {HTMLElement} */ (label.querySelector('.session-switcher-rebuilt'));
+    expect(mark.textContent).toBe('rebuilt');
+    expect(mark.dataset.tipDetail).toBe("Deployment rebuilt since this session's last turn.");
+    expect(label.querySelector('.session-switcher-title')?.textContent).toBe('Tune the orbit');
+
+    for (const fn of mocks.hubHandlers) fn({ type: 'session_rebuilt', transcript_id: T1 });
+    expect(label.querySelector('.session-switcher-rebuilt')).toBeNull();
+  });
+
   test('reads "New session" for a key the listing has not caught up with', async () => {
     const label = mountLabel('op-session-label');
     pointer.setPointer(KNEW);

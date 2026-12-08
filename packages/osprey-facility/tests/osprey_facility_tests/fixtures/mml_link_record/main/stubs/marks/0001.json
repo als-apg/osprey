@@ -1,0 +1,82 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "unit-0001"
+     ],
+     "size": [
+      1,
+      9
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "ZZ:M:MARK"
+     ],
+     "size": [
+      1,
+      9
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "zzl_put"
+     ],
+     "size": [
+      1,
+      7
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/lrc_main.m:3"
+     ],
+     "size": [
+      1,
+      27
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "returned"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "text",
+   "channel",
+   "link",
+   "site",
+   "outcome"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

@@ -1708,6 +1708,13 @@ def test_lint_local_mode_missing_project_path_with_build_profile_is_a_warning(
             },
         }
     )
+    # A root that floors nothing, so no tier can rise above it and the unread
+    # render holds no privilege the deployment does not already grant.
+    config["web"] = {
+        "terminal": True,
+        "config_panel": {"enabled": True},
+        "scaffold_gallery": {"write_enabled": True},
+    }
 
     # Act
     findings = lint_web_terminals(config)
@@ -2392,7 +2399,9 @@ def test_lint_an_omitted_optional_key_reports_nothing(key: str) -> None:
     [
         # A non-empty string image reference is accepted silently.
         pytest.param(
-            "nginx_image", "registry.example.com:5050/mirrors/nginx:1.31.9-alpine", id="nginx-image"
+            "nginx_image",
+            "registry.example.com:5050/mirrors/nginx:1.31.10-alpine",
+            id="nginx-image",
         ),
         # scheme://host[:port] is exactly what a browser sends as `Origin`.
         pytest.param("external_origin", "https://terminals.example.org", id="external-origin"),
@@ -3234,11 +3243,14 @@ _SEEDED_CODE = "web_terminals.auth_seeded_password"
 
 
 def _seeded_config(tmp_path: Path, *, fqdn: str | None, **auth: object) -> dict:
-    """Password auth whose repo publishes alice's password and still sets it in `.env`."""
+    """Password auth whose roster publishes alice's password in `profile.yml`."""
     (tmp_path / "profile.yml").write_text(
-        "name: demo\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: demo-pw-alice\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: demo-pw-alice}\n"
     )
-    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=demo-pw-alice\n")
     return _auth_config({"method": "password", **auth}, fqdn=fqdn)
 
 
@@ -3342,9 +3354,12 @@ def test_lint_seeded_shared_card_names_the_hash_retirement(tmp_path: Path) -> No
         {"name": "ops", "index": 1, "access": "any"},
     ]
     (tmp_path / "profile.yml").write_text(
-        "name: demo\nenv:\n  defaults:\n"
-        "    OSPREY_AUTH_PW_ALICE: demo-pw-alice\n"
-        "    OSPREY_AUTH_PW_OPS: demo-pw-ops\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: demo-pw-alice}\n"
+        "      - {name: ops, index: 1, access: any, password: demo-pw-ops}\n"
     )
     (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_OPS={hash_password('demo-pw-ops')}\n")
 
@@ -4404,8 +4419,11 @@ def test_lint_profile_config_skips_the_checks_a_profile_cannot_answer() -> None:
 
     # Assert
     assert profile_findings == []
+    # The root says nothing about the switch doors, so it floors them and the
+    # unread default_tier might lift them: the deploy-time pass cannot tell.
     assert {f.code for f in _errors(rendered_findings)} == {
-        "web_terminals.render_build_profile_not_a_delta"
+        "web_terminals.render_build_profile_not_a_delta",
+        "web_terminals.render_privileges_unknown",
     }
 
 
@@ -6336,3 +6354,164 @@ def test_lint_username_matching_a_deployed_apps_audit_identity_is_an_error() -> 
 
     assert len(findings) == 1
     assert "'knob'" in findings[0].message and "application 'knob'" in findings[0].message
+
+
+_PASSWORD_INVALID = "web_terminals.invalid_user_password"
+_PASSWORD_UNUSED = "web_terminals.user_password_unused"
+
+
+def _password_roster(method: str, *users: object) -> dict:
+    """A profile-altitude config under ``method`` whose roster is ``users``."""
+    config = _auth_config({"method": method})
+    config["modules"]["web_terminals"]["users"] = list(users)
+    return config
+
+
+def _with_code(findings: list[Finding], code: str) -> list[Finding]:
+    return [f for f in findings if f.code == code]
+
+
+@pytest.mark.parametrize("value", [1234, True, None, ["a"], {"a": "b"}, 1.5])
+def test_lint_a_non_string_roster_password_is_an_error(value: object) -> None:
+    """YAML reads an unquoted `1234` as a number; a password nobody typed is a lockout."""
+    config = _password_roster("password", {"name": "alice", "index": 0, "password": value})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_INVALID)
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "'alice'" in findings[0].message
+    assert "must be a string" in findings[0].message
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\t"])
+def test_lint_an_empty_roster_password_is_an_error(value: str) -> None:
+    config = _password_roster("password", {"name": "alice", "index": 0, "password": value})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_INVALID)
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "is empty" in findings[0].message
+
+
+def test_lint_an_invalid_roster_password_never_echoes_the_value() -> None:
+    config = _password_roster(
+        "password", {"name": "alice", "index": 0, "password": ["hunter2-in-a-list"]}
+    )
+
+    findings = lint_web_terminals(config)
+
+    assert all("hunter2-in-a-list" not in f.message for f in findings)
+
+
+def test_lint_a_roster_password_under_password_auth_is_silent() -> None:
+    config = _password_roster(
+        "password",
+        {"name": "alice", "index": 0, "password": "alice"},
+        {"name": "bob", "index": 1},
+    )
+
+    findings = lint_web_terminals(config)
+
+    assert _with_code(findings, _PASSWORD_INVALID) == []
+    assert _with_code(findings, _PASSWORD_UNUSED) == []
+
+
+@pytest.mark.parametrize("method", ["token", "none", "oidc"])
+def test_lint_a_roster_password_outside_password_auth_is_named_as_ignored(method: str) -> None:
+    """No hash is provisioned under these methods, so the key must not read as live."""
+    config = _password_roster(method, {"name": "alice", "index": 0, "password": "alice"})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+    message = findings[0].message
+    assert "'alice'" in message
+    assert repr(method) in message
+    assert "ignored" in message
+
+
+def test_lint_a_roster_password_with_no_auth_stanza_is_named_as_ignored() -> None:
+    """An open deployment checks no password either."""
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "password": "alice"}
+    ]
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+
+
+def test_lint_a_shared_card_publishing_a_password_is_named_as_ignored() -> None:
+    """A shared card is opened with the opener's own login."""
+    config = _password_roster(
+        "password",
+        {"name": "alice", "index": 0, "password": "alice"},
+        {"name": "ops", "index": 1, "access": "any", "password": "ops"},
+    )
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+    assert "'ops'" in findings[0].message
+    assert "'alice'" not in findings[0].message
+
+
+def _older_demo_config(tmp_path: Path) -> dict:
+    """A networked deployment made from an older demo: its profile still declares
+    the password under `env.defaults`, which nothing reads, and no roster entry
+    publishes one."""
+    (tmp_path / "profile.yml").write_text(
+        "name: demo\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: alice\n"
+    )
+    return _auth_config({"method": "password"}, fqdn="ops.example.org")
+
+
+def test_lint_a_hash_of_the_demo_pair_is_refused_whatever_the_profile_says(
+    tmp_path: Path,
+) -> None:
+    """The migration case: the `.env` line is gone and the stored hash is the
+    username's. The login accepts a password anyone would try first."""
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_ALICE={hash_password('alice')}\n")
+
+    findings = _seeded(lint_web_terminals(config, project_root=tmp_path))
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "'alice'" in findings[0].message
+    assert "their own username" in findings[0].message
+    assert "osprey users passwd alice" in findings[0].message
+
+
+def test_lint_the_demo_pair_still_in_env_is_refused_before_the_first_start(
+    tmp_path: Path,
+) -> None:
+    """No hash yet, and `.env` still holds the line an older `osprey init` wrote."""
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+
+    assert len(_seeded(lint_web_terminals(config, project_root=tmp_path))) == 1
+
+
+def test_lint_an_older_demo_whose_login_was_rotated_is_not_refused(tmp_path: Path) -> None:
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+    (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_ALICE={hash_password('chosen')}\n")
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []
+
+
+def test_lint_nothing_reads_a_password_from_env_defaults(tmp_path: Path) -> None:
+    """A default that reached neither `.env` nor a hash seeds nothing; the
+    profile declaring it is refused where profiles are validated."""
+    config = _older_demo_config(tmp_path)
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []
+
+
+def test_lint_the_demo_pair_on_a_loopback_origin_is_not_refused(tmp_path: Path) -> None:
+    config = _older_demo_config(tmp_path)
+    config["deploy"] = {"fqdn": "127.0.0.1"}
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []

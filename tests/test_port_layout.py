@@ -65,6 +65,7 @@ EXPECTED_PORTS_AT_DEFAULT_BASE = {
     "optimizer": 10082,
     "optimizer_web": 10083,
     "server_fleet": 10084,
+    "model_solver": 10085,
     "va_standin": 10090,
     "web": 10100,
     "artifact": 10200,

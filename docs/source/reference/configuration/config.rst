@@ -587,7 +587,7 @@ Documentation and feedback keys
    * - ``web.sidecar_ready_timeout_s``
      - ``60``
      - Seconds the terminal waits for a panel that runs its own server (the
-       **JUPYTER** and **CANOPY** tabs) to answer before it greys that tab. The terminal starts
+       **JUPYTER** and **SCREENS** tabs) to answer before it greys that tab. The terminal starts
        serving once the panel answers or the wait passes, so a larger value also
        lengthens a start in which the panel fails. A value that is not a
        positive number is refused with a warning, and 60 applies.
@@ -683,8 +683,9 @@ screen. ``web.tour`` decides who is offered it, and how often:
    * - Value
      - What the visitor sees
    * - ``once``
-     - The default. The invite card appears until this browser dismisses it —
-       "Don't show this again", or finishing the tour — and then stops.
+     - The default. The invite card appears on each page load until it is
+       answered in this browser, with **Skip** or by taking the tour, and then
+       stops. Starting a new session does not bring it back.
    * - ``always``
      - The invite appears on every load and offers no permanent dismissal.
        This is the shared-screen posture: a wall display nobody owns should
@@ -728,12 +729,15 @@ reported in the log and ``true`` is used.
 Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
-``web.terminal: false`` removes **Open terminal** from the Agent pane's session
-switcher on every login the render serves, and ``/ws/terminal`` closes with code
-``4403`` before any process starts. The default is ``true``. A value that is
-not a boolean is reported in the log and ``true`` is used; a config file that
-cannot be read closes it. ``osprey build`` refuses a profile that still states
-``expert_view``, the key this one replaced.
+A shell beside the agent reaches everything the container can, so the terminal
+counts as a deployment-editing surface, like the Config panel
+(:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
+puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
+and the ``hello-world`` preset set it. The default is ``false``: the entry is
+gone and ``/ws/terminal`` closes with code ``4403`` before any process starts.
+A value that is not a boolean is reported in the log and the terminal stays
+off, as it does when the config file cannot be read. ``osprey build`` refuses a
+profile that still states ``expert_view``, the key this one replaced.
 
 .. _config-file-watch-reconcile:
 
@@ -772,8 +776,9 @@ watcher that can go blind without saying so.
 ``web.panels.canopy`` — the CANOPY panel
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The CANOPY tab is a built-in panel that each web terminal serves from two
-processes of its own, one CANOPY per user (:doc:`/how-to/web-terminal/canopy`).
+The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
+two processes of its own, one CANOPY per user
+(:doc:`/how-to/web-terminal/canopy`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -916,6 +921,11 @@ Each entry has a ``type`` and an optional ``label``:
 
 Left out, the page shows ``[{type: users}, {type: shared}]``. A section with no
 cards shows no heading.
+
+``modules.web_terminals.landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
+``signed_in`` only a signed-in browser sees the page, with the cards its
+sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
+``oidc`` (:ref:`multi-user-landing-signed-in`).
 
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
@@ -1301,6 +1311,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
      - The control targets refreshed, a list of ``live``, ``va`` and
        ``standin``; each must be configured. Default: the deployment's own
        target. A virtual accelerator served in process is never refreshed.
+       Each target is read through its own connector block and probe
+       channel, whatever ``control_system.type`` is: ``live`` on a
+       deployment that runs on the stand-in or the simulator reads the
+       facility's machine through its gateways.
    * - ``channel_directory.fleet.period_s``
      - Seconds between refreshes. At least ``5`` and at least twice the
        longest ``timeout_s`` of a refreshed target's connector, or the build
@@ -1559,6 +1573,10 @@ default. One row per image:
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
      - ``<project>-va``
+   * - model_solver
+     - ``OSPREY_VA_IMAGE``
+     - ``services.virtual_accelerator.image``
+     - ``<project>-va``
    * - qmd
      - ``OSPREY_QMD_IMAGE``
      - ``services.qmd.image``
@@ -1592,6 +1610,30 @@ the history page's origin, a second server of the web tier on its own port:
 default), or ``modules.web_terminals.history_origin``, the address stated
 verbatim beside ``modules.web_terminals.external_origin`` when a load balancer
 is what browsers reach. The two must share a host.
+
+.. _config-model-solver:
+
+``model_solver`` runs the virtual accelerator's image and has no image key of
+its own: it answers model requests on the engine packages a machine declares
+in ``simulation/engines.yaml`` (:ref:`machine-repository-engine-packages`),
+which are installed in that image only. The build writes its block when the
+deployment declares engine packages and deploys the virtual accelerator.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Key
+     - Meaning
+   * - ``services.model_solver``
+     - Written by the build; never declared in a profile.
+   * - ``services.model_solver.path``
+     - The service directory, ``./services/model_solver``. Written by the
+       build.
+   * - ``services.model_solver.port``
+     - The port the solver listens on, published on the host's loopback only.
+       Default: the ``model_solver`` slot of the port layout
+       (:ref:`reference-ports`); a value you set under ``config:`` is kept.
 
 .. _deployment-image-axes:
 
@@ -1713,7 +1755,12 @@ agent, whichever surface the write arrives through: the rendered
 safety hooks, rules and skills, the limits and plan-device tables — and, inside
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
-``approval.*``, ``hooks.*``, ``claude_code.*``, among others). These artifacts
+``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
+that decide who gets a shell, where the terminal listens and who reaches the
+deployment-editing surfaces (``web_terminal.*`` except its port,
+``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
+``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
+panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under

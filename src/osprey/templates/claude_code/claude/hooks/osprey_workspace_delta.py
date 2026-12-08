@@ -2,8 +2,8 @@
 """
 ---
 name: Workspace Delta
-description: Tells the agent what moved in the web workspace since its last turn
-summary: One terse line when tiles, the panels they show, the active panel or rail membership changed — silence when nothing did
+description: Tells the agent what moved in the web workspace since its last turn, and that the deployment was rebuilt
+summary: One terse line when tiles, the panels they show, the active panel or rail membership changed, one when the deployment was rebuilt — silence when nothing did
 event: UserPromptSubmit
 ---
 
@@ -69,9 +69,25 @@ go from known to unknown — the last dock-capable browser closed — the hook s
 nothing about tiles and keeps the last known list in the snapshot, so a
 returning browser reporting the same layout does not read as a change.
 
+## Rebuilt deployments
+
+A session outlives ``osprey build``: its conversation can be resumed under a
+build with other tools and control targets than its earlier turns had.  The web
+terminal stamps each session with the build its agent last started a turn
+under, so the hook reports every turn start with ``POST /api/agent-build
+{session_id}`` and the answer says whether that stamp was another build's.  It
+is ``true`` once per rebuild, and the hook then adds one line::
+
+    Deployment rebuilt since this session's last turn: the tools and control targets present now are the current ones.
+
+The line does not depend on the workspace: it is emitted with a missing
+snapshot and an unknown workspace alike, on a line of its own before the
+workspace line.  A terminal that is down, or one that refuses the call, says
+nothing.
+
 ## Terminal-API authorization
 
-The ``GET /api/panels`` call carries ``Authorization: Bearer
+Both calls carry the same credential.  The ``GET /api/panels`` call carries ``Authorization: Bearer
 <OSPREY_PANEL_TOKEN>`` whenever that variable holds a non-blank value in the
 environment the hook inherits — the web terminal exports it into the agent it
 launches.  When it is unset, empty or whitespace-only the header is omitted
@@ -542,6 +558,37 @@ def _panels_target(url):
     return urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
 
 
+#: What the agent is told, once, on the first turn after a rebuild.
+REBUILT_LINE = (
+    "Deployment rebuilt since this session's last turn: "
+    "the tools and control targets present now are the current ones."
+)
+
+
+def _rebuilt_line(session_id):
+    """:data:`REBUILT_LINE` when the web terminal says this turn is the first since a rebuild.
+
+    Reports the turn start to ``POST /api/agent-build``, which stamps the
+    session with the terminal's build. None on any failure: an unreachable or
+    refusing terminal is not a rebuild.
+    """
+    port = os.environ.get("OSPREY_WEB_PORT", _DEFAULT_WEB_PORT)
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/agent-build",
+            data=json.dumps({"session_id": session_id}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        token = (os.environ.get("OSPREY_PANEL_TOKEN") or "").strip()
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        answer = json.loads(urllib.request.urlopen(request, timeout=1).read())
+    except Exception:
+        return None
+    return REBUILT_LINE if isinstance(answer, dict) and answer.get("rebuilt") is True else None
+
+
 def _fetch_state():
     """Fetch live workspace state, or None when the web terminal is unreachable."""
     port = os.environ.get("OSPREY_WEB_PORT", _DEFAULT_WEB_PORT)
@@ -553,36 +600,43 @@ def _fetch_state():
         return None
 
 
+def _workspace_line(session_id):
+    """The workspace change line for this turn, or None; keeps the snapshot current."""
+    current = _fetch_state()
+    if current is None:
+        # Web terminal down: the workspace is unknown, not unchanged and not
+        # empty. Say nothing and leave the snapshot alone.
+        return None
+
+    path = _snapshot_path(session_id)
+    previous = _load_snapshot(path)
+    if previous is None:
+        # No trustworthy baseline — seed one so the next turn can diff.
+        _write_snapshot(path, current)
+        return None
+
+    line = _build_delta_line(previous, current)
+    if line is not None:
+        _write_snapshot(path, _merge_state(previous, current))
+    return line
+
+
 def main():
     try:
         session_id = _read_session_id()
         if not session_id:
             return 0
 
-        current = _fetch_state()
-        if current is None:
-            # Web terminal down: the workspace is unknown, not unchanged and not
-            # empty. Say nothing and leave the snapshot alone.
+        lines = [line for line in (_rebuilt_line(session_id), _workspace_line(session_id)) if line]
+        if not lines:
             return 0
 
-        path = _snapshot_path(session_id)
-        previous = _load_snapshot(path)
-        if previous is None:
-            # No trustworthy baseline — seed one so the next turn can diff.
-            _write_snapshot(path, current)
-            return 0
-
-        line = _build_delta_line(previous, current)
-        if line is None:
-            return 0
-
-        _write_snapshot(path, _merge_state(previous, current))
         sys.stdout.write(
             json.dumps(
                 {
                     "hookSpecificOutput": {
                         "hookEventName": "UserPromptSubmit",
-                        "additionalContext": line,
+                        "additionalContext": "\n".join(lines),
                     }
                 }
             )

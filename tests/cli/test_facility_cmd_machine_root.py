@@ -10,6 +10,8 @@ restates a machine fact.
 
 from __future__ import annotations
 
+import contextlib
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -225,3 +227,226 @@ def test_help_says_a_machine_profile_uses_that_root(command: list[str]) -> None:
     assert result.exit_code == 0, result.output
     assert "machine:" in result.stdout
     assert "machine root" in result.stdout
+
+
+# --- declared engines ---------------------------------------------------------------
+
+#: A distribution the declaration names; no image carries it in these tests.
+DISTRIBUTION = "facility-engines"
+
+
+def _declare(machine: Path) -> Path:
+    """Write a declaration of one index package into *machine*; return the file."""
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    file = machine / DECLARATION_FILE
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(
+        yaml.safe_dump({"packages": [{"requirement": f"{DISTRIBUTION}==1.0"}]}), encoding="utf-8"
+    )
+    return file
+
+
+def _export(tmp_path: Path) -> Path:
+    """A file standing for an MML export; no test here reaches the point of reading it."""
+    export = tmp_path / "machine.ring.ao.json"
+    export.write_text("{}\n", encoding="utf-8")
+    return export
+
+
+def _invoke(repo: Path, verb: str, tmp_path: Path) -> Result:
+    args = {
+        "validate": ["facility", "validate"],
+        "show": ["facility", "show"],
+        "import mml": ["facility", "import", "mml", str(_export(tmp_path))],
+    }[verb]
+    return CliRunner().invoke(cli, [*args, "--repo", str(repo)])
+
+
+#: The three verbs that reach a declared engine.
+ENGINE_VERBS = ["validate", "show", "import mml"]
+
+
+@pytest.fixture
+def no_container(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Fail any container runtime call the engine image module makes; record each one."""
+    from osprey.deployment import engine_image
+
+    calls: list[list[str]] = []
+
+    def refuse(argv: list[str], *_args: Any, **_kwargs: Any) -> Any:
+        calls.append(list(argv))
+        raise AssertionError(f"a container call was made: {argv}")
+
+    monkeypatch.setattr(engine_image, "_run", refuse)
+    return calls
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+def test_a_declared_engine_without_a_recorded_build_refuses(
+    repo: Path, tmp_path: Path, verb: str, no_container: list[list[str]]
+) -> None:
+    from osprey.deployment.engine_image import ENGINE_RECORD_FILE
+
+    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
+    _declare(repo / MACHINE_DIR)
+    (repo / "build" / ENGINE_RECORD_FILE).unlink(missing_ok=True)
+    before = _snapshot(repo)
+
+    result = _invoke(repo, verb, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert ENGINE_RECORD_FILE in result.stderr
+    assert "osprey build" in result.stderr
+    assert no_container == []
+    # A refusal changes nothing: the import's replace step never ran.
+    assert _snapshot(repo) == before
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+def test_a_declaration_changed_since_the_recorded_build_refuses(
+    repo: Path, tmp_path: Path, verb: str, no_container: list[list[str]]
+) -> None:
+    from osprey.deployment.engine_image import ENGINE_RECORD_FILE
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
+    _declare(repo / MACHINE_DIR)
+    record = repo / "build" / ENGINE_RECORD_FILE
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(
+        json.dumps(
+            {
+                "source": DECLARATION_FILE,
+                "digest": "0" * 64,
+                "image": "osprey-demo-va:recorded",
+                "engines": {},
+                "image_digest_tag": "osprey-demo-va:recorded",
+                "solver": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = _invoke(repo, verb, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert DECLARATION_FILE in result.stderr
+    assert "changed since the last build" in result.stderr
+    assert "osprey build" in result.stderr
+    assert no_container == []
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+def test_a_declared_engine_binds_the_recorded_image(
+    repo: Path, tmp_path: Path, verb: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.deployment import engine_image
+
+    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
+    _declare(repo / MACHINE_DIR)
+    seen: list[dict[str, Any]] = []
+
+    @contextlib.contextmanager
+    def bind(repo_root: Path, _build_profile: Any, roots: Any, **kwargs: Any) -> Any:
+        seen.append({"repo_root": Path(repo_root), "machine": Path(roots.machine), **kwargs})
+        # Refuse after binding is asked for, so no verb writes anything.
+        raise engine_image.EngineImageError("the recorded image stands in here", "nothing")
+        yield None  # pragma: no cover
+
+    monkeypatch.setattr(engine_image, "bind_declared_engines", bind)
+
+    result = _invoke(repo, verb, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert "the recorded image stands in here" in result.stderr
+    assert len(seen) == 1
+    assert seen[0]["use_recorded_image"] is True
+    assert seen[0]["project_name"] == PROJECT
+    assert seen[0]["repo_root"] == repo
+    assert seen[0]["machine"] == repo / MACHINE_DIR
+
+
+def test_validate_renders_inside_the_bound_engines(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.cli import build_cmd
+    from osprey.deployment import engine_image
+
+    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
+    _declare(repo / MACHINE_DIR)
+    bound = object()
+    state = {"open": False}
+    rendered_with: list[Any] = []
+
+    @contextlib.contextmanager
+    def bind(*_args: Any, **_kwargs: Any) -> Any:
+        state["open"] = True
+        try:
+            yield bound
+        finally:
+            state["open"] = False
+
+    real_render = build_cmd._render_project
+
+    def render(shared: Any, *args: Any, **kwargs: Any) -> Any:
+        rendered_with.append((shared.engines, state["open"]))
+        return real_render(shared._replace(engines=None), *args, **kwargs)
+
+    monkeypatch.setattr(engine_image, "bind_declared_engines", bind)
+    monkeypatch.setattr(build_cmd, "_render_project", render)
+
+    result = _validate(repo)
+
+    assert result.exit_code == 0, result.output
+    assert rendered_with == [(bound, True)]
+    assert state["open"] is False
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+def test_nothing_declared_makes_no_container_call(
+    repo: Path, tmp_path: Path, verb: str, no_container: list[list[str]]
+) -> None:
+    _state_config(repo, DEFAULT_SCENARIOS_KEY, None)
+
+    result = _invoke(repo, verb, tmp_path)
+
+    assert no_container == []
+    assert "engine-packages.json" not in result.output
+    # The stand-in export is no real one, so only the verbs that read none pass.
+    if verb != "import mml":
+        assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+@pytest.mark.parametrize("where", [".", "facility"], ids=["machine-repo", "facility-dir"])
+def test_a_declaration_outside_a_deployment_refuses(
+    tmp_path: Path, verb: str, where: str, no_container: list[list[str]]
+) -> None:
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    checkout = tmp_path / "checkout"
+    _declare(checkout / where)
+    before = _snapshot(checkout)
+
+    result = _invoke(checkout, verb, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert DECLARATION_FILE in result.stderr
+    assert "run inside a deployment directory" in result.stderr
+    assert no_container == []
+    assert _snapshot(checkout) == before
+
+
+@pytest.mark.parametrize("verb", ENGINE_VERBS)
+def test_no_declaration_outside_a_deployment_keeps_the_repo_not_found_error(
+    tmp_path: Path, verb: str
+) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    result = _invoke(checkout, verb, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert "No OSPREY deployment repo found" in result.output
+    assert "run inside a deployment directory" not in result.output

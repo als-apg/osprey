@@ -192,7 +192,7 @@ async def hybrid_search(
             "internal_error",
             f"ARIEL hybrid search failed: {exc}",
             [
-                "Check ARIEL service configuration in config.yml.",
+                "Check the ariel settings under `config:` in profile.yml and run `osprey build`.",
                 "Verify the ARIEL database is reachable.",
             ],
         )
@@ -213,13 +213,19 @@ def _configuration_hints(config_key: str) -> list[str]:
         the server's startup log.
     """
     if config_key == "search_modules.hybrid.enabled":
-        return ["Enable it with ariel.search_modules.hybrid.enabled: true in config.yml."]
+        return [
+            "Enable it with ariel.search_modules.hybrid.enabled: true under `config:` in "
+            "profile.yml, run `osprey build` and restart the ARIEL service."
+        ]
     if config_key == "modes":
         return [
             "The hybrid search module is not registered — check the ARIEL server's "
             "startup log for an import error in osprey.services.ariel_search.search.qmd."
         ]
-    return ["Check the ARIEL search module configuration in config.yml."]
+    return [
+        "Check the ARIEL search module settings under `config:` in profile.yml and run "
+        "`osprey build`."
+    ]
 
 
 def _mode_error(result: object) -> object | None:

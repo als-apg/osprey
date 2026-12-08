@@ -1539,6 +1539,7 @@ def web(
         if reload:
             import uvicorn
 
+            from osprey.interfaces._serving import DRAIN_TIMEOUT_S
             from osprey.interfaces.web_terminal.app import _open_browser_when_ready
 
             # Open the token URL, not the bare one: the bare URL sets no cookie,
@@ -1561,8 +1562,10 @@ def web(
                 port=port,
                 reload=reload,
                 log_level="info",
-                # As run_web: no permessage-deflate on the browser leg.
+                # As run_web: no permessage-deflate on the browser leg, and a
+                # drain bound so open event streams cannot hold the exit.
                 ws_per_message_deflate=False,
+                timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
             )
         else:
             from osprey.interfaces.web_terminal import run_web
@@ -1785,7 +1788,12 @@ def web_stop(ctx: click.Context, repo: Path | None) -> None:
             # A failed read keeps the last answer.
             with contextlib.suppress(process_table.ProcessTableUnreadable):
                 survivors = _running_members(groups, process_table.snapshot())
-        if (not server_alive and not survivors) or time.monotonic() >= deadline:
+        if not server_alive and not survivors:
+            break
+        if time.monotonic() >= deadline:
+            # A slow process-table read can outlast the wait; decide on a look
+            # taken now, not on the one taken before that read.
+            server_alive = _server_alive(pid)
             break
         time.sleep(_STOP_POLL_S)
 

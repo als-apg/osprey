@@ -938,12 +938,14 @@ class TestOperatorSession:
                 sink("Some other CLI line")
                 sink(
                     "Ignoring 98 permissions.allow entries from .claude/settings.json: this "
-                    "workspace has not been trusted. Run Claude Code interactively here once."
+                    "workspace has not been trusted. Run Claude Code interactively here once "
+                    'and accept the trust dialog, or set projects["/an/enclosing/checkout"]'
+                    ".hasTrustDialogAccepted: true in /home/dev/.claude.json."
                 )
             warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
             assert len(warnings) == 1
             assert str(tmp_path) in warnings[0]
-            assert "hasTrustDialogAccepted" in warnings[0]
+            assert 'projects["/an/enclosing/checkout"].hasTrustDialogAccepted' in warnings[0]
         finally:
             await session.stop()
 
@@ -2505,8 +2507,9 @@ class TestOperatorChatLaunchParity:
             can_use_tool=session._can_use_tool,
             stderr=session._record_stderr,
             # The stub CLI takes --thinking-display, so the launch passes the
-            # default display.
-            extra_args={"thinking-display": "summarized"},
+            # default display. The chat has each prompt echoed where the agent
+            # takes it in, which is how a queued message leaves the queue.
+            extra_args={"thinking-display": "summarized", "replay-user-messages": None},
             **identity,
         )
         assert options.env["PATH"] == "/usr/bin"

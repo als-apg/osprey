@@ -45,6 +45,11 @@ services:
     # with `-`, and appends `--bind_ip_all` when no bind is given, so this
     # short form keeps both behaviors.
     command: ["--wiredTigerCollectionBlockCompressor", "zstd"]
+    # The container's memory limit. mongod sizes its cache from the memory it
+    # sees -- about half of it -- so on a host shared with the rest of the
+    # stack an unlimited store grows toward half the machine during a base
+    # seed. Under the limit it sizes the cache from the limit instead.
+    mem_limit: 2g
     ports:
       # Published for the HOST side of the archiver: the agent's connector, the
       # base seeder inside `osprey up`, and `osprey sim apply`'s event

@@ -125,9 +125,8 @@ export function applyEmbedded() {
 
 /**
  * Whether this page offers the terminal on the Agent tile. False only when the
- * server stamped `data-terminal="off"` on `<html>` (the web terminal, from
- * `web.terminal: false`); every other page, and every deployment that never set
- * the key, offers it.
+ * server stamped `data-terminal="off"` on `<html>` (the web terminal, unless
+ * `web.terminal: true`); every page without the attribute offers it.
  *
  * @returns {boolean}
  */

@@ -166,6 +166,21 @@ keys:
       Seconds `osprey up` waits for a web terminal to answer;
       OSPREY_WEB_TERMINAL_READY_TIMEOUT outranks it.
     default: 300.0
+  web_terminal:
+    rendered: false
+    evidence: 'get_config_value\("web_terminal", \{\}\)'
+    default: {}
+  web_terminal.shell:
+    rendered: false
+    path: {exempt: 'not-a-path (a command line)'}
+    evidence: 'wt_config\.get\("shell"\)'
+    note: >-
+      The command each web terminal PTY spawns, as a string or an argv list.
+      It replaces the launcher's own command line, the pinned Claude Code
+      version and its setting-source flags included, so no agent-side writer
+      may set it. The `--shell` flag of `osprey web` outranks it.
+    default: derived
+    default_note: the launcher's Claude Code command line, at the pinned version when one is set
   registry:
     rendered: false
     evidence: 'registry_cfg = as_dict\(config\.get\("registry"\)\)'
@@ -296,6 +311,14 @@ keys:
   code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
   code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
   code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  deployment.bind_address:
+    rendered: false
+    evidence: 'deployment\.get\("bind_address"\)'
+    note: >-
+      The host interface every deployed service publishes its ports on. Unset
+      in the presets: loopback, so nothing is reachable from another host until
+      the deployment says so.
+    default: 127.0.0.1
   deployment.port_base:
     rendered: false
     evidence: 'deployment\.get\("port_base"\)'
@@ -1071,6 +1094,27 @@ keys:
     default_note: osprey_images.worker — the server fleet service runs the worker image
   services.server_fleet.network: {rendered: false, evidence: 'set on_host = \(svc\.network \| default\(.bridge., true\)\) == .host.', default: bridge}
   services.server_fleet.mounts: {rendered: false, evidence: 'for mount in svc\.mounts \| default\(\[\], true\)', default: [], note: "Host paths bound read-only into the server fleet service for its roster sources; a list of {source, target}", path: {exempt: 'already-confined (bound read-only into the fleet container; a source exposing a protected path is refused at deploy)'}}
+  # The model solver: written by the build exactly when the deployment declares
+  # engine packages and deploys the virtual accelerator. No shipped preset
+  # declares one, so the guard's demo render never writes the block and each
+  # key keeps `rendered: false`. It has no image key of its own: it runs the
+  # virtual accelerator's image, elected as the VA's first instance's is.
+  services.model_solver:
+    rendered: false
+    evidence: 'set svc = \(services \| default\(\{\}, true\)\)\.model_solver'
+    default: null
+    note: "Written by the build exactly when simulation/engines.yaml declares engine packages and the virtual accelerator is deployed; the model solver"
+  services.model_solver.path:
+    rendered: false
+    evidence: 'service_config\["path"\]'
+    default: no-fallback
+    default_note: "the compose generator indexes service_config['path'] and raises when absent; the model solver injector writes ./services/model_solver"
+    path: protect
+  services.model_solver.port:
+    rendered: false
+    evidence: 'PortSlot\("model_solver", 85'
+    default: derived
+    default_note: the layout's model_solver slot at this deployment's port base
   services.virtual_accelerator: {evidence: 'set svc = services\[instance_key\]', default: null}
   services.virtual_accelerator.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the VA injector writes ./services/virtual_accelerator", path: protect}
   services.virtual_accelerator.port: {evidence: 'dotted_get\(config, "services\.virtual_accelerator\.port"\) or DEFAULT_VA_PORT', default: derived, default_note: the virtual accelerator's Channel Access default port}
@@ -1124,8 +1168,8 @@ keys:
       by the dispatch injector from the profile's `dispatch.tier`, and only
       when that is set; never an image string. demo sets
       `dispatch.tier`, so its deploying render carries the key. A tier that lifts a base deny
-      or enables `web.config_panel.enabled` /
-      `web.scaffold_gallery.write_enabled` is refused at build, because a
+      or enables `web.config_panel.enabled`,
+      `web.scaffold_gallery.write_enabled` or `web.terminal` is refused at build, because a
       headless run has no approver. Unset means the workers run the
       deployment's own render.
     default: null
@@ -1134,6 +1178,7 @@ keys:
   services.mongodb.port_host: {evidence: 'PortSlot\("mongo", 801, "stores", "services\.mongodb\.port_host"\)', default: derived, default_note: the layout's mongo slot at this deployment's port base}
   services.mongodb.username: {covered-by: services.mongodb, default: n/a}
   services.mongodb.compression: {evidence: 'get\(_ARCHIVER_STORE_SERVICE\) or \{\}\)\.get\("compression"\)', default: zstd}
+  services.mongodb.memory: {evidence: '\(services\.mongodb \| default\(\{\}\)\)\.memory', default: 2g}
   services.archiver_recorder: {evidence: 'hostenv\.passthrough\(services\.archiver_recorder\)', default: null}
   services.archiver_recorder.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the archiver-store injector writes ./services/archiver_recorder", path: protect}
   services.archive: {evidence: 'set svc = services\.archive \| default', default: null}
@@ -3711,15 +3756,16 @@ keys:
   # ── Web UI / CLI ────────────────────────────────────────────────────
   web: {evidence: 'config\.get\("web", \{\}\)', default: {}}
   web.terminal:
-    rendered: false
-    evidence: '\.flag\(\s*"web\.terminal",\s*True\s*\)'
+    evidence: '\.flag\(\s*"web\.terminal",\s*False\s*\)'
     note: >-
-      Whether the deployment offers the terminal on the Agent tile. False
+      Whether the deployment offers the raw terminal on the Agent tile. Off
       removes the Agent bar's "Open terminal" entry, and `/ws/terminal` refuses
-      before anything is spawned. Read like the privilege gates — a file that
-      exists but cannot be read closes it — because the server refuses a route
-      on it. No preset states it.
-    default: true
+      before anything is spawned. A shell beside the agent is a privilege, so
+      it is off when the key is absent and counted with the deployment-editing
+      doors at build: demo pins it false, the `admin` tier and hello-world turn
+      it on. Read like the privilege gates — a file that exists but cannot be
+      read closes it — because the server refuses a route on it.
+    default: false
   web.theme:
     evidence: 'get_config_value\("web\.theme", DEFAULT_WEB_THEME\)'
     note: >-
@@ -3975,19 +4021,19 @@ keys:
       has none, so this is deliberately not all-templates.
     default: {}
   web.config_panel.enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*False'
     note: >-
       Tier gate for the Config panel, and a SERVER-side one: false makes
       /api/config and /api/claude-setup refuse every verb with 403 and takes
       the panel out of the GET /api/panels payload. config.yml and .claude/
       are what the agent's permission surface is rendered from, so a
-      client-only gate would be undone by typing the route's URL. Shipped
-      true — the panel every single-user deployment has always had — and
-      pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is the posture
-      for a key the file does not mention; a config file that exists but
-      cannot be read closes the gate instead.
-    default: true
+      client-only gate would be undone by typing the route's URL. Off when
+      the key is absent, so a preset that offers the panel says so:
+      hello-world turns it on, demo pins it false and its `admin` tier lifts
+      it. The default is spelled in the evidence because it is the posture for
+      a key the file does not mention; a config file that exists but cannot be
+      read closes the gate too.
+    default: false
   web.scaffold_gallery:
     evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.'
     note: >-
@@ -3999,21 +4045,22 @@ keys:
       `web.config_panel`.
     default: {}
   web.scaffold_gallery.write_enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*False'
     note: >-
       Tier gate for the Scaffold gallery, and a SERVER-side one: false makes
       every write and delete verb under /api/scaffold refuse with 403 (create,
       claim, save, unoverride, register, delete-untracked) while the read
       routes stay open. The gallery authors `.claude/rules|skills|agents`
       content, which the agent loads at PROJECT scope, so a client-only gate
-      would be undone by curl — a client-only gate is no gate. Shipped true — the gallery every single-user deployment has
-      always had — and pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is
-      the posture for a key the file does not mention; a config file that
-      exists but cannot be read closes the gate instead. The `\s*` between the
+      would be undone by curl — a client-only gate is no gate. Off when the
+      key is absent, so a preset that offers gallery writes says so:
+      hello-world turns them on, demo pins them false and its `admin` tier
+      lifts them. The default is spelled in the evidence because it is the
+      posture for a key the file does not mention; a config file that exists
+      but cannot be read closes the gate too. The `\s*` between the
       call's parts is load-bearing for the same reason `web.docs_url` carries
       it: the formatter wraps this call across lines on length alone.
-    default: true
+    default: false
   web.feedback:
     rendered: false
     evidence: 'get_config_value\("web\.feedback\.'
@@ -4348,6 +4395,15 @@ keys:
     deployment-data: true
     evidence: 'groups_raw = list\(_DEFAULT_LANDING_GROUPS\)'
     default: [{type: users}, {type: shared}]
+  modules.web_terminals.landing.visibility:
+    rendered: false
+    evidence: 'landing_cfg\.get\("visibility"\) == LANDING_SIGNED_IN'
+    note: >-
+      `public` serves the landing page as a static file; `signed_in` has the
+      auth sidecar serve `/` to signed-in browsers only, with the cards a
+      session does not open marked locked. Lint refuses `signed_in` unless
+      auth.method is password or oidc.
+    default: public
   modules.web_terminals.landing.groups.names:
     rendered: false
     evidence: 'entry\.get\("names"\) == "hidden"'
@@ -4429,7 +4485,7 @@ keys:
   modules.web_terminals.nginx_image:
     rendered: false
     evidence: 'upstream_image\("nginx", resolve_base_registry\(root\)\)'
-    default: nginx:1.31.9-alpine
+    default: nginx:1.31.10-alpine
   modules.web_terminals.tls:
     rendered: false
     evidence: 'tls = as_dict\(web_terminals\.get\("tls"\)\)'
@@ -4494,9 +4550,11 @@ keys:
     note: >-
       The roster, as a LIST — one entry per terminal. A list has no dotted paths
       below it, so the per-entry keys (`name`, `index`, `tier`,
-      `display_name`, `control_identity`) never enter the union and carry no
-      entries here; they are normalized by one function, which is what the
-      evidence anchors on.
+      `display_name`, `control_identity`, `password`) never enter the union and
+      carry no entries here; they are normalized by one function, which is what
+      the evidence anchors on. `password`, a login's published starting
+      password, is the one key no rendered config carries: `osprey up` reads it
+      from the profile and stores its hash in `.env.auth`.
     default: []
 
 # ---------------------------------------------------------------------------
@@ -5207,7 +5265,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 445
+  expected_union_size: 447
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

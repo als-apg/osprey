@@ -115,7 +115,7 @@ def test_deploy_down_web_terminals_noop_without_web_file(monkeypatch, tmp_path):
 _WEB_COMPOSE = (
     "services:\n"
     "  nginx:\n"
-    "    image: nginx:1.31.9-alpine\n"
+    "    image: nginx:1.31.10-alpine\n"
     "    container_name: als-nginx\n"
     "  web-alice:\n"
     "    image: reg/web-terminal:latest\n"
@@ -157,7 +157,7 @@ def test_reconcile_force_recreates_only_drifted_services(monkeypatch, tmp_path):
     _patch_ids(
         monkeypatch,
         image_ids={
-            "nginx:1.31.9-alpine": "idnginx",
+            "nginx:1.31.10-alpine": "idnginx",
             "reg/web-terminal:latest": "idNEW",
             "reg/web-terminal-analysis:latest": "idbob",
         },
@@ -199,7 +199,7 @@ def test_reconcile_noop_when_all_images_match(monkeypatch, tmp_path):
     _write_web_compose(tmp_path)
     monkeypatch.setattr(provision, "get_runtime_command", lambda config=None: ["podman", "compose"])
     ids = {
-        "nginx:1.31.9-alpine": "idnginx",
+        "nginx:1.31.10-alpine": "idnginx",
         "reg/web-terminal:latest": "idalice",
         "reg/web-terminal-analysis:latest": "idbob",
     }
@@ -243,7 +243,7 @@ def test_reconcile_skips_service_on_inspect_error_without_raising(monkeypatch, t
     _patch_ids(
         monkeypatch,
         image_ids={
-            "nginx:1.31.9-alpine": "idnginx",
+            "nginx:1.31.10-alpine": "idnginx",
             "reg/web-terminal:latest": None,  # image inspect failed / never pulled
             "reg/web-terminal-analysis:latest": "idbob",
         },
@@ -1570,10 +1570,13 @@ def test_a_walled_registry_deployment_is_not_asked_for_a_render(monkeypatch, tmp
 def _seeded_password_repo(root: Path, *, fqdn: str) -> dict:
     """A registry-mode password deployment whose profile publishes alice's password."""
     (root / "profile.yml").write_text(
-        "name: demo\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: demo-pw-alice\n",
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: demo-pw-alice}\n",
         encoding="utf-8",
     )
-    (root / ".env").write_text("OSPREY_AUTH_PW_ALICE=demo-pw-alice\n", encoding="utf-8")
     return {
         "project_name": "demo-project",
         "deploy": {"fqdn": fqdn},
@@ -1629,6 +1632,35 @@ def test_the_seeded_password_refusal_is_blocking_not_advisory(monkeypatch, tmp_p
         _seeded_password_repo(root, fqdn="ops.example.org"), repo_root=root
     )
 
+    assert not any("osprey users passwd" in advisory for advisory in advisories)
+
+
+def test_up_refuses_a_networked_render_from_before_the_roster_key(monkeypatch, tmp_path):
+    """A start of an existing `build/` validates no profile, so the refusal of
+    `env.defaults.OSPREY_AUTH_PW_<USER>` never reaches it. The `.env` line an
+    older `osprey init` wrote from that default still does."""
+    root = tmp_path.resolve()
+    monkeypatch.chdir(root)
+    config = _seeded_password_repo(root, fqdn="ops.example.org")
+    (root / "profile.yml").write_text(
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0}\n"
+        "env:\n"
+        "  defaults:\n"
+        "    OSPREY_AUTH_PW_ALICE: alice\n",
+        encoding="utf-8",
+    )
+    (root / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n", encoding="utf-8")
+
+    findings, advisories = provision.web_terminal_preflight_report(config, repo_root=root)
+
+    assert any(
+        "'alice'" in problem and "osprey users passwd alice" in problem
+        for problem, _remedy in findings
+    )
     assert not any("osprey users passwd" in advisory for advisory in advisories)
 
 

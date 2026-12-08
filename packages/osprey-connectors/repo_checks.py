@@ -113,6 +113,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.composite.WriteRefusedError": (
         "a caller reads which channel a refused write names"
     ),
+    "osprey_connectors.simulation.engine_runtime.EngineEntry": (
+        "a caller of EngineInventory builds it from entries of this type"
+    ),
     "osprey_connectors.simulation.engines.Calibration": (
         "an engine names a wiring record's curve in this type"
     ),
@@ -130,6 +133,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
         "an out-of-tree engine reads the optional names it may add"
+    ),
+    "osprey_connectors.simulation.engines.PreparedFacts": (
+        "prepared_facts returns this type; a caller reads its solve and length"
     ),
     "osprey_connectors.simulation.engines.REST_MASS_GEV": (
         "an out-of-tree engine reads the electron rest mass it computes rigidity with"
@@ -215,9 +221,6 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.write_authorization.Revocation": (
         "a revoked grant says whose stop ended it in this type"
-    ),
-    "osprey_connectors.write_authorization.decline_request": (
-        "an approval surface declines a waiting write request with it"
     ),
     "osprey_connectors.write_target.UNRESOLVED": (
         "a caller tells an unplaced write by this sentinel"

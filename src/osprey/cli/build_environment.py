@@ -27,7 +27,9 @@ from osprey.deployment.wheel_build import (
     DEPLOYMENT_PACKAGES_DIRNAME,
     FRAMEWORK_DISTRIBUTION,
     DeploymentPackage,
+    refuse_dependency_engines_static,
     refuse_named_twice,
+    refuse_unfit_engine_wheels,
     refuse_unshipped_apps,
     refuse_unshipped_kinds,
 )
@@ -915,7 +917,8 @@ class _ProjectVenvPlan(NamedTuple):
     ``extra_deps`` is the list the record and the rendered Dockerfile carry, a
     deployment package by its distribution name; ``install_deps`` is the same
     list as the venv installs it, each deployment package bound to its built
-    wheel. ``None`` means the two spellings coincide.
+    wheel, followed by the CANOPY wheels the build staged. ``None`` means the
+    two spellings coincide.
     """
 
     base_python: Path | None
@@ -980,6 +983,7 @@ def _plan_project_venv(
     *,
     install: bool,
     listed_kinds: Mapping[str, str] | None = None,
+    staged_wheels: Sequence[Path] = (),
 ) -> _ProjectVenvPlan:
     """Judge the project environment's inputs without writing anything.
 
@@ -1011,6 +1015,12 @@ def _plan_project_venv(
     ``listed_kinds`` is what a caller that builds no wheel hands in for
     ``deployment_packages``: the kinds the listed packages' project files
     declare (:func:`osprey_facility.kinds.listed_kinds`).
+
+    ``staged_wheels`` are the CANOPY wheels ``pre_build`` staged
+    (:func:`osprey.integrations.canopy.stage.staged_wheels`). The venv installs
+    them in the same resolve, so a host ``osprey web`` can run the panel; they
+    stay out of ``extra_deps``, because an image installs the same pair from
+    its context root.
     """
     import sys
 
@@ -1067,6 +1077,11 @@ def _plan_project_venv(
         if packages
         else None
     )
+    if staged_wheels:
+        install_deps = [
+            *(extra_deps if install_deps is None else install_deps),
+            *(str(wheel) for wheel in staged_wheels),
+        ]
     refuse_unshipped_kinds(extra_deps, listed=listed_kinds)
     refuse_unshipped_apps(extra_deps, listed_installed(profile.apps or {}))
 
@@ -1089,6 +1104,35 @@ def _plan_project_venv(
         deployment_packages=packages,
         lock_constraints=source_lock_constraints(osprey_spec) if osprey_spec is not None else None,
     )
+
+
+def refuse_declared_engine_inputs(profile: Any, declaration: Any, root: Path) -> None:
+    """Refuse what is statically wrong with the environment beside declared engines.
+
+    Judged with the project environment's other inputs and before the build
+    touches a container runtime: a declared wheel the virtual-accelerator image
+    cannot install, and a local ``dependencies`` entry that registers an engine
+    (the engine image is the one engine runtime). Nothing runs; an index entry
+    is judged once the venv has resolved it
+    (:func:`~osprey.deployment.wheel_build.refuse_dependency_engines_installed`).
+
+    Args:
+        profile: The parsed build profile.
+        declaration: The machine's engine declaration
+            (:class:`osprey_facility.engine_packages.EngineDeclaration`); ``None``
+            refuses nothing.
+        root: The deployment root a relative ``dependencies`` entry is read from.
+
+    Raises:
+        FacilityBuildError: A declared wheel unfit for the image.
+        BuildProfileError: A local ``dependencies`` entry registering an engine.
+    """
+    if declaration is None:
+        return
+    from .build_profile_load import config_image_platform
+
+    refuse_unfit_engine_wheels(declaration, config_image_platform(profile.config))
+    refuse_dependency_engines_static(list(profile.dependencies or []), root)
 
 
 def source_lock_constraints(osprey_spec: str) -> str | None:

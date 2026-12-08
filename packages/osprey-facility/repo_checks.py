@@ -47,6 +47,15 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "a fork or tool reads which channel slots a further address states for itself"
     ),
     "osprey_facility.__version__": "a deployment or tool reads the installed release",
+    "osprey_facility.engine_packages.DECLARATION_SLOT": (
+        "a tool names the source-tree slot of the engine declaration with it"
+    ),
+    "osprey_facility.engine_packages.DeclaredPackage": (
+        "EngineDeclaration.packages holds entries of this type; a caller reads them"
+    ),
+    "osprey_facility.engine_packages.with_engine_paths": (
+        "a tool fills a FacilityRoots with the paths a machine root declares"
+    ),
     "osprey_facility.kinds.CHROMATICITY_MONITOR_NAME": "a kind plug-in names a built-in kind",
     "osprey_facility.kinds.CRM_FILE": "a kind plug-in names a built-in kind's view file",
     "osprey_facility.kinds.E_DELTA_CAP": "a kind plug-in's measure plan reads the energy cap",
@@ -67,11 +76,86 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.kinds.block_problems": "a kind plug-in checks its measurement block",
     "osprey_facility.kinds.member_sorts": "a kind plug-in reads a declaration's member sorts",
     "osprey_facility.kinds.plan_problems": "a kind plug-in checks its measure plan",
+    "osprey_facility.layers.mml.generate.Generated": "returned by generate",
+    "osprey_facility.layers.mml.generate.GuardError": (
+        "a facility repository's tests expect a guarded value's refusal in this type"
+    ),
+    "osprey_facility.layers.mml.generate.MissingFact": ("raised by generate and generate_records"),
+    "osprey_facility.layers.mml.generate.Owner": (
+        "returned by generate and generate_records, a row of their ownership table"
+    ),
+    "osprey_facility.layers.mml.generate.Records": "returned by generate_records",
+    "osprey_facility.layers.mml.generate.generate": (
+        "a facility repository's tests generate the start-up state from its own model"
+    ),
+    "osprey_facility.layers.mml.generate.generate_records": (
+        "a facility repository's tests generate one part's records from its own model"
+    ),
+    "osprey_facility.layers.mml.generate.install_files": (
+        "a facility repository's tests hold its installed copy to the shipped install files"
+    ),
+    "osprey_facility.layers.mml.record.Credential": (
+        "a facility repository's recorders and scan name a masked credential in this type"
+    ),
+    "osprey_facility.layers.mml.record.Datetime": (
+        "a facility repository's comparison names a value's kind by this type's name"
+    ),
+    "osprey_facility.layers.mml.record.Difference": (
+        "a facility repository's comparison reports a difference in this type"
+    ),
+    "osprey_facility.layers.mml.record.Map": (
+        "a facility repository's scan walks a map's values by this type"
+    ),
+    "osprey_facility.layers.mml.record.Object": (
+        "a facility repository's scan walks an object's properties by this type"
+    ),
+    "osprey_facility.layers.mml.record.Sparse": (
+        "a facility repository's comparison names a value's kind by this type's name"
+    ),
+    "osprey_facility.layers.mml.record.String": (
+        "a facility repository's recorders and scan name a string array in this type"
+    ),
+    "osprey_facility.layers.mml.record.compare": (
+        "a facility repository's proofs compare two recorded values"
+    ),
+    "osprey_facility.layers.mml.record.read": "a facility repository's tools read a record file",
+    "osprey_facility.layers.mml.record.write": (
+        "a facility repository's recorders write a record file"
+    ),
+    "osprey_facility.layers.mml.state.Base": (
+        "taken by dumps_chain and returned by delta, a member of Part"
+    ),
+    "osprey_facility.layers.mml.state.Omission": (
+        "a facility repository's tests name a left-out part in this type"
+    ),
+    "osprey_facility.layers.mml.state.Part": "taken by dumps_chain and returned by delta",
+    "osprey_facility.layers.mml.state.Same": (
+        "taken by dumps_chain and returned by delta, a member of Part"
+    ),
+    "osprey_facility.layers.mml.state.State": "returned by loads_state and read_state",
+    "osprey_facility.layers.mml.state.delta": (
+        "a facility repository's tests write the chain record they expect"
+    ),
+    "osprey_facility.layers.mml.state.dumps_chain": (
+        "a facility repository's tests write a state record in the chain form"
+    ),
+    "osprey_facility.layers.mml.state.dumps_whole": (
+        "a facility repository's tests write a state record in the whole form"
+    ),
+    "osprey_facility.layers.mml.state.loads_state": (
+        "a facility repository's tests read a state record from its bytes"
+    ),
+    "osprey_facility.layers.mml.state.read_state": (
+        "a facility repository's state store reads a state file of either form"
+    ),
     "osprey_facility.plan_names.PLAN_NAME_PATTERN": (
         "a fork or tool reads the grammar a Bluesky run's names follow"
     ),
     "osprey_facility.scenarios.REQUEST_KINDS": (
         "the framework reads the kinds a scenario's requests may be"
+    ),
+    "osprey_facility.scenarios.engine_plugin": (
+        "a framework release that predates the engine runtime resolves an engine with it"
     ),
     "osprey_facility.schema.Facility": (
         "a fork or tool validates a facility file against the generated model"
