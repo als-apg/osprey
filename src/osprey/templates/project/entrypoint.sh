@@ -2,14 +2,11 @@
 #
 # OSPREY container entrypoint.
 #
-# Seven steps, in this order and no other:
+# Six steps, in this order and no other:
 #
 #   1. Regen      Re-render the Claude Code artifacts that config.yml drives,
 #                 and only those that have actually drifted.
-#   2. Restore    Put volume-owned scaffold bodies back into the render, so the
-#                 agent runs the operator's claimed artifacts rather than the
-#                 framework's originals.
-#   2b. Seed      Write Claude Code's missing first-run state (onboarding,
+#   2. Seed       Write Claude Code's missing first-run state (onboarding,
 #                 workspace trust, key approval) so the first session opens on
 #                 the control-room prompt instead of the CLI's own setup — and
 #                 so the render's permissions.allow list, which Claude Code
@@ -34,15 +31,15 @@
 #   5. Drop       Hand the container's real command to the unprivileged
 #                 `osprey` user and get out of the way.
 #
-# The ordering is the point. Steps 1 and 2 write into the render, which this
+# The ordering is the point. Step 1 writes into the render, which this
 # image makes root-owned so that nothing the agent can reach may rewrite the
 # files that decide what the agent is allowed to do. Only root can perform
-# them, and only before the server starts — so they happen here, once, and the
-# process that serves requests never has the privilege to repeat them. A
+# it, and only before the server starts — so it happens here, once, and the
+# process that serves requests never has the privilege to repeat it. A
 # container started with `--user osprey` skips every maintenance step and says so,
 # rather than failing halfway through a partial write.
 #
-# All three steps fail open: a regen, restore or seed that raises is reported and
+# Both maintenance steps fail open: a regen or seed that raises is reported and
 # the container still starts. A container that will not boot because an artifact
 # could not be re-rendered is strictly worse than one running slightly stale
 # artifacts and saying so in its logs. The privilege drop is the opposite —
@@ -102,17 +99,11 @@ die() {
 }
 
 # ── startup maintenance ──────────────────────────────────────────────────────
-# Regen and restore are Python-side operations on framework internals, so they
+# Regen and seed are Python-side operations on framework internals, so they
 # run in one interpreter rather than two: importing osprey is the expensive part
 # and doing it twice would add seconds to every container start for nothing.
 # Each step carries its own try/except — including its import — so a step that
-# cannot even load does not take the others down with it.
-#
-# The restore is deliberately the shared `restore_scaffold_bodies`, not a
-# reimplementation. Its refusal to install a reserved path lives in that
-# function, which means the bare-host path and this root-privileged one are
-# gated by the same code; a private copy here would be a second gate to keep in
-# step, and the one that runs as root is the worst place to discover a drift.
+# cannot even load does not take the other down with it.
 
 run_maintenance() {
     "$PYTHON" - "$RENDER_DIR" <<'PY'
@@ -144,25 +135,7 @@ try:
 except Exception as exc:  # noqa: BLE001 — never block the container on regen
     log(f"WARNING: Claude Code artifact regen failed ({exc!r}); continuing with what is on disk")
 
-# 2. Scaffold restore. The render comes back image-fresh on every container
-#    recreation while the operator's claimed artifact bodies live on the
-#    claude-config volume. Without this the agent would run the framework's
-#    originals while the gallery displayed the operator's, and nothing would
-#    report the divergence. A no-op when there is no ownership store to read.
-try:
-    from osprey.interfaces.web_terminal.scaffold_gallery_service import (
-        restore_scaffold_bodies,
-    )
-
-    restored = restore_scaffold_bodies(render_dir)
-    if restored:
-        log(f"restored {len(restored)} user-owned artifact(s): {', '.join(sorted(restored))}")
-    else:
-        log("no user-owned artifact bodies to restore")
-except Exception as exc:  # noqa: BLE001 — never block the container on restore
-    log(f"WARNING: scaffold restore failed ({exc!r}); the image's own artifacts stay in place")
-
-# 2b. First-run state seed. A fresh claude-config volume is a brand-new
+# 2. First-run state seed. A fresh claude-config volume is a brand-new
 #     machine to Claude Code, and its interactive first session would open on
 #     the CLI's own onboarding, the workspace-trust dialog, and (under a
 #     raw-key provider) a key-approval prompt — questions the render already
@@ -795,7 +768,7 @@ main() {
     # whatever the image happens to carry.
     if [ "$(id -u)" -ne 0 ]; then
         log "WARNING: running as uid $(id -u), not root; skipping the startup regen,"
-        log "         scaffold restore and first-run state seed, and running the command"
+        log "         first-run state seed, and running the command"
         log "         directly."
         log "         Derived artifacts will be whatever this image was built with."
         # The identity rewrite needs root too. A person identity refuses to
@@ -823,7 +796,7 @@ main() {
     if command -v "$PYTHON" > /dev/null 2>&1; then
         run_maintenance || log "WARNING: startup maintenance exited non-zero; continuing to the privilege drop"
     else
-        log "WARNING: no '$PYTHON' interpreter on PATH; skipping the startup regen, scaffold restore and first-run state seed"
+        log "WARNING: no '$PYTHON' interpreter on PATH; skipping the startup regen and first-run state seed"
     fi
 
     # Groups before the drop, because `gosu` reads /etc/group and not this

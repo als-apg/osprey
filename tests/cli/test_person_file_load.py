@@ -1,9 +1,9 @@
 """The person-file reader: ``users/<name>.yml`` read as a :class:`PersonDocument`.
 
 A person file holds only ``config:`` (a mapping) and ``skills:`` (a list of
-skill names). It is parsed at the pipeline's one parse point with no
-retired-spelling normalizer, so a retired or governed spelling reaches the
-person-layer rules as written instead of being silently rewritten. Every
+skill names). It is parsed at the pipeline's one parse point, so a retired or
+framework-governed spelling is refused there in the words every profile file
+meets. Every
 refusal names the file as ``users/<name>.yml`` and, where a key is at fault,
 the line that spells it.
 """
@@ -15,7 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from osprey.cli.build_profile_document import _parse_profile_document, _read_profile_document
+from osprey.cli.build_profile_document import (
+    RetiredSpellingError,
+    _parse_profile_document,
+    _read_profile_document,
+)
 from osprey.cli.build_profile_load import PERSON_KEYS, PersonDocument, load_person_document
 from osprey_connectors.errors import BuildProfileError
 
@@ -39,17 +43,17 @@ def _person(tmp_path: Path, text: str, name: str = "alice") -> Path:
 def test_reads_config_and_skills(tmp_path: Path) -> None:
     path = _person(
         tmp_path,
-        "config:\n  approval.tools.channel_write: always\nskills:\n  - epics-basics\n  - logbook\n",
+        "config:\n  approval.tools.channel_read: always\nskills:\n  - epics-basics\n  - logbook\n",
     )
     person = load_person_document(path)
     assert isinstance(person, PersonDocument)
     assert person.path == path
     assert person.name == "alice"
     assert person.raw == {
-        "config": {"approval.tools.channel_write": "always"},
+        "config": {"approval.tools.channel_read": "always"},
         "skills": ["epics-basics", "logbook"],
     }
-    assert person.config == {"approval.tools.channel_write": "always"}
+    assert person.config == {"approval.tools.channel_read": "always"}
     assert person.skills == ("epics-basics", "logbook")
 
 
@@ -90,42 +94,51 @@ def test_provenance_labels_name_file_and_line(tmp_path: Path) -> None:
         "config:\n"
         "  approval:\n"
         "    tools:\n"
-        "      channel_write: always\n"
+        "      channel_read: always\n"
         "  approval.tools.logbook_write: skip\n"
         "skills:\n"
         "  - logbook\n",
     )
     person = load_person_document(path)
     assert person.label == "users/alice.yml"
-    assert person.source("approval.tools.channel_write") == "users/alice.yml:5"
+    assert person.source("approval.tools.channel_read") == "users/alice.yml:5"
     assert person.source("approval.tools.logbook_write") == "users/alice.yml:6"
     assert person.field_source("config") == "users/alice.yml:2"
     assert person.field_source("skills") == "users/alice.yml:7"
     # A dotted path the file does not spell falls back to its nearest ancestor.
     assert person.source("approval.tools.unknown_tool") == "users/alice.yml:4"
-    assert person.provenance.line_of("approval.tools.channel_write") == 5
+    assert person.provenance.line_of("approval.tools.channel_read") == 5
 
 
-# --- no normalizers --------------------------------------------------------
+# --- the one parse point --------------------------------------------------
 
 
-def test_retired_spelling_is_not_rewritten(tmp_path: Path) -> None:
-    """A governed spelling reaches the person-layer rules exactly as written."""
-    text = "config:\n  approval.tools.channel_write: always\n"
-    # The default parse point drops a governed tool's policy...
-    assert _parse_profile_document(text, "x") == {"config": {}}
-    # ...the person read keeps it, so the person-layer rules can refuse it.
-    person = load_person_document(_person(tmp_path, text))
-    assert person.raw == {"config": {"approval.tools.channel_write": "always"}}
+def test_a_governed_policy_is_refused_at_the_parse_point(tmp_path: Path) -> None:
+    """A person file meets the retired-spelling refusal every profile file meets."""
+    path = _person(tmp_path, "config:\n  approval.tools.channel_write: always\n")
+    with pytest.raises(RetiredSpellingError) as exc:
+        load_person_document(path)
+    assert str(exc.value) == (
+        "users/alice.yml: `approval.tools.channel_write` is retired; the write switch's "
+        "slider on the control-target chip (off / asked / allowed) decides whether a "
+        "governed write asks, so a per-tool policy for it is not read. Run "
+        "`osprey init --revalidate` to drop it."
+    )
 
 
-def test_parse_point_default_is_unchanged(tmp_path: Path) -> None:
+def test_a_retired_write_key_is_refused_at_the_parse_point(tmp_path: Path) -> None:
+    path = _person(tmp_path, "config:\n  control_system:\n    writes_enabled: true\n")
+    with pytest.raises(RetiredSpellingError, match="control_system.writes_enabled"):
+        load_person_document(path)
+
+
+def test_the_person_read_normalizes_as_the_parse_point_does(tmp_path: Path) -> None:
     text = "skills:\n"
     assert _parse_profile_document(text, "x") == {"skills": []}
-    assert _parse_profile_document(text, "x", normalize=False) == {"skills": None}
     path = tmp_path / "p.yml"
     path.write_text(text, encoding="utf-8")
     assert _read_profile_document(path) == {"skills": []}
+    assert load_person_document(_person(tmp_path, text)).skills == ()
 
 
 # --- refusals --------------------------------------------------------------

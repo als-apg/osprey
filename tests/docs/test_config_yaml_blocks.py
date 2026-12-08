@@ -172,6 +172,12 @@ _NOT_CONFIG: dict[tuple[str, str], str] = {
     ("how-to/apps/build-your-own-app.rst", "apps/procedures/app.yml"): (
         "an application manifest, closed by its own schema"
     ),
+    ("how-to/apps/build-your-own-app.rst", "apps/panel-builder/app.yml"): (
+        "an application manifest, closed by its own schema"
+    ),
+    ("how-to/apps/build-your-own-app.rst", "apps/shift-notes/app.yml"): (
+        "an application manifest, closed by its own schema"
+    ),
 }
 
 #: Keys a block spells that no manifest entry can declare, keyed by

@@ -272,6 +272,29 @@ def _preflight() -> None:
 
 
 @contextmanager
+def _environment(video: DocVideo) -> Iterator[None]:
+    """Run *video*'s ``environment`` around the take's stack, its variables set for the stack.
+
+    The variables are put back as they were when the block exits, so one
+    video's stand-in never reaches the next video's deployment.
+    """
+    if video.environment is None:
+        yield
+        return
+    with video.environment() as variables:
+        before = {name: os.environ.get(name) for name in variables}
+        os.environ.update(variables)
+        try:
+            yield
+        finally:
+            for name, value in before.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+
+@contextmanager
 def _video_stack(work_dir: Path, video: DocVideo) -> Iterator[Any]:
     """Build the browser, *video*'s tutorial stack and web terminal; yield a VideoStack.
 
@@ -280,6 +303,7 @@ def _video_stack(work_dir: Path, video: DocVideo) -> Iterator[Any]:
     from docs.screenshots import capture, video_take
 
     with (
+        _environment(video),
         capture.chromium_context() as browser,
         capture.tutorial_stack(video.init_sets) as project_dir,
         capture.web_terminal(project_dir) as web,

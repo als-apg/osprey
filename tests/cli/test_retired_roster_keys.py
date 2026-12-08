@@ -1,17 +1,14 @@
-"""The retired roster spellings are rewritten at the single profile parse point.
+"""The retired roster spellings are refused at the single profile parse point.
 
 ``persona`` / ``default_persona`` / ``authorization.roles.<r>.persona`` and the
-``personas:`` catalog read as their ``tier`` successors in every config
-spelling (dotted, partly nested, nested); each retired key logs one
-deprecation line naming its file; a document carrying both spellings of one
-key is refused naming both; and an old-spelled profile hashes like its rewrite.
+``personas:`` catalog are refused in every config spelling (dotted, partly
+nested, nested), naming the file and ``osprey init --revalidate``; a document
+carrying both spellings of one key is refused naming both.
 """
 
 from __future__ import annotations
 
-import copy
 import importlib
-import logging
 import re
 import textwrap
 from pathlib import Path
@@ -20,16 +17,15 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.cli import build_profile_document as doc
 from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.build_profile_deploy import parse_deploy_block
 from osprey.cli.build_profile_document import (
     RETIRED_CATALOG_KEY,
     RETIRED_DEFAULT_TIER_KEY,
     RETIRED_TIER_KEY,
-    _normalize_retired_roster_keys,
     _parse_profile_document,
     _read_profile_document,
+    refuse_retired_roster_keys,
 )
 from osprey.cli.build_profile_emit import emit_standalone_profile_yaml, emits_layer_profiles
 from osprey.cli.build_profile_load import known_profile_keys
@@ -56,27 +52,11 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._renders import tier_render
 
-_LOGGER_NAME = doc.__name__
-_REMEDY = "run `osprey init --revalidate`"
-
-
-@pytest.fixture(autouse=True)
-def _fresh_dedupe():
-    doc._WARNED_RETIRED_KEYS.clear()
-    yield
-    doc._WARNED_RETIRED_KEYS.clear()
+_REMEDY = "Run `osprey init --revalidate`"
 
 
 def _parse(text: str, source: str = "profile.yml"):
     return _parse_profile_document(textwrap.dedent(text), source)
-
-
-def _warnings(caplog) -> list[str]:
-    return [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == _LOGGER_NAME and r.levelno == logging.WARNING
-    ]
 
 
 OLD = """\
@@ -125,36 +105,29 @@ config:
 """
 
 
-# ── rewrite ──────────────────────────────────────────────────────────────────
+# ── refusal ──────────────────────────────────────────────────────────────────
 
 
-def test_old_spelling_parses_to_its_rewrite(caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
-    assert _parse(OLD) == _parse(NEW)
+def test_the_old_spelled_profile_is_refused_naming_the_file_and_the_fix():
+    with pytest.raises(BuildProfileError) as refused:
+        _parse(OLD, source="p.yml")
+    message = str(refused.value)
+    assert "p.yml" in message
+    assert message.rstrip(".").endswith(_REMEDY + " to rewrite it")
 
 
-def test_rewrite_preserves_key_order():
-    raw = _parse(OLD)
-    block = raw["config"]["modules.web_terminals"]
-    assert list(block) == ["enabled", "default_tier", "users", "authorization"]
-    assert list(block["users"][0]) == ["name", "index", "tier"]
-
-
-def test_new_spelling_is_untouched_and_silent(caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
-    parsed = _parse(NEW)
-    assert parsed["config"]["modules.web_terminals"]["default_tier"] == "readonly"
-    assert _warnings(caplog) == []
+def test_new_spelling_parses():
+    assert _parse(NEW)["config"]["modules.web_terminals"]["default_tier"] == "readonly"
 
 
 def test_document_without_config_is_untouched():
     raw = {"name": "x", "persona": "kept"}
-    assert _normalize_retired_roster_keys(copy.deepcopy(raw), "f.yml") == raw
+    refuse_retired_roster_keys(raw, "f.yml")
 
 
 def test_top_level_persona_outside_config_is_not_a_roster_key():
     raw = {"name": "x", "config": {"persona": "unrelated", "web.persona": 1}}
-    assert _normalize_retired_roster_keys(copy.deepcopy(raw), "f.yml") == raw
+    refuse_retired_roster_keys(raw, "f.yml")
 
 
 @pytest.mark.parametrize(
@@ -224,9 +197,12 @@ def test_top_level_persona_outside_config_is_not_a_roster_key():
         "catalog-nested",
     ],
 )
-def test_every_config_spelling_is_rewritten(old, new):
-    raw = {"name": "x", "config": old}
-    assert _normalize_retired_roster_keys(raw, "f.yml") == {"name": "x", "config": new}
+def test_every_config_spelling_is_refused_and_its_successor_is_not(old, new):
+    with pytest.raises(BuildProfileError, match=re.escape(_REMEDY)):
+        refuse_retired_roster_keys({"name": "x", "config": old}, "f.yml")
+    raw = {"name": "x", "config": new}
+    refuse_retired_roster_keys(raw, "f.yml")
+    assert raw == {"name": "x", "config": new}
 
 
 def test_wrong_shapes_are_left_for_the_schema():
@@ -236,73 +212,12 @@ def test_wrong_shapes_are_left_for_the_schema():
             "authorization": {"roles": ["op"]},
         }
     }
-    raw = {"config": copy.deepcopy(config)}
-    assert _normalize_retired_roster_keys(raw, "f.yml") == {"config": config}
+    refuse_retired_roster_keys({"config": config}, "f.yml")
 
 
 def test_user_entry_persona_in_bare_string_list_is_ignored():
     raw = {"config": {"modules.web_terminals.users": ["alice", "bob"]}}
-    assert _normalize_retired_roster_keys(copy.deepcopy(raw), "f.yml") == raw
-
-
-# ── deprecation lines ────────────────────────────────────────────────────────
-
-
-def test_one_deprecation_line_per_key_naming_the_source(caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
-    _parse(OLD, source="/repo/profile.yml")
-    lines = _warnings(caplog)
-    assert len(lines) == 4, lines
-    for line in lines:
-        assert "/repo/profile.yml" in line
-        assert line.endswith(_REMEDY)
-    joined = "\n".join(lines)
-    assert "default_persona" in joined and "default_tier" in joined
-    assert "users[].persona" in joined and "users[].tier" in joined
-    assert "roles.<role>.persona" in joined and "roles.<role>.tier" in joined
-    assert "modules.web_terminals.personas" in joined
-
-
-def test_repeated_parse_of_one_source_warns_once(caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
-    _parse(OLD, source="a.yml")
-    _parse(OLD, source="a.yml")
-    assert len(_warnings(caplog)) == 4
-    _parse(OLD, source="b.yml")
-    assert len(_warnings(caplog)) == 8
-
-
-def test_unmappable_catalog_knobs_are_warned_with_their_destination(caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
-    raw = _parse(
-        """\
-        config:
-          modules.web_terminals:
-            personas:
-              readwrite:
-                build_profile: personas/readwrite.yml
-                extra_mounts: [/data]
-                seed_base: /seed
-                image: ghcr.io/x/y:1
-              logbook:
-                build_profile: control-assistant-logbook
-                landing_group: Standalone deployments
-        """,
-        source="p.yml",
-    )
-    assert raw == {"config": {"modules.web_terminals": {}}}
-    lines = _warnings(caplog)
-    assert all(line.endswith(_REMEDY) and "p.yml" in line for line in lines)
-    joined = "\n".join(lines)
-    for knob in ("extra_mounts", "seed_base", "image"):
-        assert f"modules.web_terminals.personas.readwrite.{knob}" in joined
-    assert "tiers/readwrite.yml" in joined
-    assert "modules.web_terminals.personas.logbook.landing_group" in joined
-    assert "landing.groups" in joined
-    # build_profile is derived from the file's location: no line of its own.
-    assert "build_profile" not in joined
-    # catalog line + three knobs + landing_group
-    assert len(lines) == 5, lines
+    refuse_retired_roster_keys(raw, "f.yml")
 
 
 # ── mixed spellings ──────────────────────────────────────────────────────────
@@ -349,24 +264,34 @@ def test_unmappable_catalog_knobs_are_warned_with_their_destination(caplog):
             "roles.<role>.persona",
             "roles.<role>.tier",
         ),
-        (
-            {
-                "modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}},
-                "modules.web_terminals.renders": {"ro": {"kind": "tier"}},
-            },
-            "modules.web_terminals.personas",
-            "modules.web_terminals.renders",
-        ),
     ],
-    ids=["default", "default-across-spellings", "users", "users-one-entry", "roles", "catalog"],
+    ids=["default", "default-across-spellings", "users", "users-one-entry", "roles"],
 )
 def test_document_with_both_spellings_is_refused_naming_both(config, old, new):
     with pytest.raises(BuildProfileError) as excinfo:
-        _normalize_retired_roster_keys({"config": config}, "mixed.yml")
+        refuse_retired_roster_keys({"config": config}, "mixed.yml")
     message = str(excinfo.value)
     assert "mixed.yml" in message
     assert old in message
     assert new in message
+
+
+def test_a_catalog_beside_renders_is_the_plain_retired_refusal():
+    """``renders`` is a current key, not a second spelling of the catalog.
+
+    The catalog is retired on its own, and revalidate moves it into
+    ``tiers/``, so the refusal promises that rewrite.
+    """
+    config = {
+        "modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}},
+        "modules.web_terminals.renders": {"ro": {"kind": "tier"}},
+    }
+    with pytest.raises(BuildProfileError) as excinfo:
+        refuse_retired_roster_keys({"config": config}, "mixed.yml")
+    message = str(excinfo.value)
+    assert message.startswith("mixed.yml: `modules.web_terminals.personas` is retired")
+    assert "`tiers/<name>.yml`" in message
+    assert "Run `osprey init --revalidate` to rewrite it." in message
 
 
 def test_refusal_reaches_through_the_parse_point():
@@ -380,47 +305,14 @@ def test_refusal_reaches_through_the_parse_point():
         )
 
 
-# ── content hash ─────────────────────────────────────────────────────────────
+# ── file reads ───────────────────────────────────────────────────────────────
 
 
-def test_old_spelled_profile_hashes_like_its_rewrite(tmp_path: Path):
-    from osprey.cli.build_profile_merge import compute_profile_hash
-
-    old_dir = tmp_path / "old"
-    new_dir = tmp_path / "new"
-    old_dir.mkdir()
-    new_dir.mkdir()
-    (old_dir / "profile.yml").write_text(OLD, encoding="utf-8")
-    (new_dir / "profile.yml").write_text(NEW, encoding="utf-8")
-    old_hash = compute_profile_hash(old_dir / "profile.yml")
-    new_hash = compute_profile_hash(new_dir / "profile.yml")
-    assert old_hash is not None
-    assert old_hash == new_hash
-
-
-def test_file_reads_go_through_the_rewrite(tmp_path: Path, caplog):
-    caplog.set_level(logging.WARNING, logger=_LOGGER_NAME)
+def test_file_reads_are_refused_naming_the_path(tmp_path: Path):
     path = tmp_path / "profile.yml"
     path.write_text(OLD, encoding="utf-8")
-    assert _read_profile_document(path) == _parse(NEW)
-    assert any(str(path) in line for line in _warnings(caplog))
-
-
-# ---------------------------------------------------------------------------
-# Migration window
-# ---------------------------------------------------------------------------
-
-
-def test_the_rewrite_window_is_still_open():
-    """The first stable release after the last reading line must drop the rewrite.
-
-    This test fails on that release: remove ``_normalize_retired_roster_keys``
-    (and this test with it) so the retired spellings are refused outright.
-    """
-    from osprey.cli.build_profile_load import retired_spellings_window_open
-    from osprey.version import get_release_version
-
-    assert retired_spellings_window_open(get_release_version())
+    with pytest.raises(BuildProfileError, match=re.escape(str(path))):
+        _read_profile_document(path)
 
 
 def test_a_final_release_is_not_below_the_vocabulary_floor():
@@ -446,7 +338,7 @@ def test_a_final_release_is_not_below_the_vocabulary_floor():
 # The retired words never leave the parse point
 # ---------------------------------------------------------------------------
 #
-# Past the rewrite above, nothing the framework validates, emits, renders or
+# Past the refusal above, nothing the framework validates, emits, renders or
 # reports spells a retired roster word: no kind's key set accepts one, the
 # deploy block sends each to its real home, no verb or message is named for
 # one, and no preset or rendered config carries one.
@@ -457,7 +349,7 @@ def test_a_final_release_is_not_below_the_vocabulary_floor():
     "retired", [RETIRED_TIER_KEY, RETIRED_CATALOG_KEY, RETIRED_DEFAULT_TIER_KEY]
 )
 def test_no_profile_kind_accepts_a_retired_roster_key(kind: ProfileKind, retired: str) -> None:
-    """Retired spellings are rewritten before validation, never accepted there."""
+    """Retired spellings are refused before validation, never accepted there."""
     assert retired not in known_profile_keys(kind)
 
 

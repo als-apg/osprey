@@ -17,35 +17,6 @@ const SETTINGS_WARNING_KEY_BASE = 'osprey-settings-warning-ack';
 // another. Guards against a rapid second click spawning a second dialog.
 let warningGatePending = false;
 
-/**
- * Gate opening the settings drawer behind a first-time-per-session warning
- * (these settings control agent behavior, safety hooks, and security
- * policies). The trigger is the ☰ More menu's Settings row (hub chrome's
- * only route into the drawer, present in both views). It intentionally
- * carries `data-drawer-trigger` rather than osprey-drawer's own
- * `[data-drawer]` marker, so the component's
- * delegated handler never matches it and never toggles the drawer directly —
- * this gate is the sole open path, and the click reaches every other
- * document-level listener (e.g. sessions.js's outside-click dropdown close)
- * completely unmodified, with no propagation tampering.
- *
- * @param {import('./settings.js').DrawerElement} drawer  the drawer the trigger opens
- */
-export function initSettingsWarningGate(drawer) {
-  const trigger = document.querySelector('[data-drawer-trigger="settings-drawer"]');
-  if (!trigger) return;
-
-  trigger.addEventListener('click', async () => {
-    // Toggle-close stays FIRST, ahead of the gate: an already-open drawer
-    // closes without re-running the warning. The gate never owns the toggle.
-    if (drawer.hasAttribute('open')) {
-      drawer.close();
-      return;
-    }
-    if (await runWarningGate()) drawer.open();
-  });
-}
-
 // Bounds how long a trigger click can leave `warningGatePending` true while
 // waiting on /health -- a stalled backend or a dropped connection with no
 // RST would otherwise never settle the fetch and permanently brick the
@@ -90,7 +61,7 @@ async function readAcknowledgment() {
  * Encapsulate ONLY the gate decision — the re-entrancy guard, the /health
  * check, and the first-per-session warning dialog. It never opens or closes
  * the drawer; callers do that on a true result. This is the sole gate path;
- * every gated seam (the menu trigger, openDrawerTab, revealSetting) routes
+ * every gated seam (the menu trigger, openSettings) routes
  * through it, and it alone sets and clears `warningGatePending`.
  *
  * Resolves true when the user may proceed: acknowledgment for this server

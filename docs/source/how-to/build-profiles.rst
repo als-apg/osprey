@@ -291,7 +291,7 @@ channel:
    * - ``.claude/settings.json``
      - ``config:`` keys — ``claude_code.permissions``, ``claude_code.hooks``
    * - ``.claude/hooks/hook_config.json``
-     - the build, from your ``mcp_servers:`` and ``control_system.write_tools``
+     - the build, from your ``mcp_servers:``
    * - ``.mcp.json``
      - the profile's ``mcp_servers:`` block
    * - ``CLAUDE.md``
@@ -476,19 +476,6 @@ A claim is refused, with the reason, when:
   must be :ref:`self-contained <profile-self-contained>`;
 - the profile slot is already occupied. A claim never overwrites profile
   material.
-
-The web terminal offers the same move from the browser: its scaffold gallery
-overrides a framework-generated artifact by claiming it for you (see
-:doc:`web-terminal/operate`).
-
-Agent files (Markdown under ``.claude/agents/``) get one more check there.
-Frontmatter keys such as ``permissionMode``, ``hooks`` or ``mcpServers`` would
-let an agent do more than the deployment's settings allow, so an agent file
-saved or claimed from the gallery or the Config panel may carry only the keys
-OSPREY's own agents use: ``name``, ``description``, ``summary``, ``tools``,
-``disallowedTools``, ``maxTurns``, ``model``, ``delegation`` and ``delegates``.
-A save with any other key is refused. A claimed copy that holds one is not
-restored when the container starts, and the audit trail records it.
 
 Before reaching for a claim, check whether a config key or an environment
 variable already covers your need — most service knobs (ports, images,
@@ -738,11 +725,11 @@ with ``osprey init --revalidate`` (:doc:`/reference/cli`).
 One person's own file
 ---------------------
 
-A person on the roster may also have a file of their own,
-``users/<name>.yml``, named after their roster entry. The build lays it over
-their login, after ``profile.yml`` and the tier file, and renders that person
-into their own project, ``build/<project_name>-<name>``; everyone else on the
-tier keeps sharing the tier's render.
+A person file lets one person be asked about an action differently from
+the rest of their tier, or carry a skill the tier does not, without a tier of
+their own. It is ``users/<name>.yml``, named after their roster entry. The
+build lays it over their tier file and renders that person into their own
+project, ``build/<project_name>-<name>``.
 
 .. raw:: html
    :file: ../_diagrams/person-layer.html
@@ -750,7 +737,9 @@ tier keeps sharing the tier's render.
 A person file holds ``config:`` and ``skills:`` and nothing else. Its
 ``config:`` sets per-action approval choices only —
 ``approval.tools.<tool>: always`` or ``skip`` — and its ``skills:`` turns on
-skills the login lacks, never off:
+skills the login lacks, never off: a library skill by its bare name, or one of
+the deployment's own as ``skills/<name>``, kept at
+``agent/skills/<name>/SKILL.md``:
 
 .. code-block:: yaml
 
@@ -761,8 +750,8 @@ skills the login lacks, never off:
      - logbook-deep-research
 
 The write ceiling and the deployment-editing doors stay the tier's. Anything
-else is refused, naming the file, the line and the fix; :ref:`One person's own
-settings <multi-user-person-file>` lists every refusal. Check one file with:
+else is refused, naming the file, the line and the fix
+(:ref:`multi-user-person-file`). Check one file with:
 
 .. code-block:: bash
 
@@ -1368,8 +1357,11 @@ Your own files come from the convention directories and are marked as yours.
 Where each setting came from
 ----------------------------
 
-``settings-sources.json`` answers, for every key of the rendered
-``config.yml``, which input set it. It holds no values — only the dotted key
+To find the file to edit for a setting you want changed, read
+``settings-sources.json``: for every key of the rendered ``config.yml`` it
+names the input that set it. :ref:`The settings page
+<web-terminal-settings-page>` reads it too, to mark what a person file set. It
+holds no values — only the dotted key
 and its sources — so it is safe to share where ``config.yml`` itself is not.
 The build writes it after the last step that changes ``config.yml`` and before
 the manifest stamp, so it ships with the render it describes and the manifest

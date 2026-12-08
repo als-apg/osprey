@@ -525,6 +525,27 @@ def test_validate_reports_the_blocks_problems_alongside_the_profiles(
     assert "channel_finder_mode" in result.output
 
 
+@pytest.mark.parametrize("memory", ["512m", "1.5gb", 2 * 1024**3])
+def test_validate_accepts_a_memory_size(runner: CliRunner, tmp_path: Path, memory: object) -> None:
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("memory", ["plenty", "0g", True, ["2g"]])
+def test_validate_refuses_a_memory_that_is_not_a_size(
+    runner: CliRunner, tmp_path: Path, memory: object
+) -> None:
+    """The value reaches compose as the store's `mem_limit`, so a word or a zero
+    there would fail at deploy rather than at validate."""
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    assert "memory" in result.output
+
+
 # ---------------------------------------------------------------------------
 # The honesty rule at build time: a simulated machine may not invent its past
 # ---------------------------------------------------------------------------

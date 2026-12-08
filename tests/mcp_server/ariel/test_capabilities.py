@@ -293,7 +293,6 @@ def _route_capabilities(config):
     service = MagicMock()
     service.config = config
     app.state.ariel_service = service
-    app.state.config_panel_enabled = True
     response = TestClient(app).get("/api/capabilities")
     assert response.status_code == 200
     return response.json()

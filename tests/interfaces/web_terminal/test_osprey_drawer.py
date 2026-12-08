@@ -1,29 +1,26 @@
 """Browser Playwright suite for web_terminal's ``<osprey-drawer>`` superset.
 
-Exercises the opt-in features (B.1) as actually wired into web_terminal (B.2):
-resizable, tabs, the unsaved-changes guard, and the settings-specific
-first-time warning gate layered on top by ``settings.js`` — none of which
-ariel's base-only migration (A.3/A.4, ``tests/interfaces/design_system/
-test_osprey_drawer.py``) exercises. This is the hard parity + safety gate the
-plan calls out: green here is required before the old ``drawer.js`` deletion
-(already landed in B.2) is accepted as final.
+Exercises the opt-in features as actually wired into web_terminal: resizable,
+the unsaved-changes guard, and the settings-specific first-time warning gate
+layered on top by ``settings.js``, none of which ariel's base-only drawer
+(``tests/interfaces/design_system/test_osprey_drawer.py``) exercises.
 
-Covers the acceptance criteria for B.2/B.3:
-  - tabs switch (active tab + panel track clicks; ``drawer:tab-activate``
-    fires on the newly active panel)
+Covers:
+  - the drawer holds the settings page: opening it reads ``/api/settings`` and
+    shows the first screen, a row opens its detail and ``< Settings`` returns,
+    and closing resets the page so a reopen starts on the first screen again
+  - the Checks detail reads the safety switches, the Notes detail the memory
+    listing, and a listing that lands after close leaves nothing loaded
   - resize persists across reload (same ``osprey-drawer-width`` localStorage
     key) and clamps to the 320px/90vw bounds
   - the unsaved-changes guard blocks close via BOTH backdrop click and Escape,
-    and releases once the guard allows it (safety-adjacent: this is the
-    drawer that gates safety-hook config)
-  - ``drawer:open``/``drawer:close``/``drawer:tab-activate`` reach all four
-    consumer modules (scaffold-gallery, memory-gallery, settings, hook-debug)
+    and releases once the guard allows it
   - the More-menu Settings trigger's ``.active`` class tracks open/close
   - the web_terminal skin (480px width, CRT glow, backdrop keyed off `[open]`)
-    is unchanged
-  - ``showSettingsWarning`` still gates the drawer once per server session,
-    pinning the B.2 review's fixes: C1 (gate installs independent of
-    `#tab-config`), M1 (a rapid second click never spawns a second dialog)
+  - ``showSettingsWarning`` gates the drawer once per server session, and a
+    rapid second click never spawns a second dialog
+
+The walks over real deployment renders live in ``test_settings_page.py``.
 
 Follows the harness pattern from ``_launchers.py``'s ``launch_web_terminal``:
 a real uvicorn web_terminal server on a free port, over an empty ``tmp_path``,
@@ -67,10 +64,10 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 # ---------------------------------------------------------------------------
 
 # The settings trigger intentionally carries `data-drawer-trigger`, not the
-# component's own `[data-drawer]` marker — see settings.js's module docstring
-# on initSettingsWarningGate: this keeps the component's delegated handler
-# from ever matching (and toggling) this button directly, so the warning
-# gate below is the sole open path with no propagation tampering.
+# component's own `[data-drawer]` marker: this keeps the component's delegated
+# handler from ever matching (and toggling) this button directly, so
+# settings.js's openSettings() and its warning gate are the sole open path
+# with no propagation tampering.
 #
 # It is the Settings row of the sidebar's ☰ More menu, so every click on it
 # goes through `_click_settings_trigger` below, which opens the menu first.
@@ -84,6 +81,8 @@ RESIZE_HANDLE_SELECTOR = ".drawer-resize-handle"
 WARNING_PROCEED_SELECTOR = ".settings-warning-proceed"
 WARNING_CANCEL_SELECTOR = ".settings-warning-cancel"
 WARNING_OVERLAY_SELECTOR = ".settings-warning-overlay"
+PAGE_ROWS_SELECTOR = "#settings-page .settings-rows button.row[data-section]"
+PAGE_BACK_SELECTOR = "#settings-page .vhead button.back"
 
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -175,42 +174,47 @@ def _drag_resize_handle(page: Page, dx: int) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Test 1: tabs switch
+# Test 1: the drawer holds the settings page
 # ---------------------------------------------------------------------------
 
 
-def test_tabs_switch_updates_active_tab_and_panel(tmp_path, monkeypatch, chromium_browser):
-    """Clicking a tab activates its button and panel, deactivating the others,
-    and fires ``drawer:tab-activate`` on the newly active panel.
+def _open_section(page: Page, section: str):
+    """Click the first screen's *section* row; return its detail body.
+
+    The open detail is proven by its head and an attached body, not by the
+    body's visibility: a body whose payload lists nothing (the hub fixture's
+    Permissions has no governed actions) is empty once its read lands, and an
+    empty element has no box, so it reads as visible only while it still
+    shows its loading state.
     """
+    page.click(f"{PAGE_ROWS_SELECTOR}[data-section='{section}']")
+    detail = page.locator(f"#settings-page .settings-detail[data-section='{section}']")
+    expect(detail).to_be_attached(timeout=5_000)
+    expect(page.locator("#settings-page .vhead .t-title")).to_be_visible(timeout=5_000)
+    return detail
+
+
+def test_a_row_opens_its_detail_and_back_returns_to_the_first_screen(
+    tmp_path, monkeypatch, chromium_browser
+):
+    """The first screen's five rows; a row opens its detail under ``< Settings``,
+    which returns to the rows."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         _goto(page, base_url)
 
-        _open_settings_drawer(page)
+        with page.expect_request(lambda req: req.url.endswith("/api/settings")):
+            _open_settings_drawer(page)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        assert page.locator(".drawer-tab").count() == 0
 
-        # Behavior tab is active by default (markup).
-        expect(page.locator('.drawer-tab[data-tab="tab-behavior"]')).to_have_class(
-            "drawer-tab active"
-        )
-        expect(page.locator("#tab-behavior")).to_have_class("drawer-tab-panel active")
+        _open_section(page, "permissions")
+        expect(page.locator("#settings-page .vhead .t-title")).to_have_text("Permissions")
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(0)
 
-        page.evaluate(
-            "document.getElementById('tab-safety')"
-            ".addEventListener('drawer:tab-activate', () => { window.__tabActivateFired = true; })"
-        )
-        page.click('.drawer-tab[data-tab="tab-safety"]')
-
-        expect(page.locator('.drawer-tab[data-tab="tab-safety"]')).to_have_class(
-            "drawer-tab active"
-        )
-        expect(page.locator("#tab-safety")).to_have_class("drawer-tab-panel active")
-        # Behavior deactivated -- exactly one tab/panel active at a time.
-        expect(page.locator('.drawer-tab[data-tab="tab-behavior"]')).to_have_class("drawer-tab")
-        expect(page.locator("#tab-behavior")).to_have_class("drawer-tab-panel")
-        assert page.evaluate("window.__tabActivateFired") is True, (
-            "expected drawer:tab-activate to fire on #tab-safety, the newly active panel"
-        )
+        page.click(PAGE_BACK_SELECTOR)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
         page.close()
 
 
@@ -332,18 +336,13 @@ def test_unsaved_guard_blocks_close_via_backdrop_and_escape(
 
 
 # ---------------------------------------------------------------------------
-# Test 5: drawer:tab-activate reaches hook-debug (safety) and settings (config)
+# Test 5: the Checks detail reads the safety switches
 # ---------------------------------------------------------------------------
 
 
-def test_tab_activate_reaches_hook_debug_and_settings(tmp_path, monkeypatch, chromium_browser):
-    """Switching to the Safety/Config tabs fires each panel's own consumer request.
-
-    Uses network requests rather than rendered content, since scaffold.js's
-    artifact fetch is shared/cached across tabs (see test 6/7 below) while
-    ``/api/hooks/debug-status`` (hook-debug.js) and ``/api/config``
-    (settings.js) are each that consumer's own, uncached endpoint -- firing
-    only if that module's own ``drawer:tab-activate`` listener ran.
+def test_checks_detail_reads_the_safety_switches(tmp_path, monkeypatch, chromium_browser):
+    """Opening Checks reads ``/api/safety-switches``; nothing the drawer opens
+    asks for the config file.
     """
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
@@ -352,61 +351,41 @@ def test_tab_activate_reaches_hook_debug_and_settings(tmp_path, monkeypatch, chr
         _goto(page, base_url)
 
         _open_settings_drawer(page)
-
-        page.click('.drawer-tab[data-tab="tab-safety"]')
-        expect(page.locator("#tab-safety")).to_have_class("drawer-tab-panel active")
-        assert any("/api/hooks/debug-status" in u for u in requests), (
-            "expected hook-debug.js's drawer:tab-activate listener to fire on the Safety tab"
-        )
-
-        page.click('.drawer-tab[data-tab="tab-config"]')
-        expect(page.locator("#tab-config")).to_have_class("drawer-tab-panel active")
-        assert any("/api/config" in u for u in requests), (
-            "expected settings.js's drawer:tab-activate listener to fire on the Config tab"
-        )
+        with page.expect_request(lambda req: "/api/safety-switches" in req.url):
+            _open_section(page, "checks")
+        assert not any("/api/config" in u for u in requests)
         page.close()
 
 
 # ---------------------------------------------------------------------------
-# Test 6: drawer:open/close reach scaffold-gallery (behavior tab, default-active)
+# Test 6: closing resets the page; a reopen starts on the first screen
 # ---------------------------------------------------------------------------
 
 
-def test_drawer_open_reaches_scaffold_gallery_and_close_resets_it(
+def test_reopening_rereads_settings_and_starts_on_the_first_screen(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """Opening fires scaffold-gallery's load (Behavior is the default-active
-    tab); closing resets it (and the shared artifact-fetch cache) so a later
-    reopen refetches rather than silently reusing stale gallery state.
+    """Closing on a detail resets the page: the reopen reads ``/api/settings``
+    afresh and shows the first screen, not the detail it was closed on.
     """
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
-        requests: list[str] = []
-        page.on("request", lambda req: requests.append(req.url))
         _goto(page, base_url)
 
         _open_settings_drawer(page)
-        first_count = sum("/api/scaffold" in u for u in requests)
-        assert first_count >= 1, (
-            "expected scaffold-gallery.js's drawer:open (via the default-active "
-            "Behavior tab's drawer:tab-activate) to fetch /api/scaffold"
-        )
-
+        _open_section(page, "assistant")
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
 
-        _open_settings_drawer(page)
-        second_count = sum("/api/scaffold" in u for u in requests)
-        assert second_count > first_count, (
-            "expected drawer:close to reset the Behavior gallery and clear the shared "
-            "fetch cache, so reopening refetches /api/scaffold instead of reusing "
-            "stale (loaded=true, cached-promise) state"
-        )
+        with page.expect_request(lambda req: req.url.endswith("/api/settings")):
+            _open_settings_drawer(page)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
         page.close()
 
 
 # ---------------------------------------------------------------------------
-# Test 7: drawer:tab-activate/close reach memory-gallery
+# Test 7: the Notes detail reads the memory listing
 # ---------------------------------------------------------------------------
 
 
@@ -414,8 +393,11 @@ def _is_memory_listing(request) -> bool:
     return "/api/claude-memory" in request.url
 
 
-def test_tab_activate_and_close_reach_memory_gallery(tmp_path, monkeypatch, chromium_browser):
-    """Switching to Memory fires memory-gallery's load; close resets it too."""
+def test_notes_detail_reads_the_memory_listing_and_reopen_rereads_it(
+    tmp_path, monkeypatch, chromium_browser
+):
+    """Opening Notes fetches the listing; after a close, opening Notes again
+    fetches it afresh rather than reusing the earlier gallery."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         requests: list[str] = []
@@ -424,28 +406,18 @@ def test_tab_activate_and_close_reach_memory_gallery(tmp_path, monkeypatch, chro
 
         _open_settings_drawer(page)
         with page.expect_request(_is_memory_listing):
-            page.click('.drawer-tab[data-tab="tab-memory"]')
-        expect(page.locator("#tab-memory")).to_have_class("drawer-tab-panel active")
+            _open_section(page, "notes")
         first_count = sum("/api/claude-memory" in u for u in requests)
-        assert first_count >= 1, (
-            "expected memory-gallery.js's drawer:tab-activate listener to fetch "
-            "/api/claude-memory on the Memory tab"
-        )
 
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
 
-        # Reopening leaves Memory as the still-active tab (tab state itself
-        # isn't reset by close, only gallery-internal .loaded/cache state is),
-        # so it re-fires drawer:tab-activate on the same panel without another click.
+        _open_settings_drawer(page)
         with page.expect_request(_is_memory_listing):
-            _open_settings_drawer(page)
-        expect(page.locator("#tab-memory")).to_have_class("drawer-tab-panel active")
+            _open_section(page, "notes")
         second_count = sum("/api/claude-memory" in u for u in requests)
         assert second_count > first_count, (
-            "expected drawer:close to reset the memory gallery and clear its fetch "
-            "cache, so reopening refetches /api/claude-memory instead of reusing "
-            "stale (loaded=true, cached-promise) state"
+            "expected reopening Notes to fetch /api/claude-memory afresh"
         )
         page.close()
 
@@ -453,9 +425,9 @@ def test_tab_activate_and_close_reach_memory_gallery(tmp_path, monkeypatch, chro
 def test_a_listing_that_lands_after_close_leaves_the_gallery_unloaded(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """A close while the Memory listing is still in flight resets the gallery;
-    the listing landing afterwards must not mark the reset gallery loaded, or
-    reopening shows that stale listing and never fetches again."""
+    """A close while the Notes listing is still in flight resets the page; the
+    listing landing afterwards must not leave a loaded gallery behind, and
+    opening Notes again fetches the listing again."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         held: list = []
@@ -467,17 +439,19 @@ def test_a_listing_that_lands_after_close_leaves_the_gallery_unloaded(
 
         _open_settings_drawer(page)
         with page.expect_request(_is_memory_listing):
-            page.click('.drawer-tab[data-tab="tab-memory"]')
+            _open_section(page, "notes")
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
 
         # The first listing lands only now, after the reset.
         assert held, "the first listing was never intercepted"
         held[0].continue_()
-        expect(page.locator("#tab-memory .memory-loading")).to_be_hidden()
+        expect(page.locator("#settings-page .memory-loading")).to_have_count(0)
 
+        _open_settings_drawer(page)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
         with page.expect_request(_is_memory_listing):
-            _open_settings_drawer(page)
+            _open_section(page, "notes")
         page.close()
 
 
@@ -590,49 +564,6 @@ def test_settings_warning_gates_first_open_and_acks_for_session(
         _click_settings_trigger(page)
         expect(page.locator(DRAWER_SELECTOR)).to_have_attribute("open", "", timeout=5_000)
         expect(overlay).not_to_be_visible()
-        page.close()
-
-
-# ---------------------------------------------------------------------------
-# Test 11 (C1 regression pin): the gate installs independent of #tab-config
-# ---------------------------------------------------------------------------
-
-
-def test_settings_warning_gate_installs_without_tab_config(tmp_path, monkeypatch, chromium_browser):
-    """The warning gate must install even if `#tab-config` is absent (C1).
-
-    settings.js's initSettings() used to resolve `#tab-config` and bail
-    before installing the gate if it was missing -- a fail-OPEN regression a
-    reviewer caught (the gate must depend ONLY on the drawer + trigger
-    existing). Pinned here at full page-load fidelity: the served index.html
-    is rewritten so `document.getElementById('tab-config')` resolves to
-    nothing, and the gate must still show the warning dialog rather than
-    silently letting the component's own [data-drawer] toggle... except this
-    trigger never carries that attribute in the first place (see the
-    TRIGGER_SELECTOR comment above), so a fail-open here would instead mean
-    no dialog and the drawer simply never opening at all on this click.
-    """
-    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
-
-        def _strip_tab_config(route):
-            if route.request.url.rstrip("/") != base_url.rstrip("/"):
-                route.continue_()
-                return
-            response = route.fetch()
-            body = response.text().replace('id="tab-config"', 'id="tab-config-removed-for-c1-test"')
-            route.fulfill(response=response, body=body)
-
-        page = chromium_browser.new_page(viewport=VIEWPORT)
-        page.route("**/*", _strip_tab_config)
-        _goto(page, base_url)
-
-        assert page.evaluate("document.getElementById('tab-config')") is None, (
-            "test setup broken -- #tab-config should be absent from the served page"
-        )
-
-        _click_settings_trigger(page)
-        expect(page.locator(WARNING_OVERLAY_SELECTOR)).to_be_visible(timeout=5_000)
-        expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=2_000)
         page.close()
 
 

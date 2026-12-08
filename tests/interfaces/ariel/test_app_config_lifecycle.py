@@ -23,8 +23,6 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from osprey.interfaces.web_terminal.config_view import unreadable_config_refusal
-
 DSN = "postgresql://user:pass@localhost:5432/ariel"
 
 VALID_VOCABULARY = """
@@ -424,14 +422,11 @@ def test_load_ariel_config_with_path_returns_the_resolved_file(tmp_path: Path):
 
 
 class TestConfigSearchPrecedence:
-    """``CONFIG_FILE`` outranks the container guess, in both readers.
+    """``CONFIG_FILE`` outranks the container guess.
 
-    Two orders lived in one package: the loader searched ``/app/config.yml``
-    before ``CONFIG_FILE``, the settings routes searched ``CONFIG_FILE`` before
-    ``/app``. Nothing puts a config at ``/app/config.yml`` in the shipped layout
-    (the image lands the project at ``/app/<project>/``), so the loader's order
-    was both wrong and a way for a stale mount to win over the variable an
-    operator explicitly set.
+    Nothing puts a config at ``/app/config.yml`` in the shipped layout (the
+    image lands the project at ``/app/<project>/``), so a stale mount there
+    must never win over the variable an operator explicitly set.
     """
 
     def test_config_file_outranks_the_container_mount(self, tmp_path, monkeypatch):
@@ -469,61 +464,6 @@ class TestConfigSearchPrecedence:
         assert REMEDY_NO_CONFIG_FILE.startswith("set CONFIG_FILE")
 
 
-@pytest.mark.parametrize(
-    ("web_section", "variable", "expected"),
-    [
-        (None, None, False),
-        ({"config_panel": {"enabled": False}}, None, False),
-        ({"config_panel": {"enabled": "false"}}, None, False),
-        ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL:-false}"}}, None, False),
-        ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL}"}}, "false", False),
-        ({"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL}"}}, None, False),
-        ({"config_panel": {"enabled": True}}, None, True),
-    ],
-)
-def test_the_config_panel_gate_matches_the_web_terminal(
-    tmp_path: Path, monkeypatch, web_section, variable, expected
-):
-    """The panel and the terminal answer the gate out of one file with one reader."""
-    from osprey.interfaces.ariel.app import _resolve_privilege_gates
-    from osprey.interfaces.web_terminal.config_view import resolve_privilege_gates
-
-    if variable is None:
-        monkeypatch.delenv("OSPREY_TEST_CONFIG_PANEL", raising=False)
-    else:
-        monkeypatch.setenv("OSPREY_TEST_CONFIG_PANEL", variable)
-    extra = {"web": web_section} if web_section is not None else None
-    config_file = _write_config(tmp_path, {"database": {"uri": DSN}}, extra)
-
-    ariel = _resolve_privilege_gates(config_file).config_panel_enabled
-    terminal = resolve_privilege_gates(config_file).config_panel_enabled
-
-    assert ariel is expected
-    assert ariel == terminal
-
-
-def test_a_variable_reference_closes_the_panel_through_the_lifespan(
-    tmp_path: Path, monkeypatch, service_double, caplog
-):
-    """A defaulted reference to false closes the Config panel on ARIEL's startup."""
-    monkeypatch.delenv("OSPREY_TEST_CONFIG_PANEL", raising=False)
-    config_file = _write_config(
-        tmp_path,
-        {"database": {"uri": DSN}},
-        {"web": {"config_panel": {"enabled": "${OSPREY_TEST_CONFIG_PANEL:-false}"}}},
-    )
-
-    app = _start(config_file, AsyncMock(return_value=service_double), caplog)
-
-    assert app.state.config_panel_enabled is False
-
-
-def test_the_gate_is_the_shipped_default_when_no_config_was_resolved():
-    from osprey.interfaces.ariel.app import _resolve_privilege_gates
-
-    assert _resolve_privilege_gates(None).config_panel_enabled is True
-
-
 _UNREADABLE_CONFIGS = {
     "broken-yaml": "ariel: [unclosed\n  database: {\n",
     "not-a-mapping": "- ariel\n- web\n",
@@ -531,42 +471,18 @@ _UNREADABLE_CONFIGS = {
 
 
 @pytest.mark.parametrize("breakage", sorted(_UNREADABLE_CONFIGS))
-def test_an_unreadable_config_closes_the_panel_through_the_lifespan(
+def test_an_unreadable_config_is_reported_invalid_through_the_lifespan(
     tmp_path: Path, service_double, caplog, breakage
 ):
+    """A config file that cannot be read starts the panel with the invalid banner."""
     config_file = tmp_path / "config.yml"
     config_file.write_text(_UNREADABLE_CONFIGS[breakage])
 
     app = _start(config_file, AsyncMock(return_value=service_double), caplog)
 
-    assert app.state.config_panel_enabled is False
-    assert app.state.config_unreadable_path == config_file
-    assert app.state.config_errors[0] == unreadable_config_refusal(config_file)
-
-
-def test_an_unreadable_config_refuses_the_settings_editor(tmp_path: Path, service_double, caplog):
-    from osprey.interfaces.ariel import create_app
-
-    config_file = tmp_path / "config.yml"
-    config_file.write_text(_UNREADABLE_CONFIGS["broken-yaml"])
-    before = config_file.read_bytes()
-
-    caplog.set_level(logging.INFO, logger="ariel")
-    with patch(
-        "osprey.services.ariel_search.create_ariel_service",
-        AsyncMock(return_value=service_double),
-    ):
-        app = create_app(config_file)
-        with TestClient(app) as client:
-            responses = [
-                client.get("/api/config"),
-                client.put("/api/config", json={"content": "ariel: {}\n"}),
-            ]
-
-    for response in responses:
-        assert response.status_code == 403
-        assert response.json()["detail"] == unreadable_config_refusal(config_file)
-    assert config_file.read_bytes() == before
+    assert app.state.config_status == "configuration_invalid"
+    assert app.state.config_errors
+    assert not hasattr(app.state, "config_panel_enabled")
 
 
 @pytest.mark.wallclock

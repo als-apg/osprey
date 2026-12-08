@@ -26,6 +26,28 @@ from osprey.settings_registry import Scope, SettingsRegistry
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 RECORD_PATH = _REPO_ROOT / "tests" / "fixtures" / "settings_registry" / "scope_answers.json"
 
+#: The ``approval.tools.<tool>`` keys the record gained after the pin below, one
+#: per approval-gated framework tool no root preset spells a policy for. Each
+#: answers ``login``; their lines are dropped before hashing.
+LOGIN_KEYS_ADDED_AFTER_PIN = (
+    "approval.tools.write_plan",
+    "approval.tools.validate_plan",
+    "approval.tools.stop_run",
+    "approval.tools.queue_stop",
+    "approval.tools.queue_remove",
+    "approval.tools.pause_job",
+    "approval.tools.cancel_job",
+    "approval.tools.draft_concept",
+    "approval.tools.manual_fire",
+    "approval.tools.new_screen",
+    "approval.tools.patch_node",
+    "approval.tools.add_node",
+    "approval.tools.remove_node",
+    "approval.tools.convert_legacy",
+    "approval.tools.delete_draft",
+    "approval.tools.request_push",
+)
+
 #: The manifest keys that answer ``login``: every ``approval.tools.<tool>`` key
 #: but ``setup_patch``.
 LOGIN_KEYS = frozenset(
@@ -37,6 +59,7 @@ LOGIN_KEYS = frozenset(
         "approval.tools.add_panel_to_rail",
         "approval.tools.remove_panel_from_rail",
         "approval.tools.register_panel",
+        *LOGIN_KEYS_ADDED_AFTER_PIN,
     }
 )
 
@@ -63,9 +86,26 @@ ACCESS_LEVEL_KEYS = (
 
 #: sha256 of the scope record as it was pinned before the login rung existed.
 #: Every answer outside :data:`LOGIN_KEYS` and :data:`ACCESS_LEVEL_KEYS` must
-#: still read as it did then: the record with the first put back to ``tier``
-#: and the second to ``deployment`` hashes to this value.
+#: still read as it did then: the record with the keys added since dropped,
+#: the first put back to ``tier`` and the second to ``deployment`` hashes to
+#: this value.
 RECORD_BEFORE_LOGIN_SHA256 = "037533c79062731ea8f945ac55fcf494916b5e85c98058193387caab01c503c6"
+
+#: Keys the record gained after that pin, each answering ``deployment``:
+#: ``services.mongodb.memory`` and ``modules.web_terminals.landing.visibility``.
+#: Their lines are dropped before hashing; every other answer stays held to the pin.
+ADDED_AFTER_PIN = (
+    "services.mongodb.memory",
+    "modules.web_terminals.landing.visibility",
+)
+
+#: Keys the record lost after that pin, each with the line it followed: the
+#: retired gallery write switch and its block. Their lines are put back before
+#: hashing, at the place they stood.
+REMOVED_AFTER_PIN = (
+    ("web.config_panel.enabled", "web.scaffold_gallery", "tier"),
+    ("web.scaffold_gallery", "web.scaffold_gallery.write_enabled", "tier"),
+)
 
 
 @pytest.fixture(scope="module")
@@ -108,7 +148,21 @@ def test_the_record_answers_login_for_exactly_the_login_keys() -> None:
 
 def test_every_other_recorded_answer_is_unchanged() -> None:
     text = _record_text()
-    for dotted in LOGIN_KEYS:
+    for dotted in ADDED_AFTER_PIN:
+        line = "  " + json.dumps({"key": dotted, "scope": "deployment"}) + ",\n"
+        assert text.count(line) == 1, dotted
+        text = text.replace(line, "")
+    for before, dotted, scope in REMOVED_AFTER_PIN:
+        anchor = "  " + json.dumps({"key": before, "scope": "tier"}) + ",\n"
+        assert text.count(anchor) == 1, before
+        line = "  " + json.dumps({"key": dotted, "scope": scope}) + ",\n"
+        assert line not in text, dotted
+        text = text.replace(anchor, anchor + line)
+    for dotted in LOGIN_KEYS_ADDED_AFTER_PIN:
+        line = "  " + json.dumps({"key": dotted, "scope": "login"}) + ",\n"
+        assert text.count(line) == 1, dotted
+        text = text.replace(line, "")
+    for dotted in set(LOGIN_KEYS) - set(LOGIN_KEYS_ADDED_AFTER_PIN):
         line = json.dumps({"key": dotted, "scope": "login"})
         assert text.count(line) == 1, dotted
         text = text.replace(line, json.dumps({"key": dotted, "scope": "tier"}))

@@ -1,24 +1,23 @@
 """Audit read route — ``GET /api/audit/recent``.
 
 :mod:`osprey.audit.writer` writes every safety decision as an ``audit`` entry in
-the agent record; this route serves the newest of them back to the Config panel,
+the agent record; this route serves the newest of them back to the admin login,
 read through :class:`~osprey.agent_record.client.RecordClient` under this
 process's own record login.
 
 Three things about it are deliberate.
 
-**It is behind the Config panel tier, using that tier's own gate.** The audit
-trail names every safety decision the deployment made — the subjects, the
-sessions, the actors — so it is at least as sensitive as the ``config.yml`` and
-``.claude/`` surfaces the panel edits. Rather than spell a second refusal, the
-handler calls :func:`~osprey.interfaces.web_terminal.routes.config._require_config_panel`
+**It is behind the admin tier, using the admin gate.** The audit trail names
+every safety decision the deployment made — the subjects, the sessions, the
+actors — so only the admin login reads it. Rather than spell a second refusal,
+the handler calls :func:`~osprey.interfaces.web_terminal.routes.admin_gate._require_config_panel`
 directly: one switch (``web.config_panel.enabled``), one wording, nothing to
 drift. The gate runs FIRST, ahead of the record read and ahead of every
 parameter check — which is why ``limit`` arrives as a **string** and is parsed
 and clamped inside the handler instead of being annotated ``int`` or bounded by
 ``Query(ge=..., le=...)``. Either of those hands FastAPI a coercion or
 validation step that answers 422 before the handler runs, telling a caller who
-may not open the Config panel that the route exists and what it takes. Doing it
+is not the admin login that the route exists and what it takes. Doing it
 by hand also buys the kinder semantics: an operator who asks for more than the
 ceiling gets the ceiling, not a refusal.
 
@@ -60,7 +59,7 @@ from fastapi import APIRouter, HTTPException, Request
 from osprey.agent_record.client import ClientAnswer, RecordClient
 from osprey.agent_record.contract import SURFACE_FIELD
 from osprey.audit.tool_call import SURFACE_TOOL_CALL
-from osprey.interfaces.web_terminal.routes.config import _require_config_panel
+from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey_connectors.identity import acting_identity
 
 logger = logging.getLogger(__name__)
@@ -117,7 +116,7 @@ def _parsed_limit(limit: str) -> int:
     Taken off the request as a **string** and parsed here rather than annotated
     ``int``: an ``int`` annotation hands FastAPI a coercion step that answers
     422 before the handler — and therefore before the tier gate — so a caller
-    who may not open the Config panel could still learn the route exists and
+    who is not the admin login could still learn the route exists and
     what it takes. Everything this route decides, it decides after the gate.
 
     Raises:
@@ -180,7 +179,7 @@ def recent_audit_records(
         two add a ``reason``.
 
     Raises:
-        HTTPException: 403 when the Config panel tier is disabled, 400 when
+        HTTPException: 403 when this login is not the admin login, 400 when
             *surface* is not a usable ledger name or *limit* is not a number.
     """
     _require_config_panel(request)

@@ -12,7 +12,6 @@ from osprey.agent_runner.build_artifacts.ownership import (
     get_user_owned,
     update_config_add_user_owned,
     update_config_remove_user_owned,
-    update_manifest_add_user_owned,
     update_manifest_remove_user_owned,
 )
 
@@ -22,6 +21,5 @@ __all__ = [
     "get_user_owned",
     "update_config_add_user_owned",
     "update_config_remove_user_owned",
-    "update_manifest_add_user_owned",
     "update_manifest_remove_user_owned",
 ]

@@ -778,8 +778,7 @@ def tier_writes(section: object) -> Literal["never", "asked", "allowed"]:
     any other string (the switch's retired ``"on"`` among them), ``True``, ``None``
     and every other value answer ``never``. When the key is absent the tier is
     ``never``: the retired arming leaves are not read at run time, so a render
-    built before the tier key existed writes nowhere until it is rebuilt (the
-    build's normalizer writes the key into every render).
+    built before the tier key existed writes nowhere until it is rebuilt.
 
     Target-blind by design: a tier that allows writes allows them for every
     machine. The tier is a ceiling, not a selection — the session's switch picks

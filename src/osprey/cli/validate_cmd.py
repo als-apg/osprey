@@ -233,6 +233,7 @@ def roster_lint_errors(build_profile: Any, profile_root: Path) -> list[str]:
         project_name=build_profile.project_name,
         dispatch_tier=profile_dispatch_tier(build_profile),
         agent_record=build_profile.agent_record,
+        mcp_servers=build_profile.mcp_servers,
     )
 
 
@@ -281,6 +282,23 @@ def check_person_file(person_file: Path) -> None:
     report(f"✓ Person file is valid: {person_file}", style=Styles.SUCCESS)
 
 
+def _refuse_retired_layout_around(profile_file: Path) -> None:
+    """Refuse the deployment *profile_file* belongs to if it holds a retired root layout.
+
+    Raises:
+        RetiredRootRefused: When the deployment holds anything at a retired
+            root path.
+    """
+    from osprey.repo_retired import refuse_retired_layout
+    from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
+
+    parent = profile_file.resolve().parent
+    in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
+    root_dir = parent.parent if in_layer_dir else parent
+    if (root_dir / PROFILE_FILENAME).is_file():
+        refuse_retired_layout(root_dir)
+
+
 def check_profile_file(profile_file: Path) -> None:
     """Validate the profile at *profile_file* and print the verdict.
 
@@ -326,6 +344,7 @@ def check_profile_file(profile_file: Path) -> None:
         limits_block_errors,
         profile_dispatch_tier,
     )
+    from .build_profile_document import refuse_layer_file_spellings
     from .build_profile_presets import bundled_layer_file_refusal
     from .build_profile_timezone import system_timezone_errors, system_timezone_reminders
     from .build_profile_updates import preset_update_note
@@ -339,6 +358,9 @@ def check_profile_file(profile_file: Path) -> None:
     try:
         root_dir, kind = resolve_profile_root(profile_file)
     except BuildProfileError as e:
+        # A deployment at a retired root layout gets that refusal first, as
+        # every other command gives it: it is the wider stop.
+        _refuse_retired_layout_around(profile_file)
         raise click.UsageError(str(e)) from e
     # The file belongs to a deployment when its profile root holds the
     # deployment's profile; a deployment holding anything at a retired path
@@ -356,6 +378,8 @@ def check_profile_file(profile_file: Path) -> None:
         if kind.is_layer or profile_file.name == PROFILE_FILENAME:
             variant = resolve_variant_selection(root_dir)
         _reject_unknown_layer_keys(profile_file)
+        if deployment and not kind.is_layer:
+            refuse_layer_file_spellings(root_dir)
         overlays = (variant.path,) if variant.path is not None else ()
         build_profile, profile_dir = resolve_build_profile(profile_file, None, overlays)
         # Named explicitly rather than left to resolution's internals: this

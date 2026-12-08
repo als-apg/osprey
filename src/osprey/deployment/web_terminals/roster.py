@@ -2974,17 +2974,19 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 
 # ── Deployment-editing privilege ─────────────────────────────────────────────
 #
-# Four config keys decide whether a render can edit the deployment it runs
-# in, listed once in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
+# Two config keys decide whether a render can edit the deployment it runs in,
+# listed in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
 # (``claude_code.permissions.deny``, read through
-# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`), the
-# browser's Config panel (``web.config_panel.enabled``), the scaffold
-# gallery's writes (``web.scaffold_gallery.write_enabled``) and the raw
+# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`) and the raw
 # terminal (``web.terminal``). They are doors onto one capability — the agent
-# edits ``config.yml`` through the tool, a person edits the same file through
-# the panel, the gallery authors the rules, skills and agents the deployment's
-# agent reads, and the terminal is a shell beside all of them — so everything
-# below treats holding ANY of them as privileged.
+# edits ``config.yml`` through the tool, and the terminal is a shell beside
+# it — so everything below treats holding EITHER as privileged.
+#
+# The same table carries the admin-login marker (``web.config_panel.enabled``),
+# which edits nothing: it shows the admin's switches and audit list. It is not
+# a privilege here, so no guard counts it, but a shared login and a headless
+# tier still keep it closed, because a switch that turns a check off belongs to
+# one named admin and not to everyone a card admits.
 #
 # The judgement lives in this neutral module because three commands ask it at
 # three different altitudes, from three shapes of input, and they must not
@@ -3008,11 +3010,8 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 #: list entry.
 PRIVILEGE_SETUP_TOOL = "the agent's deployment-editing setup tool"
 
-#: How the Config-panel privilege is named inside a guard message.
-PRIVILEGE_CONFIG_PANEL = "the web Config panel"
-
-#: How the scaffold-gallery privilege is named inside a guard message.
-PRIVILEGE_SCAFFOLD_WRITES = "the scaffold gallery's writes"
+#: How the admin-login marker is named inside a shared-login message.
+PRIVILEGE_CONFIG_PANEL = "the admin login's switches"
 
 #: How the raw-terminal privilege is named inside a guard message.
 PRIVILEGE_RAW_TERMINAL = "the raw terminal"
@@ -3029,13 +3028,12 @@ UNPRIVILEGED_TIER_EXAMPLE = "readonly"
 _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 _CONFIG_PANEL_KEY = "web.config_panel.enabled"
-_SCAFFOLD_WRITES_KEY = "web.scaffold_gallery.write_enabled"
 _RAW_TERMINAL_KEY = "web.terminal"
 
 
 @dataclass(frozen=True)
 class DeploymentEditDoor:
-    """One config key through which a render can edit the deployment it runs in.
+    """One config key a shared login and a headless tier must keep closed.
 
     Attributes:
         key: The door's dotted config key.
@@ -3044,11 +3042,15 @@ class DeploymentEditDoor:
             name for a permissions list, which closes the door by containing
             it.
         privilege: How holding the door open is named in a guard message.
+        edits: Whether an open door edits the deployment. Only such a door is
+            a privilege (:func:`tier_privileges`); the admin-login marker edits
+            nothing.
     """
 
     key: str
     closed: bool | str
     privilege: str
+    edits: bool = True
 
     @property
     def is_switch(self) -> bool:
@@ -3056,8 +3058,12 @@ class DeploymentEditDoor:
         return isinstance(self.closed, bool)
 
 
-#: Every door onto editing the deployment, in the order guard messages name
-#: them. The one list read by the shared-card rule (through
+#: Every door a shared login and a headless tier must keep closed, in the order
+#: guard messages name them. Most edit the deployment. The admin-login marker
+#: (``web.config_panel.enabled``) edits nothing, so it is not a privilege
+#: (``edits=False``), but it opens the admin switches -- safety checks a login
+#: may turn off -- which a shared login would hand to everyone it admits, so it
+#: stays closed there all the same. The one list read by the shared-card rule (through
 #: :func:`tier_privileges`), the shared-login seal
 #: (:func:`osprey.cli.build_profile_merge.seal_login_render`), its check
 #: (:func:`osprey.deployment.web_terminals.lint.lint_shared_render`) and the
@@ -3065,8 +3071,7 @@ class DeploymentEditDoor:
 #: (:func:`osprey.cli.build_profile_schema.headless_refused_flags`).
 DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
-    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL),
-    DeploymentEditDoor(_SCAFFOLD_WRITES_KEY, False, PRIVILEGE_SCAFFOLD_WRITES),
+    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
     DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
@@ -3077,7 +3082,9 @@ DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
 #: :func:`privileges_beyond_baseline`), so a guard whose whole subject is the
 #: split has nothing to say about that deployment — including when it cannot
 #: read a render at all.
-ALL_PRIVILEGES: tuple[str, ...] = tuple(door.privilege for door in DEPLOYMENT_EDIT_DOORS)
+ALL_PRIVILEGES: tuple[str, ...] = tuple(
+    door.privilege for door in DEPLOYMENT_EDIT_DOORS if door.edits
+)
 
 # The words the SERVER accepts for `web.config_panel.enabled`
 # (`osprey.interfaces.web_terminal.config_view.coerce_config_flag`), restated rather
@@ -3219,8 +3226,8 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     """The deployment-editing privileges the render these layers describe holds.
 
     The one answer behind every guard in this module and behind lint's belt
-    check: every door in :data:`DEPLOYMENT_EDIT_DOORS`, reported together so a
-    message can name what an operator actually gets.
+    check: every door in :data:`DEPLOYMENT_EDIT_DOORS` that edits, reported
+    together so a message can name what an operator actually gets.
 
     A switch door is OFF unless a layer turns it on — that is the server's
     default, so a render that never mentions a key has that door closed.
@@ -3240,6 +3247,8 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
 
     privileges: list[str] = []
     for door in DEPLOYMENT_EDIT_DOORS:
+        if not door.edits:
+            continue
         if door.is_switch:
             open_ = False
             for layer in layers:
@@ -3282,7 +3291,7 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
       belt exists to prevent.
 
     :func:`tier_privileges` answers an absolute question — can this document
-    reach the setup tool, is the Config panel live — and every way of not having
+    reach the setup tool, is the raw terminal offered — and every way of not having
     gated a surface reads as holding it, because that is the truth about the
     render. Refusing a build on that answer alone would refuse deployments that
     never drew a split: a profile without the base tier's deny floor holds the

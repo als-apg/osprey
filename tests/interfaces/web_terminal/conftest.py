@@ -190,22 +190,6 @@ def reset_rendered_config_memo():
     config_view.reset_rendered_config_memo()
 
 
-@pytest.fixture(autouse=True)
-def reset_store_notice():
-    """Re-arm the once-per-process no-durable-store notice around every test.
-
-    ``ownership`` warns once per process that a container render records no
-    claim that outlives the container. Whichever container-mode
-    ``resolve_ownership`` runs first on an xdist worker spends that warning,
-    and a later test asserting the notice is said out loud then sees silence.
-    """
-    from osprey.interfaces.web_terminal import ownership
-
-    ownership.reset_store_notice()
-    yield
-    ownership.reset_store_notice()
-
-
 #: Deployment-identity variables ``create_app`` and its lifespan read.
 _WEB_IDENTITY_ENV = (
     "OSPREY_WEB_THEME",

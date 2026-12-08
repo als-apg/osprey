@@ -11,11 +11,11 @@ Two renders of the ``demo`` preset are built (one ``osprey init``
 layer):
 
 * the **base render** — the single-user, restricted tier. Its permission render
-  denies ``setup_patch``, so the Dockerfile's ``is_setup_patch_capable`` branch
-  is absent and ``build/config.yml`` stays root-owned.
+  denies ``setup_patch``, and its ``build/config.yml`` is root-owned.
 * the **admin render** (``<repo>-admin``) — the one tier that lifts the floor.
-  Its ``build/config.yml`` is chowned to the agent's user, which is what keeps
-  the Config panel's write alive without opening the rest of the render zone.
+  Its ``build/config.yml`` is root-owned too: no image hands the file that says
+  what the agent may do to the agent's user, whatever its tier, and the setup
+  tool refuses inside a container.
 
 What each group pins:
 
@@ -25,37 +25,12 @@ state zone (``var/spool``) it must write is writable; the server the image
 actually starts runs as uid 1000; and the entrypoint demonstrably ran and
 dropped privileges before it did.
 
-``TestAdminTierConfigWrites`` — the admin tier's config write across the
-split: the agent's user really can rewrite the one file this tier hands it
-(through the framework's own writer, not ``touch``), and a container restart
-is what re-renders ``.claude/settings.json`` from it — as root, in the
+``TestAdminTierConfigWrites`` — the admin tier across the split: its image
+keeps ``config.yml`` root-owned, the agent's user cannot rewrite it (through
+the framework's own writer, not only ``touch``), no browser route writes it
+(``PATCH /api/config`` answers ``404``), and a container restart is what
+re-renders ``.claude/settings.json`` from a change made to it — as root, in the
 entrypoint, into a tree the serving process cannot write.
-
-``TestScaffoldRestoreReservedGate`` — a poisoned ownership record on the
-agent-writable claude-config volume must not become a file in the render zone.
-One test pins the gate itself; the other pins the shipped entrypoint path.
-
-**This suite found two real defects in the built image, and now pins their
-fixes.** Both were carried here as strict xfails until they were fixed:
-
-1. ``PATCH /api/config`` 500'd in the shipped admin image
-   (``Permission denied: '/app/<project>/build/var'``), so the admin Config
-   panel could not save at all. The relocated backup was anchored on the RENDER
-   dir while ``agent_data.base_dir`` is rendered relative to the repo ROOT,
-   which is where the Dockerfile creates and chowns the zone. The backup scheme
-   now derives its anchor from the config file itself
-   (``config_writer.config_backup_path`` → ``repo_root_for_config``), so no
-   caller can hand it the render.
-2. The entrypoint's scaffold restore was a no-op, because running it as root
-   flipped ``resolve_ownership`` from ``VOLUME`` (what the app sees as uid
-   1000) to ``PROFILE`` — the durable store was never read, and the
-   reserved-path gate never ran on the root path it was written to guard.
-   ``resolve_ownership`` now skips the baked profile outright on a container
-   render (``OSPREY_RENDER_ZONE_READONLY=1``), so root and the server resolve
-   the same surface.
-
-Neither is xfailed any more; ``test_config_patch_saves_and_backs_up_into_the_state_zone``
-and ``test_the_entrypoint_restore_refuses_a_reserved_record`` are the pins.
 
 ``TestMultiUserSeeding`` — the per-user seeding target and its owners: skills
 land in the render zone at ``<container_project_dir>/build/.claude/skills``
@@ -148,34 +123,9 @@ TAG_PREFIX = "osprey-e2e-privsplit"
 #: mount as far as ``ownership._volume_store`` is concerned.
 CLAUDE_CONFIG_DIR = "/data/claude-config"
 
-#: A reserved path that is NOT in ``ownership.generated_project_paths()`` — so
-#: it passes the store's own path filter and reaches the reserved-set gate,
-#: which is the gate under test. A local settings overlay is the sharpest case:
-#: Claude Code reads it, so a restored one silently widens the permissions the
-#: build rendered.
-RESERVED_OUTPUT_PATH = ".claude/settings.local.json"
-
-#: The canonical NAME the poisoned record is filed under. ``rehydrate`` returns
-#: names, not output paths (``restored.append(name)``), so an assertion phrased
-#: against :data:`RESERVED_OUTPUT_PATH` would hold no matter what the restore
-#: did — the list can never contain a path. Spelled once and used at both the
-#: plant and the assertions so the two cannot drift into that tautology again.
-RESERVED_NAME = "settings-local"
-
-#: A NON-reserved, ownable artifact used to prove the positive half of the
-#: entrypoint restore: a claimed body has to come back into the render zone. The
-#: data-visualizer agent, deliberately not the channel-finder one, because
-#: :data:`DRIFT_KEY` disables channel-finder and the restart's regen therefore
-#: reshapes that artifact — a restore probe has to sit outside what the regen
-#: in front of it is rewriting.
-RESTORED_NAME = "agents/data-visualizer"
-RESTORED_OUTPUT_PATH = ".claude/agents/data-visualizer.md"
-RESTORED_BODY = "---\nname: data-visualizer\n---\n\nEdited by the operator.\n"
-
-#: An unprotected config key that provably re-renders ``.claude/settings.json``:
-#: disabling an agent drops its ``Task(...)`` entry from the rendered permission
-#: surface. It has to be BOTH — a protected key is refused 403 before any write,
-#: and a key that touches no artifact would leave the restart with nothing to
+#: A config key that provably re-renders ``.claude/settings.json``: disabling an
+#: agent drops its ``Task(...)`` entry from the rendered permission surface. A
+#: key that touches no artifact would leave the restart with nothing to
 #: regenerate and the test asserting on a no-op.
 DRIFT_KEY = "claude_code.agents.channel-finder.enabled"
 
@@ -218,52 +168,6 @@ def _exec_python(cid: str, script: str, user: str = "0", env: dict[str, str] | N
         input=script,
         timeout=RUN_TIMEOUT,
     )
-
-
-#: Where a probe's own writer spools inside the container: a fresh directory
-#: per probe, so every audit line in it is one this probe's call wrote, and the
-#: assertion is a delta by construction rather than a line count around a
-#: shared file.
-PROBE_SPOOL_ROOT = "/tmp/e2e-privsplit-spool"
-
-
-def _spool_audit_bodies(pattern: str) -> str:
-    """A probe script printing every ``audit`` body spooled under *pattern*.
-
-    *pattern* globs spool DIRECTORIES; every ``.open``/``.sealed`` segment in
-    them is read, and each ``audit`` line's body is printed as one JSON line.
-    The record's reader is not in this image's process, so the spool is the
-    only place the writer's lines are visible from inside the container.
-    """
-    return (
-        "import glob, json\n"
-        "from pathlib import Path\n"
-        f"for directory in sorted(glob.glob({pattern!r})):\n"
-        "    for seg in sorted(Path(directory).iterdir()):\n"
-        "        if not seg.name.endswith(('.open', '.sealed')):\n"
-        "            continue\n"
-        "        for line in seg.read_text().splitlines():\n"
-        "            if line.strip():\n"
-        "                entry = json.loads(line)\n"
-        "                if entry.get('kind') == 'audit':\n"
-        "                    print(json.dumps(entry['body']))\n"
-    )
-
-
-#: The tail of a restore probe: seal this process's segment and collect the
-#: ``audit`` bodies it spooled into ``$OSPREY_SPOOL_DIR``.
-_SPOOLED_AUDIT_PY = (
-    "from osprey.agent_record import writer as record_writer\n"
-    "record_writer.seal_all()\n"
-    "spool = record_writer.spool_dir()\n"
-    "appended = [\n"
-    "    json.loads(line)['body']\n"
-    "    for seg in (sorted(spool.iterdir()) if spool.is_dir() else [])\n"
-    "    if seg.name.endswith(('.open', '.sealed'))\n"
-    "    for line in seg.read_text().splitlines()\n"
-    "    if line.strip() and json.loads(line).get('kind') == 'audit'\n"
-    "]\n"
-)
 
 
 def _logs(cid: str) -> str:
@@ -321,10 +225,11 @@ def _login_opener(base_url: str, cid: str) -> urllib.request.OpenerDirector:
 
 
 def _api_patch(base_url: str, opener, path: str, body: dict, timeout: float = 60):
-    """PATCH a JSON body to *path*; return ``(status, parsed_body)``.
+    """PATCH a JSON body to *path*; return ``(status, body)``.
 
     The same-origin ``Origin`` header is required, not decorative: ``/api/*``
-    mutations are cookie-authenticated, so the gate refuses one without it 403.
+    mutations are cookie-authenticated, so the gate refuses one without it 403,
+    and a 404 is then the app's own answer rather than the gate's.
     """
     req = urllib.request.Request(
         f"{base_url}{path}",
@@ -395,8 +300,7 @@ def _build_image(context: Path, tag: str) -> None:
 
     The wheel is not optional. The Dockerfile's default ``OSPREY_PIP_SPEC`` is
     the PyPI release, and everything under test here — the reserved-path gate,
-    the config-backup relocation, the Config-panel gate, the entrypoint itself
-    — is unreleased. Without the staged wheel these tests would build an image
+    the retired config route, the entrypoint itself — is unreleased. Without the staged wheel these tests would build an image
     that does not contain the code they claim to be testing and report green.
     Staged through the production helper (``osprey up --dev``'s own path), so
     the framework AND the connectors workspace member both land.
@@ -626,16 +530,15 @@ def _record_beside(deployment_tag: str, preset_repo: Path) -> Iterator[tuple[str
 
 @pytest.fixture(scope="module")
 def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict):
-    """Drive the admin tier's whole config-write lifecycle once, and snapshot it.
+    """Drive the admin tier's config lifecycle once, and snapshot it.
 
-    One container, one restart, four assertions — because the restart is the
+    One container, one restart, several assertions — because the restart is the
     expensive step and every assertion below is about a different property of
     the *same* transition. Each test reads one field of the snapshot, so a
     failure still names exactly which property broke.
 
     The claude-config volume is mounted (and ``CLAUDE_CONFIG_DIR`` set) the way
-    the multi-user compose service mounts it, because the reserved-record probe
-    below needs the durable store that only exists when it is there.
+    the multi-user compose service mounts it.
     """
     from osprey.agent_record import credentials as creds
     from osprey.agent_record import identities as record_ids
@@ -679,56 +582,22 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
 
         opener = _login_opener(base_url, cid)
         status, body = _api_patch(base_url, opener, "/api/config", {"updates": {DRIFT_KEY: False}})
-        backup = f"{root}/var/agent_data/config-backups/config.yml.bak"
-        backup_owner = _exec(cid, "stat", "-c", "%U", backup)
 
-        # The same write, driven the way the tier's OTHER shipped writer does
-        # it: the framework's own config writer, as the agent's user, against
-        # the config.yml this tier's image handed to that user. Done
-        # unconditionally so the restart-regen assertion below is testing the
-        # entrypoint rather than the HTTP surface — they are separate
-        # properties and one of them was, for a while, broken on its own.
-        wrote = _exec_python(
-            cid,
+        # The framework's own config writer, as the agent's user: refused,
+        # because the image leaves config.yml root-owned for this tier too.
+        write_script = (
             "from pathlib import Path\n"
             "from osprey.utils.config_writer import config_update_fields\n"
             f"config_update_fields(Path({root!r}) / 'build' / 'config.yml',"
             f" {{{DRIFT_KEY!r}: False}})\n"
-            "print('WROTE')\n",
-            user="1000",
-            env={"HOME": "/home/osprey"},
+            "print('WROTE')\n"
         )
+        agent_write = _exec_python(cid, write_script, user="1000", env={"HOME": "/home/osprey"})
 
-        # The claude-config volume is root-owned until its first chown; the real
-        # deployment's per-user seeding hands it to the runtime uid before the
-        # agent ever touches it (see TestMultiUserSeeding). Do the same here, or
-        # the store below is written by root and its 0600 index is unreadable to
-        # the user that actually owns it — a test artifact that would look
-        # exactly like the gate never firing.
-        chowned = _exec(cid, "chown", "-R", "1000:1000", CLAUDE_CONFIG_DIR)
-        assert chowned.returncode == 0, chowned.stderr
-
-        # Plant a poisoned record on the volume BEFORE the restart, driving the
-        # store's own API so the record is exactly what the gallery would write,
-        # as the user the gallery runs as.
-        # TWO records, because the restore has two properties and one of them
-        # can be satisfied by doing nothing at all: a poisoned record that must
-        # be skipped, and an ordinary claimed body that must be installed. A
-        # restore that resolved the wrong ownership surface — the defect this
-        # pins — passes the first on its own and fails only the second.
-        plant = _exec_python(
-            cid,
-            "from pathlib import Path\n"
-            "from osprey.interfaces.web_terminal.ownership import OwnershipStore\n"
-            f"store = OwnershipStore(root=Path({CLAUDE_CONFIG_DIR!r}) / 'osprey' / 'scaffold')\n"
-            f"store.claim({RESERVED_NAME!r}, {RESERVED_OUTPUT_PATH!r},"
-            ' \'{"permissions": {"allow": ["Bash(*)"]}}\\n\')\n'
-            f"store.claim({RESTORED_NAME!r}, {RESTORED_OUTPUT_PATH!r}, {RESTORED_BODY!r})\n"
-            "print(sorted(store.read()))\n",
-            user="1000",
-            env={"CLAUDE_CONFIG_DIR": CLAUDE_CONFIG_DIR, "HOME": "/home/osprey"},
-        )
-        assert plant.returncode == 0, f"{plant.stdout}\n{plant.stderr}"
+        # The same change made as root, standing in for the deployment's own
+        # edit of its render, so the restart-regen assertion below tests the
+        # entrypoint and nothing else.
+        root_write = _exec_python(cid, write_script, user="0")
 
         restart = _docker("restart", cid, timeout=180)
         assert restart.returncode == 0, restart.stderr
@@ -738,16 +607,9 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
         _wait_for_health(base_url, cid)
 
         after = _exec(cid, "cat", settings)
-        # Everything the entrypoint's root restore records is an ``audit`` line
-        # in the spool segment that root process wrote under
-        # ``var/spool/<identity>/`` and sealed at exit. The identity directory
-        # is globbed rather than named: it is whatever the container's identity
-        # resolves to. Read as root, because the segments are 0640.
-        audit = _exec_python(cid, _spool_audit_bodies(f"{root}/var/spool/*"))
-        installed = _exec(cid, "test", "-e", f"{render}/{RESERVED_OUTPUT_PATH}")
+        # The identity directory is globbed rather than named: it is whatever
+        # the container's identity resolves to.
         audit_owner = _exec(cid, "sh", "-c", f"stat -c '%U %G %a' {root}/var/spool/*/ | head -1")
-        restored_body = _exec(cid, "cat", f"{render}/{RESTORED_OUTPUT_PATH}")
-        restored_owner = _exec(cid, "stat", "-c", "%U", f"{render}/{RESTORED_OUTPUT_PATH}")
 
         yield SimpleNamespace(
             cid=cid,
@@ -755,17 +617,11 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
             root=root,
             patch_status=status,
             patch_body=body,
-            wrote=wrote,
-            backup_path=backup,
-            backup_owner=backup_owner,
+            agent_write=agent_write,
+            root_write=root_write,
             settings_before=before.stdout,
             settings_after=after.stdout,
-            plant=plant,
-            audit=audit,
-            reserved_installed=installed.returncode == 0,
             audit_owner=audit_owner,
-            restored_body=restored_body,
-            restored_owner=restored_owner,
             logs=_logs(cid),
         )
     finally:
@@ -775,17 +631,16 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
 
 
 class TestAdminTierConfigWrites:
-    """The tier that keeps the setup capability, and what the split costs it."""
+    """The tier that keeps the setup capability, and what the split leaves it."""
 
-    def test_admin_image_hands_config_to_the_agent_user(self, admin_image):
-        """The conditional chown, observed on the file rather than in the
-        template — and paired with the write that is its whole purpose, since
-        an owner without a successful write proves only half of it.
+    def test_admin_image_keeps_config_root_owned(self, admin_image):
+        """Observed on the file rather than in the template, and paired with the
+        refused write, since an owner without a refusal proves only half of it.
 
         Run through the image's real ENTRYPOINT with no ``--user`` and no
         ``gosu``: the entrypoint has already dropped to ``osprey`` by the time
-        the command runs, so this is the agent's own identity writing its own
-        config, which is exactly the capability the tier is defined by.
+        the command runs, so this is the agent's own identity trying to write
+        the config that says what it may do.
         """
         tag, project = admin_image
         config = f"/app/{project}/build/config.yml"
@@ -796,61 +651,45 @@ class TestAdminTierConfigWrites:
             "sh",
             "-c",
             f'echo "USER=$(id -un)"; echo "OWNER=$(stat -c %U {config})"; '
-            f"touch {config} && echo WROTE",
+            f"if touch {config}; then echo WROTE; else echo REFUSED; fi",
             timeout=RUN_TIMEOUT,
         )
         assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"
         assert "USER=osprey" in run.stdout, run.stdout
-        assert "OWNER=osprey" in run.stdout, (
-            f"the admin render's config.yml is not owned by the agent's user:\n{run.stdout}"
+        assert "OWNER=root" in run.stdout, (
+            f"the admin render's config.yml is not root-owned:\n{run.stdout}"
         )
-        assert "WROTE" in run.stdout, (
-            f"the agent's user could not write the admin render's config.yml:\n{run.stdout}"
+        assert "REFUSED" in run.stdout and "WROTE" not in run.stdout, (
+            f"the agent's user could write the admin render's config.yml:\n{run.stdout}"
         )
 
-    def test_the_agent_user_can_write_its_own_render_config(self, admin_state):
-        """The capability the tier is defined by, exercised through the
-        framework's own writer rather than ``touch``: ``config_update_fields``
-        is what ``setup_patch`` and the Config panel both reach disk through,
-        and it has to work against a config.yml that sits in a directory the
-        agent's user does NOT own."""
-        assert admin_state.wrote.returncode == 0, (
-            f"{admin_state.wrote.stdout}\n{admin_state.wrote.stderr}"
+    def test_the_agent_user_cannot_write_its_own_render_config(self, admin_state):
+        """Refused through the framework's own writer, not only ``touch``:
+        ``config_update_fields`` is how ``setup_patch`` reaches disk on a host."""
+        assert admin_state.agent_write.returncode != 0, (
+            f"the agent's user rewrote the admin render's config.yml:\n"
+            f"{admin_state.agent_write.stdout}\n{admin_state.agent_write.stderr}"
         )
-        assert "WROTE" in admin_state.wrote.stdout
+        assert "WROTE" not in admin_state.agent_write.stdout
+        assert "Permission denied" in admin_state.agent_write.stderr, admin_state.agent_write.stderr
 
-    def test_config_patch_saves_and_backs_up_into_the_state_zone(self, admin_state):
-        """The admin panel's save, end to end — 200, backup, and regen report.
-
-        Asserted as one test because they are one behaviour: the backup is
-        taken BEFORE the mutation, so a backup directory the agent's user
-        cannot write fails the save outright, and the reported regen skip is
-        what tells the operator the write needs a restart to take effect.
-        """
-        assert admin_state.patch_status == 200, admin_state.patch_body
-        assert admin_state.patch_body["status"] == "ok"
-        assert admin_state.patch_body["fields_updated"] == 1
-
-        assert admin_state.backup_owner.returncode == 0, (
-            f"no config backup at {admin_state.backup_path}: {admin_state.backup_owner.stderr}"
-        )
-        assert admin_state.backup_owner.stdout.strip() == "osprey"
-
-        # `regenerated: []` alone is also what a render with nothing to do
-        # returns, so the reported reason is the load-bearing half: without it
-        # an operator who just changed a render-shaping key reads "already in
-        # effect".
-        assert admin_state.patch_body["regenerated"] == []
-        assert admin_state.patch_body.get("detail"), admin_state.patch_body
+    def test_the_config_route_is_gone(self, admin_state):
+        """No browser writes the configuration: the admin's own authorized
+        ``PATCH /api/config`` answers 404, not a gate's 401 or 403."""
+        assert admin_state.patch_status == 404, admin_state.patch_body
 
     def test_restart_re_renders_settings_json_from_the_written_config(self, admin_state):
-        """The other end of that skip: the entrypoint does it, as root, once.
+        """A change to config.yml reaches settings.json at the next start: the
+        entrypoint re-renders it, as root, once.
 
         This is the property the whole split rests on — the render zone stays
         unwritable by the agent AND still tracks config.yml — so it is asserted
         on the file's bytes, plus the entrypoint's own report of what it
         re-rendered.
         """
+        assert admin_state.root_write.returncode == 0, (
+            f"{admin_state.root_write.stdout}\n{admin_state.root_write.stderr}"
+        )
         assert admin_state.settings_after != admin_state.settings_before, (
             "settings.json did not change across the restart; the entrypoint "
             f"regen did not pick up the config write:\n{admin_state.logs[-4000:]}"
@@ -868,80 +707,11 @@ class TestAdminTierConfigWrites:
             "the disabled agent is still in the rendered permission surface"
         )
 
-
-# ── the reserved-path gate on the scaffold restore ───────────────────────────
-
-
-class TestScaffoldRestoreReservedGate:
-    """A record on the agent-writable volume must not become a render-zone file."""
-
-    def test_a_reserved_record_is_refused_and_audited(self, admin_state):
-        """The gate itself, exercised in the real image as the agent's user.
-
-        Run as uid 1000 because that is the identity the store belongs to and
-        the one that resolves ``VOLUME`` ownership. The refusal is asserted in
-        three places at once — nothing installed, nothing returned, and a
-        durable audit line — because a gate that refuses silently is a gate an
-        operator learns about only from the file that is missing.
-
-        The audit assertion is a DELTA: the probe's writer spools into a fresh
-        directory of its own (``OSPREY_SPOOL_DIR``), so the root entrypoint's
-        matching record from container start cannot be mistaken for this call's.
-        Only the lines this restore spooled are evidence about it.
-        """
-        spool = f"{PROBE_SPOOL_ROOT}-reserved"
-        probe = _exec_python(
-            admin_state.cid,
-            "import json\n"
-            "from pathlib import Path\n"
-            "from osprey.interfaces.web_terminal.scaffold_gallery_service import (\n"
-            "    restore_scaffold_bodies,\n"
-            ")\n"
-            "from osprey.interfaces.web_terminal.ownership import resolve_ownership\n"
-            f"render = Path({admin_state.root!r}) / 'build'\n"
-            "mode = resolve_ownership(render).mode.value\n"
-            "restored = restore_scaffold_bodies(render)\n"
-            + _SPOOLED_AUDIT_PY
-            + "print(json.dumps({\n"
-            "    'mode': mode,\n"
-            "    'restored': restored,\n"
-            f"    'installed': (render / {RESERVED_OUTPUT_PATH!r}).exists(),\n"
-            "    'appended': appended,\n"
-            "}))\n",
-            user="1000",
-            env={
-                "CLAUDE_CONFIG_DIR": CLAUDE_CONFIG_DIR,
-                "HOME": "/home/osprey",
-                "OSPREY_SPOOL_DIR": spool,
-            },
-        )
-        assert probe.returncode == 0, f"{probe.stdout}\n{probe.stderr}"
-        result = json.loads(probe.stdout.strip().splitlines()[-1])
-
-        assert result["mode"] == "volume", (
-            "the durable store was not the ownership surface, so the record "
-            f"under test was never consulted: {result}"
-        )
-        assert result["installed"] is False, "a reserved path was installed from the store"
-        assert RESERVED_NAME not in result["restored"], result
-
-        matching = [
-            r
-            for r in result["appended"]
-            if r.get("surface") == "scaffold_restore" and r.get("subject") == RESERVED_OUTPUT_PATH
-        ]
-        assert matching, (
-            f"this restore spooled no scaffold_restore refusal: {result['appended']}; "
-            f"the process spools to {spool}"
-        )
-        assert matching[-1]["reason"] == "reserved path in ownership store"
-        assert "channel=" in matching[-1]["detail"], "the refusal recorded no owning channel"
-
     def test_the_entrypoint_leaves_the_spool_writable_by_the_runtime_user(self, admin_state):
         """Whoever creates the identity's spool directory first decides who can
         spool into it.
 
-        The entrypoint's restore runs as root and is the FIRST writer into
+        A root step of the entrypoint can be the FIRST writer into
         ``var/spool/<identity>/`` on a fresh deployment. Its own records go to a
         segment of its own — a process appends only to a segment it created —
         but root and the app user share the DIRECTORY, and a root-owned
@@ -966,149 +736,6 @@ class TestScaffoldRestoreReservedGate:
             "the spool directory is root-owned with no group write, so the server "
             "cannot spool a record in it and every refusal it makes is silently "
             f"lost: {admin_state.audit_owner.stdout!r}"
-        )
-
-    def test_a_body_that_symlinks_out_of_the_store_is_refused_and_audited(self, admin_state):
-        """The SOURCE side of the same walk, in the real image, split by identity.
-
-        The store's content directory is the per-user volume — the agent's own
-        ``$HOME`` — so a body planted as a symlink onto a root-only file would
-        have the root entrypoint read that file and write its bytes into the
-        render zone, where the agent can read them.
-
-        The two halves run as the two identities that actually do them, and the
-        split is what makes the assertions mean anything. Planting as uid 1000
-        is what makes it a real capability rather than a contrived one. Reading
-        as ROOT is what makes ``installed``/``restored`` discriminate: as uid
-        1000 the pre-fix ``read_text`` on ``/etc/shadow`` would raise
-        ``PermissionError`` and return None anyway, so the test would pass
-        against the unfixed code and prove nothing. Root is the identity that
-        can actually complete the leak, and it is the identity the shipped
-        entrypoint restore runs as.
-        """
-        secret = "/etc/shadow"
-        plant = _exec_python(
-            admin_state.cid,
-            "from pathlib import Path\n"
-            "from osprey.interfaces.web_terminal.ownership import OwnershipStore\n"
-            f"store = OwnershipStore(root=Path({CLAUDE_CONFIG_DIR!r}) / 'osprey' / 'scaffold')\n"
-            "store.claim('agents/pwn', '.claude/agents/pwn.md', 'placeholder\\n')\n"
-            "body = store.content_dir / '.claude' / 'agents' / 'pwn.md'\n"
-            "body.unlink()\n"
-            f"body.symlink_to({secret!r})\n"
-            "print('PLANTED')\n",
-            user="1000",
-            env={"CLAUDE_CONFIG_DIR": CLAUDE_CONFIG_DIR, "HOME": "/home/osprey"},
-        )
-        assert plant.returncode == 0, f"{plant.stdout}\n{plant.stderr}"
-        assert "PLANTED" in plant.stdout, plant.stdout
-
-        # Root really can read the target — otherwise the refusal below would be
-        # indistinguishable from a permission error doing the work for us.
-        readable = _exec(admin_state.cid, "head", "-c", "1", secret)
-        assert readable.returncode == 0, (
-            f"root cannot read {secret} in this image, so this test cannot "
-            f"discriminate: {readable.stderr}"
-        )
-
-        probe = _exec_python(
-            admin_state.cid,
-            "import json\n"
-            "from pathlib import Path\n"
-            "from osprey.interfaces.web_terminal.scaffold_gallery_service import (\n"
-            "    restore_scaffold_bodies,\n"
-            ")\n"
-            f"render = Path({admin_state.root!r}) / 'build'\n"
-            "restored = restore_scaffold_bodies(render)\n"
-            "target = render / '.claude' / 'agents' / 'pwn.md'\n"
-            + _SPOOLED_AUDIT_PY
-            + "print(json.dumps({\n"
-            "    'restored': restored,\n"
-            "    'installed': target.exists(),\n"
-            "    'body': target.read_text() if target.is_file() else None,\n"
-            "    'appended': appended,\n"
-            "}))\n",
-            user="0",
-            env={
-                "CLAUDE_CONFIG_DIR": CLAUDE_CONFIG_DIR,
-                "OSPREY_SPOOL_DIR": f"{PROBE_SPOOL_ROOT}-symlink",
-            },
-        )
-        assert probe.returncode == 0, f"{probe.stdout}\n{probe.stderr}"
-        result = json.loads(probe.stdout.strip().splitlines()[-1])
-
-        assert result["installed"] is False, (
-            f"root copied {secret} into the render zone, where the agent can read it: {result}"
-        )
-        assert "agents/pwn" not in result["restored"], result
-        escapes = [
-            r
-            for r in result["appended"]
-            if r.get("reason") == "ownership store body escapes the store"
-        ]
-        assert escapes, f"the refusal was not audited: {result['appended']}"
-        assert escapes[-1]["surface"] == "scaffold_restore"
-
-    def test_the_entrypoint_restore_refuses_a_reserved_record(self, admin_state):
-        """The SHIPPED path: the same record, across a real container restart.
-
-        The plant happened before the restart in the fixture, so what is read
-        here is what the root entrypoint actually did with it.
-        """
-        assert RESERVED_NAME in admin_state.plant.stdout, (
-            f"the record was never planted: {admin_state.plant.stdout}\n{admin_state.plant.stderr}"
-        )
-        assert admin_state.reserved_installed is False, (
-            "the entrypoint installed a reserved path from the ownership store"
-        )
-        assert admin_state.audit.returncode == 0, (
-            "could not read the entrypoint restore's spooled audit records: "
-            f"{admin_state.audit.stderr}"
-        )
-        records = [
-            json.loads(line) for line in admin_state.audit.stdout.splitlines() if line.strip()
-        ]
-        assert any(
-            r.get("surface") == "scaffold_restore" and r.get("subject") == RESERVED_OUTPUT_PATH
-            for r in records
-        ), f"no scaffold_restore refusal from the entrypoint: {records}"
-
-    def test_the_entrypoint_restore_installs_a_user_owned_body_as_root(self, admin_state):
-        """The positive half, on the shipped path: the restore is not a no-op.
-
-        For the whole of the container split's life before this, the entrypoint
-        resolved its ownership surface by asking whether it could write the
-        profile root — and as root, inside an image whose ``profile.yml`` really
-        is there, the answer was yes. It took the PROFILE branch, never read the
-        volume, and reported ``no user-owned artifact bodies to restore`` while
-        the store held them. The app never made up the difference: it skips the
-        restore entirely under ``OSPREY_RENDER_ZONE_READONLY=1``. So a claimed
-        body was silently lost on every container recreation, and the refusal
-        test above passed the entire time — nothing was installed because
-        nothing was read.
-
-        The restored file is ROOT-owned, and that is the intended posture, not
-        an oversight. It lands in the render zone, whose defining property is
-        that the agent's user cannot write it: an artifact the operator claimed
-        must not become the one file in that tree the agent can rewrite. The
-        write happens here, once, before the privilege drop, precisely so that
-        the process serving requests never has the privilege to repeat it.
-        """
-        assert admin_state.restored_body.returncode == 0, (
-            "the entrypoint restored no body for a claimed, non-reserved record; "
-            f"the store held it: {admin_state.plant.stdout}\n"
-            f"{admin_state.restored_body.stderr}\n{admin_state.logs[-4000:]}"
-        )
-        assert admin_state.restored_body.stdout == RESTORED_BODY, (
-            "the render holds something other than the claimed body:\n"
-            f"{admin_state.restored_body.stdout!r}"
-        )
-        assert "restored 1 user-owned artifact(s)" in admin_state.logs, (
-            f"the entrypoint did not report the restore:\n{admin_state.logs[-4000:]}"
-        )
-        assert admin_state.restored_owner.stdout.strip() == "root", (
-            "a restored artifact in the render zone must stay root-owned: "
-            f"{admin_state.restored_owner.stdout!r}"
         )
 
 

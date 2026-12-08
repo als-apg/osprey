@@ -11,10 +11,11 @@ The manifest carries three things this module reads:
 
 * ``keys:`` — one row per dotted key. Beside the fields the config-key guard
   reads, a row may carry ``type``, ``values``, ``item`` (the type of a map's
-  children), ``label``, ``runtime_write``, ``derived_from`` and
-  ``form_control``. Every other field is kept verbatim in :attr:`KeyRow.raw`.
-* ``page_sections:`` — the ordered ``{id, label}`` list of settings-page
-  sections; the one place a section name lives.
+  children), ``label``, ``group`` (the heading the page lists it under),
+  ``secret`` (a credential the page never serves), ``runtime_write`` and
+  ``derived_from``. Every other field is kept verbatim in :attr:`KeyRow.raw`.
+* ``page_sections:`` — the ordered ``{id, label, copy, provisional}`` list of
+  settings-page sections; the one place a section name and its page copy live.
 * ``setting_families:`` — ``id -> {label, meaning, scope, change_by,
   agent_may_change, safety, takes_effect, page, keys, protects_unlisted,
   exempts_unlisted}``.
@@ -121,14 +122,14 @@ class ValueType(StrEnum):
 #: Per-key fields this module reads; a row's other fields belong to the
 #: config-key guard and pass through in :attr:`KeyRow.raw` unchecked.
 _KEY_FIELDS = frozenset(
-    {"type", "values", "item", "label", "runtime_write", "derived_from", "form_control"}
+    {"type", "values", "item", "label", "group", "secret", "runtime_write", "derived_from"}
 )
 
 #: Fields of an ``item`` spec (the type of a map's children).
 _ITEM_FIELDS = frozenset({"type", "values"})
 
 #: Fields of one ``page_sections`` entry.
-_SECTION_FIELDS = frozenset({"id", "label"})
+_SECTION_FIELDS = frozenset({"id", "label", "copy", "provisional"})
 
 #: Fields every family must carry.
 _FAMILY_REQUIRED = (
@@ -156,10 +157,16 @@ class PageSection:
     Attributes:
         id: Stable identity a family's ``page`` names.
         label: The section heading.
+        copy: Read-only view of the section's page copy: sentences, value
+            words and empty states, as text or as lists and maps of text. The
+            page writes these words; it never composes its own.
+        provisional: Whether the owner has yet to settle the label and copy.
     """
 
     id: str
     label: str
+    copy: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    provisional: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,10 +193,12 @@ class KeyRow:
         item: The type of a map's children (``type`` and optional ``values``),
             or ``None``.
         label: The settings-page label, or ``None``.
+        group: The heading the settings page lists the key under, or ``None``.
+        secret: Whether the value is a credential: the settings page never
+            serves it.
         runtime_write: Whether the running deployment writes beneath this path.
         derived_from: The phrase naming what the build derives the key from,
             or ``None`` for a key the profile sets.
-        form_control: Whether the Config form takes its control from this row.
         raw: Read-only view of the whole manifest row.
     """
 
@@ -198,9 +207,10 @@ class KeyRow:
     values: tuple[Any, ...] = ()
     item: Mapping[str, Any] | None = None
     label: str | None = None
+    group: str | None = None
+    secret: bool = False
     runtime_write: bool = False
     derived_from: str | None = None
-    form_control: bool = False
     raw: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
@@ -442,6 +452,18 @@ class SettingsRegistry:
         """
         return self._nearest_key_family(_path_segments(path))[0] > 0
 
+    def is_secret(self, path: str | Sequence[str]) -> bool:
+        """Whether ``path`` is, or lies below, a key the manifest marks secret.
+
+        ``path`` is spelled as for :meth:`scope_of_path`; a ``<name>`` or ``*``
+        segment of a key stands for any one segment.
+        """
+        segments = _path_segments(path)
+        return any(
+            row.secret and _parse_glob(dotted).prefix_matches(segments)
+            for dotted, row in self.keys.items()
+        )
+
     def _nearest_key_family(self, segments: tuple[str, ...]) -> tuple[int, str | None]:
         """The depth and family id of the deepest key at or above ``segments``.
 
@@ -532,32 +554,6 @@ class SettingsRegistry:
             }
         )
 
-    def field_types(self, prefixes: Iterable[str]) -> dict[str, dict]:
-        """The Config form's field types for the ``form_control`` keys under ``prefixes``.
-
-        Args:
-            prefixes: Top-level sections; a key is included when its first
-                segment is one of them.
-
-        Returns:
-            ``{dotted: {"type": str, "values"?: [...], "item"?: {...}}}``.
-        """
-        sections = frozenset(prefixes)
-        answers: dict[str, dict] = {}
-        for dotted, row in self.keys.items():
-            if not row.form_control or _split(dotted)[0] not in sections:
-                continue
-            answer: dict[str, Any] = {"type": str(row.type)}
-            if row.values:
-                answer["values"] = list(row.values)
-            if row.item is not None:
-                answer["item"] = {
-                    name: list(value) if isinstance(value, tuple) else value
-                    for name, value in row.item.items()
-                }
-            answers[dotted] = answer
-        return answers
-
     def _family(self, family_id: str) -> Family:
         return next(family for family in self.families if family.id == family_id)
 
@@ -612,14 +608,14 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
                     for name, value in item.items()
                 }
             )
-    for flag in ("runtime_write", "form_control"):
+    for flag in ("runtime_write", "secret"):
         if flag in row and not isinstance(row[flag], bool):
             problems.add(f"{where}: {flag} must be true or false")
-    for text in ("label", "derived_from"):
+    for text in ("label", "group", "derived_from"):
         if text in row and not (isinstance(row[text], str) and row[text].strip()):
             problems.add(f"{where}: {text} must be a non-empty string")
-    if row.get("form_control") is True and row.get("type") is None:
-        problems.add(f"{where}: form_control needs a type")
+    if "group" in row and "label" not in row:
+        problems.add(f"{where}: group needs a label")
     kind = row.get("type")
     values = row.get("values")
     return KeyRow(
@@ -632,9 +628,10 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
         values=tuple(values) if isinstance(values, list) else (),
         item=item_view,
         label=row.get("label"),
+        group=row.get("group"),
+        secret=row.get("secret") is True,
         runtime_write=row.get("runtime_write") is True,
         derived_from=row.get("derived_from"),
-        form_control=row.get("form_control") is True,
         raw=MappingProxyType(dict(row)),
     )
 
@@ -659,8 +656,42 @@ def _parse_sections(raw: Any, problems: _Problems) -> tuple[PageSection, ...]:
             continue
         if any(section.id == section_id for section in sections):
             problems.add(f"page section {section_id!r}: duplicate id")
-        sections.append(PageSection(id=section_id, label=label))
+        provisional = entry.get("provisional", False)
+        if not isinstance(provisional, bool):
+            problems.add(f"page section {section_id!r}: provisional must be true or false")
+        copy: Mapping[str, Any] = MappingProxyType({})
+        raw_copy = entry.get("copy", {})
+        if isinstance(raw_copy, Mapping):
+            copy = _freeze_copy(f"page section {section_id!r} copy", raw_copy, problems)
+        else:
+            problems.add(f"page section {section_id!r}: copy must be a map")
+        sections.append(
+            PageSection(id=section_id, label=label, copy=copy, provisional=provisional is True)
+        )
     return tuple(sections)
+
+
+def _freeze_copy(where: str, value: Any, problems: _Problems) -> Any:
+    """Return *value* as read-only page copy: text, or lists and maps of text.
+
+    A map's keys are names the page looks the words up by; every leaf is a
+    non-empty string.
+    """
+    if isinstance(value, Mapping):
+        frozen: dict[str, Any] = {}
+        for name, child in value.items():
+            if not isinstance(name, str):
+                problems.add(f"{where}: every name must be a string, not {name!r}")
+                continue
+            frozen[name] = _freeze_copy(f"{where}.{name}", child, problems)
+        return MappingProxyType(frozen)
+    if isinstance(value, list):
+        return tuple(
+            _freeze_copy(f"{where}[{index}]", child, problems) for index, child in enumerate(value)
+        )
+    if not (isinstance(value, str) and value.strip()):
+        problems.add(f"{where}: must be non-empty text, not {value!r}")
+    return value
 
 
 def _parse_unlisted(where: str, raw: Any, problems: _Problems) -> tuple[UnlistedPath, ...]:

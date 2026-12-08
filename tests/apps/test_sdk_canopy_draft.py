@@ -1,7 +1,7 @@
 """``osprey.apps.sdk.read_canopy_draft``: one draft of the calling login, and nothing else.
 
 Each test lays a draft store under ``tmp_path`` the way the CANOPY authoring
-tools leave it, ``canopy/drafts`` below the terminal's agent data, and reads it
+tools leave it, ``canopy/drafts/screens`` below the terminal's agent data, and reads it
 through a rendered ``config.yml`` that shows CANOPY.
 """
 
@@ -48,8 +48,8 @@ def render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 def store(tmp_path: Path, render) -> Path:  # noqa: ARG001 - the render points at the store
-    """The login's draft store."""
-    drafts = tmp_path / "var" / "agent_data" / "canopy" / "drafts"
+    """Where the login's draft store keeps its screens and their images."""
+    drafts = tmp_path / "var" / "agent_data" / "canopy" / "drafts" / "screens"
     drafts.mkdir(parents=True)
     return drafts
 
@@ -236,6 +236,7 @@ def test_the_restated_names_are_the_integrations() -> None:
 
     assert _canopy.PANEL_ID == canopy.PANEL_ID
     assert _canopy.PERSONAL_SUBPATH == canopy.PERSONAL_SUBPATH
+    assert _canopy.SCREENS_DIRNAME == library.SCREENS_DIRNAME
     assert _canopy.SCREEN_SUFFIX == library.SCREEN_SUFFIX
     assert _canopy.IMAGE_SUFFIXES == library.IMAGE_SUFFIXES
     for name in (

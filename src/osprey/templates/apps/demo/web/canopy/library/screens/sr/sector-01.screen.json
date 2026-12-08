@@ -1464,7 +1464,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE01"
+          "tooltip": "SR/DIPOLE01",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE01"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:01:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 853.8,
@@ -1489,7 +1500,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE01"
+          ]
         },
         "geometry": {
           "x": 840.8,
@@ -1709,7 +1723,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE02"
+          "tooltip": "SR/DIPOLE02",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE02"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:02:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1191.6,
@@ -1734,7 +1759,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE02"
+          ]
         },
         "geometry": {
           "x": 1178.6,
@@ -1905,7 +1933,18 @@
             "fallback": "#e08e00",
             "fallbackDark": "#f5b73d"
           },
-          "tooltip": "SR/DIPOLE03"
+          "tooltip": "SR/DIPOLE03",
+          "hoverGroups": [
+            "magnet:SR/DIPOLE03"
+          ],
+          "hoverLabelLines": [
+            {
+              "label": "Current",
+              "pv": "SR:MAG:DIPOLE:03:CURRENT:RB",
+              "precision": 2
+            }
+          ],
+          "hoverLabelPlacement": "above"
         },
         "geometry": {
           "x": 1465.8,
@@ -1930,7 +1969,10 @@
             "$role": "Page_Background",
             "fallback": "#f4f5f5",
             "fallbackDark": "#111217"
-          }
+          },
+          "hoverGroups": [
+            "magnet:SR/DIPOLE03"
+          ]
         },
         "geometry": {
           "x": 1452.8,
@@ -7240,7 +7282,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE01"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -7735,7 +7780,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE02"
+              ]
             },
             "geometry": {
               "x": 30,
@@ -8131,7 +8179,10 @@
                 "$role": "Page_Background",
                 "fallback": "#f4f5f5",
                 "fallbackDark": "#111217"
-              }
+              },
+              "hoverGroups": [
+                "magnet:SR/DIPOLE03"
+              ]
             },
             "geometry": {
               "x": 30,

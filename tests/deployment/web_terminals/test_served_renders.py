@@ -466,25 +466,25 @@ def test_a_seal_refusal_travels_as_the_reason(
 
 def test_a_shared_login_on_a_host_that_opens_the_web_doors_holds_neither() -> None:
     """Lint judges shared renders as the build seals them, so the seal must
-    close the Config panel and gallery writes whatever the host or login spells."""
+    close the Config panel and the raw terminal whatever the host or login spells."""
     from osprey.cli.build_profile_merge import render_document
-    from osprey.deployment.web_terminals.roster import PRIVILEGE_CONFIG_PANEL, tier_privileges
+    from osprey.deployment.web_terminals.roster import PRIVILEGE_RAW_TERMINAL, tier_privileges
 
     host = {
         "config": {
             "web": {"config_panel": {"enabled": True}},
-            "web.scaffold_gallery.write_enabled": True,
+            "web.terminal": True,
             "modules.web_terminals.shared": ["logbook"],
         }
     }
     app = {
         "name": "Logbook",
         "lists": "own",
-        "config": {"web.scaffold_gallery": {"write_enabled": True}},
+        "config": {"web": {"terminal": True}},
     }
     config = render_document(host, app, "tiers/logbook.yml")["config"]
 
     assert config["web.config_panel.enabled"] is False
-    assert config["web.scaffold_gallery.write_enabled"] is False
-    assert "web" not in config and "web.scaffold_gallery" not in config
-    assert PRIVILEGE_CONFIG_PANEL not in tier_privileges(config)
+    assert config["web.terminal"] is False
+    assert "web" not in config
+    assert PRIVILEGE_RAW_TERMINAL not in tier_privileges(config)

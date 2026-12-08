@@ -22,7 +22,7 @@ deployment's own profile:
   the EVENTS/BLUESKY panels.
 * ``admin`` — readwrite's MACHINE and operator panels at the ceiling above it,
   ``control_system.writes: allowed``, plus the privileges the deployment floors off: the ``setup_patch``
-  tool, the web Config panel, the scaffold gallery's editors, and the
+  tool, the admin login's switches, the raw terminal, and the
   ``setup-mode`` skill that drives them.
 
 Three shared logins ship in ``presets/tiers/`` (``lists: own``), each a complete agent definition that
@@ -39,7 +39,7 @@ than key-by-key. The MACHINE axes separate readonly from readwrite: enforcement
 write-oriented panels (EVENTS + BLUESKY, added by every write-armed tier and
 absent from readonly). The DEPLOYMENT axes separate admin from both:
 ``claude_code.permissions.remove_deny`` for the ``setup_patch`` tool,
-``web.config_panel.enabled``, ``web.scaffold_gallery.write_enabled``, and the
+``web.config_panel.enabled``, ``web.terminal``, and the
 ``setup-mode`` skill. The deployment pins the restricted side of every
 deployment axis, so a new tier inherits the floor and has to ask for a
 privilege by name.
@@ -226,14 +226,14 @@ def test_readwrite_tier_adds_the_write_panels_only() -> None:
     assert set(config) == _posture_keys(config)
 
 
-def test_admin_tier_lifts_the_three_deployment_privileges() -> None:
+def test_admin_tier_lifts_the_deployment_privileges() -> None:
     document = _load_tier("admin")
     config = document["config"]
     assert document["web_panels"] == ["events", "bluesky"]
     assert document["skills"] == ["setup-mode"]
     assert config["claude_code.permissions.remove_deny"] == ["mcp__osprey_workspace__setup_patch"]
     assert config["web.config_panel.enabled"] is True
-    assert config["web.scaffold_gallery.write_enabled"] is True
+    assert config["web.terminal"] is True
 
 
 def test_tier_files_are_not_listed_as_deployment_presets() -> None:
@@ -541,20 +541,18 @@ EXEMPLAR_TIERS_DIR = (
 SETUP_PATCH_TOOL = "mcp__osprey_workspace__setup_patch"
 DENY_KEY = "claude_code.permissions.deny"
 REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
-# The two browser-side halves of the same privilege: editing the running
-# deployment's configuration, and writing to the shared prompt/skill gallery.
+# The admin login's marker: it shows and changes the safety switches.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
-GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
 # The raw terminal: a shell on the deployment's host, so the same privilege.
 TERMINAL_KEY = "web.terminal"
-# The three browser-side floor keys, which the deployment pins false and the
+# The two browser-side floor keys, which the deployment pins false and the
 # admin tier flips true. They differ from the tool axis in HOW they differ:
 # every tier carries these keys (they are inherited), so the admin delta is a
 # value, not a presence. `REMOVE_DENY_KEY` is the opposite — no other tier
 # declares it at all — and `DENY_KEY` is neither: the deployment's deny reaches
 # every tier verbatim, admin included, which is exactly why the admin tier has
 # to subtract it.
-ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY, TERMINAL_KEY)
+ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, TERMINAL_KEY)
 # The skill that drives those surfaces from the agent side.
 ADMIN_ONLY_SKILL = "setup-mode"
 # The write-oriented panels: added by every write-armed tier's `web_panels`
@@ -1100,7 +1098,7 @@ class TestDemoTiersAndApps:
     (``writes_enabled``) and the write-oriented panels
     (write-armed tiers only). Over the DEPLOYMENT, admin differs from readwrite
     on the three keys the deployment floors off — ``remove_deny`` for
-    ``setup_patch``, the Config panel, the gallery's write surfaces — plus the
+    ``setup_patch``, the admin login's switches, the raw terminal — plus the
     ``setup-mode`` skill that drives them.
 
     Any difference OUTSIDE those two lists would turn the multi-user story into
@@ -1158,7 +1156,7 @@ class TestDemoTiersAndApps:
         assert profile.config.get(DENY_KEY) == [SETUP_PATCH_TOOL]
         assert profile.config.get(REMOVE_DENY_KEY) == [SETUP_PATCH_TOOL]
         assert profile.config.get(CONFIG_PANEL_KEY) is True
-        assert profile.config.get(GALLERY_WRITE_KEY) is True
+        assert profile.config.get(TERMINAL_KEY) is True
 
         # A full operator desk plus editing: the admin tier adds the same
         # write-oriented panels the readwrite tier does, on top of the profile's.
@@ -1170,14 +1168,14 @@ class TestDemoTiersAndApps:
 
         This is what makes a privilege something a tier has to ask for by
         name: a new tier that says nothing inherits no ``setup_patch`` tool, no
-        Config panel and no gallery editors. Both control-system tiers are
+        admin switches and no raw terminal. Both control-system tiers are
         checked too — a floor that only held on the deployment while a tier
         quietly re-enabled a surface would pass a deployment-only assertion and
         still be broken. Every app inherits the same floor."""
         base = resolve_preset("demo")
         assert base.config.get(DENY_KEY) == [SETUP_PATCH_TOOL]
         assert base.config.get(CONFIG_PANEL_KEY) is False
-        assert base.config.get(GALLERY_WRITE_KEY) is False
+        assert base.config.get(TERMINAL_KEY) is False
         # The floor is a deny, never a deployment-level `remove_ask`: an
         # inherited `remove_ask` would strip the approval prompt from EVERY
         # tier, admin included, because string lists cannot be subtracted
@@ -1191,7 +1189,7 @@ class TestDemoTiersAndApps:
             assert SETUP_PATCH_TOOL in layer.config.get(DENY_KEY), key
             assert REMOVE_DENY_KEY not in layer.config, key
             assert layer.config.get(CONFIG_PANEL_KEY) is False, key
-            assert layer.config.get(GALLERY_WRITE_KEY) is False, key
+            assert layer.config.get(TERMINAL_KEY) is False, key
             assert ADMIN_ONLY_SKILL not in layer.skills, key
 
     def test_admin_differs_from_readwrite_only_on_the_ceiling_and_the_deployment_axis(

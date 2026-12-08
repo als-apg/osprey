@@ -14,7 +14,7 @@ A **cell** is one ``(preset, channel_finder_mode)`` pair. For each cell the
 script runs, in a scratch directory::
 
     python -m osprey init <PROJECT_NAME> --preset <preset> --no-git \\
-        [--set channel_finder_mode=<mode>]
+        --set 'apps={}' [--set channel_finder_mode=<mode>]
     python -m osprey build
 
 and stores ``yaml.safe_load`` of every ``config.yml`` the build emits, one file
@@ -158,6 +158,12 @@ PRESETS: tuple[str, ...] = (
 #: name becomes ``project_name`` and reaches the render in container names and
 #: paths — a per-cell name would make the fixtures depend on the scratch layout.
 PROJECT_NAME = "osprey-freeze"
+
+#: The ``--set`` edit every cell is initialised with: no application. A preset
+#: may list one (``demo`` lists ``panel-builder``), and what an application
+#: projects into a render is pinned by ``tests/apps/test_projection_goldens.py``.
+#: These fixtures hold the render of the preset's own ``config:``.
+NO_APPLICATION_EDIT = "apps={}"
 
 #: Directory name for a cell of a preset that runs no channel finder, and so
 #: admits no ``channel_finder_mode``. Not a mode name: no ``--set`` is passed.
@@ -713,6 +719,7 @@ def freeze_cell(
     record: dict[str, Any] = {"preset": preset, "mode": mode, "directory": f"{preset}/{mode_dir}"}
 
     init_args = ["init", PROJECT_NAME, "--preset", preset, "--no-git"]
+    init_args += ["--set", NO_APPLICATION_EDIT]
     if mode is not None:
         init_args += ["--set", f"channel_finder_mode={mode}"]
 

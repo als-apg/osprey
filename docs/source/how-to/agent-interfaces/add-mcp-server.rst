@@ -76,8 +76,8 @@ named ``my-server`` with ``allow: [safe_tool]`` becomes the permission entry
    re-renders ``config.yml``, ``.mcp.json`` and ``.claude/settings.json`` from
    it, so a server written straight into ``claude_code.servers`` in the
    rendered file is gone the next time you build. (``claude_code.servers.*`` is
-   a protected key family for that reason — the setup tools and the web
-   terminal's config panel refuse to write it.)
+   a protected key family for that reason — the agent's setup tool refuses
+   to write it.)
 
 To turn off a framework-provided server you do not need, use the profile's
 ``config:`` overlay — a framework server has no ``mcp_servers:`` entry of its
@@ -98,8 +98,7 @@ own to edit:
    the name of a framework tool the write hooks recognise by name
    (``execute``, ``execute_file``, ``pyaml_measure``, ``channel_write``, or any
    ``queue_*`` name); the build refuses it. A key the entry does not
-   define is ignored with a warning that names the release from which it is
-   refused.
+   define is refused.
 
    One preset is narrower than attaching it to a whole server suggests:
    ``limits`` validates only ``channel_write``-shaped input — a call carrying a

@@ -1,8 +1,8 @@
 """The writes kill switch reads the tier, ``control_system.writes``, alone.
 
 ``never`` statically and unliftably denies the write-only tools — the
-writes-check-gated framework matchers, the declared facility tools exactly, and
-a list-less writes_check facility server whole as ``mcp__<srv>`` — while mixed
+writes-check-gated framework matchers and the declared facility tools exactly —
+while mixed
 read/write tools and ``control_system.write_tools`` entries keep their reads and
 are refused per call. ``asked`` and ``allowed`` render alike: neither denies
 anything, and a write tool leaves ``ask`` only when its rule carries both
@@ -40,21 +40,14 @@ _PLC = {
     "writes": ["set_value"],
     "permissions": {"ask": ["set_value"], "allow": ["get_value"]},
 }
-#: A list-less facility server gated whole by writes_check and approval.
+#: A second declaring facility server, whose write is asked for and declared.
 _SITECTL = {
     "command": "node",
     "args": ["sitectl.js"],
+    "writes": ["set_point"],
     "permissions": {"ask": ["set_point"]},
-    "hooks": {"pre_tool_use": ["writes_check", "approval"]},
 }
-#: A list-less facility server gated by writes_check alone, no approval.
-_RAWCTL = {
-    "command": "node",
-    "args": ["rawctl.js"],
-    "permissions": {"ask": ["poke"]},
-    "hooks": {"pre_tool_use": ["writes_check"]},
-}
-_FACILITY = {"bluesky": {"enabled": True}, "plc": _PLC, "sitectl": _SITECTL, "rawctl": _RAWCTL}
+_FACILITY = {"bluesky": {"enabled": True}, "plc": _PLC, "sitectl": _SITECTL}
 
 #: Claude Code permission rule syntax: a whole MCP server, one MCP tool (either
 #: may end in the ``*`` glob the deny floor uses), or a built-in tool name with
@@ -180,14 +173,6 @@ def test_never_denies_declared_facility_tools_exactly(project):
     assert "mcp__plc" not in deny
 
 
-def test_never_denies_a_list_less_writes_check_server_whole(project):
-    ctx = _ctx(project, writes="never", servers=_FACILITY)
-    deny = ctx["killswitch_deny"]
-    assert "mcp__sitectl" in deny
-    assert "mcp__rawctl" in deny
-    assert not any(entry.endswith(".*") for entry in deny)
-
-
 #: A facility server with one asked tool and no hooks at all: nothing but the
 #: static ``ask`` gates it.
 _DUMB = {"command": "node", "args": ["dumb.js"], "permissions": {"ask": ["poke"]}}
@@ -267,7 +252,7 @@ def test_an_arming_tier_keeps_an_uncovered_write_tools_entry_in_ask(project, wor
 
 
 def test_never_deny_cannot_be_lifted_by_remove_deny(project):
-    lifted = ["mcp__controls__channel_write", "mcp__plc__set_value", "mcp__sitectl"]
+    lifted = ["mcp__controls__channel_write", "mcp__plc__set_value", "mcp__sitectl__set_point"]
     ctx = _ctx(
         project,
         writes="never",
@@ -317,8 +302,6 @@ def test_an_arming_tier_keeps_tools_missing_either_hook_in_ask(project, word):
     ctx = _ctx(project, writes=word, servers=_FACILITY)
     remove_ask = ctx["facility_permissions"]["remove_ask"]
     allow = ctx["facility_permissions"]["allow"]
-    # writes-check alone, no approval.
-    assert "mcp__rawctl__poke" not in remove_ask
     # approval alone, no writes-check.
     for tool in (bsky.QUEUE_STOP, bsky.QUEUE_REMOVE, bsky.STOP_RUN, "write_plan"):
         assert f"mcp__bluesky__{tool}" not in remove_ask
@@ -376,7 +359,7 @@ def test_rendered_deny_is_valid_permission_syntax(project):
     manager.regenerate_claude_code(project_dir)
     settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
     deny = settings["permissions"]["deny"]
-    assert "mcp__sitectl" in deny and "mcp__plc__set_value" in deny
+    assert "mcp__sitectl__set_point" in deny and "mcp__plc__set_value" in deny
     bad = [entry for entry in deny if not _PERMISSION_RULE.match(entry)]
     assert bad == [], f"not Claude Code permission syntax: {bad}"
 

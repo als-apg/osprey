@@ -23,7 +23,9 @@ lists union across layers, and ``exclude:`` takes entries away), which lists
 each contributor in merge order. The top-level profile fields — ``provider``,
 ``model``, ``web_panels`` and every other key outside ``config:`` — record the
 line of the layer that last stated them, so a later stage that derives a value
-from one can name it.
+from one can name it. Each entry of the ``skills`` field also records the layer
+that first turned it on, so a skill a person file adds over its access level
+names that file even though the whole list names the last layer stating it.
 
 Lines come from a ``yaml.compose`` pass over each layer's text. Dotted, nested
 and partly nested ``config:`` spellings fold to one dotted key, as the merge
@@ -45,6 +47,8 @@ from typing import Any
 
 import yaml
 
+from osprey.utils.workspace import USERS_DIRNAME
+
 __all__ = [
     "ConfigProvenance",
     "ProfileLayer",
@@ -63,6 +67,9 @@ DERIVED_PREFIX = "derived:"
 
 #: The source prefix of a bundled preset.
 PRESET_PREFIX = "preset:"
+
+#: The profile field whose entries each record the layer that turned them on.
+SKILLS_FIELD = "skills"
 
 
 #: One recorded source: a rendered string, or a file and line rendered against
@@ -103,8 +110,7 @@ class ProfileLines:
     Attributes:
         fields: Top-level key -> line.
         keys: Folded dotted ``config:`` path -> line of the key that ends it,
-            for every leaf and every mapping on the way to one; a retired
-            spelling is also listed under the key the parse rewrites it to.
+            for every leaf and every mapping on the way to one.
         exclusions: Dotted key named under ``exclude.config`` -> line.
         config: The line of the ``config:`` key, or ``None``.
     """
@@ -135,15 +141,11 @@ def _line(node: yaml.Node) -> int:
 
 
 def _walk_config(node: yaml.MappingNode, prefix: tuple[str, ...], keys: dict[str, int]) -> None:
-    from .build_profile_merge import parsed_config_path
-
     for key_node, value_node in node.value:
         if not isinstance(key_node, yaml.ScalarNode):
             continue
         path = (*prefix, *str(key_node.value).split("."))
-        line = _line(key_node)
-        for dotted in {".".join(path), ".".join(parsed_config_path(path))}:
-            keys.setdefault(dotted, line)
+        keys.setdefault(".".join(path), _line(key_node))
         if isinstance(value_node, yaml.MappingNode) and value_node.value:
             _walk_config(value_node, path, keys)
 
@@ -281,6 +283,7 @@ class ConfigProvenance:
         self.root = root
         self._keys: dict[str, list[_Source]] = {}
         self._fields: dict[str, _Source] = {}
+        self._skills: dict[str, _Source] = {}
 
     # ── recording ──────────────────────────────────────────────────────────
 
@@ -312,9 +315,15 @@ class ConfigProvenance:
         a layer states takes that layer, unless the layer states it as null and
         *after* holds another value. Leaves and fields *after* no longer holds
         are forgotten.
+
+        A ``skills`` entry *after* holds takes the first layer that states it
+        while neither *before* nor an earlier layer held it; an entry already on
+        keeps the layer that turned it on.
         """
         result = self.snapshot(after)
         current = dict(before.leaves) if before is not None else {}
+        skills_on = set(_entries(before.fields.get(SKILLS_FIELD))) if before is not None else set()
+        kept_skills = set(_entries(result.fields.get(SKILLS_FIELD)))
         for layer in layers:
             for dotted, value in layer.leaves.items():
                 if dotted not in result.leaves:
@@ -331,6 +340,10 @@ class ConfigProvenance:
                 if value is None and result.fields[name] is not None:
                     continue
                 self._fields[name] = layer.field_source(name)
+            for entry in _entries(layer.fields.get(SKILLS_FIELD)):
+                if entry in kept_skills and entry not in skills_on:
+                    self._skills[entry] = layer.field_source(SKILLS_FIELD)
+                skills_on.add(entry)
         self._prune(result)
 
     def exclusion(
@@ -409,6 +422,9 @@ class ConfigProvenance:
             del self._keys[dotted]
         for name in [key for key in self._fields if key not in result.fields]:
             del self._fields[name]
+        kept_skills = set(_entries(result.fields.get(SKILLS_FIELD)))
+        for entry in [key for key in self._skills if key not in kept_skills]:
+            del self._skills[entry]
 
     # ── reading ────────────────────────────────────────────────────────────
 
@@ -444,6 +460,33 @@ class ConfigProvenance:
         """The source of the top-level field *name*, or ``None``."""
         source = self._fields.get(name)
         return None if source is None else self._render(source)
+
+    def person_skills(self) -> dict[str, str]:
+        """Each ``skills`` entry a person file turned on, and that file's line, sorted.
+
+        A person file is a ``users/<name>.yml`` directly under the profile root;
+        with no root anchored, any ``users/<name>.yml``.
+        """
+        found: dict[str, str] = {}
+        for entry in sorted(self._skills):
+            source = self._skills[entry]
+            if isinstance(source, tuple) and self._is_person_file(source[0]):
+                found[entry] = self._render(source)
+        return found
+
+    def _is_person_file(self, path: Path) -> bool:
+        if path.parent.name != USERS_DIRNAME:
+            return False
+        if self.root is None:
+            return True
+        return path.parent.parent.resolve() == Path(self.root).resolve()
+
+
+def _entries(value: Any) -> list[str]:
+    """The string entries of a list field; nothing for any other value."""
+    if not isinstance(value, list):
+        return []
+    return [entry for entry in value if isinstance(entry, str)]
 
 
 #: A sentinel for a leaf that was absent before a step.

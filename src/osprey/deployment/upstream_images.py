@@ -44,7 +44,7 @@ UPSTREAM_IMAGES = {
     # 1.31.9 is the first release with the HTTP/2 fixes for CVE-2026-123007
     # and CVE-2026-123633; the TLS listeners enable HTTP/2. Bump the patch
     # number with each nginx security release.
-    "nginx": "nginx:1.31.9-alpine",
+    "nginx": "nginx:1.31.10-alpine",
     # Fully qualified: the transcripts copy runs as a bare ``docker|podman
     # run``, and podman resolves an unqualified name through short-name
     # aliases or a prompt.

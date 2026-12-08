@@ -100,9 +100,7 @@ concrete correct procedure rather than a prohibition alone.
 Changing a rule
 ===============
 
-There are two ways to edit a rule.
-
-**Edit the Markdown directly.** Each rule the agent loads is a file under
+**Edit the Markdown in your repository.** Each rule the agent loads is a file under
 ``build/.claude/rules/``, and ``build/`` is disposable, so edit the copy in
 your repo:
 
@@ -113,11 +111,6 @@ your repo:
   them again from the framework. To keep an edit to one of those, claim it
   into the profile first with ``osprey scaffold claim rules/safety``
   (:ref:`profile-claim`).
-
-**Through the web terminal.** ``osprey web`` exposes the agent's ``.claude/``
-files in the browser: edit a rule in the setup editor, or use the scaffold
-gallery to override a framework-generated rule (which claims it for you). See
-:doc:`../web-terminal/operate`.
 
 Answer provenance (verify-first)
 ================================

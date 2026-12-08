@@ -290,6 +290,4 @@ web:
       enabled: true
     okf:
       enabled: true
-  scaffold_gallery:
-    write_enabled: false
   theme: light

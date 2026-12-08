@@ -472,9 +472,45 @@ server {
     # outside a /u/<user>/ mount is a hard 404 — a prefix-catch-all here would
     # answer stray API calls (a panel fetch that lost its /u/<user> prefix)
     # with 200 + landing HTML, hiding the bug behind a JSON parse error.
+{%- if landing_signed_in %}
+    #
+    # `landing.visibility: signed_in`: the page lists the roster, so it is not
+    # served as a file. The sidecar answers instead — a sign-in redirect without
+    # a session, the page with each card the session does not open marked
+    # locked with one. Identity headers are cleared as on every sidecar route:
+    # the sidecar reads the session cookie, never a header a client could set.
+    location = / {
+        proxy_pass http://{{ bind_host }}:{{ auth_port }}/auth/home;
+        proxy_set_header X-Osprey-Auth-Account "";
+        proxy_set_header X-Osprey-Auth-Subject "";
+        proxy_set_header X-Osprey-Auth-Role "";
+        proxy_set_header X-Osprey-Auth-Role-Source "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 15s;
+        proxy_read_timeout 15s;
+    }
+
+    # Every terminal path that names no roster card answers exactly as a real
+    # card's does to a browser without a session — the bookmark 301 for the
+    # bare form, the shared 401 handler for everything under it — so the
+    # perimeter's answers do not say which names are on the roster. The exact
+    # and longer-prefix locations of real cards win over both.
+    location ~ ^{{ url_mount_root_pattern }}/[^/]+$ {
+        return 301 $uri/;
+    }
+    location {{ url_mount_root }}/ {
+        error_page 401 = @osprey_auth_401;
+        return 401;
+    }
+{%- else %}
     location = / {
         try_files /landing.html =404;
     }
+{%- endif %}
 {% if services %}
 
     # What a terminal's location answers while nothing is listening behind it
@@ -1020,8 +1056,10 @@ wait();
     #
     # `/verify` is NOT reachable through this prefix — it is not under /auth/,
     # and the per-user targets that call it are `internal`. The landing page at
-    # `= /` likewise stays public and ungated (it is the identity chooser, and
-    # it is what the nginx container's own healthcheck probes); the per-user
+    # `= /` likewise stays ungated by `auth_request` (it is the identity
+    # chooser, and it is what the nginx container's own healthcheck probes);
+    # under `landing.visibility: signed_in` the sidecar serves it and decides
+    # itself what an unsigned browser sees, which is a redirect; the per-user
     # apps' `/health` routes sit behind their user's gate on purpose, so an
     # expired session makes an open terminal's probe 401 and reload.
     # What a denied `auth_request` turns into, for every user. Reached only by
@@ -1045,7 +1083,13 @@ wait();
         # since the terminal's own state does not live in one. The sidecar
         # still treats `next` as untrusted input.
         if ($osprey_auth_wants_login_page) {
+{%- if landing_signed_in %}
+            # Under `landing.visibility: signed_in` the card-less sign-in, the
+            # same Location for every card and for names on no card.
+            return 302 /auth/enter?next=$osprey_auth_next;
+{%- else %}
             return 302 /auth/login?user=$osprey_auth_user&next=$osprey_auth_next;
+{%- endif %}
         }
         # Programs get the status, not a page: a bare 401 is what the app's
         # WebSocket/SSE close handlers probe for to decide the session died.

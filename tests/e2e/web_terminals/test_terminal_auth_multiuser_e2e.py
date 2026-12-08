@@ -46,13 +46,13 @@ Against the ``token`` deployment (roster: ``alice``):
       nginx passed it through untouched.
   T2  The per-user ``?token=`` login URL, whose token is that user's minted
       operator secret, is exchanged by a browser for a session cookie; the SAME
-      mutating request carrying that cookie is then accepted with ``200``.
+      mutating request carrying that cookie then reaches the route.
 
 Against the ``open`` deployment (roster: ``alice``):
 
   O1  A cookie-less, token-less client both NAVIGATES to ``/u/alice/`` and
-      performs the mutating ``PATCH`` that T1 was refused — and is served
-      ``200`` for both. The credential it never presented was injected by
+      performs the mutating write that T1 was refused — the page is served
+      ``200`` and the write reaches the route. The credential it never presented was injected by
       nginx; navigation alone reached a credentialed terminal.
   O3  Every per-user container carries the perimeter stamp
       (``OSPREY_WEB_PERIMETER=open`` plus this deployment's own web ports), and
@@ -86,7 +86,8 @@ its subject is the perimeter and a real terminal image would only add minutes to
 a test about the sidecar. Here the terminal IS the subject: the gate under test
 lives in the terminal app, so the container behind nginx must run the real
 ``osprey web`` — the actual ``WebAuthMiddleware``, the actual ``?token=`` →
-cookie exchange handler, the actual ``PATCH /api/config`` operator route, and
+cookie exchange handler, the actual ``POST /api/terminal/write-authorizations``
+operator route, and
 (for O3) the actual installed framework. A stub would prove nothing.
 
 The render image is therefore a REAL framework install (``pip install
@@ -301,11 +302,14 @@ READY_TIMEOUT_SEC = 240.0
 # then the wrapped child it spawns) on a container that is already serving.
 GUARD_PROBE_TIMEOUT_SEC = 300
 
-#: A benign, valid mutating update for the operator-only ``PATCH /api/config``
-#: route: a single dot-notation field that ``config_update_fields`` can write to
-#: the served ``config.yml``. The point is the STATUS the gate returns, not the
-#: value written — a display label mutates nothing the deployment relies on.
-_CONFIG_PATCH_BODY = json.dumps({"updates": {"web.app_name": "multiuser-e2e"}}).encode()
+#: The operator-only write every posture is judged on: approving a write
+#: request. The id is well formed and names no request, so a request the gate
+#: admits is answered by the route itself — ``404`` with the
+#: ``request_missing`` reason — and nothing is ever approved. The point is the
+#: answer the gate lets through, not an approval.
+_APPROVE_BODY = json.dumps({"request_id": "0" * 31 + "e"}).encode()
+_ADMITTED_STATUS = 404
+_ADMITTED_REASON = "request_missing"
 
 _ENV_CONTENT = "ANTHROPIC_API_KEY=fake-llm-key-value\n"
 
@@ -547,7 +551,7 @@ def _navigation() -> dict[str, str]:
     return {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
 
 
-def _patch_config(
+def _operator_write(
     lane: Lane, user: str, *, opener: urllib.request.OpenerDirector | None = None
 ) -> tuple[int, dict[str, str], str]:
     """The operator-only mutating request every posture is judged on.
@@ -560,9 +564,9 @@ def _patch_config(
     """
     return _request(
         lane,
-        f"/u/{user}/api/config",
-        method="PATCH",
-        data=_CONFIG_PATCH_BODY,
+        f"/u/{user}/api/terminal/write-authorizations",
+        method="POST",
+        data=_APPROVE_BODY,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -572,13 +576,29 @@ def _patch_config(
     )
 
 
-def _wait_for_gate(lane: Lane, user: str, expected: int, timeout: float) -> None:
-    """Poll one user's terminal through nginx until its gate answers *expected*.
+def _admitted(status: int, body: str) -> bool:
+    """Whether the operator write got past every gate to the route's own answer.
+
+    A bare ``404`` is not enough: nginx or a missing route answer that too. The
+    route's ``request_missing`` reason is what only the handler can say.
+    """
+    if status != _ADMITTED_STATUS:
+        return False
+    try:
+        detail = json.loads(body).get("detail")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(detail, dict) and detail.get("reason") == _ADMITTED_REASON
+
+
+def _wait_for_gate(lane: Lane, user: str, admitted: bool, timeout: float) -> None:
+    """Poll one user's terminal through nginx until its gate answers as owed.
 
     Readiness here is not "nginx is up" but "the terminal app behind it is up and
-    deciding" — the mutating probe coming back with the status this posture owes
+    deciding" — the mutating probe coming back with the answer this posture owes
     proves the real ``WebAuthMiddleware`` is running (``401`` where nothing
-    vouches for the caller, ``200`` where nginx injected the secret), which is
+    vouches for the caller, the route's own answer where nginx injected the
+    secret), which is
     the precondition for every assertion below. A ``502`` means nginx is up but
     the container is still booting (`osprey web` is a real framework import), so
     it keeps polling; a refused connection means nginx itself is not listening
@@ -589,15 +609,16 @@ def _wait_for_gate(lane: Lane, user: str, expected: int, timeout: float) -> None
     last = "(no attempt yet)"
     while time.monotonic() < deadline:
         try:
-            status, _, body = _patch_config(lane, user)
-            if status == expected:
+            status, _, body = _operator_write(lane, user)
+            if _admitted(status, body) if admitted else status == 401:
                 return
             last = f"HTTP {status}: {body[:200]}"
         except (urllib.error.URLError, ConnectionError, OSError) as exc:
             last = str(exc)
         time.sleep(3.0)
     raise AssertionError(
-        f"{user}'s terminal gate did not answer {expected} within {timeout:.0f}s "
+        f"{user}'s terminal gate did not answer {'admitted' if admitted else 401} "
+        f"within {timeout:.0f}s "
         f"(last: {last})\n{runtime_logs(lane.nginx_container)}\n{runtime_logs(lane.container(user))}"
     )
 
@@ -624,10 +645,9 @@ def _deploy(lane: Lane, tmp_path: Path) -> Iterator[dict[str, Any]]:
         up = run_osprey(osprey_bin, ["up", "--dev"], repo, timeout=DEPLOY_UP_TIMEOUT_SEC)
         assert up.returncode == 0, format_failure(f"osprey up --dev ({lane.posture} multiuser)", up)
         for user in lane.usernames:
-            # Under `open` every location is injected into and answers 200;
+            # Under `open` every location is injected into and admitted;
             # under `token` nothing is injected anywhere.
-            expected = 200 if lane.posture == "none" else 401
-            _wait_for_gate(lane, user, expected, READY_TIMEOUT_SEC)
+            _wait_for_gate(lane, user, lane.posture == "none", READY_TIMEOUT_SEC)
         yield {
             "lane": lane,
             "repo": repo,
@@ -688,7 +708,7 @@ def test_uncredentialed_mutation_is_refused_by_the_app() -> None:
     the whole claim of the default posture: the chain is closed by the app-owned
     gate even when nothing in front of it authenticates anything.
     """
-    status, _, body = _patch_config(TOKEN_LANE, "alice")
+    status, _, body = _operator_write(TOKEN_LANE, "alice")
     assert status == 401, (
         f"uncredentialed mutation was not refused by the app (got {status})\n"
         f"{body[:300]}\n{runtime_logs(TOKEN_LANE.container('alice'))}"
@@ -702,8 +722,8 @@ def test_token_login_unlocks_the_mutation(token_deployment: dict[str, Any]) -> N
     following ``/u/alice/?token=<secret>`` clears the app gate on that one GET
     (the exchange path), and the handler answers ``303`` while setting the
     session cookie. nginx forwards that cookie on the way back — ``token`` cuts
-    nothing — and the SAME ``PATCH`` that was refused above, now carrying the
-    cookie and this deployment's own ``Origin``, is accepted with ``200``. The
+    nothing — and the SAME write that was refused above, now carrying the
+    cookie and this deployment's own ``Origin``, reaches the route. The
     gate the browser had to pass is the app's, and the credential that opened it
     is the secret the deployment minted.
     """
@@ -718,8 +738,8 @@ def test_token_login_unlocks_the_mutation(token_deployment: dict[str, Any]) -> N
         f"token exchange issued no session cookie\n{runtime_logs(TOKEN_LANE.container('alice'))}"
     )
 
-    status, _, body = _patch_config(TOKEN_LANE, "alice", opener=client)
-    assert status == 200, (
+    status, _, body = _operator_write(TOKEN_LANE, "alice", opener=client)
+    assert _admitted(status, body), (
         f"cookie-authenticated mutation was not accepted (got {status})\n"
         f"{body[:300]}\n{runtime_logs(TOKEN_LANE.container('alice'))}"
     )
@@ -735,10 +755,10 @@ def test_open_navigation_reaches_a_credentialed_terminal() -> None:
     """O1: no token, no cookie, no header of our own — and the terminal is ours.
 
     Both halves matter. The navigation ``GET`` shows a person reaching the page
-    with nothing but a URL, which is the posture's promise. The ``PATCH`` — the
+    with nothing but a URL, which is the posture's promise. The write — the
     very request the ``token`` lane above is refused — shows the session that
     navigation landed in is genuinely CREDENTIALED rather than merely a public
-    page: an operator-only mutating route answered ``200``. The credential was
+    page: an operator-only mutating route answered for itself. The credential was
     never ours; nginx injected ``alice``'s operator secret on her location, which
     is the whole of what ``auth.method: none`` means.
     """
@@ -748,8 +768,8 @@ def test_open_navigation_reaches_a_credentialed_terminal() -> None:
         f"{body[:300]}\n{runtime_logs(OPEN_LANE.container('alice'))}"
     )
 
-    status, _, body = _patch_config(OPEN_LANE, "alice")
-    assert status == 200, (
+    status, _, body = _operator_write(OPEN_LANE, "alice")
+    assert _admitted(status, body), (
         f"the injected secret did not authenticate a mutating request (got {status})\n"
         f"{body[:300]}\n{runtime_logs(OPEN_LANE.container('alice'))}"
     )

@@ -149,7 +149,7 @@
 
       <!-- Control-system block: the control-target chip mounts here
            (control-target-chip.js) and sidebar-target.js dresses it as one
-           row and adds the health dot. -->
+           row and adds the programs' waiting write requests. -->
       <div class="sidebar-target" id="sidebar-target"></div>
 
       <!-- Command palette trigger: reads as a search field. Cmd/Ctrl+K,
@@ -338,7 +338,7 @@
   <div class="osprey-popover panel-add-menu" id="panel-add-menu" role="dialog" aria-label="Add panel" hidden></div>
 
   <!-- ☰ More (more-menu.js). Server-rendered so #more-settings — whose
-       data-drawer-trigger settings-warning-gate.js binds — is in the page
+       data-drawer-trigger settings.js binds — is in the page
        from the first paint. The theme families are built from
        theme-manager.js. -->
   <div class="osprey-popover more-menu" id="more-menu" role="menu" aria-label="More" hidden>
@@ -426,99 +426,12 @@
         <span class="drawer-icon">&#9881;</span>
         <span class="drawer-title">Settings</span>
       </div>
-      <div class="drawer-tabs">
-        <button class="drawer-tab active" data-tab="tab-behavior">Behavior</button>
-        <button class="drawer-tab" data-tab="tab-safety">Safety</button>
-        <button class="drawer-tab" data-tab="tab-review">Review</button>
-        <button class="drawer-tab" data-tab="tab-memory">Memory</button>
-        <!-- The Config tab is the one drawer tab a deployment can withdraw:
-             with web.config_panel.enabled false, /api/config and
-             /api/claude-setup refuse every verb with 403, and config-tab.js
-             REMOVES this button and #tab-config below once GET /api/panels
-             reports config_panel_enabled: false. Shipped in the markup and
-             taken away at boot, rather than rendered conditionally here: the
-             flag rides the panels payload the page already reads, so there is
-             one truth for it instead of a second server-render path. -->
-        <button class="drawer-tab" data-tab="tab-config">Config</button>
-      </div>
       <button class="drawer-close-btn">&times;</button>
     </div>
 
-    <!-- Each panel opens with a muted subtitle stating what the tab IS, in
-         mechanical terms (when its files load, what runs them) rather than in
-         terms of what the shipped files happen to say — the latter goes stale
-         the moment an operator edits one. Static markup, not JS-rendered, so
-         it survives each gallery clearing its own container on build. -->
-
-    <!-- Behavior Tab (gallery, populated by JS) -->
-    <div class="drawer-tab-panel active" id="tab-behavior">
-      <p class="drawer-tab-subtitle">Files the agent reads at the start of every session:
-        what it knows, and who it delegates to. Guidance it follows, not a limit enforced.</p>
-      <div id="behavior-gallery-section"></div>
-    </div>
-
-    <!-- Safety Tab (toggle bar + gallery + log viewer) -->
-    <div class="drawer-tab-panel" id="tab-safety">
-      <p class="drawer-tab-subtitle">Programs the runtime runs itself around every tool call.
-        A hook can block a call before it executes, independent of the agent's decision.</p>
-      <div id="safety-switch-section" hidden></div>
-      <div id="hook-debug-bar"></div>
-      <div id="safety-gallery-section"></div>
-      <div id="hook-debug-log-section"></div>
-    </div>
-
-    <!-- Review Tab (the code review section and its rules, rendered by
-         code-review-tab.js). Present whether review is on or off. -->
-    <div class="drawer-tab-panel" id="tab-review">
-      <p class="drawer-tab-subtitle">A second agent reads the agent's Python and notebook cells
-        before you are asked to approve them. A broken rule blocks the code; an unclear case is flagged.</p>
-      <div id="code-review-section"></div>
-    </div>
-
-    <!-- Memory Tab (native auto-memory gallery) -->
-    <div class="drawer-tab-panel" id="tab-memory">
-      <p class="drawer-tab-subtitle">Notes the agent writes for itself between sessions.</p>
-      <div id="memory-gallery-section"></div>
-    </div>
-
-    <!-- Config Tab (mini gallery + YAML form) -->
-    <div class="drawer-tab-panel" id="tab-config">
-      <p class="drawer-tab-subtitle">This deployment's own config.yml — connectors, approval
-        policy, service wiring. Saving restarts the session.</p>
-      <div id="config-gallery-section"></div>
-      <div id="config-form-section">
-        <div class="settings-mode-bar">
-          <button class="settings-mode-btn active" data-mode="form">Form</button>
-          <button class="settings-mode-btn" data-mode="raw">Raw YAML</button>
-        </div>
-        <div class="drawer-body" style="position: relative;">
-          <div id="settings-loading" class="settings-loading" style="display: none;"><div class="osprey-loading osprey-loading--compact osprey-state" role="status"><svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"></path></svg><p class="osprey-loading-text osprey-state-message">Loading the configuration</p><div class="osprey-loading-bar" aria-hidden="true"></div></div></div>
-          <div id="settings-error" class="settings-error" style="display: none;"></div>
-          <div id="settings-form-view">
-            <div id="settings-form" class="settings-form"></div>
-          </div>
-          <div id="settings-raw-view" class="settings-raw">
-            <textarea id="settings-raw-editor" spellcheck="false"></textarea>
-          </div>
-          <!-- Confirmation dialog overlay -->
-          <div class="settings-confirm-overlay">
-            <div class="settings-confirm-dialog">
-              <div class="settings-confirm-title">Apply Settings?</div>
-              <div class="settings-confirm-message">Applying settings will restart the terminal session. Any running processes will be terminated.</div>
-              <label class="settings-confirm-skip"><input type="checkbox" class="settings-confirm-skip-box"> Don't ask again</label>
-              <div class="settings-confirm-actions">
-                <button class="settings-cancel-btn">Cancel</button>
-                <button class="settings-confirm-btn">Apply &amp; Restart</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="settings-save-bar">
-          <span class="settings-status"></span>
-          <button class="settings-apply-btn">Apply Settings</button>
-        </div>
-      </div>
-    </div>
+    <!-- The settings page: the first screen and each section's detail,
+         drawn by settings-page/page.js. -->
+    <div class="settings-page" id="settings-page"></div>
   </osprey-drawer>
 
   <!-- The chrome's glyphs and key hints: a four-file graph that runs ahead of

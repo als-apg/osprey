@@ -1,7 +1,7 @@
 """The registry's page copy speaks OSPREY words only.
 
-Every label and meaning the settings registry carries -- page section labels,
-family labels and meanings, key labels -- is text a person reads on the
+Every label and meaning the settings registry carries -- page section labels
+and copy, family labels and meanings, key labels and groups -- is text a person reads on the
 settings page. None of it may name the assistant product the deployment runs
 on or its settings, spell a harness file path, a tool id or a config key: the
 page describes what a setting decides, never how the harness spells it.
@@ -16,7 +16,7 @@ forbidding the word itself would forbid plain English.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 import pytest
 
@@ -90,20 +90,39 @@ def packaged() -> Iterator[SettingsRegistry]:
         settings_registry.registry.cache_clear()
 
 
+def _copy_leaves(where: str, value: object) -> Iterator[tuple[str, str]]:
+    """Every text leaf of a section's copy; the names are lookup keys, never printed."""
+    if isinstance(value, str):
+        yield where, value
+    elif isinstance(value, Mapping):
+        for name, child in value.items():
+            yield from _copy_leaves(f"{where}.{name}", child)
+    else:
+        for index, child in enumerate(value):  # type: ignore[call-overload]
+            yield from _copy_leaves(f"{where}[{index}]", child)
+
+
 def _page_copy(reg: SettingsRegistry) -> Iterator[tuple[str, str]]:
     for section in reg.sections:
         yield f"page section {section.id} label", section.label
+        yield from _copy_leaves(f"page section {section.id} copy", section.copy)
     for family in reg.families:
         yield f"family {family.id} label", family.label
         yield f"family {family.id} meaning", family.meaning
     for dotted, row in reg.keys.items():
         if row.label is not None:
             yield f"key {dotted} label", row.label
+        if row.group is not None:
+            yield f"key {dotted} group", row.group
 
 
 def test_the_registry_carries_page_copy(packaged: SettingsRegistry) -> None:
     labelled = [where for where, _ in _page_copy(packaged) if where.startswith("key ")]
     assert labelled, "no key carries a label; the vocabulary check would hold nothing"
+    grouped = [where for where, _ in _page_copy(packaged) if where.endswith(" group")]
+    assert grouped, "no key carries a group; the vocabulary check would hold nothing"
+    copied = [where for where, _ in _page_copy(packaged) if " copy." in where]
+    assert copied, "no section carries copy; the vocabulary check would hold nothing"
 
 
 def test_no_page_copy_uses_forbidden_vocabulary(packaged: SettingsRegistry) -> None:

@@ -2,7 +2,7 @@ control_system.writes: asked
 web.panels:
   corrector-trim:
     label: Scaffold
-    url: http://127.0.0.1:10900
+    url: http://127.0.0.1:10901
     path: /
     health_endpoint: /health
     app: corrector-trim
@@ -58,6 +58,7 @@ apps:
         refused: The value was not written. Read the channel again and ask for a new approval.
 dispatch.denied_app_tools:
 - mcp__corrector-trim__set_channel
+- mcp__panel-builder__propose_panel
 settings.json:
   hooks:
     PreToolUse:
@@ -136,6 +137,6 @@ reach:
     resolves: true
     dial:
     - 127.0.0.1
-    - 10900
+    - 10901
   credentials_held:
   - CORRECTOR_TRIM_LAUNCH_TOKEN

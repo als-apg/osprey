@@ -730,7 +730,7 @@ Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
 A shell beside the agent reaches everything the container can, so the terminal
-counts as a deployment-editing surface, like the Config panel
+counts as a deployment-editing surface, like the agent's ``setup_patch`` tool
 (:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
 puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
 and the ``hello-world`` preset set it. The default is ``false``: the entry is
@@ -921,6 +921,11 @@ Each entry has a ``type`` and an optional ``label``:
 
 Left out, the page shows ``[{type: users}, {type: shared}]``. A section with no
 cards shows no heading.
+
+``modules.web_terminals.landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
+``signed_in`` only a signed-in browser sees the page, with the cards its
+sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
+``oidc`` (:ref:`multi-user-landing-signed-in`).
 
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
@@ -1756,11 +1761,10 @@ safety hooks, rules and skills, the limits and plan-device tables — and, insid
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
 ``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
-that decide who gets a shell, where the terminal listens and who reaches the
-deployment-editing surfaces (``web_terminal.*`` except its port,
+that decide who gets a shell, where the terminal listens, which login is the
+admin's and what the panels let through (``web_terminal.*`` except its port,
 ``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
-``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
-panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
+``web.allow_runtime_panels`` and each panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under
@@ -1779,8 +1783,8 @@ the surface that refused it.
    sets it (``change_by``), and ``agent_may_change`` — every key of a family
    with ``agent_may_change: false`` is in the protected set. Its
    ``page_sections:`` section orders the settings page that shows the
-   families. A key's own row may add the page control it is drawn with
-   (``type``, ``values``, ``label``) and, for a key the build works out,
+   families. A key's own row may add how its value is read and named on the
+   page (``type``, ``values``, ``label``) and, for a key the build works out,
    ``derived_from``, the phrase a refusal uses to name its origin. The
    manifest's header comment is the full field reference, and the loader
    refuses a malformed entry when it reads the file.

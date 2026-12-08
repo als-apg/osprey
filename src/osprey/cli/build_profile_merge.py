@@ -22,20 +22,13 @@ from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
     PROFILE_FILENAME,
-    RETIRED_LAYER_DIRS,
     TIERS_DIRNAME,
     USERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import (
-    configured_targets,
-    resolve_target,
-    tier_allows,
-    tier_writes,
-)
 
 from . import build_profile_document as _document
-from .build_profile_document import RENDER_KEYS, _read_profile_document, retired_write_origin
+from .build_profile_document import RENDER_KEYS, _read_profile_document
 from .build_profile_presets import (
     PRESET_ONLY_KEYS,
     _load_preset_raw,
@@ -598,91 +591,11 @@ def _resolve_extends(
     return merged
 
 
-def parsed_config_path(path: tuple[str, ...]) -> tuple[str, ...]:
-    """The ``config:`` path a spelling is read under once the document is parsed.
-
-    The parse point renames the retired write-posture leaves to
-    ``control_system.writes`` and the retired roster keys to their tier
-    spellings; every other path, and every key the parse drops, keeps its
-    spelling. The line reader (:func:`~osprey.cli.build_sources.profile_lines`)
-    maps each key it reads through this, so a leaf the parse renamed names the
-    line of the spelling it was renamed from.
-
-    Args:
-        path: A folded ``config:`` path, as segments.
-    """
-    from .build_profile_document import RETIRED_DEFAULT_TIER_KEY, RETIRED_TIER_KEY
-
-    if path and path[0] == _CONTROL_SYSTEM_SECTION and path[-1] == _document.RETIRED_WRITES_LEAF:
-        return (_CONTROL_SYSTEM_SECTION, _document.WRITES_KEY_LEAF)
-    if path[:2] == ("modules", "web_terminals"):
-        if path[-1] == RETIRED_DEFAULT_TIER_KEY:
-            return (*path[:-1], "default_tier")
-        if path[-1] == RETIRED_TIER_KEY and "roles" in path:
-            return (*path[:-1], "tier")
-    return path
-
-
 def _base_layer(document: dict[str, Any], path: Path, preset_path: Path | None) -> ProfileLayer:
     """The provenance layer of an ``extends`` base: a bundled preset by name, else its file."""
     if preset_path is not None:
         return ProfileLayer(document, preset=preset_path.stem)
     return ProfileLayer(document, path=path)
-
-
-def merge_layer_delta(
-    root_resolved: dict[str, Any],
-    delta: dict[str, Any],
-    *,
-    artifacts: set[str] | None = None,
-    shadow_candidates: set[str] | None = None,
-    provenance: ConfigProvenance | None = None,
-    provenance_layer: ProfileLayer | None = None,
-) -> dict[str, Any]:
-    """Merge a layer over its resolved root profile.
-
-    The implicit merge a ``tiers/<name>.yml`` file stands for: it carries
-    only what differs from the profile it lives under, so it is meaningless on
-    its own. The sequence mirrors one ``extends`` layer exactly — the delta's
-    ``exclude:`` is consumed first, then the delta wins key-by-key over the
-    root, then ``exclude:`` subtracts from the *merged* result — so a render
-    resolves identically whether it is spelled as a delta or as an ``extends``
-    child.
-
-    Args:
-        root_resolved: The root profile, already ``extends``-resolved.
-        delta: The render's own layer.
-        artifacts: Set collecting the delta's convention-artifact exclusions,
-            mutated in place. ``None`` skips recording.
-        shadow_candidates: Set collecting the delta's bare library-selection
-            exclusions, mutated in place. ``None`` skips recording.
-        provenance: Accumulator recording where each leaf of the result came
-            from. ``None`` skips recording.
-        provenance_layer: The delta's provenance layer, naming its file; an
-            in-memory delta (``derived:layer``) when not given. Read only with
-            *provenance*.
-
-    Returns:
-        A new merged dict; neither argument is mutated.
-    """
-    layers: tuple[ProfileLayer, ...] = ()
-    if provenance is not None:
-        layers = (provenance_layer or ProfileLayer(delta, step="layer"),)
-    delta = dict(delta)
-    exclude_value = delta.pop("exclude", None)
-    merged = _deep_merge(root_resolved, delta)
-    if provenance is not None:
-        provenance.merge(provenance.snapshot(root_resolved), merged, layers)
-    if exclude_value is not None:
-        _apply_exclude_recorded(
-            merged,
-            exclude_value,
-            artifacts=artifacts,
-            shadow_candidates=shadow_candidates,
-            provenance=provenance,
-            layers=layers,
-        )
-    return merged
 
 
 def _convention_dir(root_dir: Path, key: str) -> Path:
@@ -848,18 +761,14 @@ def _drop_config_path(config: dict[str, Any], parts: list[str]) -> dict[str, Any
     return result
 
 
-def _refuse_layer_spellings(
-    layer: dict[str, Any], layer_rel: str, kind: Any, *, legacy: bool
-) -> None:
+def _refuse_layer_spellings(layer: dict[str, Any], layer_rel: str, kind: Any) -> None:
     """Refuse what a login file may not say: subtraction, attachment, runtime, derived keys.
 
     A login adds by name, or owns its lists outright under ``lists: own``, so
     ``exclude:`` has no meaning in it. Attachment is a fact of the kind, set
-    by the resolver, so a file spelling it is either redundant or wrong. A
-    file in the retired layer directory (``legacy``) keeps ``exclude:`` and may restate the
-    attachment it gets anyway, but never contradict it. The container runtime
-    is a fact of the build, stated in the deployment's own profile and written
-    into every render of it, so no layer file, legacy or not, may spell it. A
+    by the resolver, so a file spelling it is either redundant or wrong. The
+    container runtime is a fact of the build, stated in the deployment's own
+    profile and written into every render of it, so no layer file may spell it. A
     ``config:`` key the build renders (:mod:`~osprey.cli.derived_keys`) is
     refused here, on the file's own block, so the refusal names this file
     rather than the merged render's ``profile.yml``.
@@ -868,7 +777,7 @@ def _refuse_layer_spellings(
         BuildProfileError: Naming the file and the offending key.
     """
     article = "an" if kind.value[0] in "aeiou" else "a"
-    if not legacy and "exclude" in layer:
+    if "exclude" in layer:
         raise BuildProfileError(
             f"{layer_rel} spells 'exclude:'. A {kind.value} cannot take anything away "
             f"from the deployment it belongs to: {article} {kind.value} adds by name; "
@@ -886,9 +795,7 @@ def _refuse_layer_spellings(
             f"{layer_rel} spells {_CONTAINER_RUNTIME!r}. The build sets the deployment's "
             f"runtime once; remove it from {layer_rel} and state it in {PROFILE_FILENAME}."
         )
-    for key, value, forced in spelled:
-        if legacy and value == forced:
-            continue
+    for key, _value, _forced in spelled:
         raise BuildProfileError(
             f"{layer_rel} spells {key!r}. Every {kind.value} render is attached to its "
             f"deployment: it runs no services and no web-terminal tier of its own, and "
@@ -899,16 +806,6 @@ def _refuse_layer_spellings(
     derived = derived_key_errors(layer.get("config"), layer_rel)
     if derived:
         raise BuildProfileError("Profile validation failed:\n  " + "\n  ".join(derived))
-
-
-def _strip_attachment(layer: dict[str, Any]) -> dict[str, Any]:
-    """A copy of ``layer`` without its (already checked) attachment spellings."""
-    stripped = {k: v for k, v in layer.items() if k not in dict(_ATTACHMENT_FACTS)}
-    if isinstance(stripped.get("config"), dict):
-        stripped["config"] = _drop_config_path(
-            stripped["config"], _WEB_TERMINALS_ENABLED.split(".")
-        )
-    return stripped
 
 
 def _attach(
@@ -1169,44 +1066,26 @@ def is_shared_login(host: dict[str, Any], layer_rel: str) -> bool:
     return PurePosixPath(layer_rel).stem in shared_login_names(host)
 
 
-def _judge_shared_posture(
-    login_config: dict[str, Any], login_rel: str, login_path: Path | None
-) -> None:
-    """Refuse a shared login that spells an arming tier word; warn about one that armed.
+def _judge_shared_posture(login_config: dict[str, Any], login_rel: str) -> None:
+    """Refuse a shared login that spells an arming tier word.
 
-    A login named by ``shared:`` is always ``never``. The tier key spelled
+    A login named by ``shared:`` is always ``never``: the tier key spelled
     ``asked`` or ``allowed`` in the file is refused, naming the login and
-    ``shared:``. One the parse point rewrote out of retired ``writes_enabled``
-    leaves (the origin :func:`~osprey.cli.build_profile_document.retired_write_origin`
-    recorded for the file) is warned about once and pinned ``never``: the
-    retired keys arm nothing on a shared login. A document handed in unparsed
-    is judged on its retired leaves the same way.
+    ``shared:``.
     """
     from osprey_connectors.types import WRITES_KEY
 
-    from .build_profile_document import retired_write_answer
-
     stem = PurePosixPath(login_rel).stem
-    rewritten = login_path is not None and retired_write_origin(login_path) is not None
     arming = next(
         (v for v in _document._tier_key_values(login_config) if v in _document._ARMING_WORDS),
         None,
     )
-    if arming is not None and not rewritten:
+    if arming is not None:
         raise BuildProfileError(
             f"{login_rel}: a login named by modules.web_terminals.shared cannot spell "
             f"`{WRITES_KEY}: {arming}` — everyone on the roster opens {stem!r}, so it is "
             f"always `{WRITES_KEY}: {_SHARED_WRITES}`. Give write access through a "
             f"person's login, or remove {stem!r} from shared:."
-        )
-    if arming is not None or retired_write_answer(login_config) == _document._ALLOWED:
-        _warn_once(
-            login_rel,
-            "shared-arms",
-            f"{login_rel}: the retired `writes_enabled` keys arm nothing on a login named "
-            f"by modules.web_terminals.shared, which is always `{WRITES_KEY}: "
-            f"{_SHARED_WRITES}`, so {stem!r} renders `{_SHARED_WRITES}`. Delete the retired "
-            "keys",
         )
 
 
@@ -1525,78 +1404,16 @@ def seal_recorded(
     return sealed
 
 
-# ── Today's write posture beside the tier's ─────────────────────────────────
-#
-# The retired posture leaves are rewritten to ``control_system.writes`` per
-# document (C-NORM), which is PR-3's per-layer rule. Today's reading was per
-# machine instead (``_retired_session_posture`` of the merged section), where a per-type
-# ``false`` overrides a flat ``true`` and a leaf on a type no configured target
-# reaches arms nothing. The two can differ on a merged render, and an operator
-# is told where they do (R2 CF-1 / BE-3, CC-2), once per render (BE-22).
-
-_ALLOWED = "allowed"
-_NEVER = "never"
-_REVALIDATE = "run `osprey init --revalidate`"
-_POSTURE_CHANGE = "posture-change"
-_WIDENING = "widening"
-_EMPTIED_BLOCK = "emptied-block"
-
-
-def _set_path(node: dict[str, Any], path: Sequence[str], value: Any) -> None:
-    """Set ``value`` at ``path`` beneath ``node``, creating mappings on the way."""
-    for part in path[:-1]:
-        if not isinstance(node.get(part), dict):
-            node[part] = {}
-        node = node[part]
-    node[path[-1]] = value
-
-
-def _retired_leaf_paths(origin: dict[str, Any]) -> dict[tuple[str, ...], Any]:
-    """Each leaf of a :func:`retired_write_origin` fragment, by its literal path.
-
-    The paths start at ``control_system``; a connector type is one segment,
-    dots and all, as a mapping spells it.
-    """
-    leaves: dict[tuple[str, ...], Any] = {}
-    if _document.RETIRED_WRITES_LEAF in origin:
-        leaves[(_CONTROL_SYSTEM_SECTION, _document.RETIRED_WRITES_LEAF)] = origin[
-            _document.RETIRED_WRITES_LEAF
-        ]
-    connector = origin.get("connector")
-    if isinstance(connector, dict):
-        for name, block in connector.items():
-            if isinstance(block, dict) and _document.RETIRED_WRITES_LEAF in block:
-                path = (
-                    _CONTROL_SYSTEM_SECTION,
-                    "connector",
-                    str(name),
-                    _document.RETIRED_WRITES_LEAF,
-                )
-                leaves[path] = block[_document.RETIRED_WRITES_LEAF]
-    return leaves
-
-
-def _rendered_control_system(
-    config: Any, retired: dict[tuple[str, ...], Any] | None = None
-) -> dict[str, Any]:
+def _rendered_control_system(config: Any) -> dict[str, Any]:
     """The ``control_system`` section the render writes from a merged ``config:`` mapping.
 
     Each key applied in order, split on its dots, as ``config_update_fields``
     applies it: a mapping value is assigned whole, and keys inside it are
     written literally. In memory, and only the control-system keys.
-
-    *retired* (leaf paths from :func:`_retired_leaf_paths`) reads the render
-    as it was before the normalizer removed those leaves: they are written
-    AHEAD of the config, so a later mapping assigned over a leaf's block
-    replaces it as it replaces the block's other keys. A mapping that still
-    holds the leaf's block is where the leaf was spelled (the normalizer
-    leaves the block in place), so the leaf is put back into it.
     """
     tree: dict[str, Any] = {}
     if not isinstance(config, dict):
         return {}
-    for path, leaf in (retired or {}).items():
-        _set_path(tree, path, copy.deepcopy(leaf))
     for key, value in config.items():
         if not isinstance(key, str):
             continue
@@ -1611,149 +1428,9 @@ def _rendered_control_system(
             if not isinstance(node, dict):
                 break
         else:
-            assigned = copy.deepcopy(value)
-            node[parts[-1]] = assigned
-            if isinstance(assigned, dict):
-                _reseat_retired(assigned, tuple(parts), retired or {})
+            node[parts[-1]] = copy.deepcopy(value)
     section = tree.get(_CONTROL_SYSTEM_SECTION)
     return section if isinstance(section, dict) else {}
-
-
-def _reseat_retired(
-    assigned: dict[str, Any], at: tuple[str, ...], retired: dict[tuple[str, ...], Any]
-) -> None:
-    """Put each retired leaf below *at* back into *assigned* when its block is there."""
-    for path, leaf in retired.items():
-        if len(path) <= len(at) or path[: len(at)] != at:
-            continue
-        block: Any = assigned
-        for part in path[len(at) : -1]:
-            block = block.get(part) if isinstance(block, dict) else None
-        if isinstance(block, dict):
-            block[path[-1]] = copy.deepcopy(leaf)
-
-
-def _machine(section: dict[str, Any], target: str) -> str:
-    try:
-        return f"`{target}` (`{resolve_target(section, target)}`)"
-    except ValueError:
-        return f"`{target}`"
-
-
-def _warn_once(dedupe: str, check: str, message: str) -> None:
-    key = (dedupe, check)
-    if key in _document._WARNED_RETIRED_KEYS:
-        return
-    _document._WARNED_RETIRED_KEYS.add(key)
-    _LOGGER.warning("%s; %s", message, _REVALIDATE)
-
-
-def judge_retired_posture(
-    config: Any,
-    origin_paths: Sequence[Path],
-    label: str,
-    dedupe: str,
-    *,
-    warn: bool = True,
-) -> None:
-    """Compare today's write posture of a merged render with its tier, and say where they differ.
-
-    Today's reading is what the retired leaves armed per target
-    (:func:`~.build_profile_document._retired_session_posture`) in the
-    rendered ``control_system`` section with the retired leaves the normalizer removed along the chain
-    (:func:`~.build_profile_document.retired_write_origin` of each of
-    *origin_paths*, later over earlier) put back as the render applies them
-    (:func:`_rendered_control_system`), so a block a later layer's mapping
-    replaced keeps no leaf of it: ``allowed`` when it arms
-    at least one configured target, else ``never``. The new reading is
-    ``tier_writes`` of the rendered section. A render with no retired origin
-    on its chain is skipped.
-
-    * A machine configured today only because a retired leaf was its block's
-      one key is no longer configured once the leaf is gone: refused when
-      today's reading armed it, warned about when it did not (a shipped
-      previous-release tier spells an unarmed ``epics`` leaf on deployments
-      that configure no EPICS machine, and those keep building for the
-      release window).
-    * A difference warns "was <today>, now <tier>". Today's reading has two
-      words, so an arming tier word agrees with today's ``allowed``: the
-      question is whether the render arms, not how it spells that.
-    * A tier word that arms (``asked`` or ``allowed``) over a today that armed,
-      but only partly armed its configured machines, warns, naming the tier
-      word and the machines that become armable.
-
-    Each warning is logged once per *dedupe* key, and never with *warn* off.
-
-    Args:
-        config: The merged render's ``config:`` mapping.
-        origin_paths: The chain's files, base first, the layer last.
-        label: How to name the render in messages.
-        dedupe: The render's resolved path, keying the once-only warnings.
-        warn: Whether to log the warnings (the refusal is raised either way).
-
-    Raises:
-        BuildProfileError: When a retired leaf that armed a configured machine
-            was the only key of its connector block.
-    """
-    origins = [o for o in (retired_write_origin(p) for p in origin_paths) if o]
-    if not origins:
-        return
-    section = _rendered_control_system(config)
-    tier = tier_writes(section)
-    retired: dict[tuple[str, ...], Any] = {}
-    for origin in origins:
-        retired.update(_retired_leaf_paths(origin))
-    today_section = {
-        k: v
-        for k, v in _rendered_control_system(config, retired).items()
-        if k != _document.WRITES_KEY_LEAF
-    }
-
-    configured_now = configured_targets(section)
-    lost = [t for t in configured_targets(today_section) if t not in configured_now]
-    for machine in lost:
-        connector_type = resolve_target(today_section, machine)
-        emptied = (
-            f"{label}: the `{_CONTROL_SYSTEM_SECTION}.connector.{connector_type}` block holds only "
-            f"the retired `{_document.RETIRED_WRITES_LEAF}` leaf, so without it the "
-            f"{_machine(today_section, machine)} machine is no longer configured. Set the "
-            f"block's connection keys in {PROFILE_FILENAME}, the deployment's to state, or "
-            "delete the block"
-        )
-        if _document._retired_target_armed(today_section, machine):
-            raise BuildProfileError(f"{emptied}.")
-        if warn:
-            _warn_once(dedupe, f"{_EMPTIED_BLOCK}:{connector_type}", emptied)
-    if not warn:
-        return
-
-    armed = [
-        target for target, on in _document._retired_session_posture(today_section).items() if on
-    ]
-    today = _ALLOWED if armed else _NEVER
-    arms = tier_allows(section)
-    if bool(armed) != arms:
-        _warn_once(
-            dedupe,
-            _POSTURE_CHANGE,
-            f"{label}: write posture was {today}, now {tier}. The retired `writes_enabled` "
-            f"keys read per machine (armed today: "
-            f"{', '.join(_machine(today_section, t) for t in armed) or 'none'}); "
-            f"`{_CONTROL_SYSTEM_SECTION}.writes` reads `{tier}` for every machine. State "
-            f"`{_CONTROL_SYSTEM_SECTION}.writes` explicitly",
-        )
-        return
-    if arms:
-        armable = [t for t in configured_now if t not in armed]
-        if armable:
-            _warn_once(
-                dedupe,
-                _WIDENING,
-                f"{label}: `{_CONTROL_SYSTEM_SECTION}.writes: {tier}` lets a session write to "
-                f"every configured machine; today only "
-                f"{', '.join(_machine(today_section, t) for t in armed)} was armed, so "
-                f"{', '.join(_machine(today_section, t) for t in armable)} become armable",
-            )
 
 
 def _refuse_root_lists(resolved: dict[str, Any], where: str) -> None:
@@ -1819,6 +1496,20 @@ def _refuse_login_image_platform(layer: dict[str, Any], layer_rel: str) -> None:
         )
 
 
+def _is_retired_spelling(dotted: str, value: Any, source: str) -> bool:
+    """Whether the parse point refuses ``dotted: value`` as a retired spelling.
+
+    The parse point (:func:`refuse_retired_spellings`) is the one owner of
+    retired keys; a check that judges current keys asks it rather than keeping
+    a list of its own.
+    """
+    try:
+        _document.refuse_retired_spellings({"config": {dotted: value}}, source)
+    except _document.RetiredSpellingError:
+        return True
+    return False
+
+
 def _refuse_login_deployment_keys(
     layer: dict[str, Any], layer_rel: str, layer_path: Path | None
 ) -> None:
@@ -1826,10 +1517,9 @@ def _refuse_login_deployment_keys(
 
     A path that is a manifest key, or lies below one, and that the settings
     registry scopes to the deployment is refused, naming the file and, when the
-    file is at hand, the line. A retired spelling is judged as the key the
-    parse reads it under. A path under no manifest key keeps the login's say,
-    and so does an empty mapping: a retired spelling the reader rewrote leaves
-    one behind, and it states nothing.
+    file is at hand, the line. A path under no manifest key keeps the login's
+    say, and so does an empty mapping, which states nothing. A retired spelling
+    is not judged here: the parse point owns it (:func:`_is_retired_spelling`).
     """
     from osprey.settings_registry import Scope, registry
 
@@ -1839,10 +1529,11 @@ def _refuse_login_deployment_keys(
     for dotted, value in config_leaves(layer.get("config")).items():
         if isinstance(value, dict):
             continue
-        segments = parsed_config_path(tuple(dotted.split(".")))
+        segments = tuple(dotted.split("."))
         if (
             not settings.is_keyed(segments)
             or settings.scope_of_path(segments) is not Scope.DEPLOYMENT
+            or _is_retired_spelling(dotted, value, layer_rel)
         ):
             continue
         where = layer_rel
@@ -1931,12 +1622,7 @@ def render_document(
     layer: dict[str, Any],
     layer_rel: str,
     *,
-    legacy: bool = False,
-    artifacts: set[str] | None = None,
-    shadow_candidates: set[str] | None = None,
-    host_chain: Sequence[Path] = (),
     layer_path: Path | None = None,
-    warn: bool = True,
     provenance: ConfigProvenance | None = None,
     person: PersonDocument | None = None,
 ) -> dict[str, Any]:
@@ -1946,9 +1632,6 @@ def render_document(
     each read a render's privileges off this document, so none of them can
     judge a narrow or shared login as a plain merge it never is.
 
-    * ``legacy`` — a file in the retired layer directory keeps its old
-      meaning, ``exclude:`` included, for as long as it is still read
-      (``osprey init --revalidate`` rewrites it into ``tiers/``);
     * a ``lists: own`` login is composed from the host and its file
       (:func:`compose_own_render`);
     * every other login is merged over the host, a ``model: null`` dropped
@@ -1956,28 +1639,19 @@ def render_document(
     * a *person* bound to the login is then merged over the result
       (:func:`merge_person`): their settings win, their skills only add.
 
-    Every login outside the retired directory, and every shared one, is then
-    sealed (:func:`seal_login_render`), so it keeps its host's guards. A login the
-    host's ``modules.web_terminals.shared`` names is judged first
-    (:func:`_judge_shared_posture`) and its seal also pins it read-only:
-    everyone on the roster opens it, so it never writes or edits the
-    deployment. Every other login is judged on its retired posture leaves
-    (:func:`judge_retired_posture`).
+    Every login is then sealed (:func:`seal_login_render`), so it keeps its
+    host's guards. A login the host's ``modules.web_terminals.shared`` names is
+    judged first (:func:`_judge_shared_posture`) and its seal also pins it
+    read-only: everyone on the roster opens it, so it never writes or edits the
+    deployment.
 
     Args:
         host_resolved: The host's resolved root profile.
         layer: The login's document, unresolved.
         layer_rel: The login's repo-relative label, for messages; its stem is
             the name ``shared:`` lists.
-        legacy: Whether the layer sits in the retired layer directory.
-        artifacts: Passed to :func:`merge_layer_delta` for a legacy layer.
-        shadow_candidates: Passed to :func:`merge_layer_delta` for a legacy layer.
-        host_chain: The host's ``extends`` chain as resolved paths, base first.
-            With *layer_path*, where the retired posture leaves each document
-            spelled are looked up (:func:`judge_retired_posture`); a caller
-            holding no files passes neither, and the check is skipped.
-        layer_path: The layer's file.
-        warn: Whether :func:`judge_retired_posture` logs its warnings.
+        layer_path: The layer's file, where a refusal looks up the line it
+            names; ``None`` names the label alone.
         provenance: Accumulator, already holding the host's sources, that
             records the login's merge or composition, the person's merge and
             the seal. ``None`` skips recording.
@@ -1991,9 +1665,8 @@ def render_document(
         BuildProfileError: If a shared login spells ``control_system.writes:
             allowed`` or its sealed render could still write or edit the
             deployment, if a login selects an application the deployment does
-            not list, if a login sets a configuration key the deployment
-            decides, or if an armed machine's connector block held only a
-            retired posture leaf.
+            not list, or if a login sets a configuration key the deployment
+            decides.
     """
     seal = RenderSeal.of(host_resolved, layer_rel)
     shared = seal.shared
@@ -2005,52 +1678,29 @@ def render_document(
             return ProfileLayer(document, path=layer_path)
         return ProfileLayer(document, step="login")
 
-    if legacy:
-        stripped = _strip_attachment(layer)
-        rendered = merge_layer_delta(
+    _refuse_unlisted_selection(host_resolved, layer, layer_rel)
+    _refuse_login_image_platform(layer, layer_rel)
+    _refuse_login_deployment_keys(layer, layer_rel, layer_path)
+    if layer.get(LISTS_KEY) == LISTS_OWN:
+        rendered = compose_own_render(
             host_resolved,
-            stripped,
-            artifacts=artifacts,
-            shadow_candidates=shadow_candidates,
+            layer,
+            shared=shared,
             provenance=provenance,
-            provenance_layer=login_layer(stripped),
+            provenance_layer=login_layer(layer),
         )
     else:
-        _refuse_unlisted_selection(host_resolved, layer, layer_rel)
-        _refuse_login_image_platform(layer, layer_rel)
-        _refuse_login_deployment_keys(layer, layer_rel, layer_path)
-        if layer.get(LISTS_KEY) == LISTS_OWN:
-            rendered = compose_own_render(
-                host_resolved,
-                layer,
-                shared=shared,
-                provenance=provenance,
-                provenance_layer=login_layer(layer),
-            )
-        else:
-            login = _without_null_model(layer)
-            rendered = _deep_merge(host_resolved, login)
-            merged_layer = login_layer(login)
-            if provenance is not None and merged_layer is not None:
-                provenance.merge(provenance.snapshot(host_resolved), rendered, (merged_layer,))
+        login = _without_null_model(layer)
+        rendered = _deep_merge(host_resolved, login)
+        merged_layer = login_layer(login)
+        if provenance is not None and merged_layer is not None:
+            provenance.merge(provenance.snapshot(host_resolved), rendered, (merged_layer,))
     if person is not None:
         rendered = merge_person(rendered, person, provenance)
     if shared:
         login_config = layer.get("config")
-        _judge_shared_posture(
-            login_config if isinstance(login_config, dict) else {}, layer_rel, layer_path
-        )
-    if shared or not legacy:
-        rendered = seal_recorded(rendered, seal, provenance)
-    if not shared:
-        origin_paths = [*host_chain, *([layer_path] if layer_path is not None else [])]
-        judge_retired_posture(
-            rendered.get("config"),
-            origin_paths,
-            layer_rel,
-            str(Path(layer_path).resolve()) if layer_path is not None else layer_rel,
-            warn=warn,
-        )
+        _judge_shared_posture(login_config if isinstance(login_config, dict) else {}, layer_rel)
+    rendered = seal_recorded(rendered, seal, provenance)
     # The per-render keys are the card's, read from the file by the render
     # projection; no profile field holds them, so the document they are parsed
     # into does not carry them.
@@ -2128,8 +1778,7 @@ def resolve_profile_document(
             document a build already loaded — without it every build reports
             each one twice, and a warning that repeats is one people learn to
             skip. The loader is the user-facing surface, so it keeps the
-            warnings. The same flag gates the write-posture warnings of
-            :func:`judge_retired_posture`.
+            warnings.
         root_overlays: Host-variant overlays, already read. They lay over the
             DEPLOYMENT — the root ``profile.yml`` — before its ``extends`` is
             resolved: over ``raw`` when it is the root, over the root beside
@@ -2160,10 +1809,7 @@ def resolve_profile_document(
     """
     root_dir, kind = resolve_profile_root(profile_path)
     is_layer = bool(kind)
-    if person is not None and (
-        kind is not ProfileKind.TIER
-        or Path(profile_path).resolve().parent.name in RETIRED_LAYER_DIRS
-    ):
+    if person is not None and kind is not ProfileKind.TIER:
         raise BuildProfileError(
             f"{person.label} is rendered over an access level, a file in "
             f"{TIERS_DIRNAME}/, and {profile_path} is not one."
@@ -2216,11 +1862,10 @@ def resolve_profile_document(
         layers = root_layers(normalized, profile_path)
         for overlay in root_overlays:
             normalized = _deep_merge(normalized, overlay)
-        chain: list[Path] = []
         resolved = _resolve_extends(
             normalized,
             profile_path,
-            chain,
+            [],
             artifacts=artifacts,
             shadow_candidates=shadowed,
             preset_lineage=lineage,
@@ -2228,19 +1873,11 @@ def resolve_profile_document(
             provenance=provenance,
             provenance_layers=layers,
         )
-        judge_retired_posture(
-            resolved.get("config"),
-            chain[::-1],
-            str(profile_path),
-            str(Path(profile_path).resolve()),
-            warn=warn,
-        )
         _refuse_root_lists(resolved, str(profile_path))
         return finish(resolved, False)
 
     layer_dir = Path(profile_path).resolve().parent.name
     layer_rel = f"{layer_dir}/{Path(profile_path).name}"
-    retired_tier = layer_dir in RETIRED_LAYER_DIRS
 
     if "extends" in normalized:
         raise BuildProfileError(
@@ -2266,7 +1903,7 @@ def resolve_profile_document(
             ),
         )
 
-    _refuse_layer_spellings(normalized, layer_rel, kind, legacy=retired_tier)
+    _refuse_layer_spellings(normalized, layer_rel, kind)
 
     root_path = root_dir / PROFILE_FILENAME
     root_raw = _read_profile_document(root_path)
@@ -2275,11 +1912,10 @@ def resolve_profile_document(
     host_layers = root_layers(root_raw, root_path)
     for overlay in root_overlays:
         root_raw = _deep_merge(root_raw, overlay)
-    host_chain: list[Path] = []
     root_resolved = _resolve_extends(
         dict(root_raw),
         root_path,
-        host_chain,
+        [],
         artifacts=artifacts,
         shadow_candidates=shadowed,
         preset_lineage=lineage,
@@ -2293,12 +1929,11 @@ def resolve_profile_document(
     # A served-model list on a target the deployment's container serves is the
     # more specific stop, so it is reported ahead of the scope refusal the same
     # file earns when it also moves itself onto that target.
-    if not retired_tier:
-        served_error = render_served_models_error(
-            normalized, _deep_merge(root_resolved, normalized), layer_rel
-        )
-        if served_error is not None:
-            raise served_error
+    served_error = render_served_models_error(
+        normalized, _deep_merge(root_resolved, normalized), layer_rel
+    )
+    if served_error is not None:
+        raise served_error
     # The delta goes into the merge unresolved on purpose: it carries no
     # ``extends:`` of its own (rejected above), and _resolve_extends would
     # consume its ``exclude:`` against its own layer instead of against the
@@ -2308,12 +1943,7 @@ def resolve_profile_document(
             root_resolved,
             normalized,
             layer_rel,
-            legacy=retired_tier,
-            artifacts=artifacts,
-            shadow_candidates=shadowed,
-            host_chain=host_chain[::-1],
             layer_path=Path(profile_path),
-            warn=warn,
             provenance=provenance,
             person=person,
         ),
@@ -2322,10 +1952,7 @@ def resolve_profile_document(
     served_error = render_served_models_error(normalized, merged, layer_rel)
     if served_error is not None:
         raise served_error
-    seal = RenderSeal.of(root_resolved, layer_rel)
-    if retired_tier and not seal.shared:
-        return finish(merged, True)
-    return finish(merged, True, seal)
+    return finish(merged, True, RenderSeal.of(root_resolved, layer_rel))
 
 
 # ---------------------------------------------------------------------------
@@ -3160,19 +2787,13 @@ def refuse_inputs_outside_repository(document: ResolvedProfileDocument) -> None:
 def layer_fold_label(layer: Path) -> str:
     """The label a layer file folds under, named by its directory.
 
-    By directory rather than by kind, so a file in a retired layer directory
-    keeps the label it always folded under (:data:`~osprey.cli.build_profile_document.RETIRED_TIER_KEY`)
-    — a repo that has not moved its files into ``tiers/`` keeps its hash —
-    while ``tiers/`` files fold as ``tier``.
+    ``tiers/`` files fold as ``tier``.
 
     Strict: *layer* must be a layer file, one :func:`~osprey.cli.profile_root.layer_files`
     lists. A path in any other directory raises :class:`KeyError` rather than
     folding under a label it was never given.
     """
-    from .build_profile_document import RETIRED_TIER_KEY
-
-    name = layer.parent.name
-    return RETIRED_TIER_KEY if name in RETIRED_LAYER_DIRS else LAYER_DIR_KINDS[name]
+    return LAYER_DIR_KINDS[layer.parent.name]
 
 
 def _hash_resolved_profile(

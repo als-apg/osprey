@@ -724,7 +724,6 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {"web_terminals": web_terminals},
     }

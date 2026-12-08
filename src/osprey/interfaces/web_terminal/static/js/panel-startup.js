@@ -7,8 +7,6 @@
  * fetch (null) leaves each in its own fallback.
  */
 
-import { applyConfigTabGate, applyConfigUnreadableNotice } from './config-tab.js';
-import { applyScaffoldWriteGate } from './scaffold/write-gate.js';
 import { applyLoginNudge } from './login-nudge.js';
 import { applyTourConfig } from './tour.js';
 import { setFacts } from './first-contact.js';
@@ -32,16 +30,6 @@ import { revealShell, settledWithin } from './shell-reveal.js';
  * @returns {Promise<void>} settles once the page is revealed and marked
  */
 export function finishStartup(panelConfig, arranged = []) {
-  // The settings drawer's Config tab, withdrawn where the deployment gated its
-  // server surface off (web.config_panel.enabled); when an unreadable config
-  // file closed the panel, a drawer notice names that file.
-  applyConfigTabGate(panelConfig);
-  applyConfigUnreadableNotice(panelConfig);
-
-  // Whether the Scaffold gallery may write (web.scaffold_gallery.write_enabled).
-  // The gallery renders lazily and reads the posture back at render time.
-  applyScaffoldWriteGate(panelConfig);
-
   // The onboarding tour's invite policy and capability list; a failed fetch
   // leaves the tour on-demand only.
   applyTourConfig(panelConfig);

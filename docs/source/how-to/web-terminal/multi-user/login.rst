@@ -603,7 +603,7 @@ build verbs that run it:
 
 - **A deployment-editing card cannot be shared**
   (``web_terminals.shared_card_privileged``). A tier holding the setup
-  tool or the Config panel was lifted for named people behind their own
+  tool or the raw terminal was lifted for named people behind their own
   cards; any set wider than ``[self]`` would hand it to people it was never
   lifted for.
 - **A principal OSPREY does not recognise is an error, never a wider card**
@@ -715,6 +715,42 @@ password`` or ``oidc``. Under any other method ``osprey build`` refuses it as
 ``web_terminals.landing_names_hidden_without_sign_in``. Under ``token`` each
 person opens their terminal with ``osprey users login-url <name>`` and returns
 through their card. Under ``none`` the card is the only way in.
+
+
+.. _multi-user-landing-signed-in:
+
+Put the landing page behind sign-in
+===================================
+
+.. code-block:: yaml
+
+   config:
+     modules.web_terminals:
+       landing:
+         visibility: signed_in
+
+The landing page then shows nothing to a browser that has not signed in. The
+deployment's address sends it to the sign-in described in
+:ref:`multi-user-own-terminal-entry` and back to the landing page afterwards.
+There it sees every card, and the cards its sign-in did not open are grayed out
+and marked "locked". A locked card keeps its link: the mark is a hint, and the
+login wall still decides who opens what.
+
+With the page behind sign-in, nothing else at the address says who is on the
+roster either:
+
+- A card's own login link (``/auth/login?user=<name>``) goes to the same
+  sign-in, whatever name it carries.
+- A terminal address for a name on no card answers exactly as a real card's
+  does without a session.
+
+After logging out of every card, the address shows a single "Sign in" button
+instead of signing the person straight back in. With a provider that keeps its
+own session, an automatic redirect would undo the logout.
+
+``visibility: public`` is the default. ``signed_in`` needs ``auth.method:
+password`` or ``oidc``. Under any other method ``osprey build`` refuses it as
+``web_terminals.landing_signed_in_without_sign_in``.
 
 
 .. _multi-user-control-identity:

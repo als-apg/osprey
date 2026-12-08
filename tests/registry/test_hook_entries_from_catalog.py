@@ -53,9 +53,8 @@ def test_hook_entry_matches_pinned_literal(name: str) -> None:
 
 
 def test_hook_presets_keys_and_entries_unchanged() -> None:
-    assert list(mcp.HOOK_PRESETS) == ["approval", "writes_check", "limits"]
+    assert list(mcp.HOOK_PRESETS) == ["approval", "limits"]
     assert mcp.HOOK_PRESETS["approval"] is mcp._APPROVAL
-    assert mcp.HOOK_PRESETS["writes_check"] is mcp._WRITES_CHECK
     assert mcp.HOOK_PRESETS["limits"] is mcp._LIMITS
 
 

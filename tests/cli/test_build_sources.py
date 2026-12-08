@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.cli.build_profile_document import RetiredSpellingError
 from osprey.cli.build_profile_load import load_profile_document
 from osprey.cli.build_profile_merge import resolve_profile_document
 from osprey.cli.build_profile_resolve import resolve_build_document, write_back_cli_overrides
@@ -99,7 +100,7 @@ def test_dotted_nested_and_mixed_spellings_fold_to_one_dotted_key() -> None:
     }
 
 
-def test_a_retired_spelling_is_read_under_the_key_the_parse_rewrites_it_to() -> None:
+def test_a_retired_spelling_is_read_under_its_own_key_only() -> None:
     lines = profile_lines(
         "config:\n"
         "  control_system:\n"
@@ -107,20 +108,22 @@ def test_a_retired_spelling_is_read_under_the_key_the_parse_rewrites_it_to() -> 
         "  modules.web_terminals.default_persona: ops\n"  # retired-spelling
     )
 
-    assert lines.keys[_WRITES] == 3
-    assert lines.keys["modules.web_terminals.default_tier"] == 4
+    assert lines.keys["control_system.writes_enabled"] == 3
+    assert lines.keys["modules.web_terminals.default_persona"] == 4  # retired-spelling
+    assert _WRITES not in lines.keys
+    assert "modules.web_terminals.default_tier" not in lines.keys
 
 
-def test_a_retired_write_leaf_in_a_profile_names_its_own_line(tmp_path: Path) -> None:
+def test_a_retired_write_leaf_in_a_profile_is_refused_before_anything_is_recorded(
+    tmp_path: Path,
+) -> None:
     profile = _write(
         tmp_path / "profile.yml",
         "name: Facility\nconfig:\n  control_system:\n    writes_enabled: true\n",
     )
 
-    loaded = load_profile_document(profile, track_provenance=True)
-
-    assert loaded.document.raw["config"]["control_system"]["writes"] == "allowed"
-    assert _sources(loaded).sources(_WRITES) == ["profile.yml:4"]
+    with pytest.raises(RetiredSpellingError, match="control_system.writes_enabled"):
+        load_profile_document(profile, track_provenance=True)
 
 
 # ── nothing asked, nothing recorded ──────────────────────────────────────────

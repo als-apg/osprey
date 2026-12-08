@@ -49,21 +49,18 @@ BASE: dict[str, Any] = {
             "type": "enum",
             "values": ["never", "always"],
             "label": "Writes",
-            "form_control": True,
         },
         "approval": {"default": "n/a", "type": "map", "label": "Approval settings"},
         "approval.enabled": {
             "default": True,
             "type": "bool",
             "label": "Approval",
-            "form_control": True,
         },
         "approval.tools": {
             "default": {},
             "type": "map",
             "label": "Per-tool policy",
             "item": {"type": "enum", "values": ["ask", "allow"]},
-            "form_control": True,
         },
         "approval.tools.<tool>": {
             "default": "ask",
@@ -88,7 +85,6 @@ BASE: dict[str, Any] = {
             "type": "enum",
             "values": ["low", "high"],
             "label": "Effort",
-            "form_control": True,
         },
     },
     "page_sections": [
@@ -145,7 +141,6 @@ def test_records_are_typed(tmp_path: Path) -> None:
     assert writes.type is ValueType.ENUM
     assert writes.values == ("never", "always")
     assert writes.label == "Writes"
-    assert writes.form_control is True
     assert writes.raw["default"] == "never"
     assert reg.keys["simulation.state_dir"].runtime_write is True
     assert reg.keys["hooks.timeout"].type is None
@@ -168,6 +163,39 @@ def test_records_are_read_only(tmp_path: Path) -> None:
         reg.keys["hooks"].raw["default"] = 1  # type: ignore[index]
     with pytest.raises(AttributeError):
         reg.families[0].label = "other"  # type: ignore[misc]
+
+
+def test_page_fields_are_typed(tmp_path: Path) -> None:
+    document = copy.deepcopy(BASE)
+    document["keys"]["approval.tools.<tool>"]["group"] = "Logbook"
+    document["keys"]["hooks.timeout"]["secret"] = True
+    document["page_sections"][0].update(
+        provisional=True,
+        copy={
+            "asks": "Asks me first",
+            "intro": ["The write switch decides first.", "Approval is per action."],
+            "empty": {"optional": "no channel has a limit", "exclusive": "every write refused"},
+        },
+    )
+    reg = _load(tmp_path, document)
+    assert reg.keys["approval.tools.<tool>"].group == "Logbook"
+    assert reg.keys["hooks.timeout"].secret is True
+    assert reg.keys["control_system.writes"].secret is False
+    assert reg.keys["control_system.writes"].group is None
+    permissions, assistant = reg.sections
+    assert permissions.provisional is True
+    assert permissions.copy["asks"] == "Asks me first"
+    assert permissions.copy["intro"] == (
+        "The write switch decides first.",
+        "Approval is per action.",
+    )
+    assert permissions.copy["empty"]["exclusive"] == "every write refused"
+    assert assistant.provisional is False
+    assert dict(assistant.copy) == {}
+    with pytest.raises(TypeError):
+        permissions.copy["asks"] = "x"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        permissions.copy["empty"]["optional"] = "x"  # type: ignore[index]
 
 
 # --- family grammar ---------------------------------------------------------
@@ -249,19 +277,6 @@ def test_derived_key_phrases(tmp_path: Path) -> None:
     assert dict(_load(tmp_path).derived_key_phrases()) == {
         "project_name": "the top-level `project_name:` field sets it"
     }
-
-
-def test_field_types(tmp_path: Path) -> None:
-    reg = _load(tmp_path)
-    assert reg.field_types(["approval", "control_system"]) == {
-        "control_system.writes": {"type": "enum", "values": ["never", "always"]},
-        "approval.enabled": {"type": "bool"},
-        "approval.tools": {"type": "map", "item": {"type": "enum", "values": ["ask", "allow"]}},
-    }
-    assert reg.field_types(["claude_code"]) == {
-        "claude_code.effort": {"type": "enum", "values": ["low", "high"]}
-    }
-    assert reg.field_types(["claude"]) == {}  # whole first segment only
 
 
 # --- packaged registry ------------------------------------------------------
@@ -388,11 +403,6 @@ REFUSALS = [
         id="page-shown-key-without-type",
     ),
     pytest.param(
-        _set(["keys", "hooks.timeout", "form_control"], True),
-        ["key 'hooks.timeout'", "form_control needs a type"],
-        id="form-control-without-type",
-    ),
-    pytest.param(
         _set(["setting_families", "identity", "keys"], ["project_name", "hooks.*"]),
         ["key 'hooks.timeout'", "tie between families", "guards (hooks.*)", "identity (hooks.*)"],
         id="tie",
@@ -499,6 +509,44 @@ REFUSALS = [
         _set(["keys", "hooks.timeout"], "five"),
         ["key 'hooks.timeout'", "row must be a mapping"],
         id="row-not-a-mapping",
+    ),
+    pytest.param(
+        _set(["keys", "hooks.timeout", "secret"], "yes"),
+        ["key 'hooks.timeout'", "secret must be true or false"],
+        id="secret-not-a-bool",
+    ),
+    pytest.param(
+        _set(["keys", "control_system.writes", "group"], " "),
+        ["key 'control_system.writes'", "group must be a non-empty string"],
+        id="empty-group",
+    ),
+    pytest.param(
+        _set(["keys", "hooks.timeout", "group"], "Guards"),
+        ["key 'hooks.timeout'", "group needs a label"],
+        id="group-without-label",
+    ),
+    pytest.param(
+        _set(["page_sections"], [{"id": "permissions", "label": "P", "provisional": "yes"}]),
+        ["page section 'permissions'", "provisional must be true or false"],
+        id="provisional-not-a-bool",
+    ),
+    pytest.param(
+        _set(["page_sections"], [{"id": "permissions", "label": "P", "copy": "Asks"}]),
+        ["page section 'permissions'", "copy must be a map"],
+        id="copy-not-a-map",
+    ),
+    pytest.param(
+        _set(
+            ["page_sections"],
+            [{"id": "permissions", "label": "P", "copy": {"modes": {"optional": ""}}}],
+        ),
+        ["page section 'permissions' copy.modes.optional", "must be non-empty text"],
+        id="copy-empty-leaf",
+    ),
+    pytest.param(
+        _set(["page_sections"], [{"id": "permissions", "label": "P", "copy": {"limit": 5}}]),
+        ["page section 'permissions' copy.limit", "must be non-empty text"],
+        id="copy-not-text",
     ),
 ]
 

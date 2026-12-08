@@ -6,10 +6,9 @@ person whose watchdog an admin turned off can see that it is off and who did it,
 plus ``can_change`` for whether this terminal may move them.
 
 ``POST /api/safety-switches/{name}`` moves one, and only on the admin tier. The
-admin tier is the render that may change the configuration the other tiers run
-under, and on a running terminal that is ``web.config_panel.enabled``; the
-handler calls the Config panel's own gate first, as the audit route does, so
-there is one switch and one wording. Neither route is in ``PANEL_TIER_ROUTES``,
+admin tier is the login ``web.config_panel.enabled`` marks; the handler calls
+the admin gate (:mod:`osprey.interfaces.web_terminal.routes.admin_gate`) first,
+as the audit route does, so there is one switch and one wording. Neither route is in ``PANEL_TIER_ROUTES``,
 so the panel token an agent holds reaches neither: an agent can never turn off
 what watches it.
 
@@ -35,7 +34,7 @@ from osprey.interfaces.common_middleware import (
     OWNER_STATE_KEY,
     forwarded_identity,
 )
-from osprey.interfaces.web_terminal.routes.config import _require_config_panel
+from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey.interfaces.web_terminal.safety_switches import switches_of
 from osprey_connectors.identity import acting_identity
 

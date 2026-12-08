@@ -1,0 +1,485 @@
+"""The one reader of the running render, for the settings page.
+
+:func:`read_render` reads everything the page shows from the render directory
+the server runs against, and from nothing else: the deployment's source tree
+(``profile.yml``, ``users/``, ``tiers/``) is never opened, so the page shows the
+render the agent acts on even where the source tree is absent or has moved on.
+A person's own skills come from that person's render, from the sources record the
+build wrote there.
+
+Every call reads afresh — no fact outlives the request that asked — so what the
+page shows is what the next action acts on. (The config and channel readers it
+delegates to re-check the file's signature on every call.)
+
+The facts are typed, frozen and carry no page copy: every string in them is
+render data (a channel name, a tool id, a skill's description, a rule's body).
+Turning them into the words a person reads is the payload's job.
+
+A file the render lacks or that cannot be read is data, not an error: it reads
+as an empty fact and its render-relative name is listed in
+:attr:`RenderFacts.unreadable`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from types import MappingProxyType
+from typing import Any, Literal
+
+from osprey.settings_sources import SettingsSources, read_settings_sources
+
+__all__ = [
+    "ChannelDatabase",
+    "ChannelFact",
+    "HelperFact",
+    "InstructionFact",
+    "LimitEntry",
+    "LimitsFacts",
+    "RenderFacts",
+    "SkillFact",
+    "lookup",
+    "read_render",
+]
+
+#: The render's config, relative to the render root.
+CONFIG_FILE = "config.yml"
+
+#: The agent's settings, whose ``PreToolUse`` rules carry the approval hook.
+SETTINGS_FILE = ".claude/settings.json"
+
+#: The hooks' contract, whose ``governed_tools`` follow the write switch.
+HOOK_CONFIG_FILE = ".claude/hooks/hook_config.json"
+
+#: Where the render's helpers, skills and instruction files sit.
+AGENTS_DIR = ".claude/agents"
+SKILLS_DIR = ".claude/skills"
+RULES_DIR = ".claude/rules"
+
+#: The config block of the limits policy.
+_LIMITS_CHECKING = ("control_system", "limits_checking")
+
+LimitsState = Literal["loaded", "not_configured", "unreadable"]
+
+#: A rendered hook command that runs the approval hook. The registry's
+#: classifier (:func:`osprey.registry.mcp.rule_carries_approval`) reads a rule
+#: before the render, while the build still rewrites the command: the
+#: interpreter becomes the one it runs under, and the execute tools' ``--budget``
+#: grows by the code-review deadline. So the render is read by the hook script
+#: the command runs, as the health check's safety-chain rows read it.
+_APPROVAL_HOOK = re.compile(r"\bosprey_approval\.py\b")
+
+
+@dataclass(frozen=True, slots=True)
+class LimitEntry:
+    """One channel of the limits database.
+
+    Attributes:
+        address: The channel.
+        min_value: Its lowest allowed value, or ``None`` when unbounded below.
+        max_value: Its highest allowed value, or ``None`` when unbounded above.
+        max_step: The largest change one write may make, or ``None``.
+        writable: Whether the database allows writing the channel at all.
+    """
+
+    address: str
+    min_value: float | None
+    max_value: float | None
+    max_step: float | None
+    writable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LimitsFacts:
+    """The render's limits policy and database.
+
+    Attributes:
+        state: ``loaded``; ``not_configured`` when the render names no limits
+            database; ``unreadable`` when it names one that cannot be read.
+        enabled: ``control_system.limits_checking.enabled``.
+        mode: ``control_system.limits_checking.mode`` (``exclusive`` or
+            ``optional``), or ``None`` when unset.
+        entries: The database's channels, sorted by address; empty unless
+            ``loaded``.
+    """
+
+    state: LimitsState
+    enabled: bool
+    mode: str | None
+    entries: tuple[LimitEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelFact:
+    """One channel of the render's channel database.
+
+    Attributes:
+        address: The channel.
+        unit: Its unit, or ``None`` when the database states none.
+        description: Its description, or ``None``.
+        direction: ``"write"``, ``"read"``, or ``None`` when the database
+            does not say.
+    """
+
+    address: str
+    unit: str | None
+    description: str | None
+    direction: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelDatabase:
+    """The render's channel database.
+
+    Attributes:
+        listable: Whether the render has channels to list.
+        channels: The channels, in database order; empty when not listable.
+        absence: Why the database is missing or partial (the roster's absence
+            reason), or ``None``.
+    """
+
+    listable: bool
+    channels: tuple[ChannelFact, ...]
+    absence: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class HelperFact:
+    """One helper agent, ``.claude/agents/<name>.md``.
+
+    Attributes:
+        name: Its frontmatter ``name``, else the file stem.
+        description: Its one-line description (``summary``, else ``description``,
+            else the first body line), or ``""``.
+        tools: The tool ids its frontmatter ``tools`` grants, in order.
+    """
+
+    name: str
+    description: str
+    tools: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SkillFact:
+    """One skill of the render, ``.claude/skills/<dir>/SKILL.md``.
+
+    Attributes:
+        name: The skill as typed after ``/``.
+        description: Its one-line description, or ``""``.
+        person_file: In a person's render, the ``users/<name>.yml:<line>`` that
+            turned the skill on; ``None`` for a skill of the access level.
+    """
+
+    name: str
+    description: str
+    person_file: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class InstructionFact:
+    """One instruction file, ``.claude/rules/<name>.md``.
+
+    Attributes:
+        name: The file stem.
+        description: Its frontmatter ``summary`` or ``description``, or ``""``.
+        body: The text after the frontmatter.
+    """
+
+    name: str
+    description: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
+class RenderFacts:
+    """Everything the settings page reads from one render.
+
+    Attributes:
+        render_dir: The render read.
+        config: The rendered ``config.yml``, frozen (mappings read-only, lists
+            as tuples); empty when unreadable.
+        sources: The render's sources record, or ``None`` when absent or
+            unreadable.
+        limits: The limits policy and database.
+        channels: The channel database.
+        approval_tools: The tool ids whose ``PreToolUse`` rule carries the
+            approval hook, in rule order.
+        governed_tools: The tools that follow the write switch
+            (``hook_config.json`` ``governed_tools``).
+        helpers: The helper agents, sorted by name.
+        skills: The skills, sorted by name.
+        instructions: The instruction files, sorted by name.
+        unreadable: Render-relative names of the files that were missing or
+            could not be read, sorted.
+    """
+
+    render_dir: Path
+    config: Mapping[str, Any]
+    sources: SettingsSources | None
+    limits: LimitsFacts
+    channels: ChannelDatabase
+    approval_tools: tuple[str, ...]
+    governed_tools: tuple[str, ...]
+    helpers: tuple[HelperFact, ...]
+    skills: tuple[SkillFact, ...]
+    instructions: tuple[InstructionFact, ...]
+    unreadable: tuple[str, ...]
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+def lookup(config: Mapping[str, Any], path: Sequence[str]) -> Any:
+    """The value at *path* in *config*, or ``None`` where a step is missing."""
+    node: Any = config
+    for part in path:
+        if not isinstance(node, Mapping):
+            return None
+        node = node.get(part)
+    return node
+
+
+def _read_json(path: Path) -> Any:
+    """The parsed JSON at *path*; raises ``OSError`` or ``ValueError``."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _string_tuple(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str))
+
+
+class _Reading:
+    """One read of one render; collects the files that could not be read."""
+
+    def __init__(self, render_dir: Path) -> None:
+        self.render_dir = render_dir
+        self.unreadable: set[str] = set()
+
+    def missing(self, relative: str) -> None:
+        self.unreadable.add(relative)
+
+    # ── config.yml ─────────────────────────────────────────────────────────
+
+    def config(self) -> dict[str, Any]:
+        from osprey.interfaces.web_terminal.config_view import UNREADABLE, rendered_config
+
+        config = rendered_config(self.render_dir / CONFIG_FILE)
+        if config is UNREADABLE or not isinstance(config, dict):
+            self.missing(CONFIG_FILE)
+            return {}
+        return config
+
+    # ── limits ─────────────────────────────────────────────────────────────
+
+    def limits(self, config: dict[str, Any]) -> LimitsFacts:
+        from osprey.write_authorization import ApprovalRefused, load_limits
+        from osprey_connectors.control_system import LimitsValidator, mapping_config_lookup
+
+        policy = lookup(config, _LIMITS_CHECKING)
+        policy = policy if isinstance(policy, Mapping) else {}
+        mode = policy.get("mode")
+        config_path = self.render_dir / CONFIG_FILE
+
+        def facts(state: LimitsState, entries: tuple[LimitEntry, ...] = ()) -> LimitsFacts:
+            return LimitsFacts(
+                state=state,
+                enabled=policy.get("enabled") is True,
+                mode=mode if isinstance(mode, str) else None,
+                entries=entries,
+            )
+
+        configured = LimitsValidator.configured_database_path(
+            config_lookup=mapping_config_lookup(config), config_path=str(config_path)
+        )
+        if configured is None:
+            return facts("not_configured")
+        try:
+            database = load_limits(config, config_path)
+        except ApprovalRefused:
+            self.missing(self._relative(Path(configured)))
+            return facts("unreadable")
+        entries = tuple(
+            LimitEntry(
+                address=address,
+                min_value=limit.min_value,
+                max_value=limit.max_value,
+                max_step=limit.max_step,
+                writable=limit.writable,
+            )
+            for address, limit in sorted(database.items())
+        )
+        return facts("loaded", entries)
+
+    def _relative(self, path: Path) -> str:
+        try:
+            return path.resolve().relative_to(self.render_dir.resolve()).as_posix()
+        except ValueError:
+            return path.name
+
+    # ── channel database ───────────────────────────────────────────────────
+
+    def channels(self, config: dict[str, Any]) -> ChannelDatabase:
+        from osprey.channel_roster import registered_channels
+
+        # The roster resolves the facility file against the render it is told
+        # it belongs to; this is the render read, whatever the process runs in.
+        roster = registered_channels({**config, "config_dir": str(self.render_dir)})
+        absence = None if roster.absence is None else roster.absence.reason.value
+        channels = tuple(
+            ChannelFact(
+                address=record.address,
+                unit=record.unit,
+                description=record.description,
+                direction=record.direction,
+            )
+            for record in roster.records
+        )
+        return ChannelDatabase(listable=bool(channels), channels=channels, absence=absence)
+
+    # ── approval and governed tools ────────────────────────────────────────
+
+    def approval_tools(self) -> tuple[str, ...]:
+        try:
+            settings = _read_json(self.render_dir / SETTINGS_FILE)
+            rules = settings["hooks"]["PreToolUse"]
+        except (OSError, ValueError, KeyError, TypeError):
+            self.missing(SETTINGS_FILE)
+            return ()
+        found: list[str] = []
+        for rule in rules if isinstance(rules, list) else ():
+            if not isinstance(rule, Mapping):
+                continue
+            matcher = rule.get("matcher")
+            approved = any(
+                isinstance(hook, Mapping)
+                and isinstance(hook.get("command"), str)
+                and _APPROVAL_HOOK.search(hook["command"]) is not None
+                for hook in rule.get("hooks") or ()
+            )
+            if isinstance(matcher, str) and matcher not in found and approved:
+                found.append(matcher)
+        return tuple(found)
+
+    def governed_tools(self) -> tuple[str, ...]:
+        try:
+            document = _read_json(self.render_dir / HOOK_CONFIG_FILE)
+        except (OSError, ValueError):
+            self.missing(HOOK_CONFIG_FILE)
+            return ()
+        if not isinstance(document, Mapping):
+            self.missing(HOOK_CONFIG_FILE)
+            return ()
+        return _string_tuple(document.get("governed_tools"))
+
+    # ── helpers, skills, instructions ──────────────────────────────────────
+
+    def _markdown(self, directory: str) -> list[tuple[Path, dict[str, Any], str]]:
+        from osprey.interfaces.web_terminal.slash_commands import _split_frontmatter
+
+        root = self.render_dir / directory
+        if not root.is_dir():
+            return []
+        found = []
+        for path in sorted(root.glob("*.md")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                self.missing(f"{directory}/{path.name}")
+                continue
+            frontmatter, body = _split_frontmatter(text)
+            found.append((path, frontmatter, body))
+        return found
+
+    def helpers(self) -> tuple[HelperFact, ...]:
+        from osprey.interfaces.web_terminal.slash_commands import _description
+
+        helpers = []
+        for path, frontmatter, body in self._markdown(AGENTS_DIR):
+            name = frontmatter.get("name")
+            tools = frontmatter.get("tools")
+            if isinstance(tools, str):
+                granted = tuple(tool.strip() for tool in tools.split(",") if tool.strip())
+            else:
+                granted = _string_tuple(tools)
+            helpers.append(
+                HelperFact(
+                    name=name if isinstance(name, str) and name.strip() else path.stem,
+                    description=_description(frontmatter, body),
+                    tools=granted,
+                )
+            )
+        return tuple(sorted(helpers, key=lambda helper: helper.name))
+
+    def skills(self, sources: SettingsSources | None) -> tuple[SkillFact, ...]:
+        from osprey.interfaces.web_terminal.slash_commands import list_skills
+
+        # A person file spells a skill by name or by the deployment's own
+        # ``skills/<name>`` path; either renders as ``.claude/skills/<name>``.
+        added = {
+            PurePosixPath(entry).name: source
+            for entry, source in (sources.person_skills if sources is not None else {}).items()
+        }
+        skills = (
+            SkillFact(
+                name=skill.name,
+                description=skill.description,
+                person_file=added.get(skill.name),
+            )
+            for skill in list_skills(self.render_dir / SKILLS_DIR)
+        )
+        return tuple(sorted(skills, key=lambda skill: skill.name))
+
+    def instructions(self) -> tuple[InstructionFact, ...]:
+        found = []
+        for path, frontmatter, body in self._markdown(RULES_DIR):
+            described = frontmatter.get("summary") or frontmatter.get("description")
+            found.append(
+                InstructionFact(
+                    name=path.stem,
+                    description=" ".join(described.split()) if isinstance(described, str) else "",
+                    body=body,
+                )
+            )
+        return tuple(found)
+
+
+def read_render(render_dir: Path) -> RenderFacts:
+    """Read the render at *render_dir* into :class:`RenderFacts`.
+
+    Args:
+        render_dir: The render root: the directory holding ``config.yml`` and
+            ``.claude/``.
+
+    Returns:
+        The render's facts, read now.
+    """
+    reading = _Reading(Path(render_dir))
+    config = reading.config()
+    sources = read_settings_sources(reading.render_dir)
+    if sources is None:
+        from osprey.settings_sources import SETTINGS_SOURCES_FILENAME
+
+        reading.missing(SETTINGS_SOURCES_FILENAME)
+    return RenderFacts(
+        render_dir=reading.render_dir,
+        config=_freeze(config),
+        sources=sources,
+        limits=reading.limits(config),
+        channels=reading.channels(config),
+        approval_tools=reading.approval_tools(),
+        governed_tools=reading.governed_tools(),
+        helpers=reading.helpers(),
+        skills=reading.skills(sources),
+        instructions=reading.instructions(),
+        unreadable=tuple(sorted(reading.unreadable)),
+    )

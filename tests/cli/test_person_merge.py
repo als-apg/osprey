@@ -173,8 +173,8 @@ def test_render_document_without_a_person_is_unchanged() -> None:
     host = {"name": "Facility", "skills": ["a"], "config": {"web.theme": "plain"}}
     layer = {"name": "Ops", "config": {"web.theme": "retro"}}
 
-    default = render_document(dict(host), dict(layer), "tiers/ops.yml", warn=False)
-    explicit = render_document(dict(host), dict(layer), "tiers/ops.yml", warn=False, person=None)
+    default = render_document(dict(host), dict(layer), "tiers/ops.yml")
+    explicit = render_document(dict(host), dict(layer), "tiers/ops.yml", person=None)
 
     assert json.dumps(default, sort_keys=False) == json.dumps(explicit, sort_keys=False)
 

@@ -271,7 +271,10 @@ def project_login(
     tools call, on every login alike: a person confirms each of those calls, so
     the login's write tier does not decide them. ``access`` (who on the login
     sees and opens the panel, resolved at build) is carried only when the
-    login's entry spells one.
+    login's entry spells one. ``door_only`` marks a panel the terminal proxies
+    and offers to nobody, and ``screens_sections`` lists the sections the panel
+    adds to the Screens sidebar, which the CANOPY sidecar of a login that
+    carries the Screens tab hands the viewer.
 
     Every shown application with ``tools:`` is projected as one facility server
     (``mcp_servers.<name>``, so its tools are ``mcp__<name>__<tool>``) running
@@ -333,8 +336,16 @@ def project_login(
             "url": f"http://{_LOOPBACK}:{port}",
             "path": panel.entry,
         }
-        if shown.panel_hidden:
+        if panel.door_only:
+            block["door_only"] = True
+        elif shown.panel_hidden:
             block["hidden"] = True
+        if panel.screens_sections:
+            block["screens_sections"] = [
+                {"id": section.id, "label": section.label, "path": section.path}
+                | ({"annotates": section.annotates} if section.annotates else {})
+                for section in panel.screens_sections
+            ]
         health = manifest.containers[panel.container].health
         if health is not None:
             block["health_endpoint"] = health

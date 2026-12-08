@@ -28,13 +28,11 @@ from pathlib import Path
 
 import pytest
 
-from osprey.cli import build_profile_merge, build_profile_presets
+from osprey.cli import build_profile_presets
 from osprey.cli.build_profile import compute_preset_hash, compute_profile_hash
-from osprey.cli.build_profile_document import RETIRED_TIER_KEY
-from osprey.cli.build_profile_merge import layer_fold_label, profile_triggers_material
+from osprey.cli.build_profile_merge import profile_triggers_material
 from osprey.cli.profile_conventions import CONVENTION_SOURCES
 from osprey.utils.workspace import TIERS_DIRNAME
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
 
 
 def _write(path: Path, text: str) -> Path:
@@ -396,56 +394,8 @@ def test_render_inherits_the_roots_declarations(profile):
     assert compute_profile_hash(inheriting) != compute_profile_hash(overriding)
 
 
-@pytest.mark.usefixtures("render")
-def test_layer_delta_exclude_is_applied(profile):
-    """``exclude:`` subtracts from the merged result, so it moves the hash.
-
-    Only a file in the retired layer directory may spell ``exclude:``; a tier
-    adds by name. The test closes with the deprecation window.
-    """
-    _write(
-        profile / "profile.yml",
-        "name: Facility\napp_template: hello_world\nskills:\n  - orbit\n  - scan\n",
-    )
-    plain = _write(profile / RETIRED_LAYER_DIRNAME / "plain.yml", "name: Reader\n")
-    excluding = _write(
-        profile / RETIRED_LAYER_DIRNAME / "excluding.yml",
-        "name: Reader\nexclude:\n  skills:\n    - scan\n",
-    )
-
-    assert compute_profile_hash(excluding) != compute_profile_hash(plain)
-
-
 def test_render_without_a_root_has_no_hash(tmp_path):
     """An orphan delta cannot be built, so there is nothing to compare against."""
     orphan = _write(tmp_path / "stray" / TIERS_DIRNAME / "reader.yml", "name: Reader\n")
 
     assert compute_profile_hash(orphan) is None
-
-
-# ── The retired layer directory's fold label ─────────────────────────────────
-
-
-def test_a_retired_layer_file_folds_under_the_retired_tier_word(profile):
-    """A file in the retired layer directory keeps the label it folded under."""
-    retired = _write(profile / RETIRED_LAYER_DIRNAME / "operator.yml", "name: operator\n")
-
-    assert layer_fold_label(retired) == RETIRED_TIER_KEY
-
-
-def test_a_repo_not_yet_moved_into_tiers_keeps_its_fold_label(profile):
-    """A repo not yet moved into tiers/ folds its files under the retired label as before."""
-    _write(profile / RETIRED_LAYER_DIRNAME / "operator.yml", "name: operator\n")
-    labels: list[str] = []
-    real = build_profile_merge._fold_source_tree
-
-    def spy(digest, label, source, **kwargs):
-        labels.append(label)
-        return real(digest, label, source, **kwargs)
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(build_profile_merge, "_fold_source_tree", spy)
-        compute_profile_hash(profile / "profile.yml")
-
-    assert RETIRED_TIER_KEY in labels
-    assert "tier" not in labels

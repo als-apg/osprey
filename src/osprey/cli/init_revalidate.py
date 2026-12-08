@@ -155,7 +155,6 @@ from .build_profile_document import (
     WRITES_KEY_LEAF,
     _catalog_knobs,
     _kept_flat_leaf,
-    _mixed_writes_error,
     _refuse_mixed_roster,
     _RosterSpellings,
     _scan_roster,
@@ -166,6 +165,7 @@ from .build_profile_document import (
     governed_policy_tools,
     retired_approval_policy_message,
     retired_write_answer,
+    write_spellings_conflict,
 )
 from .build_profile_emit import _drop_key_and_pre_comment
 from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
@@ -571,11 +571,14 @@ def _item_column(seq: Any, default: int) -> int:
 def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]]:
     """Rename the retired roster keys in place; drop the catalog.
 
+    A retired key spelled beside its successor with the same value is dropped
+    rather than renamed.
+
     Returns:
         Every field the dropped catalog carried, as ``{name: {knob: value}}``.
 
     Raises:
-        BuildProfileError: When one key is spelled both ways.
+        BuildProfileError: When one key is spelled both ways with two values.
     """
     config = document.get("config") if isinstance(document, dict) else None
     if not isinstance(config, dict):
@@ -584,10 +587,24 @@ def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]
     _scan_roster(config, (), found)
     _refuse_mixed_roster(found, source)
 
+    def drop(container: Any, key: str) -> None:
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+
     for container, key in found.default_old:
-        _rename_key(container, key, "default_tier")
-    for container, key in found.users_old + found.roles_old:
-        _rename_key(container, key, "tier")
+        if found.default_new:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "default_tier")
+    for container, key in found.users_old:
+        if "tier" in container:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "tier")
+    for container, key, role in found.roles_old:
+        if role in found.roles_new:
+            drop(container, key)
+        else:
+            _rename_key(container, key, "tier")
 
     catalog: dict[str, dict[str, Any]] = {}
     for container, key, path, value in found.catalog:
@@ -603,7 +620,7 @@ def _rewrite_roster_keys(document: Any, source: str) -> dict[str, dict[str, Any]
 #
 # The retired ``control_system.writes_enabled`` and every
 # ``control_system.connector.<type>.writes_enabled`` become the one tier key,
-# ``control_system.writes``, by the rule the parse point applies
+# ``control_system.writes``, by one rule
 # (:func:`~osprey.cli.build_profile_document.retired_write_answer`; ``never``
 # in an app). The keys are rewritten in the round-trip tree; the comments that
 # described them are rewritten as text afterwards, because a comment is not a
@@ -909,21 +926,24 @@ def _preset_stanza(stanza: WriteStanza) -> list[str] | None:
 def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bool = False) -> bool:
     """Rewrite the retired write-posture keys of one document to the tier key, in place.
 
-    The decision is the parse point's (:func:`retired_write_answer`), except
+    The decision is :func:`retired_write_answer`'s, except
     for a shared login (*shared*) and a login file still in ``apps/``, which
     is moved to ``tiers/`` as one: both are always ``never``, so a shared
-    login's file never says ``allowed``; the placement is
-    :func:`~osprey.cli.build_profile_document._place_tier_key`'s, done with the
-    comment-keeping helpers: the tier key takes the place of the retired flat
+    login's file never says ``allowed``. The rewrite keeps comments: the tier
+    key takes the place of the retired flat
     key the render reads, else goes at the end of a nested ``control_system:``
     block, else in front of the first per-type key. A connector block the
     rewrite empties is reported in *steps*, not removed.
+
+    A document that also spells ``control_system.writes`` with the tier the
+    retired keys amount to keeps it, and the retired keys are dropped.
 
     Returns:
         Whether the document spelled a retired key.
 
     Raises:
-        BuildProfileError: When it also spells ``control_system.writes``.
+        BuildProfileError: When it also spells ``control_system.writes`` with
+            another tier, naming the line to delete by hand.
     """
     config = document.get("config") if isinstance(document, dict) else None
     if not isinstance(config, dict):
@@ -933,7 +953,13 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
     if not (found.flat or found.per_type):
         return False
     if found.new:
-        raise _mixed_writes_error(found, rel)
+        conflict = write_spellings_conflict(config, found, rel)
+        if conflict is not None:
+            raise conflict
+        leaves = [(c, k) for c, k, _top in found.flat] + [(c, k) for c, k, _t, _n in found.per_type]
+        for container, key in leaves:
+            _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        return True
     answer = (
         "never"
         if shared or PurePosixPath(rel).parts[0] == APPS_DIRNAME
@@ -986,12 +1012,12 @@ def _rewrite_write_keys(document: Any, rel: str, steps: list[str], *, shared: bo
 def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
     """Remove ``approval.tools.<tool>`` for every governed tool of one document, in place.
 
-    The same set and spellings the parse point drops
+    The same set and spellings the parse point refuses
     (:func:`~osprey.cli.build_profile_document.governed_policy_tools`), removed
     with the comment-keeping helpers; an ``approval.tools`` or ``approval``
     mapping the removal empties goes too. Each document that lost a line is
     reported in *report* (:attr:`RevalidateResult.retired_policies`) with the
-    consequences the build's warning names: nothing is left to do by hand.
+    consequences of the drop: nothing is left to do by hand.
 
     Returns:
         Whether anything was removed.
@@ -1218,9 +1244,9 @@ def _move_users_to_shared(
 def _rename_apps_groups(config: Any) -> bool:
     """Respell every ``landing.groups`` entry ``type: apps`` as ``type: shared``, in place.
 
-    The retired spelling is read as ``shared`` for one release; rewriting it
-    here is what keeps a rewritten deployment from showing two sections of
-    shared cards once :func:`_ensure_shared_group` runs.
+    The loader refuses the retired spelling; rewriting it here is also what
+    keeps a rewritten deployment from showing two sections of shared cards
+    once :func:`_ensure_shared_group` runs.
     """
     renamed = False
     for container, key in _locate(config, ("modules", "web_terminals", "landing", "groups")):
@@ -1331,6 +1357,61 @@ def _refuse_dir_clash(root: Path) -> None:
                 f"{retired}/ and {successor}/ both hold "
                 f"{', '.join(clashes)}; keep one of each and run `osprey init --revalidate` again."
             )
+
+
+def _refuse_non_login_files(root: Path) -> None:
+    """Refuse a file in a retired layer directory that is not a login file.
+
+    The directory's files move into its successor, and every file there is
+    read as a login (:func:`~osprey.cli.profile_root.layer_files`), so a README
+    or any other document moved with them would leave a repo the build refuses.
+    A dot-file is not read as a login and moves with the rest.
+    """
+    for retired, successor in RETIRED_LAYER_DIRS.items():
+        source = root / retired
+        if not source.is_dir():
+            continue
+        strays = sorted(
+            f"{retired}/{p.name}"
+            for p in source.iterdir()
+            if not p.name.startswith(".") and not (p.is_file() and p.suffix == ".yml")
+        )
+        if strays:
+            raise BuildProfileError(
+                f"{', '.join(strays)} is not a login file, and {successor}/ holds login "
+                f"files only; move it out of {retired}/ and run `osprey init --revalidate` "
+                "again."
+            )
+
+
+def _extends_parents(root: Path, documents: dict[str, Any]) -> dict[str, tuple[str, Any]]:
+    """Every ``extends:`` parent *documents* reach inside the repo, by repo-relative path.
+
+    Each is ``(text, round-trip document)``, followed through its own
+    ``extends:``. A bundled preset is not the deployment's to rewrite, and a
+    parent outside the repo is refused by the build as such.
+    """
+    from .build_profile_presets import _preset_exists
+
+    anchor = root.resolve()
+    parents: dict[str, tuple[str, Any]] = {}
+    pending = list(documents.items())
+    while pending:
+        rel, doc = pending.pop()
+        base = doc.get("extends") if isinstance(doc, dict) else None
+        if not isinstance(base, str) or _preset_exists(base) is not None:
+            continue
+        path = (anchor / PurePosixPath(rel).parent / base).resolve()
+        if not (path.is_file() and path.is_relative_to(anchor)):
+            continue
+        parent_rel = path.relative_to(anchor).as_posix()
+        if parent_rel in documents or parent_rel in parents:
+            continue
+        text = path.read_text(encoding="utf-8")
+        parent = _load_text(text, parent_rel)
+        parents[parent_rel] = (text, parent)
+        pending.append((parent_rel, parent))
+    return parents
 
 
 def _git_move(root: Path, old: str, new: str) -> None:
@@ -3649,6 +3730,10 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     documents = {PROFILE_FILENAME: document, **overlays}
     for doc in documents.values():
         _drop_helper_selections(doc)
+    # The files the profile extends inside the repo carry its keys too.
+    parents = _extends_parents(root, documents)
+    for rel, (text, _parent) in parents.items():
+        before.setdefault(rel, text)
 
     # ── Root entries at retired root paths: planned before every other pass ──
     root_plan, facility = _plan_retired(root, documents)
@@ -3657,6 +3742,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
 
     # ── Which file each catalog entry built ─────────────────────────────────
     _refuse_dir_clash(root)
+    _refuse_non_login_files(root)
     steps.extend(root_plan.elsewhere_steps)
     steps.extend(facility.manual_steps)
     on_disk = {
@@ -3919,6 +4005,19 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
         if text != dumped:
             documents[rel] = _load_text(text, rel)
+    for rel, (_text, parent) in parents.items():
+        unchanged = _dump_text(parent)
+        for name, fields in _rewrite_roster_keys(parent, rel).items():
+            steps.append(
+                f"{rel} set {', '.join(sorted(fields))} for {name!r} in its "
+                f"`{RETIRED_CATALOG_KEY}:` catalog, which is gone; set them at the top of "
+                f"{TIERS_DIRNAME}/{name}.yml"
+            )
+        _drop_governed_policies(parent, rel, result.retired_policies)
+        rewrote = _rewrite_write_keys(parent, rel, steps)
+        dumped = _dump_text(parent)
+        if dumped != unchanged:
+            writes[rel] = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
     document = documents[PROFILE_FILENAME]
     kept_layers = {layers[stem].rel: layers[stem].text for stem in sorted(tiers_left)}
     for stem, layer in layers.items():
@@ -3927,6 +4026,9 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for path in existing_apps.values():
         kept_layers.setdefault(f"{APPS_DIRNAME}/{path.name}", path.read_text(encoding="utf-8"))
     shared_files = set(shared_rels.values())
+    # Files left to the operator with a retired write key still in them: the
+    # build refuses them, so the preset pass below must not read them.
+    left_by_hand: set[str] = set()
     for rel, original in kept_layers.items():
         if rel in deletes:
             continue
@@ -3938,6 +4040,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             # written twice, say), so a file it refuses is not rewritten.
             data = _safe_load(text, rel)
             if isinstance(data, dict) and retired_write_answer(data.get("config")) is not None:
+                left_by_hand.add(rel)
                 steps.append(
                     f"{rel} spells the retired `{RETIRED_WRITES_LEAF}` keys but could not be "
                     f"rewritten in place; replace them with `{_TIER_KEY}: allowed` or "
@@ -4049,7 +4152,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         document,
         resolved,
         planned,
-        deletes | renamed_away,
+        deletes | renamed_away | left_by_hand,
         writes,
         result,
     )

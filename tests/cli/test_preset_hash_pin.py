@@ -37,9 +37,9 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"),
-    "hello-world": ("sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"),
-    "tiers/admin": ("sha256:7afac12bbe0143038f4bc1e8d7df06b8e5b4f353e7077e5c9f6f8164148cd88e"),
+    "demo": ("sha256:1c1640025ef57c7e38ff282828ee7fd75ff8e2db3008e9b82322deadac58775e"),
+    "hello-world": ("sha256:fe5db225cd6063d472efecb81af5e3737ee41ab58449466abb27d865273a5a92"),
+    "tiers/admin": ("sha256:7a009940d0ae68c4c5861ec25cce491982376ae5cadf9fc8917739a456a9eddd"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),
     "tiers/readwrite": ("sha256:b9d4b4bbc15d569649062636055ae0a9997948679b7ec84228991e287b7df2a3"),
     "tiers/channel-finder": (
@@ -55,6 +55,7 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # preset is: moving its digest reports every copy in a deployment as drifted.
 PINNED_APP_TREE_DIGESTS: dict[str, str] = {
     "lattice": ("sha256:de9fc1ec8dcd1d3c15766199e7aec36f0dbd5a0547900098b1d7fe1ac8475de7"),
+    "panel-builder": ("sha256:601a7550ef5c4e51ef55c656e709c34b29910258943bece27952caa730d9a4c7"),
 }
 
 

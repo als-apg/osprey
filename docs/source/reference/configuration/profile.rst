@@ -450,22 +450,21 @@ build`` and ``osprey validate``, naming its line and its home — for
 sets images.tag, which the deployment decides for every login: set it in
 profile.yml and remove it from tiers/readwrite.yml.*
 
-**A person file** carries two top-level keys and nothing else:
+**A person file** holds one person's own approval choices and extra skills,
+so they need no access level of their own. It carries two top-level keys and
+nothing else:
 
 - ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
   first) or ``skip`` (run without asking), for an action the person's access
-  level serves. Not ``approval.tools.setup_patch``, ``approval.enabled`` or
-  ``approval.default_policy``, and never an action the write switch decides,
-  whatever the registry says of them.
-- ``skills:`` — skills to turn **on**, from OSPREY's library or the
-  deployment's own ``skills/<name>``. Removal marks (``-``, ``!``, ``~``) are
-  refused: a skill is turned off for every login of an access level, in its
-  file under ``tiers/``.
+  level serves.
+- ``skills:`` — skills to turn **on**: a library skill by its bare name, or
+  one of the deployment's own as ``skills/<name>``, kept at
+  ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
+  of an access level, in its file under ``tiers/``.
 
-Any other key, a value of the wrong scope, and a file that does not belong to
-exactly one person's own card are refused with the fix; :ref:`One person's own
-settings <multi-user-person-file>` lists every refusal. ``osprey validate
-users/<name>.yml`` checks one person file against the deployment it sits in.
+Anything else is refused, naming the file, the line and the fix
+(:ref:`multi-user-person-file`). ``osprey validate users/<name>.yml`` checks
+one person file against the deployment it sits in.
 
 
 .. _profile-derived-keys:
@@ -777,24 +776,22 @@ Each entry under ``mcp_servers:`` takes these keys:
    * - ``hooks``
      - ``{}``
      - ``{pre_tool_use: [<preset>, ...]}``: hook presets (``approval``,
-       ``writes_check``, ``limits``) attached to every tool of the server.
-       ``pre_tool_use`` is the only event; any other is refused, as is a value
-       that is not a list of names. An unknown preset name, and
-       ``writes_check`` on a whole server (declare ``writes`` instead), are
-       read with a warning that names the release that refuses them.
+       ``limits``) attached to every tool of the server. ``pre_tool_use`` is
+       the only event; any other is refused, as is a value that is not a list
+       of names. An unknown preset name is refused, and so is ``writes_check``:
+       declare ``writes`` instead.
    * - ``writes``
      - absent
      - The server's write tools, as bare names: no ``mcp__`` prefix, no
        wildcard or pattern, each listed once. The build gates each one with the
-       writes-check and approval hooks. An unlisted tool is gated the same way
-       when it is in ``permissions.ask``, or in ``permissions.allow`` with a
-       destructive marker in its name. ``[]`` declares that no tool writes;
-       absent leaves gating to the server's ``hooks`` and ``permissions``.
-       A list beside the ``writes_check`` preset is refused, as is a write tool
-       named like a framework tool the write hooks recognise by name
-       (``execute``, ``execute_file``, ``pyaml_measure``, ``channel_write``,
-       ``queue_*``). The build never asks the server for its tool list, so a
-       name it does not serve is not caught.
+       writes-check and approval hooks. A tool missing from the list that is
+       in ``permissions.ask``, or in ``permissions.allow`` with a destructive
+       marker in its name, fails the build until it is listed. ``[]`` declares
+       that no tool writes; absent leaves gating to the server's ``hooks`` and
+       ``permissions``. A write tool named like a framework tool the write
+       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
+       ``channel_write``, ``queue_*``) is refused. The build never asks the
+       server for its tool list, so a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -811,8 +808,8 @@ Each entry under ``mcp_servers:`` takes these keys:
        write tier. Written by the projection of an application's
        ``tools.confirm``, and refused on a server that names no ``app``.
 
-A key the entry does not define is ignored with a warning that names the release
-from which it is refused.
+A key the entry does not define is refused; the error lists the keys an entry
+takes.
 
 Shipping the server's code
 --------------------------
@@ -1037,10 +1034,7 @@ built from three sources, in this order:
 The third source is the one to know about. A profile whose tier is
 ``control_system.writes: never`` does not merely stop the write path at run
 time; it also puts the framework servers' write tools into the rendered deny list. Those entries are
-generated, not authored, and no ``remove_deny`` reaches them. (Tools a profile
-lists under ``control_system.write_tools`` are a different mechanism: they
-never reach ``permissions.deny``, in any render, and are refused by the
-writes-check hook instead.) A ``never`` profile that also writes
+generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profile that also writes
 ``remove_deny: ["mcp__controls__channel_write"]`` still renders that deny —
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
@@ -1631,6 +1625,12 @@ presence is the decision, not its contents.
      - ``zstd``
      - Block compressor for the collection: ``zstd``, ``snappy``, ``zlib`` or
        ``none``.
+   * - ``memory``
+     - ``2g``
+     - Memory limit of the store's container, as compose's ``mem_limit`` takes
+       it (``2g``, ``512m`` or a byte count). The store sizes its cache from
+       this limit; without one it would grow toward half the host's memory
+       during a base seed.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and

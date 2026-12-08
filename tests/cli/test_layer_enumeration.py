@@ -3,8 +3,9 @@
 The build loop renders one project per layer file; the content hash folds
 every layer file; the staleness fingerprint digests every layer file by name.
 All three read :func:`~osprey.cli.profile_root.layer_files`, so an edit to any
-layer — a login in ``tiers/`` or a file in the retired layer directory — moves the hash the
-deploy-side check reads, and nothing the build renders goes unfingerprinted.
+login in ``tiers/`` moves the hash the deploy-side check reads, and nothing the
+build renders goes unfingerprinted. A file in the retired layer directory is
+listed too, so the build and the hash can refuse it.
 """
 
 from __future__ import annotations
@@ -205,20 +206,28 @@ def test_build_loop_and_hash_fold_see_the_same_set(
         "tiers/readwrite.yml",
         "tiers/logbook.yml",
         "tiers/knowledge.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
 
     built = [path for _, path in _layer_files(root)]
 
     assert built == _folded_layers(monkeypatch, root)
-    assert len(built) == 4 + len(RETIRED_LAYER_DIRS)
+    assert len(built) == 4
 
 
-def test_build_loop_refuses_a_tier_and_a_render_of_one_name(tmp_path: Path) -> None:
-    root = _repo(tmp_path, "tiers/readonly.yml", f"{RETIRED_LAYER_DIRNAME}/readonly.yml")
+def test_build_loop_refuses_two_layers_of_one_name(tmp_path: Path) -> None:
+    root = _repo(tmp_path, "tiers/readonly.yml", "tiers/readonly.yaml")
 
     with pytest.raises(BuildProfileError, match="share the name 'readonly'"):
         _layer_files(root)
+
+
+@pytest.mark.parametrize("retired", sorted(RETIRED_LAYER_DIRS))
+def test_build_loop_and_hash_refuse_a_retired_layer_directory(tmp_path: Path, retired: str) -> None:
+    root = _repo(tmp_path, "tiers/readonly.yml", f"{retired}/operator.yml")
+
+    with pytest.raises(BuildProfileError, match="Run `osprey init --revalidate`"):
+        _layer_files(root)
+    assert compute_profile_hash(root / "profile.yml") is None
 
 
 def test_build_loop_refuses_a_symlinked_layer_from_another_repo(tmp_path: Path) -> None:
@@ -239,7 +248,6 @@ def test_build_loop_refuses_a_symlinked_layer_from_another_repo(tmp_path: Path) 
     [
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     ],
 )
 def test_editing_one_layer_moves_hash_and_fingerprint(tmp_path: Path, layer: str) -> None:
@@ -247,7 +255,6 @@ def test_editing_one_layer_moves_hash_and_fingerprint(tmp_path: Path, layer: str
         tmp_path,
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
     profile = root / "profile.yml"
 
@@ -281,7 +288,6 @@ def test_fingerprint_digests_one_key_per_layer_file(tmp_path: Path) -> None:
         tmp_path,
         "tiers/logbook.yml",
         "tiers/readonly.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
 
     fingerprint = profile_fingerprint(root / "profile.yml")

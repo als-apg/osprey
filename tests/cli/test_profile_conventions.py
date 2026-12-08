@@ -1070,9 +1070,8 @@ def test_zone_remedy_names_the_repo_it_is_judging(
 
 # ── Protected set: reserved writes ───────────────────────────────────
 #
-# The protected set is what every framework writer (the scaffold gallery, the
-# Claude-setup panel, the `setup_patch` MCP tool) consults before it writes into
-# a built project. It is a *different* question from the `project/` mirror's
+# The protected set is what a framework writer (the `setup_patch` MCP tool)
+# consults before it writes into a built project. It is a *different* question from the `project/` mirror's
 # reservations above — that one asks which build channel owns a path, this one
 # asks whether a running agent may rewrite the safety configuration it lives
 # under — so the two tables are pinned separately.
@@ -1510,7 +1509,6 @@ def test_every_runtime_write_path_key_is_protected():
         ("deployment.bind_address", "deployment.port_base"),
         ("web.terminal", "web.theme"),
         ("web.config_panel.enabled", "web.tour"),
-        ("web.scaffold_gallery.write_enabled", "web.default_panel"),
         ("web.allow_runtime_panels", "web.panels.ariel.enabled"),
         ("web.panels.lattice.access", "web.panels.lattice.label"),
         ("web.panels.lattice.agent_routes", "web.panels.lattice.url"),

@@ -234,6 +234,7 @@ def validate(
         found.extend(_check_app(manifest, reserved, container_owner, panel_owner, seen_names))
         if manifest.containers:
             found.extend(_check_audit_identity(manifest, reserved, identity_owner))
+    found.extend(_check_screens_sections(manifests))
     found.extend(_check_arming(manifests, logins))
     if found:
         raise AppManifestError.from_violations(found)
@@ -309,6 +310,29 @@ def _violation(m: AppManifest, field: str, rule: str, message: str) -> Violation
     return Violation(
         m.name, field, rule, message, source=origin.manifest_source if origin else None
     )
+
+
+def _check_screens_sections(manifests: Iterable[AppManifest]) -> list[Violation]:
+    """A Screens sidebar section id belongs to one application.
+
+    The viewer keys its sidebar by the id, and one login may show every
+    application of the deployment.
+    """
+    found: list[Violation] = []
+    owner: dict[str, str] = {}
+    for m in manifests:
+        for index, section in enumerate(m.panel.screens_sections if m.panel else ()):
+            if owner.setdefault(section.id, m.name) != m.name:
+                found.append(
+                    _violation(
+                        m,
+                        f"panel.screens_sections.{index}.id",
+                        "screens_section_id_unique",
+                        f"{section.id!r} is already a Screens section of application "
+                        f"{owner[section.id]!r}",
+                    )
+                )
+    return found
 
 
 def _check_app(

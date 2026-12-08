@@ -24,10 +24,8 @@ import { fetchJSON, withPrefix } from './api.js';
 import { getPointer, setPointer } from './session-pointer.js';
 import { subscribe as subscribeToSessions, switchTo } from './session-model.js';
 import '/design-system/js/components/osprey-drawer.js';
-import { initSettings } from './settings.js';
+import { initSettings, toggleSettings } from './settings.js';
 import { initMemoryGallery } from './memory-gallery.js';
-import { initScaffoldGallery } from './scaffold-gallery.js';
-import { initHookDebug } from './hook-debug.js';
 import { initSafetySwitches } from './safety-switches.js';
 import { initCodeReviewTab } from './code-review-tab.js';
 import { attachSessionSwitcher } from './session-switcher.js';
@@ -54,6 +52,7 @@ import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
 import { initSidebarTarget } from './sidebar-target.js';
+import { listenForReviewMessages } from './write-request-review.js';
 import {
   initSidebarArtifacts,
   revealOnLoad,
@@ -195,8 +194,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   initDrawerTriggerHighlight();
   initSettings();
   initMemoryGallery();
-  initScaffoldGallery();
-  initHookDebug();
   initSafetySwitches();
   initCodeReviewTab();
   // Listen for paste requests from embedded iframes (gallery, ARIEL)
@@ -273,8 +270,8 @@ export function initLoadReveal() {
  * popover, the roster and every gesture that changes where this session
  * writes, mounts beside it. A deployment without the picker
  * (`html[data-control-target="off"]`, stamped by the server) mounts neither
- * and reads nothing from the posture route; the block then shows the health
- * dot alone. Guarded: a failure here costs the block, not the rest of boot.
+ * and reads nothing from the posture route; the block then stays empty.
+ * Guarded: a failure here costs the block, not the rest of boot.
  */
 function initControlSystemBlock() {
   try {
@@ -637,6 +634,9 @@ export function initIframePasteBridge() {
       navigateAndActivatePanel('artifacts', '');
     }
   });
+  // A panel asking to show the operator a program's write request (the
+  // optimizer's run page): only a panel frame this hub embeds may ask.
+  listenForReviewMessages((source) => panelIdForMessageSource(source) !== null);
 
   // Drop zone: accept dragged artifacts onto the terminal container. Only a
   // drag its source lets be copied is the terminal's; a dock drag (a header
@@ -733,21 +733,17 @@ function panelIdForMessageSource(source) {
 
 /* ---- Keyboard Shortcuts ---- */
 
-/** The Settings row's trigger contract (settings-warning-gate.js binds it). */
-const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
-
 /**
- * Cmd+, (macOS) / Ctrl+, opens or closes the settings drawer through the same click the More menu's Settings row takes,
- * so the warning gate runs exactly as it does there. Cmd/Ctrl+\ (the
- * sidebar's width) and Cmd/Ctrl+K (the palette) are bound by their own
- * modules.
+ * Cmd+, (macOS) / Ctrl+, opens or closes the settings page the way the More
+ * menu's Settings row does: through openSettings()'s warning gate when it
+ * opens, never through it when it closes. Cmd/Ctrl+\ (the sidebar's width)
+ * and Cmd/Ctrl+K (the palette) are bound by their own modules.
  */
 function initKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (!matcherFor('settings')(e)) return;
-    const trigger = /** @type {HTMLElement | null} */ (document.querySelector(SETTINGS_TRIGGER));
-    if (!trigger) return;
+    if (!document.getElementById('settings-drawer')) return;
     e.preventDefault();
-    trigger.click();
+    void toggleSettings();
   });
 }

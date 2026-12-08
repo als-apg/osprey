@@ -13,7 +13,7 @@ it speaks no Channel Access, so plans are browse-only — reachable via
 
 The module also pins the preset's TIER FLOOR: the privileges the base preset
 takes away from every tier built on it (the ``setup_patch`` deployment-editing
-tool, the web Config panel, and writes to the scaffold gallery), which a single
+tool, the admin login's switches, and the raw terminal), which a single
 tier lifts back rather than each tier having to remember to restrict itself.
 
 Covers six angles:
@@ -71,7 +71,7 @@ CONTROL_SYSTEM_TYPE_KEY = "control_system.type"
 DENY_KEY = "claude_code.permissions.deny"
 REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
-SCAFFOLD_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+TERMINAL_KEY = "web.terminal"
 WEB_TERMINALS_KEY = "modules.web_terminals"
 SEEDED_PASSWORD_CODE = "web_terminals.auth_seeded_password"
 
@@ -232,13 +232,10 @@ class TestDemoTierFloor:
         assert profile.config.get(CONFIG_PANEL_KEY) is False
 
     @pytest.mark.parametrize("preset_name", FLOOR_PRESETS)
-    def test_demo_tier_floor_disables_scaffold_writes(
-        self, preset_name: str, resolve_preset
-    ) -> None:
-        """Reading the gallery stays on at every tier; only writing to it is
-        floored, because the gallery's contents are shared deployment state."""
+    def test_demo_tier_floor_disables_the_terminal(self, preset_name: str, resolve_preset) -> None:
+        """The raw terminal is a shell beside the agent, so it is floored too."""
         profile = resolve_preset(preset_name)
-        assert profile.config.get(SCAFFOLD_WRITE_KEY) is False
+        assert profile.config.get(TERMINAL_KEY) is False
 
     def test_demo_floor_uses_deny_not_remove_ask(self, resolve_preset) -> None:
         """The floor must never be spelled as a base-level ``remove_ask``.
@@ -274,8 +271,8 @@ class TestDemoRenderedTierFloor:
         deployment actually ships with."""
         assert rendered_preset_config["web"]["config_panel"]["enabled"] is False
 
-    def test_demo_render_disables_scaffold_writes(self, rendered_preset_config: dict) -> None:
-        assert rendered_preset_config["web"]["scaffold_gallery"]["write_enabled"] is False
+    def test_demo_render_disables_the_terminal(self, rendered_preset_config: dict) -> None:
+        assert rendered_preset_config["web"]["terminal"] is False
 
 
 class TestDemoSeededLogins:
@@ -404,8 +401,8 @@ class TestDemoAdminPreset:
     def test_admin_preset_enables_the_config_panel(self, resolve_preset) -> None:
         assert resolve_preset(ADMIN_LAYER).config.get(CONFIG_PANEL_KEY) is True
 
-    def test_admin_preset_enables_scaffold_gallery_writes(self, resolve_preset) -> None:
-        assert resolve_preset(ADMIN_LAYER).config.get(SCAFFOLD_WRITE_KEY) is True
+    def test_admin_preset_enables_the_terminal(self, resolve_preset) -> None:
+        assert resolve_preset(ADMIN_LAYER).config.get(TERMINAL_KEY) is True
 
     def test_admin_preset_adds_the_setup_mode_skill(self, resolve_preset) -> None:
         """The skill the base leaves out on purpose. Skill lists UNION when a
@@ -495,7 +492,8 @@ class TestDemoRenderedAdmin:
         here exists on the landing page and in nothing else."""
         tiers = sorted(p.stem for p in (rendered_preset_repo / TIERS_DIRNAME).glob("*.yml"))
         assert tiers == ["admin", "channel-finder", "knowledge", "logbook", "readonly", "readwrite"]
-        assert not (rendered_preset_repo / APPS_DIRNAME).exists()
+        apps = sorted(p.name for p in (rendered_preset_repo / APPS_DIRNAME).iterdir())
+        assert apps == ["panel-builder"]
 
     def test_admin_render_leaves_setup_patch_out_of_the_deny_list(
         self, rendered_admin_settings: dict
@@ -556,7 +554,7 @@ class TestDemoRenderedAdmin:
         assert SETUP_PATCH_TOOL in permissions["deny"]
         assert SETUP_PATCH_TOOL in permissions["remove_deny"]
 
-    def test_admin_render_enables_the_config_panel_and_gallery_writes(
+    def test_admin_render_enables_the_config_panel_and_the_terminal(
         self, rendered_admin_project: Path
     ) -> None:
         """The two browser-side privileges, in the file the running deployment
@@ -564,4 +562,4 @@ class TestDemoRenderedAdmin:
         pinned here is that the preset's override survived the render."""
         config = yaml.safe_load((rendered_admin_project / "config.yml").read_text("utf-8"))
         assert config["web"]["config_panel"]["enabled"] is True
-        assert config["web"]["scaffold_gallery"]["write_enabled"] is True
+        assert config["web"]["terminal"] is True

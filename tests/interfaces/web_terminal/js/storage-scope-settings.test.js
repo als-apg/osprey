@@ -9,8 +9,8 @@
  * everybody: whoever acknowledged first silently waved the warning away for
  * every other user on the box. The ack is now keyed per user.
  *
- * The gate is driven through `openDrawerTab()` (the exported seam that routes
- * through it) and observed through the dialog's own presence in the DOM, which
+ * The gate is driven through `runWarningGate()` (the one gate every settings
+ * entry routes through) and observed through the dialog's own presence in the DOM, which
  * is exactly what the ack decides. `/health` is stubbed — the module's only
  * network call on this path — so nothing dials out.
  *
@@ -22,10 +22,10 @@ import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
 const health = vi.hoisted(() => ({ sessionId: /** @type {string|null} */ ('server-session-1') }));
 
-// api.js is stubbed whole: settings.js takes fetchJSON/apiRequest from it, and
-// terminal.js (imported by settings.js) takes the WebSocket helpers, so every
-// name either module imports has to exist on the mock. The path is spelled out
-// rather than held in a const — vi.mock is hoisted above every binding.
+// api.js is stubbed whole: the gate takes fetchJSON from it for `/health`, and
+// every name a module on the import path takes from it has to exist on the
+// mock. The path is spelled out rather than held in a const — vi.mock is
+// hoisted above every binding.
 vi.mock('../../../../src/osprey/interfaces/web_terminal/static/js/api.js', () => ({
   fetchJSON: vi.fn(async (path) => {
     if (path === '/health') return { session_id: health.sessionId };
@@ -37,8 +37,8 @@ vi.mock('../../../../src/osprey/interfaces/web_terminal/static/js/api.js', () =>
   withPrefix: vi.fn((path) => path),
 }));
 
-const { openDrawerTab } =
-  await import('../../../../src/osprey/interfaces/web_terminal/static/js/settings.js');
+const { runWarningGate } =
+  await import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-warning-gate.js');
 
 const SCOPE_ATTR = 'data-osprey-storage-scope';
 const BASE = 'osprey-settings-warning-ack';
@@ -90,7 +90,7 @@ describe('settings warning acknowledgement', () => {
     localStorage.setItem(BASE, 'server-session-1');
     serveAs('bob');
 
-    const gate = openDrawerTab('config');
+    const gate = runWarningGate();
     await settleGate();
 
     expect(warningShown()).toBe(true);
@@ -102,7 +102,7 @@ describe('settings warning acknowledgement', () => {
     localStorage.setItem(`${BASE}--bob`, 'server-session-1');
     serveAs('bob');
 
-    const gate = openDrawerTab('config');
+    const gate = runWarningGate();
     await settleGate();
 
     expect(warningShown()).toBe(false);
@@ -112,7 +112,7 @@ describe('settings warning acknowledgement', () => {
   test("Proceed records the acknowledgement under this user's key", async () => {
     serveAs('bob');
 
-    const gate = openDrawerTab('config');
+    const gate = runWarningGate();
     await settleGate();
     expect(warningShown()).toBe(true);
 
@@ -124,7 +124,7 @@ describe('settings warning acknowledgement', () => {
   });
 
   test('unscoped serving reads and writes the legacy key unchanged', async () => {
-    const first = openDrawerTab('config');
+    const first = runWarningGate();
     await settleGate();
     expect(warningShown()).toBe(true);
     dismiss('proceed');
@@ -134,7 +134,7 @@ describe('settings warning acknowledgement', () => {
 
     // And the stored ack now short-circuits the gate, exactly as before.
     document.body.innerHTML = '';
-    const second = openDrawerTab('config');
+    const second = runWarningGate();
     await settleGate();
     expect(warningShown()).toBe(false);
     await second;

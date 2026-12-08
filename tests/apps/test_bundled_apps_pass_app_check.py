@@ -20,7 +20,7 @@ BUNDLED = sorted((Path(osprey.__file__).parent / "profiles" / "presets" / "apps"
 
 
 def test_the_bundled_apps_are_found() -> None:
-    assert {app.name for app in BUNDLED} >= {"lattice"}
+    assert {app.name for app in BUNDLED} >= {"lattice", "panel-builder"}
 
 
 @pytest.mark.parametrize("app_dir", BUNDLED, ids=lambda app_dir: app_dir.name)

@@ -60,6 +60,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -79,6 +80,7 @@ from osprey.integrations.canopy import (
     CHANNELS_FILE,
     COLLECTIONS_SUBPATH,
     FACILITY_COLLECTIONS_SUBPATH,
+    HOST_SECTIONS_ENV,
     HOST_STYLESHEETS,
     HOST_STYLESHEETS_ENV,
     LIBRARY_SUBPATH,
@@ -92,6 +94,7 @@ from osprey.integrations.canopy import (
     REACH_SINCE_ENV,
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
+    STAGED_CHANNELS,
     STATEMENT_FILENAME,
     TRACE_DIRNAME,
     VIEWS_SUBPATH,
@@ -105,6 +108,7 @@ from osprey.integrations.canopy.library import (
 )
 from osprey.interfaces.web_terminal.supervised_child import HeldSocket, SupervisedChild
 from osprey.mcp_server.sandbox_env import drop_sandbox_denied_env
+from osprey.profiles.web_panels import panel_spec_enabled
 from osprey.runtime.budget import (
     GRACE_MARGIN_S,
     MAX_WRITE_BOUND_S,
@@ -122,7 +126,7 @@ from osprey_connectors.archive_targets import archive_targets
 from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR
-from osprey_connectors.workspace import repo_root_for_config
+from osprey_connectors.workspace import BUILD_DIR_NAME, repo_root_for_config
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +135,7 @@ __all__ = [
     "WriteBudget",
     "carried_reach",
     "data_keys_text",
+    "host_sections",
     "mole_block",
     "rendered_for",
     "scrubbed_environment",
@@ -157,6 +162,16 @@ ACCESS_FILENAME = "front.access"
 READ_KEY_FILENAME = "front.read"
 WRITE_KEY_FILENAME = "front.write"
 DATA_KEYS_FILENAME = "data.keys"
+#: The sections applications add to the Screens sidebar, as FRONT reads them.
+HOST_SECTIONS_FILENAME = "host-sections.json"
+
+#: What FRONT accepts of a sections file; one entry outside it stops FRONT's start.
+MAX_HOST_SECTIONS = 8
+_SECTION_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+_SECTION_URL = re.compile(r"(/[A-Za-z0-9._~-]+)+")
+#: The one section of the viewer's own an entry may add to instead of drawing one.
+_SECTION_ANNOTATES_DRAFTS = "drafts"
+_SECTION_LABEL_MAX = 40
 
 #: The CANOPY modules FRONT (``canopy_mcp``) calls on DATA: its relays (hare,
 #: formula-engine), its archiver forward (mole), and its tools -- ``read_pv`` and the
@@ -251,6 +266,75 @@ def _max_array_elements(stated: object) -> int:
     if isinstance(stated, int) and not isinstance(stated, bool) and stated > 0:
         return stated
     return DEFAULT_MAX_ARRAY_ELEMENTS
+
+
+def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str, str]]:
+    """The sections this login's panels add to the sidebar of the Screens tab.
+
+    Each enabled ``web.panels.<id>`` block may carry ``screens_sections``, a
+    list of ``{id, label, path}`` the build projects from a shown application's
+    manifest. A section's ``url`` is the path the viewer's page fetches: the
+    terminal's outer prefix, the panel's proxy prefix ``/panel/<id>`` and the
+    section's ``path``. A login that does not show the application carries no
+    such block, or carries it off, and gets no section.
+
+    An entry that states ``annotates: drafts`` is passed on with that key: the
+    viewer draws no section for it and shows what its ``url`` answers on the
+    rows of its own Drafts section.
+
+    An entry FRONT would refuse is left out with a warning, as is every one
+    past :data:`MAX_HOST_SECTIONS`, because a sections file FRONT refuses stops
+    its start.
+
+    Args:
+        config: The terminal's rendered config.
+        outer_prefix: The terminal's URL prefix: empty, or ``/u/<user>``.
+
+    Returns:
+        ``[{id, label, url}]`` in block order, an annotating entry with
+        ``annotates`` beside them; empty when no panel declares one.
+    """
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for panel_id, spec in _mapping(_mapping(config.get("web")).get("panels")).items():
+        if not isinstance(spec, Mapping) or not panel_spec_enabled(spec):
+            continue
+        declared = spec.get("screens_sections")
+        for entry in declared if isinstance(declared, list) else ():
+            where = f"web.panels.{panel_id}.screens_sections"
+            section = _mapping(entry)
+            section_id, label, path = (section.get(key) for key in ("id", "label", "path"))
+            annotates = section.get("annotates")
+            url = f"{outer_prefix}/panel/{panel_id}{path}"
+            if (
+                not isinstance(section_id, str)
+                or not _SECTION_ID.fullmatch(section_id)
+                or section_id in seen
+                or not isinstance(label, str)
+                or not 1 <= len(label) <= _SECTION_LABEL_MAX
+                or not isinstance(path, str)
+                or not _SECTION_URL.fullmatch(path)
+                or not _SECTION_URL.fullmatch(url)
+                or not (annotates is None or annotates == _SECTION_ANNOTATES_DRAFTS)
+            ):
+                logger.warning(
+                    "No Screens section for %s entry %r: not one CANOPY takes", where, entry
+                )
+                continue
+            if len(found) == MAX_HOST_SECTIONS:
+                logger.warning(
+                    "No Screens section %r of %s: CANOPY draws %d sections",
+                    section_id,
+                    where,
+                    MAX_HOST_SECTIONS,
+                )
+                continue
+            seen.add(section_id)
+            found.append(
+                {"id": section_id, "label": label, "url": url}
+                | ({"annotates": annotates} if annotates else {})
+            )
+    return found
 
 
 def scrubbed_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -501,7 +585,9 @@ class CanopySidecar:
             personal panel store and the push requests live under it, so they
             are the user's and nobody else's.
         outer_prefix: The terminal's URL prefix. FRONT serves at its own root
-            whatever the prefix, so this is kept only for the record.
+            whatever the prefix; the prefix spells the browser path of each
+            section an application adds to the Screens sidebar
+            (:func:`host_sections`).
         pinned_mode: The web theme's pinned mode; CANOPY takes its theme from
             ``web.panels.canopy.theme_file`` instead.
         payload_dir: The staged payload directory (``viewer/`` with its
@@ -624,6 +710,28 @@ class CanopySidecar:
         if not configured:
             return ""
         return os.path.abspath(os.path.expandvars(configured))
+
+    @staticmethod
+    def _channels_file(config_path: str) -> str:
+        """Where this terminal finds the build's channel catalog.
+
+        A web container sees it at :data:`CHANNELS_FILE`, where the render
+        mounts it. A terminal run on the host has no such mount and reads the
+        copy ``osprey build`` staged in its own project, whether its config is
+        the project's own, the build's, or one login's render below the build.
+        The container path is the answer when no file is there, so the panel
+        reports the catalog as absent the same way in both.
+        """
+        if not config_path or Path(CHANNELS_FILE).is_file():
+            return CHANNELS_FILE
+        beside = Path(config_path).parent
+        builds = [beside / BUILD_DIR_NAME]
+        builds += [d for d in (beside, beside.parent) if d.name == BUILD_DIR_NAME]
+        for build in builds:
+            staged = build / STAGED_CHANNELS
+            if staged.is_file():
+                return str(staged)
+        return CHANNELS_FILE
 
     # -- process facts ------------------------------------------------------
 
@@ -881,6 +989,9 @@ class CanopySidecar:
     def front_env(self) -> dict[str, str]:
         """FRONT's complete environment, as rendered at :meth:`spawn`.
 
+        The sections file is named when :meth:`spawn` wrote one, which it does
+        only for a login whose panels declare a section.
+
         The PUT relay is always on: whether a write may happen is DATA's to
         refuse, per request, and whether the viewer asks a person first is
         DATA's ``asked`` claim. FRONT is not told either.
@@ -934,10 +1045,11 @@ class CanopySidecar:
                 # The page about one channel that a channel's menu opens in the
                 # viewer; empty leaves the entry out of the menu.
                 "CANOPY_PV_DETAILS_URL": str(settings.get("pv_details_url") or ""),
-                # The build's channel catalog, at the one path every web
-                # container mounts it at; a container without the mount leaves
-                # FRONT's /channels a 404.
-                "CANOPY_CHANNELS_FILE": CHANNELS_FILE,
+                # The build's channel catalog: the one path every web
+                # container mounts it at, or the build's own copy for a
+                # terminal run on the host. With neither, FRONT's /channels
+                # is a 404.
+                "CANOPY_CHANNELS_FILE": self._channels_file(config_path),
                 # The sheets that restyle the embedded pages with OSPREY's
                 # tokens, in cascade order; always named, as the web terminal
                 # serves all three.
@@ -959,6 +1071,9 @@ class CanopySidecar:
         trace = payload / TRACE_DIRNAME
         if (trace / "index.html").is_file():
             env["CANOPY_TRACE_DIST"] = str(trace)
+        sections = key_dir / HOST_SECTIONS_FILENAME
+        if sections.is_file():
+            env[HOST_SECTIONS_ENV] = str(sections)
         return env
 
     def _require_key_dir(self) -> Path:
@@ -1008,6 +1123,9 @@ class CanopySidecar:
         _write_secret(self._key_dir / READ_KEY_FILENAME, read_key + "\n")
         _write_secret(self._key_dir / WRITE_KEY_FILENAME, write_key + "\n")
         _write_secret(self._key_dir / DATA_KEYS_FILENAME, data_keys_text(read_key, write_key))
+        sections = host_sections(_load_config(self._config_path()), self._outer_prefix)
+        if sections:
+            _write_secret(self._key_dir / HOST_SECTIONS_FILENAME, json.dumps(sections) + "\n")
         self._sessions_written = None
         self._write_sessions()
         try:

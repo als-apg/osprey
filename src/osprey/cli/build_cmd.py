@@ -71,6 +71,12 @@ from osprey.profiles.providers import (
 )
 from osprey.repo_layout import entry as root_entry
 from osprey.repo_layout import image_excluded_rows, paths
+from osprey.settings_sources import (
+    KEYS_SECTION,
+    PERSON_SKILLS_SECTION,
+    SETTINGS_SOURCES_FILENAME,
+    SETTINGS_SOURCES_SCHEMA,
+)
 from osprey.utils.config_writer import (
     config_edit_session,
     flush_config_edits,
@@ -1887,9 +1893,6 @@ def _rendered_config(render_dir: Path) -> dict[str, Any]:
     return copy.deepcopy(parsed)
 
 
-#: The render's sources file, at the root of every render directory.
-SETTINGS_SOURCES_FILENAME = "settings-sources.json"
-
 #: The leaves the ``config.yml`` template writes from a profile-derived context
 #: value: dotted prefix -> (derivation name, the profile field it reads, or
 #: ``None`` when it reads the repository rather than a field). Read off
@@ -2039,14 +2042,22 @@ class SourcesRecorder:
         return self.step(source, {leaf: [source] for leaf in config_leaves(overrides)})
 
     def document(self) -> dict[str, Any]:
-        """The sources file's document over the render's final ``config.yml``."""
-        return {
-            "schema": 1,
-            "keys": {
+        """The sources file's document over the render's final ``config.yml``.
+
+        A person's render whose file turns skills on also names, per skill, the
+        person file's line (:data:`~osprey.settings_sources.PERSON_SKILLS_SECTION`).
+        """
+        document: dict[str, Any] = {
+            "schema": SETTINGS_SOURCES_SCHEMA,
+            KEYS_SECTION: {
                 dotted: list(self._keys.get(dotted, ["default"]))
                 for dotted in sorted(self._leaves())
             },
         }
+        person_skills = self._provenance.person_skills() if self._provenance is not None else {}
+        if person_skills:
+            document[PERSON_SKILLS_SECTION] = person_skills
+        return document
 
     def write(self) -> Path:
         """Write ``settings-sources.json`` at the render root; returns its path."""
@@ -4775,6 +4786,11 @@ def _build_repo(
         resolved = resolve_build_document(
             profile_path, None, profile_overlays, track_provenance=True
         )
+        # Each login is merged over this root only once its render is built,
+        # so a retired spelling in one is refused here, before anything is.
+        from .build_profile_document import refuse_layer_file_spellings
+
+        refuse_layer_file_spellings(repo_root)
         # No CANOPY payload named, or no pre_build step to stage it: the panel
         # leaves this render and every layer's (`_layer_render`), said once here.
         canopy_kept = without_unstaged_panel(
@@ -4841,6 +4857,7 @@ def _build_repo(
             project_name=name,
             dispatch_tier=dispatch_tier,
             agent_record=build_profile.agent_record,
+            mcp_servers=build_profile.mcp_servers,
         )
         # A sibling call, exactly as `osprey validate` makes it — see the note
         # beside the same line in `validate_cmd.py`. Raising here, profile-side,
@@ -5499,17 +5516,11 @@ def _profile_setup_patch_capable(build_profile: Any) -> bool:
     ``claude_code.permissions.deny`` can be written as one dotted key, as a
     ``claude_code.permissions:`` mapping holding ``deny``, or as a fully nested
     ``claude_code:`` block, and all three reach the same leaf in the rendered
-    ``config.yml`` — ``config_update_fields`` takes any of them. This function
-    used to read the first and the third; the middle one renders and was read as
-    nothing, so a profile that denied the setup tool through
-    ``claude_code.permissions: {deny: [...]}`` was reported capable and the
-    Dockerfile chowned ``build/config.yml`` to a render whose ``settings.json``
-    denies the tool. Rather than adding the third reader,
+    ``config.yml`` — ``config_update_fields`` takes any of them.
     :func:`~osprey.deployment.web_terminals.roster.render_capability_document`
     — the guard belt's reader, which already tries every split point — assembles
-    the document, so exactly one spelling reader exists in the codebase and the
-    container's verdict cannot disagree with the guard's about what a profile
-    says.
+    the document, so exactly one spelling reader exists in the codebase and this
+    verdict cannot disagree with the guard's about what a profile says.
 
     Reading every spelling and unioning them is exact rather than merely broad
     because a profile cannot carry two of them at once:
@@ -5884,14 +5895,6 @@ def _repo_render_context(
         # Each of those wheels, by distribution and file: the image binds the
         # name the dependency list carries to its staged wheel.
         "deployment_wheels": [{"name": p.name, "wheel": p.wheel_name} for p in deployment_packages],
-        # Gates the ONE line of Dockerfile.j2 that hands `build/config.yml` to
-        # the agent's user: a render that can still reach the setup tool needs
-        # the file that tool edits to be writable, and every other tier must
-        # leave it root-owned. Composed here the way settings.json renders it —
-        # the profile's own deny minus its `remove_deny`, which is how a tier
-        # lifts the base floor — because the rendered config those keys land in
-        # does not exist yet when this context is built.
-        "is_setup_patch_capable": _profile_setup_patch_capable(build_profile),
         # The per-panel image checks of Dockerfile.j2, for a profile that
         # selects a sidecar panel asking for them.
         **_profile_image_checks_context(build_profile),

@@ -1211,11 +1211,10 @@ class TestSpoolParity:
 
     def test_the_debug_kind_and_source_marker_are_the_readers(self, emitter):
         from osprey.agent_record import contract, reader
-        from osprey.interfaces.web_terminal.routes import config as config_routes
 
         assert emitter.KIND_DEBUG == contract.KIND_DEBUG
         assert emitter.SOURCE_FIELD == reader.SOURCE_FIELD
-        assert emitter.DEBUG_SOURCE_HOOK == config_routes.HOOK_DEBUG_SOURCE
+        assert emitter.DEBUG_SOURCE_HOOK == "hook"
 
     def test_modes_and_create_flags_are_the_writers(self, emitter):
         from osprey.agent_record import writer

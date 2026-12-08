@@ -1636,7 +1636,7 @@ def test_admin_render_lifts_the_setup_patch_deny(tier_floor_projects):
 def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """The browser-side half of the floor lands in the rendered config.yml.
 
-    The web tier reads these two keys at runtime, so a profile that pins them
+    The web tier reads these keys at runtime, so a profile that pins them
     is only as good as the config.yml the build writes. Both renders are
     asserted in one place because the pair is the contract: the base off, the
     admin tier on, from the same base preset.
@@ -1647,11 +1647,11 @@ def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """
     base_web = _rendered_config(tier_floor_projects["base"])["web"]
     assert base_web["config_panel"]["enabled"] is False
-    assert base_web["scaffold_gallery"]["write_enabled"] is False
+    assert base_web["terminal"] is False
 
     admin_web = _rendered_config(tier_floor_projects["admin"])["web"]
     assert admin_web["config_panel"]["enabled"] is True
-    assert admin_web["scaffold_gallery"]["write_enabled"] is True
+    assert admin_web["terminal"] is True
 
 
 # Hook helper files: shipped with the hooks that need them, wired nowhere

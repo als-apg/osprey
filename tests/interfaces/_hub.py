@@ -28,16 +28,9 @@ from tests.interfaces._panel_launch import publish_artifact_url
 #: The shell a hub that never reads its terminal is launched with.
 HUB_SHELL = ("echo", "hello")
 
-#: The single-user deployment these hubs stand for: the terminal, the Config
-#: panel and gallery writes are each off unless the config turns them on.
-SINGLE_USER_CONFIG = (
-    "web:\n"
-    "  terminal: true\n"
-    "  config_panel:\n"
-    "    enabled: true\n"
-    "  scaffold_gallery:\n"
-    "    write_enabled: true\n"
-)
+#: The single-user deployment these hubs stand for: the terminal and the admin
+#: switches are each off unless the config turns them on.
+SINGLE_USER_CONFIG = "web:\n  terminal: true\n  config_panel:\n    enabled: true\n"
 
 
 def single_user_config(directory: Path) -> Path:

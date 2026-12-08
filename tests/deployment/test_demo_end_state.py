@@ -66,13 +66,11 @@ from tests.fixtures.lifecycle_repo import LISTED_APP
 #: milliseconds — because the end state is a property of what a build writes.
 pytestmark = pytest.mark.slow
 
-#: The three deployment-editing doors a host may open, as ``osprey init --set``
-#: spells them: the setup tool (an empty deny list), the Config panel and the
-#: gallery's writes.
+#: The doors a host may open, as ``osprey init --set`` spells them: the setup
+#: tool (an empty deny list), the admin login's switches and the raw terminal.
 OPEN_DOORS = (
     "config.claude_code.permissions.deny=[]",
     "config.web.config_panel.enabled=true",
-    "config.web.scaffold_gallery.write_enabled=true",
     "config.web.terminal=true",
 )
 
@@ -437,9 +435,9 @@ def app_served(app_config: dict) -> dict[str, roster.ServedRender]:
     return renders
 
 
-def test_the_shipped_preset_runs_no_application(stack: Path, config: dict) -> None:
-    assert not (stack / "apps").exists()
-    assert not config.get("apps")
+def test_the_shipped_preset_runs_only_the_bundled_panel_builder(stack: Path, config: dict) -> None:
+    assert [entry.name for entry in (stack / "apps").iterdir()] == ["panel-builder"]
+    assert list(config["apps"]) == ["panel-builder"]
 
 
 def test_the_example_runs_on_the_bridge_against_the_simulator(

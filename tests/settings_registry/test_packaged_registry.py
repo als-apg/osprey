@@ -9,8 +9,6 @@ framework relies on:
 * the page sections are the settings page's rows, in page order;
 * every family states its page copy, and the families shown on the page are the
   ones whose keys back a page row, each key of them typed and labelled;
-* the keys the Config form takes a control for answer exactly as the pinned
-  record of today's form tables (``form_answers.json``) does;
 * each enum offers the values its reader accepts, wherever the code states them;
 * the runtime-write key and the derived keys carry today's facts;
 * the protection the families derive answers every path of the pinned record
@@ -39,7 +37,6 @@ from osprey_connectors.types import LIMITS_MODES, TIER_WORDS
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _FIXTURES = _REPO_ROOT / "tests" / "fixtures" / "settings_registry"
 RECORD_PATH = _FIXTURES / "protected_answers.json"
-FORM_ANSWERS_PATH = _FIXTURES / "form_answers.json"
 
 #: The settings page's rows, in page order.
 PAGE_SECTIONS = (
@@ -139,17 +136,6 @@ def test_every_key_label_is_page_copy(packaged: SettingsRegistry) -> None:
         assert not row.label.endswith("."), dotted
 
 
-def _form_answers() -> dict:
-    return json.loads(FORM_ANSWERS_PATH.read_text(encoding="utf-8"))
-
-
-def test_the_form_controls_are_todays_form_tables(packaged: SettingsRegistry) -> None:
-    answers = _form_answers()
-    controlled = {dotted for dotted, row in packaged.keys.items() if row.form_control}
-    assert controlled == set(answers["fields"])
-    assert packaged.field_types(answers["served_sections"]) == answers["fields"]
-
-
 def test_each_enum_offers_what_its_reader_accepts(packaged: SettingsRegistry) -> None:
     for dotted, accepted in READER_VALUES.items():
         row = packaged.keys[dotted]
@@ -160,7 +146,10 @@ def test_each_enum_offers_what_its_reader_accepts(packaged: SettingsRegistry) ->
 def test_each_approval_policy_enum_offers_the_recorded_policies(
     packaged: SettingsRegistry,
 ) -> None:
-    policies = tuple(_form_answers()["fields"][APPROVAL_POLICY_KEY]["values"])
+    default_policy = packaged.keys[APPROVAL_POLICY_KEY]
+    assert default_policy.type is ValueType.ENUM
+    policies = default_policy.values
+    assert policies
     tools = packaged.keys["approval.tools"]
     assert tools.item is not None
     assert tools.item["values"] == policies

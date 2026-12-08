@@ -449,6 +449,69 @@ async def test_patch_file_not_found(project_dir):
 
 
 # ---------------------------------------------------------------------------
+# setup_patch inside a container render
+# ---------------------------------------------------------------------------
+
+_CONTAINER_MARKER = "OSPREY_RENDER_ZONE_READONLY"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("file", "key_path", "value"),
+    [
+        ("config.yml", "ui.compact", "false"),
+        (".mcp.json", "mcpServers.test.command", "node"),
+        # Refused before the whitelist, the key-path check and the protected
+        # set: inside an image no argument changes the answer.
+        ("secrets.yml", "ui.compact", "false"),
+        ("config.yml", "..", "x"),
+        ("config.yml", "control_system.writes", "allowed"),
+    ],
+    ids=["yaml", "json", "unlisted-file", "bad-key-path", "protected-key"],
+)
+async def test_patch_refuses_inside_a_container_render(
+    project_dir, monkeypatch, file, key_path, value
+):
+    """Inside an image the tool refuses with one sentence and touches nothing."""
+    monkeypatch.setenv(_CONTAINER_MARKER, "1")
+    before = {p.name: p.read_bytes() for p in project_dir.iterdir() if p.is_file()}
+    fn = _get_setup_patch()
+
+    with (
+        _patch_config_path(project_dir),
+        patch("osprey.mcp_server.workspace.tools.setup.notify_agent_activity_async") as notify,
+        assert_raises_error(error_type="container_render") as ctx,
+    ):
+        await fn(file=file, key_path=key_path, value=value)
+
+    message = ctx["envelope"]["error_message"]
+    assert message.endswith(".")
+    assert message.count(". ") == 0, f"one sentence, got: {message!r}"
+    assert "rebuild" in message
+    notify.assert_not_called()
+    after = {p.name: p.read_bytes() for p in project_dir.iterdir() if p.is_file()}
+    assert after == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marker", [None, "", "0", "true"], ids=["unset", "empty", "0", "true"])
+async def test_patch_on_a_host_is_unchanged(project_dir, monkeypatch, marker):
+    """Only the image's exact marker value refuses; a host patches as before."""
+    if marker is None:
+        monkeypatch.delenv(_CONTAINER_MARKER, raising=False)
+    else:
+        monkeypatch.setenv(_CONTAINER_MARKER, marker)
+    fn = _get_setup_patch()
+    with _patch_config_path(project_dir):
+        result = extract_response_dict(
+            await fn(file="config.yml", key_path="ui.compact", value="false")
+        )
+
+    assert result["after"] is False
+    assert yaml.safe_load((project_dir / "config.yml").read_text())["ui"]["compact"] is False
+
+
+# ---------------------------------------------------------------------------
 # Document masking
 # ---------------------------------------------------------------------------
 

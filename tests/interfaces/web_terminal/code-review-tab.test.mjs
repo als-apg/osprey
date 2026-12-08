@@ -14,7 +14,6 @@ import {
   _resetCodeReviewTabForTest,
   initCodeReviewTab,
   refreshCodeReviewTab,
-  reviewPaletteEntries,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/code-review-tab.js';
 import { dismissConfirm } from '../../../src/osprey/interfaces/web_terminal/static/js/posture-confirm.js';
 
@@ -180,21 +179,6 @@ test('a failed read leaves a line, not a blank tab', async () => {
   );
   await refreshCodeReviewTab();
   expect(text('#code-review-section')).toBe('Code review settings unavailable.');
-});
-
-test('the palette row for the rules opens the Review tab', () => {
-  expect(reviewPaletteEntries()).toEqual([
-    {
-      name: 'code-review/rules',
-      label: 'Code review rules',
-      category: '',
-      tabId: 'tab-review',
-      tabLabel: 'Review',
-      description: "The rules the code reviewer judges the agent's code against",
-    },
-  ]);
-  document.querySelector('[data-tab="tab-review"]')?.remove();
-  expect(reviewPaletteEntries()).toEqual([]);
 });
 
 test('a rule and the indented lines that continue it are one span', async () => {

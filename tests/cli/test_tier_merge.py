@@ -11,7 +11,6 @@ the one release it is still accepted.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import pytest
@@ -20,7 +19,6 @@ import yaml
 from osprey.cli.build_profile_document import _read_profile_document
 from osprey.cli.build_profile_merge import (
     _deep_merge,
-    merge_layer_delta,
     resolve_profile_document,
 )
 from osprey.cli.build_profile_resolve import resolve_build_profile
@@ -35,7 +33,7 @@ _ROOT = {
     "web_panels": ["ariel"],
     "services": {"postgres": {"image": "postgres:16"}},
     "config": {
-        "control_system.writes_enabled": False,
+        "control_system.writes": "never",
         "modules.web_terminals.enabled": True,
         "deployed_services": ["alpha", "beta"],
     },
@@ -63,9 +61,8 @@ def _resolve(path: Path):
 
 
 def _root_writing(word: str) -> dict:
-    """The root document with the tier key in place of its retired leaf."""
-    config = {k: v for k, v in _ROOT["config"].items() if k != "control_system.writes_enabled"}
-    return {**_ROOT, "config": {**config, "control_system.writes": word}}
+    """The root document stating *word* as its tier."""
+    return {**_ROOT, "config": {**_ROOT["config"], "control_system.writes": word}}
 
 
 # ── the tier merge ───────────────────────────────────────────────────────────
@@ -76,7 +73,7 @@ def test_tier_is_a_deep_merge_over_the_root_with_lists_unioned(tmp_path: Path) -
         "name": "Ops (Read-Write)",
         "skills": ["session-report", "write-check"],
         "web_panels": ["events", "bluesky"],
-        "config": {"control_system.writes_enabled": True, "web.theme": "retro"},
+        "config": {"control_system.writes": "allowed", "web.theme": "retro"},
     }
     path = _repo(tmp_path, "tiers/readwrite.yml", tier)
     document = _resolve(path)
@@ -87,7 +84,7 @@ def test_tier_is_a_deep_merge_over_the_root_with_lists_unioned(tmp_path: Path) -
     assert raw["name"] == "Ops (Read-Write)"
     assert raw["skills"] == ["diagnose", "session-report", "write-check"]
     assert raw["web_panels"] == ["ariel", "events", "bluesky"]
-    assert raw["config"]["control_system.writes_enabled"] is True
+    assert raw["config"]["control_system.writes"] == "allowed"
     assert raw["config"]["web.theme"] == "retro"
     assert raw["config"]["deployed_services"] == ["alpha", "beta"]
 
@@ -98,8 +95,7 @@ def test_tier_merge_matches_deep_merge_except_attachment(tmp_path: Path) -> None
     path = _repo(tmp_path, "tiers/readonly.yml", tier)
     raw = _resolve(path).raw
 
-    # The root as the pipeline reads it: its retired posture leaf is rewritten
-    # to ``control_system.writes`` at the parse point.
+    # The root as the pipeline reads it.
     root = _read_profile_document(tmp_path / "repo" / "profile.yml")
     expected = _deep_merge(root, tier)
     for key in ("deploy_services", "services"):
@@ -155,12 +151,11 @@ def test_attachment_of_a_shared_login_over_a_bare_root(tmp_path: Path) -> None:
     assert config.pop("modules.web_terminals.enabled") is False
     assert config.pop("modules.web_terminals.shared") == ["logbook"]
     # What remains is only the shared login's seal: writes off, setup tool
-    # denied, Config panel and gallery writes off.
+    # denied, Config panel and raw terminal off.
     assert config == {
         "control_system.writes": "never",
         "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
         "web.config_panel.enabled": False,
-        "web.scaffold_gallery.write_enabled": False,
         "web.terminal": False,
     }
 
@@ -229,17 +224,6 @@ def test_container_runtime_spelled_in_a_layer_is_refused(
     assert "'container_runtime'" in message
     assert layer in message
     assert "profile.yml" in message
-
-
-def test_container_runtime_spelled_in_a_retired_layer_is_refused(tmp_path: Path) -> None:
-    """The retired layer directory restates attachment facts; never the runtime."""
-    path = _repo(
-        tmp_path,
-        f"{RETIRED_LAYER_DIRNAME}/readonly.yml",
-        {"name": "Layer", "config": {"container_runtime": "auto"}},
-    )
-    with pytest.raises(BuildProfileError, match="'container_runtime'"):
-        _resolve(path)
 
 
 def test_other_web_terminals_keys_in_a_tier_are_not_attachment(tmp_path: Path) -> None:
@@ -337,38 +321,15 @@ def test_golden_variant_overlay_subtracts_a_service(tmp_path: Path) -> None:
     assert profile_dir == repo.resolve()
 
 
-# ── the retired layer directory during the deprecation window ──────────────────────────────────
+# ── the retired layer directory ──────────────────────────────────────────────
 
 
-def test_layer_file_keeps_exclude_for_its_deprecation_window(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_a_file_in_the_retired_layer_directory_is_refused_naming_revalidate(
+    tmp_path: Path,
 ) -> None:
-    path = _repo(
-        tmp_path,
-        f"{RETIRED_LAYER_DIRNAME}/reader.yml",
-        {"name": "Reader", "deploy_services": False, "exclude": {"skills": ["diagnose"]}},
-    )
-    with caplog.at_level(logging.WARNING):
-        raw = _resolve(path).raw
-    assert raw["skills"] == ["session-report"]
-    assert raw["deploy_services"] is False
-    assert raw["services"] == {}
-    assert raw["config"]["modules.web_terminals.enabled"] is False
-
-
-def test_layer_file_contradicting_its_attachment_is_refused(tmp_path: Path) -> None:
-    path = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml", {"deploy_services": True})
-    with pytest.raises(BuildProfileError, match="deploy_services"):
+    path = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml", {"name": "Reader"})
+    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
         _resolve(path)
-
-
-# ── merge_layer_delta keeps serving the exclude path ───────────────────────
-
-
-def test_merge_layer_delta_still_applies_exclude() -> None:
-    merged = merge_layer_delta(_ROOT, {"exclude": {"skills": ["diagnose"]}})
-    assert merged["skills"] == ["session-report"]
-    assert "exclude" not in merged
 
 
 def test_kind_is_location_not_content(tmp_path: Path) -> None:

@@ -826,11 +826,18 @@ class TestPromptsUnclaim:
         assert "rules/safety" not in user_owned
 
     def test_unclaim_removes_manifest_entry(self, repo_dir, project_dir):
-        from osprey.agent_runner.build_artifacts.ownership import update_manifest_add_user_owned
         from osprey.cli.templates.manager import TemplateManager
+        from osprey.cli.templates.manifest import build_user_owned_manifest
 
         update_config_add_user_owned(project_dir, "rules/safety")
-        update_manifest_add_user_owned(project_dir, TemplateManager(), {}, "rules/safety")
+        manager = TemplateManager()
+        manifest_path = project_dir / MANIFEST_FILENAME
+        manifest = json.loads(manifest_path.read_text())
+        manifest["user_owned"] = build_user_owned_manifest(
+            manager.template_root, manager.jinja_env, project_dir, {"user_owned": ["rules/safety"]}
+        )
+        manifest_path.write_text(json.dumps(manifest))
+        assert "rules/safety" in manifest["user_owned"]
 
         CliRunner().invoke(
             scaffold,

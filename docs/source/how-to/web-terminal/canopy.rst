@@ -253,6 +253,15 @@ on a row is that channel's menu. Up to 12 inputs, **Plot history** plots the
 inputs; above that the entry is disabled. A number computed from one channel
 opens that channel's menu.
 
+**Hover details (experimental).** A screen can show a label while the pointer
+is on one of its parts: what a click opens, a name cut short, a live value.
+The feature is experimental and off by default. To try it, right-click
+anywhere on a screen and pick **Show hover details**; the same entry is in
+the panel's **⋯** menu while a screen tab is in front. The choice holds for
+every screen and every later visit; in the demo, try it on a storage-ring
+sector screen, on the name of an insertion device or the symbol of a bend
+magnet.
+
 **Which machine.** A badge names the machine the values come from. Switch the
 control target on the chip and CANOPY follows: the screens go blank for a
 moment and return with the new machine's values. A click made on a screen
@@ -493,10 +502,10 @@ polygon's ``props``:
        Without it the viewer picks a point on the path or well inside the
        shape.
 
-Hovering such a polygon tints and outlines the shape and shows one label. A
-click runs the node's actions as a click on a box does, with the same write
-dialog. A polygon without ``hitArea`` behaves as before, and no other node
-type reads the prop.
+Hovering such a polygon tints and outlines the shape and, with hover details
+on, shows one label. A click runs the node's actions as a click on a box does,
+with the same write dialog. A polygon without ``hitArea`` behaves as before,
+and no other node type reads the prop.
 
 Make several nodes hover as one
 -------------------------------
@@ -527,11 +536,17 @@ in a list. Give them a group name and they hover together. Set these on the
        "precision": ...}`` for a channel's live value, shown as
        ``label: value``. ``label``, ``precision`` and ``showUnits`` are
        optional.
+   * - ``hoverLabelAlways``
+     - ``true`` shows the node's hover label whatever the user's **Show
+       hover details** setting says. For a label that is the only place its
+       text or value appears. Without it the label shows only while the
+       user has hover details on.
 
 A node with ``hoverGroups`` takes the pointer whether it has actions or not:
 on its box, or on its shape when it is a polygon with ``hitArea: "shape"``.
 A click runs the actions of the node it lands on, as before. One label
-shows, that of the node the pointer is on. Names are matched over the whole
+shows, that of the node the pointer is on, when hover details are on or the
+node carries ``hoverLabelAlways``. Names are matched over the whole
 screen, embedded screens included, after macro substitution, so a macro in a
 name keeps the instances of an embedded screen apart. Put ``hoverDimGroup``
 on the parts and not on a container around them: a dimmed container dims
@@ -540,8 +555,9 @@ everything in it.
 A value line is formatted as a text readout formats it, and a channel that is
 not connected shows ``---``. The channels of a label are subscribed only
 while the label shows. The lines show on a node that hovers: one with actions
-or with ``hoverGroups``. A node with none of the three props behaves as
-before.
+or with ``hoverGroups``. ``hoverLabelAlways`` changes the label alone: the
+highlight and the dimming are the same with and without it. A node with none
+of these props behaves as before.
 
 What the agent can do in the panel
 ----------------------------------

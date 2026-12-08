@@ -1,6 +1,6 @@
 """Goldens of the example application as one real build projects it.
 
-The demo preset ships no application. This module inits that preset, adds the
+The demo preset ships no example application. This module inits that preset, adds the
 scaffold application with ``osprey app new``, builds once and pins, as
 diff-readable YAML under ``goldens/``, every place the build writes the
 application into the deployment:
@@ -348,8 +348,12 @@ def test_the_write_tool_enters_the_gate_on_every_tier(
     sliced = projected[f"render-{render}.yml"]
     assert sliced["claude_code.servers"][APP]["writes"] == ["set_channel"]
     assert sliced["hook_config.json"]["facility_write_tools"] == [f"{TOOL_PREFIX}set_channel"]
-    # The approval-bound write is the one tool of the application a job may not call.
-    assert sliced["dispatch.denied_app_tools"] == [f"{TOOL_PREFIX}set_channel"]
+    # The approval-bound write is the one tool of the application a job may not call,
+    # listed beside the one of the application the demo preset carries.
+    assert sliced["dispatch.denied_app_tools"] == [
+        f"{TOOL_PREFIX}set_channel",
+        "mcp__panel-builder__propose_panel",
+    ]
 
 
 @pytest.mark.parametrize("render", ["logbook", "knowledge", "channel-finder"])

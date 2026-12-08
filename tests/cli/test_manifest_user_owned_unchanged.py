@@ -41,16 +41,9 @@ def test_manifest_json_key_still_user_owned(tmp_path: Path) -> None:
     assert build_user_owned_manifest.__name__ == "build_user_owned_manifest"
 
 
-def test_rebuild_records_the_claim_time_hash_for_every_class(tmp_path: Path) -> None:
-    """The manifest builder and a claim record the same hash for a file and a service."""
-    import json
-    from types import SimpleNamespace
-
-    from osprey.agent_runner.build_artifacts.ownership import (
-        sha256_directory,
-        update_manifest_add_user_owned,
-    )
-    from osprey.build.manifest import MANIFEST_FILENAME
+def test_rebuild_records_the_framework_hash_for_every_class(tmp_path: Path) -> None:
+    """The manifest builder records a hash for a file and a service alike."""
+    from osprey.agent_runner.build_artifacts.ownership import sha256_directory
     from osprey.cli.templates.manager import TemplateManager
 
     manager = TemplateManager()
@@ -65,17 +58,7 @@ def test_rebuild_records_the_claim_time_hash_for_every_class(tmp_path: Path) -> 
     )
 
     for name in names:
-        project = tmp_path / name.replace("/", "_")
-        project.mkdir()
-        (project / MANIFEST_FILENAME).write_text(json.dumps({}), encoding="utf-8")
-        update_manifest_add_user_owned(
-            project,
-            SimpleNamespace(template_root=template_root, jinja_env=manager.jinja_env),
-            {},
-            name,
-        )
-        claimed = json.loads((project / MANIFEST_FILENAME).read_text(encoding="utf-8"))
-        assert rebuilt[name]["framework_hash"] == claimed["user_owned"][name]["framework_hash"]
+        assert rebuilt[name]["framework_hash"].startswith("sha256:")
 
     assert rebuilt["services/postgresql"]["framework_hash"] == "sha256:" + sha256_directory(
         template_root / "services" / "postgresql"
