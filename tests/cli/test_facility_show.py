@@ -144,9 +144,13 @@ def test_the_demo_lists_its_records_models_and_views(shown: Callable[..., Result
     assert document["identity"]["name"] == "Example Research Facility"
     assert document["counts"]["devices"] > 0
     assert document["counts"]["wiring"]["SR"] > 0
-    assert {"name": "SR", "engine": "pyat", "served": True, "solve": "periodic"} in document[
-        "models"
-    ]
+    assert {
+        "name": "SR",
+        "engine": "pyat",
+        "served": True,
+        "solve": "periodic",
+        "periodic": True,
+    } in document["models"]
     paths = {view["name"]: view["path"] for view in document["views"]}
     assert paths["simulator"] == "data/simulator"
     assert paths["graph"] == "data/graph"

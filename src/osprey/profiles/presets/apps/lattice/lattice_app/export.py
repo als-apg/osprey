@@ -1,7 +1,8 @@
 """A result as a file: CSV, or SDDS for the elegant toolchain.
 
 Both carry one table and the result's scalars, so the file a physicist opens holds the
-numbers the panel shows and the agent reads.
+numbers the panel shows and the agent reads. A computed result says when it was computed
+and from which deck; a served one says when it was read.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ def _provenance(document: Mapping[str, Any]) -> dict[str, Any]:
         "engine": job.get("engine"),
         "deck_sha256": job.get("deck_sha256"),
         "computed_at": document.get("computed_at"),
+        "read_at": document.get("read_at"),
     }
 
 

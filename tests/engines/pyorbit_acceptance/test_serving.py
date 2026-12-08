@@ -24,6 +24,11 @@ particle count tried on 40 seeds:
 The energy, BPM and phase-advance rows do not depend on the particle count
 in this regime; the sizes alone set it.
 
+The served phase advance. :func:`test_the_served_bpm_phase_advance_meets_the_acceptance_rows`
+builds the Gate-A path with each run's beam and the default fidelity, wires
+``axis: phase_advance`` on every BPM, and judges each served advance against
+the reference advance of the acceptance phase-advance row in the same band.
+
 Timing. :func:`test_a_write_upstream_republishes_every_output` builds the
 Gate-A path with the default profile, writes the most upstream writable
 element -- a full re-track -- and times the write and the read of every
@@ -42,9 +47,11 @@ PyORBIT3 is installed only in the package test image
 from __future__ import annotations
 
 import inspect
+import math
 import platform
 import sys
 import time
+from itertools import pairwise
 from types import SimpleNamespace
 from typing import Any
 
@@ -141,6 +148,48 @@ def test_default_bpm_phase_advance_meets_the_reference_flight_time(
 ) -> None:
     rows = acceptance.phase_advance_rows(_tracked(acceptance, run), PHASE_ADVANCE_BAND)
     assert rows, "the path holds fewer than two BPMs"
+    _judge(acceptance, request, rows)
+
+
+# -- the served phase advance ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("run", ALL_RUNS)
+def test_the_served_bpm_phase_advance_meets_the_acceptance_rows(
+    acceptance: SimpleNamespace, request: pytest.FixtureRequest, run: int
+) -> None:
+    """Each BPM's served ``axis: phase_advance`` against the reference advance of its row.
+
+    The model is built with the run's envelope-equivalent beam and the default
+    fidelity, every Gate-A BPM wired. The served advance is the unwrapped one, so
+    no branch is chosen for it: it must be the reference advance itself.
+    """
+    from osprey_pyorbit import engine
+
+    suite = _suite(acceptance)
+    tracked = _tracked(acceptance, run)
+    probe = suite.read_probe(suite.FIXTURE / f"probe.{run}.xml")
+    settings = suite.probe_settings(
+        probe, GATE_A_PATH, particles=defaults.PARTICLES, space_charge=defaults.SPACE_CHARGE
+    )
+    wiring = [_record(f"{bpm.id}:ADV", bpm.id, axis="phase_advance") for bpm in tracked.bpms]
+    model = engine.build("serving", wiring, suite.DECK, settings)
+    served = model.get([record["address"] for record in wiring])
+    assert math.isnan(served[f"{tracked.bpms[0].id}:ADV"]), "the first BPM has an upstream one"
+    reference_rows = acceptance.phase_advance_rows(tracked, PHASE_ADVANCE_BAND)
+    assert reference_rows, "the path holds fewer than two BPMs"
+    rows = [
+        suite.relative_row(
+            f"served {row.quantity}",
+            run,
+            row.s,
+            float(served[f"{downstream.id}:ADV"]),
+            row.reference,
+            row.unit,
+            PHASE_ADVANCE_BAND,
+        )
+        for (_, downstream), row in zip(pairwise(tracked.bpms), reference_rows, strict=True)
+    ]
     _judge(acceptance, request, rows)
 
 

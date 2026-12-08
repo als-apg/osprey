@@ -172,6 +172,9 @@ class Container(_Strict):
     port: Annotated[StrictInt, Field(ge=1, le=65535)] | None = None
     health: BackendPath | None = None
     drives_target: StrictBool = False
+    #: The container reads the target and writes nothing to it: it runs in a
+    #: read-only run, so every connector write it makes is refused.
+    reads_target: StrictBool = False
     control_identity: StrictBool = False
     state: NonEmpty | None = None
     #: The qmd corpora the container reads and searches, each a ``name`` the

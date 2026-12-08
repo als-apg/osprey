@@ -6,11 +6,16 @@ Lattice
 
 The lattice app shows the optics, tunes, chromaticity and apertures of a
 facility's lattice decks, computed by pyAT, elegant or the facility's own
-code. Each analysis is computed once per deployment: every terminal, the agent
-and the file downloads read the same result, cached by the deck's content, the
-engine and its settings, the analysis settings and the energy. A restart
-recomputes nothing; a changed deck or setting computes again. The app reads no
-channel and writes none.
+code. Each analysis of a deck is computed once per deployment: every terminal,
+the agent and the file downloads read the same result, cached by the deck's
+content, the engine and its settings, the analysis settings and the energy. A
+restart recomputes nothing; a changed deck or setting computes again.
+
+For a simulated model whose path does not close, it shows instead the beam
+profile and BPM readings the simulator serves, read fresh on every request
+(see `Single-pass models`_). The app writes no channel: it reads only the
+channels of those models, through a connection that refuses every write
+(``reads_target`` under :doc:`/reference/contracts/app-contract`).
 
 It ships with OSPREY and is off by default. For a new deployment, turn it on
 with ``osprey init --preset demo --set 'apps.lattice={}'``: init copies the app
@@ -239,6 +244,61 @@ It lists every scalar by name; further columns and tables are kept.
      - ``aperture``
      - ``s``, ``dp_plus_pct``, ``dp_minus_pct``
 
+Single-pass models
+==================
+
+A model the simulator serves whose path does not close (its facts say
+``periodic: false``) has no closed orbit, tunes or chromaticity, so no deck
+analysis fits it. The app offers every such model, whatever its engine, as a
+*served* model, beside the ``models`` block or without one. A served model has
+no deck engine and no energies; ``engine_settings`` and ``analyses`` do not
+apply to it. Two entries are refused when the app starts: a ``models`` entry
+that takes a served model's name, and one that names the deck of a facility
+model whose path does not close.
+
+A served model offers the analyses its wiring serves:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 18 30 34
+
+   * - Analysis
+     - Table
+     - Columns (units)
+     - Offered when the wiring serves
+   * - ``beam_profile``
+     - ``profile``
+     - ``s`` (m), ``energy_mev`` (MeV), ``size_x_m``, ``size_y_m``,
+       ``size_z_m`` (m)
+     - ``s``, ``energy``, ``size_x``, ``size_y``, ``size_z``
+   * - ``bpm_readings``
+     - ``bpms``
+     - ``bpm``, ``s`` (m), ``x_m``, ``y_m`` (m), ``phase_advance_deg`` (deg)
+     - ``bpm_x``, ``bpm_y``
+
+``energy_mev`` is the kinetic energy along the path and ``size_*_m`` the rms
+beam sizes. ``bpms`` has one row per BPM of the model, in order of ``s``; a
+cell is null where the simulator serves no value. A BPM's phase is shown only
+as its advance from the upstream BPM, never as an absolute phase, and a BPM
+with no advance is a gap in its line, never a zero. A served model offered
+neither analysis says which quantities its wiring lacks.
+
+Neither analysis is computed or cached. Each answer is the state the simulator
+serves when it is read: a fresh read through a connector to the deployment's
+baseline target, stamped with its ``read_at`` time, so two reads can differ.
+The panel names that time under the toolbar. The baseline target must be the
+virtual accelerator. Whatever stops a read (another baseline target, a model
+the simulator no longer serves, a simulator that refuses, fails or does not
+answer within 4 s) makes the analysis *unavailable* with its reason, never a
+failure; the next request reads again. A served model has no energy, so a
+request that names one is refused. A download is a fresh read with its own
+``read_at`` and no deck hash in its header, and is refused while the analysis
+is unavailable.
+
+The panel plots ``beam_profile`` as the energy and the three beam sizes
+against ``s``, and ``bpm_readings`` as the BPM positions and the phase advance
+from the upstream BPM against ``s``.
+
 From the agent
 ==============
 
@@ -259,3 +319,9 @@ From the agent
      - A ready result's table as the panel's CSV or ASCII SDDS file, every
        row, with the scalars and provenance in the header; cut at
        ``max_chars`` (60 000), which ``truncated`` reports.
+
+For a served model the agent omits ``energy_gev``. ``lattice_result`` reads
+the model now and does not wait: its analysis is ``ready`` or ``unavailable``
+with a ``reason``. ``lattice_state`` reads the model once to report each
+analysis's status, and ``lattice_export`` reads it again, so its values may
+differ from an earlier ``lattice_result``.

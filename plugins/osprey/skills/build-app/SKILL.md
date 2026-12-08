@@ -175,7 +175,8 @@ container has nothing to read it, so its `config:` is refused.
 Edit `app.yml` last-to-first as you add things, but understand it first: a
 route the tools call must be in `panel.agent_routes`; a tool must be under
 `tools.read`, `tools.approval` or `tools.confirm`; the backend container that writes needs
-`drives_target: true`. Take keys and defaults from the summary.
+`drives_target: true`; one that only reads it needs `reads_target: true`. Take keys and
+defaults from the summary.
 
 `contract` is checked before anything else in the file: it must be the number
 step 0 printed. A missing key, or another number, is refused alone, with a
@@ -373,6 +374,7 @@ containers:                   # optional; a panel and armed write tools need one
     command: [python, -m, <package>.server]
     health: /health
     drives_target: true       # the container reaches the control system
+                              # or reads_target: true: reads it, every write refused
     state: var/<name>         # kept across restarts
     corpora: [<corpus>]       # optional; qmd corpora bound read-only, runtime: osprey only
 panel:
