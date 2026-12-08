@@ -1225,6 +1225,19 @@ is :doc:`/how-to/apps/index`.
    package would be a Python keyword or shadow a standard-library or OSPREY module
    is refused, and whatever exists at ``apps/NAME/`` unless ``--force`` replaces it.
 
+``osprey app add NAME [--repo DIRECTORY]``
+   Copy an application that ships with OSPREY, such as ``panel-builder`` or
+   ``lattice``, into ``apps/NAME/`` of a deployment you already have. You get
+   the same copy that ``osprey init`` makes when a preset lists the
+   application. The command also adds ``NAME: {}`` to the ``apps:`` block of
+   ``profile.yml`` and records the copy, so a later ``osprey init
+   --revalidate`` tells you when OSPREY's version of the application has
+   changed. If ``profile.yml`` already lists the application and the directory
+   is missing, the command copies the directory and leaves your entry as you
+   wrote it. It never overwrites a directory: when ``apps/NAME/`` exists, the
+   command stops and changes nothing. A name that OSPREY does not ship is
+   refused, and the message lists the names you can use.
+
 ``osprey app check [--repo DIRECTORY]``
    Run what ``osprey build`` checks of the applications the ``apps:`` block of
    ``profile.yml`` names — the contract number, the manifest and the import

@@ -185,6 +185,18 @@ def bundled_app_dir(preset: str, name: str) -> Path:
     return _load_preset_raw(_normalize_preset_name(preset))[1].parent / APPS_DIRNAME / name
 
 
+def bundled_app_names(preset: str) -> list[str]:
+    """The applications bundled beside *preset*, by name: each directory with an ``app.yml``.
+
+    Raises:
+        BuildProfileError: *preset* is not a bundled preset.
+    """
+    apps_dir = bundled_app_dir(preset, "")
+    if not apps_dir.is_dir():
+        return []
+    return sorted(path.name for path in apps_dir.iterdir() if (path / "app.yml").is_file())
+
+
 def copy_bundled_app(source: Path, target: Path, preset: str, preset_hash: str | None) -> None:
     """Copy the bundled application at *source* to *target*, with its sidecar.
 
@@ -454,6 +466,29 @@ def saved_copy_texts(
     if apps:
         texts[f"{base}/{_APPS_BASE}"] = _dump(dict(sorted(apps.items())))
     return texts
+
+
+def record_copied_app(root: Path, name: str) -> None:
+    """Record the copied application *name* in *root*'s saved copy, as ``osprey init`` does.
+
+    Only that one entry is written: the rest of the saved copy still says what
+    the repo last took, so ``osprey init --revalidate`` applies what a preset
+    changed since. A repo with no saved copy gets none here, because a saved
+    copy holding the applications alone would read as one that covers the
+    profile; the application's sidecar is then what the comparison reads.
+
+    Raises:
+        PresetRecordError: A file of the saved copy or the sidecar cannot be read.
+    """
+    if not has_saved_copy(root):
+        return
+    held = read_saved_copy(root).get(_APPS_BASE)
+    apps = dict(held) if isinstance(held, Mapping) else {}
+    digests = _bundled_app_digests(root)
+    if name in digests:
+        apps[name] = digests[name][0]
+        path = root / PRESET_BASE_DIR / _APPS_BASE
+        path.write_text(_dump(dict(sorted(apps.items()))), encoding="utf-8")
 
 
 def write_saved_copy(root: Path, texts: Mapping[str, str]) -> None:

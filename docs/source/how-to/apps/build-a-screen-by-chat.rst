@@ -114,8 +114,10 @@ This part is for whoever runs the deployment.
 The demo preset lists the app, so ``osprey init --preset demo`` copies it into
 ``apps/panel-builder/`` and names it under ``apps:`` in ``profile.yml``. The
 readonly, readwrite and admin tiers show it, which are the ones that show the
-Screens tab; the shared logins, which state their own lists, do not. Another
-deployment adds it with ``--set 'apps.panel-builder={}'`` at ``osprey init``.
+Screens tab; the shared logins, which state their own lists, do not. A new
+deployment from another preset adds it with ``--set 'apps.panel-builder={}'``
+at ``osprey init``. In a deployment you already have, run
+``osprey app add panel-builder`` in the repository instead.
 A login whose file under ``tiers/`` states ``lists: own`` selects the app
 itself:
 

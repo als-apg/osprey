@@ -12,9 +12,11 @@ engine and its settings, the analysis settings and the energy. A restart
 recomputes nothing; a changed deck or setting computes again. The app reads no
 channel and writes none.
 
-It ships with OSPREY and is off by default. Turn it on with
-``osprey init --preset demo --set 'apps.lattice={}'``: init copies the app
-into ``apps/lattice/`` and lists it under ``apps:`` in ``profile.yml``. The
+It ships with OSPREY and is off by default. For a new deployment, turn it on
+with ``osprey init --preset demo --set 'apps.lattice={}'``: init copies the app
+into ``apps/lattice/`` and lists it under ``apps:`` in ``profile.yml``. In a
+deployment you already have, run ``osprey app add lattice`` in the repository,
+which does the same two things. The
 retired *Lattice* web panel's ``web_panels`` keys are not read. To open the
 web terminal on the app, set ``web.default_panel: lattice``.
 

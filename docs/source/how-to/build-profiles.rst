@@ -123,7 +123,9 @@ deployment has ``mcp_servers/``.
 
 The ``demo`` preset lists one application, ``panel-builder``, so a ``demo``
 deployment starts with ``apps/panel-builder/``. A ``hello-world`` deployment
-has no ``apps/`` until you add an application (:doc:`apps/index`). A preset's
+has no ``apps/`` until you add an application (:doc:`apps/index`). You can take
+a bundled application into a deployment you already have with
+``osprey app add <name>``. A preset's
 applications come with ``osprey init``, never
 through ``extends:``: a profile runs the applications it lists and holds.
 
