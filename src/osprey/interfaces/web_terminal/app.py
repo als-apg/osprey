@@ -23,13 +23,11 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import httpx
 import yaml
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup, escape
 
 from osprey.apps.manifest import help_page_refusal, is_write_method, launch_token_env
-from osprey.cli.scaffold_cmd import ScaffoldClaimError
 from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
@@ -70,7 +68,6 @@ from osprey.interfaces.web_terminal.file_watcher import (
     resolve_store_rel,
 )
 from osprey.interfaces.web_terminal.operator_session import OperatorRegistry
-from osprey.interfaces.web_terminal.ownership import OwnershipStoreError
 from osprey.interfaces.web_terminal.presets import preset_refusal, prune_preset_layout
 from osprey.interfaces.web_terminal.pty_manager import PtyRegistry
 from osprey.interfaces.web_terminal.routes import router
@@ -82,6 +79,7 @@ from osprey.interfaces.web_terminal.routes.proxy import (
     panel_withheld,
 )
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
+from osprey.interfaces.web_terminal.routes.settings_page import router as settings_page_router
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
 from osprey.interfaces.web_terminal.safety_switches import (
@@ -264,9 +262,7 @@ SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
         "/static/css/tour.css",
         "/static/css/login-nudge.css",
         "/static/css/undo-notice.css",
-        "/static/css/scaffold/10-prompt-gallery.css",
         "/static/css/scaffold/20-memory-gallery.css",
-        "/static/css/scaffold/30-config-structured-renderers.css",
     ),
 }
 
@@ -1758,15 +1754,15 @@ def _create_lifespan(
         await asyncio.to_thread(session_meta.load, app)
         # Whether the render zone (``config.yml`` + ``.claude/``) is read-only to
         # this process. In a privilege-split container the render zone is
-        # root-owned and the root entrypoint performs the regen and the scaffold
-        # restore *before* dropping to the non-root app user, so the server must
-        # not attempt either write. ``OSPREY_RENDER_ZONE_READONLY=1`` is that
+        # root-owned and the root entrypoint performs the regen *before*
+        # dropping to the non-root app user, so the server must not attempt
+        # that write. ``OSPREY_RENDER_ZONE_READONLY=1`` is that
         # marker; absent (or any other value) leaves startup behaviour unchanged.
         # Later readers use ``getattr(app.state, "render_zone_readonly", False)``.
         # Read through ownership.is_container_render, not re-spelled here: the
-        # same marker decides that module's ownership surface, and a server that
-        # concluded it was on a host while the gallery concluded it was in a
-        # container would disagree about which writes are even possible.
+        # same marker decides whether the gallery reads the profile, and a
+        # server that concluded it was on a host while the gallery concluded it
+        # was in a container would disagree about which tree is the render's.
         from osprey.interfaces.web_terminal.ownership import is_container_render
 
         render_zone_readonly = is_container_render()
@@ -1784,30 +1780,7 @@ def _create_lifespan(
 
         reset_config_cache()
 
-        # Put volume-owned artifact bodies back into the project tree before
-        # anything reads it. In a deployed container the tree comes back
-        # image-fresh on every recreation, while the operator's claimed
-        # versions live on the claude-config volume; without this the agent
-        # would run the framework's originals while the gallery showed the
-        # operator's, and nothing would report the divergence. No-op elsewhere.
-        # Skipped entirely when the render zone is read-only: the container
-        # entrypoint already ran this restore as root, and repeating it here
-        # would only fail on a tree this process cannot write.
-        if render_zone_readonly:
-            logger.info(
-                "Render zone is read-only (OSPREY_RENDER_ZONE_READONLY=1); "
-                "skipping scaffold restore — the container entrypoint already ran it"
-            )
-        else:
-            from osprey.interfaces.web_terminal.scaffold_gallery_service import (
-                restore_scaffold_bodies,
-            )
-
-            try:
-                restore_scaffold_bodies(Path(app.state.project_cwd))
-            except Exception as exc:  # never block startup on this
-                logger.warning("Could not restore user-owned artifacts from the volume: %s", exc)
-
+        if not render_zone_readonly:
             # Mark the render trusted for Claude Code, as the container entrypoint
             # does before the server starts: an untrusted render has the CLI drop
             # its permissions.allow list, sending every read-only tool to the
@@ -1911,45 +1884,23 @@ def _create_lifespan(
             )
             app.state.web_tour_policy = DEFAULT_TOUR_POLICY
 
-        # ── Config panel (server-side tier gate) ──
-        # `web.config_panel.enabled: false` takes the Config panel's whole
-        # SERVER surface away, not just its tab: /api/config and
-        # /api/claude-setup refuse every verb with 403, and GET /api/panels
-        # stops advertising the panel. Hiding the tab alone would leave a tier
-        # that may not re-render this deployment's agent able to reach the edit
-        # routes by typing their URLs, which is the class of gap this key
-        # exists to close — config.yml and .claude/ are what the agent's
-        # permission surface is rendered from.
+        # ── Admin login (server-side tier gate) ──
+        # `web.config_panel.enabled` marks the admin login: only there do the
+        # safety-switch POST and the audit read answer, and every other login
+        # meets the admin gate's 403 (routes/admin_gate.py). Hiding a control
+        # in the page alone is undone by typing the URL.
         #
         # Resolved once here and read back as
         # ``getattr(app.state, "config_panel_enabled", False)``: an app that
         # skipped this lifespan has made no tier decision, and the routes
-        # refuse it. The value is resolved together with the scaffold gate
-        # below.
-
-        # ── Scaffold gallery writes (server-side tier gate) ──
-        # `web.scaffold_gallery.write_enabled: false` closes the gallery's whole
-        # WRITE surface: create, claim, save, unoverride, register and delete
-        # under /api/scaffold all refuse with 403, while every read route stays
-        # open. What the gallery authors is `.claude/rules|skills|agents`
-        # content, which the agent loads at PROJECT scope — instruction it
-        # obeys, not decoration — so "may this tier author it" is a privilege
-        # boundary. Hiding the buttons alone would be the same cosmetic gate
-        # a client-only guard would be: it is undone by curl.
-        #
-        # Resolved once here and read back as
-        # ``getattr(app.state, "scaffold_write_enabled", False)``: an app that
-        # skipped this lifespan has made no tier decision, and the write routes
         # refuse it.
         #
-        # Both gates answer out of the file this terminal resolved: closed
-        # unless the file turns them on by name, and closed when the file
-        # cannot be read, because an unreadable config is not permission to
-        # author what the agent obeys. A preset or tier that offers them says
-        # so. They come from one read, so they cannot disagree about the file.
+        # The gate answers out of the file this terminal resolved: closed
+        # unless the file turns it on by name, and closed when the file cannot
+        # be read, because an unreadable config is not permission to act as
+        # the admin. A preset or tier that marks its admin login says so.
         gates = app.state.terminal_config.gates()
         app.state.config_panel_enabled = gates.config_panel_enabled
-        app.state.scaffold_write_enabled = gates.scaffold_write_enabled
         app.state.config_unreadable_path = gates.config_unreadable_path
 
         # ── Regenerate stale Claude Code artifacts on launch ──
@@ -2498,62 +2449,6 @@ def _create_lifespan(
     return lifespan
 
 
-async def _scaffold_claim_conflict(_request: Request, exc: Exception) -> JSONResponse:
-    """Render a refused claim as a 409 carrying the refusal verbatim.
-
-    A refused claim is a conflict with the state of the project, and the
-    message names what to do about it — so it is surfaced as written rather
-    than being let through to become a bare 500 with the message stripped.
-    Saving over a generated file raises the same refusal in the same words,
-    naming the channel that actually owns the file, and reads the same way.
-
-    Args:
-        _request: The request whose route raised. Unused; part of the Starlette
-            handler signature.
-        exc: The :class:`~osprey.cli.scaffold_cmd.ScaffoldClaimError` raised.
-
-    Returns:
-        A 409 whose ``detail`` is the exception's message.
-    """
-    return JSONResponse(status_code=409, content={"detail": str(exc)})
-
-
-async def _ownership_store_conflict(_request: Request, exc: Exception) -> JSONResponse:
-    """Render a store that would not take the write as a 409.
-
-    Nothing was recorded, so this must not read as success. Surfacing the
-    reason beats the bare 500 an uncaught store error would otherwise give.
-
-    Args:
-        _request: The request whose route raised. Unused; part of the Starlette
-            handler signature.
-        exc: The
-            :class:`~osprey.interfaces.web_terminal.ownership.OwnershipStoreError`
-            raised.
-
-    Returns:
-        A 409 whose ``detail`` is the exception's message.
-    """
-    return JSONResponse(status_code=409, content={"detail": str(exc)})
-
-
-def register_scaffold_conflict_handlers(app: FastAPI) -> None:
-    """Translate the scaffold family's two refusal types into 409s app-wide.
-
-    Both exceptions mean one thing to the browser — the write was refused and
-    the message says why — and both can come out of most of the gallery's
-    write routes. Handling them once here keeps each route to the translations
-    that genuinely differ per endpoint. Only the scaffold routes reach the code
-    that raises either, so registering them on the app narrows to that family
-    in practice.
-
-    Args:
-        app: The application to register the handlers on.
-    """
-    app.add_exception_handler(ScaffoldClaimError, _scaffold_claim_conflict)
-    app.add_exception_handler(OwnershipStoreError, _ownership_store_conflict)
-
-
 def create_app(
     config_path: str | Path | None = None,
     shell_command: list[str] | None = None,
@@ -2596,7 +2491,7 @@ def create_app(
     app.include_router(router)
     app.include_router(watchdog_router)
     app.include_router(safety_switch_router)
-    register_scaffold_conflict_handlers(app)
+    app.include_router(settings_page_router)
 
     @app.get("/")
     async def root(request: Request):

@@ -1,29 +1,28 @@
-"""Route-table completeness for the two server-side tier gates.
+"""Route-table completeness for the server-side admin gate.
 
-``web.config_panel.enabled: false`` and ``web.scaffold_gallery.write_enabled:
-false`` are enforced by hand-wired call sites — ``_require_config_panel`` in six
-handlers, ``_require_scaffold_writes`` in six more. The suites that pin them
-(``test_config_panel_gate.py``, ``test_scaffold_tier_gate.py``) drive
-hand-maintained literal tables of requests, which is the right shape for
-asserting *how* each refusal behaves but cannot answer the question a reviewer
-actually has: is the table still the whole surface?
-
-It already has not been, once. ``POST /api/scaffold/untracked/register`` was not
-among the routes the plan named, and was added to the gate and to the table by
-hand afterwards. Nothing failed in between. A seventh write route can ship today
-with both suites green, because a route nobody listed is a route nobody tested.
+``web.config_panel.enabled: false`` is enforced by hand-wired call sites:
+``_require_config_panel`` (the admin gate) in each admin-only handler. The suite
+that pins it (``test_config_panel_gate.py``) drives a hand-maintained literal
+table of requests, which is the right shape for asserting *how* each refusal
+behaves but cannot answer the question a reviewer actually has: is the table
+still the whole surface? A route nobody listed is a route nobody tested.
 
 So this module does not carry a list. It walks ``app.openapi()["paths"]`` — the
 same public, version-stable enumeration
 ``test_scaffold_routes.py::TestRouteTable`` uses, and the only view of the app that
 grows automatically when a handler is added — and requires that:
 
-* every mutating verb under ``/api/scaffold`` refuses with 403 when the gallery
-  is disabled (read verbs are deliberately open: seeing what the agent runs is
-  not authoring it), and
-* every verb under ``/api/config``, ``/api/claude-setup`` and ``/api/hooks``
-  refuses with 403 when the Config panel is disabled — except the routes named
-  in :data:`DELIBERATELY_UNGATED`, which must be *exactly* the ones that do not.
+* every mutating verb under ``/api/safety-switches`` refuses with 403 when this
+  is not the admin login (the read stays open: every login sees which safety
+  features run, and whether it may change them), and
+* every verb under ``/api/audit`` refuses with 403 when this is not the admin
+  login, and
+* every verb under ``/api/settings`` is walked too — the settings page is a
+  viewer every login reads, so its reads are recorded as deliberately open and
+  any route added there is a decision someone has to write down —
+
+except the routes named in :data:`DELIBERATELY_UNGATED`, which must be
+*exactly* the ones that do not refuse.
 
 That last clause is the part that makes this a gate test rather than a headcount.
 Adding a route without gating it fails here; deciding a route should stay
@@ -47,50 +46,50 @@ import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from osprey.interfaces.web_terminal.app import register_scaffold_conflict_handlers
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
+from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
+from osprey.interfaces.web_terminal.routes.settings_page import router as settings_page_router
 
-#: Verbs that author. Everything else under ``/api/scaffold`` is a read, which
-#: the gallery gate deliberately leaves open.
+#: Verbs that author. Everything else under a mutating-only prefix is a read,
+#: which the gate deliberately leaves open.
 MUTATING_VERBS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-#: Prefixes whose *mutating* verbs must be gated. The gallery's reads stay open.
-MUTATING_ONLY_PREFIXES = ("/api/scaffold",)
+#: Prefixes whose *mutating* verbs must be gated. The safety-switch listing
+#: stays open.
+MUTATING_ONLY_PREFIXES = ("/api/safety-switches",)
 
-#: Prefixes where EVERY verb must be gated, reads included. The Config panel's
-#: reads expose ``config.yml`` and the ``.claude/`` tree — the agent's rendered
-#: permission surface — so a tier that may not use the panel may not read
-#: through it either. ``/api/hooks`` is walked with them because it ships from
-#: the same module and belongs to the same panel; see DELIBERATELY_UNGATED.
-#: ``/api/audit`` is walked here for the same reason and is reads-only today:
-#: the ledger names every safety decision the deployment made, its subjects and
-#: its sessions, so it sits behind the same tier the panel does.
-ALL_VERB_PREFIXES = ("/api/config", "/api/claude-setup", "/api/hooks", "/api/audit")
+#: Prefixes where EVERY verb must be gated, reads included. ``/api/audit`` is
+#: reads-only: the ledger names every safety decision the deployment made, its
+#: subjects and its sessions, so only the admin login reads it. ``/api/settings``
+#: is walked so that every route under it is either gated or recorded below.
+ALL_VERB_PREFIXES = ("/api/audit", "/api/settings")
 
 #: Routes inside the walked surface that are intentionally NOT gated, each with
 #: the reason it is safe for them to answer a disabled tier. Asserted to be
 #: exactly the set of non-403 routes: an ungated route that is not written here
 #: fails, and so does an entry here that has since been gated.
 DELIBERATELY_UNGATED: dict[tuple[str, str], str] = {
-    ("GET", "/api/hooks/debug-status"): (
-        "reports whether hook debug logging is on; a boolean about the "
-        "deployment's own diagnostics, authoring nothing and naming no path"
+    ("GET", "/api/settings"): (
+        "the settings page's first screen: every login reads what governs its own "
+        "session, nothing is written, and secret-marked values are refused"
     ),
-    ("GET", "/api/hooks/debug-log"): (
-        "serves the record's hook debug entries — diagnostic output the "
-        "deployment's hooks wrote about themselves, read under the terminal's "
-        "own login; reading it changes no agent-facing instruction"
+    ("GET", "/api/settings/{section}"): (
+        "one settings section's detail, read-only and shown to every login; an "
+        "unknown section answers 404"
+    ),
+    ("GET", "/api/settings/channel-limits/not-listed"): (
+        "pages through channel names, units and descriptions the channel database "
+        "already publishes to every login; read-only"
     ),
 }
 
 #: Floor on how many routes the walk must find, so an empty or truncated
 #: OpenAPI document cannot green this file by finding nothing to check.
-#: Thirteen gated routes today: six scaffold write verbs, three on
-#: ``/api/config``, three on ``/api/claude-setup``, and ``GET
+#: Two gated routes today: ``POST /api/safety-switches/{name}`` and ``GET
 #: /api/audit/recent``. BUMP THIS DELIBERATELY when a route is added, as a
 #: second, human acknowledgement that the surface grew.
-MIN_GATED_ROUTES = 13
+MIN_GATED_ROUTES = 2
 
 #: Stand-in for any ``{param}`` in a path. The gate runs ahead of the handler
 #: body, so nothing ever resolves it.
@@ -118,26 +117,22 @@ def project_dir(tmp_path):
 
 
 def _app(project_dir) -> FastAPI:
-    """The full route surface with BOTH tiers disabled.
-
-    One app, not two: the walk has to see every route the web terminal serves,
-    and the two gates are independent, so a single disabled-everything app
-    answers both questions at once.
-    """
+    """The full route surface on a login that is not the admin login."""
     app = FastAPI()
     app.include_router(router)
-    register_scaffold_conflict_handlers(app)
+    # The app mounts the safety-switch routes beside the shared router, not in it.
+    app.include_router(safety_switch_router)
+    app.include_router(settings_page_router)
     app.state.config_path = project_dir / "config.yml"
     app.state.project_cwd = str(project_dir)
     app.state.agent_activity_buffer = deque(maxlen=ACTIVITY_BUFFER_MAX)
     app.state.config_panel_enabled = False
-    app.state.scaffold_write_enabled = False
     return app
 
 
 @pytest.fixture
 def disabled_client(project_dir):
-    """Client for the both-tiers-disabled app.
+    """Client for the non-admin app.
 
     ``raise_server_exceptions=False`` so an *ungated* route that then blows up
     on the junk request is reported as its status code rather than exploding
@@ -166,6 +161,10 @@ def _dummy(node: dict[str, Any], schema: dict[str, Any], depth: int = 0) -> Any:
         return None
     if "$ref" in node:
         return _dummy(_resolve(node["$ref"], schema), schema, depth + 1)
+    if "const" in node:
+        return node["const"]
+    if node.get("enum"):
+        return node["enum"][0]
     for combinator in ("anyOf", "oneOf", "allOf"):
         options = [opt for opt in node.get(combinator, []) if opt.get("type") != "null"]
         if options:
@@ -290,26 +289,26 @@ class TestWalkCatchesADroppedCallSite:
 
         return gate
 
-    def test_a_dropped_config_panel_call_site_is_reported(self, disabled_client):
-        target = ("PATCH", "/api/config")
+    def test_a_dropped_admin_gate_call_site_is_reported(self, disabled_client):
+        target = ("GET", "/api/audit/recent")
         with patch(
-            "osprey.interfaces.web_terminal.routes.config._require_config_panel",
-            self._gate_except(*target, "panel disabled"),
+            "osprey.interfaces.web_terminal.routes.audit._require_config_panel",
+            self._gate_except(*target, "not the admin login"),
         ):
             statuses = _statuses(disabled_client)
 
         ungated = {route for route, status in statuses.items() if status != 403}
-        assert target in ungated, "walk failed to notice an ungated /api/config route"
+        assert target in ungated, "walk failed to notice an ungated /api/audit route"
         assert ungated == set(DELIBERATELY_UNGATED) | {target}
 
-    def test_a_dropped_scaffold_call_site_is_reported(self, disabled_client):
-        target = ("POST", "/api/scaffold/untracked/register")
+    def test_a_dropped_safety_switch_gate_call_site_is_reported(self, disabled_client):
+        target = ("POST", "/api/safety-switches/{name}")
         with patch(
-            "osprey.interfaces.web_terminal.routes.scaffold._require_scaffold_writes",
-            self._gate_except(target[0], target[1], "gallery writes disabled"),
+            "osprey.interfaces.web_terminal.routes.safety_switches._require_config_panel",
+            self._gate_except(target[0], f"/api/safety-switches/{_DUMMY_PARAM}", "not admin"),
         ):
             statuses = _statuses(disabled_client)
 
         ungated = {route for route, status in statuses.items() if status != 403}
-        assert target in ungated, "walk failed to notice an ungated /api/scaffold write route"
+        assert target in ungated, "walk failed to notice an ungated /api/safety-switches write"
         assert ungated == set(DELIBERATELY_UNGATED) | {target}
