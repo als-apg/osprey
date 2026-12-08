@@ -16,6 +16,7 @@ import yaml
 from fastmcp.exceptions import ToolError
 
 from osprey.cli.profile_conventions import RESERVED_PATH_CHANNELS, is_protected_key
+from osprey.interfaces.web_terminal.ownership import is_container_render
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.mcp_server.workspace.server import mcp
@@ -537,6 +538,10 @@ async def setup_patch(file: str, key_path: str, value: str) -> str:
     Only config.yml and .mcp.json are allowed targets. YAML files preserve
     formatting via ruamel.yaml round-trip mode.
 
+    Inside a container render the tool refuses before reading anything: the
+    image leaves its render root-owned, so the only place a setting can change
+    is the deployment's own files, followed by a rebuild.
+
     Args:
         file: Target file — must be "config.yml" or ".mcp.json".
         key_path: Dot-notation path to the key (e.g., "claude_code.effort").
@@ -546,6 +551,14 @@ async def setup_patch(file: str, key_path: str, value: str) -> str:
         JSON with before/after values and hot/cold change classification.
     """
     try:
+        if is_container_render():
+            return make_error(
+                "container_render",
+                "This deployment runs from a container image, so its settings "
+                "cannot be changed here; change them in the deployment's files "
+                "and rebuild the image.",
+            )
+
         # Validate file whitelist
         if file not in _PATCHABLE_FILES:
             return make_error(

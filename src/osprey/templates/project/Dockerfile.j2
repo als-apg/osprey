@@ -12,12 +12,11 @@
 # the only registry pulls are the FROM lines below.
 #
 # The container starts as ROOT and does not stay there. `build/entrypoint.sh`
-# re-renders any drifted Claude Code artifact, restores the operator's owned
-# scaffold bodies — both writes into a render this image deliberately leaves
-# root-owned — and seeds Claude Code's missing first-run state, and only then
-# drops to the unprivileged `osprey` user with `gosu` for the actual command.
-# Running the image with `--user` skips the three startup steps and says so in
-# the log rather than failing halfway through.
+# re-renders any drifted Claude Code artifact — a write into a render this
+# image deliberately leaves root-owned — and seeds Claude Code's missing
+# first-run state, and only then drops to the unprivileged `osprey` user with
+# `gosu` for the actual command. Running the image with `--user` skips the
+# startup steps and says so in the log rather than failing halfway through.
 #
 # Build args. `osprey up` passes the site-specific ones from `config.yml` —
 # the top-level `offline` key and the `images.*` block — so a hand-run
@@ -428,11 +427,6 @@ COPY . /app/{{ project_name }}/
 #   var/agent_data                  must name the same directory as config.yml's
 #                                   `agent_data.base_dir`; the agent-data volume
 #                                   mounts here.
-#   var/agent_data/config-backups   every config write copies the file here
-#                                   BEFORE touching it (config_writer.
-#                                   CONFIG_BACKUP_DIRNAME). Not writable, and
-#                                   the admin Config panel's save fails without
-#                                   a byte being written.
 #   var/spool                       the agent-record spool every source
 #                                   appends to (workspace.SPOOL_DIR_RELPATH);
 #                                   a container binds its own identity's
@@ -441,7 +435,6 @@ COPY . /app/{{ project_name }}/
 #                                   (workspace.STATE_DIR_RELPATH), one
 #                                   identity directory per container.
 RUN mkdir -p /app/{{ project_name }}/var/agent_data \
-             /app/{{ project_name }}/var/agent_data/config-backups \
              /app/{{ project_name }}/var/spool \
              /app/{{ project_name }}/var/state
 {%- if image_checks %}
@@ -458,14 +451,15 @@ RUN cd /app/{{ project_name }} && {{ check }}
 #
 # The agent runs as `osprey` (Claude Code refuses bypassPermissions mode as
 # root), and that user owns exactly the mutable state: `var/` — agent data,
-# spool, state, config backups — plus the facility-knowledge bundle it drafts
+# spool, state — plus the facility-knowledge bundle it drafts
 # concepts into. Everything else stays root-owned, and the render in `build/`
 # is the part that matters: `config.yml`, `.mcp.json` and the `.claude/`
 # artifacts are the files that decide what the agent may do, so an agent that
 # can rewrite them can rewrite its own limits and no deny list, hook or
-# approval policy outlives that. The two startup steps that legitimately write
-# there — the drift regen and the scaffold restore — run as root in the
-# entrypoint, once, before the server that serves requests exists.
+# approval policy outlives that. No image hands any of it to the agent's user,
+# whatever its tier: the one startup step that legitimately writes there — the
+# drift regen — runs as root in the entrypoint, once, before the server that
+# serves requests exists.
 #
 # The bundle chown names the directory `facility_knowledge.bundle_path` says,
 # under the project root, where every reader resolves it: it is rendered only
@@ -485,19 +479,9 @@ RUN groupadd --gid 1000 osprey \
         chown -R osprey:osprey /app/{{ project_name }}/{{ knowledge_bundle_dir }}; \
     fi{% endif %}
 
-{% if is_setup_patch_capable %}
-# This tier keeps the setup capability — its permission render leaves
-# `mcp__osprey_workspace__setup_patch` outside the deny list — so the one file
-# that capability exists to edit is handed to the agent's user. Rendered ONLY
-# for such a tier: for every other tier this line is absent and `config.yml`
-# stays root-owned, which is what makes the tier boundary a filesystem fact
-# rather than a permission list the agent is asked to respect.
-RUN chown osprey:osprey /app/{{ project_name }}/build/config.yml
-{% endif %}
 # No USER instruction, deliberately: the container starts as root so the
-# entrypoint can perform the two root-only startup writes, and drops to
-# `osprey` itself. Adding one back would make the entrypoint's regen and
-# restore silent no-ops.
+# entrypoint can perform its root-only startup writes, and drops to `osprey`
+# itself. Adding one back would make the entrypoint's regen a silent no-op.
 ENV HOME=/home/osprey
 # The user the entrypoint drops to, numerically, for anything outside the
 # container that has to agree with it — the per-user volume seeding reads this
@@ -513,7 +497,7 @@ EXPOSE {{ osprey_ports.web }}
 # The entrypoint ships inside the render (`osprey build` emits it beside
 # config.yml) and the COPY above carries it in with its exec bit, so it is
 # named at its rendered path rather than installed somewhere else. It runs the
-# startup regen and scaffold restore as root, then `exec gosu osprey "$@"` —
+# startup regen as root, then `exec gosu osprey "$@"` —
 # and "$@" is the CMD below, so overriding the command on `docker run` still
 # goes through the privilege drop.
 ENTRYPOINT ["/app/{{ project_name }}/build/entrypoint.sh"]

@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.cli.build_cmd import _profile_setup_patch_capable
 from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_emit import effective_config_subtree
 from osprey.cli.build_profile_load import load_profile
@@ -28,8 +27,10 @@ from osprey.cli.build_profile_presets import (
     _presets_dir,
     preset_data_bundle,
 )
+from osprey.cli.profile_conventions import is_setup_patch_capable
 from osprey.cli.templates.claude_code import _channel_directory_context, _graphdb_configured
 from osprey.deployment.web_terminals.lint import lint_shared_render
+from osprey.deployment.web_terminals.roster import render_capability_document
 from osprey.registry.mcp import resolve_servers
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import configured_targets
@@ -39,6 +40,12 @@ _DRAFT_CONCEPT = "mcp__osprey_facility_knowledge__draft_concept"
 _APP_RENDER_CODE = "web_terminals.shared_render_holds_privilege"
 
 _BUNDLED_APPS = ("logbook", "knowledge", "channel-finder")
+
+
+def _setup_patch_capable(profile) -> bool:
+    """Whether *profile*'s render keeps the setup tool, read the way the guards read it."""
+    return is_setup_patch_capable(render_capability_document(profile.config))
+
 
 _WRITES = "control_system.writes"
 
@@ -384,7 +391,7 @@ def test_permissions_are_unioned_in_one_spelling(tmp_path: Path, spelling: dict)
     profile = load_profile(path)  # refuses a config spelling one path two ways
     deny = effective_config_subtree(profile.config, ("claude_code",))["permissions"]["deny"]
     assert set(deny) == {_SETUP_PATCH, _DRAFT_CONCEPT}
-    assert _profile_setup_patch_capable(profile) is False
+    assert _setup_patch_capable(profile) is False
 
 
 @pytest.mark.parametrize(
@@ -526,7 +533,7 @@ def test_a_dotted_server_name_is_kept_whole(tmp_path: Path) -> None:
 @pytest.mark.parametrize("app", _BUNDLED_APPS)
 def test_no_app_render_can_patch_its_setup(host_shape_repo: Path, app: str) -> None:
     profile = load_profile(host_shape_repo / "tiers" / f"{app}.yml")
-    assert _profile_setup_patch_capable(profile) is False
+    assert _setup_patch_capable(profile) is False
 
 
 def test_a_lifting_host_is_capable_and_its_apps_are_not(tmp_path: Path) -> None:
@@ -617,7 +624,6 @@ def test_lint_passes_a_pinned_render() -> None:
             _WRITES: "never",
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
-            "web.scaffold_gallery.write_enabled": False,
             "web.terminal": False,
         },
     }
@@ -673,7 +679,6 @@ def test_lint_tolerates_a_retired_leaf_that_is_off() -> None:
             "control_system.connector": {"epics": {"writes_enabled": False}},
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
-            "web.scaffold_gallery.write_enabled": False,
             "web.terminal": False,
         },
     }

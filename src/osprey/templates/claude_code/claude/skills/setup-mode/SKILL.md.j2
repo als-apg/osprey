@@ -20,6 +20,8 @@ Follow these steps in order. Do not skip steps.
 
 Call `setup_inspect` (no arguments). This returns a full snapshot of the current configuration.
 
+Note whether `environment` shows `OSPREY_RENDER_ZONE_READONLY=1`. That marker means this agent runs from a container image: the render is part of the image, `setup_patch` refuses every call, and Steps 4 and 5 take their container branch.
+
 ### Step 2 — Compare
 
 Check the snapshot against the expected configuration for this deployment:
@@ -67,11 +69,15 @@ For each issue found, propose a specific fix. Classify each as:
 
 `setup_patch` refuses every protected key and records the refusal, so nothing under `control_system.`, `approval.`, `hooks.` (except `hooks.debug`), `claude_code.permissions.`, `claude_code.hooks.`, `claude_code.servers.`, `agent_data.`, `artifacts.`, `file_paths.` or `dangerously_allow_bash` is Auto-fixable: those belong to the deployment repo's profile, so they are Rebuild items — `osprey set config.<key>=<value>`, then `osprey build`.
 
+**Inside a container image** (`OSPREY_RENDER_ZONE_READONLY=1`): nothing is Auto-fixable. Classify every config fix as Rebuild and state the exact change in the deployment's own files — which file, which key, which value (for a config key: `osprey set config.<key>=<value>` in the deployment repo) — then `osprey build` and a rebuild of the image. Do not call `setup_patch`; it refuses here.
+
 Ask the operator which fixes to apply before proceeding.
 
 ### Step 5 — Apply & Verify
 
-For approved auto-fixes:
+Inside a container image there is nothing to apply here: hand the operator the list of changes from Step 4 and stop.
+
+For approved auto-fixes on a host:
 1. Call `setup_patch` with the specific file, key_path, and value
 2. Note the hot/cold classification in the response
 3. After all patches, call `setup_inspect` again to verify
