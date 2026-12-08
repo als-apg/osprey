@@ -76,7 +76,11 @@ from osprey.interfaces.web_terminal.pty_manager import PtyRegistry
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from osprey.interfaces.web_terminal.routes.chat_attachments import sweep_uploads_at_startup
-from osprey.interfaces.web_terminal.routes.proxy import application_panels, panel_withheld
+from osprey.interfaces.web_terminal.routes.proxy import (
+    application_panels,
+    panel_offered,
+    panel_withheld,
+)
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
@@ -990,6 +994,10 @@ def _load_panel_config() -> tuple[set[str], list[dict], str | None]:
                     str(panel_id), spec.get("confirm_routes"), spec.get("app"), confirm=True
                 ),
             }
+            # A door-only application panel: proxied at /panel/<id>/ and
+            # offered to nobody (routes/proxy.py `panel_offered`).
+            if spec.get("door_only") is True:
+                panel["doorOnly"] = True
             # The NAME of the variable holding this panel's launch token, never
             # its value: this dict reaches the browser. Absent on a render that
             # does not arm the application.
@@ -1169,10 +1177,18 @@ def _listed_panel_blocks(request: Request) -> dict[str, Any]:
     """The ``web.panels`` blocks of the panels this caller is listed.
 
     A panel whose ``access`` does not admit the caller is left out, as it is
-    from ``/api/panels``: a stamp on the page would otherwise name it.
+    from ``/api/panels``: a stamp on the page would otherwise name it. So is a
+    door-only panel, which is listed to nobody.
     """
     blocks = getattr(request.app.state, "panels_config", None) or {}
-    return {pid: spec for pid, spec in blocks.items() if not panel_withheld(request, str(pid))}
+    door_only = {
+        cp["id"] for cp in getattr(request.app.state, "custom_panels", []) if not panel_offered(cp)
+    }
+    return {
+        pid: spec
+        for pid, spec in blocks.items()
+        if pid not in door_only and not panel_withheld(request, str(pid))
+    }
 
 
 def _state_authored_labels(request: Request) -> list[str]:
@@ -1869,10 +1885,11 @@ def _create_lifespan(
 
         # ── The terminal gate (web.terminal) ──
         # Server-rendered onto <html data-terminal="off"> when false, and
-        # /ws/terminal refuses to open a PTY session (routes/websocket.py). Read
-        # like the privilege gates below — the server refuses a route on it —
-        # so an unreadable config closes it.
-        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", True)
+        # /ws/terminal refuses to open a PTY session (routes/websocket.py). A
+        # shell beside the agent is a privilege, so it is off unless the file
+        # turns it on, and read like the privilege gates below: an unreadable
+        # config closes it.
+        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", False)
 
         # ── Onboarding-tour invite policy ──
         # OSPREY_WEB_TOUR (the per-user roster path) outranks web.tour, the
@@ -1925,12 +1942,11 @@ def _create_lifespan(
         # skipped this lifespan has made no tier decision, and the write routes
         # refuse it.
         #
-        # Both gates answer out of the file this terminal resolved: with none
-        # resolved, the shipped defaults (both open); with one that cannot be
-        # read, closed, because an unreadable config is not permission to
-        # author what the agent obeys. An absent key is the default every
-        # single-user deployment has always had. They come from one read, so
-        # they cannot disagree about the file.
+        # Both gates answer out of the file this terminal resolved: closed
+        # unless the file turns them on by name, and closed when the file
+        # cannot be read, because an unreadable config is not permission to
+        # author what the agent obeys. A preset or tier that offers them says
+        # so. They come from one read, so they cannot disagree about the file.
         gates = app.state.terminal_config.gates()
         app.state.config_panel_enabled = gates.config_panel_enabled
         app.state.scaffold_write_enabled = gates.scaffold_write_enabled
@@ -2260,7 +2276,9 @@ def _create_lifespan(
 
         # Runtime-panel settings + visibility (honors hidden: true,
         # allow_runtime_panels, runtime_panel_allowlist).
-        panel_runtime = _load_panel_runtime_config(enabled_panels, custom_panels)
+        # A door-only panel is in neither: it is proxied, and no panel to show.
+        offered_panels = [cp for cp in custom_panels if panel_offered(cp)]
+        panel_runtime = _load_panel_runtime_config(enabled_panels, offered_panels)
         app.state.allow_runtime_panels = panel_runtime.allow_runtime_panels
         app.state.runtime_panel_allowlist = panel_runtime.runtime_panel_allowlist
         app.state.visible_panels = panel_runtime.visible_panels
@@ -2276,7 +2294,7 @@ def _create_lifespan(
         # Config-defined panel presets ("Layouts"): named sets of panel ids a
         # human applies in one click. Immutable config-derived state. Empty
         # (the default) → the "+" menu renders no presets section.
-        app.state.panel_presets = _load_panel_presets(enabled_panels, custom_panels)
+        app.state.panel_presets = _load_panel_presets(enabled_panels, offered_panels)
 
         # Whether the sidebar offers the control-target block
         # (web.control_target_picker). root() stamps it on the page.
@@ -2378,8 +2396,12 @@ def _create_lifespan(
         # trust_env=False prevents routing through the corporate HTTP proxy
         # (e.g. Squid) — all panel backends are container-local or on the
         # Docker network and must be reached directly.
+        # An idle connection is dropped after 2 s: a panel backend (uvicorn)
+        # closes one idle for 5 s, and a request sent on a connection the
+        # backend is closing gets no response ("Server disconnected").
         app.state.proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=5.0),
+            limits=httpx.Limits(keepalive_expiry=2.0),
             follow_redirects=True,
             trust_env=False,
         )
@@ -2581,7 +2603,7 @@ def create_app(
         app_name = getattr(request.app.state, "app_name", "")
         web_theme_id = getattr(request.app.state, "web_theme_id", "dark")
         web_theme_mode = getattr(request.app.state, "web_theme_mode", None)
-        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", True))
+        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", False))
         terminal_user = getattr(request.app.state, "terminal_user", "")
         landing_url = getattr(request.app.state, "landing_url", "")
         # The role nginx forwarded on THIS request, and where that role came

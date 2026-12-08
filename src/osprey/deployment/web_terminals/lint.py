@@ -344,6 +344,7 @@ def lint_web_terminals(
     findings.extend(_check_auth_transport(root, web_terminals))
     findings.extend(_check_auth_oidc(root, web_terminals))
     findings.extend(_check_landing_names(web_terminals))
+    findings.extend(_check_landing_visibility(web_terminals))
     findings.extend(_check_landing_group_types(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
     findings.extend(_check_shared_card_duplicate_subject(web_terminals, users))
@@ -1811,7 +1812,7 @@ def _profile_composed_layers(
     except Exception:
         return _UnreadableRender(build_profile, str(app_file), None)
     try:
-        composed = render_document(host, dict(app_raw), build_profile, layer_path=app_file)
+        composed = render_document(host, dict(app_raw), build_profile)
     except BuildProfileError as refusal:
         # The files read; the composition refused the login, and says why. That
         # reason is the instruction, so it travels instead of "cannot be read".
@@ -2541,7 +2542,8 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel and gallery writes off. Every
+    the tier key included), the Config panel, gallery writes and raw terminal
+    off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
     checked; the tier key must be present, and only the literal ``never``
@@ -2629,18 +2631,10 @@ def _layer_writes(layer: Any) -> str | None:
     """The ``control_system.writes`` one config layer states, read as the build reads it.
 
     ``never``, ``asked`` or ``allowed``, the words the parse admits: the tier
-    key's value when the layer spells it (any spelling, later wins);
-    else what the layer's retired ``writes_enabled`` leaves amount to — the
-    rewrite the normalizer applies to every parsed document, applied here too
-    because a layer this module reads may be a raw mapping; else ``None``, a
-    layer that says nothing about the posture.
+    key's value when the layer spells it (any spelling, later wins); else
+    ``None``, a layer that says nothing about the posture.
     """
-    from osprey.cli.build_profile_document import retired_write_answer
-
-    leaves = _config_leaves(layer)
-    if WRITES_KEY in leaves:
-        return cast(str | None, leaves[WRITES_KEY])
-    return retired_write_answer(as_dict(layer))
+    return cast(str | None, _config_leaves(layer).get(WRITES_KEY))
 
 
 def _check_readonly_tier_inherits_writes(
@@ -3654,7 +3648,7 @@ def _check_nginx_image(web_terminals: dict[str, Any]) -> list[Finding]:
                 message=(
                     f"modules.web_terminals.nginx_image {value!r} is not a string; "
                     "it must be an image reference, e.g. "
-                    "'registry.example.com:5050/mirrors/nginx:1.31.9-alpine'"
+                    "'registry.example.com:5050/mirrors/nginx:1.31.10-alpine'"
                 ),
             )
         ]
@@ -4957,32 +4951,28 @@ def _check_notice_docs(root: dict[str, Any], web_terminals: dict[str, Any]) -> l
     return findings
 
 
+#: The retired spelling of a landing section's ``type: shared``.
+_RETIRED_SHARED_GROUP_TYPE = "apps"
+
+
 def _check_landing_group_types(web_terminals: dict[str, Any]) -> list[Finding]:
-    """A ``type: apps`` landing section is the retired spelling of ``type: shared``.
-
-    Read as ``type: shared`` until the roster window closes, with one warning
-    naming the rewrite; ``osprey init --revalidate`` makes it.
-    """
-    from osprey.cli.build_profile_load import RETIRED_ROSTER_KEYS_REFUSED_FROM
-    from osprey.deployment.web_terminals.render import RETIRED_SHARED_GROUP_TYPE
-
+    """Refuse a ``type: apps`` landing section, the retired spelling of ``type: shared``."""
     groups = as_dict(web_terminals.get("landing")).get("groups")
     if not isinstance(groups, list):
         return []
     return [
         Finding(
-            severity="warn",
+            severity="error",
             code="web_terminals.retired_landing_group_type",
             message=(
                 f"modules.web_terminals.landing.groups[{i}] spells `type: "
-                f"{RETIRED_SHARED_GROUP_TYPE}`, which is read as `type: shared` (the shared "
-                "logins section); `type: apps` is deprecated and refused in "
-                f"{RETIRED_ROSTER_KEYS_REFUSED_FROM}. To rewrite it, run "
-                "`osprey init --revalidate`"
+                f"{_RETIRED_SHARED_GROUP_TYPE}`, which is retired; the shared logins "
+                "section is spelled `type: shared`. Run `osprey init --revalidate` to "
+                "rewrite it."
             ),
         )
         for i, entry in enumerate(groups)
-        if isinstance(entry, dict) and entry.get("type") == RETIRED_SHARED_GROUP_TYPE
+        if isinstance(entry, dict) and entry.get("type") == _RETIRED_SHARED_GROUP_TYPE
     ]
 
 
@@ -5061,6 +5051,47 @@ def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:
             )
         )
     return findings
+
+
+def _check_landing_visibility(web_terminals: dict[str, Any]) -> list[Finding]:
+    """A landing page behind sign-in needs a sign-in to stand behind.
+
+    ``landing.visibility: signed_in`` moves the landing page behind the auth
+    sidecar, which serves it only to a browser holding a session. Under
+    ``token`` and ``none`` no sidecar runs and nobody signs in, so the page
+    would have no server. The render reads the value as a literal
+    ``== "signed_in"``, so anything other than ``public`` or ``signed_in`` is
+    refused too: it would leave public a page the operator meant to hide.
+    """
+    landing = as_dict(web_terminals.get("landing"))
+    if "visibility" not in landing:
+        return []
+    where = "modules.web_terminals.landing.visibility"
+    value = landing["visibility"]
+    if value not in ("public", "signed_in"):
+        return [
+            Finding(
+                severity="error",
+                code="web_terminals.invalid_landing_visibility",
+                message=f"{where} is {value!r}; expected public or signed_in.",
+            )
+        ]
+    if value != "signed_in":
+        return []
+    ctx = _auth_context(web_terminals)
+    if ctx is None or ctx["walled"]:
+        return []
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.landing_signed_in_without_sign_in",
+            message=(
+                f"{where} is signed_in, but under auth.method: {ctx['auth_method']} nobody "
+                "signs in, so nothing could serve the page. Set visibility: public, or put "
+                "a login in front of the roster with auth.method: password or oidc."
+            ),
+        )
+    ]
 
 
 # --- authorization (role) checks ---------------------------------------------

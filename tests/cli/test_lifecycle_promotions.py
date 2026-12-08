@@ -1843,7 +1843,7 @@ def _stub_one_users_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seeding, "_container_exists", lambda *a, **k: True)
     monkeypatch.setattr(seeding, "_container_seed_owner", lambda *a, **k: "1000:1000")
     monkeypatch.setattr(seeding, "_resolve_extra_md", lambda user, context_dir: "")
-    monkeypatch.setattr(seeding, "_seed_claude_md", lambda *a, **k: None)
+    monkeypatch.setattr(seeding, "_seed_context", lambda *a, **k: None)
     monkeypatch.setattr(seeding, "_seed_skills", lambda *a, **k: None)
 
 

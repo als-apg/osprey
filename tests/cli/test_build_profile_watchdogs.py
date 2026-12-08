@@ -442,7 +442,6 @@ def test_profile_classification_takes_in_every_framework_write_tool(tmp_path: Pa
     [
         ({"command": "x", "writes": ["push"]}, "mcp__site__push"),
         ({"command": "x", "permissions": {"ask": ["push"]}}, "mcp__site__push"),
-        ({"command": "x", "hooks": {"pre_tool_use": ["writes_check"]}}, "mcp__site__read"),
     ],
 )
 def test_profile_classification_takes_in_the_facility_servers(
@@ -492,18 +491,6 @@ def test_profile_classification_takes_in_the_control_system_extras(
             {},
             "mcp__site__push",
             id="config-spelled-writes",
-        ),
-        pytest.param(
-            {
-                "claude_code": {
-                    "servers": {
-                        "site": {"command": "x", "hooks": {"pre_tool_use": ["writes_check"]}}
-                    }
-                }
-            },
-            {},
-            "mcp__site__push",
-            id="config-spelled-writes-check",
         ),
         pytest.param(
             {"claude_code": {"servers": {"site": {"enabled": True}}}},

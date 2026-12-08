@@ -220,61 +220,6 @@ def load_profile_document(path: Path) -> LoadedProfile:
 # only when a release adds profile keys older releases cannot honor.
 _PROFILE_SCHEMA_MIN_OSPREY = "2026.10.0"
 
-#: The last stable release line, ``(year, month)``, that still reads the retired
-#: spellings: the retired roster keys (the ``RETIRED_*`` constants of
-#: :mod:`osprey.cli.build_profile_document`: the tier pin, the default tier, the
-#: role target and the render catalog), the retired write-posture keys and a
-#: governed tool's ``approval.tools.<tool>`` policy. The next stable release
-#: after this line refuses them, whatever its number (owner ruling 2026-11-13,
-#: replacing the fixed cutoff of the 2026-11-02 ruling: this line is the first
-#: stable one to carry the warnings, and stable users get a whole stable
-#: release to migrate in). Read only by :func:`retired_spellings_window_open`.
-RETIRED_SPELLINGS_LAST_RELEASE_LINE = (2026, 11)
-
-#: How a warning names the release that refuses the retired roster spellings
-#: rather than rewriting them to their ``tier`` successors at parse time. It
-#: names no version and no date; every warning interpolates it as
-#: ``refused in <phrase>``.
-RETIRED_ROSTER_KEYS_REFUSED_FROM = "the next stable OSPREY release"
-
-#: The one sunset of the write-posture migration windows: the retired write
-#: keys, undeclared write-looking facility tools, ``control_system.write_tools``
-#: and unknown per-server keys are read with a warning until that release, and
-#: refused in it. It is the roster sunset itself, not a second literal, so the
-#: two windows close on the same release.
-RETIRED_WRITE_KEYS_REFUSED_FROM = RETIRED_ROSTER_KEYS_REFUSED_FROM
-
-#: The release in which ``approval.tools.<tool>`` for a tool the write switch
-#: governs is refused rather than dropped with a warning
-#: (:func:`~osprey.cli.build_profile_document.normalize_retired_approval_policies`).
-#: The roster sunset again, so the policies retire with the write keys.
-RETIRED_APPROVAL_POLICY_REFUSED_FROM = RETIRED_ROSTER_KEYS_REFUSED_FROM
-
-
-def retired_spellings_window_open(release: str) -> bool:
-    """Report whether *release* still reads the retired spellings.
-
-    A test tripwire, not a runtime version compare: the window tests call it
-    with the running release, so the first stable release after
-    :data:`RETIRED_SPELLINGS_LAST_RELEASE_LINE` fails them until every rewrite
-    and warning of the window becomes its refusal.
-
-    Args:
-        release: A PEP 440 release version, as
-            :func:`osprey.version.get_release_version` returns it.
-
-    Returns:
-        True for a release of the last reading line or an earlier one, and for
-        any pre-release: the betas of the refusing release still read the
-        retired spellings, and a checkout between releases reports the last
-        tag. False for a stable release of a later line.
-    """
-    from packaging.version import Version
-
-    parsed = Version(release)
-    return parsed.is_prerelease or parsed.release[:2] <= RETIRED_SPELLINGS_LAST_RELEASE_LINE
-
-
 # Top-level keys recognized by BuildProfile. Anything else is almost certainly
 # a typo of one of these (e.g. mcp_server vs mcp_servers).
 _KNOWN_PROFILE_KEYS = frozenset(
@@ -459,7 +404,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # Keys recognized inside one ``mcp_servers.<name>`` entry, derived from the
 # dataclass so a new field is a known key the moment it exists. An unknown key
-# warns until RETIRED_WRITE_KEYS_REFUSED_FROM (it used to vanish silently).
+# is refused.
 _KNOWN_MCP_SERVER_KEYS = frozenset(f.name for f in fields(McpServerDef))
 
 #: The keys of one ``apps.<name>`` entry in a profile, from its dataclass.
@@ -625,10 +570,6 @@ _KNOWN_MCP_SERVER_HOOK_EVENTS = frozenset({"pre_tool_use"})
 # a wildcard, a regex or a prefix, which the registry would turn into a
 # matcher covering tools the facility never listed.
 _BARE_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]+")
-
-# (server, key) pairs already warned about this process.
-_WARNED_MCP_SERVER_KEYS: set[tuple[str, str]] = set()
-
 
 # Keys recognized inside the ``environment:`` block. Rejected outright like the
 # top-level schema (see _reject_unknown_keys): the block is small and closed,
@@ -1821,23 +1762,70 @@ def _refuse_second_server_spelling(name: str, config_servers: dict[str, Any]) ->
         )
 
 
-def _warn_unknown_server_keys(name: str, sdef: dict[str, Any]) -> None:
-    """Warn, once per server and key, about a key ``mcp_servers.<name>`` does not define."""
+#: The keys of a ``config: claude_code.servers.<name>`` entry: a server's
+#: definition, the switch that turns it on or off, the framework server it is a
+#: second instance of, and the address block the build persists.
+_CONFIG_SERVER_KEYS = _KNOWN_MCP_SERVER_KEYS | {"enabled", "extends", "network"}
+
+
+def _refuse_unknown_server_keys(
+    name: str,
+    sdef: dict[str, Any],
+    where: str | None = None,
+    known: frozenset[str] = _KNOWN_MCP_SERVER_KEYS,
+) -> None:
+    """Refuse a key a server entry does not define, naming the closest known one.
+
+    Args:
+        name: The server's name.
+        sdef: Its entry.
+        where: The entry's key path; default ``mcp_servers.<name>``.
+        known: The keys the entry may spell.
+    """
+    where = where or f"mcp_servers.{name}"
     for key in sdef:
-        if key in _KNOWN_MCP_SERVER_KEYS or (name, str(key)) in _WARNED_MCP_SERVER_KEYS:
+        if key in known:
             continue
-        _WARNED_MCP_SERVER_KEYS.add((name, str(key)))
-        close = difflib.get_close_matches(str(key), sorted(_KNOWN_MCP_SERVER_KEYS), n=1)
+        close = difflib.get_close_matches(str(key), sorted(known), n=1)
         hint = f" (did you mean '{close[0]}'?)" if close else ""
-        _LOGGER.warning(
-            "MCP server '%s' has unknown key '%s'%s; it is ignored, and refused in %s. "
-            "Known keys: %s",
-            name,
-            key,
-            hint,
-            RETIRED_WRITE_KEYS_REFUSED_FROM,
-            ", ".join(sorted(_KNOWN_MCP_SERVER_KEYS)),
+        raise BuildProfileError(
+            f"MCP server '{name}' (`{where}`) has unknown key '{key}'{hint}. Rename or "
+            f"delete it; known keys: {', '.join(sorted(known))}"
         )
+
+
+def refuse_config_server_spellings(raw: Mapping[str, Any], source: str) -> None:
+    """Refuse what ``mcp_servers.<name>`` refuses, spelled under ``config: claude_code.servers``.
+
+    A server spelled there is rendered as one declared in ``mcp_servers``, so
+    an unknown key — a ``write:`` for ``writes:`` gates nothing — and a retired
+    hook preset are refused here too, naming the key path the profile holds.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first such spelling.
+    """
+    from osprey.registry.mcp import hook_preset_refusal
+
+    if not isinstance(raw, dict):
+        return
+    for name, spec in _config_server_definitions(raw).items():
+        if not isinstance(spec, dict):
+            continue
+        where = f"config.claude_code.servers.{name}"
+        try:
+            _refuse_unknown_server_keys(str(name), spec, where, _CONFIG_SERVER_KEYS)
+        except BuildProfileError as refused:
+            raise BuildProfileError(f"{source}: {refused}") from None
+        hooks = spec.get("hooks")
+        presets = hooks.get("pre_tool_use") if isinstance(hooks, dict) else None
+        if isinstance(presets, list):
+            refusal = hook_preset_refusal(str(name), presets)
+            if refusal is not None:
+                raise BuildProfileError(f"{source} (`{where}`): {refusal}")
 
 
 def _parse_server_hooks(name: str, hooks: Any) -> dict[str, list[str]]:
@@ -1862,6 +1850,11 @@ def _parse_server_hooks(name: str, hooks: Any) -> dict[str, list[str]]:
                 f"(got {presets!r})"
             )
         parsed[event] = list(presets)
+    from osprey.registry.mcp import hook_preset_refusal
+
+    refusal = hook_preset_refusal(name, parsed.get("pre_tool_use", []))
+    if refusal is not None:
+        raise BuildProfileError(refusal)
     return parsed
 
 
@@ -1986,7 +1979,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         if not isinstance(sdef, dict):
             raise BuildProfileError(f"MCP server '{name}' must be a mapping")
         _refuse_second_server_spelling(name, config_servers)
-        _warn_unknown_server_keys(name, sdef)
+        _refuse_unknown_server_keys(name, sdef)
         hooks = _parse_server_hooks(name, sdef.get("hooks"))
         writes = _parse_server_writes(name, sdef.get("writes"))
         condition, app = _parse_server_projection(name, sdef)

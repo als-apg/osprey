@@ -197,6 +197,25 @@ class TestLaptop:
         assert result.exit_code != 0
         assert wa.approved_grant(request.id) is None
 
+    def test_a_declined_request_is_named_as_declined(self):
+        request = ask()
+        wa.decline_request(request, surface="chip")
+        declined = f"declined by {acting_identity()}"
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code != 0
+        assert f"{request.id} was {declined}; nothing was approved." in result.output
+        assert "approved already" not in result.output
+        (listed,) = json.loads(run("list", "--json").output)["authorizations"]
+        assert (listed["id"], listed["declined"], listed["in_force"]) == (request.id, True, False)
+        assert "declined" in run("list").output
+        result = run("revoke", request.id)
+        assert result.exit_code == 0, result.output
+        assert f"was {declined}" in result.output
+        assert wa.withdraw_request(request.id)  # the holder stops waiting once answered
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code != 0
+        assert f"Request {request.id} was {declined}." in result.output
+
 
 class TestDeployment:
     """On the deployment host: the owner's directory in the tree."""

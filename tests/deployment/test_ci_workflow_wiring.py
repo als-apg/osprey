@@ -112,6 +112,7 @@ INVARIANT_CHECKS = {
 STACK_JOB = "stack-e2e"
 #: The dispatch-stack matrix job, one cell per dispatch module.
 DISPATCH_STACK_JOB = "dispatch-stack-e2e"
+DISPATCH_DEPLOY_LANE = "dispatch-deploy-e2e"
 TILED_JOB = "tiled-roundtrip-e2e"
 VA_JOB = "va-substrate-equivalence-e2e"
 UNIT_TEST_JOB = "test"
@@ -6515,8 +6516,71 @@ def test_unit_lane_passes_per_test_timeout(workflow: dict[str, Any]) -> None:
         f"the '{UNIT_TEST_JOB}' job in .github/workflows/ci.yml must invoke pytest with "
         f"{' '.join(PER_TEST_TIMEOUT_FLAGS)} — missing {missing} in: {line.strip()!r}. "
         f"The timeout belongs on this line and not in [tool.pytest.ini_options]: an ini "
-        f"default would also apply to every e2e lane, none of which passes a --timeout."
+        f"default would also apply to every e2e lane, whose tests wait on a stack for longer."
     )
+
+
+def _deploy_cell_and_step(wf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The Deploy cell as written, and the step that runs its module."""
+    step = _sole_heavy_step(_jobs(wf)[DISPATCH_STACK_JOB])
+    assert step is not None, f"'{DISPATCH_STACK_JOB}' no longer has exactly one pytest step"
+    return _cell_entry(wf, DISPATCH_DEPLOY_LANE), step
+
+
+def test_dispatch_deploy_cell_bounds_each_test_below_its_step(workflow: dict[str, Any]) -> None:
+    """The Deploy module's deploy may wait an hour; its step is cancelled before that.
+
+    A cancelled step ends the run with no failure report: the fixture's own
+    diagnostics and its ``down`` never run. A per-test timeout below the step cap
+    fails the hung deploy as a test instead, with room left for the teardown, the
+    capture step and the cleanup. The method is ``signal``: ``thread`` ends the
+    process with ``os._exit``, which skips the same diagnostics and teardown.
+    """
+    cell, step = _deploy_cell_and_step(workflow)
+    args = str(cell.get("pytest_args", "")).split()
+    seconds = [int(a.split("=", 1)[1]) for a in args if a.startswith("--timeout=")]
+    assert len(seconds) == 1, f"the Deploy cell must pass one --timeout=<seconds>: {args}"
+    assert "--timeout-method=signal" in args, f"the Deploy cell's timeout must use signal: {args}"
+    assert int(cell["step_timeout"]) - seconds[0] / 60 >= 10, (
+        f"the Deploy cell's per-test timeout ({seconds[0]}s) must end at least 10 min before its "
+        f"step cap ({cell['step_timeout']} min), so the teardown still runs inside the step"
+    )
+    reaches_pytest = (step.get("env") or {}).get(
+        "PYTEST_ARGS"
+    ) == "${{ matrix.pytest_args }}" and re.search(
+        r"uv run pytest [^\n]*\$PYTEST_ARGS", str(step["run"])
+    )
+    assert reaches_pytest, f"the cell's pytest_args must reach the pytest line: {step['run']!r}"
+
+
+@pytest.mark.parametrize(
+    "pytest_args",
+    [
+        None,
+        "--timeout=1800",
+        "--timeout=1800 --timeout-method=thread",
+        "--timeout=3300 --timeout-method=signal",
+    ],
+)
+def test_dispatch_deploy_cell_bounds_each_test__mutations(pytest_args: str | None) -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    cell, _ = _deploy_cell_and_step(mutated)
+    if pytest_args is None:
+        del cell["pytest_args"]
+    else:
+        cell["pytest_args"] = pytest_args
+    with pytest.raises(AssertionError):
+        test_dispatch_deploy_cell_bounds_each_test_below_its_step(mutated)
+
+
+def test_dispatch_deploy_cell_bounds_each_test__mutation_drops_the_args_from_the_line() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    _, step = _deploy_cell_and_step(mutated)
+    original = step["run"]
+    step["run"] = original.replace(" $PYTEST_ARGS", "")
+    assert step["run"] != original, "the pytest line moved; mutation is stale"
+    with pytest.raises(AssertionError, match="must reach the pytest line"):
+        test_dispatch_deploy_cell_bounds_each_test_below_its_step(mutated)
 
 
 def _sole_heavy_step(job: dict[str, Any]) -> dict[str, Any] | None:

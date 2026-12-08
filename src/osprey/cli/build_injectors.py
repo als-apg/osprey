@@ -2525,7 +2525,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
     config = load_config_document(config_path)
 
     # Only the keys the compose templates read: how the store publishes itself,
-    # who it creates, and how it compresses. They restate profile knobs the
+    # who it creates, how it compresses and how much memory it may take. They restate profile knobs the
     # agent-side connection block also carries — one profile value rendered into
     # the two places that read it, which is derivation rather than a second home
     # for the fact. No ``image`` key on either service: the store falls to the
@@ -2542,6 +2542,7 @@ def _inject_va_archiver(va_archiver: VAArchiverConfig, project_path: Path) -> No
                 "port_host": va_archiver.port_host,
                 "username": va_archiver.username,
                 "compression": va_archiver.compression,
+                "memory": va_archiver.memory,
             },
         ),
     )

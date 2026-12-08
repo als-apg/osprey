@@ -1354,9 +1354,7 @@ def build_claude_code_context(
     # * `never` — no write succeeds on any machine a session here reaches, so
     #   the write-only tools are denied statically, in settings.json: the
     #   writes-check-gated framework matchers, every facility write tool
-    #   `facility_write_tools` produces (exact names; a list-less writes_check
-    #   server whole, as `mcp__<srv>`, since a `mcp__<srv>__.*` regex is not
-    #   permission syntax). The deny takes the tool out of the agent's view and
+    #   `facility_write_tools` produces (exact names). The deny takes the tool out of the agent's view and
     #   no profile `remove_deny` can lift it (see `killswitch_deny` below).
     #   Read/write-mixed tools (python's execute, execute_file) and
     #   `control_system.write_tools` entries keep their reads: they stay out of
@@ -1477,8 +1475,7 @@ def build_claude_code_context(
         if not srv.get("is_custom"):
             continue
         # A facility server. On an arming render its writes-check rules that
-        # also carry approval leave `ask`; a whole-server regex rule covers
-        # every ask entry of the server it matches.
+        # also carry approval leave `ask`.
         asked = [f"mcp__{srv['name']}__{t}" for t in srv.get("permissions_ask") or []] + list(
             srv.get("fixed_ask") or []
         )
@@ -1497,7 +1494,7 @@ def build_claude_code_context(
     if never:
         # The facility set from its one producer (C-FW), never inferred here.
         for matcher in ctx["facility_write_tools"]:
-            _deny(_permission_matcher(matcher))
+            _deny(matcher)
         # `control_system.write_tools` entries keep their reads and are never
         # denied. One leaves `ask` only when a wired writes-check rule matches
         # it — that hook is then what refuses its writes per call. An entry no
@@ -1586,38 +1583,13 @@ def _approval_policy_reader(config: Mapping[str, Any]) -> Callable[[str], tuple[
     return read
 
 
-#: A list-less facility server's whole-server hook matcher, ``mcp__<srv>__.*``.
-_WHOLE_SERVER_MATCHER = re.compile(r"^(?P<server>mcp__[A-Za-z0-9_-]+?)__\.\*$")
-
-
-def _permission_matcher(matcher: str) -> str:
-    """A facility write matcher spelled as Claude Code permission syntax.
-
-    ``facility_write_tools`` yields hook matchers, where a list-less server's
-    rule is the regex ``mcp__<srv>__.*``. A permission rule is an exact tool name
-    or a whole server, never a regex, so that one becomes ``mcp__<srv>``; an
-    exact ``mcp__<srv>__<tool>`` is returned unchanged.
-    """
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match.group("server") if match else matcher
-
-
-def _whole_server_covers(matcher: str, tool: str) -> bool:
-    """Whether a whole-server hook matcher ``mcp__<srv>__.*`` covers ``tool``."""
-    match = _WHOLE_SERVER_MATCHER.match(matcher)
-    return match is not None and tool.startswith(match.group("server") + "__")
-
-
 def _hook_matcher_covers(matcher: str, tool: str) -> bool:
     """Whether a PreToolUse hook ``matcher`` fires on ``tool``.
 
-    Claude Code reads a hook matcher as a regex over the whole tool name; an
-    exact name and the whole-server ``mcp__<srv>__.*`` are the common cases.
-    ``tool`` may itself be a whole-server ``mcp__<srv>__.*`` entry, which only
-    the identical matcher covers. A matcher that is not a valid regex covers
-    only the identical name.
+    Claude Code reads a hook matcher as a regex over the whole tool name. A
+    matcher that is not a valid regex covers only the identical name.
     """
-    if matcher == tool or _whole_server_covers(matcher, tool):
+    if matcher == tool:
         return True
     try:
         return re.fullmatch(matcher, tool) is not None
@@ -2980,6 +2952,62 @@ def stamp_app_agent_models(project_dir: Path, ctx: Mapping[str, Any]) -> None:
         path.write_text(head + rest, encoding="utf-8")
 
 
+#: Where Claude Code reads a project's output styles from.
+OUTPUT_STYLES_DIR = Path(".claude") / "output-styles"
+
+#: The settings template, rendered after every other file under ``claude/`` so
+#: that its ``outputStyle`` can name a style the same pass has just written.
+_SETTINGS_TEMPLATE = Path("settings.json.j2")
+
+
+def _framework_output_style_paths() -> frozenset[str]:
+    """The project paths OSPREY's own output styles render to."""
+    return frozenset(
+        artifact.output_path
+        for artifact in BuildArtifactCatalog.default().all_artifacts()
+        if artifact.canonical_name.startswith("output-styles/")
+    )
+
+
+def output_style_name(style_file: Path) -> str:
+    """The name Claude Code knows *style_file* by.
+
+    Claude Code selects a style by this name, never by its path: the ``name``
+    in the file's frontmatter, or the file's stem when the frontmatter names
+    none.
+    """
+    from osprey.cli.validate_claude_artifacts import _parse_frontmatter
+
+    text = style_file.read_text(encoding="utf-8").removeprefix("﻿").replace("\r\n", "\n")
+    name = (_parse_frontmatter(text) or {}).get("name")
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return style_file.stem
+
+
+def active_output_style(project_dir: Path) -> str | None:
+    """The output style a project's sessions start in, by its name; ``None`` if none.
+
+    Read from the styles the render actually holds under
+    ``.claude/output-styles/``, so the setting can only name a style that
+    exists. One style is the active one. A deployment's own style (a profile
+    copy or a claimed file) comes before OSPREY's render of one, and styles of
+    the same kind are taken in file-name order.
+    """
+    styles_dir = project_dir / OUTPUT_STYLES_DIR
+    if not styles_dir.is_dir():
+        return None
+    framework = _framework_output_style_paths()
+    rendered = sorted(
+        (path for path in styles_dir.glob("*.md") if path.is_file()),
+        key=lambda path: (
+            (OUTPUT_STYLES_DIR / path.name).as_posix() in framework,
+            path.name,
+        ),
+    )
+    return output_style_name(rendered[0]) if rendered else None
+
+
 def create_claude_code_integration(
     template_root: Path,
     jinja_env,
@@ -3094,12 +3122,20 @@ def create_claude_code_integration(
     # 3. Recursively copy/render claude/ -> .claude/ (dotless to dotted)
     #    Files with .j2 extension are rendered as Jinja2 templates.
     #    facility.md.j2 is handled above (create-only), so skip it here.
+    #    settings.json comes last: its `outputStyle` names the style this
+    #    pass leaves under .claude/output-styles/, so those are written first.
     claude_src = claude_code_dir / "claude"
     if claude_src.exists():
-        for src_file in claude_src.rglob("*"):
+        ordered = sorted(
+            claude_src.rglob("*"),
+            key=lambda path: path.relative_to(claude_src) == _SETTINGS_TEMPLATE,
+        )
+        for src_file in ordered:
             if not src_file.is_file():
                 continue
             rel_path = src_file.relative_to(claude_src)
+            if rel_path == _SETTINGS_TEMPLATE:
+                ctx["output_style"] = active_output_style(project_dir)
 
             # Skip files in _-prefixed directories (include-only fragments)
             if any(part.startswith("_") for part in rel_path.parts[:-1]):
@@ -3396,6 +3432,14 @@ def regenerate_claude_code(
                     dst = tmp_dir / rel_path
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, dst)
+            # The output styles the render holds decide settings.json's
+            # `outputStyle`, including the ones no regen writes (a profile's
+            # own), so the comparison dir starts with all of them. A framework
+            # style the selection no longer names is removed by the render, as
+            # in a real regen.
+            styles_dir = project_dir / OUTPUT_STYLES_DIR
+            if styles_dir.is_dir():
+                shutil.copytree(styles_dir, tmp_dir / OUTPUT_STYLES_DIR, dirs_exist_ok=True)
             create_claude_code_integration(template_root, jinja_env, tmp_dir, ctx, allowed_outputs)
             stamp_app_agent_models(tmp_dir, ctx)
 
@@ -3419,8 +3463,17 @@ def regenerate_claude_code(
                 if not tmp_file.is_file():
                     continue
                 rel = str(tmp_file.relative_to(tmp))
-                if rel not in claude_code_files and rel not in changed:
-                    changed.append(rel)
+                if rel in claude_code_files or rel in changed:
+                    continue
+                # An output style seeded above and left as it was is no change.
+                orig_file = project_dir / rel
+                if (
+                    Path(rel).parent == OUTPUT_STYLES_DIR
+                    and orig_file.is_file()
+                    and manifest_mod.sha256_file(orig_file) == manifest_mod.sha256_file(tmp_file)
+                ):
+                    continue
+                changed.append(rel)
 
             summary = compute_regen_summary(ctx)
             return {"changed": changed, "unchanged": unchanged, **summary}

@@ -166,6 +166,21 @@ keys:
       Seconds `osprey up` waits for a web terminal to answer;
       OSPREY_WEB_TERMINAL_READY_TIMEOUT outranks it.
     default: 300.0
+  web_terminal:
+    rendered: false
+    evidence: 'get_config_value\("web_terminal", \{\}\)'
+    default: {}
+  web_terminal.shell:
+    rendered: false
+    path: {exempt: 'not-a-path (a command line)'}
+    evidence: 'wt_config\.get\("shell"\)'
+    note: >-
+      The command each web terminal PTY spawns, as a string or an argv list.
+      It replaces the launcher's own command line, the pinned Claude Code
+      version and its setting-source flags included, so no agent-side writer
+      may set it. The `--shell` flag of `osprey web` outranks it.
+    default: derived
+    default_note: the launcher's Claude Code command line, at the pinned version when one is set
   registry:
     rendered: false
     evidence: 'registry_cfg = as_dict\(config\.get\("registry"\)\)'
@@ -296,6 +311,14 @@ keys:
   code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
   code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
   code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  deployment.bind_address:
+    rendered: false
+    evidence: 'deployment\.get\("bind_address"\)'
+    note: >-
+      The host interface every deployed service publishes its ports on. Unset
+      in the presets: loopback, so nothing is reachable from another host until
+      the deployment says so.
+    default: 127.0.0.1
   deployment.port_base:
     rendered: false
     evidence: 'deployment\.get\("port_base"\)'
@@ -1145,8 +1168,8 @@ keys:
       by the dispatch injector from the profile's `dispatch.tier`, and only
       when that is set; never an image string. demo sets
       `dispatch.tier`, so its deploying render carries the key. A tier that lifts a base deny
-      or enables `web.config_panel.enabled` /
-      `web.scaffold_gallery.write_enabled` is refused at build, because a
+      or enables `web.config_panel.enabled`,
+      `web.scaffold_gallery.write_enabled` or `web.terminal` is refused at build, because a
       headless run has no approver. Unset means the workers run the
       deployment's own render.
     default: null
@@ -1155,6 +1178,7 @@ keys:
   services.mongodb.port_host: {evidence: 'PortSlot\("mongo", 801, "stores", "services\.mongodb\.port_host"\)', default: derived, default_note: the layout's mongo slot at this deployment's port base}
   services.mongodb.username: {covered-by: services.mongodb, default: n/a}
   services.mongodb.compression: {evidence: 'get\(_ARCHIVER_STORE_SERVICE\) or \{\}\)\.get\("compression"\)', default: zstd}
+  services.mongodb.memory: {evidence: '\(services\.mongodb \| default\(\{\}\)\)\.memory', default: 2g}
   services.archiver_recorder: {evidence: 'hostenv\.passthrough\(services\.archiver_recorder\)', default: null}
   services.archiver_recorder.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the archiver-store injector writes ./services/archiver_recorder", path: protect}
   services.archive: {evidence: 'set svc = services\.archive \| default', default: null}
@@ -1453,12 +1477,12 @@ keys:
     evidence: 'RETIRED_WRITES_LEAF = "writes_enabled"'
     note: >-
       Retired spelling of the write posture, replaced by `control_system.writes`.
-      No preset or login ships it. A profile that still states it is read
-      once, at the single parse point in `build_profile_document`, which turns
-      a literal `true` into `allowed` and anything else into `never`, writes
-      `control_system.writes` in its place and refuses a document that states
-      both spellings. The anchor is that module's constant for the retired
-      leaf, the one name the parse point and the merge both read it by.
+      No preset or login ships it. A profile that still states it is refused
+      at the single parse point in `build_profile_document`, naming
+      `osprey init --revalidate`, which rewrites a literal `true` to `allowed`
+      and anything else to `never`. The anchor is that module's constant for
+      the retired leaf, the one name the parse point and the rewrite both read
+      it by.
     default: false
   control_system.writes:
     evidence: 'WRITES_KEY_LEAF = "writes"'
@@ -1549,10 +1573,10 @@ keys:
       deployment's `permissions.deny`. That subtraction is needed because tools
       named here are refused per call and never enter `permissions.deny`, which
       is also why a mixed-posture render can gate them at all.
-      Deprecated (PR-5a): a server declares which of its tools write with
-      `mcp_servers.<server>.writes`, so a non-empty list here draws a build
-      warning naming that key, and is refused once the retired spellings
-      sunset. Its gating is unchanged until then.
+      Retired: a server declares which of its tools write with
+      `mcp_servers.<server>.writes`, so the build refuses a non-empty list
+      here, naming that key. A render built before the refusal keeps its
+      gating.
     default: []
   control_system.target_display_names:
     rendered: false
@@ -1732,11 +1756,11 @@ keys:
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
       Retired, like every `control_system.connector.<type>.writes_enabled`
-      leaf: a profile that still states it on the derived block is normalized
-      into `control_system.writes` at the single parse point in
-      `build_profile_document`, whose per-type scan is the anchor.
+      leaf: a profile that still states it on the derived block is refused at
+      the single parse point in `build_profile_document`, whose per-type scan
+      is the anchor.
     default: derived
-    default_note: retired; an absent leaf contributes nothing, and the parse point answers control_system.writes from the leaves that are stated
+    default_note: retired; the parse point refuses a stated leaf
   control_system.connector.epics.probe_channel:
     rendered: false
     evidence: '"probe_channel": str\(block\.get\(PROBE_CHANNEL_KEY\)'
@@ -1778,24 +1802,23 @@ keys:
       Retired per-connector-type spelling of the write posture, replaced by
       the target-blind `control_system.writes`. No preset or login ships
       it: the logins state `control_system.writes`, and a shared login's render
-      is pinned `never` by the composer. A profile that still states it is read once, at
-      the single parse point in `build_profile_document`, which folds every
-      retired leaf into one `control_system.writes` answer (`allowed` only when
-      one of them is a literal `true`) and drops them. The evidence is the
+      is pinned `never` by the composer. A profile that still states it is refused at
+      the single parse point in `build_profile_document`; `osprey init
+      --revalidate` folds every retired leaf into one `control_system.writes`
+      answer (`allowed` only when one of them is a literal `true`). The evidence is the
       line in that scan which recognises the per-type leaf. The epics entry
       below cites the same site on purpose: one scan serves every connector
       type, a custom connector's dotted module path included.
     default: derived
-    default_note: retired; an absent leaf contributes nothing, and the parse point answers control_system.writes from the leaves that are stated
+    default_note: retired; the parse point refuses a stated leaf
   control_system.connector.epics.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
-      The same retired leaf reached through the epics block, read by the same
-      single parse point and normalized into `control_system.writes` the same
-      way. No shipped preset or login states it.
+      The same retired leaf reached through the epics block, refused by the
+      same single parse point. No shipped preset or login states it.
     default: derived
-    default_note: retired; an absent leaf contributes nothing, and the parse point answers control_system.writes from the leaves that are stated
+    default_note: retired; the parse point refuses a stated leaf
   control_system.connector.doocs.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
@@ -1804,15 +1827,15 @@ keys:
       scan recognises it for every connector type, so the site cited here is
       the site cited above. No shipped preset states it.
     default: derived
-    default_note: retired; an absent leaf contributes nothing, and the parse point answers control_system.writes from the leaves that are stated
+    default_note: retired; the parse point refuses a stated leaf
   control_system.connector.tango.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
-      The same retired leaf reached through the tango block, normalized at the
+      The same retired leaf reached through the tango block, refused at the
       same parse point. No shipped preset states it.
     default: derived
-    default_note: retired; an absent leaf contributes nothing, and the parse point answers control_system.writes from the leaves that are stated
+    default_note: retired; the parse point refuses a stated leaf
   control_system.connector.virtual_accelerator.limits_checking:
     rendered: false
     evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
@@ -2446,7 +2469,7 @@ keys:
       or an application's approval tools, never authored in `config:`. Written
       whenever a list is declared, an empty one included.
     default: no-fallback
-    default_note: an absent list means the server declares no write tools, which is not an empty declaration; the registry keeps its whole-server rule
+    default_note: an absent list means the server declares no write tools, which is not an empty declaration; its hooks and permissions decide
   claude_code.servers.<server>:
     covered-by: claude_code.servers
     note: >-
@@ -2478,7 +2501,7 @@ keys:
       duplicate, mcp__-prefixed) are build errors naming the server; the build
       never queries the server. Persisted to `claude_code.servers.<server>.writes`.
     default: no-fallback
-    default_note: an absent list means the server declares no write tools, which is not an empty declaration; the registry keeps its whole-server rule
+    default_note: an absent list means the server declares no write tools, which is not an empty declaration; its hooks and permissions decide
   claude_code.permissions:
     evidence: 'claude_code_config\.get\("permissions", \{\}\)'
     note: >-
@@ -3732,15 +3755,16 @@ keys:
   # ── Web UI / CLI ────────────────────────────────────────────────────
   web: {evidence: 'config\.get\("web", \{\}\)', default: {}}
   web.terminal:
-    rendered: false
-    evidence: '\.flag\(\s*"web\.terminal",\s*True\s*\)'
+    evidence: '\.flag\(\s*"web\.terminal",\s*False\s*\)'
     note: >-
-      Whether the deployment offers the terminal on the Agent tile. False
+      Whether the deployment offers the raw terminal on the Agent tile. Off
       removes the Agent bar's "Open terminal" entry, and `/ws/terminal` refuses
-      before anything is spawned. Read like the privilege gates — a file that
-      exists but cannot be read closes it — because the server refuses a route
-      on it. No preset states it.
-    default: true
+      before anything is spawned. A shell beside the agent is a privilege, so
+      it is off when the key is absent and counted with the deployment-editing
+      doors at build: demo pins it false, the `admin` tier and hello-world turn
+      it on. Read like the privilege gates — a file that exists but cannot be
+      read closes it — because the server refuses a route on it.
+    default: false
   web.theme:
     evidence: 'get_config_value\("web\.theme", DEFAULT_WEB_THEME\)'
     note: >-
@@ -3996,19 +4020,19 @@ keys:
       has none, so this is deliberately not all-templates.
     default: {}
   web.config_panel.enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*False'
     note: >-
       Tier gate for the Config panel, and a SERVER-side one: false makes
       /api/config and /api/claude-setup refuse every verb with 403 and takes
       the panel out of the GET /api/panels payload. config.yml and .claude/
       are what the agent's permission surface is rendered from, so a
-      client-only gate would be undone by typing the route's URL. Shipped
-      true — the panel every single-user deployment has always had — and
-      pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is the posture
-      for a key the file does not mention; a config file that exists but
-      cannot be read closes the gate instead.
-    default: true
+      client-only gate would be undone by typing the route's URL. Off when
+      the key is absent, so a preset that offers the panel says so:
+      hello-world turns it on, demo pins it false and its `admin` tier lifts
+      it. The default is spelled in the evidence because it is the posture for
+      a key the file does not mention; a config file that exists but cannot be
+      read closes the gate too.
+    default: false
   web.scaffold_gallery:
     evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.'
     note: >-
@@ -4020,21 +4044,22 @@ keys:
       `web.config_panel`.
     default: {}
   web.scaffold_gallery.write_enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*True'
+    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*False'
     note: >-
       Tier gate for the Scaffold gallery, and a SERVER-side one: false makes
       every write and delete verb under /api/scaffold refuse with 403 (create,
       claim, save, unoverride, register, delete-untracked) while the read
       routes stay open. The gallery authors `.claude/rules|skills|agents`
       content, which the agent loads at PROJECT scope, so a client-only gate
-      would be undone by curl — a client-only gate is no gate. Shipped true — the gallery every single-user deployment has
-      always had — and pinned false by demo, so every tier but `admin`, which
-      lifts it, inherits false. The default is spelled in the evidence because it is
-      the posture for a key the file does not mention; a config file that
-      exists but cannot be read closes the gate instead. The `\s*` between the
+      would be undone by curl — a client-only gate is no gate. Off when the
+      key is absent, so a preset that offers gallery writes says so:
+      hello-world turns them on, demo pins them false and its `admin` tier
+      lifts them. The default is spelled in the evidence because it is the
+      posture for a key the file does not mention; a config file that exists
+      but cannot be read closes the gate too. The `\s*` between the
       call's parts is load-bearing for the same reason `web.docs_url` carries
       it: the formatter wraps this call across lines on length alone.
-    default: true
+    default: false
   web.feedback:
     rendered: false
     evidence: 'get_config_value\("web\.feedback\.'
@@ -4369,6 +4394,15 @@ keys:
     deployment-data: true
     evidence: 'groups_raw = list\(_DEFAULT_LANDING_GROUPS\)'
     default: [{type: users}, {type: shared}]
+  modules.web_terminals.landing.visibility:
+    rendered: false
+    evidence: 'landing_cfg\.get\("visibility"\) == LANDING_SIGNED_IN'
+    note: >-
+      `public` serves the landing page as a static file; `signed_in` has the
+      auth sidecar serve `/` to signed-in browsers only, with the cards a
+      session does not open marked locked. Lint refuses `signed_in` unless
+      auth.method is password or oidc.
+    default: public
   modules.web_terminals.landing.groups.names:
     rendered: false
     evidence: 'entry\.get\("names"\) == "hidden"'
@@ -4450,7 +4484,7 @@ keys:
   modules.web_terminals.nginx_image:
     rendered: false
     evidence: 'upstream_image\("nginx", resolve_base_registry\(root\)\)'
-    default: nginx:1.31.9-alpine
+    default: nginx:1.31.10-alpine
   modules.web_terminals.tls:
     rendered: false
     evidence: 'tls = as_dict\(web_terminals\.get\("tls"\)\)'
@@ -4778,8 +4812,8 @@ deleted:
   # The roster's retired spellings. A person's access level is a tier and a
   # shared card is an app: `default_tier` and `shared` are authored, and the
   # render catalog is the build's `renders`. A profile that still spells either
-  # key is rewritten to the new spelling before validation, so no render
-  # carries one.
+  # key is refused before validation, naming `osprey init --revalidate`, so no
+  # render carries one.
 - modules.web_terminals.personas  # retired-spelling
 - modules.web_terminals.default_persona  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
@@ -5230,7 +5264,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 445
+  expected_union_size: 447
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

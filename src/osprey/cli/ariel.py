@@ -66,7 +66,7 @@ def _load_ariel_config() -> dict:
         output.fail(
             "ARIEL is not configured in config.yml",
             None,
-            "add an `ariel:` section to profile.yml, then run `osprey build`",
+            "add the `ariel` settings under `config:` in profile.yml, then run `osprey build`",
         )
         raise SystemExit(1)
     return config_dict
@@ -86,7 +86,7 @@ def _ariel_section() -> dict[str, object]:
     output.fail(
         f"ariel in config.yml must be a mapping, got {type(section).__name__}",
         None,
-        "fix the `ariel:` section in profile.yml, then run `osprey build`",
+        "fix the `ariel` settings under `config:` in profile.yml, then run `osprey build`",
     )
     raise SystemExit(1)
 

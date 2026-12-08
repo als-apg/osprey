@@ -242,6 +242,7 @@ def opened_response(
     Returns:
         The redirect or the list page, carrying the session cookie.
     """
+    next_target = next_within(next_target, [card.name for card in cards])
     response: Response
     if next_target:
         response = RedirectResponse(next_target, status_code=303, headers=_NO_STORE_HEADERS)
@@ -272,6 +273,32 @@ def card_less_next(raw: object, settings: AuthSettings) -> str:
     if accepted is None and isinstance(raw, str) and raw.strip():
         logger.warning("card-less sign-in requested a return-to it may not use; ignoring it")
     return accepted or ""
+
+
+def next_within(target: str, opened: Sequence[str]) -> str:
+    """``target``, unless it names a terminal this sign-in did not open.
+
+    A card-less sign-in returns the browser to its ``next``. When that names
+    ``/u/<card>/`` and the sign-in did not open ``<card>``, the terminal would
+    refuse the browser at once and the perimeter would send it straight back to
+    sign in, which under an identity provider that keeps its own session never
+    ends. Such a target is dropped and the sign-in answers as if none was given.
+
+    Args:
+        target: A return-to already validated by :func:`card_less_next`.
+        opened: The roster cards the sign-in opened.
+
+    Returns:
+        ``target``, or ``""`` when it names a terminal outside ``opened``.
+    """
+    root = url_mount_prefix("")
+    if not target.startswith(root):
+        return target
+    card = target[len(root) :].split("/", 1)[0]
+    if card in opened:
+        return target
+    logger.info("card-less sign-in dropped a return-to naming a terminal it did not open")
+    return ""
 
 
 def refuse_no_card(request: Request, *, subject: str) -> Response:

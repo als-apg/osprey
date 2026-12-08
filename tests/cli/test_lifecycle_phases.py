@@ -287,6 +287,7 @@ class TestBuildPhases:
             environment = _Environment()
             lifecycle = _Lifecycle()
             config: dict = {}
+            mcp_servers: dict = {}
             deploy = None
             # No `env:` block: nothing declared, nothing for validation to refuse.
             env = EnvConfig()

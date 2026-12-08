@@ -121,8 +121,7 @@ run, removing a queued item, validating a plan and the full health check stay av
 do the tools the registry names as audited reads, such as reading a channel or the archiver:
 they ask for approval because what they read is sensitive, and they change nothing. A
 custom server follows its ``config.yml``: its ``permissions.ask`` tools are refused, and so is
-every tool of a server that declares ``writes_check``; a tool it lists in neither ``allow`` nor
-``ask`` is not.
+every tool its ``writes:`` list names; a tool it lists in neither ``allow`` nor ``ask`` is not.
 Plan mode and a watchdog's hold are independent refusals with different escapes: plan mode
 refuses ``control_target_set`` and ends when the agent leaves plan mode; a hold never holds the
 control target and ends only when an operator answers the flag.

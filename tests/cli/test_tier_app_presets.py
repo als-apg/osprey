@@ -545,14 +545,16 @@ REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 # deployment's configuration, and writing to the shared prompt/skill gallery.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
 GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
-# The two browser-side floor keys, which the deployment pins false and the
+# The raw terminal: a shell on the deployment's host, so the same privilege.
+TERMINAL_KEY = "web.terminal"
+# The three browser-side floor keys, which the deployment pins false and the
 # admin tier flips true. They differ from the tool axis in HOW they differ:
 # every tier carries these keys (they are inherited), so the admin delta is a
 # value, not a presence. `REMOVE_DENY_KEY` is the opposite — no other tier
 # declares it at all — and `DENY_KEY` is neither: the deployment's deny reaches
 # every tier verbatim, admin included, which is exactly why the admin tier has
 # to subtract it.
-ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY)
+ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY, TERMINAL_KEY)
 # The skill that drives those surfaces from the agent side.
 ADMIN_ONLY_SKILL = "setup-mode"
 # The write-oriented panels: added by every write-armed tier's `web_panels`

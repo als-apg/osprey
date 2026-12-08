@@ -172,12 +172,23 @@ _NOT_CONFIG: dict[tuple[str, str], str] = {
     ("how-to/apps/build-your-own-app.rst", "apps/procedures/app.yml"): (
         "an application manifest, closed by its own schema"
     ),
+    ("how-to/apps/build-your-own-app.rst", "apps/panel-builder/app.yml"): (
+        "an application manifest, closed by its own schema"
+    ),
+    ("how-to/apps/build-your-own-app.rst", "apps/shift-notes/app.yml"): (
+        "an application manifest, closed by its own schema"
+    ),
 }
 
 #: Keys a block spells that no manifest entry can declare, keyed by
 #: ``(page, dotted key)``, each with its reason.
 _EXAMPLE_NAME = "an example name the reader picks; the manifest cannot list a reader's own names"
+_CANOPY_TOOL = "a CANOPY draft tool; the manifest lists no panel's tools by name"
 _UNDECLARED: dict[tuple[str, str], str] = {
+    **{
+        ("how-to/apps/build-a-screen-by-chat.rst", f"approval.tools.{tool}"): _CANOPY_TOOL
+        for tool in ("new_screen", "add_node", "patch_node", "remove_node", "convert_legacy")
+    },
     ("how-to/control-systems/phoebus-bridge.rst", "claude_code.servers.phoebus2.extends"): (
         _EXAMPLE_NAME
     ),

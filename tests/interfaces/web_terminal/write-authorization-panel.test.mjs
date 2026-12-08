@@ -4,38 +4,33 @@
  * (write-authorization-panel.js):
  *   npx vitest run tests/interfaces/web_terminal/write-authorization-panel.test.mjs
  *
- * The render functions are pure: a listing and an open card in, an element
- * out. These tests hand them the route's payloads and check what a person is
- * shown before approving — channels, ranges, the limits bound of each range,
- * current values, steps, expiry, holder, completion, the limits note — and
- * which handler each control runs. The wired section is driven once against a
- * stubbed fetch, to pin the routes it posts to.
+ * The render function is pure: a listing in, an element out. These tests hand
+ * it the route's payloads and check what the section lists — the requests
+ * waiting on this login, each with Review, and the authorizations in force,
+ * each with Revoke unless it is self-issued — and which handler each control
+ * runs. Review hands the request to the popover, which opens the review
+ * dialog (write-request-review.test.mjs pins the dialog). The wired section is
+ * driven against a stubbed fetch, to pin the routes it reads and posts to.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
-  APPROVING_SENTENCE,
-  READING_SENTENCE,
+  PROGRAMS_API,
   SELF_ISSUED_SENTENCE,
-  limitsText,
   programsSection,
   refreshPrograms,
-  relativeTime,
   renderPrograms,
-  renderRequestCard,
   resetPrograms,
-  valueText,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/write-authorization-panel.js';
 
 const ID = '0123456789abcdef0123456789abcdef';
 const GRANT = 'fedcba9876543210fedcba9876543210';
 
-/** A request card as GET /api/terminal/write-authorizations/requests/{id} answers it. */
-const cardOf = (/** @type {object} */ o = {}) => ({
+/** A pending request, as GET /api/terminal/write-authorizations lists it. */
+const requestOf = (/** @type {object} */ o = {}) => ({
   id: ID,
   holder: 'optimizer',
-  owner: 'alice',
   target: 'standin',
   label: 'run-42',
   completion: 'apply_best',
@@ -43,137 +38,23 @@ const cardOf = (/** @type {object} */ o = {}) => ({
   lease_s: 30,
   expires_at: '2026-11-03T08:00:00+00:00',
   expires_in_s: 7080,
-  channels: [
-    { address: 'SR:A', min: 1, max: 9, limit_min: 0, limit_max: 10, problem: null, current: 4.5 },
-    { address: 'SR:B', min: -1, max: 1, limit_min: -5, limit_max: 5, problem: null, current: null },
-  ],
-  approvable: true,
-  refusal: null,
-  limits_note: 'A write the limits database refuses still costs its step.',
+  channels: [{ address: 'SR:A', min: 1, max: 9 }],
   ...o,
 });
 
-const handlers = () => ({
-  onReview: vi.fn(),
-  onApprove: vi.fn(),
-  onRevoke: vi.fn(),
-  onClose: vi.fn(),
-});
-
-describe('the approve card', () => {
-  test('shows every channel with its range, limits and current value', () => {
-    const node = renderRequestCard(/** @type {any} */ (cardOf()), handlers());
-    const rows = [...node.querySelectorAll('.wa-channel')];
-    expect(rows.map((r) => r.querySelector('.wa-address')?.textContent)).toEqual(['SR:A', 'SR:B']);
-    expect(rows[0].querySelector('.wa-range')?.textContent).toBe('[1, 9]');
-    expect(rows[0].querySelector('.wa-limits')?.textContent).toBe('[0, 10]');
-    expect(rows[0].querySelector('.wa-current')?.textContent).toBe('4.5');
-    expect(rows[1].querySelector('.wa-current')?.textContent).toBe('not read');
-    const text = node.textContent ?? '';
-    for (const fact of [
-      '12 write calls',
-      'applies the best point found',
-      'in 1 h 58 min',
-      '30 s',
-      'optimizer',
-    ]) {
-      expect(text).toContain(fact);
-    }
-    expect(node.querySelector('.wa-note')?.textContent).toContain('still costs its step');
-    const expires = [...node.querySelectorAll('dd')].find(
-      (dd) => dd.textContent === 'in 1 h 58 min'
-    );
-    expect(expires?.title).toBe('2026-11-03T08:00:00+00:00');
-  });
-
-  test("Approve runs the handler with the request id; the buttons are the popover's", () => {
-    const spies = handlers();
-    const node = renderRequestCard(/** @type {any} */ (cardOf()), spies);
-    const approve = /** @type {HTMLButtonElement} */ (node.querySelector('.wa-approve'));
-    expect(approve.disabled).toBe(false);
-    expect([...approve.classList]).toEqual(expect.arrayContaining(['osprey-btn', 'primary']));
-    expect(node.querySelector('.wa-close')?.classList.contains('osprey-btn')).toBe(true);
-    approve.click();
-    expect(spies.onApprove).toHaveBeenCalledWith(ID);
-  });
-
-  test('an expiry reads as the time left', () => {
-    expect(relativeTime(7080)).toBe('in 1 h 58 min');
-    expect(relativeTime(7200)).toBe('in 2 h');
-    expect(relativeTime(240)).toBe('in 4 min');
-    expect(relativeTime(30)).toBe('in 30 s');
-    expect(relativeTime(0)).toBe('now');
-  });
-
-  test('a card the server refuses keeps Approve disabled and says why', () => {
-    const refused = cardOf({
-      approvable: false,
-      refusal: { reason: 'outside_limits', phrase: 'SR:A asks for a range outside its limits.' },
-      channels: [
-        {
-          address: 'SR:A',
-          min: -1,
-          max: 9,
-          limit_min: 0,
-          limit_max: 10,
-          problem: 'outside_limits',
-        },
-      ],
-    });
-    const node = renderRequestCard(/** @type {any} */ (refused), handlers());
-    expect(/** @type {HTMLButtonElement} */ (node.querySelector('.wa-approve')).disabled).toBe(
-      true
-    );
-    expect(node.querySelector('.wa-refusal')?.textContent).toContain('outside its limits');
-    expect(node.querySelector('.wa-channel')?.getAttribute('data-problem')).toBe('outside_limits');
-  });
-
-  test('a ceiling refusal names the tier', () => {
-    const node = renderRequestCard(
-      /** @type {any} */ (
-        cardOf({ approvable: false, refusal: { reason: 'tier_caps', ceiling: 'never' } })
-      ),
-      handlers()
-    );
-    expect(node.querySelector('.wa-refusal')?.textContent).toContain('never');
-  });
-
-  test('values and limits read as they are', () => {
-    expect(valueText('OPEN')).toBe('"OPEN"');
-    expect(valueText(0)).toBe('0');
-    expect(limitsText({ address: 'x', min: 0, max: 1, limit_min: null, limit_max: null })).toBe(
-      'no numeric limits'
-    );
-  });
-
-  test('a channel the limits database rules out says why, not that it has no limits', () => {
-    const channel = { address: 'x', min: 0, max: 1, limit_min: 0, limit_max: 1 };
-    expect(limitsText({ ...channel, problem: 'not_writable' })).toBe('not writable');
-    expect(
-      limitsText({ ...channel, limit_min: null, limit_max: null, problem: 'not_in_limits' })
-    ).toBe('not in the limits database');
-    expect(limitsText({ ...channel, problem: 'outside_limits' })).toBe('[0, 1]');
-  });
-
-  test('Approve waits, disabled, while the approval is sent', () => {
-    const node = renderRequestCard(/** @type {any} */ (cardOf()), handlers(), true);
-    const approve = /** @type {HTMLButtonElement} */ (node.querySelector('.wa-approve'));
-    expect(approve.textContent).toBe(APPROVING_SENTENCE);
-    expect(approve.disabled).toBe(true);
-  });
-});
+const handlers = () => ({ onReview: vi.fn(), onRevoke: vi.fn() });
 
 describe('the section', () => {
   test('is absent with nothing pending and nothing held', () => {
-    expect(renderPrograms({ requests: [], authorizations: [] }, null, null, handlers())).toBeNull();
-    expect(renderPrograms(null, null, null, handlers())).toBeNull();
+    expect(renderPrograms({ requests: [], authorizations: [] }, null, handlers())).toBeNull();
+    expect(renderPrograms(null, null, handlers())).toBeNull();
   });
 
   test('lists pending requests with Review and authorizations in force with Revoke', () => {
     const spies = handlers();
     const node = renderPrograms(
       /** @type {any} */ ({
-        requests: [cardOf()],
+        requests: [requestOf()],
         authorizations: [
           {
             id: GRANT,
@@ -198,17 +79,25 @@ describe('the section', () => {
         ],
       }),
       null,
-      null,
       spies
     );
     expect(node).not.toBeNull();
     const section = /** @type {HTMLElement} */ (node);
     expect(section.querySelectorAll('.wa-request')).toHaveLength(1);
+    const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-request .wa-what'));
+    expect(asked.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer asks for 12 writes on standin'
+    );
+    expect(asked.querySelector('.wa-what-sub')?.textContent).toBe('run-42');
     expect(section.querySelectorAll('.wa-held')).toHaveLength(1);
     const held = /** @type {HTMLElement} */ (section.querySelector('.wa-held .wa-what'));
-    expect(held.textContent).toContain('2/5 used');
-    expect(held.textContent).toContain('ends in 10 min');
-    expect(held.title).toBe('Expires later');
+    expect(held.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer may write 5 times on standin'
+    );
+    expect(held.querySelector('.wa-what-sub')?.textContent).toBe(
+      'run-41 · 2/5 used · ends in 10 min'
+    );
+    expect(held.title).toBe('run-41 · Expires later');
     expect(section.querySelector('.wa-review')?.classList.contains('osprey-btn')).toBe(true);
     /** @type {HTMLButtonElement} */ (section.querySelector('.wa-review')).click();
     expect(spies.onReview).toHaveBeenCalledWith(ID);
@@ -216,8 +105,42 @@ describe('the section', () => {
     expect(spies.onRevoke).toHaveBeenCalledWith(GRANT);
   });
 
+  test('a line names the machine as its row does and leaves the ids out of the label', () => {
+    const label = 'va_horizontal_orbit optimization (f05ba78b-41ff-4fac-9b59-d92d09d4376c)';
+    const section = /** @type {HTMLElement} */ (
+      renderPrograms(
+        /** @type {any} */ ({
+          requests: [requestOf({ target: 'va', label, steps: 1 })],
+          authorizations: [],
+        }),
+        null,
+        handlers(),
+        (target) => (target === 'va' ? 'Simulator' : target)
+      )
+    );
+    const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-what'));
+    expect(asked.querySelector('.wa-what-main')?.textContent).toBe(
+      'Optimizer asks for 1 write on Simulator'
+    );
+    expect(asked.querySelector('.wa-what-sub')?.textContent).toBe(
+      'va_horizontal_orbit optimization'
+    );
+    // The whole label, id included, stays one hover away.
+    expect(asked.title).toBe(label);
+  });
+
+  test('no card in the section: reviewing is the dialog’s', () => {
+    const section = /** @type {HTMLElement} */ (
+      renderPrograms(
+        /** @type {any} */ ({ requests: [requestOf()], authorizations: [] }),
+        null,
+        handlers()
+      )
+    );
+    expect(section.querySelector('.wa-card, .wa-approve')).toBeNull();
+  });
+
   test('a self-issued authorization is listed without Revoke and says how it ends', () => {
-    const spies = handlers();
     const node = /** @type {HTMLElement} */ (
       renderPrograms(
         /** @type {any} */ ({
@@ -237,8 +160,7 @@ describe('the section', () => {
           ],
         }),
         null,
-        null,
-        spies
+        handlers()
       )
     );
     const line = /** @type {HTMLElement} */ (node.querySelector('.wa-held'));
@@ -247,30 +169,20 @@ describe('the section', () => {
     expect(line.querySelector('.wa-self-issued')?.textContent).toBe(SELF_ISSUED_SENTENCE);
     expect(SELF_ISSUED_SENTENCE).toContain('away from allowed');
   });
-
-  test('an open card replaces its own line', () => {
-    const node = /** @type {HTMLElement} */ (
-      renderPrograms(
-        /** @type {any} */ ({ requests: [cardOf()], authorizations: [] }),
-        /** @type {any} */ (cardOf()),
-        null,
-        handlers()
-      )
-    );
-    expect(node.querySelectorAll('.wa-card')).toHaveLength(1);
-    expect(node.querySelectorAll('.wa-request')).toHaveLength(0);
-  });
 });
 
 describe('the wired section', () => {
   /** @type {Array<{url: string, method: string, body: any}>} */
   let calls = [];
-  /** What the revoke route answers. */
-  let revoked = true;
+  /**
+   * What the revoke route answers, beside the id.
+   * @type {{revoked: boolean, reason?: string, phrase?: string}}
+   */
+  let revokeAnswer = { revoked: true };
 
   beforeEach(() => {
     calls = [];
-    revoked = true;
+    revokeAnswer = { revoked: true };
     resetPrograms();
     vi.stubGlobal(
       'fetch',
@@ -278,9 +190,9 @@ describe('the wired section', () => {
         const method = init.method ?? 'GET';
         calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : null });
         const body =
-          url.endsWith('/api/terminal/write-authorizations') && method === 'GET'
+          url.endsWith(PROGRAMS_API) && method === 'GET'
             ? {
-                requests: [cardOf()],
+                requests: [requestOf()],
                 authorizations: [
                   {
                     id: GRANT,
@@ -293,11 +205,7 @@ describe('the wired section', () => {
                   },
                 ],
               }
-            : url.includes('/requests/')
-              ? cardOf()
-              : url.endsWith('/revoke')
-                ? { id: GRANT, revoked }
-                : { authorization: { id: ID } };
+            : { id: GRANT, ...revokeAnswer };
         return { ok: true, status: 200, json: async () => body };
       })
     );
@@ -308,41 +216,51 @@ describe('the wired section', () => {
     resetPrograms();
   });
 
-  test('Review says it is reading, reads the card, and Approve posts the request id', async () => {
+  test('Review hands the request id to the popover and reads nothing itself', async () => {
+    await refreshPrograms();
+    const review = vi.fn();
+    const section = /** @type {HTMLElement} */ (programsSection('sess', vi.fn(), review));
+    const before = calls.length;
+    /** @type {HTMLButtonElement} */ (section.querySelector('.wa-review')).click();
+    expect(review).toHaveBeenCalledWith(ID);
+    expect(calls).toHaveLength(before);
+  });
+
+  /** Click Revoke on the listed authorization; the section as it reads after. */
+  const revokeAndRead = async () => {
     await refreshPrograms();
     const rerender = vi.fn();
-    let section = /** @type {HTMLElement} */ (programsSection('sess', rerender));
-    /** @type {HTMLButtonElement} */ (section.querySelector('.wa-review')).click();
-    expect(rerender).toHaveBeenCalledTimes(1);
-    section = /** @type {HTMLElement} */ (programsSection('sess', rerender));
-    expect(section.querySelector('.wa-loading')?.textContent).toBe(READING_SENTENCE);
-    expect(section.querySelector('.wa-review')).toBeNull();
-    await vi.waitFor(() => expect(rerender).toHaveBeenCalledTimes(2));
-    expect(calls.at(-1)?.url).toContain(`/api/terminal/write-authorizations/requests/${ID}`);
-
-    section = /** @type {HTMLElement} */ (programsSection('sess', rerender));
-    expect(section.querySelector('.wa-loading')).toBeNull();
-    /** @type {HTMLButtonElement} */ (section.querySelector('.wa-approve')).click();
-    section = /** @type {HTMLElement} */ (programsSection('sess', rerender));
-    expect(section.querySelector('.wa-approve')?.textContent).toBe(APPROVING_SENTENCE);
-    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
-    const post = calls.find((c) => c.method === 'POST');
-    expect(post?.url).toContain('/api/terminal/write-authorizations');
-    expect(post?.body).toEqual({ request_id: ID, session_id: 'sess' });
-  });
+    const section = /** @type {HTMLElement} */ (programsSection('sess', rerender, vi.fn()));
+    /** @type {HTMLButtonElement} */ (section.querySelector('.wa-revoke')).click();
+    await vi.waitFor(() => expect(rerender).toHaveBeenCalled());
+    return /** @type {HTMLElement} */ (programsSection('sess', rerender, vi.fn()));
+  };
 
   test.each([
     [true, 'Revoked: its next write is refused.'],
     [false, 'Already stopped.'],
-  ])('Revoke reads the answer (revoked %s)', async (answer, said) => {
-    revoked = answer;
-    await refreshPrograms();
-    const rerender = vi.fn();
-    const section = /** @type {HTMLElement} */ (programsSection('sess', rerender));
-    /** @type {HTMLButtonElement} */ (section.querySelector('.wa-revoke')).click();
-    await vi.waitFor(() => expect(rerender).toHaveBeenCalled());
-    const after = /** @type {HTMLElement} */ (programsSection('sess', rerender));
+  ])('Revoke posts with the session and reads the answer (revoked %s)', async (answer, said) => {
+    revokeAnswer = { revoked: answer };
+    const after = await revokeAndRead();
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.url).toContain(`${PROGRAMS_API}/${GRANT}/revoke`);
+    expect(post?.body).toEqual({ session_id: 'sess' });
     expect(after.querySelector('.wa-status')?.textContent).toBe(said);
+  });
+
+  test('Revoke on a declined request says who declined it, not that it was stopped', async () => {
+    revokeAnswer = { revoked: false, reason: 'already_answered', phrase: 'Declined by alice.' };
+    const after = await revokeAndRead();
+    expect(after.querySelector('.wa-status')?.textContent).toBe('Declined by alice.');
+  });
+
+  test("the route's sentence is shown as text, never as markup", async () => {
+    const phrase = 'Declined by <img src=x onerror="alert(1)">.';
+    revokeAnswer = { revoked: false, reason: 'already_answered', phrase };
+    const after = await revokeAndRead();
+    const status = /** @type {HTMLElement} */ (after.querySelector('.wa-status'));
+    expect(status.textContent).toBe(phrase);
+    expect(status.querySelector('img')).toBeNull();
   });
 
   test('a read the popover closed under does not bring the listing back', async () => {
@@ -357,7 +275,7 @@ describe('the wired section', () => {
               resolve({
                 ok: true,
                 status: 200,
-                json: async () => ({ requests: [cardOf()], authorizations: [] }),
+                json: async () => ({ requests: [requestOf()], authorizations: [] }),
               });
           })
       )
@@ -367,6 +285,6 @@ describe('the wired section', () => {
     resetPrograms();
     /** @type {any} */ (release)();
     await read;
-    expect(programsSection('sess', vi.fn())).toBeNull();
+    expect(programsSection('sess', vi.fn(), vi.fn())).toBeNull();
   });
 });

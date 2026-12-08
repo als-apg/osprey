@@ -15,8 +15,8 @@ What "the same" means
 ---------------------
 A **cell** is one ``(preset, channel_finder_mode)`` pair, listed in
 ``cells.json``. Per cell the CLI is invoked exactly as the freeze invoked it —
-same verbs, same ``--set channel_finder_mode=``, same fixed project name, same
-``*_API_KEY``-stripped environment — but with no baseline export and no
+same verbs, same ``--set apps={}`` and ``--set channel_finder_mode=``, same
+fixed project name, same ``*_API_KEY``-stripped environment — but with no baseline export and no
 ``PYTHONPATH`` shadowing, so it renders through whatever is checked out. The
 captured documents are masked by :func:`freeze.mask_document`, which is imported
 rather than re-implemented: the fixture and the assertion cannot drift into
@@ -97,6 +97,7 @@ import yaml
 from tests.fixtures.explicit_config.freeze import (
     FIXTURE_ROOT,
     LOGIN_TIERS_FILE,
+    NO_APPLICATION_EDIT,
     PROJECT_NAME,
     STAGED_DIR,
     UNSET_MODE_DIR,
@@ -364,6 +365,36 @@ def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
     )
 
 
+def _privilege_gate_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
+    """The privilege gates a preset states now that an absent gate is closed.
+
+    hello-world turns the Config panel, gallery writes and the raw terminal on;
+    demo already pinned the first two false and now pins the terminal too, which
+    its ``admin`` tier lifts.
+
+    Args:
+        preset: The preset the cell builds.
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    if preset == "hello-world":
+        return tuple(
+            Delta(document=document, path=path, live=True)
+            for document in documents
+            for path in (
+                "web.config_panel.enabled",
+                "web.scaffold_gallery.write_enabled",
+                "web.terminal",
+            )
+        )
+    return tuple(
+        Delta(document=document, path="web.terminal", live=document == "admin")
+        for document in documents
+    )
+
+
 #: Every leaf each cell is allowed to differ from its frozen fixture by, keyed by
 #: the cell directory as ``cells.json`` spells it. A cell absent from this
 #: mapping must equal its fixture exactly. See the module docstring for how to
@@ -373,6 +404,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
     "hello-world/unset": (
         *_catalog_addition_deltas("root"),
         *_protected_paths_deltas("hello-world", "root"),
+        *_privilege_gate_deltas("hello-world", "root"),
     ),
     **{
         f"demo/{mode}": (
@@ -380,6 +412,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
+            *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },
@@ -573,6 +606,7 @@ class CellRenderer:
         env = _cli_env([])
 
         init_args = ["init", PROJECT_NAME, "--preset", cell.preset, "--no-git"]
+        init_args += ["--set", NO_APPLICATION_EDIT]
         if cell.mode is not None:
             init_args += ["--set", f"channel_finder_mode={cell.mode}"]
         result = _run_cli(init_args, cwd=scratch, env=env)

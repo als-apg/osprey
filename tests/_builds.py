@@ -398,7 +398,7 @@ def built_demo(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
 def built_demo_app(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
     """The demo preset with the scaffold application added, built once per run.
 
-    The demo preset ships no application; this is the build its tests read:
+    The demo preset ships no example application; this is the build its tests read:
     ``osprey init``, then ``osprey app new``, then the build. Tests read it and
     never write to it.
     """

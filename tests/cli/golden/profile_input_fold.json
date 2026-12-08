@@ -17,8 +17,8 @@
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
       }
     ],
-    "profile_hash": "sha256:44e17e7366353947d96507850fe25e340d42cf25849c28e47c5a15dcc2d4c261",
-    "preset_hash": "sha256:93890612a70173a6dde7f0a912b929738732a61b157186262377da32d869f9cf"
+    "profile_hash": "sha256:415c5cfbe12d24fd6aee1569af77b5aa779ef44df602e99292dd3a7bbd60c882",
+    "preset_hash": "sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"
   },
   "demo": {
     "inputs": [
@@ -35,7 +35,7 @@
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "ee3d77fc0b1888ca6a61ed1fc88568004d259eea6ba7bf411f9b38f8f849c41d"
+        "digest": "8ba82aae9fd33158e7c39853bc54e332ef60159a602c006907c026d19146502f"
       },
       {
         "key": "web/canopy/collections/",
@@ -70,7 +70,7 @@
       {
         "key": "tiers/admin.yml",
         "label": "tier",
-        "digest": "add354509b6ddbf54a742f654f8cda3dc26d08ca2f872a826db53a7776061222"
+        "digest": "d129a762f2015d8cd2c471a11287ae9ac3e7d11f7c2d145f6b054bd2f64e745d"
       },
       {
         "key": "tiers/channel-finder.yml",
@@ -96,9 +96,14 @@
         "key": "tiers/readwrite.yml",
         "label": "tier",
         "digest": "63dbd2d7f4c556bdd25f7a8e30b0d5189e9eb99b6d87ebc50ca2983882c82219"
+      },
+      {
+        "key": "apps/panel-builder/",
+        "label": "app:panel-builder",
+        "digest": "b2ba6981b6cdf81dcc15d8329e88655733dfb4fdeebe8dd91530437a293dd3cb"
       }
     ],
-    "profile_hash": "sha256:ed9ffcd0edd9b3a634683a4226ec2a30bb14d8685541ab204318715b91c77268",
-    "preset_hash": "sha256:494dcf8a0b75bd8da2a967232588f1fe6c304bec38d9b684d25a2c04142c7ef4"
+    "profile_hash": "sha256:e1dc0eb40ab4512490cf718ddc3718550c21c38639554946921203ff95a01322",
+    "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }

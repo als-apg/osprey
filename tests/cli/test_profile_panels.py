@@ -184,3 +184,51 @@ def test_a_login_that_selects_the_roster_shows_it_and_no_other_does(repo: Path) 
         if render["panels"]["roster"]["state"] != STATE_OFF
     }
     assert shown == {"tiers/admin.yml"}
+
+
+def _panel_builder_profile(repo: Path) -> Path:
+    """The profile of *repo*, which carries the panel-builder application the demo preset lists.
+
+    Its panel is door-only.
+    """
+    assert (repo / "apps" / "panel-builder" / "app.yml").is_file()
+    return repo / "profile.yml"
+
+
+def test_a_door_only_application_panel_is_a_door_and_never_a_tab(repo: Path) -> None:
+    from osprey.cli.profile_panels import STATE_DOOR
+
+    _panel_builder_profile(repo)
+
+    matrix = panel_matrix(repo)
+    assert {"id": "panel-builder", "label": "Panel Builder"} in matrix["panels"]
+    states = {render["file"]: render["panels"]["panel-builder"] for render in matrix["renders"]}
+    assert states["profile.yml"] == {
+        "state": STATE_DOOR,
+        "selected_in": "profile.yml",
+        "hidden_in": None,
+    }
+    assert {cell["state"] for cell in states.values()} <= {STATE_DOOR, STATE_OFF}
+    row = next(line for line in format_panel_matrix(matrix) if line.startswith("Panel Builder"))
+    assert "door" in row and "tab" not in row
+    assert "door reached by its application, no tab" in "\n".join(format_panel_matrix(matrix))
+    assert 'class="door"' in panel_matrix_html(matrix)
+
+
+def test_a_door_only_panel_is_no_default_panel(repo: Path) -> None:
+    from osprey.cli.build_profile import resolve_build_profile
+    from osprey.cli.build_profile_model import BuildProfileError
+
+    profile_yml = _panel_builder_profile(repo)
+    resolve_build_profile(profile_yml, None)
+    text = profile_yml.read_text(encoding="utf-8")
+    assert "\ndefault_panel:" in text
+    lines = [
+        "default_panel: panel-builder" if line.startswith("default_panel:") else line
+        for line in text.splitlines()
+    ]
+    profile_yml.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(BuildProfileError) as refused:
+        resolve_build_profile(profile_yml, None)
+    assert "Unknown default_panel 'panel-builder'" in str(refused.value)
+    assert "names no application" not in str(refused.value)

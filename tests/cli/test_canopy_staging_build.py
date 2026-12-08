@@ -265,7 +265,7 @@ def test_a_staged_build_installs_the_wheels_into_the_project_venv(
     seen: list[tuple[list[str], list[str]]] = []
 
     def fake_venv(_project_path: Path, plan) -> None:
-        installed = [dep for dep in plan.install_deps or [] if dep.endswith(".whl")]
+        installed = [dep for dep in plan.install_deps or [] if _is_canopy(Path(dep).name)]
         assert all(Path(dep).is_file() for dep in installed), "installed while still staged"
         seen.append(([Path(dep).name for dep in installed], plan.extra_deps))
 
@@ -299,7 +299,7 @@ def test_a_build_with_nothing_staged_installs_no_canopy_wheel(
 
     assert result.exit_code == 0, result.output
     (installed,) = seen
-    assert not [dep for dep in installed if dep.endswith(".whl")]
+    assert not [dep for dep in installed if _is_canopy(Path(dep).name)]
 
 
 def test_the_staged_wheels_join_the_one_install_command(

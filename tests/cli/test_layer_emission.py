@@ -88,7 +88,7 @@ def test_init_writes_exactly_the_exemplar_layer_set(exemplar_repo: Path) -> None
     )
 
     assert written == sorted(EXEMPLAR_LAYER_FILES)
-    assert not (exemplar_repo / "apps").exists()
+    assert _layer_names(exemplar_repo, "apps") == {"panel-builder"}
     for retired in RETIRED_LAYER_DIRS:
         assert not (exemplar_repo / retired).exists()
 
@@ -336,7 +336,7 @@ def test_a_backend_only_deployment_writes_and_builds_its_dispatch_tier(
     assert result.exit_code == 0, result.output
     assert _layer_names(target, "tiers") == {"readonly"}
     add_scaffold_app(target)
-    assert _layer_names(target, "apps") == {LISTED_APP}
+    assert _layer_names(target, "apps") == {LISTED_APP, "panel-builder"}
 
     built = invoke_build(target)
 

@@ -2,86 +2,45 @@
 /* OSPREY Web Terminal — programs' write authorizations, in the control-target popover.
  *
  * A program with no person at a prompt (an optimizer run) asks for a bounded
- * write authorization; this login is its owner, and approves it here. The
- * section lists the requests waiting on this login and the authorizations it
- * has approved that are still in force. "Review" opens one request's card —
- * every channel with the range asked for, the limits bound it sits inside and
- * its current value; the steps, expiry, lease, holder, label and the completion
- * the run will perform; and that a write the limits refuse still costs its
- * step — with Approve. A program's
- * self-issued authorization at `allowed` is listed without Revoke: this
- * terminal only reads where it is, and the switch leaving `allowed` ends it. An
- * authorization in force has Revoke; the machine's
- * own off control above revokes every one on that machine.
+ * write authorization; this login is its owner. The section lists the
+ * requests waiting on this login, each with Review, which opens the review
+ * dialog on it (write-request-review.js, where it is approved or declined),
+ * and the authorizations this login has approved that are still in force. A
+ * program's self-issued authorization at `allowed` is listed without Revoke:
+ * this terminal only reads where it is, and the switch leaving `allowed` ends
+ * it. An authorization in force has Revoke; the machine's own off control
+ * above revokes every one on that machine.
  *
  * Every answer is the server's (`/api/terminal/write-authorizations`): a
  * refusal is shown in the route's own sentence, never re-derived here. The
- * render functions are pure (state in, element out), so a test drives them
- * without a server; {@link refreshPrograms} and the two gestures are the only
- * requests.
+ * render function is pure (state in, element out), so a test drives it
+ * without a server; {@link refreshPrograms} and Revoke are the only requests.
  */
 
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { targetRequest } from './control-target-chip.js';
-
-/** @typedef {{address: string, min: number, max: number, limit_min?: number|null,
- *   limit_max?: number|null, current?: any, problem?: string|null}} CardChannel */
-
-/**
- * @typedef {object} RequestCard
- * @property {string} id
- * @property {string} holder
- * @property {string} target
- * @property {string} label
- * @property {string} completion
- * @property {number} steps
- * @property {number} lease_s
- * @property {string} expires_at
- * @property {number} [expires_in_s]
- * @property {CardChannel[]} channels
- * @property {boolean} [approvable]
- * @property {{reason: string, phrase?: string, ceiling?: string}|null} [refusal]
- * @property {string} [limits_note]
- */
+import { counted, relativeTime, sentenceCase, tidyLabel } from './write-request-card.js';
 
 /**
  * @typedef {object} Listing
- * @property {RequestCard[]} requests
+ * @property {string} [login]
+ * @property {import('./write-request-card.js').RequestCard[]} requests
  * @property {Array<{id: string, holder: string, target: string, label: string,
  *   steps: number, used?: number|null, expires_at: string, expires_in_s?: number,
  *   in_force: boolean, self_issued?: boolean, revocable?: boolean}>} authorizations
  * @property {number} [unreadable]
  */
 
-const BASE = '/api/terminal/write-authorizations';
+export const PROGRAMS_API = '/api/terminal/write-authorizations';
 
 /** Said beside a program's self-issued authorization, which has no Revoke here. */
 export const SELF_ISSUED_SENTENCE =
   'Self-issued at allowed: moving the switch away from allowed ends it.';
 
-/** What each completion a run may perform is called on the card. */
-export const COMPLETION_WORDS = {
-  none: 'nothing',
-  apply_best: 'applies the best point found',
-  restore: 'restores the values it started from',
-};
-
 /** @type {Listing|null} */
 let listing = null;
-/** @type {RequestCard|null} */
-let card = null;
 /** @type {string|null} */
 let note = null;
-/** @type {string|null}  the request whose card is being read */
-let loading = null;
-/** @type {string|null}  the request whose approval is being sent */
-let approving = null;
-
-/** Said in place of Review while a card's current values are being read. */
-export const READING_SENTENCE = 'reading values…';
-
-/** Said on Approve while the approval is being sent. */
-export const APPROVING_SENTENCE = 'Approving…';
 
 /** The listing's lives: a reset retires this one, so a read that left before it is dropped. */
 const lives = createLatestRequest();
@@ -91,10 +50,7 @@ let life = lives.begin();
 export function resetPrograms() {
   life = lives.begin();
   listing = null;
-  card = null;
   note = null;
-  loading = null;
-  approving = null;
 }
 
 /**
@@ -107,7 +63,7 @@ export async function refreshPrograms() {
   /** @type {Listing|null} */
   let answer;
   try {
-    answer = /** @type {Listing} */ (await targetRequest(BASE));
+    answer = /** @type {Listing} */ (await targetRequest(PROGRAMS_API));
   } catch {
     answer = null;
   }
@@ -132,190 +88,71 @@ function button(cls, text) {
 }
 
 /**
- * A value as the card shows it: a number as it is, anything else quoted, and
- * one not read as such.
- * @param {any} value
- * @returns {string}
- */
-export function valueText(value) {
-  if (value === null || value === undefined) return 'not read';
-  if (typeof value === 'number') return String(value);
-  return JSON.stringify(value);
-}
-
-/**
- * How long until an expiry, as a person reads it: `in 1 h 58 min`, `in 4 min`,
- * `in 30 s`, or `now` once it has passed.
- * @param {number|null|undefined} seconds
- * @returns {string}
- */
-export function relativeTime(seconds) {
-  if (seconds == null || !Number.isFinite(seconds)) return 'at an unknown time';
-  if (seconds <= 0) return 'now';
-  if (seconds < 60) return `in ${Math.round(seconds)} s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `in ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `in ${hours} h ${rest} min` : `in ${hours} h`;
-}
-
-/** The Limits cell of a channel the limits database itself rules out. */
-export const LIMITS_PROBLEM_WORDS = {
-  not_in_limits: 'not in the limits database',
-  not_writable: 'not writable',
-};
-
-/**
- * The limits bound a range sits inside, as the card shows it; for a channel
- * the database lists as not writable, or does not list, that instead.
- * @param {CardChannel} channel
- * @returns {string}
- */
-export function limitsText(channel) {
-  const ruled =
-    LIMITS_PROBLEM_WORDS[/** @type {keyof typeof LIMITS_PROBLEM_WORDS} */ (channel.problem ?? '')];
-  if (ruled) return ruled;
-  const low = channel.limit_min;
-  const high = channel.limit_max;
-  if (low == null && high == null) return 'no numeric limits';
-  return `[${low ?? '−∞'}, ${high ?? '+∞'}]`;
-}
-
-/**
- * One request's card: what is asked, what bounds it, and Approve.
- * @param {RequestCard} request
- * @param {{onApprove: (id: string) => void, onClose: () => void}} handlers
- * @param {boolean} [sending]  the approval is on its way: Approve waits, disabled
+ * What a line says, in two parts: the sentence, then what tells one request
+ * from another, quieter beneath it.
+ * @param {string} main
+ * @param {string[]} sub  the parts of the second line; empty parts are dropped
  * @returns {HTMLElement}
  */
-export function renderRequestCard(request, handlers, sending = false) {
-  const node = el('div', 'wa-card');
-  node.dataset.request = request.id;
-  node.append(
-    el(
-      'div',
-      'wa-card-title',
-      `${request.holder} asks to write on ${request.target}${request.label ? ` — ${request.label}` : ''}`
-    )
-  );
-  const table = el('table', 'wa-channels');
-  const head = el('tr');
-  for (const word of ['Channel', 'Range', 'Limits', 'Now']) head.append(el('th', '', word));
-  table.append(head);
-  for (const channel of request.channels) {
-    const line = el('tr', 'wa-channel');
-    line.dataset.address = channel.address;
-    if (channel.problem) line.dataset.problem = channel.problem;
-    line.append(el('td', 'wa-address', channel.address));
-    line.append(el('td', 'wa-range', `[${channel.min}, ${channel.max}]`));
-    line.append(el('td', 'wa-limits', limitsText(channel)));
-    line.append(el('td', 'wa-current', valueText(channel.current)));
-    table.append(line);
-  }
-  node.append(table);
-  const facts = el('dl', 'wa-facts');
-  const completion =
-    COMPLETION_WORDS[/** @type {keyof typeof COMPLETION_WORDS} */ (request.completion)] ??
-    request.completion;
-  for (const [term, value, title] of [
-    ['Steps', `${request.steps} write calls, each one step`],
-    ['At the end', completion],
-    ['Expires', relativeTime(request.expires_in_s), request.expires_at],
-    ['Lease', `${request.lease_s} s, renewed by the program while it runs`],
-    ['Holder', request.holder],
-  ]) {
-    const dd = el('dd', '', value);
-    if (title) dd.title = title;
-    facts.append(el('dt', '', term), dd);
-  }
-  node.append(facts);
-  if (request.limits_note) node.append(el('div', 'wa-note', request.limits_note));
-  if (request.refusal) {
-    const why = el(
-      'div',
-      'wa-refusal',
-      request.refusal.phrase ||
-        (request.refusal.ceiling
-          ? `This login's write tier (${request.refusal.ceiling}) does not allow it.`
-          : request.refusal.reason)
-    );
-    why.dataset.reason = request.refusal.reason;
-    node.append(why);
-  }
-  const actions = el('div', 'wa-actions');
-  const approve = button('wa-approve osprey-btn primary', sending ? APPROVING_SENTENCE : 'Approve');
-  approve.disabled = sending || request.approvable !== true;
-  approve.addEventListener('click', (event) => {
-    event.stopPropagation();
-    handlers.onApprove(request.id);
-  });
-  const close = button('wa-close osprey-btn', 'Close');
-  close.addEventListener('click', (event) => {
-    event.stopPropagation();
-    handlers.onClose();
-  });
-  actions.append(approve, close);
-  node.append(actions);
+function what(main, sub) {
+  const node = el('span', 'wa-what');
+  node.append(el('span', 'wa-what-main', main));
+  const rest = sub.filter(Boolean).join(' · ');
+  if (rest) node.append(el('span', 'wa-what-sub', rest));
   return node;
 }
 
 /**
  * The section: the requests waiting on this login and its authorizations in
  * force, or `null` when there is neither, so the popover stays as it was.
+ * A line names the machine as the popover's rows do (*nameOf*) and gives the
+ * program's label without the ids in it; the whole label is the line's title.
  * @param {Listing|null} current
- * @param {RequestCard|null} open  the card being reviewed, if any
  * @param {string|null} status  the last gesture's outcome, if any
- * @param {{onReview: (id: string) => void, onApprove: (id: string) => void,
- *   onRevoke: (id: string) => void, onClose: () => void}} handlers
- * @param {string|null} [reading]  the request whose card is being read, if any
- * @param {string|null} [sending]  the request whose approval is being sent, if any
+ * @param {{onReview: (id: string) => void, onRevoke: (id: string) => void}} handlers
+ * @param {(target: string) => string} [nameOf]  a target's name; its id when omitted
  * @returns {HTMLElement|null}
  */
-export function renderPrograms(current, open, status, handlers, reading = null, sending = null) {
+export function renderPrograms(current, status, handlers, nameOf = (target) => target) {
   const requests = current?.requests ?? [];
   const held = (current?.authorizations ?? []).filter((a) => a.in_force);
-  if (requests.length === 0 && held.length === 0 && !open && !status) return null;
+  if (requests.length === 0 && held.length === 0 && !status) return null;
   const section = el('div', 'wa-section');
   section.append(el('div', 'osprey-popover-title', 'Programs'));
-  if (open) section.append(renderRequestCard(open, handlers, sending === open.id));
   for (const request of requests) {
-    if (open && open.id === request.id) continue;
     const line = el('div', 'wa-request');
     line.dataset.request = request.id;
-    line.append(
-      el(
-        'span',
-        'wa-what',
-        `${request.holder} asks for ${request.steps} writes on ${request.target}` +
-          (request.label ? ` (${request.label})` : '')
-      )
+    const said = what(
+      sentenceCase(
+        `${request.holder} asks for ${counted(request.steps, 'write')} on ${nameOf(request.target)}`
+      ),
+      [tidyLabel(request.label)]
     );
-    if (reading === request.id) {
-      line.append(el('span', 'wa-loading', READING_SENTENCE));
-    } else {
-      const review = button('wa-review osprey-btn', 'Review');
-      review.addEventListener('click', (event) => {
-        event.stopPropagation();
-        handlers.onReview(request.id);
-      });
-      line.append(review);
-    }
+    if (request.label) said.title = request.label;
+    line.append(said);
+    const review = button('wa-review osprey-btn', 'Review');
+    review.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handlers.onReview(request.id);
+    });
+    line.append(review);
     section.append(line);
   }
   for (const grant of held) {
     const line = el('div', 'wa-held');
     line.dataset.authorization = grant.id;
-    const what = el(
-      'span',
-      'wa-what',
-      `${grant.holder} may write ${grant.steps} times on ${grant.target}` +
-        (grant.label ? ` (${grant.label})` : '') +
-        (grant.used == null ? '' : ` · ${grant.used}/${grant.steps} used`) +
-        ` · ends ${relativeTime(grant.expires_in_s)}`
+    const said = what(
+      sentenceCase(
+        `${grant.holder} may write ${counted(grant.steps, 'time')} on ${nameOf(grant.target)}`
+      ),
+      [
+        tidyLabel(grant.label),
+        grant.used == null ? '' : `${grant.used}/${grant.steps} used`,
+        `ends ${relativeTime(grant.expires_in_s)}`,
+      ]
     );
-    what.title = `Expires ${grant.expires_at}`;
-    line.append(what);
+    said.title = `${grant.label ? `${grant.label} · ` : ''}Expires ${grant.expires_at}`;
+    line.append(said);
     if (grant.self_issued === true) line.dataset.selfIssued = 'true';
     if (grant.revocable === false) {
       // Issued by the program itself at `allowed`, in a directory this terminal
@@ -336,72 +173,47 @@ export function renderPrograms(current, open, status, handlers, reading = null, 
 }
 
 /**
- * The section as it stands, wired to the routes: Review reads the card,
- * Approve and Revoke post, and every answer re-renders through *rerender*.
+ * The note a Revoke's answer leaves: the route's own sentence when it carries
+ * one (a declined request says who declined it), else whether this Revoke
+ * stopped the authorization or found it stopped already.
+ * @param {any} answer  the revoke route's `{id, revoked, reason?, phrase?}`
+ * @returns {string}
+ */
+function revokeNote(answer) {
+  const phrase = answer?.phrase;
+  if (typeof phrase === 'string' && phrase.trim()) return phrase;
+  return answer?.revoked === false ? 'Already stopped.' : 'Revoked: its next write is refused.';
+}
+
+/**
+ * The section as it stands, wired to the routes: Review hands the request to
+ * *review* (the popover opens the review dialog on it), Revoke posts, and its
+ * answer re-renders through *rerender*.
  * @param {string|null} sessionId
  * @param {() => void} rerender
+ * @param {(id: string) => void} review
+ * @param {(target: string) => string} [nameOf]  a target's name, as the popover's rows give it
  * @returns {HTMLElement|null}
  */
-export function programsSection(sessionId, rerender) {
+export function programsSection(sessionId, rerender, review, nameOf) {
   const session = sessionId ? { session_id: sessionId } : {};
-  /** @param {unknown} err */
-  const said = (err) => (err instanceof Error ? err.message : String(err));
   return renderPrograms(
     listing,
-    card,
     note,
     {
-      onReview: async (id) => {
-        // The card reads current values through the connector, which can take
-        // seconds on a machine that does not answer: say so while it does.
-        loading = id;
-        rerender();
-        try {
-          card = /** @type {RequestCard} */ (await targetRequest(`${BASE}/requests/${id}`));
-          note = null;
-        } catch (err) {
-          note = said(err);
-        }
-        loading = null;
-        rerender();
-      },
-      onApprove: async (id) => {
-        // Approving reads the current values again: say so while it waits.
-        approving = id;
-        rerender();
-        try {
-          await targetRequest(BASE, { method: 'POST', json: { request_id: id, ...session } });
-          note = 'Approved.';
-          card = null;
-        } catch (err) {
-          note = said(err);
-        }
-        approving = null;
-        await refreshPrograms();
-        rerender();
-      },
+      onReview: review,
       onRevoke: async (id) => {
         try {
-          const answer = await targetRequest(`${BASE}/${id}/revoke`, {
-            method: 'POST',
-            json: session,
-          });
-          note =
-            /** @type {any} */ (answer)?.revoked === false
-              ? 'Already stopped.'
-              : 'Revoked: its next write is refused.';
+          note = revokeNote(
+            await targetRequest(`${PROGRAMS_API}/${id}/revoke`, { method: 'POST', json: session })
+          );
         } catch (err) {
-          note = said(err);
+          note = err instanceof Error ? err.message : String(err);
         }
         await refreshPrograms();
-        rerender();
-      },
-      onClose: () => {
-        card = null;
         rerender();
       },
     },
-    loading,
-    approving
+    nameOf
   );
 }

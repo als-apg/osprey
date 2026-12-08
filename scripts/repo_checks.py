@@ -2324,6 +2324,7 @@ LANES: tuple[Lane, ...] = (
                 "test_dispatch_deploy_render.py",
                 "web_terminals/test_scaffold_render_roundtrip.py",
                 "web_terminals/test_skills_overlay_discovery.py",
+                "web_terminals/test_context_rule_reaches_the_model.py",
                 "web_terminals/test_loopback_chokepoint.py",
                 "web_terminals/test_session_restart_e2e.py",
                 "web_terminals/test_web_stop_e2e.py",

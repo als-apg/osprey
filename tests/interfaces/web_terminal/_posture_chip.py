@@ -239,6 +239,13 @@ def write_config(
                 },
                 "services": {"live_standin": {"port": STANDIN_PORT}},
                 "deployed_services": ["virtual_accelerator", "live_standin"],
+                # A single-user desk: the terminal, the Config panel and
+                # gallery writes are each off unless the config turns them on.
+                "web": {
+                    "terminal": True,
+                    "config_panel": {"enabled": True},
+                    "scaffold_gallery": {"write_enabled": True},
+                },
             }
         ),
         encoding="utf-8",

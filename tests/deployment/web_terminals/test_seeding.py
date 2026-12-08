@@ -181,9 +181,10 @@ def _write_base_md(tmp_path, content="# base context\n"):
 
 
 def _claude_md_calls(calls):
-    """Filter recorded argvs down to the CLAUDE.md exec calls (script mentions cat >).
+    """Filter recorded argvs down to the context exec calls (script mentions cat >).
 
-    argv layout: [runtime, "exec", "-u", "0", "-i", container, "sh", "-c", script].
+    argv layout: [runtime, "exec", "-u", "0", "-i", container, "sh", "-c", script,
+    "sh", owner, target].
     """
     return [c for c in calls if len(c) >= 9 and "cat >" in c[8]]
 
@@ -198,7 +199,7 @@ def _skills_calls(calls):
 
 
 # =============================================================================
-# CLAUDE.md
+# the per-user context
 # =============================================================================
 
 
@@ -225,6 +226,108 @@ def test_claude_md_exec_content_and_target(tmp_path, monkeypatch, fake_runtime):
     assert inputs[idx] == b"BASE\nEXTRA\n"
 
 
+def test_context_lands_in_the_project_scope_a_launch_loads(tmp_path, monkeypatch, fake_runtime):
+    """The context is written where a ``--setting-sources project`` launch reads it.
+
+    Every launch loads the project scope and nothing else, and the agent runs in
+    the render zone (``<container_project_dir>/build``). A rule file in that
+    project's ``.claude/rules/`` is part of its instructions; a file under
+    ``$CLAUDE_CONFIG_DIR`` is user scope and reaches no session.
+    """
+    from osprey.agent_runner.launcher import build_claude_launch_argv
+
+    calls, inputs, ready = fake_runtime
+    monkeypatch.chdir(tmp_path)
+    _write_base_md(tmp_path, "BASE\n")
+    ready.add(f"{_PROJECT}-web-alice")
+
+    seeding.seed_user_containers(_config(["alice"]))
+
+    argv = build_claude_launch_argv({})
+    sources = argv[argv.index("--setting-sources") + 1]
+    assert sources.split(",") == ["project"]
+
+    (md_call,) = _claude_md_calls(calls)
+    render_zone = f"/app/{_PROJECT}-assistant/build"
+    assert md_call[11] == f"{render_zone}/.claude/rules/web-terminal-context.md"
+    assert md_call[11] == f"{render_zone}/{seeding.CONTEXT_RULE_RELPATH.as_posix()}"
+    assert not md_call[11].startswith("/data/claude-config")
+    script = md_call[8]
+    assert 'cat > "$target"' in script
+    # Root-owned in the root-owned render zone, like the skills beside it.
+    assert script.index('cat > "$target"') < script.index('chown 0:0 "$target"')
+
+
+def test_context_seed_removes_the_retired_user_scope_file(tmp_path, monkeypatch, fake_runtime):
+    """Older seeds wrote the text to ``$CLAUDE_CONFIG_DIR/CLAUDE.md``, where no
+    launch reads it; a reseed leaves no second, stale copy behind."""
+    calls, inputs, ready = fake_runtime
+    monkeypatch.chdir(tmp_path)
+    _write_base_md(tmp_path, "BASE\n")
+    ready.add(f"{_PROJECT}-web-alice")
+
+    seeding.seed_user_containers(_config(["alice"]))
+
+    (md_call,) = _claude_md_calls(calls)
+    script = md_call[8]
+    assert "rm -f /data/claude-config/CLAUDE.md\n" in script
+    assert "cat > /data/claude-config" not in script
+
+
+def test_context_script_writes_and_drops_the_file_in_a_real_shell(tmp_path):
+    """The emitted script run through a real shell, ownership steps aside.
+
+    ``chown`` to root needs root, so those lines are dropped; what is left is
+    the write and the empty-context rule: an empty payload leaves no file.
+    """
+    script = "\n".join(
+        line
+        for line in seeding._CONTEXT_SH.splitlines()
+        if "chown" not in line and "/data/claude-config" not in line
+    )
+    target = tmp_path / "build" / ".claude" / "rules" / "web-terminal-context.md"
+
+    def run(payload: bytes) -> None:
+        result = subprocess.run(
+            ["sh", "-c", script, "sh", "0:0", str(target)],
+            input=payload,
+            capture_output=True,
+            timeout=60,
+        )
+        assert result.returncode == 0, result.stderr
+
+    run(b"BASE\nEXTRA\n")
+    assert target.read_bytes() == b"BASE\nEXTRA\n"
+    assert oct(target.stat().st_mode & 0o777) == "0o644"
+
+    run(b"")
+    assert not target.exists()
+
+
+def test_a_build_without_web_terminals_carries_no_web_terminal_context(tmp_path):
+    """The context reaches web-terminal sessions only: a plain build's project
+    instructions hold none of it, though the build installs ``base.md``."""
+    from osprey.cli.templates.manager import TemplateManager
+    from tests._preset_data import create_project_as_built
+
+    project_dir = create_project_as_built(
+        TemplateManager(),
+        project_name="plain",
+        output_dir=tmp_path,
+        data_bundle="demo",
+        context={"channel_finder_mode": "hierarchical"},
+    )
+    base = (project_dir / "docker" / "web-terminal-context" / "base.md").read_text(encoding="utf-8")
+    marker = base.splitlines()[0]
+    assert marker.strip(), "base.md opens with a heading to look for"
+
+    assert not (project_dir / seeding.CONTEXT_RULE_RELPATH).exists()
+    instructions = [project_dir / "CLAUDE.md", *(project_dir / ".claude").rglob("*.md")]
+    for path in instructions:
+        assert base not in path.read_text(encoding="utf-8"), path
+        assert marker not in path.read_text(encoding="utf-8"), path
+
+
 def test_claude_md_seed_hands_the_whole_volume_to_the_runtime_user(
     tmp_path, monkeypatch, fake_runtime
 ):
@@ -234,7 +337,7 @@ def test_claude_md_seed_hands_the_whole_volume_to_the_runtime_user(
     ``projects/`` / ``session-env/`` / ``sessions/`` under an osprey-owned top
     directory; a non-recursive chown leaves every SessionStart hook failing
     with EACCES and no transcript persisting. The seed must hand back the whole
-    tree, owned by the uid:gid it queried, before it writes CLAUDE.md.
+    tree, owned by the uid:gid it queried, before it writes the context.
     """
     calls, inputs, ready = fake_runtime
     monkeypatch.chdir(tmp_path)
@@ -286,7 +389,7 @@ def test_missing_extra_md_seeds_base_only(tmp_path, monkeypatch, fake_runtime):
 
 
 # =============================================================================
-# CLAUDE.md — per-render base-prepend opt-out (seed_base)
+# the per-user context — per-render base-prepend opt-out (seed_base)
 # =============================================================================
 
 
@@ -322,7 +425,7 @@ def test_seed_base_true_default_is_byte_identical(tmp_path, monkeypatch, fake_ru
 
 
 def test_seed_base_false_seeds_extra_alone(tmp_path, monkeypatch, fake_runtime):
-    """seed_base: false → the user's CLAUDE.md is its extra.md alone, no base prepend."""
+    """seed_base: false → the user's context is its extra.md alone, no base prepend."""
     calls, inputs, ready = fake_runtime
     monkeypatch.chdir(tmp_path)
     _write_base_md(tmp_path, "BASE\n")
@@ -459,7 +562,7 @@ def test_skills_reconcile_carries_names_and_target_and_sentinel_phases(
     # chowns to root — never to the container's runtime user, who could
     # otherwise rewrite the skills the next session loads. The queried owner is
     # still handed over as $3 (asserted below), for call-shape parity with the
-    # CLAUDE.md seed, which does chown to it.
+    # context seed, which hands the config volume to it.
     assert 'chown -R 0:0 "$target"' in script
     assert argv[12] == "1000:1000"
 
@@ -712,7 +815,7 @@ def test_one_of_two_ready_failing_does_not_raise(tmp_path, monkeypatch, fake_run
     with caplog.at_level("DEBUG", logger="deployment.web_terminals.seeding"):
         seeding.seed_user_containers(_config(["alice", "bob"]))  # must not raise
 
-    # alice's CLAUDE.md exec was attempted (and is recorded regardless of
+    # alice's context exec was attempted (and is recorded regardless of
     # outcome) but failed before completing; bob's succeeded end-to-end.
     assert "seeded bob" in caplog.text
     assert "seeded alice" not in caplog.text
@@ -798,7 +901,7 @@ def test_seed_chowns_to_container_runtime_user(tmp_path, monkeypatch, fake_runti
     The render images create their own runtime user (uid:gid), so the seed
     scripts must receive the queried ``uid:gid`` as an argument — a fixed
     username like ``dispatch`` breaks on any image that names its user
-    differently. The CLAUDE.md seed chowns to it; the skills reconcile, whose
+    differently. The context seed hands the config volume to it; the skills reconcile, whose
     target sits in the root-owned render zone, chowns to root instead.
     """
     calls, inputs, ready = fake_runtime
@@ -815,7 +918,7 @@ def test_seed_chowns_to_container_runtime_user(tmp_path, monkeypatch, fake_runti
     assert "-u" not in owner_queries[0]
 
     (md_call,) = _claude_md_calls(calls)
-    assert md_call[-2:] == ["sh", "1234:5678"]
+    assert md_call[9:11] == ["sh", "1234:5678"]
     assert '"$owner"' in md_call[8]
 
     (skills_call,) = _skills_calls(calls)
@@ -877,7 +980,7 @@ def test_owner_query_falls_back_to_id_when_the_image_declares_nothing():
 
 
 def test_runtime_uid_in_the_container_becomes_the_seed_owner(tmp_path, monkeypatch, fake_runtime):
-    """End to end: the container's OSPREY_RUNTIME_UID is what CLAUDE.md is chowned to.
+    """End to end: the container's OSPREY_RUNTIME_UID is what the config volume is chowned to.
 
     The fixture answers the owner query by running the real script with that
     variable set, so this pins the whole path — emitted script, container env,
@@ -893,7 +996,7 @@ def test_runtime_uid_in_the_container_becomes_the_seed_owner(tmp_path, monkeypat
     seeding.seed_user_containers(_config(["alice"]))
 
     (md_call,) = _claude_md_calls(calls)
-    assert md_call[-2:] == ["sh", "7000:7001"]
+    assert md_call[9:11] == ["sh", "7000:7001"]
     (skills_call,) = _skills_calls(calls)
     assert skills_call[-1] == "7000:7001"
 
