@@ -183,6 +183,12 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "a facility validator names the server of the channels no model owns"
     ),
     "osprey_connectors.simulation.state.Overlap": "a composition check answers in this type",
+    "osprey_connectors.simulation.step_clock.PASSES_EPOCH_S": (
+        "a client of a served machine reads the instant tick zero of the passes clock stands for"
+    ),
+    "osprey_connectors.simulation.step_clock.WALL": (
+        "a caller of StepClock.select names the wall clock with it"
+    ),
     "osprey_connectors.simulation.view.Binding": "a view lists its wiring records in this type",
     "osprey_connectors.simulation.view.COMMAND_MARK": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.Channel": "a view answers a channel in this type",
