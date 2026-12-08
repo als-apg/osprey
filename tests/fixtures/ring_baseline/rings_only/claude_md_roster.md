@@ -29,3 +29,5 @@ do not attempt their work with your own tools.
 - **pyat-specialist** — Computes lattice/optics quantities on the accelerator model (pyAT): orbit, tunes, optics functions (beta/dispersion/phase), response matrices, and related lattice calculations.
   For ANY lattice/optics computation — delegate to **pyat-specialist**; do NOT compute lattice quantities (orbit, tunes, optics functions, response matrices) via `mcp__python__execute` yourself. This carve-out is narrow: ordinary, non-lattice Python analysis — arithmetic on channel readings, statistics, unit conversions, ad-hoc data crunching — remains your own job via `mcp__python__execute` as usual. Only *model-based lattice/optics* work is delegated.
   Documented vs. computed: a value that is simply *documented* — a nominal tune, a design beta, terminology — comes from **facility-knowledge** (it wins when the knowledge bundle has the value). Anything that must be *computed* on the lattice model goes to **pyat-specialist**.
+
+

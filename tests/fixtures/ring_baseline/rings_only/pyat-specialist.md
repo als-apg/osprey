@@ -242,3 +242,4 @@ yourself.
   than inferring the element from the channel's name.
 - **Report environment limitations** (`ModuleNotFoundError`) instead of retrying or
   fabricating.
+
