@@ -641,7 +641,11 @@ class TestAStoppedIoc:
                 assert _wait_until(lambda a=address: not _answers(a)), (
                     f"{address} still answers on the held client"
                 )
-                assert _pva_try(at_start, address) == "TimeoutError"
+                # The two servers withdraw a record each in its own moment, so
+                # PVA is waited on as CA was, not read once the instant CA is gone.
+                assert _wait_until(lambda a=address: _pva_try(at_start, a) == "TimeoutError"), (
+                    f"{address} still answers over PVA"
+                )
             # A client that was never connected to the name finds nothing either.
             assert not _connects(SPARE + VAL)
             assert at_start.alive()

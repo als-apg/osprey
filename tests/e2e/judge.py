@@ -26,6 +26,18 @@ UNPARSED_VERDICT = "Failed to parse structured output"
 
 _Reply = TypeVar("_Reply", bound=BaseModel)
 
+#: What a verdict prompt says about the reply, in place of a list of things to
+#: "provide". Asked for a decision, a confidence and warnings in prose, the
+#: model writes all three into the reasoning text and closes the reply with
+#: the fields of the same name unset, which no parser can read as a verdict.
+VERDICT_FIELDS = """Your reply has four fields, and each holds one thing:
+- reasoning: how the result measures against each expectation. It states no
+  verdict, no confidence and no list of warnings; those have fields of their own.
+- warnings: any concerns, even if passing, one per entry
+- passed: the PASS (true) or FAIL (false) decision the reasoning reached
+- confidence: a score from 0.0 to 1.0
+A reply without passed and confidence is not an evaluation."""
+
 
 def _default_provider_config(provider: str) -> dict[str, str] | None:
     """Build a self-contained provider_config from env vars for known providers.
@@ -306,7 +318,7 @@ Evaluate against the stated expectations with clear pass/fail criteria:
 Be thorough but fair in your evaluation. Minor imperfections are acceptable if the core
 expectations are met. Critical failures (crashes, wrong outputs, no response) should fail.
 
-Provide a clear pass/fail decision with detailed reasoning. Be specific about what worked well and what didn't."""
+Reach a clear pass/fail decision. Be specific about what worked well and what didn't."""
 
     async def evaluate_text(
         self,
@@ -343,7 +355,7 @@ Evaluate whether the result meets the expectations. Consider:
 3. Are there any factual errors or hallucinations?
 4. Is important information missing?
 
-Provide a clear PASS or FAIL decision with detailed reasoning."""
+{VERDICT_FIELDS}"""
 
         if self.verbose:
             print("\n" + "=" * 80)
@@ -408,14 +420,10 @@ ARTIFACTS PRODUCED:
 
 Based on the expectations and the execution results, determine whether this workflow succeeded.
 
-Provide:
-1. A clear PASS or FAIL decision
-2. Detailed reasoning explaining your decision
-3. A confidence score (0.0 to 1.0)
-4. Any warnings or concerns (even if passing)
-
 Consider both critical failures (workflow didn't complete, wrong outputs, errors) and
-quality issues (unclear response, missing context, suboptimal execution path)."""
+quality issues (unclear response, missing context, suboptimal execution path).
+
+{VERDICT_FIELDS}"""
 
         return prompt
 
