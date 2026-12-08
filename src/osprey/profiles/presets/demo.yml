@@ -283,9 +283,6 @@ config:
   # `asked`; the read-only tier pins `never`, the admin tier `allowed`. Each
   # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
-  # Extra tools the kill switch refuses while writes are off. Framework write
-  # tools are covered automatically; list your own servers' write tools here.
-  # control_system.write_tools: [mcp__my_server__dangerous_write]
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
   # control_system.target_display_names.live: Live

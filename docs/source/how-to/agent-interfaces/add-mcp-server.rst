@@ -98,8 +98,7 @@ own to edit:
    the name of a framework tool the write hooks recognise by name
    (``execute``, ``execute_file``, ``pyaml_measure``, ``channel_write``, or any
    ``queue_*`` name); the build refuses it. A key the entry does not
-   define is ignored with a warning that names the release from which it is
-   refused.
+   define is refused.
 
    One preset is narrower than attaching it to a whole server suggests:
    ``limits`` validates only ``channel_write``-shaped input — a call carrying a

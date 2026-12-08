@@ -145,12 +145,32 @@ def test_the_set_spelling_is_the_write_back_spelling(tmp_path: Path) -> None:
     profile = tmp_path / "profile.yml"
     profile.write_text("name: X\nconfig:\n  approval.enabled: true\n", encoding="utf-8")
 
-    written = write_back_cli_overrides(profile, set_pairs=("config.approval.tools.execute=skip",))
+    written = write_back_cli_overrides(
+        profile, set_pairs=("config.approval.tools.channel_read=skip",)
+    )
 
-    assert written == ["config.approval.tools.execute"]
+    assert written == ["config.approval.tools.channel_read"]
     config = yaml.safe_load(profile.read_text(encoding="utf-8"))["config"]
-    assert config["approval.tools.execute"] == "skip"
+    assert config["approval.tools.channel_read"] == "skip"
     assert config["approval.enabled"] is True
+
+
+def test_the_write_back_refuses_a_governed_tools_policy(tmp_path: Path) -> None:
+    """A governed write's per-tool policy is retired on the command line as in a file."""
+    from osprey.cli.build_profile_resolve import write_back_cli_overrides
+    from osprey_connectors.errors import BuildProfileError
+
+    profile = tmp_path / "profile.yml"
+    profile.write_text("name: X\nconfig:\n  approval.enabled: true\n", encoding="utf-8")
+    before = profile.read_bytes()
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        write_back_cli_overrides(profile, set_pairs=("config.approval.tools.execute=skip",))
+
+    message = str(excinfo.value)
+    assert message.startswith("--set: `approval.tools.execute` is retired")
+    assert "drop the pair" in message
+    assert profile.read_bytes() == before
 
 
 # ── what a stated key outranks ───────────────────────────────────────────────

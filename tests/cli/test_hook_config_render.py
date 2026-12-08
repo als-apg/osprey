@@ -143,18 +143,16 @@ def _regenerate(manager, project_dir):
 # A representative multi-server render: a framework write server whose
 # matchers are exact tool names (controls), a mixed read/write server
 # (python), an `extends` clone of that mixed server (python2), a second
-# framework write server (bluesky), and a facility-custom server whose
-# writes_check matcher is the registry's per-server REGEX rather than an exact
-# tool name (sitectl) — which lands in `write_tools` as-is, for the hooks'
-# wildcard-aware `is_write_tool` to honour.
+# framework write server (bluesky), and a facility-custom server that declares
+# its one write (sitectl), which lands in `write_tools` by its exact name.
 _MULTI_SERVER = {
     "bluesky": {"enabled": True},
     "python2": {"extends": "python", "enabled": True},
     "sitectl": {
         "command": "node",
         "args": ["sitectl.js"],
+        "writes": ["set_point"],
         "permissions": {"ask": ["set_point"]},
-        "hooks": {"pre_tool_use": ["writes_check", "approval"]},
     },
 }
 
@@ -257,7 +255,7 @@ def test_keys_are_unconditional_in_both_writes_states(tmp_path, writes_enabled):
         "mcp__python2__execute",
         "mcp__python2__execute_file",
     ]
-    assert "mcp__sitectl__.*" in config["write_tools"]
+    assert "mcp__sitectl__set_point" in config["write_tools"]
     assert "mcp__sitectl__" in config["server_prefixes"]
 
 
@@ -341,7 +339,7 @@ def test_mixed_read_write_tools_empty_when_no_mixed_server_enabled(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_write_tools_still_carries_exact_names_and_the_custom_regex(tmp_path):
+def test_write_tools_still_carries_exact_names_and_the_declared_facility_tool(tmp_path):
     """The pre-existing key is unchanged by the three additions."""
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
@@ -351,10 +349,8 @@ def test_write_tools_still_carries_exact_names_and_the_custom_regex(tmp_path):
     assert "mcp__controls__channel_write" in write_tools
     assert "mcp__python__execute" in write_tools
     assert "mcp__python2__execute" in write_tools
-    # The registry's per-server regex for a custom server: the hooks' wildcard-
-    # aware `is_write_tool` gates every tool on that server off it, and
-    # read_only_disallowed_tools is built from the same entry.
-    assert "mcp__sitectl__.*" in write_tools
+    # A facility server's declared write, by its exact name.
+    assert "mcp__sitectl__set_point" in write_tools
 
 
 # ---------------------------------------------------------------------------
@@ -393,17 +389,22 @@ _DECLARING_SERVERS = {
         "writes": ["set_value"],
         "permissions": {"allow": ["get_value", "set_value"]},
     },
-    "sitectl": _MULTI_SERVER["sitectl"],
+    "sitectl": {
+        "command": "node",
+        "args": ["sitectl.js"],
+        "permissions": {"ask": ["set_point"]},
+        "hooks": {"pre_tool_use": ["approval"]},
+    },
 }
 
 
 def test_facility_write_tools_is_exact_for_a_declaring_server(tmp_path):
-    """Declared tools exactly, a list-less server whole; no framework tool."""
+    """Declared tools exactly; a list-less server and framework tools contribute nothing."""
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_DECLARING_SERVERS)
     config = _regenerate(manager, project_dir)
 
-    assert config["facility_write_tools"] == ["mcp__plc__set_value", "mcp__sitectl__.*"]
+    assert config["facility_write_tools"] == ["mcp__plc__set_value"]
     assert "mcp__plc__set_value" in config["write_tools"]
     assert not any(t.startswith("mcp__plc__get") for t in config["write_tools"])
 
@@ -412,7 +413,7 @@ def test_facility_write_tools_is_the_producer_output_verbatim(tmp_path, monkeypa
     """The template computes nothing: it renders what the registry produced."""
     import osprey.registry.mcp as registry
 
-    produced = ["mcp__plc__set_value", "mcp__unrelated__.*"]
+    produced = ["mcp__plc__set_value", "mcp__unrelated__poke"]
     monkeypatch.setattr(registry, "facility_write_tools", lambda servers: list(produced))
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_DECLARING_SERVERS)

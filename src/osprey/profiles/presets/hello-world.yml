@@ -140,9 +140,6 @@ config:
   # write is refused before the limits check or the approval prompt is even
   # consulted. Set it `asked`, rebuild, and the two hooks below take over.
   control_system.writes: never
-  # Extra tools the kill switch refuses while writes are off. Framework write
-  # tools are covered automatically; list your own servers' write tools here.
-  # control_system.write_tools: [mcp__my_server__dangerous_write]
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
   # control_system.target_display_names.live: Live

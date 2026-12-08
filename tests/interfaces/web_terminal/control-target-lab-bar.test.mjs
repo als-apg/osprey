@@ -309,6 +309,8 @@ describe('import closure', () => {
       'shell-reveal.js',
       'toast.js',
       'write-authorization-panel.js',
+      'write-request-card.js',
+      'write-request-review.js',
     ]);
   });
 });

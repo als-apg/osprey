@@ -5,16 +5,11 @@
   kill-switch condition — because both consumers run under a readonly session
   posture too, where that condition never applied.
 
-  `mcp__<name>__.*` is what the registry gives a facility-custom server that
-  opts into writes_check: its tool names are unknown at render time. That
-  matcher lands in `write_tools` like any other (it is also what
-  read_only_disallowed_tools is built from), and the hooks' shared
-  `is_write_tool` honours the trailing wildcard — so every tool on such a
-  server is gated, reads included. A server that declares `writes:` gets one
-  exact matcher per write tool instead, so its other tools stay reads.
+  A facility-custom server that declares `writes:` gets one exact matcher per
+  write tool in `write_tools`, so its other tools stay reads.
 
   `facility_write_tools` is the facility (custom-server) write set — those
-  exact names and whole-server matchers — as
+  exact names — as
   osprey.registry.mcp.facility_write_tools computed it; it is rendered
   verbatim, and this template derives nothing from it. Both write-target
   twins read it to send exactly those tools to `live`.

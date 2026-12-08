@@ -253,7 +253,7 @@ const STEPS = [
     ],
   },
   {
-    // With no control target the block holds only the health dot: nothing to tour.
+    // With no control target the block is empty: nothing to tour.
     anchor: () =>
       document.documentElement.dataset.controlTarget === 'off'
         ? null

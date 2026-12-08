@@ -2396,8 +2396,12 @@ def _create_lifespan(
         # trust_env=False prevents routing through the corporate HTTP proxy
         # (e.g. Squid) — all panel backends are container-local or on the
         # Docker network and must be reached directly.
+        # An idle connection is dropped after 2 s: a panel backend (uvicorn)
+        # closes one idle for 5 s, and a request sent on a connection the
+        # backend is closing gets no response ("Server disconnected").
         app.state.proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=5.0),
+            limits=httpx.Limits(keepalive_expiry=2.0),
             follow_redirects=True,
             trust_env=False,
         )

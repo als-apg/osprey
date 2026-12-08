@@ -46,7 +46,7 @@ import yaml
 
 from osprey.cli.build_cmd import _attached_service_overrides
 from osprey.cli.build_injectors import SERVER_FLEET_SERVICE
-from osprey.cli.build_profile_merge import merge_layer_delta
+from osprey.cli.build_profile_merge import _deep_merge
 from osprey.cli.build_profile_ports import layout_port_fill
 from osprey.deployment.graphdb_service import DEFAULT_TTL_PATH
 from osprey.deployment.reach import REACH_CONTRACTS, render_local_keys
@@ -524,9 +524,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     }
     before = copy.deepcopy(root)
 
-    merged = merge_layer_delta(
-        root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}}
-    )
+    merged = _deep_merge(root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}})
 
     assert merged["config"]["deployed_services"] == [
         "postgresql",
@@ -537,7 +535,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     assert {
         key: value for key, value in merged["config"].items() if key != "deployed_services"
     } == {key: value for key, value in root["config"].items() if key != "deployed_services"}
-    assert root == before, "merge_layer_delta mutated the root profile"
+    assert root == before, "the merge mutated the root profile"
 
 
 def test_attached_overrides_keep_the_render_local_keys_of_a_claimed_service() -> None:

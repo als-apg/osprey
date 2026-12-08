@@ -265,6 +265,28 @@ def _ceiling_change(before: bytes, after: bytes, profile_path: Path, word: str |
     return "changed"
 
 
+def _retired_write_refusal(profile_path: Path, before: bytes) -> Exception | None:
+    """The parse point's refusal of the root's retired write keys, if it spells any.
+
+    Judged on *before*, the root as the operator wrote it: only its own
+    ``config:`` is read, and not the line this command just wrote beside it,
+    which would make the refusal a conflict between two spellings the operator
+    never wrote together.
+    """
+    from osprey_connectors.errors import BuildProfileError
+
+    from .build_profile_document import refuse_retired_write_keys
+
+    document = _load_profile(before)
+    if not isinstance(document, dict):
+        return None
+    try:
+        refuse_retired_write_keys(document, profile_path.name)
+    except BuildProfileError as refusal:
+        return refusal
+    return None
+
+
 def _broken_by_this_line(repo_root: Path, before: bytes, error: Exception) -> click.UsageError:
     """Take back a write that broke a root that resolved, and the refusal saying why."""
     from .build_profile_resolve import _atomic_write_bytes
@@ -296,6 +318,11 @@ def _land_ceiling(repo_root: Path, word: str, before: bytes, resolved_before: bo
     if ceiling is None:
         if resolved_before:
             raise _broken_by_this_line(repo_root, before, cast(Exception, error)) from error
+        retired = _retired_write_refusal(profile_path, before)
+        if retired is not None:
+            # The root still spells the retired key, so the line makes it spell
+            # both; the fix is the rewrite, not a second spelling.
+            raise _broken_by_this_line(repo_root, before, retired) from retired
         note(f"{profile_path.name} does not resolve; `{_WRITES_PATH}` not checked in the render.")
         return
     if ceiling != word:

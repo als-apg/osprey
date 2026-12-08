@@ -955,9 +955,7 @@ def _replace_or_refuse(
     """Make the facility tree ready for a format; every format under the group calls it first.
 
     Refuses only on overlap: hand-written records of the kinds this verb writes
-    exit 1 with nothing changed; files seeded under the retired header are read
-    as seeded and named in one warning with the line that updates them. A tree that already holds an
-    imported layer is past the first: records written by hand beside a layer
+    exit 1 with nothing changed. A tree that already holds an imported layer is past the first: records written by hand beside a layer
     are the facility's own additions, which the build combines with the layers,
     and no later import refuses them. Otherwise bundled files are replaced, and the
     line that says so prints at once, so a later stop of the format never hides
@@ -970,41 +968,29 @@ def _replace_or_refuse(
     """
     from osprey.services.facility_knowledge.okf.index import _settle_bundle
     from osprey_facility import source_tree
-    from osprey_facility.layers import HEADER
 
     from .templates.manager import TemplateManager
 
     facility_dir = roots.machine
     writes = _writes()[verb]
     kinds = _classify(roots, Path(TemplateManager().template_root))
-    lines = []
-    if kinds.retired_header:
-        lines += [
-            f"import {verb}: {_shown(facility_dir, repo_root)}/ holds files seeded under "
-            "the retired header, read as seeded:",
-            *(_shown(facility_dir / path, repo_root) for path in kinds.retired_header),
-            f"set line 1 of each to: {HEADER}",
-        ]
     overlap = [
         (path, kind)
         for path in kinds.authored
         for entry, kind in writes
         if path == entry or path.startswith(f"{entry}/")
     ]
-    refused = bool(overlap) and not _holds_a_layer(facility_dir)
-    if refused:
+    if overlap and not _holds_a_layer(facility_dir):
         found = {kind for _path, kind in overlap}
         named = _named_together([kind for _entry, kind in writes if kind in found])
-        lines += [
+        lines = [
             f"import {verb}: {_shown(facility_dir, repo_root)}/ holds hand-written {named} "
             "records, which this import writes:",
             *(_shown(facility_dir / path, repo_root) for path, _kind in overlap),
             f"move corrections into {source_tree.path('fixes')} and remove the record sources, "
             "or start a new repo: osprey init <name> --preset demo",
         ]
-    if lines:
         click.echo("\n".join(lines), err=True)
-    if refused:
         ctx.exit(1)
     if kinds.bundled:
         _remove_bundled(roots, kinds.bundled)

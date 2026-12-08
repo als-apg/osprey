@@ -3,7 +3,7 @@
 A warning, a refusal, a ``--help`` page and a banner written into ``.env`` are
 read at the moment something went wrong, and followed as written. The tests
 below hold the commands they quote to the click tree, the keys they name to the
-config-key manifest, and the release they promise to the sunset constants.
+config-key manifest, and a promised sunset to the release it names.
 """
 
 from __future__ import annotations
@@ -141,12 +141,10 @@ def test_no_help_page_names_a_deleted_config_key() -> None:
 
 
 def test_a_sunset_names_its_release() -> None:
-    """A retirement takes the release that refuses it from the window's constant."""
+    """A retirement names the release that refuses it, never "the next release"."""
     offences = [
         f"{_rel(path)}:{lineno}: {match.group(0)}"
         for path, lineno, text in _messages()
         if (match := _UNDATED_SUNSET.search(" ".join(text.split())))
     ]
-    assert not offences, (
-        "take the release from the window's *_REFUSED_FROM constant:\n" + "\n".join(offences)
-    )
+    assert not offences, "name the release that refuses it:\n" + "\n".join(offences)
