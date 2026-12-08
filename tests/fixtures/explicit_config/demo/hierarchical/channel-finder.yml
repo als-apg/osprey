@@ -294,6 +294,4 @@ web:
       vole_bytes_max: 268435456
     channel-finder:
       enabled: true
-  scaffold_gallery:
-    write_enabled: false
   theme: light
