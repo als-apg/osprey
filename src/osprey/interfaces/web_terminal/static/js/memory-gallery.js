@@ -1,6 +1,8 @@
 /* OSPREY Web Terminal — Memory Gallery ("Lab Notebook")
  *
- * Drives the "Memory" tab in the settings drawer.
+ * Drives the notes view: the settings page's Notes detail mounts it with
+ * mountMemoryGallery(), and initMemoryGallery() binds it to a `#tab-memory`
+ * panel where one exists.
  * Reads/writes Claude Code native memory files at
  * ~/.claude/projects/<encoded>/memory/*.md via the /api/claude-memory
  * route family.
@@ -40,7 +42,7 @@ function resetFetchCache() {
 
 /**
  * The settings drawer host element, augmented at runtime with an
- * unsaved-changes guard registrar (see initMemoryGallery / scaffold-gallery).
+ * unsaved-changes guard registrar (see initMemoryGallery).
  * @typedef {HTMLElement & {
  *   registerUnsavedGuard: (guard: () => boolean) => void,
  * }} SettingsDrawerElement
@@ -565,6 +567,47 @@ class MemoryGallery {
 }
 
 // ---- Public Export ---- //
+
+/** The gallery the Notes detail shows now; a later mount retires it. */
+/** @type {MemoryGallery|null} */
+let _mounted = null;
+
+/** Drawers whose close and unsaved-changes guard already serve `_mounted`. */
+/** @type {WeakSet<HTMLElement>} */
+const _boundDrawers = new WeakSet();
+
+/**
+ * Build the notes view into `container` and list the notes. Each call
+ * replaces the previously mounted gallery. The settings drawer around it
+ * (or `#settings-drawer`) is bound once: closing it retires the gallery and
+ * drops the cached listing, and an unsaved edit asks before the drawer closes.
+ * @param {HTMLElement} container
+ * @returns {MemoryGallery}
+ */
+export function mountMemoryGallery(container) {
+  if (_mounted) _mounted.reset();
+  const gallery = new MemoryGallery({ container });
+  _mounted = gallery;
+
+  const drawer = /** @type {SettingsDrawerElement|null} */ (
+    container.closest('#settings-drawer') ?? document.getElementById('settings-drawer')
+  );
+  if (drawer && !_boundDrawers.has(drawer)) {
+    _boundDrawers.add(drawer);
+    drawer.addEventListener('drawer:close', () => {
+      _mounted?.reset();
+      _mounted = null;
+      resetFetchCache();
+    });
+    drawer.registerUnsavedGuard?.(() => {
+      if (!_mounted?.editDirty) return true;
+      return confirm('You have unsaved memory changes. Discard them?');
+    });
+  }
+
+  gallery.load();
+  return gallery;
+}
 
 export function initMemoryGallery() {
   const drawer = /** @type {SettingsDrawerElement|null} */ (

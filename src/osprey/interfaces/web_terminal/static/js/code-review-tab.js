@@ -16,9 +16,6 @@ import { ADMIN_LOCK_TEXT, switchRow } from './safety-switches.js';
 /** Drawer-tab id of the Review tab (index.html: the tab button + panel). */
 export const REVIEW_TAB_ID = 'tab-review';
 
-/** The palette row's name for the reviewer's rules. */
-export const RULES_ENTRY_NAME = 'code-review/rules';
-
 /**
  * `GET /api/code-review`.
  * @typedef {object} CodeReviewState
@@ -61,26 +58,6 @@ export async function refreshCodeReviewTab() {
     return;
   }
   render(section, data);
-}
-
-/**
- * The palette rows for this tab: one, for the reviewer's rules, while the tab
- * is in the drawer.
- * @returns {import('./scaffold-gallery.js').GalleryEntry[]}
- */
-export function reviewPaletteEntries() {
-  const tab = document.querySelector(`#settings-drawer .drawer-tab[data-tab="${REVIEW_TAB_ID}"]`);
-  if (!tab) return [];
-  return [
-    {
-      name: RULES_ENTRY_NAME,
-      label: 'Code review rules',
-      category: '',
-      tabId: REVIEW_TAB_ID,
-      tabLabel: (tab.textContent || '').trim(),
-      description: "The rules the code reviewer judges the agent's code against",
-    },
-  ];
 }
 
 /**

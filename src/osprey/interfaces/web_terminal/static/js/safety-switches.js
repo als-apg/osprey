@@ -1,7 +1,9 @@
-/* OSPREY Web Terminal — runtime safety switches in the Settings drawer's Safety tab
+/* OSPREY Web Terminal — runtime safety switches
  *
- * The row is shared: the Review tab shows code review's switch with it, so a
- * switch looks and moves the same wherever it appears. */
+ * The row is shared: the settings page's Checks detail draws each switch with
+ * it under its check, so a switch looks and moves the same wherever it
+ * appears. A view that shows the switches' live state watches every re-read
+ * (watchSafetySwitches), so a change frame re-draws it. */
 
 import { formatFacilityTime } from '/design-system/js/facility-time.js';
 
@@ -35,6 +37,26 @@ const lastSeen = new Map();
 
 /** @type {HTMLElement | null} */
 let section = null;
+
+/**
+ * The switches as one read returned them.
+ * @typedef {{switches: SafetySwitch[], canChange: boolean}} SafetySwitchState
+ */
+
+/** @type {Set<(state: SafetySwitchState) => void>} */
+const watchers = new Set();
+
+/**
+ * Call *watcher* with every re-read of the switches.
+ * @param {(state: SafetySwitchState) => void} watcher
+ * @returns {() => void}  stops the calls
+ */
+export function watchSafetySwitches(watcher) {
+  watchers.add(watcher);
+  return () => {
+    watchers.delete(watcher);
+  };
+}
 
 /**
  * Whether *data* is a safety-switch change notice.
@@ -82,7 +104,9 @@ export async function refreshSafetySwitches() {
     }
     lastSeen.set(sw.name, sw.on);
   }
-  if (section) render(section, switches, data?.can_change === true);
+  const canChange = data?.can_change === true;
+  if (section) render(section, switches, canChange);
+  for (const watcher of [...watchers]) watcher({ switches, canChange });
 }
 
 /**
@@ -257,5 +281,6 @@ async function post(sw, on) {
 /** Forget what was seen; for tests. */
 export function _resetSafetySwitchesForTest() {
   lastSeen.clear();
+  watchers.clear();
   section = null;
 }
