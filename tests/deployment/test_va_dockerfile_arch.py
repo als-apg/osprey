@@ -1093,3 +1093,58 @@ def test_a_hatch_vcs_path_package_builds_at_the_host_resolved_version(text, tmp_
     assert result.returncode == 0, result.stdout + result.stderr
     built = sorted(p.name for p in (out / "wheels").glob("*.whl"))
     assert built == ["my_hv-1.2.3-py2.py3-none-any.whl"], built
+
+
+# ── Font cache ───────────────────────────────────────────────────────────────
+#
+# matplotlib builds its font cache on first import, which takes seconds. The
+# runtime stage ends by importing font_manager once, so the cache is part of
+# every image built on it and no container pays that build at run time.
+
+#: The step that builds matplotlib's font cache into the image.
+FONT_CACHE_IMPORT = 'python -c "import matplotlib.font_manager"'
+
+
+def test_the_runtime_stage_ends_by_building_the_font_cache(text: str) -> None:
+    """The last RUN of the runtime stage is the bare font_manager import: no
+    condition guards it, so a framework that cannot import matplotlib fails the
+    build, and the final image builds on that stage."""
+    stages = _stages(text)
+    runs = _run_bodies_of(stages[RUNTIME_STAGE])
+    assert any(FONT_CACHE_IMPORT in body for body in runs), (
+        "the runtime stage never builds matplotlib's font cache"
+    )
+    assert runs[-1].strip() == FONT_CACHE_IMPORT, (
+        "the font cache step must be the runtime stage's last RUN, with nothing around it"
+    )
+    assert stages[""].startswith(f"FROM {RUNTIME_STAGE}\n"), (
+        "the final image does not derive from the runtime stage"
+    )
+
+
+def test_the_runtime_stage_ends_by_building__mutation_drops_the_step(text: str) -> None:
+    mutated = text.replace(f"RUN {FONT_CACHE_IMPORT}\n", "", 1)
+    assert mutated != text, "mutation is stale"
+    with pytest.raises(AssertionError, match="never builds"):
+        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)
+
+
+def test_the_runtime_stage_ends_by_building__mutation_guards_the_step(text: str) -> None:
+    mutated = text.replace(
+        f"RUN {FONT_CACHE_IMPORT}\n",
+        f'RUN if [ -n "$MPL" ]; then {FONT_CACHE_IMPORT}; fi\n',
+        1,
+    )
+    assert mutated != text, "mutation is stale"
+    with pytest.raises(AssertionError, match="with nothing around it"):
+        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)
+
+
+def test_the_runtime_stage_ends_by_building__mutation_final_from_va_base(text: str) -> None:
+    final = text.rindex(f"\nFROM {RUNTIME_STAGE}\n")
+    mutated = text[:final] + text[final:].replace(
+        f"\nFROM {RUNTIME_STAGE}\n", "\nFROM va-base\n", 1
+    )
+    assert mutated != text, "mutation is stale"
+    with pytest.raises(AssertionError, match="does not derive"):
+        test_the_runtime_stage_ends_by_building_the_font_cache(mutated)
