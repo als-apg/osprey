@@ -391,7 +391,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    deployment's own profile and for every file under ``tiers/``. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
    hidden, so reachable from the panel menu only), ``door`` (an application's
-   ``door_only`` panel: served to the application, no tab) or ``-``. It reads each
+   ``door_only`` panel, which is served to the application and has no tab) or ``-``. It reads each
    login's resolved profile, the way the build does; nothing is built.
    ``--json`` prints the table as one document in which every cell names the
    file whose line selects the panel and the file whose line hides it.

@@ -402,8 +402,8 @@ The Roster panel
 **Roster** shows which login opens which panel: one row per panel, one column
 for the deployment's own profile and for every file under ``tiers/``, with the
 logins each column stands for. A cell is the tab the login opens on, a tab, a
-panel reachable from the panel menu only, a door (an application's panel
-that is no tab), or nothing. Selecting a cell names the file whose line
+panel reachable from the panel menu only, a door (a panel that serves an application but has no
+tab), or nothing. Selecting a cell names the file whose line
 decides it.
 
 Select it like any other panel:
