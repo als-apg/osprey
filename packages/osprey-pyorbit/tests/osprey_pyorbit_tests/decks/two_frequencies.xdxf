@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+A drift line whose BPMs read at two frequencies. LINE runs from s=0 to s=2 m:
+BPMs A1 (s=0.2 m) and A2 (s=0.6 m) at 350 MHz, quadrupole Q1 centred at
+s=0.9 m, then BPMs B1 (s=1.2 m) and B2 (s=1.6 m) at 700 MHz. The pair A2, B1
+straddles the frequency change.
+-->
+<xdxf date="01.01.2026" system="synthetic" ver="1">
+    <sequence id="LINE" len="2.0" pos="0.0">
+        <node id="A1" len="0.0" pos="0.2" type="BPM">
+            <attributes><bpm frequency="350000000.0" /></attributes>
+        </node>
+        <node id="A2" len="0.0" pos="0.6" type="BPM">
+            <attributes><bpm frequency="350000000.0" /></attributes>
+        </node>
+        <node id="Q1" len="0.1" pos="0.9" type="Q">
+            <attributes>
+                <aperture shape="1" x="0.015" y="0.015" />
+                <magnet dfltMagFld="0.0" len="0.1" />
+            </attributes>
+        </node>
+        <node id="B1" len="0.0" pos="1.2" type="BPM">
+            <attributes><bpm frequency="700000000.0" /></attributes>
+        </node>
+        <node id="B2" len="0.0" pos="1.6" type="BPM">
+            <attributes><bpm frequency="700000000.0" /></attributes>
+        </node>
+    </sequence>
+</xdxf>

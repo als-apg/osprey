@@ -273,6 +273,19 @@ def test_a_bpm_reads_the_centroid_and_the_arrival_phase(tmp_path) -> None:
 
 
 @pytest.mark.usefixtures("orbit")
+def test_a_bpm_keeps_its_arrival_phase_before_the_wrap(tmp_path) -> None:
+    tracker = _tracker(_magnets(tmp_path), _settings("LINE", 2.5), {"M1": BPM_HZ})
+    reading = tracker.bpms["M1"]
+    t_sync = (2.8 - 1.0) / (_beta(2.5e-3) * C)
+    # many periods of flight: the unwrapped phase is far outside one period
+    assert 360.0 * BPM_HZ * t_sync > 3600.0
+    assert reading.phase_unwrapped_deg == pytest.approx(360.0 * BPM_HZ * t_sync, abs=0.05)
+    assert math.remainder(reading.phase_unwrapped_deg - reading.phase_deg, 360.0) == (
+        pytest.approx(0.0, abs=1e-9)
+    )
+
+
+@pytest.mark.usefixtures("orbit")
 def test_a_corrector_write_moves_the_downstream_bpm_by_its_kick(tmp_path) -> None:
     tracker = _tracker(_magnets(tmp_path, gradient=0.0), _settings("LINE", 2.5), {"M1": BPM_HZ})
     field = 1e-3

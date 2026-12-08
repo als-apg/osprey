@@ -16,11 +16,21 @@ one variable named by its ``address``:
   mapped to hardware through its own calibration;
 * a monitor reads its BPM's ``x`` or ``y`` centroid in m, or its arrival
   ``phase`` in degrees, mapped to hardware through its calibration;
+* a monitor of ``axis: phase_advance`` reads, in degrees, the arrival phase
+  of its BPM before the wrap less that of the upstream neighbour BPM on the
+  path -- the phase advance between them, the quantity acceptance judges.
+  It is NaN, whatever the calibration, when the BPM is the path's first,
+  when the neighbour is wired by no monitor, when the two read at different
+  frequencies or either has no frequency, and when either has no reading.
+  Like every monitor it is re-read after each track, and a write's
+  re-track keeps the readings upstream of it;
 * an output reads a waveform along the path: the kinetic ``energy`` in MeV,
   or the rms ``size`` in m in ``x``, ``y`` or ``z``. A waveform of declared
   shape ``[n]`` samples the path at ``n`` evenly spaced deck-s points from
   the path's start to its end, interpolated linearly between the tracked
-  node exits (held at the first and last exit beyond them).
+  node exits (held at the first and last exit beyond them). The ``s`` output
+  of shape ``[n]`` reads those ``n`` deck-s points themselves, in m, so a
+  waveform is drawn against the abscissa it was sampled on.
 
 Start state. Each setpoint starts at the deck's design value, or at the
 hardware value ``active`` names for it; an ``active`` value is applied after
@@ -43,7 +53,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -59,10 +69,12 @@ from osprey_connectors.simulation.engines import (
 )
 from osprey_pyorbit.deck import BPM, QUADRUPOLE, Deck, read_deck
 from osprey_pyorbit.engine import (
+    _S_OUTPUT,
     CAVITY_ATTRIBUTES,
     Prepared,
     _design,
     _lookup,
+    _s_grid,
     _stop,
     describe,
     prepare,
@@ -77,6 +89,9 @@ __all__ = ["PyOrbitModel", "build_model"]
 #: else a corrector's field.
 _GRADIENT = "dB/dr"
 _KICK_FIELD = "B"
+
+#: The monitor axis that reads the phase advance from the upstream neighbour BPM.
+_PHASE_ADVANCE = "phase_advance"
 
 #: The exit value each whole-path output reads, by attribute and axis.
 _OUTPUT_VALUES = {
@@ -97,7 +112,11 @@ class _Knob:
 
 @dataclass(frozen=True)
 class _Scalar:
-    """A setpoint, readback or monitor: what it names and its calibration."""
+    """A setpoint, readback or monitor: what it names and its calibration.
+
+    ``upstream`` is, for a phase-advance monitor, the BPM its advance is
+    measured from; ``None`` when the advance has no such BPM and reads NaN.
+    """
 
     address: str
     role: str
@@ -106,6 +125,7 @@ class _Scalar:
     axis: str | None
     curve: Calibration | None
     inverse: Calibration | None
+    upstream: str | None = None
 
 
 @dataclass(frozen=True)
@@ -213,12 +233,28 @@ class PyOrbitModel(LUMEModel):
             return self._values[name]
         if scalar.role == "readback":
             physics = self._physics[scalar.knob]  # type: ignore[index]
+        elif scalar.axis == _PHASE_ADVANCE:
+            physics = self._advance(scalar)
+            if math.isnan(physics):
+                return math.nan
         else:
             reading = self._tracker.bpms[scalar.element]
             physics = {"x": reading.x, "y": reading.y}.get(scalar.axis or "", reading.phase_deg)
         return to_hardware(scalar.curve, scalar.inverse, physics)
 
+    def _advance(self, scalar: _Scalar) -> float:
+        """The unwrapped phase advance from the scalar's upstream BPM, else NaN."""
+        if scalar.upstream is None:
+            return math.nan
+        readings = self._tracker.bpms
+        here, there = readings.get(scalar.element), readings.get(scalar.upstream)
+        if here is None or there is None:
+            return math.nan
+        return here.phase_unwrapped_deg - there.phase_unwrapped_deg
+
     def _waveform(self, waveform: _Waveform) -> np.ndarray:
+        if waveform.attribute == _S_OUTPUT:
+            return waveform.grid.copy()
         exits: tuple[Exit, ...] = self._tracker.exits
         value = _OUTPUT_VALUES[(waveform.attribute, waveform.axis)]
         s = np.array([e.s for e in exits], dtype=np.float64)
@@ -292,7 +328,7 @@ def build_model(
                     "declare the waveform's shape as [n] with n of at least 1",
                 )
             length = int(shape[0])
-            grid = np.linspace(prepared.s_start, prepared.length_m, length)
+            grid = _s_grid(prepared, length)
             waveforms[address] = _Waveform(address, str(attribute), axis, grid)
             variables[address] = NDVariable(
                 name=address, shape=(length,), read_only=True, unit=unit
@@ -335,6 +371,7 @@ def build_model(
     }
     tracker = Tracker(lattice, prepared, bpms)
     _check_on_path(loaded, prepared, tracker, scalars.values())
+    scalars = _with_upstream(loaded, prepared, bpms, scalars)
 
     values: dict[str, float] = {}
     for address, scalar in scalars.items():
@@ -381,6 +418,30 @@ def _check_on_path(
                 f"element {scalar.element} is not on the model's path {prepared.path}",
                 f"name an element on the path, or track a path that holds {scalar.element}",
             )
+
+
+def _with_upstream(
+    loaded: Deck, prepared: Prepared, frequencies: Mapping[str, float], scalars: dict[str, _Scalar]
+) -> dict[str, _Scalar]:
+    """Give every phase-advance monitor the BPM its advance is measured from.
+
+    That is the BPM just upstream of its own on the path, when a monitor wires
+    it and both read at one non-zero frequency; otherwise there is none.
+    """
+    path = [e.id for e in sorted(loaded.resolve_path(prepared.path), key=lambda e: e.s)]
+    order = [element for element in path if element in frequencies]
+    wired = {scalar.element for scalar in scalars.values() if scalar.role == "monitor"}
+    served = dict(scalars)
+    for address, scalar in scalars.items():
+        if scalar.role != "monitor" or scalar.axis != _PHASE_ADVANCE:
+            continue
+        position = order.index(scalar.element)
+        upstream = order[position - 1] if position > 0 else None
+        frequency = frequencies[scalar.element]
+        if upstream not in wired or not frequency or frequencies[upstream] != frequency:
+            upstream = None
+        served[address] = replace(scalar, upstream=upstream)
+    return served
 
 
 def _write(lattice: Any, knob: _Knob, physics: float) -> None:
