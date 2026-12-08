@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1237-g632a0dc095",
+  "reviewed_against": "2026.11.1-1246-g22dbf8d9d9",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
@@ -27,7 +27,7 @@
     "apps/sdk/testing/__init__.py": "9ff665f654bdae7af959631c7aaa991b74116e84357184a4d9c1763423911c92",
     "interfaces/design_system/static/js/page-ready.js": "0e0d8dc51d0b2573cd3cff98cc78e93fa809aa463263ff7be4a7a32c66f19a94",
     "interfaces/web_terminal/static/js/panel-iframe-sync.js": "3bdbe2bbb5eb24413d0cc7935479beb0b559b9e94afb2d5689fad968dedea0d0",
-    "apps/projection.py": "0d1d78997e0b0d3cc8c39957742c839af38bb649f00c3a6faf2ee27a259842d8",
+    "apps/projection.py": "8cf727a4c48cc0faf7166e95ecc11d1e1491ae7fdf8e3083e3dba62a348dbc06",
     "utils/owner_header.py": "6e4fd138c9252cf91becd0afc30b42307f8c539aa6db2fef48c108bdd67c3497",
     "utils/launch_token.py": "96bf265e19bfabed444d9a63b555039ed57eb65b332ea4bc7db6d8df81c6fabb"
   }

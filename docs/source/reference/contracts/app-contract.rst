@@ -50,7 +50,8 @@ not promised.
 The ``OSPREY_*`` variables are ``OSPREY_APP_BIND``, ``OSPREY_APP_CONFIG``,
 ``OSPREY_APP_CORPORA``, ``OSPREY_APP_NAME``, ``OSPREY_APP_PORT``,
 ``OSPREY_APP_STATE_DIRS``, ``OSPREY_AUDIT_IDENTITY``, ``OSPREY_CONFIG``,
-``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_QMD_<NAME>_URL``,
+``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_EXECUTION_MODE`` (``readonly`` in a
+``reads_target`` container), ``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_QMD_<NAME>_URL``,
 one per corpus a container declares, ``OSPREY_SESSION_ID`` (inherited by the tool
 server from the agent's session), ``OSPREY_SPOOL_DIR``, ``OSPREY_TERMINAL_ACCEPT_ROSTER_SECRETS``,
 ``OSPREY_TERMINAL_ROSTER_OWNERS`` and ``OSPREY_TERMINAL_SECRET_<user>``, one per roster
