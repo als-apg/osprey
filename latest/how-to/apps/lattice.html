@@ -562,9 +562,11 @@ and the file downloads read the same result, cached by the deck’s content, the
 engine and its settings, the analysis settings and the energy. A restart
 recomputes nothing; a changed deck or setting computes again. The app reads no
 channel and writes none.</p>
-<p>It ships with OSPREY and is off by default. Turn it on with
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span> <span class="pre">--set</span> <span class="pre">'apps.lattice={}'</span></code>: init copies the app
-into <code class="docutils literal notranslate"><span class="pre">apps/lattice/</span></code> and lists it under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. The
+<p>It ships with OSPREY and is off by default. For a new deployment, turn it on
+with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span> <span class="pre">--set</span> <span class="pre">'apps.lattice={}'</span></code>: init copies the app
+into <code class="docutils literal notranslate"><span class="pre">apps/lattice/</span></code> and lists it under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. In a
+deployment you already have, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">add</span> <span class="pre">lattice</span></code> in the repository,
+which does the same two things. The
 retired <em>Lattice</em> web panel’s <code class="docutils literal notranslate"><span class="pre">web_panels</span></code> keys are not read. To open the
 web terminal on the app, set <code class="docutils literal notranslate"><span class="pre">web.default_panel:</span> <span class="pre">lattice</span></code>.</p>
 <section id="from-the-panel">

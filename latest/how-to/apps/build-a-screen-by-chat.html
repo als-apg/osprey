@@ -635,7 +635,8 @@ the host. <a class="reference internal" href="../web-terminal/canopy-library.htm
 <p>The demo preset already includes the app: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span></code> copies
 it into <code class="docutils literal notranslate"><span class="pre">apps/panel-builder/</span></code> and lists it under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. With another preset, add <code class="docutils literal notranslate"><span class="pre">--set</span> <span class="pre">'apps.panel-builder={}'</span></code> to
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>. In a deployment you already have, run
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">add</span> <span class="pre">panel-builder</span></code> in the repository instead.</p>
 <p>The readonly, readwrite and admin tiers get the app without further setup;
 these are the tiers that show the Screens tab. A login whose file under
 <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> states <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>, which includes the shared logins, has to

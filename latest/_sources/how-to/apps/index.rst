@@ -45,7 +45,8 @@ what the agent reads back.
 them with the rest of the deployment. ``osprey app new`` copies a minimal
 working app — one channel, shown in a panel, read and set by two tools — as
 the starting point for your own. This section uses it as its example, under
-the name ``corrector-trim``.
+the name ``corrector-trim``. If you want one of the apps that ship with OSPREY
+instead, ``osprey app add <name>`` copies it into your deployment.
 
 .. dropdown:: What You'll Learn
    :color: primary

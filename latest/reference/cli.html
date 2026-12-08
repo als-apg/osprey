@@ -629,7 +629,11 @@ every render keeps what it carried.
 A preset change is applied only where your file still holds the preset’s old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
-alone, and a key, entry or provider you deleted is not added back. What it does
+alone, and a key, entry or provider you deleted is not added back. When a
+preset has gained a bundled application, revalidate adds the entry to your
+<code class="docutils literal notranslate"><span class="pre">apps:</span></code> block and copies the application into <code class="docutils literal notranslate"><span class="pre">apps/&lt;name&gt;/</span></code>, the same way
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> does. If you already have a directory of that name, revalidate
+keeps yours and says so under “left for you”. What it does
 not apply but you may want is printed once, under “left for you”. Drop any
 change you do not want from the diff before you commit: it is not offered
 again. <code class="docutils literal notranslate"><span class="pre">--preset</span> <span class="pre">NAME</span></code> switches the profile to that preset and fills in what
@@ -1556,6 +1560,18 @@ tool, one approval write tool — into <code class="docutils literal notranslate
 <code class="docutils literal notranslate"><span class="pre">/apps/*/panel/vendor/</span></code> when it lacks it. No port is pinned. A name whose
 package would be a Python keyword or shadow a standard-library or OSPREY module
 is refused, and whatever exists at <code class="docutils literal notranslate"><span class="pre">apps/NAME/</span></code> unless <code class="docutils literal notranslate"><span class="pre">--force</span></code> replaces it.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">add</span> <span class="pre">NAME</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Copy an application that ships with OSPREY, such as <code class="docutils literal notranslate"><span class="pre">panel-builder</span></code> or
+<code class="docutils literal notranslate"><span class="pre">lattice</span></code>, into <code class="docutils literal notranslate"><span class="pre">apps/NAME/</span></code> of a deployment you already have. You get
+the same copy that <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> makes when a preset lists the
+application. The command also adds <code class="docutils literal notranslate"><span class="pre">NAME:</span> <span class="pre">{}</span></code> to the <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block of
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and records the copy, so a later <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
+<span class="pre">--revalidate</span></code> tells you when OSPREY’s version of the application has
+changed. If <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> already lists the application and the directory
+is missing, the command copies the directory and leaves your entry as you
+wrote it. It never overwrites a directory: when <code class="docutils literal notranslate"><span class="pre">apps/NAME/</span></code> exists, the
+command stops and changes nothing. A name that OSPREY does not ship is
+refused, and the message lists the names you can use.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">check</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Run what <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> checks of the applications the <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block of
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> names — the contract number, the manifest and the import

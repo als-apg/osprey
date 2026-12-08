@@ -686,8 +686,12 @@ preset does not reach an existing deployment.</p>
 <code class="docutils literal notranslate"><span class="pre">agent/</span></code>, every deployment has <code class="docutils literal notranslate"><span class="pre">code_review/</span></code>; a <code class="docutils literal notranslate"><span class="pre">demo</span></code> deployment also
 has <code class="docutils literal notranslate"><span class="pre">rules/</span></code>, <code class="docutils literal notranslate"><span class="pre">context/</span></code> and <code class="docutils literal notranslate"><span class="pre">watchdogs/</span></code>, and a <code class="docutils literal notranslate"><span class="pre">hello-world</span></code>
 deployment has <code class="docutils literal notranslate"><span class="pre">mcp_servers/</span></code>.</p>
-<p>No bundled preset lists an application, so <code class="docutils literal notranslate"><span class="pre">apps/</span></code> appears only when you add
-one (<a class="reference internal" href="apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a>). A preset’s applications come with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>, never
+<p>The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset lists one application, <code class="docutils literal notranslate"><span class="pre">panel-builder</span></code>, so a <code class="docutils literal notranslate"><span class="pre">demo</span></code>
+deployment starts with <code class="docutils literal notranslate"><span class="pre">apps/panel-builder/</span></code>. A <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> deployment
+has no <code class="docutils literal notranslate"><span class="pre">apps/</span></code> until you add an application (<a class="reference internal" href="apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a>). You can take
+a bundled application into a deployment you already have with
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">add</span> <span class="pre">&lt;name&gt;</span></code>. A preset’s
+applications come with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>, never
 through <code class="docutils literal notranslate"><span class="pre">extends:</span></code>: a profile runs the applications it lists and holds.</p>
 <p><code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">init</span></code> and an initial commit run at the end. There is no CI pipeline yet:
 the profile ships its <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block commented out, so there are no
@@ -1617,7 +1621,10 @@ osprey<span class="w"> </span>build
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> applies only what the presets changed since the
 repository last took them, and only where you kept the preset’s old value. Your
-own edits are left alone, and anything you deleted stays deleted. A change you
+own edits are left alone, and anything you deleted stays deleted. When a preset
+has gained a bundled application, revalidate adds its entry to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
+and copies the application into <code class="docutils literal notranslate"><span class="pre">apps/</span></code>. If you already have a directory of
+that name, revalidate keeps yours and tells you so. A change you
 drop from the diff before committing is not offered again; to take it later,
 copy it from the preset by hand.</p>
 <section id="a-repository-at-a-retired-layout">
