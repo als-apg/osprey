@@ -71,7 +71,7 @@
       }
     },
     "proposal": {
-      "release": null,
+      "release": "docs-media-v2026.11.1",
       "themes": {
         "dark": {
           "duration_s": 57.52,
