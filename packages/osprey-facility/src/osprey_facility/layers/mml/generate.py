@@ -184,6 +184,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -241,6 +242,8 @@ _NOT_MEASURED = "not-measured"
 _FUNCTION_FILE = "function file"
 #: The owner status of such a row.
 _NO_VALUE = "no value"
+#: Why a part B row of a file that is not written holds no value.
+_FILE_NOT_WRITTEN = "file not written"
 
 #: The parts this generator writes; the lattice hook adds its own.
 PARTS = ("AO", "AD")
@@ -783,6 +786,20 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+#: The texts that stand for a non-finite number in a fact's list of numbers (JSON
+#: holds no infinite number; MATLAB's JSON export writes these).
+_NON_FINITE = {"Inf": math.inf, "-Inf": -math.inf}
+
+
+def _in_numbers(value: Any) -> bool:
+    """Whether *value* is an entry of a list of numbers: a number or a non-finite text."""
+    return _number(value) or (isinstance(value, str) and value in _NON_FINITE)
+
+
+def _float(value: Any) -> float:
+    return _NON_FINITE[value] if isinstance(value, str) else float(value)
+
+
 def _conversion(value: Mapping[str, Any], leaf: str) -> Value | None:
     """The parameters of a conversion record for a ``*Params`` field, or ``None``.
 
@@ -833,12 +850,13 @@ def _decode(value: Any, leaf: str) -> Value | _Blank:
     if isinstance(value, list):
         if all(isinstance(v, str) for v in value):
             return Cell((len(value), 1), tuple(record.char(v) for v in value))
-        if all(_number(v) for v in value):
-            return record.numeric([float(v) for v in value])
-        if all(isinstance(v, list) and v and all(_number(n) for n in v) for v in value) and (
+        # A text ``Inf`` or ``-Inf`` among numbers is the number it stands for.
+        if all(_in_numbers(v) for v in value):
+            return record.numeric([_float(v) for v in value])
+        if all(isinstance(v, list) and v and all(_in_numbers(n) for n in v) for v in value) and (
             len({len(v) for v in value}) == 1
         ):
-            return record.numeric([[float(n) for n in v] for v in value])
+            return record.numeric([[_float(n) for n in v] for v in value])
         raise _Unstated("the fact names a list that is no text, number or matrix list")
     if isinstance(value, dict):
         if {"min_value", "max_value"} <= set(value):
@@ -1934,13 +1952,16 @@ def generate_records(
     with no site), generates nothing and is no error: its owner row has the status
     ``no value`` and its reason names which of the two it is
     (:func:`no_value_counts` counts them). A part B file whose frame row
-    (``<copy path>#``) is such a row is not written; a part C or D row of the kind
-    adds no site and no file. Every other row without a fact the model holds is
-    missing, as before.
+    (``<copy path>#``) is such a row is not written: its other rows that name no
+    fact path hold no value either (reason ``file not written``), and one that
+    names a fact path is refused, since its value would have no file. A part C or
+    D row of the kind adds no site and no file. Every other row without a fact the
+    model holds is missing, as before.
 
     Raises:
-        GenerateError: The table is malformed, names a logic row of part B, or a
-            path its record does not hold.
+        GenerateError: The table is malformed, names a logic row of part B, a value
+            of a part B file that is not written, or a path its record does not
+            hold.
         MissingFact: ``strict`` and the model does not state a value.
     """
     if part not in _FOLDERS:
@@ -1950,6 +1971,11 @@ def generate_records(
     owners: list[Owner] = []
     missing: list[Missing] = []
     values: dict[str, Value] = {}
+    unwritten = (
+        {_split_b(r.value_path)[0] for r in table if r.no_value and not _split_b(r.value_path)[1]}
+        if part == "B"
+        else set()
+    )
     for row in table:
         if row.owner == "logic":
             if part == "B":
@@ -1958,6 +1984,14 @@ def generate_records(
             continue
         if row.no_value:
             owners.append(_owner(row, _NO_VALUE, row.no_value))
+            continue
+        if unwritten and (copy := _split_b(row.value_path)[0]) in unwritten:
+            if row.fact_path:
+                raise GenerateError(
+                    f"{row.value_path}: states a value of {copy}, whose row {copy}# "
+                    "holds no value, so the file is not written"
+                )
+            owners.append(_owner(row, _NO_VALUE, _FILE_NOT_WRITTEN))
             continue
         try:
             values[row.value_path] = _fact_value(model, row.fact_path)

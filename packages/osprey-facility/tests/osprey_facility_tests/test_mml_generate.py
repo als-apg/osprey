@@ -12,10 +12,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import shutil
 import struct
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -1795,6 +1797,46 @@ def test_a_row_with_a_fact_the_model_does_not_hold_stays_missing(
     with pytest.raises(gen.MissingFact) as raised:
         gen.generate_records(records_facility, table, "B")
     assert [m.value_path for m in raised.value.missing] == ["data/pick.mat#Lost"]
+
+
+def test_a_leaf_of_a_file_that_is_not_written_holds_no_value(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row without a fact path in a file whose frame row holds no value is no value
+    too, whatever its item status: it does not say ``generated`` and is not missing."""
+    rows = [*B_NO_VALUE, ("data/gone.mat#Other", "held data", "generic", "", "design")]
+    result = gen.generate_records(records_facility, _status_table(tmp_path / "b.csv", rows), "B")
+    assert result.missing == ()
+    owners = _owner_rows(result.files(), "owners-B.csv")
+    assert owners["data/gone.mat#Other"]["status"] == "no value"
+    assert owners["data/gone.mat#Other"]["reason"] == "file not written"
+    assert gen.no_value_counts(result.files()) == {"B": {"not-measured": 3, "file not written": 1}}
+
+
+def test_a_value_of_a_file_that_is_not_written_is_refused(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row that names a fact in a file whose frame row holds no value would have no
+    file to go to: the table is refused, not reported as generated."""
+    fact = B_TABLE[1][3]
+    rows = [*B_NO_VALUE, ("data/gone.mat#Other", "held data", "generic", fact, "design")]
+    with pytest.raises(gen.GenerateError, match="data/gone.mat#Other"):
+        gen.generate_records(records_facility, _status_table(tmp_path / "b.csv", rows), "B")
+
+
+@pytest.mark.parametrize(
+    ("fact", "expected"),
+    [
+        (["-Inf", 2], [-math.inf, 2.0]),
+        ([["-Inf", 2], [0, "Inf"]], [[-math.inf, 2.0], [0.0, math.inf]]),
+    ],
+)
+def test_an_infinite_text_among_numbers_is_the_number(fact: Any, expected: Any) -> None:
+    """JSON holds no infinite number, so a fact states one as the text ``Inf`` or
+    ``-Inf``; among numbers it is the number. Alone, or among texts, it is a text."""
+    assert gen._decode(fact, "") == numeric(expected)
+    assert gen._decode("Inf", "") == char("Inf")
+    assert isinstance(gen._decode(["Inf", "-Inf"], ""), Cell)
 
 
 def test_no_value_counts_is_empty_without_such_rows(records_facility: Path, tmp_path: Path) -> None:
