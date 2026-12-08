@@ -82,6 +82,19 @@ refused, clamped or queued, and closes it with the verdict of its pass.
 Without one, the default, the driver's ``write`` is the base class's and
 nothing is recorded.
 
+**The step clock.** A runner shares a
+:class:`~osprey_connectors.simulation.step_clock.StepClock` with its
+composite and ticks it once per periodic pass, as the pass's first slice
+starts, never on a timed pass or a write pass. Before the tick it has the
+composite take up any change of the active scenarios, which starts the count
+at zero, so the restart always lands before the tick, whichever pass would
+have seen the change first. While the composite's active scenarios select the
+``passes`` clock, every value a pass posts carries the step clock's instant,
+taken once per post as the values are read, so the reads between two ticks
+carry one; on the ``wall`` clock a post carries the wall clock's instant, as it
+always did. The put record and the scheduling of passes stay on the wall
+clock.
+
 Every model access happens on the run loop's thread. The composite is not
 thread-safe, so a model RPC call taken on a p4p worker thread is answered by
 a job the run loop runs, never on the thread that received it; that rule is
@@ -144,6 +157,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     server_health_addresses,
     write_records,
 )
+from osprey_connectors.simulation.step_clock import PASSES, StepClock
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
@@ -279,6 +293,7 @@ class ModelRunner(Runner):
         failed_pass_tolerance: int | None = None,
         fast_interval_s: float = 0.1,
         put_record: PutRecord | None = None,
+        step_clock: StepClock | None = None,
     ) -> None:
         """Serve ``composite``, built from the simulator view ``view``.
 
@@ -304,6 +319,9 @@ class ModelRunner(Runner):
             put_record: the record every Channel Access put is written to at
                 the entry of the driver's ``write``, or ``None``, the
                 default, to record nothing.
+            step_clock: the step clock shared with ``composite``, ticked once
+                per periodic pass, or ``None`` for one of the runner's own,
+                which posts on the wall clock.
 
         Raises:
             ValueError: ``fast_interval_s`` is not a number greater than zero.
@@ -317,6 +335,7 @@ class ModelRunner(Runner):
                 f"the fast period must be a number greater than zero, got {fast_interval_s!r}"
             )
         self._fast_interval_s = float(fast_interval_s)
+        self._step_clock = StepClock() if step_clock is None else step_clock
         self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
         self._instance = instance
@@ -565,8 +584,11 @@ class ModelRunner(Runner):
         published their step, so no timed pass posts it again. A name is
         recorded as posted only once the base class has published the pass,
         so a pass that fails before it publishes leaves the record as the
-        wire is.
+        wire is. On the ``passes`` clock the post carries the step clock's
+        instant, taken here, once, before anything this pass does further can
+        take up a change of the active set.
         """
+        ts = self._stamp(ts)
         emitted = self._drain_emitted()
         missing = sorted(name for name in emitted if name not in out_values)
         if missing:
@@ -655,6 +677,24 @@ class ModelRunner(Runner):
         finally:
             self._forced = frozenset()
         self._served.update(values)
+
+    def _stamp(self, ts: float) -> float:
+        """The time stamp a post read at ``ts`` carries: the step clock's instant on ``passes``."""
+        return self._step_clock() if self._step_clock.mode == PASSES else ts
+
+    def _tick_step_clock(self) -> None:
+        """Count one tick of the step, after taking up any change of the active set.
+
+        A change of the active set starts the count at zero. The model takes it
+        up at its next call, which may be this pass's own read, after the tick,
+        or an earlier pass's, before it; taking it up first puts the restart
+        before the tick in every case, so the first periodic pass after it
+        always reads the count one.
+        """
+        refresh = getattr(self.model, "refresh", None)
+        if callable(refresh):
+            refresh()
+        self._step_clock.tick()
 
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""
@@ -863,6 +903,7 @@ class ModelRunner(Runner):
         error: str | None = None
         try:
             if roster is None:
+                self._tick_step_clock()
                 roster = Runner._cycle_output_names(self)
             names = roster[start : start + POST_SLICE]
             self._cycle_requested_names = tuple(names)
@@ -930,7 +971,8 @@ class ModelRunner(Runner):
                     if name not in faulted or name in changed
                 }
             self._cycle_requested_names = tuple(values)
-            self._post_forced(values, time.time(), forced_names(fast, emitted, faulted), emitted)
+            ts = self._stamp(time.time())
+            self._post_forced(values, ts, forced_names(fast, emitted, faulted), emitted)
             posted = frozenset(values)
             if fast_due:
                 self._fast_posted_at = time.time()

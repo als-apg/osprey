@@ -26,6 +26,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     setting_records,
 )
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.step_clock import StepClock
 from osprey_connectors.simulation.view import PERIODIC_SERVER_HEALTH, SCHEMAS, SimulatorView
 from tests._simulator_view import view_channel
 
@@ -234,6 +235,7 @@ def test_two_periodic_passes_publish_an_advanced_heartbeat(
     )
     monkeypatch.setattr(Runner, "_post_outputs", lambda _self, values, _ts: posted.append(values))
     runner = object.__new__(ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = composite
     runner.queue = queue.Queue()
     runner._cycle_requested_names = ()
@@ -312,6 +314,7 @@ def test_a_text_channel_is_served_in_the_form_the_view_states() -> None:
 
     shapes: dict[str, tuple[int, ...] | None] = {"T:SHORT": None, "T:LONG": (120,)}
     made = object.__new__(ModelRunner)
+    made._step_clock = StepClock()
     made.pvdb = {}
     made.ca_pvs = {}
     made.providers = {}

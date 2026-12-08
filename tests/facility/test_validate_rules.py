@@ -1127,6 +1127,17 @@ class TestValueRules:
         )
         assert _run(tmp_path, files).ok
 
+    @pytest.mark.parametrize("clock", ["wall", "passes"])
+    def test_a_scenario_states_its_clock(self, tmp_path: Path, clock: str) -> None:
+        files = _tree(**{"simulation/scenarios/s.yaml": {"clock": clock}})
+        assert _run(tmp_path, files).ok
+
+    def test_a_clock_that_is_neither_wall_nor_passes_is_refused(self, tmp_path: Path) -> None:
+        files = _tree(**{"simulation/scenarios/s.yaml": {"clock": "ticks"}})
+        error = _one(tmp_path, files, "schema")
+        assert error.record_id.endswith(".clock"), error.format_message()
+        assert "s.yaml" in " ".join(error.sources), error.format_message()
+
     def test_a_stopped_ioc_the_facility_does_not_serve_is_refused(self, tmp_path: Path) -> None:
         files = _tree(
             **{

@@ -334,6 +334,21 @@ class TestTheFastPeriod:
 
         assert recorded.composite["evolve"] is True
 
+    @pytest.mark.usefixtures("served")
+    def test_one_step_clock_ticking_at_the_poll_interval_is_shared(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from osprey_connectors.simulation.step_clock import WALL, StepClock
+
+        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+
+        entrypoint.main()
+
+        clock = recorded.composite["step_clock"]
+        assert isinstance(clock, StepClock)
+        assert recorded.runner["step_clock"] is clock
+        assert (clock.step_s, clock.mode, clock.passes) == (0.5, WALL, 0)
+
 
 class TestTheStateAndTheToken:
     @pytest.mark.usefixtures("served")

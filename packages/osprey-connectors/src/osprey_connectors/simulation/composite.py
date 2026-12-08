@@ -95,6 +95,17 @@ any active scenario's ``still`` list names, ``nominal`` included, are stilled.
 A set whose scenarios touch one target twice is served without its
 scenarios.
 
+**The step clock.** The keyed motion of a read (drift, couplings, noise,
+the tooth of a top-off and a pulse's trace) is taken at the step clock's
+instant (:mod:`~osprey_connectors.simulation.step_clock`). The active
+scenarios select it: one that states ``clock: passes`` serves the counted
+ticks, else the wall clock serves, and every rebuild for a change of the
+active scenarios selects again and starts the count at zero. A composite
+built without a step clock makes its own over ``clock``, which nothing ticks;
+the serving runner shares one with the composite and ticks it. Writes, the
+time contract of the children, deadlines and the server health stay on
+``clock``.
+
 **Evolution.** A composite built with ``evolve=True`` drives the children
 whose engine states the time contract (``advance``, ``next_deadline``,
 ``emitted``, ``client_write``), each looked up on the engine the way
@@ -165,6 +176,7 @@ from osprey_connectors.simulation.state import (
     scenario_targets,
 )
 from osprey_connectors.simulation.status import STATUS_NO_DECK, STATUS_OK
+from osprey_connectors.simulation.step_clock import StepClock, clock_of
 from osprey_connectors.simulation.texture import (
     TEXTURE_OWNER,
     TextureModel,
@@ -403,6 +415,8 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
+        step_clock: The clock the keyed motion of a read is taken at, shared
+            with the runner that ticks it; ``None`` makes one over ``clock``.
 
     Raises:
         ValueError: ``instance`` is not one of :data:`_INSTANCES`.
@@ -420,6 +434,7 @@ class Composite(LUMEModel):
         model_log: bool = True,
         log_dir: Path | str | None = None,
         evolve: bool = False,
+        step_clock: StepClock | None = None,
     ) -> None:
         if instance not in _INSTANCES:
             raise ValueError(f"instance is {instance!r}; use one of {list(_INSTANCES)}")
@@ -427,6 +442,7 @@ class Composite(LUMEModel):
             view = SimulatorView.open(view)
         self._instance = instance
         self._clock = clock
+        self._step_clock = StepClock(wall=clock) if step_clock is None else step_clock
         self._started_s = float(clock())
         self._evolve = evolve
         self._state_path = (
@@ -454,7 +470,9 @@ class Composite(LUMEModel):
         models = {model.name: model for model in view.physics_models()}
         physics = sorted(models)
 
-        self._texture = TextureModel(variables, view.document(SEEDS_FILE), clock=clock)
+        self._texture = TextureModel(
+            variables, view.document(SEEDS_FILE), clock=clock, motion_clock=self._step_clock
+        )
         #: Each further address a served record states, mapped to the record's
         #: address, and each such record's further addresses.
         self._record_of: dict[str, str] = {}
@@ -760,6 +778,14 @@ class Composite(LUMEModel):
         """The clock's reading, in epoch seconds: the instant deadlines are measured from."""
         return float(self._clock())
 
+    def refresh(self) -> None:
+        """Take up a change of the ``active_scenarios`` file now, not at the next call.
+
+        A server that ticks the step clock calls this first, so a change of the
+        active set, which starts the count at zero, always lands before the tick.
+        """
+        self._refresh()
+
     def advance(self) -> None:
         """Advance every time-driven child to the clock; nothing unless built to evolve."""
         self._refresh()
@@ -857,6 +883,9 @@ class Composite(LUMEModel):
             for name in self._children:
                 self._log(name, overlap_record(overlap, instance=self._instance, pid=os.getpid()))
         self._active = list(active)
+        self._step_clock.select(
+            clock_of(self._scenarios[str(name)] for name in active if str(name) in self._scenarios)
+        )
 
         overrides: dict[str, object] = {}
         faults: dict[str, dict[str, object]] = {}
@@ -996,7 +1025,7 @@ class Composite(LUMEModel):
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
         self._moving = self._moving - frozenset(faulted)
-        self._snapshot = self._served(list(self._faulted), float(self._clock()))
+        self._snapshot = self._served(list(self._faulted), float(self._step_clock()))
         self._texture_demands = {}
 
     # -- the LUME contract ---------------------------------------------------
@@ -1120,10 +1149,9 @@ class Composite(LUMEModel):
     @override
     def _get(self, names: list[str]) -> dict[str, object]:
         self._refresh()
-        t_s = float(self._clock())
-        self._advance(t_s)
+        self._advance(float(self._clock()))
         own = self._own(names)
-        outputs = self._served(own, t_s)
+        outputs = self._served(own, float(self._step_clock()))
         outputs.update(self._held_demands(own))
         for name in own:
             fault = self._faulted.get(name)

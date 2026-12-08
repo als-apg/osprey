@@ -31,6 +31,16 @@ orbit -- lives here, and every bit of it is read from the wiring record (its
 * :class:`TurnStateVariable` and :class:`TurnArrayVariable` -- a turn-by-turn
   ring's model state (``armed`` and the last shot's read-outs; ``turn_x``,
   ``turn_y``, ``turn_sum``), read-only, each reading the turn state its model binds it to.
+* :class:`InputVariable` -- a further input of a sum input (below): written,
+  naming no element, holding what is written.
+
+**A sum input** is a setpoint whose record states ``sum``: its elements take
+its own written value plus each listed address's written value times its
+weight, a number or the address of another written record
+(:func:`sum_terms`). The setpoint carries its terms
+(:attr:`CalibratedSetpoint.sum_terms`) and converts whatever value it is
+handed; the model that owns it adds the terms up on every write that touches
+one of them and serves the setpoint what was written to it.
 
 :func:`variable_from_wiring` picks the class from the engine block; the
 engine's build constructs the RF switch itself, from the model's lattice.
@@ -292,6 +302,61 @@ def _element_bindings(record: Any) -> list[ElementBinding]:
     ]
 
 
+@dataclass(frozen=True)
+class SumTerm:
+    """One further input of a sum input.
+
+    Attributes:
+        address: The written record whose value the term adds.
+        weight: What the value is multiplied by: a number, or the address of
+            a written record whose value is the weight.
+    """
+
+    address: str
+    weight: float | str = 1.0
+
+
+def sum_terms(record: Any) -> tuple[SumTerm, ...]:
+    """The terms a record's ``sum`` states, in order; empty for a record stating none.
+
+    Raises:
+        ValueError: ``sum`` is not a list, an entry names no address or the
+            record's own, or a weight is neither a finite number nor an
+            address.
+    """
+    stated = field(record, "sum")
+    if stated is None:
+        return ()
+    own = str(field(record, "address"))
+    if not isinstance(stated, (list, tuple)):
+        raise ValueError(f"wiring {_record_id(record)}: sum is not a list of inputs")
+    terms: list[SumTerm] = []
+    for entry in stated:
+        address = field(entry, "address")
+        if not isinstance(address, str) or not address:
+            raise ValueError(f"wiring {_record_id(record)}: a sum input names no address")
+        if address == own:
+            raise ValueError(f"wiring {_record_id(record)}: the sum names the record itself")
+        weight = field(entry, "weight")
+        if weight is None:
+            weight = 1.0
+        elif isinstance(weight, str) and weight:
+            pass
+        elif (
+            isinstance(weight, bool)
+            or not isinstance(weight, (int, float))
+            or not math.isfinite(weight)
+        ):
+            raise ValueError(
+                f"wiring {_record_id(record)}: sum input {address} states weight {weight!r}; "
+                "give a finite number or the address of a written record"
+            )
+        else:
+            weight = float(weight)
+        terms.append(SumTerm(address=address, weight=weight))
+    return tuple(terms)
+
+
 def _scalar_fields(record: Any, overrides: Mapping[str, Any], *, writable: bool) -> dict[str, Any]:
     """The ``ScalarVariable`` fields a record states, under the caller's own.
 
@@ -353,6 +418,9 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         slice_curves: Each binding's own hardware-to-physics conversion, in
             binding order, ``None`` for one converting through
             ``calibration``; empty when every binding does.
+        sum_terms: The further inputs of a sum input; empty for a setpoint
+            whose elements take its own value alone. The variable converts
+            the value it is handed; the owning model hands it the sum.
     """
 
     # A misspelled field is a mistake, not an extra to ignore: a dropped
@@ -366,6 +434,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     energy_scaling: EnergyScaling = "none"
     deck_energy_gev: float
     slice_curves: tuple[Calibration | None, ...] = ()
+    sum_terms: tuple[SumTerm, ...] = ()
 
     @model_validator(mode="after")
     def _require_a_way_back(self) -> CalibratedSetpoint:
@@ -423,6 +492,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
             energy_scaling=_energy_scaling(record),
             deck_energy_gev=deck_energy_gev,
             slice_curves=_slice_curves(record),
+            sum_terms=sum_terms(record),
             **_scalar_fields(record, scalar_fields, writable=True),
         )
 
@@ -1323,6 +1393,46 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
 
 
+class InputVariable(PyATLatticeScalarVariable):
+    """A further input of a sum input: written, naming no element, holding what is written.
+
+    It touches no element and no ring quantity; the model serves it from the
+    value it retains, and adds it into the sums that name it. It starts at its
+    record's ``default``, 0 where the record states none.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @classmethod
+    def from_wiring(cls, record: Any, **scalar_fields: Any) -> InputVariable:
+        """Build the input one wiring record describes.
+
+        Args:
+            record: The wiring record: ``address``, the computed ``unit`` and
+                ``default``.
+            **scalar_fields: ``ScalarVariable`` fields, each winning over the
+                one the record states.
+        """
+        fields = _scalar_fields(record, scalar_fields, writable=True)
+        fields.setdefault("default_value", 0.0)
+        return cls(**fields)
+
+    def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
+        """Nothing: a write touches no lattice quantity."""
+        return []
+
+    def _set(self, simulator: PyATSimulator, value: float) -> None:
+        """Do nothing to the lattice; the model retains the value."""
+
+    def _get(self, simulator: PyATSimulator) -> float:
+        """Refuse. The model serves the value it retains.
+
+        Raises:
+            NotImplementedError: always.
+        """
+        raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
+
+
 #: The signals a :class:`TurnStateVariable` reads: ``armed`` and the shot read-outs.
 _TurnStateSignal = Literal[
     "armed", "turns_tracked", "turns_survived", "monitors_reached", "shot_status"
@@ -1480,6 +1590,7 @@ __all__ = [
     "EV_PER_GEV",
     "CalibratedSetpoint",
     "EnergyVariable",
+    "InputVariable",
     "KickVariable",
     "MonitorVariable",
     "PILOT_TONE_SIGNAL",
@@ -1491,6 +1602,7 @@ __all__ = [
     "RF_SWITCH_SIGNAL",
     "ReadbackCalibration",
     "StrengthVariable",
+    "SumTerm",
     "TurnArrayVariable",
     "TurnSetpointVariable",
     "TurnStateVariable",
@@ -1498,5 +1610,6 @@ __all__ = [
     "rf_on",
     "turn_variable_from_wiring",
     "slice_factors",
+    "sum_terms",
     "variable_from_wiring",
 ]

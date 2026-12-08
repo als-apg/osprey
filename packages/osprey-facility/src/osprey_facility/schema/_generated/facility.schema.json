@@ -2422,6 +2422,18 @@
           "description": "`{<address>: stuck | frozen | disconnected}`: faults of the channel itself while the scenario is active. `stuck` holds a setpoint's writes; `frozen` holds a reading at the value it served when the scenario became active; `disconnected` reads not-a-number with an undefined alarm and holds writes.",
           "title": "Channel Faults"
         },
+        "clock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioClockEnum"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again."
+        },
         "couple": {
           "anyOf": [
             {},
@@ -2598,6 +2610,15 @@
       ],
       "title": "Scenario",
       "type": "object"
+    },
+    "ScenarioClockEnum": {
+      "description": "The clock a simulator instance serves its reads at.",
+      "enum": [
+        "wall",
+        "passes"
+      ],
+      "title": "ScenarioClockEnum",
+      "type": "string"
     },
     "Seed": {
       "description": "How an unwired channel behaves when simulated.",
@@ -2881,6 +2902,32 @@
       "title": "StandingEnum",
       "type": "string"
     },
+    "SumInput": {
+      "description": "One further input of a sum input and its weight.",
+      "properties": {
+        "address": {
+          "description": "A written record of the same model, in the record's unit.",
+          "title": "Address",
+          "type": "string"
+        },
+        "weight": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A finite number, or the address of a written record of the same model whose value is the weight; absent means 1.",
+          "title": "Weight"
+        }
+      },
+      "required": [
+        "address"
+      ],
+      "title": "SumInput",
+      "type": "object"
+    },
     "TableCurve": {
       "properties": {
         "grid": {
@@ -3159,6 +3206,22 @@
           "default": null,
           "description": "The first slice is the element read from.",
           "title": "Slices"
+        },
+        "sum": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SumInput"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A sum input: the record's elements take its own written value plus each listed address's written value times its weight. The record serves what is written to it; the readback paired with it reads the sum. Each address is a written record of the same model, other than this one, that states no sum of its own.",
+          "title": "Sum"
         },
         "unit": {
           "anyOf": [
