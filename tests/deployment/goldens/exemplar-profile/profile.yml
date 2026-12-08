@@ -559,10 +559,6 @@ config:
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.

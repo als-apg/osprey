@@ -876,6 +876,36 @@ def refuse_retired_write_tools(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The switch that opened the Scaffold Gallery's writes. The gallery shows the
+#: agent's artifacts and writes none of them, so the key has nothing to switch.
+RETIRED_GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+
+
+def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``web.scaffold_gallery.write_enabled`` under ``config:``, any spelling.
+
+    The block it lived in held nothing else, so the block spelled on its own --
+    even empty -- is refused with the same sentence.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the key or its block is spelled, whatever its value.
+    """
+    config = raw.get("config")
+    segments = RETIRED_GALLERY_WRITE_KEY.split(".")
+    if not (_leaf_spellings(config, segments) or _leaf_spellings(config, segments[:-1])):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_GALLERY_WRITE_KEY}` is retired because the scaffold gallery no longer writes",
+        hand_fix="delete it",
+        command_line="drop the pair",
+    )
+
+
 def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     """Every refusal of a retired spelling one document can carry.
 
@@ -896,6 +926,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_write_keys(raw, source)
     refuse_retired_approval_policies(raw, source)
     refuse_retired_write_tools(raw, source)
+    refuse_retired_gallery_write_key(raw, source)
     refuse_config_server_spellings(raw, source)
 
 

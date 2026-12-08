@@ -977,14 +977,10 @@ config:
   # via `remove_deny`, which is the direction a floor has to work in.
   claude_code.permissions.deny:
     - mcp__osprey_workspace__setup_patch
-  # The web Config panel edits the running deployment's configuration from the
-  # browser. Same reasoning as the tool above: administration, so it is off
-  # here and turned back on by the admin tier alone.
+  # Marks the admin login, which shows and changes the safety switches and
+  # reads the audit list: administration, so it is off here and turned back
+  # on by the admin tier alone.
   web.config_panel.enabled: false
-  # The scaffold gallery stays READABLE at every tier — browsing the prompt and
-  # skill library is ordinary work. What this turns off is writing to it: the
-  # gallery's edit, create and delete surfaces are shared deployment state.
-  web.scaffold_gallery.write_enabled: false
   # The raw terminal beside the chat is a shell next to the agent, so it is a
   # privilege too: off here, on in the admin tier.
   web.terminal: false
@@ -1351,11 +1347,10 @@ config:
         tier: readonly
         display_name: "Read-Only View (Bob)"
         password: bob
-      # The one login that can change this deployment's configuration — the web
-      # Config panel, the scaffold gallery's editors, and the agent's own setup
-      # tool. Behind the login wall like every other person on this page: an
-      # admin card without one would hand deployment edits to anyone who opens
-      # it.
+      # The one login that can change this deployment — the agent's own setup
+      # tool, the raw terminal and the admin's safety switches. Behind the
+      # login wall like every other person on this page: an admin card without
+      # one would hand deployment edits to anyone who opens it.
       - name: carol
         index: 2
         tier: admin
@@ -1817,8 +1812,8 @@ config:
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed
-  # The axis this tier is defined by: the four privileges the deployment
-  # floors, all lifted here and nowhere else.
+  # The axis this tier is defined by: the privileges the deployment floors,
+  # all lifted here and nowhere else.
   #
   # The deployment-editing tool. `remove_deny` subtracts the deployment's deny
   # for this render alone, the direction a floor has to be lifted in, since
@@ -1826,15 +1821,11 @@ config:
   # server declares, which routes the call through the approval hook.
   claude_code.permissions.remove_deny:
     - mcp__osprey_workspace__setup_patch
-  # The same capability from the browser: the web Config panel edits the
-  # running deployment's configuration.
+  # Marks the admin login: it shows the safety switches and the audit list,
+  # and lets the admin change the switches. It edits no configuration.
   web.config_panel.enabled: true
-  # The gallery is readable at every tier; this turns its edit, create and
-  # delete surfaces back on. Its contents are shared deployment state, which is
-  # exactly what this tier is for.
-  web.scaffold_gallery.write_enabled: true
   # The raw terminal beside the chat: a shell next to the agent, so a
-  # privilege like the three above and lifted here alone.
+  # privilege like the setup tool above and lifted here alone.
   web.terminal: true
 
 # What this file was materialized from. Emitted, not hand-written: `osprey

@@ -758,7 +758,6 @@ def _mint_dependent_config() -> dict:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {
             "web_terminals": {

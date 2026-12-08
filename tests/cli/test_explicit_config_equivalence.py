@@ -368,8 +368,8 @@ def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
 def _privilege_gate_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
     """The privilege gates a preset states now that an absent gate is closed.
 
-    hello-world turns the Config panel, gallery writes and the raw terminal on;
-    demo already pinned the first two false and now pins the terminal too, which
+    hello-world turns the Config panel and the raw terminal on; demo already
+    pinned the first false and now pins the terminal too, which
     its ``admin`` tier lifts.
 
     Args:
@@ -385,7 +385,6 @@ def _privilege_gate_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
             for document in documents
             for path in (
                 "web.config_panel.enabled",
-                "web.scaffold_gallery.write_enabled",
                 "web.terminal",
             )
         )

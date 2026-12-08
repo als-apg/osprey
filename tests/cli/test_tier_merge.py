@@ -151,12 +151,11 @@ def test_attachment_of_a_shared_login_over_a_bare_root(tmp_path: Path) -> None:
     assert config.pop("modules.web_terminals.enabled") is False
     assert config.pop("modules.web_terminals.shared") == ["logbook"]
     # What remains is only the shared login's seal: writes off, setup tool
-    # denied, Config panel and gallery writes off.
+    # denied, Config panel and raw terminal off.
     assert config == {
         "control_system.writes": "never",
         "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
         "web.config_panel.enabled": False,
-        "web.scaffold_gallery.write_enabled": False,
         "web.terminal": False,
     }
 

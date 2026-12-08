@@ -244,10 +244,9 @@ config:
   # value a `label` and the `base_form` it is listed under (plots, trends,
   # tables, documents, dashboards, images, data).
   # artifact_server.extension_types.beam_diagnostics: {label: Beam Diagnostics, base_form: plots}
-  # One person, one machine: the Config panel, gallery writes and the raw
-  # terminal are on. Each is off when absent; a shared stack lifts them per tier.
+  # One person, one machine: the admin login and the raw terminal are on. Each
+  # is off when absent; a shared stack lifts them per tier.
   web.config_panel.enabled: true
-  web.scaffold_gallery.write_enabled: true
   web.terminal: true
   # Starting theme for every web terminal. Each browser can override it from
   # the display menu.
