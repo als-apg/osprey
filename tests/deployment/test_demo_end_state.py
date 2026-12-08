@@ -66,13 +66,11 @@ from tests.fixtures.lifecycle_repo import LISTED_APP
 #: milliseconds — because the end state is a property of what a build writes.
 pytestmark = pytest.mark.slow
 
-#: The three deployment-editing doors a host may open, as ``osprey init --set``
-#: spells them: the setup tool (an empty deny list), the Config panel and the
-#: gallery's writes.
+#: The doors a host may open, as ``osprey init --set`` spells them: the setup
+#: tool (an empty deny list), the admin login's switches and the raw terminal.
 OPEN_DOORS = (
     "config.claude_code.permissions.deny=[]",
     "config.web.config_panel.enabled=true",
-    "config.web.scaffold_gallery.write_enabled=true",
     "config.web.terminal=true",
 )
 
