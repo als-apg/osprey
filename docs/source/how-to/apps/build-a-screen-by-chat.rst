@@ -4,15 +4,16 @@
 Build a Screen by Chat
 ======================
 
-You do not need to know a screen editor to get a screen of your own. Say what
-you want to see, and the agent finds the channels, builds a CANOPY screen and
-shows it to you in the Screens tab, reading the machine. When it is worth
-keeping for everyone, ask the agent to share it: a maintainer reviews it and
-adds it to the deployment's screen library.
+You can get a screen of your own without learning a screen editor. Tell the
+agent what you want to see. It finds the channels, builds a CANOPY screen and
+opens it in the Screens tab with live values. If the screen is useful to
+others, ask the agent to share it: a maintainer reviews it and adds it to the
+deployment's screen library.
 
-Building works on every login that shows the Screens tab. Sharing by chat is
-the bundled ``panel-builder`` app. The demo preset carries it, and it shares
-once the deployment names a forge; `Set up sharing`_ says how.
+Any login with the Screens tab can build screens. Sharing them is the job of
+the ``panel-builder`` app, which ships with OSPREY and is part of the demo
+preset. Before anyone can share, the person who runs the deployment connects
+the app to GitLab or GitHub once; see `Set up sharing`_.
 
 .. raw:: html
 
@@ -26,12 +27,12 @@ once the deployment names a forge; `Set up sharing`_ says how.
             alt="The Screens tab showing the built screen, its row under Drafts marked in review, beside the chat that proposed it.">
      </video>
      <p class="osprey-demo-note" id="panel-proposal-demo-note">
-       The operator asks for a screen and for it to be shared with everyone. Draft edits are allowed once
-       for the session, and the new draft is opened from the Drafts section of the Screens
-       tab. Sharing asks again, and the draft's row then says it is in review and
-       where in the library it will go. One unedited session; the agent's working time is sped up (marked
-       ⏩&nbsp;with its factor), and the clock in the corner shows the real elapsed time. The
-       forge in the recording is a stand-in that runs beside the recorder and speaks GitLab's
+       An operator asks for a screen, then asks to share it with everyone. They allow draft
+       edits once for the session and open the new draft from the Drafts section of the Screens
+       tab. Before sharing, the agent asks again. Afterwards the draft's row shows that it is in
+       review and where it will appear in the library. This is one unedited session: the agent's
+       working time is sped up (marked ⏩&nbsp;with the factor), and the clock in the corner shows
+       the real elapsed time. The forge in the recording is a local stand-in that speaks GitLab's
        API; the app and the agent are the shipped ones.
      </p>
      <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
@@ -49,97 +50,96 @@ Ask for a screen
 
 Describe the screen in your own words, as in the recording: *build a screen
 named beam-status with two large readouts, the storage ring beam current and
-the beam lifetime*. Name the things, not the channel addresses; the agent
-looks those up.
+the beam lifetime*. You do not need channel addresses. Name the quantities and
+the agent looks the channels up.
 
-The first time the agent edits your drafts it asks, and you can allow draft
-edits for the rest of the chat session. The new screen then appears under
-*Drafts* at the top of the Screens tab's sidebar. Open it there and watch: the
-agent checks the screen, looks at it in the light and the dark theme, and
-fixes what does not fit. Ask for changes the same way, in plain words.
+Before its first edit the agent asks for permission, and you can allow draft
+edits for the rest of the chat session. The new screen shows up under *Drafts*
+at the top of the Screens tab's sidebar. Open it and you can watch the agent
+work: it checks the screen, looks at it in the light and the dark theme, and
+fixes what does not fit. To change something, say what you want changed.
 
-A draft stays a draft, in the drafts of the login you built it on, until you
+The screen stays a draft, stored with the login you built it on, until you
 share it.
 
 Share it with everyone
 ======================
 
-Ask the agent to share the draft, and say where it belongs (*propose it for
-the library under diagnostics*). The agent asks you before it sends anything,
-on every login, and answers with the address of the review request: a merge
-request on GitLab or a pull request on GitHub, in the repository that holds
-the library. Nothing reaches the library until a maintainer merges it there,
-and sharing writes nothing to the control system, so a read-only login may
-share too.
+When the draft is ready, ask the agent to share it and say where it belongs,
+for example *propose it for the library under diagnostics*. The agent asks you
+to confirm each time before it sends anything. It then gives you a link to a
+review request in the repository that holds the library: a merge request on
+GitLab or a pull request on GitHub. The screen joins the library only when a
+maintainer merges that request.
 
-From then on the draft's row under *Drafts* reads *In review*, with where the
-screen goes in the library as the menu will show it (``Panels › diagnostics``)
-and a link to the request (``!41`` on GitLab, ``#41`` on GitHub). The mark
-goes when the request is merged or closed. A draft with no open request is a
-plain draft; opened, it says to ask the agent to propose it, or that the forge
-is not answering.
+Sharing writes nothing to the control system, so you can share from a
+read-only login.
 
-On a deployment with no forge set up, every row is a plain draft and nothing
-more, and the agent answers a request to share with the variables whoever runs
-the deployment has to set. Nothing is sent and the draft stays yours.
+While the request is open, the draft's row under *Drafts* reads *In review*.
+The row also shows where the screen will sit in the library menu
+(``Panels › diagnostics``) and links to the request (``!41`` on GitLab,
+``#41`` on GitHub). The mark disappears once the request is merged or closed.
+A draft without an open request carries no mark; its row tells you to ask the
+agent to propose it, or that the forge is not answering.
 
-A personal login has drafts of its own and shows its own requests; a shared
-login has one set of drafts, so everyone who opens it sees every request made
-there. The other way to share a screen, ``request_push`` with a review on the
-host, is described in :doc:`/how-to/web-terminal/canopy-library` and stays as
-it is.
+If the deployment is not connected to a forge, nothing is sent and your draft
+stays as it is. The agent tells you which settings are missing, so you can
+pass that on to whoever runs the deployment.
 
-What a shared request holds
-===========================
+On a personal login you see your own drafts and your own requests. A shared
+login has one set of drafts, so everyone who opens it sees all the requests
+made there.
 
-One request holds:
-
-- the screen, at ``<library>/screens/<target>/<area>/<name>.screen.json``.
-  ``area`` is the folder the person names (``rf``, ``vacuum-sr``); no argument
-  can name another path;
-- the drafts the screen embeds or opens, when they sit in the screen's own
-  folder or below it, at the same places below the screen. A page and its row
-  template, or an overview and its detail pages, arrive together and their
-  references still hold;
-- the images those screens show;
-- one new entry in the library's ``navigation.json``, under a group for
-  proposed screens and a subgroup for the area, so the merged screen is in the
-  viewer's menu. A library without that file gets none.
+There is a second way to share a screen: ``request_push``, with a review on
+the host. :doc:`/how-to/web-terminal/canopy-library` describes it.
 
 Set up sharing
 ==============
 
-This part is for whoever runs the deployment.
+This section is for the person who runs the deployment.
 
-The demo preset lists the app, so ``osprey init --preset demo`` copies it into
-``apps/panel-builder/`` and names it under ``apps:`` in ``profile.yml``. The
-readonly, readwrite and admin tiers show it, which are the ones that show the
-Screens tab; the shared logins, which state their own lists, do not. Another
-deployment adds it with ``--set 'apps.panel-builder={}'`` at ``osprey init``.
-A login whose file under ``tiers/`` states ``lists: own`` selects the app
-itself:
+Turn the app on
+---------------
+
+The demo preset already includes the app: ``osprey init --preset demo`` copies
+it into ``apps/panel-builder/`` and lists it under ``apps:`` in
+``profile.yml``. With another preset, add ``--set 'apps.panel-builder={}'`` to
+``osprey init``.
+
+The readonly, readwrite and admin tiers get the app without further setup;
+these are the tiers that show the Screens tab. A login whose file under
+``tiers/`` states ``lists: own``, which includes the shared logins, has to
+select the app itself:
 
 .. code-block:: yaml
 
    apps:
      panel-builder: {shown: true}
 
-A login needs the Screens tab as well: without it there is no draft to
-propose. The app brings two tools, ``propose_panel`` and ``panel_proposals``
-(the open proposals, which the agent reads so that a screen already waiting is
-not proposed twice), and two skills. ``canopy-panel-design`` says how a screen
-is laid out, coloured and checked. ``propose-panel`` names ``propose_panel`` as
-the way to the library, so a deployment that also has ``request_push`` does
-not get a host-side request by mistake.
+A login also needs the Screens tab, because that is where drafts live.
 
-The app's container holds the forge token and opens the requests. The token
-never reaches a terminal, and no login's draft store is mounted into the
-container: the tool reads the draft where the person is signed in and hands it
-over.
+The app gives each of these logins two tools and two skills:
 
-Sharing needs a forge. Put its values in the deployment's ``.env`` (the token
-is a secret and belongs in no committed file), and name the variables you set
-under the app's entry in ``profile.yml``, which is what hands them to the
+- ``propose_panel`` opens the review request.
+- ``panel_proposals`` lists the open requests, so the agent does not propose a
+  screen that is already waiting.
+- The ``canopy-panel-design`` skill covers how to lay out, colour and check a
+  screen.
+- The ``propose-panel`` skill tells the agent to use ``propose_panel`` for the
+  library. On a deployment that also has ``request_push``, this keeps the
+  agent from starting a host-side request by mistake.
+
+Connect a forge
+---------------
+
+The app runs in a container of its own. That container holds the forge token
+and opens the requests, so the token never reaches a terminal. No login's
+draft store is mounted into it either: the tool reads the draft where the
+person is signed in and hands it over.
+
+Put the forge settings in the deployment's ``.env``. The token is a secret and
+must not go into a committed file. Then list the variables you set under the
+app's entry in ``profile.yml``; that list is what passes them to the
 container:
 
 .. code-block:: yaml
@@ -152,8 +152,8 @@ container:
            env: [PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL,
                  PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]
 
-Then run ``osprey build`` and ``osprey up`` again. A name listed there and set
-nowhere is reported when the deployment starts.
+Run ``osprey build`` and ``osprey up`` again. If you list a variable there and
+set it nowhere, OSPREY reports it when the deployment starts.
 
 .. list-table::
    :header-rows: 1
@@ -190,25 +190,22 @@ nowhere is reported when the deployment starts.
      - The label of the menu group proposed screens are added under. Default
        ``Panels``. ``none`` leaves ``navigation.json`` alone.
 
-A deployment that reaches the forge through a proxy names its proxy variables
-(``HTTPS_PROXY``, ``NO_PROXY`` and the like) in the same ``env:`` list.
+If the deployment reaches the forge through a proxy, add its proxy variables
+(``HTTPS_PROXY``, ``NO_PROXY`` and the like) to the same ``env:`` list.
 
-Until a forge is named the deployment builds and starts as any other, with
-nothing to set and nothing reported: the app's container runs, screens are
-built, and every draft's row in the Screens tab is a plain draft.
-``propose_panel`` and ``panel_proposals`` are refused with a message that
-names the variables to set (``PANEL_BUILDER_FORGE``,
-``PANEL_BUILDER_PROJECT``, ``PANEL_BUILDER_TOKEN``, and
-``PANEL_BUILDER_FORGE_URL`` for a GitLab) and where they are named, and the
-agent passes it on.
+You can also leave the forge out. The deployment then builds and starts as
+usual, people can build screens, and no draft carries a review mark. If
+someone asks the agent to share, ``propose_panel`` refuses with a message that
+names the variables to set and where to list them, and the agent passes that
+on.
 
 A login for building screens
 ============================
 
-Every login that shows the Screens tab can build a screen and, with this app
-selected, share it. A deployment that wants one place for the job adds a
-shared login for it: a chat beside the Screens tab with the CANOPY skills and
-nothing that moves the machine. Save this as ``tiers/panels.yml``:
+Any login with the Screens tab and this app can build and share screens. If
+you want one dedicated place for the job, add a shared login: a chat next to
+the Screens tab, with the CANOPY skills and no way to change the machine. Save
+this as ``tiers/panels.yml``:
 
 .. code-block:: yaml
 
@@ -243,39 +240,58 @@ nothing that moves the machine. Save this as ``tiers/panels.yml``:
      approval.tools.remove_node: always
      approval.tools.convert_legacy: always
 
-and name it under ``modules.web_terminals.shared`` in ``profile.yml`` to put
-its card on the landing page. A shared login has one draft store for everyone
-who opens it, which is why each tool that edits a draft is set to ask on every
-call there; on a personal login the person can allow them once for the chat
-session. A button or slider on a screen built on this login is refused like
-every write on it. Try a screen that writes on a login whose tier may.
+Then name it under ``modules.web_terminals.shared`` in ``profile.yml`` to put
+its card on the landing page.
+
+Everyone who opens a shared login works in the same draft store. That is why
+the example makes each tool that edits a draft ask on every call; on a
+personal login you can allow them once for the chat session. This login cannot
+write to the control system, so a button or slider on a screen built here is
+refused when you press it. To try a screen that writes, open it on a login
+whose tier allows writes.
 
 Review a shared screen
 ======================
 
-The request is the review. Its description is written for the reviewer; text
-that comes from the draft or the chat stands in code spans and fenced blocks
-only. Read it, then the files:
+This section is for the maintainer who reviews the request.
 
-- the channels the screens can write, and whether any rule can retarget a
-  write at run time;
-- the references that were not followed (a screen outside the proposed
-  screen's folder) and the ones that lead nowhere (a screen that is neither
-  among the drafts nor in the library): the screen shows nothing in place of
-  the latter;
-- the menu entry, if you want the screen somewhere else in the menu;
-- the library's report. ``LIBRARY-REPORT.md`` and ``.json`` are not part of
-  the change. Regenerate them on the branch
-  (:ref:`canopy-library-report`), read the diff and commit it: it is the full
-  list of what the library can write, run and open with the new screen in it,
-  and ``osprey build`` refuses a library whose report does not match its
-  screens.
+One request contains:
 
-Leave the first line of the description as it is. It is a comment the forge
-does not draw (``<!-- panel-builder: …``), and it is how the app knows which
-draft the request came from. Only a request the app itself opened marks a
-draft: one opened by hand or from a fork, or one whose first line was edited
-away, marks none.
+- the screen, at ``<library>/screens/<target>/<area>/<name>.screen.json``.
+  ``<area>`` is the folder the person named (``rf``, ``vacuum-sr``). A
+  proposal cannot place the screen anywhere else;
+- the drafts the screen embeds or opens, if they sit in the screen's own
+  folder or below it. They keep their places relative to the screen, so a page
+  and its row template, or an overview and its detail pages, arrive together
+  with their references intact;
+- the images those screens show;
+- one new entry in the library's ``navigation.json``, in a group for proposed
+  screens and a subgroup for the area, so the merged screen appears in the
+  viewer's menu. A library without that file gets no entry.
 
-A merged proposal is in the library once the deployment's checkout has it:
-pull, then build as you do for any change to the library.
+Start with the description, which is written for you. It marks every file that
+replaces one already on the target branch. Text that comes from the draft or
+the chat appears only inside code spans and fenced blocks. Then check the
+files:
+
+- the channels the screens can write, and whether any rule can change the
+  target of a write at run time;
+- the references the app did not follow (a screen outside the proposed
+  screen's folder) and the ones that lead nowhere (a screen found neither
+  among the drafts nor in the library). The viewer shows nothing in place of a
+  missing screen;
+- the menu entry, in case you want the screen somewhere else in the menu;
+- the library's report. The request does not include ``LIBRARY-REPORT.md`` and
+  ``.json``. Regenerate them on the branch (:ref:`canopy-library-report`),
+  read the diff and commit it. The report lists everything the library can
+  write, run and open with the new screen in it, and ``osprey build`` refuses
+  a library whose report does not match its screens.
+
+Do not edit the first line of the description. It is a comment the forge does
+not display (``<!-- panel-builder: …``), and the app uses it to find the draft
+the request came from. The *In review* mark appears only for a request the app
+opened, with that line intact; a request opened by hand or from a fork marks
+no draft.
+
+After the merge, the screen is in the library as soon as the deployment's
+checkout has it: pull, then build as for any other change to the library.

@@ -571,9 +571,10 @@ the reason ``canopy_not_shown``; the other reasons are ``bad_draft_id``,
 A section in the Screens tab
 ----------------------------
 
-An app can list things in the sidebar of the Screens tab instead of taking a
-tab of its own: the notes of a shift, the screens of one subsystem. Declare
-each list under ``panel.screens_sections`` and serve it from the backend:
+Some apps have only a short list to show, such as the notes of a shift or the
+screens of one subsystem. Such an app does not need a tab of its own: it can
+add a section to the sidebar of the Screens tab. Declare each section under
+``panel.screens_sections`` and serve its content from the backend:
 
 .. code-block:: yaml
    :caption: apps/shift-notes/app.yml
@@ -588,8 +589,8 @@ each list under ``panel.screens_sections`` and serve it from the backend:
          path: /sections/open        # a GET route of the backend
 
 The viewer fetches the route through the terminal, at
-``/panel/<panel id><path>`` under the terminal's own address, with the
-person's sign-in, and draws what it answers:
+``/panel/<panel id><path>`` under the terminal's own address and with the
+person's sign-in. It draws what the route returns:
 
 .. code-block:: json
 
@@ -601,26 +602,37 @@ person's sign-in, and draws what it answers:
      "note": "1 open note"
    }
 
-``label`` is required, up to 200 characters. ``detail`` is a second line,
-``href`` an ``http(s)`` address opened in a new tab, ``screen`` the id of a
-screen to open in the viewer; ``note`` is one line under the heading. The
-viewer draws at most 200 items and renders every string as text. Answer
-``200`` with an empty list and a ``note`` when there is nothing to show or the
-source is down: the section is part of another tab and should say so quietly.
+Each item needs a ``label`` of up to 200 characters. The other keys are
+optional:
 
-A ``path`` is plain segments (letters, digits, ``.``, ``_``, ``~``, ``-``)
-with no query. A section id belongs to one app in a deployment; the build
-refuses a second app that declares it. A login gets the section when it shows
-the app and carries the Screens tab; on a login without the Screens tab the
-section is not shown and the build says nothing, because the app's tools work
-there all the same. The sections need a CANOPY that reads
-``CANOPY_HOST_SECTIONS_FILE``; an older one shows none.
+- ``detail`` is a second line under the label.
+- ``href`` is an ``http(s)`` address that opens in a new tab.
+- ``screen`` is the id of a screen to open in the viewer.
+- ``note``, beside ``items``, is one line under the section's heading.
 
-An entry can instead add to the viewer's own *Drafts* section, which has one
-row per draft of the login's draft store. State ``annotates: drafts``: no
-section is drawn for the entry, and what its route answers is shown on the rows
-of the drafts it names. The bundled ``panel-builder`` app marks the drafts
-that are in review this way:
+The viewer draws at most 200 items and renders every string as text. When
+there is nothing to show, or the source behind the list is down, answer
+``200`` with an empty list and a ``note`` that says so. The section sits in
+another tab's sidebar, and an error there would be out of proportion.
+
+A few rules apply:
+
+- A ``path`` consists of plain segments (letters, digits, ``.``, ``_``, ``~``,
+  ``-``) and has no query.
+- A section id belongs to one app per deployment. The build refuses a second
+  app that declares the same id.
+- A login gets the section if it shows the app and has the Screens tab. On a
+  login without the Screens tab the section is left out and the build does not
+  complain, because the app's tools still work there.
+- Sections need a CANOPY that reads ``CANOPY_HOST_SECTIONS_FILE``. An older
+  CANOPY shows none.
+
+Instead of drawing a section of its own, an entry can add information to the
+viewer's *Drafts* section, which has one row per draft in the login's draft
+store. Set ``annotates: drafts`` for this. The viewer then draws no section
+for the entry and shows what the route returns on the rows of the drafts it
+names. The bundled ``panel-builder`` app marks drafts that are in review this
+way:
 
 .. code-block:: yaml
    :caption: apps/panel-builder/app.yml
@@ -648,13 +660,20 @@ that are in review this way:
      "draftSummary": "Ask the agent to propose it when it is ready for the library."
    }
 
-``screen`` names the draft's row, as ``drafts/<draft id>``; an item for a draft
-the store does not hold is not shown. ``state`` is the row's short status,
-``detail`` a second line, ``href`` with ``hrefLabel`` a link opened in a new
-tab, ``summary`` the sentence for that draft. ``draftSummary`` is the sentence
-for every draft no item names. The route is fetched with the person's sign-in,
-so answer only what concerns the calling terminal's draft store: two stores
-may each hold a draft of one id. ``id``, ``label`` and ``path`` follow the rules above.
+Here ``screen`` names the draft's row as ``drafts/<draft id>``. The viewer
+skips an item whose draft is not in the store. The other keys are:
+
+- ``state``: the short status on the row.
+- ``detail``: a second line.
+- ``href`` and ``hrefLabel``: a link that opens in a new tab.
+- ``summary``: the sentence shown for that draft.
+- ``draftSummary``, beside ``items``: the sentence shown for every draft that
+  no item names.
+
+The viewer fetches the route with the person's sign-in. Return only what
+concerns the draft store of the terminal that calls, because two stores can
+each hold a draft with the same id. ``id``, ``label`` and ``path`` follow the
+rules above.
 
 Logins
 ======
@@ -1111,17 +1130,18 @@ Every level refuses unknown keys. Defaults in brackets.
      - ``[METHOD, /path]`` pairs the agent's tools may call; ``GET``,
        ``HEAD`` and ``OPTIONS`` read, every other method writes.
    * - ``panel.door_only`` [false]
-     - The panel is a backend's door and no tab: the terminal proxies it at
-       ``/panel/<id>/`` and serves its ``agent_routes`` like any panel's, and
-       offers it nowhere, on any login: no sidebar row, no panel menu entry,
-       no preset, no ``default_panel``. ``osprey profile panels`` shows it as
-       ``door``. For an app whose tools need a container and whose only
-       surface is a section of the Screens tab.
+     - The panel gets no tab. The terminal still proxies it at
+       ``/panel/<id>/`` and serves its ``agent_routes`` like any panel's, but
+       no login is offered it: there is no sidebar row and no panel menu
+       entry, and it cannot be a preset or the ``default_panel``.
+       ``osprey profile panels`` shows it as ``door``. Use it for an app whose
+       tools need a container and that shows itself only as a section of the
+       Screens tab.
    * - ``panel.screens_sections``
-     - Sections the app adds to the sidebar of the Screens tab (CANOPY), at
-       most eight, each ``{id, label, path}`` (`A section in the Screens
-       tab`_). An entry with ``annotates: drafts`` draws no section and adds
-       to the rows of the viewer's Drafts section.
+     - Up to eight sections the app adds to the sidebar of the Screens tab
+       (CANOPY), each ``{id, label, path}``; see `A section in the Screens
+       tab`_. An entry with ``annotates: drafts`` draws no section and adds
+       its information to the rows of the viewer's Drafts section.
    * - ``panel.roster_grant``
      - Required when a roster card shows the panel: ``{}`` hands each such
        card's secret to the panel's container, and on a single-user
