@@ -45,6 +45,7 @@ def _row(**overrides: Any) -> dict[str, Any]:
         "health": "/health",
         "env": ["KNOB_SITE_URL"],
         "drives_target": False,
+        "reads_target": False,
         "control_identity": False,
         "audit_identity": "app-corrector-trim",
         "config_file": f"./services/{KEY}/app-config.yml",
@@ -377,6 +378,7 @@ def test_it_renders_with_every_key_it_reads_set() -> None:
         "mounts",
         "network",
         "port",
+        "reads_target",
         "roster_grant",
         "state",
     }
@@ -513,3 +515,155 @@ def test_it_renders_with_none_of_the_keys_it_reads() -> None:
     svc = yaml.safe_load(text)["services"][KEY]
     assert set(svc["environment"]) == {"TZ"}
     assert "ports" not in svc and "volumes" not in svc and "healthcheck" not in svc
+
+
+# --- reads_target ----------------------------------------------------------------
+
+#: The simulator's Channel Access port the reading tests deploy it on.
+VA_PORT = 5071
+
+#: The control tree and guarded-run directory a reading container is never handed.
+WRITE_ONLY_NAMES = ("OSPREY_GUARDED_RUN_DIR", "OSPREY_CONTROL_CONTEXT_TREE")
+
+
+def _render_against_the_target(
+    row: dict[str, Any], *, va_deployed: bool = True, key: str = KEY
+) -> tuple[str, dict[str, Any]]:
+    """Render *row* in a deployment whose target is the simulator, writes allowed."""
+    services = {
+        key: copy.deepcopy(row),
+        "virtual_accelerator": {"path": "services/virtual_accelerator", "port": VA_PORT},
+        **copy.deepcopy(LANES),
+    }
+    deployed = [key, *LANES, *(["virtual_accelerator"] if va_deployed else [])]
+    config = _inject_project_metadata(
+        {
+            "project_name": "fixture",
+            "services": services,
+            "deployed_services": deployed,
+            "deployment": {},
+            "system": {"timezone": "UTC"},
+            "control_system": {"type": "virtual_accelerator", "writes": "allowed"},
+        }
+    )
+    context = {
+        **config,
+        "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
+        "service_key": key,
+        "service": config["services"][key],
+        "panel_grant": {"credentials": []},
+    }
+    text = _packaged_compose_template(TEMPLATE).render(**context)
+    return text, yaml.safe_load(text)["services"][key]
+
+
+def _reader(**overrides: Any) -> dict[str, Any]:
+    """The bundled Lattice application's container, as the projection writes it."""
+    return _row(
+        app="lattice",
+        command=["python", "-m", "lattice_app.server"],
+        env=[],
+        audit_identity="lattice-app",
+        config_file="./services/lattice/app-config.yml",
+        reads_target=True,
+        **overrides,
+    )
+
+
+def test_a_container_that_reads_the_target_runs_read_only_against_its_staged_config() -> None:
+    _, svc = _render_against_the_target(_reader())
+    env = svc["environment"]
+
+    assert env["OSPREY_EXECUTION_MODE"] == "readonly"
+    staged = "/app/fixture/build/config.yml"
+    assert env["CONFIG_FILE"] == env["OSPREY_CONFIG"] == staged
+    assert f"./build/services/{KEY}/config.yml:{staged}:ro" in svc["volumes"]
+
+
+def test_a_container_that_reads_the_target_reaches_it_over_channel_access() -> None:
+    _, svc = _render_against_the_target(_reader())
+
+    assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == f"virtual-accelerator:{VA_PORT}"
+    assert svc["environment"]["EPICS_CA_AUTO_ADDR_LIST"] == "NO"
+
+
+def test_a_container_that_reads_the_target_is_handed_nothing_a_write_needs() -> None:
+    _, svc = _render_against_the_target(_reader())
+
+    for name in WRITE_ONLY_NAMES:
+        assert name not in svc["environment"], name
+    assert _bridge_urls(svc) == {}
+    assert "stop_grace_period" not in svc
+    assert not [v for v in svc["volumes"] if "guarded" in v or "control" in v]
+
+
+def test_a_container_that_reads_the_target_builds_with_no_simulator_deployed() -> None:
+    """No name server can be derived: no Channel Access addressing, and no refusal."""
+    _, svc = _render_against_the_target(_reader(), va_deployed=False)
+
+    assert svc["environment"]["OSPREY_EXECUTION_MODE"] == "readonly"
+    assert not [name for name in svc["environment"] if name.startswith("EPICS_CA_")]
+
+
+def test_a_container_that_reads_the_target_on_the_host_network_has_no_ca_addressing() -> None:
+    _, svc = _render_against_the_target(_reader(network="host"))
+
+    assert svc["environment"]["OSPREY_EXECUTION_MODE"] == "readonly"
+    assert not [name for name in svc["environment"] if name.startswith("EPICS_CA_")]
+
+
+def test_a_container_that_drives_the_target_renders_as_before() -> None:
+    """The drives_target section is untouched by the reads_target role's default."""
+    with_key, svc = _render_against_the_target(_row(drives_target=True, reads_target=False))
+    without_key, _ = _render_against_the_target(_row(drives_target=True))
+
+    assert with_key == without_key
+    assert "OSPREY_EXECUTION_MODE" not in svc["environment"]
+    for name in WRITE_ONLY_NAMES:
+        assert name in svc["environment"], name
+    assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == f"virtual-accelerator:{VA_PORT}"
+
+
+def test_a_container_that_drives_the_target_still_needs_a_name_server() -> None:
+    with pytest.raises(DeploymentPreconditionError):
+        _render_against_the_target(_row(drives_target=True), va_deployed=False)
+
+
+def test_the_bundled_panel_builder_container_neither_reads_nor_drives_the_target() -> None:
+    import osprey
+    from osprey.apps.manifest import parse_manifest
+    from osprey.apps.projection import project_deployment
+
+    app_yml = Path(osprey.__file__).parent / "profiles/presets/apps/panel-builder/app.yml"
+    manifest = parse_manifest(yaml.safe_load(app_yml.read_text()), app="panel-builder")
+    projected = project_deployment(
+        [manifest], {"apps": {"panel-builder": {}}}, claimed_ports=frozenset()
+    )["services"]
+    for key, entry in projected.items():
+        if entry["template"] != "osprey.app_runtime":
+            continue
+        _, svc = _render_against_the_target(entry["config"], key=key)
+
+        assert "OSPREY_EXECUTION_MODE" not in svc["environment"]
+        assert not [name for name in svc["environment"] if name.startswith("EPICS_CA_")]
+        for name in WRITE_ONLY_NAMES:
+            assert name not in svc["environment"], name
+
+
+def test_a_connector_write_in_the_reading_container_answers_readonly_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rendered environment alone refuses a write, whatever the tier allows."""
+    from osprey_connectors.posture_env import POSTURE_ENV_VAR
+    from osprey_connectors.posture_store import backstop_verdict
+
+    section = {"type": "virtual_accelerator", "writes": "allowed"}
+    monkeypatch.delenv(POSTURE_ENV_VAR, raising=False)
+    assert backstop_verdict(section).allowed
+    _, svc = _render_against_the_target(_reader())
+    monkeypatch.setenv(POSTURE_ENV_VAR, svc["environment"][POSTURE_ENV_VAR])
+
+    verdict = backstop_verdict(section)
+
+    assert not verdict.allowed
+    assert verdict.reason == "readonly_run"

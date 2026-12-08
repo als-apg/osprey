@@ -14,6 +14,7 @@ none of them skips there.
 
 from __future__ import annotations
 
+import math
 import shutil
 from pathlib import Path
 
@@ -39,6 +40,11 @@ WHEEL = "wheels/osprey_pyorbit-0.0.0-py3-none-any.whl"
 HC1, VC1 = "LN:HC1:FIELD:SP", "LN:VC1:FIELD:SP"
 PHASE = "LN:CAV1:PHASE:SP"
 BPMS = ("BPM1", "BPM2", "BPM3")
+#: Each BPM's centre in m along the line, as the deck places it.
+BPM_S = {"BPM1": 0.8, "BPM2": 1.9, "BPM3": 2.8}
+S = "LN:BEAM:S"
+OUTPUTS = (S, "LN:BEAM:ENERGY", "LN:BEAM:SIZE:X", "LN:BEAM:SIZE:Y", "LN:BEAM:SIZE:Z")
+SAMPLES = 31
 T0 = 1000.0
 
 
@@ -49,6 +55,11 @@ def _models() -> list[dict]:
 def _model() -> dict:
     (model,) = _models()
     return model
+
+
+def _channels() -> dict[str, dict]:
+    records = yaml.safe_load((FIXTURE / "records" / "channels.yaml").read_text(encoding="utf-8"))
+    return {record["id"]: record for record in records}
 
 
 def _wiring() -> list[dict]:
@@ -113,6 +124,50 @@ def test_the_engine_states_the_contract_for_the_line() -> None:
     assert plugin.locate(str(DECK), "QF1", model=MODEL) == (pytest.approx(0.45), pytest.approx(0.1))
 
 
+def test_every_wired_record_is_one_the_engine_describes() -> None:
+    described = {record["address"]: plugin.describe(record) for record in _wiring()}
+    roles = {address: about["engine_role"] for address, about in described.items()}
+
+    assert {address for address, role in roles.items() if role == "output"} == set(OUTPUTS)
+    for bpm in BPMS:
+        advance = described[f"LN:{bpm}:PHASE:ADVANCE"]
+        assert (advance["engine_role"], advance["plane"]) == ("monitor", None), bpm
+    # A size's plane is its transverse axis; the longitudinal size states none.
+    assert [described[f"LN:BEAM:SIZE:{p}"]["plane"] for p in "XYZ"] == ["x", "y", None]
+
+
+def test_the_waveforms_start_on_the_s_grid_of_the_line() -> None:
+    channels = _channels()
+    wiring = _wiring()
+    value_types = {r["address"]: channels[r["address"]].get("value_type", "float") for r in wiring}
+    shapes = {
+        r["address"]: channels[r["address"]]["shape"]
+        for r in wiring
+        if "shape" in channels[r["address"]]
+    }
+
+    values = plugin.start_values(
+        str(DECK), wiring, _model()["settings"], value_types=value_types, shapes=shapes
+    )
+
+    assert values[S] == pytest.approx([3.0 * i / (SAMPLES - 1) for i in range(SAMPLES)])
+    for address in OUTPUTS[1:]:
+        assert values[address] == [0.0] * SAMPLES, address
+    for bpm in BPMS:
+        assert values[f"LN:{bpm}:PHASE:ADVANCE"] == 0.0
+
+
+def test_every_monitor_channel_sits_on_its_bpm_device() -> None:
+    devices = yaml.safe_load((FIXTURE / "records" / "devices.yaml").read_text(encoding="utf-8"))
+    assert [device["id"] for device in devices] == [f"LN/{bpm}" for bpm in BPMS]
+    for address, record in _channels().items():
+        bpm = address.split(":")[1]
+        if bpm in BPMS:
+            assert record["on"] == {"device": f"LN/{bpm}"}, address
+        else:
+            assert "on" not in record, address
+
+
 def test_a_response_kind_other_than_orbit_is_refused_before_any_track() -> None:
     with pytest.raises(plugin.REFUSAL_ERRORS) as refused:
         plugin.response_matrix(
@@ -143,19 +198,38 @@ def test_the_orbit_response_rows_are_the_bpm_planes_each_corrector_steers() -> N
 
 
 @pytest.fixture(scope="module")
-def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    from osprey.facility.views.outputs import render_facility_outputs
+def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, dict]:
+    """The fixture built in a scaffolded root: the root, its facility tree, the document."""
     from osprey_facility.build import build_facility
-    from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
     root = tmp_path_factory.mktemp("pyorbit-machine")
     facility_dir = root / repo_layout.entry("facility").path
     shutil.copytree(FIXTURE, facility_dir)
-    render_dir = root / "build"
-    render_dir.mkdir(parents=True)
     document = build_facility(
         facility_dir, project_name="pyorbit-machine", extra_checks=FRAMEWORK_CHECKS
     )
+    return root, facility_dir, document
+
+
+def test_the_built_bpms_carry_their_deck_s(built: tuple[Path, Path, dict]) -> None:
+    _, _, document = built
+    devices = {device["id"]: device for device in document["devices"]}
+
+    for bpm, s in BPM_S.items():
+        device = devices[f"LN/{bpm}"]
+        assert device["model"] == MODEL
+        assert device["s"] == pytest.approx(s), bpm
+        assert device["length"] == pytest.approx(0.0), bpm
+
+
+@pytest.fixture(scope="module")
+def view_dir(built: tuple[Path, Path, dict]) -> Path:
+    from osprey.facility.views.outputs import render_facility_outputs
+    from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
+
+    root, facility_dir, document = built
+    render_dir = root / "build"
+    render_dir.mkdir(parents=True)
     render_facility_outputs(
         render_dir, document, IN_PROCESS_RENDER_CONFIG, facility_dir, omitted_reported=set()
     )
@@ -182,6 +256,31 @@ def test_a_corrector_write_moves_every_downstream_monitor(served: Composite) -> 
     assert after["LN:HC1:FIELD:RB"] == pytest.approx(1e-3)
     for name in monitors:
         assert abs(after[name] - before[name]) > 1e-5, name
+
+
+def test_the_served_waveforms_read_the_line_after_the_track(served: Composite) -> None:
+    values = served.get(list(OUTPUTS))
+
+    s = [float(v) for v in values[S]]
+    assert s == pytest.approx([3.0 * i / (SAMPLES - 1) for i in range(SAMPLES)])
+    energy = [float(v) for v in values["LN:BEAM:ENERGY"]]
+    assert len(energy) == SAMPLES
+    # The cavity at s 1.0 m to 1.2 m changes the energy; upstream it is the injected 2.5 MeV.
+    assert energy[0] == pytest.approx(2.5, rel=1e-2)
+    assert abs(energy[-1] - energy[0]) > 1e-4
+    for plane in "XYZ":
+        size = [float(v) for v in values[f"LN:BEAM:SIZE:{plane}"]]
+        assert len(size) == SAMPLES
+        assert all(v > 0.0 for v in size), plane
+
+
+def test_the_served_phase_advance_is_nan_where_the_pair_straddles(served: Composite) -> None:
+    advances = _read(served, [f"LN:{bpm}:PHASE:ADVANCE" for bpm in BPMS])
+
+    # BPM1 has no BPM upstream; BPM3 reads at 700 MHz, BPM2 upstream of it at 350 MHz.
+    assert math.isnan(advances["LN:BPM1:PHASE:ADVANCE"])
+    assert math.isfinite(advances["LN:BPM2:PHASE:ADVANCE"])
+    assert math.isnan(advances["LN:BPM3:PHASE:ADVANCE"])
 
 
 def test_a_cavity_phase_write_moves_the_downstream_phase_only(served: Composite) -> None:

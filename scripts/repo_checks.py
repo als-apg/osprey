@@ -2345,6 +2345,9 @@ LANES: tuple[Lane, ...] = (
             "src/osprey/**",
             "scripts/va/engine_package_check.sh",
             "tests/e2e/test_engine_package_lane.py",
+            "tests/e2e/test_single_pass_views.py",
+            "tests/fixtures/pyorbit_machine/**",
+            "packages/osprey-pyorbit/**",
         ),
     ),
     *(

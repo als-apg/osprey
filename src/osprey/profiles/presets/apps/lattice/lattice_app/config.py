@@ -25,6 +25,16 @@ Read from the application's config (``apps.lattice.config`` in the profile)::
       da: {settings: {nturns: 128, n_angles: 9, n_bisect: 8}, deadline_s: 1200}
 
 With no ``models`` the deployment's simulator decks are offered, computed by pyAT.
+
+Every model the simulator serves on a path that does not close (its facts say
+``periodic: false``), whatever its engine, is offered as a *served* model, beside a
+``models`` block or without one: it has no deck engine and no energies, and offers
+the served analyses its wiring serves. A ``models`` entry may not take a served
+model's name, nor name the deck of a facility model whose path does not close.
+
+Every name above is a deck analysis: the served ones (read from what the simulator
+serves for a single-pass model) are no engine's to compute and no ``analyses`` block's
+to configure.
 """
 
 from __future__ import annotations
@@ -35,7 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from lattice_app.catalog import ANALYSES
+from lattice_app.catalog import ANALYSES, DECK, SERVED, Analysis
 
 #: One analysis's bound in seconds when the config names none.
 DEFAULT_DEADLINE_S = 300.0
@@ -96,6 +106,14 @@ class Model:
         energies_gev: The energies the panel offers, the first the default; empty when
             the deck states its own.
         setups: Each analysis's setup on this model.
+        served: Whether the model is read from what the simulator serves rather than
+            computed from its deck; a served model offers served analyses only, a deck
+            model deck analyses only. A served model's engine is the simulator's,
+            named and with no command; its setups are the served analyses its
+            wiring serves.
+        served_quantities: What a served model's wiring serves, one facts
+            ``served_quantities`` entry per output or monitor channel; empty for a
+            deck model.
     """
 
     name: str
@@ -105,14 +123,20 @@ class Model:
     engine_settings: Mapping[str, Any]
     energies_gev: tuple[float, ...]
     setups: Mapping[str, Setup]
+    served: bool = False
+    served_quantities: tuple[Mapping[str, Any], ...] = ()
 
     def offered(self) -> list[str]:
-        """The analyses this model runs: enabled, and computed by its engine."""
-        supported = self.engine.analyses
+        """The analyses this model runs: of its source, enabled, and computed by its engine."""
+        source = SERVED if self.served else DECK
+        supported = None if self.served else self.engine.analyses
         return [
             name
             for name, setup in self.setups.items()
-            if setup.enabled and (supported is None or name in supported)
+            if name in ANALYSES
+            and ANALYSES[name].source == source
+            and setup.enabled
+            and (supported is None or name in supported)
         ]
 
 
@@ -127,6 +151,15 @@ class Settings:
     def model(self, name: str) -> Model | None:
         """The model named *name*, or ``None``."""
         return next((model for model in self.models if model.name == name), None)
+
+    def analyses(self) -> list[Analysis]:
+        """The analyses the panel lists: the deck ones, and the served ones beside a served model."""
+        served = any(model.served for model in self.models)
+        return [
+            analysis
+            for analysis in ANALYSES.values()
+            if analysis.source == DECK or (served and analysis.source == SERVED)
+        ]
 
 
 def _mapping(value: Any, where: str) -> Mapping[str, Any]:
@@ -143,6 +176,12 @@ def _seconds(value: Any, where: str) -> float:
     return float(value)
 
 
+#: The analyses an engine computes and an ``analyses`` block configures.
+DECK_ANALYSES: dict[str, Analysis] = {
+    name: analysis for name, analysis in ANALYSES.items() if analysis.source == DECK
+}
+
+
 def _engines(raw: Any) -> dict[str, Engine]:
     engines = dict(BUILTIN_ENGINES)
     for name, entry in _mapping(raw, "engines").items():
@@ -156,7 +195,7 @@ def _engines(raw: Any) -> dict[str, Engine]:
             raise ValueError(f"{where}.command is not a list of arguments")
         analyses = entry.get("analyses")
         if analyses is not None:
-            if unknown := sorted(set(analyses) - set(ANALYSES)):
+            if unknown := sorted(set(analyses) - set(DECK_ANALYSES)):
                 raise ValueError(f"{where}.analyses names no analysis {', '.join(unknown)}")
             analyses = frozenset(analyses)
         elif builtin is not None:
@@ -176,10 +215,10 @@ def _setups(
 ) -> dict[str, Setup]:
     """*base* with the ``analyses`` block *raw* applied over it, key by key."""
     block = _mapping(raw, where)
-    if unknown := sorted(set(block) - set(ANALYSES)):
+    if unknown := sorted(set(block) - set(DECK_ANALYSES)):
         raise ValueError(f"{where} names no analysis {', '.join(unknown)}")
     setups: dict[str, Setup] = {}
-    for name, analysis in ANALYSES.items():
+    for name, analysis in DECK_ANALYSES.items():
         entry = _mapping(block.get(name), f"{where}.{name}")
         before = base.get(name) or Setup(True, dict(analysis.settings), default_deadline_s)
         overrides = _mapping(entry.get("settings"), f"{where}.{name}.settings")
@@ -228,29 +267,122 @@ def _model(
     )
 
 
-def simulator_models(base: Mapping[str, Setup]) -> tuple[Model, ...]:
-    """The deployment's simulator decks as models, computed by pyAT; none without a render."""
+#: The served quantities each served analysis reads; a served model is offered the
+#: analysis only when its wiring serves every one.
+SERVED_NEEDS: dict[str, frozenset[str]] = {
+    "beam_profile": frozenset({"s", "energy", "size_x", "size_y", "size_z"}),
+    "bpm_readings": frozenset({"bpm_x", "bpm_y"}),
+}
+
+
+@dataclass(frozen=True)
+class _Simulator:
+    """What the render says of its simulator: its view's models and their facts."""
+
+    models: tuple[Any, ...]
+    physics_models: tuple[Any, ...]
+    periodic: Mapping[str, Any]
+    quantities: Mapping[str, list[Mapping[str, Any]]]
+
+    def single_pass(self, model: Any) -> bool:
+        return self.periodic.get(model.name) is False
+
+
+def _simulator() -> _Simulator | None:
+    """The render's simulator; ``None`` without a render or a readable view."""
     try:
         from osprey_connectors.simulation.view import SimulatorView
         from osprey_connectors.workspace import resolve_config_path
 
-        view = SimulatorView.of_render(Path(resolve_config_path()).parent)
-        found = [model for model in view.physics_models() if model.deck is not None]
+        render = Path(resolve_config_path()).parent
+        view = SimulatorView.of_render(render)
+        models, physics_models = view.models(), view.physics_models()
     except Exception:  # no render, no view, an unreadable one: no models to offer
-        return ()
-    return tuple(
-        Model(
-            name=model.name,
-            label=model.name,
-            deck=Path(model.deck),
-            engine=BUILTIN_ENGINES["pyat"],
-            engine_settings={},
-            energies_gev=(),
-            setups=base,
-        )
-        for model in found
-        if model.engine == "pyat" and model.deck is not None
+        return None
+    try:
+        from osprey.apps.sdk import read_facts
+
+        facts = read_facts(render)
+    except Exception:  # unreadable facts: every model's path is unknown, a ring's
+        facts = {}
+    return _Simulator(
+        models=tuple(models),
+        physics_models=tuple(physics_models),
+        periodic={
+            str(entry.get("name")): entry.get("periodic") for entry in facts.get("models") or ()
+        },
+        quantities=dict(facts.get("served_quantities") or {}),
     )
+
+
+def _served_model(model: Any, simulator: _Simulator, deadline_s: float) -> Model:
+    quantities = tuple(simulator.quantities.get(model.name) or ())
+    wired = {str(entry.get("quantity")) for entry in quantities}
+    return Model(
+        name=model.name,
+        label=model.name,
+        deck=Path(model.deck) if model.deck is not None else Path(),
+        engine=Engine(str(model.engine), (), frozenset()),
+        engine_settings={},
+        energies_gev=(),
+        setups={
+            name: Setup(True, dict(ANALYSES[name].settings), deadline_s)
+            for name, needs in SERVED_NEEDS.items()
+            if needs <= wired
+        },
+        served=True,
+        served_quantities=quantities,
+    )
+
+
+def _simulator_models(
+    simulator: _Simulator | None, base: Mapping[str, Setup], deadline_s: float, *, decks: bool
+) -> tuple[Model, ...]:
+    """The served single-pass models, and with *decks* the pyAT ring decks, by name."""
+    if simulator is None:
+        return ()
+    models: list[Model] = []
+    for model in simulator.physics_models:
+        if simulator.single_pass(model):
+            models.append(_served_model(model, simulator, deadline_s))
+        elif decks and model.engine == "pyat" and model.deck is not None:
+            models.append(
+                Model(
+                    name=model.name,
+                    label=model.name,
+                    deck=Path(model.deck),
+                    engine=BUILTIN_ENGINES["pyat"],
+                    engine_settings={},
+                    energies_gev=(),
+                    setups=base,
+                )
+            )
+    return tuple(models)
+
+
+def _refuse_served_clashes(
+    configured: tuple[Model, ...], served: tuple[Model, ...], simulator: _Simulator | None
+) -> None:
+    """Refuse a configured model that takes a served name or a single-pass deck."""
+    names = {model.name for model in served}
+    if clash := sorted(model.name for model in configured if model.name in names):
+        raise ValueError(
+            f"models names {', '.join(clash)}, a model the simulator serves; "
+            "the panel lists it served, with no models entry"
+        )
+    if simulator is None:
+        return
+    single_pass = {
+        Path(model.deck).resolve(): model.name
+        for model in simulator.models
+        if model.deck is not None and simulator.single_pass(model)
+    }
+    for index, model in enumerate(configured):
+        if (owner := single_pass.get(model.deck.resolve())) is not None:
+            raise ValueError(
+                f"models[{index}].deck is the deck of {owner}, a single-pass model; "
+                "the panel reads it from what the simulator serves, with no models entry"
+            )
 
 
 def load_settings(config: Mapping[str, Any], root: Path | None = None) -> Settings:
@@ -272,17 +404,21 @@ def load_settings(config: Mapping[str, Any], root: Path | None = None) -> Settin
     base = _setups(config.get("analyses"), "analyses", {}, default_deadline_s)
     engines = _engines(config.get("engines"))
     listed = config.get("models")
-    if listed is None:
-        models = simulator_models(base)
-    elif not isinstance(listed, list):
+    if listed is not None and not isinstance(listed, list):
         raise ValueError("models is not a list")
+    simulator = _simulator()
+    if listed is None:
+        models = _simulator_models(simulator, base, default_deadline_s, decks=True)
     else:
-        models = tuple(
+        configured = tuple(
             _model(entry, index, root, engines, base) for index, entry in enumerate(listed)
         )
-        names = [model.name for model in models]
+        names = [model.name for model in configured]
         if repeated := sorted({name for name in names if names.count(name) > 1}):
             raise ValueError(f"models names {', '.join(repeated)} more than once")
+        served = _simulator_models(simulator, base, default_deadline_s, decks=False)
+        _refuse_served_clashes(configured, served, simulator)
+        models = configured + served
     workers = config.get("max_workers", DEFAULT_MAX_WORKERS)
     if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
         raise ValueError("max_workers is not a positive whole number")

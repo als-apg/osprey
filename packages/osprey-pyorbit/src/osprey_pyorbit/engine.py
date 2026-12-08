@@ -32,11 +32,16 @@ id) and an ``engine`` block in this engine's words:
   the deck's ``rfcavity@amp`` scale and its phase in degrees;
 * ``attribute: field`` on a quadrupole -- its gradient in T/m; on a corrector,
   with ``axis: x`` or ``axis: y`` naming the plane it steers -- its field in T;
-* ``axis: x``, ``axis: y`` or ``axis: phase`` on a BPM, with no attribute --
-  the beam centroid in m or the arrival phase in degrees;
+* ``axis: x``, ``axis: y``, ``axis: phase`` or ``axis: phase_advance`` on a
+  BPM, with no attribute -- the beam centroid in m, the arrival phase in
+  degrees, or the phase advance in degrees from the upstream neighbour BPM on
+  the path;
 * no element, ``attribute: energy`` or ``attribute: size`` with ``axis: x``,
   ``y`` or ``z`` -- a waveform along the path of the kinetic energy in MeV
-  or of the rms size in m.
+  or of the rms size in m;
+* no element, ``attribute: s`` -- the waveform of deck s in m at which the
+  path's other waveforms of the same shape are sampled, from the path's
+  entrance to its end.
 
 Every refusal is a ``FacilityBuildError`` of kind ``engine-invalid``; one
 naming an element is an :class:`~osprey_pyorbit.deck.ElementStop`.
@@ -134,12 +139,15 @@ PLANES: tuple[str, ...] = ("x", "y")
 ORBIT = "orbit"
 
 #: The ``axis`` words a BPM record may name.
-MONITOR_AXES: tuple[str, ...] = (*PLANES, "phase")
+MONITOR_AXES: tuple[str, ...] = (*PLANES, "phase", "phase_advance")
+
+#: The whole-path output that reads the deck s its sibling waveforms sample.
+_S_OUTPUT = "s"
 
 #: The whole-path outputs a record naming no element may read, each with the
 #: ``axis`` words it takes (``None`` for none).
 OUTPUTS: Mapping[str, tuple[str | None, ...]] = MappingProxyType(
-    {"energy": (None,), "size": ("x", "y", "z")}
+    {"energy": (None,), "size": ("x", "y", "z"), _S_OUTPUT: (None,)}
 )
 
 #: The kind of device each writable attribute drives; ``field`` drives a
@@ -209,7 +217,7 @@ class Prepared:
     Attributes:
         solve: ``single_pass``.
         length_m: The deck s where the path ends, so the path lies on
-            ``[0, length_m]`` of the deck's one s axis.
+            ``[s_start, length_m]`` of the deck's one s axis.
         path: The path as the settings name it: an id, or a tuple of
             sequence ids.
         s_start: The deck s where the path starts.
@@ -557,12 +565,12 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
       ``readback``; its plane is its ``axis`` (a corrector's), else none;
       its kind ``rf`` for a cavity attribute, ``kick`` for a corrector's
       field and ``strength`` for a quadrupole's;
-    * a read naming an element, no attribute and an ``axis`` ``x``, ``y`` or
-      ``phase`` is a ``monitor`` of kind ``monitor``, its plane the axis, none
-      for ``phase``;
-    * a read naming no element whose attribute is ``energy``, or ``size``
-      with an ``axis`` ``x``, ``y`` or ``z``, is an ``output`` with no kind,
-      its plane the transverse axis, else none.
+    * a read naming an element, no attribute and an ``axis`` ``x``, ``y``,
+      ``phase`` or ``phase_advance`` is a ``monitor`` of kind ``monitor``, its
+      plane the axis, none for ``phase`` and ``phase_advance``;
+    * a read naming no element whose attribute is ``energy`` or ``s``, or
+      ``size`` with an ``axis`` ``x``, ``y`` or ``z``, is an ``output`` with
+      no kind, its plane the transverse axis, else none.
 
     Every record refreshes ``pass``, with each write's re-track.
 
@@ -664,6 +672,11 @@ def _hardware(loaded: Deck, record: Any, record_id: str, physics: float) -> floa
         ) from None
 
 
+def _s_grid(prepared: Prepared, samples: int) -> np.ndarray:
+    """The deck s of a whole-path waveform's samples: evenly spaced over the path."""
+    return np.linspace(prepared.s_start, prepared.length_m, samples)
+
+
 def start_values(
     deck: DeckPath,
     wiring: Iterable[Any],
@@ -681,13 +694,15 @@ def start_values(
     through the record's ``calibration.inverse`` when present, else the
     algebraic inverse of a ``linear`` curve; with no calibration the physics
     value is the hardware value. A monitor starts at a physics 0 mapped the
-    same way, and a whole-path output as zeros of its ``shape``.
+    same way, the ``s`` output at the deck-s grid of its ``shape`` the
+    prepared path spans, and every other whole-path output as zeros of its
+    ``shape``.
 
     Args:
         deck: The ``.xdxf`` deck.
         wiring: The model's wiring records.
-        settings: The model's settings; not read, the start values being
-            the deck's design.
+        settings: The model's settings, prepared only for the path an ``s``
+            output spans; every other start value is the deck's design.
         readbacks: Each readback address mapped to its paired setpoint; not
             read, a readback starting at the design value its element holds.
         value_types: Each wired channel's ``value_type``; float when absent.
@@ -698,7 +713,8 @@ def start_values(
 
     Raises:
         ValueError: a record :func:`describe` refuses.
-        FacilityBuildError: ``engine-invalid`` naming the wiring id for a
+        FacilityBuildError: ``engine-invalid`` for anything :func:`prepare`
+            refuses when an ``s`` output is wired; naming the wiring id for a
             setpoint, readback or monitor whose channel is not float, an
             output whose channel is not a waveform, a cavity attribute on
             an element that is no cavity, a ``field`` on an element that is
@@ -709,10 +725,11 @@ def start_values(
         ElementStop: a record names an element the deck does not hold
             exactly once.
     """
-    del settings, readbacks
+    del readbacks
     value_types = value_types or {}
     shapes = shapes or {}
     loaded = read_deck(deck)
+    prepared: Prepared | None = None
     values: dict[str, float | list[Any]] = {}
     for record in wiring:
         address = str(field(record, "address"))
@@ -729,7 +746,14 @@ def start_values(
                     "wire the output to a waveform channel",
                 )
             shape = tuple(int(size) for size in shapes.get(address, ()))
-            values[address] = np.zeros(shape).tolist() if shape else []
+            if not shape:
+                values[address] = []
+            elif field(field(record, "engine"), "attribute") == _S_OUTPUT and len(shape) == 1:
+                if prepared is None:
+                    prepared = prepare(deck, settings)
+                values[address] = _s_grid(prepared, shape[0]).tolist()
+            else:
+                values[address] = np.zeros(shape).tolist()
             continue
         if value_type != "float":
             raise _stop(

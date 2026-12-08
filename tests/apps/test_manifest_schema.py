@@ -153,6 +153,7 @@ def test_minimal_manifest_takes_defaults() -> None:
     assert m.audit_identity == "tiny"
     c = m.containers["tiny"]
     assert c.drives_target is False and c.control_identity is False
+    assert c.reads_target is False
     assert c.env == [] and c.port is None
 
 
@@ -713,3 +714,30 @@ def test_a_panel_names_each_section_id_once_and_at_most_eight() -> None:
     )
     nine = _refusal(_with("panel.screens_sections", [section(n) for n in range(9)]))
     assert nine.field == "panel.screens_sections"
+
+
+def test_a_container_declares_it_reads_the_target() -> None:
+    m = parse_manifest(
+        with_contract(
+            {
+                "name": "viewer",
+                "containers": {"viewer": {"runtime": "osprey", "reads_target": True}},
+            }
+        ),
+        app="viewer",
+    )
+    assert m.containers["viewer"].reads_target is True
+    assert m.containers["viewer"].drives_target is False
+
+
+def test_reads_target_is_a_strict_boolean() -> None:
+    with pytest.raises(AppManifestError):
+        parse_manifest(
+            with_contract(
+                {
+                    "name": "viewer",
+                    "containers": {"viewer": {"runtime": "osprey", "reads_target": "yes"}},
+                }
+            ),
+            app="viewer",
+        )

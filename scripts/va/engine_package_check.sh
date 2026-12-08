@@ -61,7 +61,15 @@
 #      case asserts:
 #      a. the build compiles PyORBIT3 at the tag's version and records the
 #         pyorbit engine (the version comes from the nested repository, so a
-#         describe that answered from the machine's own tag fails);
+#         describe that answered from the machine's own tag fails), and the
+#         built image already holds root's matplotlib font list: a throwaway
+#         container looks for the file before anything imports the font
+#         manager, which would build it and make the check vacuous;
+#      first write: the first CA write after `up`, to GATE_A's most upstream
+#         writable element, is timed to the republish of its last BPM and
+#         reported against the 5 s criterion, never failed. It is the write
+#         that pays any one-off cost a fresh container defers to its first
+#         request, which the warm timings of d no longer see;
 #      b. a corrector write moves a downstream BPM reading in the served VA,
 #         and a cavity-phase write moves a downstream BPM phase, readings taken
 #         before each write;
@@ -747,17 +755,19 @@ PY
 
 # The time from one write to GATE_<gate>'s setpoint ($1 is A or B) to the
 # first changed reading of its last BPM, read from the host, held to the
-# proposal's 5 s criterion. Reported, never a failure on the number.
+# proposal's 5 s criterion. Reported, never a failure on the number. $2, when
+# given, prefixes the reported label (`first-write` for the first CA write
+# after `up`).
 gate_timing() {
     EPICS_CA_NAME_SERVERS="localhost:${VA_CA_PORT}" EPICS_CA_AUTO_ADDR_LIST=NO \
         EPICS_CA_ADDR_LIST="" host_py "${BOOT_TIMEOUT_SECS}" \
-        "${WORK}/gate_$(printf '%s' "$1" | tr 'AB' 'ab').json" "$(uname -m)" <<'PY'
+        "${WORK}/gate_$(printf '%s' "$1" | tr 'AB' 'ab').json" "$(uname -m)" "${2:-}" <<'PY'
 import asyncio, json, sys, time
 import aioca
 
 timeout, spec, arch = float(sys.argv[1]), json.load(open(sys.argv[2])), sys.argv[3]
 sp, monitors, step, gate = spec["sp"], spec["monitors"], spec["step"], spec["gate"]
-label = f"gate-{gate}"
+label = " ".join(part for part in (sys.argv[4], f"gate-{gate}") if part)
 CRITERION_S = 5.0
 WAIT_S = 600.0
 
@@ -1134,10 +1144,28 @@ if "pyorbit" not in record["engines"]:
 print(f"OK: the engine record names {sorted(record['engines'])} in {record['image']}")
 PY
     PYORBIT_REF="$(record_field image)"
-    echo "== 10a pyorbit: built ${PYORBIT_REF}"
+    # The font list is looked for before the font manager is imported: that
+    # import builds a missing list, so it only names the file looked for.
+    FONT_CACHE="$("${RUNTIME}" run --rm "${PYORBIT_REF}" python -c '
+import glob, os, matplotlib
+cachedir = matplotlib.get_cachedir()
+present = sorted(glob.glob(os.path.join(cachedir, "fontlist-v*.json")))
+from matplotlib.font_manager import FontManager
+expected = os.path.join(cachedir, f"fontlist-v{FontManager.__version__}.json")
+if expected not in present or os.path.getsize(expected) == 0:
+    raise SystemExit(f"FATAL: the image holds no font list {expected}; found {present}")
+print(f"OK: {expected}")
+')" || fatal "the image ${PYORBIT_REF} builds its matplotlib font list at run time"
+    [[ "${FONT_CACHE}" == "OK: /root/"* ]] ||
+        fatal "the image's font list is not root's: ${FONT_CACHE}"
+    echo "== 10a pyorbit: built ${PYORBIT_REF}, holding ${FONT_CACHE#OK: }"
 
     osprey_in_deploy "${WORK}/up-pyorbit.log" up -d --dev ||
         { tail -80 "${WORK}/up-pyorbit.log" >&2; fatal "osprey up -d --dev of the pyorbit machine failed"; }
+    # Before any other write: the first CA write after `up`, on a deck model.
+    gate_timing A first-write | tee "${WORK}/first-write-timing.log"
+    grep -q '^TIMING: first-write gate-A ' "${WORK}/first-write-timing.log" ||
+        fatal "the first-write timing reported nothing"
     ca_write_moves LN:HC1:FIELD:SP 1e-3 value \
         LN:BPM1:POSITION:X LN:BPM2:POSITION:X LN:BPM3:POSITION:X
     ca_write_moves LN:CAV1:PHASE:SP 20 phase LN:BPM2:PHASE LN:BPM3:PHASE
@@ -1158,7 +1186,7 @@ facility = out / "tree" / repo_layout.entry("facility").path
 shutil.copytree(fixture, facility, ignore=shutil.ignore_patterns("engines.yaml"))
 models = yaml.safe_load((facility / "simulation/models.yaml").read_text(encoding="utf-8"))
 for record in models[0]["wiring"]:
-    if record["element"] == "BPM3":
+    if record.get("element") == "BPM3":
         record["element"] = "NOSUCH"
 (facility / "simulation/models.yaml").write_text(yaml.safe_dump(models, sort_keys=False))
 print(f"OK: unknown-element tree written under {facility}")
@@ -1247,6 +1275,7 @@ PY
             fatal "the gate-${gate} timing reported nothing"
     done
     osprey_in_deploy "${WORK}/down-pyorbit.log" down || true
+    echo "== 10 pyorbit first write: $(grep '^TIMING: ' "${WORK}/first-write-timing.log")"
     for gate in A B; do
         echo "== 10d pyorbit: $(grep '^TIMING: ' "${WORK}/gate-${gate}-timing.log")"
     done

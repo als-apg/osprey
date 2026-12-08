@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+import osprey
 from osprey.apps.errors import AppManifestError
 from osprey.apps.manifest import AppManifest, launch_token_env, parse_manifest
 from osprey.apps.projection import (
@@ -246,3 +249,42 @@ def test_projection_is_pure() -> None:
         "KNOB_DEMO_MODE",
         "X",
     ]
+
+
+# --- reads_target --------------------------------------------------------------
+
+#: The applications OSPREY bundles, each under its own directory.
+BUNDLED_APPS = Path(osprey.__file__).parent / "profiles" / "presets" / "apps"
+
+
+def _bundled(name: str) -> AppManifest:
+    data = yaml.safe_load((BUNDLED_APPS / name / "app.yml").read_text())
+    return parse_manifest(data, app=name)
+
+
+def test_a_container_that_reads_the_target_carries_the_role() -> None:
+    data = copy.deepcopy(VIEWER)
+    data["containers"] = {"viewer": {"runtime": "osprey", "reads_target": True}}
+    block = _services(_project([_manifest(data)], {"apps": {"viewer": {}}}))["viewer"]["config"]
+    assert block["reads_target"] is True
+    assert block["drives_target"] is False
+
+
+def test_every_container_carries_the_reads_target_role_false_by_default() -> None:
+    services = _services(_project([_manifest(KNOB)], {"apps": {"knob-demo": {}}}))
+    assert services["knob-demo"]["config"]["reads_target"] is False
+    assert services["knob-cache"]["config"]["reads_target"] is False
+
+
+def test_the_bundled_lattice_app_reads_the_target() -> None:
+    block = _services(_project([_bundled("lattice")], {"apps": {"lattice": {}}}))["lattice"]
+    assert block["config"]["reads_target"] is True
+    assert block["config"]["drives_target"] is False
+    assert block["config"]["control_identity"] is False
+
+
+def test_the_bundled_panel_builder_app_neither_reads_nor_drives_the_target() -> None:
+    services = _services(_project([_bundled("panel-builder")], {"apps": {"panel-builder": {}}}))
+    for entry in services.values():
+        assert entry["config"]["reads_target"] is False
+        assert entry["config"]["drives_target"] is False

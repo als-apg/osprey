@@ -386,6 +386,19 @@ def _check_app(
                 "drives_target_runtime",
                 "a container that drives the target runs runtime: osprey",
             )
+        if container.reads_target and container.runtime != "osprey":
+            refuse(
+                f"{at}.reads_target",
+                "reads_target_runtime",
+                "a container that reads the target runs runtime: osprey",
+            )
+        if container.reads_target and container.drives_target:
+            refuse(
+                f"{at}.reads_target",
+                "reads_target_drives_target",
+                "a container sets one of drives_target: true or reads_target: true; "
+                "one that drives the target reads it too",
+            )
         if container.control_identity and not container.drives_target:
             refuse(
                 f"{at}.control_identity",

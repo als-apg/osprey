@@ -428,6 +428,12 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     fi \
     && rm -rf /tmp/ctx
 
+# ── font cache ───────────────────────────────────────────────────────────────
+# matplotlib's font cache is part of the image: every image built on this
+# stage carries it, so no container builds it at run time. The import is
+# unconditional, so a framework that cannot import matplotlib fails the build.
+RUN python -c "import matplotlib.font_manager"
+
 # ── engine pins ──────────────────────────────────────────────────────────────
 # What the image carries once every dependency layer above has run — the
 # released or lock-held framework, its extra, and on a dev build the overlay's

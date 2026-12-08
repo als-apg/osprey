@@ -3,7 +3,11 @@
 # then two more monitors. A corrector setpoint is its field in T, a quadrupole
 # setpoint its gradient in T/m, a cavity amplitude is on the deck's
 # rfcavity@amp scale and its phase in degrees; a monitor reads the beam
-# centroid in m and the arrival phase in degrees at its own frequency.
+# centroid in m, the arrival phase in degrees at its own frequency and the
+# phase advance in degrees from the monitor upstream of it, NaN where the two
+# read at different frequencies (BPM3 reads at twice BPM2's). The waveforms read
+# the kinetic energy in MeV and the rms sizes in m along the line, sampled at
+# the deck s the S waveform reads.
 - name: LINE
   engine: pyorbit
   deck: simulation/decks/line.xdxf
@@ -58,6 +62,9 @@
     - address: LN:BPM1:PHASE
       element: BPM1
       engine: {axis: phase}
+    - address: LN:BPM1:PHASE:ADVANCE
+      element: BPM1
+      engine: {axis: phase_advance}
     - address: LN:BPM2:POSITION:X
       element: BPM2
       engine: {axis: x}
@@ -67,6 +74,9 @@
     - address: LN:BPM2:PHASE
       element: BPM2
       engine: {axis: phase}
+    - address: LN:BPM2:PHASE:ADVANCE
+      element: BPM2
+      engine: {axis: phase_advance}
     - address: LN:BPM3:POSITION:X
       element: BPM3
       engine: {axis: x}
@@ -76,3 +86,16 @@
     - address: LN:BPM3:PHASE
       element: BPM3
       engine: {axis: phase}
+    - address: LN:BPM3:PHASE:ADVANCE
+      element: BPM3
+      engine: {axis: phase_advance}
+    - address: LN:BEAM:S
+      engine: {attribute: s}
+    - address: LN:BEAM:ENERGY
+      engine: {attribute: energy}
+    - address: LN:BEAM:SIZE:X
+      engine: {attribute: size, axis: x}
+    - address: LN:BEAM:SIZE:Y
+      engine: {attribute: size, axis: y}
+    - address: LN:BEAM:SIZE:Z
+      engine: {attribute: size, axis: z}

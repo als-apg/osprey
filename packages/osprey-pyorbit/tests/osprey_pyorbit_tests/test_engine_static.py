@@ -365,10 +365,12 @@ def _record(address, *, direction="read", element=None, value_type=None, **block
         (_record("BX", element="B1", axis="x"), ("monitor", "x", "monitor")),
         (_record("BY", element="B1", axis="y"), ("monitor", "y", "monitor")),
         (_record("BP", element="B1", axis="phase"), ("monitor", None, "monitor")),
+        (_record("BA", element="B1", axis="phase_advance"), ("monitor", None, "monitor")),
         (_record("E", attribute="energy"), ("output", None, None)),
         (_record("SX", attribute="size", axis="x"), ("output", "x", None)),
         (_record("SY", attribute="size", axis="y"), ("output", "y", None)),
         (_record("SZ", attribute="size", axis="z"), ("output", None, None)),
+        (_record("S", attribute="s"), ("output", None, None)),
     ],
 )
 def test_describe_reads_the_record_alone(record, described):
@@ -399,6 +401,12 @@ def test_describe_reads_the_record_alone(record, described):
         _record("R5", attribute="tune"),
         _record("R6"),
         _record("R7", element="B1"),
+        _record("R8", attribute="s", axis="x"),
+        _record("R9", element="B1", attribute="s"),
+        _record("W5", direction="write", attribute="s"),
+        _record("W6", direction="write", element="B1", axis="phase_advance"),
+        _record("R10", attribute="phase_advance"),
+        _record("R11", element="B1", attribute="phase_advance"),
     ],
 )
 def test_describe_refuses_a_record_no_rule_describes_naming_its_address(record):
@@ -429,10 +437,12 @@ def test_start_values_take_deck_design_values_for_setpoints_and_readbacks():
         _record("PHS", direction="write", element="BUN", attribute="phase"),
         _record("BX", element="B1", axis="x"),
         _record("BP", element="B1", axis="phase"),
+        _record("BA", element="B1", axis="phase_advance"),
     ]
     values = engine.start_values(DECK, wiring, _settings(), readbacks={"QF:RB": "QF"})
     assert values == {
         "AMP": 2.5,
+        "BA": 0.0,
         "BP": 0.0,
         "BX": 0.0,
         "CH": 0.001,
@@ -481,6 +491,41 @@ def test_start_values_start_whole_path_outputs_as_zeros_of_their_shape():
         shapes={"E": [4], "SX": (3,)},
     )
     assert values == {"E": [0.0] * 4, "SX": [0.0] * 3}
+
+
+def test_start_values_seed_the_s_output_with_the_prepared_deck_s_grid():
+    wiring = [
+        _record("S", attribute="s", value_type="waveform"),
+        _record("E", attribute="energy", value_type="waveform"),
+    ]
+    values = engine.start_values(
+        DECK,
+        wiring,
+        _settings(),
+        value_types={"S": "waveform", "E": "waveform"},
+        shapes={"S": [4], "E": [4]},
+    )
+    prepared = engine.prepare(DECK, _settings())
+    assert values["S"] == pytest.approx([1.0, 2.0, 3.0, 4.0], abs=1e-12)
+    assert values["S"][0] == prepared.s_start
+    assert values["S"][-1] == prepared.length_m
+    assert values["E"] == [0.0] * 4
+
+
+def test_start_values_seed_a_one_sample_s_output_at_the_path_entrance():
+    values = engine.start_values(
+        DECK,
+        [_record("S", attribute="s")],
+        _settings(),
+        value_types={"S": "waveform"},
+        shapes={"S": [1]},
+    )
+    assert values == {"S": [1.0]}
+
+
+def test_start_values_refuse_an_s_output_on_a_scalar_channel():
+    stop = _start_stop([_record("A", attribute="s")], value_types={"A": "float"})
+    assert "waveform" in str(stop)
 
 
 def _start_stop(wiring, **kwargs):

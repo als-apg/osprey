@@ -1091,6 +1091,10 @@ Every level refuses unknown keys. Defaults in brackets.
      - The health route, polled by the terminal.
    * - ``containers.<key>.drives_target`` [false]
      - The container reaches the control system.
+   * - ``containers.<key>.reads_target`` [false]
+     - The container reads the control system in a read-only run: every
+       write it makes through a connector is refused. A container sets at
+       most one of ``drives_target`` and ``reads_target``.
    * - ``containers.<key>.control_identity`` [false]
      - The container's process identity names the person behind the write
        to the control system (the Channel Access user), instead of the

@@ -5,7 +5,8 @@ response of a served model's wired monitors to its corrector setpoints on the
 model's own deck, through its engine plug-in's ``response_matrix()``: the
 orbit readbacks' response, or with ``kind="trajectory"`` the first-turn
 response of the monitors' turn-buffer records. Nothing is written to the machine or to
-the deck.
+the deck. The engine decides which kinds a model serves: a kind the model's engine
+does not answer is that engine's refusal of the request, naming the kind.
 
 Everything is read from the render the server runs against (the directory of
 the rendered ``config.yml``): the simulator view's ``decks/<model>.json``, the
