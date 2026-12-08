@@ -48,6 +48,14 @@ Each item is an entry marked **Breaking change** or **Rebuild required** in
   `apps:` entry. The Bluesky plan `orbit_bump_sweep` stays.
 - **Example facility.** The synthetic line `LINE` is gone, and the booster's
   bends and quadrupoles are driven by one supply per family.
+- **Retired profile spellings.** `osprey build` and `osprey validate` refuse a
+  profile that still uses one; until 2026.11.1 they built with a warning.
+  `--revalidate` rewrites the old roster keys and layer directory,
+  `writes_enabled`, an `approval.tools` policy for a switch-governed tool and a
+  landing section of `type: apps`. By hand: move `control_system.write_tools`
+  entries to their server's `mcp_servers.<server>.writes`, list every tool
+  that writes there, and replace a `writes_check` hook preset on a facility
+  server with `writes:`. Each error names the key and its fix.
 - **Doors that are now closed unless stated.** The raw terminal beside the
   agent needs `web.terminal: true`, and the Config panel and the scaffold
   gallery's writes need `web.config_panel.enabled` and
@@ -73,7 +81,10 @@ a `lattice` app computes optics, chromaticity, apertures and tune footprint of
 the facility's decks (off by default); Bluesky plans move positioners and
 trigger detectors, and a queued plan waits for write approval at *asked*;
 CANOPY screens queue plans, save and restore value sets, and are served from
-host directories; the web terminal switches between light and dark.
+host directories; the web terminal switches between light and dark, shows the
+write requests that wait for your approval, and can put its landing page behind
+sign-in; the OPTIMIZER panel is rebuilt around a runs list, a review before
+Start and each knob's setpoint history.
 
 The sections below are the 2026.11.0 notes, written for an upgrade from
 2026.6.2.
@@ -120,8 +131,9 @@ Run `/osprey:setup` (the OSPREY plugin) to migrate a deployment, or start from
 the `demo` or `hello-world` preset. `osprey build` stops on most of the items
 below and names the fix. The ones a 6.2 deployment meets first:
 
-1. `osprey deploy`, `osprey claude` and `osprey config` are gone: use
-   `osprey init`, `set`, `build`, `up`, `down` and `web`. `osprey ariel web`,
+1. `osprey deploy` and `osprey claude` are gone, and `osprey config` only
+   shows the configuration: use `osprey init`, `set`, `build`, `up`, `down`
+   and `web`. `osprey ariel web`,
    `artifacts web` and `channel-finder web` are `osprey web`.
 2. `app_template:` and the application presets are gone, and `project_name:`
    is required in the profile.

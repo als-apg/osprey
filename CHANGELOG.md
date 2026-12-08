@@ -177,6 +177,28 @@ the `[Unreleased]` section below when a release is cut.
 - The simulator view carries a scenario's `requests` block into
   `scenarios.json`, and a waveform seed's `nominal_file` as the seed's
   `nominal`.
+- `landing.visibility: signed_in` puts the web-terminal landing page behind
+  sign-in: a visitor without a session is sent to a sign-in with no cards, and
+  a signed-in one sees every card, with those their sign-in did not open grayed
+  out. Nothing at the address then says who is on the roster.
+- The web terminal's control-target row shows how many programs' write requests
+  wait for your approval, and opens a review dialog that lists them, shows the
+  selected one in full, and approves or declines it. A declined request ends
+  the program's wait at once and is named as declined, with who declined it, by
+  the card, the popover and `osprey write-authorization`.
+  `GET /api/terminal/posture` reports the count as `write_requests_waiting`,
+  and a panel opens the dialog by posting
+  `{type: 'osprey:review-write-request', request_id}` to the terminal.
+- The OPTIMIZER panel draws, above each knob's bar, a histogram of the knob's
+  archived setpoint over the last 30 days, where the deployment's archive holds
+  the control target's history. The set-up and the review draw the range over
+  it and say when the range, or the value now, lies outside those values.
+- The Objective view of an ended OPTIMIZER run can draw another ended run of
+  the same environment and objective behind it, with the best and the
+  evaluation count of each.
+- A stored OPTIMIZER run has a menu: Open, Run again, Compare, Copy run id,
+  Download data and Remove from history; "Clear history…" removes many at once.
+  Removing hides a run from your account's history and deletes nothing.
 
 ### Changed
 
@@ -331,6 +353,15 @@ the `[Unreleased]` section below when a release is cut.
   unless you pass `--as-built`. `osprey build` warns when your profile states a
   path-shaped value under a configuration key OSPREY does not know as a path;
   that path is not protected.
+- **Breaking change:** `osprey build` and `osprey validate` refuse a profile
+  that still uses a retired spelling: the old roster keys and catalog, the old
+  layer directory, `writes_enabled` in any spelling, an `approval.tools` policy
+  for a switch-governed tool, or a landing section of `type: apps`. Run
+  `osprey init --revalidate` to rewrite them. Change by hand a non-empty
+  `control_system.write_tools`, a facility tool that writes but is missing from
+  its server's `mcp_servers.<server>.writes`, a `writes_check` hook preset on a
+  facility server (declare `writes:` instead), an unknown hook preset, or an
+  unknown key in an `mcp_servers` entry. Each error names the key and its fix.
 - **Breaking change:** every `app.yml` declares `contract: 1`, the application
   contract it is written for; `osprey build`, `osprey app check` and
   `osprey validate` refuse a missing or different number, and `osprey build`
@@ -474,6 +505,28 @@ the `[Unreleased]` section below when a release is cut.
   states other weights than its setpoint stops the build.
 - The release skill checks that the CANOPY pins are current before pre-release
   testing.
+- The OPTIMIZER panel has a runs list, a stage and an inspector. A run goes
+  from its set-up, or the agent's draft, to a review where Start runs exactly
+  the stored revision shown, then to a run page with Pause and Cancel, and ends
+  on an outcome that says what the run left on the machine. Times show on the
+  facility clock.
+- The OPTIMIZER review opens on a short table of the draft, with every warning
+  on its row and all stored values one click away. It says how long the service
+  keeps an unstarted draft, and offers to set an expired one up again. "Run
+  again" opens this review, not the set-up form.
+- An OPTIMIZER run that waits for approval of its writes says so, since when,
+  and who approves it; in a web terminal "Review write request" sits beside it.
+  A run that ends because its request was declined, or its approval was
+  withdrawn or expired, says so and names who did it.
+- In the Knobs view of an ended OPTIMIZER run, each knob's bar marks where the
+  run started, its best evaluation and the final value. A knob bar whose
+  window, marks and history lie in a small part of the range shows that part
+  enlarged, with a line that gives the full range.
+- The agent puts the optimizer panel on screen after it drafts a run, and the
+  new draft takes the panel's stage unless a job is active or a set-up is open.
+- The web terminal's control-target row no longer shows the service-health
+  dot; the collapsed sidebar shows the write state as a dot on the machine
+  icon.
 
 ### Removed
 
@@ -670,6 +723,21 @@ the `[Unreleased]` section below when a release is cut.
 - The virtual accelerator logs one line per pass when its health file cannot be
   written, and its server process ends with status 0 after a stop it served in
   full.
+- A panel that polls its backend every few seconds, the OPTIMIZER panel among
+  them, no longer shows `Upstream connection failed` or `Service unreachable`
+  now and then while the backend is up. The proxy reused a connection at the
+  moment the backend closed it as idle.
+- The archiver store's MongoDB container has a memory limit,
+  `va_archiver.memory` (default `2g`). Without one the store sized its cache
+  from the whole host.
+- On a CANOPY screen a hover label is painted above every part of the screen,
+  so a part drawn later no longer covers it.
+- Error remedies from ARIEL search, the `osprey ariel` commands and the model
+  response matrix name the `config:` block of `profile.yml` and `osprey build`
+  instead of `config.yml`.
+- The setup skill's web-terminal recipe closes all four deployment-editing
+  doors on a hello-world base, and names the demo passwords where they are, on
+  the roster entries.
 
 ### Security
 
@@ -696,6 +764,8 @@ the `[Unreleased]` section below when a release is cut.
 - An agent file written from the browser or restored at container start may
   carry only the frontmatter keys OSPREY's own agents use; one with
   `permissionMode`, `hooks`, `mcpServers` or any other key is refused.
+- The web-terminal front proxy is pinned to `nginx:1.31.10-alpine`, the current
+  nginx security release.
 
 ## [2026.11.1] - 2026-11-22
 
