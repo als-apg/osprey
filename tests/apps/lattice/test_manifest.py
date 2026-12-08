@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import typing
 from pathlib import Path
 
 import lattice_app
@@ -79,6 +80,23 @@ def test_the_loader_accepts_the_application_with_its_skill() -> None:
     assert meta["name"] == APP_NAME
     for phrase in ("model tunes", "dynamic aperture", "read-only"):
         assert phrase in meta["description"]
+    for phrase in ("beam profile", "BPM readings", "single-pass"):
+        assert phrase in meta["description"], phrase
+
+
+def test_the_tools_offer_every_analysis_the_catalog_knows() -> None:
+    from lattice_app.catalog import ANALYSES
+
+    assert set(typing.get_args(tools.Analysis)) == set(ANALYSES)
+    body = SKILL.read_text(encoding="utf-8")
+    for name in ANALYSES:
+        assert f"| `{name}` |" in body, name
+
+
+def test_the_skill_says_what_a_single_pass_read_is() -> None:
+    body = " ".join(SKILL.read_text(encoding="utf-8").split())
+    for phrase in ("read_at", "no energy", "between neighbouring BPMs", "unavailable"):
+        assert phrase in body, phrase
 
 
 def test_the_package_stays_inside_the_boundary() -> None:
