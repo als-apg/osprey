@@ -25,7 +25,16 @@ All inputs are paths the facility supplies:
     table's, and its fact path is the table's. ``owner`` is ``generic`` (a machine
     fact of the model), ``ml-only`` (a fact only the Middle Layer has) or
     ``logic`` (a value the hand-written start-up sets). Any other owner, or a
-    value path twice, stops the generator.
+    value path twice, stops the generator. Two optional columns state how far
+    an item is known: ``item_status`` (``measured``, ``design``, ``stand-in`` or
+    ``not-measured``; empty where the table states none) and ``stand_in`` (what
+    a stand-in stands for and where the real value comes from, set only for a
+    ``stand-in``). Only a ``stand-in`` is marked: its owner row's reason is
+    ``STAND-IN: <stand_in>``. No generated file holds a value beside a comment
+    (the records are JSON, the loader holds no value), so the owner row is where
+    the mark is. A table without the columns, or a row without a status, writes
+    what it wrote before them; the ``reason`` column is the table's own and
+    reaches no generated file.
 ``form``
     Optional. The form of the structs, a CSV file with the columns ``path``,
     ``fact`` and ``value``: ``fields`` (the field names of the struct at
@@ -153,6 +162,11 @@ them into a folder:
 * ``mml_generated_load.m``: the MATLAB function the start-up calls with the
   folder: it reads each part and installs it, the AO with ``setao``, the AD with
   ``setad``, and every other part as the global of its name.
+* ``mml_generated_lattice.m``, only where the AD names the lattice-only loader
+  (``AD.ATModel`` is :data:`LATTICE_LOADER`): the function that loader calls with
+  the folder. It sets each lattice part as the global of its name and installs
+  neither the AO nor the AD, so the Middle Layer's reload of the model (which
+  evaluates ``AD.ATModel``) leaves every family's mode as it was.
 * ``record.json``: the typed record of the generated part A, a scalar struct of
   the parts in order, so it compares with a recorded start-up value by value
   (:func:`~osprey_facility.layers.mml.record.compare`).
@@ -175,6 +189,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -204,6 +219,7 @@ __all__ = [
     "GenerateError",
     "Generated",
     "GuardError",
+    "LATTICE_LOADER",
     "Lattice",
     "LatticeHook",
     "Missing",
@@ -216,17 +232,44 @@ __all__ = [
     "generate",
     "generate_records",
     "install_files",
+    "no_value_counts",
     "write_files",
 ]
 
 #: The owner kinds of the ownership table.
 _OWNERS = ("generic", "ml-only", "logic")
 
+#: The item statuses of the ownership table, and the one that is marked.
+_ITEM_STATUSES = ("measured", "design", "stand-in", "not-measured")
+_STAND_IN = "stand-in"
+#: The item status of an item the model holds no value for, and the table class of
+#: a file that has no site; a row of either without a fact path generates nothing.
+_NOT_MEASURED = "not-measured"
+_FUNCTION_FILE = "function file"
+#: The owner status of such a row.
+_NO_VALUE = "no value"
+#: Why a part B row of a file that is not written holds no value.
+_FILE_NOT_WRITTEN = "file not written"
+
 #: The parts this generator writes; the lattice hook adds its own.
 PARTS = ("AO", "AD")
 
 #: The MATLAB function that installs the generated parts, and its file.
 _LOADER = "mml_generated_load"
+
+#: The lattice-only loader: the lattice function an AD names (its ``ATModel``) to have
+#: the Middle Layer's reload of the model install the generated lattice parts and
+#: nothing else. A configuration whose AD names it ships it under ``install/``, and its
+#: own lattice loader (:data:`_LATTICE_LOADER`) beside ``mml_generated_load.m``. Like
+#: the start-up loader it reads the folder from ``MMLGEN_CONFIG`` when it is called, so a
+#: session that reloads the model must still have that variable naming the configuration
+#: it started from (otherwise the reload errors ``mmlgen:config`` or loads another one).
+LATTICE_LOADER = "mmlgen_lattice"
+#: The AD field that names the lattice function.
+_LATTICE_FIELD = "ATModel"
+#: The function the lattice-only loader calls with the folder: it installs the
+#: lattice parts of that configuration, and neither the AO nor the AD.
+_LATTICE_LOADER = "mml_generated_lattice"
 
 _HEADER = "# Written by the part A generator of osprey-facility; do not edit."
 _OWNER_COLUMNS = ("value_path", "owner", "fact_path", "status", "reason")
@@ -294,6 +337,26 @@ class Row:
     derived_from: str = ""
     reason: str = ""
     source: str = ""
+    item_status: str = ""
+    stand_in: str = ""
+
+    @property
+    def mark(self) -> str:
+        """``STAND-IN: <stand_in>`` for a stand-in item; empty for any other."""
+        return f"STAND-IN: {self.stand_in}" if self.item_status == _STAND_IN else ""
+
+    @property
+    def no_value(self) -> str:
+        """Why the row holds no value (its item status ``not-measured``, or its class
+        ``function file``, a file with no site), where it names no fact path; empty
+        for any other row. Such a row generates nothing and is no error."""
+        if self.fact_path:
+            return ""
+        if self.item_status == _NOT_MEASURED:
+            return _NOT_MEASURED
+        if self.klass == _FUNCTION_FILE:
+            return _FUNCTION_FILE
+        return ""
 
     @property
     def part(self) -> str:
@@ -538,7 +601,8 @@ def _read_table(path: str | Path) -> tuple[Row, ...]:
     """The rows of an ownership table.
 
     Raises:
-        GenerateError: A row names another owner kind, or a value path repeats.
+        GenerateError: A row names another owner kind or item status, a stand-in
+            states no text or another item states one, or a value path repeats.
     """
     rows: list[Row] = []
     seen: set[str] = set()
@@ -552,7 +616,18 @@ def _read_table(path: str | Path) -> tuple[Row, ...]:
             derived_from=entry.get("derived_from") or "",
             reason=entry.get("reason") or "",
             source=entry.get("source") or "",
+            item_status=entry.get("item_status") or "",
+            stand_in=entry.get("stand_in") or "",
         )
+        if row.item_status and row.item_status not in _ITEM_STATUSES:
+            raise GenerateError(
+                f"{row.value_path}: item status {row.item_status!r} is none of "
+                f"{', '.join(_ITEM_STATUSES)}"
+            )
+        if row.item_status == _STAND_IN and not row.stand_in.strip():
+            raise GenerateError(f"{row.value_path}: a stand-in states what it stands for")
+        if row.stand_in and row.item_status != _STAND_IN:
+            raise GenerateError(f"{row.value_path}: only a stand-in has a stand_in text")
         if row.owner not in _OWNERS:
             raise GenerateError(
                 f"{row.value_path}: owner {row.owner!r} is none of {', '.join(_OWNERS)}"
@@ -731,6 +806,20 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+#: The texts that stand for a non-finite number in a fact's list of numbers (JSON
+#: holds no infinite number; MATLAB's JSON export writes these).
+_NON_FINITE = {"Inf": math.inf, "-Inf": -math.inf}
+
+
+def _in_numbers(value: Any) -> bool:
+    """Whether *value* is an entry of a list of numbers: a number or a non-finite text."""
+    return _number(value) or (isinstance(value, str) and value in _NON_FINITE)
+
+
+def _float(value: Any) -> float:
+    return _NON_FINITE[value] if isinstance(value, str) else float(value)
+
+
 def _conversion(value: Mapping[str, Any], leaf: str) -> Value | None:
     """The parameters of a conversion record for a ``*Params`` field, or ``None``.
 
@@ -781,12 +870,13 @@ def _decode(value: Any, leaf: str) -> Value | _Blank:
     if isinstance(value, list):
         if all(isinstance(v, str) for v in value):
             return Cell((len(value), 1), tuple(record.char(v) for v in value))
-        if all(_number(v) for v in value):
-            return record.numeric([float(v) for v in value])
-        if all(isinstance(v, list) and v and all(_number(n) for n in v) for v in value) and (
+        # A text ``Inf`` or ``-Inf`` among numbers is the number it stands for.
+        if all(_in_numbers(v) for v in value):
+            return record.numeric([_float(v) for v in value])
+        if all(isinstance(v, list) and v and all(_in_numbers(n) for n in v) for v in value) and (
             len({len(v) for v in value}) == 1
         ):
-            return record.numeric([[float(n) for n in v] for v in value])
+            return record.numeric([[_float(n) for n in v] for v in value])
         raise _Unstated("the fact names a list that is no text, number or matrix list")
     if isinstance(value, dict):
         if {"min_value", "max_value"} <= set(value):
@@ -1396,15 +1486,31 @@ class Generated:
     parts: Mapping[str, Value]
     owners: tuple[Owner, ...]
     missing: tuple[Missing, ...] = ()
+    #: The parts the lattice hook added, in order: the parts the lattice-only loader
+    #: installs (:data:`LATTICE_LOADER`).
+    lattice_parts: tuple[str, ...] = ()
 
     def record(self) -> bytes:
         """The typed record of the parts, a scalar struct of them in order."""
         return record.dumps(record.scalar_struct(self.parts.items()))
 
+    @property
+    def lattice_loader(self) -> bool:
+        """Whether the AD names the lattice-only loader (:data:`LATTICE_LOADER`) as its
+        lattice function, so the configuration ships it."""
+        ad = self.parts.get("AD")
+        if not isinstance(ad, Struct) or _LATTICE_FIELD not in ad.fields:
+            return False
+        named = ad[_LATTICE_FIELD]
+        return isinstance(named, Char) and named.text == LATTICE_LOADER
+
     def files(self) -> dict[str, bytes]:
-        """Every output file by name, as bytes."""
+        """Every output file by name, as bytes. Where the AD names the lattice-only
+        loader, its lattice loader ``mml_generated_lattice.m`` is one of them."""
         files = {f"{name}.json": record.dumps(value) for name, value in self.parts.items()}
         files[f"{_LOADER}.m"] = _loader(tuple(self.parts)).encode("ascii")
+        if self.lattice_loader:
+            files[f"{_LATTICE_LOADER}.m"] = _lattice_loader(self.lattice_parts).encode("ascii")
         files["record.json"] = self.record()
         files["owners.csv"] = _owners_csv(self.owners).encode("utf-8")
         return dict(sorted(files.items()))
@@ -1434,6 +1540,40 @@ def _loader(parts: Sequence[str]) -> str:
             lines += [f"global {name}", f"{name} = {read};"]
     lines.append("end")
     return "\n".join(lines) + "\n"
+
+
+def _lattice_loader(parts: Sequence[str]) -> str:
+    """The lattice loader of a configuration: each lattice part set as the global of its
+    name, and no other part installed."""
+    lines = [
+        f"function {_LATTICE_LOADER}(folder)",
+        f"%{_LATTICE_LOADER.upper()} Install the generated lattice, and nothing else.",
+        "%",
+        f"%   {_LATTICE_LOADER.upper()}(FOLDER) reads the typed records of the lattice parts",
+        "%   the generator wrote into FOLDER and sets each as the global of its name.",
+        "%   It installs neither the AO nor the AD, so a reload of the model leaves",
+        "%   every family's mode as it was.",
+        "%",
+        "%   Written by the part A generator of osprey-facility; do not edit.",
+        "%",
+        f"%   See also MML_RECORD_READ, {LATTICE_LOADER.upper()}.",
+        "",
+    ]
+    for name in parts:
+        lines += [f"global {name}", f"{name} = mml_record_read(fullfile(folder, '{name}.json'));"]
+    lines.append("end")
+    return "\n".join(lines) + "\n"
+
+
+def _owner(row: Row, status: str, reason: str = "") -> Owner:
+    """The owner row of a table row: its stand-in mark, if any, before ``reason``."""
+    return Owner(
+        row.value_path,
+        row.owner,
+        row.fact_path,
+        status,
+        "; ".join(text for text in (row.mark, reason) if text),
+    )
 
 
 def _owners_csv(owners: Sequence[Owner], header: str = _HEADER) -> str:
@@ -1500,22 +1640,20 @@ def generate(
             former.value(row.value_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_owner(row, "missing", str(exc)))
             continue
         status = (
             "logic" if row.owner == "logic" and row.value_path not in added.values else "generated"
         )
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_owner(row, status))
     hook_missing = {m.value_path: m for m in added.missing}
     missing.extend(added.missing)
     if missing and strict:
         raise MissingFact(missing)
     owners.extend(
-        Owner(
-            row.value_path, row.owner, row.fact_path, "missing", hook_missing[row.value_path].reason
-        )
+        _owner(row, "missing", hook_missing[row.value_path].reason)
         if row.value_path in hook_missing
-        else Owner(row.value_path, row.owner, row.fact_path, "generated")
+        else _owner(row, "generated")
         for row in table
         if row.part in added.parts
     )
@@ -1528,7 +1666,13 @@ def generate(
         ]
         parts[name] = _struct(f".{name}", _tree(values), shape)
     parts.update(added.parts)
-    return Generated(parts, tuple(owners), tuple(missing))
+    generated = Generated(parts, tuple(owners), tuple(missing), tuple(added.parts))
+    if generated.lattice_loader and not generated.lattice_parts:
+        raise GenerateError(
+            f".AD.{_LATTICE_FIELD} names the lattice-only loader {LATTICE_LOADER}, and the "
+            "configuration has no lattice part for it to install"
+        )
+    return generated
 
 
 def _write(generated: Generated, out: str | Path) -> list[Path]:
@@ -1571,6 +1715,9 @@ _WRITES_FILES = {
     "mml_generated_writes.m": ("writes", "mml_generated_writes.m"),
     "mmlgen_load.m": ("writes", "mmlgen_load.m"),
 }
+#: The lattice-only loader a configuration ships where its AD names it: its name under
+#: ``install/`` and its path in the package folder.
+_LATTICE_FILES = {f"{LATTICE_LOADER}.m": ("lattice", f"{LATTICE_LOADER}.m")}
 _HEADERS = {
     "B": "# Written by the part B generator of osprey-facility; do not edit.",
     "C": "# Written by the part C generator of osprey-facility; do not edit.",
@@ -1802,6 +1949,24 @@ class Records:
         return dict(sorted(out.items()))
 
 
+def no_value_counts(files: Mapping[str, bytes]) -> dict[str, dict[str, int]]:
+    """The rows of each part of a configuration that hold no value, by why (the item
+    status ``not-measured``, or the class ``function file``), read from its owner
+    files ``owners-<part>.csv``; parts without such rows are left out."""
+    counts: dict[str, dict[str, int]] = {}
+    for part in sorted(_FOLDERS):
+        data = files.get(f"owners-{part}.csv")
+        if data is None:
+            continue
+        for entry in _read_csv(data.decode("utf-8")):
+            if entry.get("status") != _NO_VALUE:
+                continue
+            why = (entry.get("reason") or "").rpartition("; ")[2]
+            kinds = counts.setdefault(part, {})
+            kinds[why] = kinds.get(why, 0) + 1
+    return counts
+
+
 def _split_b(value_path: str) -> tuple[str, list[tuple[str, str | int]]]:
     """The copy path and the record steps of a part B value path
     ``<copy path>#<variable><field path>``: the variable is the value of
@@ -1850,9 +2015,21 @@ def generate_records(
     missing where the values differ with none). A ``logic`` row is no value of a
     generated record: parts C and D leave its site out, part B refuses it.
 
+    A row that names no fact path and whose item status is ``not-measured`` (the
+    model holds no value for the item), or whose class is ``function file`` (a file
+    with no site), generates nothing and is no error: its owner row has the status
+    ``no value`` and its reason names which of the two it is
+    (:func:`no_value_counts` counts them). A part B file whose frame row
+    (``<copy path>#``) is such a row is not written: its other rows that name no
+    fact path hold no value either (reason ``file not written``), and one that
+    names a fact path is refused, since its value would have no file. A part C or
+    D row of the kind adds no site and no file. Every other row without a fact the
+    model holds is missing, as before.
+
     Raises:
-        GenerateError: The table is malformed, names a logic row of part B, or a
-            path its record does not hold.
+        GenerateError: The table is malformed, names a logic row of part B, a value
+            of a part B file that is not written, or a path its record does not
+            hold.
         MissingFact: ``strict`` and the model does not state a value.
     """
     if part not in _FOLDERS:
@@ -1862,29 +2039,47 @@ def generate_records(
     owners: list[Owner] = []
     missing: list[Missing] = []
     values: dict[str, Value] = {}
+    unwritten = (
+        {_split_b(r.value_path)[0] for r in table if r.no_value and not _split_b(r.value_path)[1]}
+        if part == "B"
+        else set()
+    )
     for row in table:
         if row.owner == "logic":
             if part == "B":
                 raise GenerateError(f"{row.value_path}: a part B value has no logic owner")
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "logic"))
+            owners.append(_owner(row, "logic"))
+            continue
+        if row.no_value:
+            owners.append(_owner(row, _NO_VALUE, row.no_value))
+            continue
+        if unwritten and (copy := _split_b(row.value_path)[0]) in unwritten:
+            if row.fact_path:
+                raise GenerateError(
+                    f"{row.value_path}: states a value of {copy}, whose row {copy}# "
+                    "holds no value, so the file is not written"
+                )
+            owners.append(_owner(row, _NO_VALUE, _FILE_NOT_WRITTEN))
             continue
         try:
             values[row.value_path] = _fact_value(model, row.fact_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_owner(row, "missing", str(exc)))
             continue
         # A value copied from a held typed record is ``held``; one a model fact
         # states is ``generated``.
         copied = _record_file(model, row.fact_path.partition("#")[0]) is not None
         status = "held" if copied else "generated"
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_owner(row, status))
     if missing and strict:
         raise MissingFact(missing)
     records: dict[str, Value] = {}
     if part != "B":
         sites: dict[str, list[tuple[str, Value]]] = {}
         for row in table:
+            if row.no_value:
+                continue
             stem, site = _split_c(row.value_path, part)
             sites.setdefault(stem, [])
             if row.value_path in values:
@@ -1927,11 +2122,15 @@ class _ControlRoom:
         }
 
 
-def _control_room(facility: str | Path, facts: str | None) -> _ControlRoom:
+def _control_room(
+    facility: str | Path, facts: str | None, stated: str | None = None
+) -> _ControlRoom:
     """The control-room block from the typed facts file ``facts`` (relative to
     ``facility``; rows ``path``, ``matlab_class``, ``size``, ``value``): a 1x1
     struct of the parts, each value at its value path, in row order, and one owner
-    row per value path, status ``stated``. No ``facts`` gives an empty block.
+    row per value path, status ``stated``. No ``facts`` gives an empty block. The
+    owner rows' fact paths name the file ``stated`` (``facts`` when none is
+    given): the logical path a facility resolves to ``facts``.
     ``mml_generated_load.m`` does not read it: these values are data, stated for the
     branch no generated start-up runs.
 
@@ -1955,7 +2154,7 @@ def _control_room(facility: str | Path, facts: str | None) -> _ControlRoom:
             raise GenerateError(f"{facts}: {path}: {exc}") from exc
         pairs.append((path, value))
         glob = re.sub(r"([*?\[\]])", r"[\1]", path).replace("/", "[/]")
-        owners.append(Owner(path, "ml-only", f"{facts}#path={glob}/value", "stated"))
+        owners.append(Owner(path, "ml-only", f"{stated or facts}#path={glob}/value", "stated"))
     return _ControlRoom(_plain_struct(_tree(pairs)), tuple(owners))
 
 
@@ -1966,19 +2165,23 @@ def _plain_struct(tree: Mapping[str, Any]) -> Struct:
     )
 
 
-def install_files(parts: Sequence[str] = ()) -> dict[str, bytes]:
+def install_files(parts: Sequence[str] = (), *, lattice_loader: bool = False) -> dict[str, bytes]:
     """The MATLAB install files of the package, by their path under ``install/``.
 
     A configuration without part D has the four files of the package folder, byte
     for byte. One with part D has, besides, the write-file step, the load statement
     and an install step that runs the step of the other parts and then the
     write-file step; the step of the other parts is there under a second name, the
-    same bytes from the same package file.
+    same bytes from the same package file. With ``lattice_loader`` (the AD names
+    it), the lattice-only loader is there besides, the package file byte for byte.
     """
     folder = _package_files("osprey_facility.layers.mml").joinpath("matlab", "generated")
     out = {f"{_INSTALL}/{name}": folder.joinpath(name).read_bytes() for name in _INSTALL_FILES}
     if "D" in parts:
         for name, path in _WRITES_FILES.items():
+            out[f"{_INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
+    if lattice_loader:
+        for name, path in _LATTICE_FILES.items():
             out[f"{_INSTALL}/{name}"] = folder.joinpath(*path).read_bytes()
     return dict(sorted(out.items()))
 
@@ -1991,29 +2194,39 @@ def export(
     guard: str | Path | None = None,
     lattice: LatticeHook | None = None,
     control_room_facts: str | None = None,
+    control_room_stated: str | None = None,
 ) -> dict[str, bytes]:
     """Every file of the configuration of the parts ``tables`` names, by path.
 
     Part A writes :meth:`Generated.files` and the control-room block; parts B, C
-    and D :meth:`Records.files`. Every configuration has the install files under
+    and D :meth:`Records.files`. The control-room block is read from
+    ``control_room_facts``; its owner rows state ``control_room_stated`` as their
+    file where it is given. Every configuration has the install files under
     ``install/`` (:func:`install_files`, copied byte for byte from the package; a
     configuration without part D has the files it had before) and ``config.json``, its
     one manifest: the parts written, the install folder and step, the path step,
-    and the control-room block where part A is written. Generation is strict: a
-    missing fact stops it before any file is formed.
+    and the control-room block where part A is written. Where the generated AD names
+    the lattice-only loader (:data:`LATTICE_LOADER`) as its lattice function, the
+    configuration ships it under ``install/`` and the manifest names it
+    (``lattice_loader``); a configuration whose AD names another lattice has the
+    files it had before. Generation is strict: a missing fact stops it before any
+    file is formed.
     """
     files: dict[str, bytes] = {}
     parts = [p for p in ALL_PARTS if p in tables]
+    lattice_loader = False
     for part in parts:
         if part == "A":
             generated = generate(
                 facility, tables[part], form=form, guard=guard, lattice=lattice, strict=True
             )
+            lattice_loader = generated.lattice_loader
             files.update(generated.files())
-            files.update(_control_room(facility, control_room_facts).files())
+            room = _control_room(facility, control_room_facts, control_room_stated)
+            files.update(room.files())
         else:
             files.update(generate_records(facility, tables[part], part, strict=True).files())
-    files.update(install_files(parts))
+    files.update(install_files(parts, lattice_loader=lattice_loader))
     manifest: dict[str, Any] = {
         "schema": 1,
         "parts": parts,
@@ -2023,6 +2236,8 @@ def export(
     }
     if "A" in parts:
         manifest["loader"] = f"{_LOADER}.m"
+        if lattice_loader:
+            manifest["lattice_loader"] = f"{_INSTALL}/{LATTICE_LOADER}.m"
         manifest["control_room"] = {
             "values": _CONTROL_ROOM[0],
             "owners": _CONTROL_ROOM[1],
