@@ -4,7 +4,10 @@ One fixture repo carries every kind of source a key can have: a bundled preset
 reached through ``extends``, the root ``profile.yml``, a host variant, a login
 that takes its own lists and one the deployment shares, an ``osprey set``
 edit, a list several layers union into, a tool server and an artifact-server
-setting. It is built for real, and each render's sources file is read back.
+setting. A roster card pins one person to the ``narrow`` login and that person
+keeps a file under ``users/`` with one approval choice of their own, so the
+build also renders that person. It is built for real, and each render's sources
+file is read back.
 """
 
 from __future__ import annotations
@@ -29,8 +32,14 @@ pytestmark = pytest.mark.slow
 _DENY = "claude_code.permissions.deny"
 _SET_KEY = "archiver.auto_bin_points"
 
-#: The three renders of the fixture build, relative to ``build/``.
-_RENDERS = (".", "fx-narrow", "fx-shared")
+#: The one person with a file of their own, pinned to the ``narrow`` login.
+_PERSON = "alice"
+_PERSON_FILE = f"users/{_PERSON}.yml"
+_CHOICE = "approval.tools.channel_read"
+_PERSON_RENDER = f"fx-{_PERSON}"
+
+#: The four renders of the fixture build, relative to ``build/``.
+_RENDERS = (".", "fx-narrow", "fx-shared", _PERSON_RENDER)
 
 
 def _dump(path: Path, document: dict[str, Any]) -> None:
@@ -63,7 +72,11 @@ def _inputs(repo: Path, *, second: bool) -> None:
             "artifact_server": {"auto_launch": second},
             "config": {
                 _DENY: ["Bash(mv:*)"] if second else ["Bash(rm:*)"],
+                "modules.web_terminals.enabled": True,
+                "modules.web_terminals.image_source": "local",
+                "modules.web_terminals.default_tier": "narrow",
                 "modules.web_terminals.shared": ["shared"],
+                "modules.web_terminals.users": [{"name": _PERSON, "index": 0, "tier": "narrow"}],
                 "system.timezone": "Europe/Berlin" if second else "America/New_York",
             },
         },
@@ -87,6 +100,7 @@ def _inputs(repo: Path, *, second: bool) -> None:
         },
     )
     _dump(repo / "tiers" / "shared.yml", {"name": "Shared Two" if second else "Shared"})
+    _dump(repo / _PERSON_FILE, {"config": {_CHOICE: "skip" if second else "always"}})
     edited = CliRunner().invoke(
         _cli(), ["set", "--repo", str(repo), f"config.{_SET_KEY}={700 if second else 500}"]
     )
@@ -100,7 +114,9 @@ def _cli() -> Any:
 
 
 def _build(repo: Path) -> None:
-    result = run_build(repo, "--skip-lifecycle")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
+        result = run_build(repo, "--skip-lifecycle")
     assert result.exit_code == 0, result.output
 
 
@@ -136,6 +152,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         "profile": repo / "profile.yml",
         "lab": repo / "profiles" / "lab.yml",
         "narrow": repo / "tiers" / "narrow.yml",
+        "person": repo / _PERSON_FILE,
     }
     texts = {name: path.read_text(encoding="utf-8") for name, path in lines.items()}
     _inputs(repo, second=True)
@@ -246,6 +263,38 @@ def test_a_shared_login_names_the_seal_for_what_it_pins(built: dict[str, Any]) -
 
     assert keys["control_system.writes"] == ["derived:login-seal"]
     assert keys["web.config_panel.enabled"] == ["derived:login-seal"]
+
+
+def test_a_person_render_names_their_file_for_what_it_sets(built: dict[str, Any]) -> None:
+    person_line = _first_line(built, "person", _CHOICE)
+    for snapshot in ("first", "changed"):
+        keys = _keys(built[snapshot][_PERSON_RENDER][0])
+        narrow = _keys(built[snapshot]["fx-narrow"][0])
+        leaves = built[snapshot][_PERSON_RENDER][1]
+        assert leaves[_CHOICE] == ("always" if snapshot == "first" else "skip")
+
+        # Every leaf the person file sets names that file, and nothing else.
+        set_here = {
+            key
+            for key, sources in keys.items()
+            if any(source.startswith(_PERSON_FILE) for source in sources)
+        }
+        assert set_here == {_CHOICE}, snapshot
+        assert keys[_CHOICE] == [f"{_PERSON_FILE}:{person_line}"], snapshot
+
+        # Every other leaf reads exactly as the login it is resolved from.
+        others = {key: sources for key, sources in keys.items() if key != _CHOICE}
+        narrow_others = {key: sources for key, sources in narrow.items() if key != _CHOICE}
+        assert others == narrow_others, snapshot
+
+        # No derived label claims a leaf of the person file.
+        claimed = {
+            key: sources
+            for key, sources in keys.items()
+            if any(source.startswith("derived:") and "users/" in source for source in sources)
+        }
+        assert not claimed, claimed
+        assert not any(source.startswith("derived:") for source in keys[_CHOICE])
 
 
 def test_no_changed_or_derived_leaf_is_labelled_default(built: dict[str, Any]) -> None:

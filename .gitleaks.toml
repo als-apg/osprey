@@ -39,3 +39,12 @@ description = "folded input paths in the profile-input fold pin"
 condition = "AND"
 paths = ['''^tests/cli/golden/profile_input_fold\.json$''']
 regexes = ['''^[a-z0-9_-]+(/[a-z0-9_-]+)*/$''']
+
+# The person-layer build pin maps each rendered file to its SHA-256. File names
+# such as epics-channel-access.md make generic-api-key read the hash as a key;
+# only a bare 64-hex hash in that file is exempt.
+[[allowlists]]
+description = "rendered-file hashes in the person-layer build pin"
+condition = "AND"
+paths = ['''^tests/cli/golden/person_layer_baseline\.json$''']
+regexes = ['''^[0-9a-f]{64}$''']
