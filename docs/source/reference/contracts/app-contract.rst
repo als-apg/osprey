@@ -79,11 +79,11 @@ at most one of them.
      - What the container is given
    * - ``containers.<key>.drives_target``
      - The connection to the control system and what an owned write is judged by:
-       the deployment's config with the login-to-tier map, the control tree and the
-       guarded-run directory. Its writes are judged per login.
+       the deployment's config with the login→tier map, the control-context tree and
+       the guarded-run directory. Its writes are judged per login.
    * - ``containers.<key>.reads_target``
      - The connection to the control system and nothing a write needs: the
-       deployment's config, without the login-to-tier map, in a read-only run. Every
+       deployment's config, without the login→tier map, in a read-only run. Every
        write it makes through a connector is refused as ``readonly_run``, whatever
        the tier or switch say. On the compose bridge it reaches a co-deployed
        simulator or stand-in by its service name, and Channel Access through the
