@@ -729,3 +729,196 @@ class TestLoginUrl:
 
         assert result.exit_code != 0
         assert "fqdn" in (result.stdout + result.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Person files: ``users/<name>.yml`` beside ``profile.yml``
+# ---------------------------------------------------------------------------
+
+#: The rendered catalog entry the last build made for alice's person file.
+_ALICE_PERSON_RENDER = (
+    "    renders:\n"
+    "      alice:\n"
+    "        kind: person\n"
+    "        project: demo-project-alice\n"
+    "        project_path: build/demo-project-alice\n"
+    "        tier: readonly\n"
+)
+
+
+def _with_alice_person_render(rendered: str) -> str:
+    assert "\n    users:\n" in rendered
+    return rendered.replace("\n    users:\n", "\n" + _ALICE_PERSON_RENDER + "    users:\n", 1)
+
+
+def _write_person_file(root: Path, name: str) -> Path:
+    path = root / "users" / f"{name}.yml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("config:\n  web.theme: dark\n", encoding="utf-8")
+    return path
+
+
+def _list_json(runner) -> dict:
+    import json
+
+    result = runner.invoke(users, ["list", "--json"])
+    assert result.exit_code == 0, result.output
+    return json.loads(result.stdout)
+
+
+class TestListMarksPersonFiles:
+    """`osprey users list` marks exactly the people who have a person file."""
+
+    def test_only_people_with_a_file_are_marked(self, runner, tmp_path, monkeypatch):
+        root = _make_repo(tmp_path, _with_alice_person_render(RENDERED_CONFIG))
+        monkeypatch.chdir(root)
+        _write_person_file(root, "alice")
+
+        document = _list_json(runner)
+
+        cards = {card["name"]: card for card in document["cards"]}
+        assert cards["alice"]["own_file"] == "users/alice.yml"
+        assert cards["bob"]["own_file"] is None
+        assert document["own_files_not_built"] == []
+
+        result = runner.invoke(users, ["list"])
+        assert result.exit_code == 0, result.output
+        rows = {line.split()[0]: line for line in result.output.splitlines() if line.strip()}
+        assert "users/alice.yml" in rows["alice"]
+        assert "users/" not in rows["bob"]
+        assert "not built yet" not in result.output
+
+    @pytest.mark.usefixtures("repo_root")
+    def test_a_repo_without_person_files_marks_nobody(self, runner):
+        document = _list_json(runner)
+
+        assert all(card["own_file"] is None for card in document["cards"])
+        assert document["own_files_not_built"] == []
+
+    def test_a_file_the_last_build_did_not_render_is_not_built_yet(self, runner, repo_root):
+        _write_person_file(repo_root, "bob")
+
+        document = _list_json(runner)
+        cards = {card["name"]: card for card in document["cards"]}
+        assert cards["bob"]["own_file"] == "users/bob.yml"
+        assert document["own_files_not_built"] == ["bob"]
+
+        result = runner.invoke(users, ["list"])
+        bob_row = next(
+            line for line in result.output.splitlines() if line.strip().startswith("bob")
+        )
+        assert "users/bob.yml (not built yet)" in bob_row
+        assert "osprey build" in result.output
+
+    def test_a_built_file_that_is_gone_is_not_built_yet(self, runner, tmp_path, monkeypatch):
+        """The catalog still renders alice's file, but the file was deleted."""
+        root = _make_repo(tmp_path, _with_alice_person_render(RENDERED_CONFIG))
+        monkeypatch.chdir(root)
+
+        document = _list_json(runner)
+        cards = {card["name"]: card for card in document["cards"]}
+        assert cards["alice"]["own_file"] is None
+        assert document["own_files_not_built"] == ["alice"]
+
+        result = runner.invoke(users, ["list"])
+        footer = [line for line in result.output.splitlines() if "not built yet" in line]
+        assert footer and "alice" in footer[0]
+        assert "users/" not in next(
+            line for line in result.output.splitlines() if line.strip().startswith("alice")
+        )
+
+
+class TestRemoveDeletesThePersonFile:
+    """`osprey users remove` takes the person file with the roster entry."""
+
+    def test_removal_deletes_the_file(self, runner, repo_root, stub_engines):
+        path = _write_person_file(repo_root, "alice")
+        bob = _write_person_file(repo_root, "bob")
+
+        result = runner.invoke(users, ["remove", "alice", "--yes"])
+
+        assert result.exit_code == 0, result.output
+        assert not path.exists()
+        assert bob.is_file()
+        assert "users/alice.yml" in result.output
+        assert len(stub_engines["decommission_user"]) == 1
+
+    def test_resuming_a_half_done_removal_deletes_the_file(self, runner, tmp_path, monkeypatch):
+        root = _make_repo(tmp_path, RENDERED_CONFIG_ALICE_ONLY)
+        monkeypatch.chdir(root)
+        path = _write_person_file(root, "bob")
+
+        result = runner.invoke(users, ["remove", "bob", "--yes"])
+
+        assert result.exit_code == 0, result.output
+        assert not path.exists()
+
+    def test_a_dangling_file_is_deleted_without_the_engine(self, runner, repo_root, stub_engines):
+        """carol is on neither roster: only her file is left, and it alone goes."""
+        path = _write_person_file(repo_root, "carol")
+        profile_before = (repo_root / "profile.yml").read_text(encoding="utf-8")
+
+        result = runner.invoke(users, ["remove", "carol"])
+
+        assert result.exit_code == 0, result.output
+        assert not path.exists()
+        assert "users/carol.yml" in result.output
+        assert stub_engines["decommission_user"] == []
+        assert (repo_root / "profile.yml").read_text(encoding="utf-8") == profile_before
+
+    @pytest.mark.usefixtures("repo_root")
+    def test_no_file_and_no_roster_entry_still_reaches_the_engine(self, runner, stub_engines):
+        runner.invoke(users, ["remove", "carol", "--yes"])
+
+        assert len(stub_engines["decommission_user"]) == 1
+
+    @pytest.mark.usefixtures("stub_engines")
+    def test_a_re_added_user_does_not_inherit_the_old_file(self, runner, repo_root):
+        _write_person_file(repo_root, "alice")
+        runner.invoke(users, ["remove", "alice", "--yes"])
+
+        (repo_root / "profile.yml").write_text(PROFILE_WITH_ROSTER, encoding="utf-8")
+
+        assert not (repo_root / "users" / "alice.yml").exists()
+        document = _list_json(runner)
+        cards = {card["name"]: card for card in document["cards"]}
+        assert cards["alice"]["own_file"] is None
+
+    @pytest.mark.usefixtures("stub_engines")
+    def test_a_failed_profile_write_keeps_the_file(self, runner, repo_root, monkeypatch):
+        from osprey.cli import users_cmd
+
+        path = _write_person_file(repo_root, "alice")
+
+        def _fail(*_args, **_kwargs):
+            raise OSError("read-only file system")
+
+        monkeypatch.setattr(users_cmd, "_drop_user_from_profile_roster", _fail)
+
+        result = runner.invoke(users, ["remove", "alice", "--yes"])
+
+        assert result.exit_code != 0
+        assert path.is_file()
+
+    @pytest.mark.usefixtures("stub_engines")
+    def test_a_declined_engine_keeps_the_file(self, runner, repo_root, monkeypatch):
+        path = _write_person_file(repo_root, "alice")
+
+        def _refuse(*_args, **_kwargs):
+            raise RuntimeError("declined")
+
+        monkeypatch.setattr(lifecycle, "decommission_user", _refuse)
+
+        result = runner.invoke(users, ["remove", "alice"])
+
+        assert result.exit_code != 0
+        assert path.is_file()
+
+    @pytest.mark.usefixtures("stub_engines")
+    def test_a_name_that_is_not_a_plain_file_name_touches_nothing(self, runner, repo_root):
+        """`../profile` must never resolve to `profile.yml`."""
+        (repo_root / "users").mkdir()
+
+        runner.invoke(users, ["remove", "../profile", "--yes"])
+
+        assert (repo_root / "profile.yml").is_file()
