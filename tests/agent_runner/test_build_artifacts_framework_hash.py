@@ -9,10 +9,8 @@ moved formula would report false drift on every existing claim.
 from __future__ import annotations
 
 import hashlib
-import json
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import jinja2
 import pytest
@@ -21,9 +19,9 @@ from osprey.agent_runner.build_artifacts.catalog import BuildArtifact, BuildArti
 from osprey.agent_runner.build_artifacts.ownership import (
     framework_template_hash,
     sha256_directory,
-    update_manifest_add_user_owned,
 )
-from osprey.build.manifest import MANIFEST_FILENAME, sha256_file
+from osprey.build.manifest import sha256_file
+from osprey.cli.templates.manifest import build_user_owned_manifest
 
 
 def _env(templates: Path, **kwargs) -> jinja2.Environment:
@@ -133,7 +131,7 @@ def test_unrenderable_template_is_none_and_leaves_no_temp_file(
         ("services/postgresql", None),
     ],
 )
-def test_claim_records_the_unified_hash(tmp_path: Path, name: str, stub: str | None) -> None:
+def test_the_manifest_records_the_unified_hash(tmp_path: Path, name: str, stub: str | None) -> None:
     artifact = BuildArtifactCatalog.default().get(name)
     assert artifact is not None
     templates = tmp_path / "templates"
@@ -144,18 +142,12 @@ def test_claim_records_the_unified_hash(tmp_path: Path, name: str, stub: str | N
     else:
         _write(source, stub)
     env = _env(templates)
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / MANIFEST_FILENAME).write_text(json.dumps({}), encoding="utf-8")
 
-    update_manifest_add_user_owned(
-        project, SimpleNamespace(template_root=templates, jinja_env=env), {}, name
-    )
+    user_owned = build_user_owned_manifest(templates, env, tmp_path, {"user_owned": [name]})
 
-    manifest = json.loads((project / MANIFEST_FILENAME).read_text(encoding="utf-8"))
-    expected = framework_template_hash(templates, artifact, env, {})
+    expected = framework_template_hash(templates, artifact, env, {"user_owned": [name]})
     assert expected is not None
-    assert manifest["user_owned"][name]["framework_hash"] == expected
+    assert user_owned[name]["framework_hash"] == expected
 
 
 def test_every_context_free_catalog_artifact_hashes_the_packaged_template() -> None:

@@ -356,8 +356,8 @@ def test_streamed_markdown_renders_in_chat_card(tmp_path, chromium_browser):
     code block with its content intact — rather than the ``textContent`` fallback
     the renderer degrades to when the vendored libraries are missing. The fenced
     block also guards the chat-isolated Marked instance: it must render code
-    bodies even though the scaffold gallery reconfigures the shared ``marked``
-    singleton on the same page.
+    bodies whatever another page script does to the shared ``marked``
+    singleton.
     """
     with live_chat_server(tmp_path) as (base_url, _app):
         PLANS["show me markup"] = [

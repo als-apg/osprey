@@ -532,13 +532,6 @@ async def get_panels(request: Request):
     # An app whose state carries no flag has refused the surface, as the
     # routes behind it do, so absence reads as False.
     config_panel_enabled = bool(getattr(request.app.state, "config_panel_enabled", False))
-    # Whether the scaffold gallery's write surface is live
-    # (web.scaffold_gallery.write_enabled). `false` means every write/delete
-    # verb under /api/scaffold answers 403, so the browser must stop painting
-    # the create/claim/save/delete/register controls that reach for them; the
-    # gallery reads this flag to do that (static/js/scaffold/write-gate.js).
-    # Absent reads as False, as the routes' own gate does.
-    scaffold_write_enabled = bool(getattr(request.app.state, "scaffold_write_enabled", False))
     if not config_panel_enabled:
         # Belt and braces for the id itself. ``config`` is not a built-in panel
         # (it is a drawer tab, not a dock tile), so nothing puts it in these
@@ -613,9 +606,8 @@ async def get_panels(request: Request):
         "feedback_deployment": feedback_deployment,
         "feedback_escalation_url": feedback_escalation_url,
         "config_panel_enabled": config_panel_enabled,
-        "scaffold_write_enabled": scaffold_write_enabled,
-        # The config file that exists but could not be read, which closed both
-        # gates above; the browser names the file from this key and invents nothing.
+        # The config file that exists but could not be read, which closed the
+        # gate above; the browser names the file from this key and invents nothing.
         "config_unreadable_path": (
             str(p) if (p := getattr(request.app.state, "config_unreadable_path", None)) else None
         ),

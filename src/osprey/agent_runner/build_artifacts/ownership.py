@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import json
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.agent_runner.build_artifacts.catalog import BuildArtifact, BuildArtifactCatalog
+from osprey.agent_runner.build_artifacts.catalog import BuildArtifact
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -133,46 +132,6 @@ def framework_template_hash(
                 tmp_path.unlink(missing_ok=True)
     except Exception:
         return None
-
-
-def update_manifest_add_user_owned(
-    project_dir: Path,
-    manager,
-    ctx: dict,
-    name: str,
-) -> None:
-    """Add a user_owned entry to .osprey-manifest.json."""
-    from osprey.build.manifest import MANIFEST_FILENAME
-
-    manifest_path = project_dir / MANIFEST_FILENAME
-    if not manifest_path.exists():
-        return
-
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return
-
-    if "user_owned" not in manifest:
-        manifest["user_owned"] = {}
-
-    artifact = BuildArtifactCatalog.default().get(name)
-    framework_hash = (
-        framework_template_hash(manager.template_root, artifact, manager.jinja_env, ctx)
-        if artifact
-        else None
-    )
-
-    entry: dict[str, Any] = {
-        "claimed_at": datetime.now(UTC).isoformat(),
-    }
-    if framework_hash:
-        entry["framework_hash"] = framework_hash
-
-    manifest["user_owned"][name] = entry
-
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2, sort_keys=False)
 
 
 def update_manifest_remove_user_owned(project_dir: Path, name: str) -> None:
