@@ -1,36 +1,34 @@
-.. _how-to-proposals:
+.. _how-to-screen-by-chat:
 
-=========
-Proposals
-=========
+======================
+Build a Screen by Chat
+======================
 
-A screen a person builds by chatting stays in their own drafts until it is put
-in the deployment's shared screen library. Where that library lives in a
-repository and changes to it are reviewed on a forge, the proposals app makes
-the hand-over one request in the chat: the agent opens a merge request (GitLab)
-or a pull request (GitHub) for the draft, and a maintainer reviews and merges
-it there. Nothing reaches the library without that review, and the app writes
-nothing to the control system, so a read-only login may propose too.
+You do not need to know a screen editor to get a screen of your own. Say what
+you want to see, and the agent finds the channels, builds a CANOPY screen and
+shows it to you in the Screens tab, reading the machine. When it is worth
+keeping for everyone, ask the agent to share it: a maintainer reviews it and
+adds it to the deployment's screen library.
 
-It ships with OSPREY and is off by default. The other way to share a screen,
-``request_push`` with a review on the host, is described in
-:doc:`/how-to/web-terminal/canopy-library` and stays as it is.
+Building works on every login that shows the Screens tab. Sharing by chat is
+one bundled app, ``proposals``, which is off by default; `Set up sharing`_
+turns it on.
 
 .. raw:: html
 
    <div class="osprey-demo">
      <video id="panel-proposal-demo" preload="metadata" muted loop playsinline controls
             poster="../../_static/demo/panel-proposal-light-poster.jpg"
-            aria-label="Demo video of a screen built by chat and proposed for the library"
+            aria-label="Demo video of a screen built by chat and shared for the library"
             aria-describedby="panel-proposal-demo-note">
        <source src="../../_static/demo/panel-proposal-light.mp4" type="video/mp4">
        <img src="../../_static/demo/panel-proposal-light-poster.jpg"
             alt="The Screens tab showing the built screen, its row under Drafts marked in review, beside the chat that proposed it.">
      </video>
      <p class="osprey-demo-note" id="panel-proposal-demo-note">
-       The operator asks for a screen and for it to be proposed. Draft edits are allowed once
+       The operator asks for a screen and for it to be shared with everyone. Draft edits are allowed once
        for the session, and the new draft is opened from the Drafts section of the Screens
-       tab. The proposal itself asks again, and the draft's row then says it is in review and
+       tab. Sharing asks again, and the draft's row then says it is in review and
        where in the library it will go. One unedited session; the agent's working time is sped up (marked
        ⏩&nbsp;with its factor), and the clock in the corner shows the real elapsed time. The
        forge in the recording is a stand-in that runs beside the recorder and speaks GitLab's
@@ -46,27 +44,49 @@ It ships with OSPREY and is off by default. The other way to share a screen,
    </div>
    <script src="../../_static/js/doc-video.js"></script>
 
-What the person sees
-====================
+Ask for a screen
+================
 
-The person asks the agent to propose a draft. The agent's ``propose_panel``
-tool asks them before every call, on every login, and answers with the address
-of the request.
+Describe the screen in your own words, as in the recording: *build a screen
+named beam-status with two large readouts, the storage ring beam current and
+the beam lifetime*. Name the things, not the channel addresses; the agent
+looks those up.
 
-From then on the draft's row in the *Drafts* section of the Screens tab reads
-*In review*, with where the screen goes in the library as the menu will show
-it (``Panels › diagnostics``) and a link to the request (``!41`` on GitLab,
-``#41`` on GitHub). The mark goes when the request is merged or closed. A
-draft with no open request says to ask the agent to propose it, or that the
-forge is not set up or not answering. The app has no tab of its own: the
-draft's row is the one place a person sees it.
+The first time the agent edits your drafts it asks, and you can allow draft
+edits for the rest of the chat session. The new screen then appears under
+*Drafts* at the top of the Screens tab's sidebar. Open it there and watch: the
+agent checks the screen, looks at it in the light and the dark theme, and
+fixes what does not fit. Ask for changes the same way, in plain words.
 
-A draft is marked by the proposals made from the draft store it is in. A
-personal login has a store of its own and sees its own proposals; a shared
-login has one store, so everyone who opens it sees every proposal made there.
+A draft stays a draft, in the drafts of the login you built it on, until you
+share it.
 
-What a proposal holds
-=====================
+Share it with everyone
+======================
+
+Ask the agent to share the draft, and say where it belongs (*propose it for
+the library under diagnostics*). The agent asks you before it sends anything,
+on every login, and answers with the address of the review request: a merge
+request on GitLab or a pull request on GitHub, in the repository that holds
+the library. Nothing reaches the library until a maintainer merges it there,
+and sharing writes nothing to the control system, so a read-only login may
+share too.
+
+From then on the draft's row under *Drafts* reads *In review*, with where the
+screen goes in the library as the menu will show it (``Panels › diagnostics``)
+and a link to the request (``!41`` on GitLab, ``#41`` on GitHub). The mark
+goes when the request is merged or closed. A draft with no open request says
+to ask the agent to propose it, or that the forge is not set up or not
+answering.
+
+A personal login has drafts of its own and shows its own requests; a shared
+login has one set of drafts, so everyone who opens it sees every request made
+there. The other way to share a screen, ``request_push`` with a review on the
+host, is described in :doc:`/how-to/web-terminal/canopy-library` and stays as
+it is.
+
+What a shared request holds
+===========================
 
 One request holds:
 
@@ -82,8 +102,10 @@ One request holds:
   proposed screens and a subgroup for the area, so the merged screen is in the
   viewer's menu. A library without that file gets none.
 
-Turn it on
-==========
+Set up sharing
+==============
+
+This part is for whoever runs the deployment.
 
 .. code-block:: bash
 
@@ -152,11 +174,11 @@ no forge configured each draft's row in the Screens tab says so,
 ``propose_panel`` fails with the reason, and the rest of the deployment is
 unaffected.
 
-The Panel Builder login
-=======================
+A login for building screens
+============================
 
 Every login that shows the Screens tab can build a screen and, with this app
-selected, propose it. A deployment that wants one place for the job adds a
+selected, share it. A deployment that wants one place for the job adds a
 shared login for it: a chat beside the Screens tab with the CANOPY skills and
 nothing that moves the machine. Save this as ``tiers/panels.yml``:
 
@@ -200,8 +222,8 @@ call there; on a personal login the person can allow them once for the chat
 session. A button or slider on a screen built on this login is refused like
 every write on it. Try a screen that writes on a login whose tier may.
 
-Review a proposal
-=================
+Review a shared screen
+======================
 
 The request is the review. Its description is written for the reviewer; text
 that comes from the draft or the chat stands in code spans and fenced blocks

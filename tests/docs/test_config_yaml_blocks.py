@@ -186,7 +186,7 @@ _EXAMPLE_NAME = "an example name the reader picks; the manifest cannot list a re
 _CANOPY_TOOL = "a CANOPY draft tool; the manifest lists no panel's tools by name"
 _UNDECLARED: dict[tuple[str, str], str] = {
     **{
-        ("how-to/apps/proposals.rst", f"approval.tools.{tool}"): _CANOPY_TOOL
+        ("how-to/apps/build-a-screen-by-chat.rst", f"approval.tools.{tool}"): _CANOPY_TOOL
         for tool in ("new_screen", "add_node", "patch_node", "remove_node", "convert_legacy")
     },
     ("how-to/control-systems/phoebus-bridge.rst", "claude_code.servers.phoebus2.extends"): (

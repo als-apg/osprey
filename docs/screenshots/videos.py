@@ -170,7 +170,7 @@ VIDEOS: tuple[DocVideo, ...] = (
         storyboard=PROPOSAL,
         # The operator chat beside the Screens tab, whose Drafts section starts empty.
         layout=Layout(surface="chat", active="canopy", tiles=("canopy",)),
-        pages=("how-to/apps/proposals.rst",),
+        pages=("how-to/apps/build-a-screen-by-chat.rst",),
         poster_step="result",
         window_s=(40.0, 90.0),
         init_sets=video_proposal.INIT_SETS,

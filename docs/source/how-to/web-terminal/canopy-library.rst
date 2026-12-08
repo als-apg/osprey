@@ -71,8 +71,8 @@ Accept a screen a user shared
 -----------------------------
 
 This section is the review on the host. A deployment that reviews changes to
-its library as merge requests or pull requests can use the bundled
-:doc:`proposals app </how-to/apps/proposals>` instead: the agent opens the
+its library as merge requests or pull requests can let users share by chat
+instead (:doc:`/how-to/apps/build-a-screen-by-chat`): the agent opens the
 request for the draft, and the review happens on the forge.
 
 A user asks the agent to share a screen. The agent's ``request_push`` files a
