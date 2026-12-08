@@ -625,3 +625,91 @@ def test_a_single_refusal_carries_one_violation() -> None:
     err = _refusal(_with("panel.colour", 1))
     assert len(err.violations) == 1
     assert err.violations[0].field == err.field == "panel.colour"
+
+
+# --- door only, and the Screens sidebar ----------------------------------------
+
+
+def test_a_panel_is_offered_and_adds_no_section_by_default() -> None:
+    panel = parse_manifest(FULL, app="knob-demo").panel
+    assert panel is not None
+    assert panel.door_only is False
+    assert panel.screens_sections == []
+
+
+def test_a_panel_may_be_door_only_and_add_sections_to_the_screens_sidebar() -> None:
+    sections = [
+        {"id": "knobs", "label": "Knobs", "path": "/sections/knobs"},
+        {"id": "k2", "label": "x" * 40, "path": "/a/b.json"},
+    ]
+    data = _with("panel.screens_sections", sections, _with("panel.door_only", True))
+    panel = parse_manifest(data, app="knob-demo").panel
+    assert panel is not None
+    assert panel.door_only is True
+    assert [section.model_dump(exclude_none=True) for section in panel.screens_sections] == sections
+
+
+def test_a_section_may_annotate_the_viewers_drafts_and_nothing_else() -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/drafts"}
+    panel = parse_manifest(_with("panel.screens_sections", [section]), app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates is None
+    data = _with("panel.screens_sections", [section | {"annotates": "drafts"}])
+    panel = parse_manifest(data, app="knob-demo").panel
+    assert panel is not None and panel.screens_sections[0].annotates == "drafts"
+    for bad in ("library", "Drafts", "", True, ["drafts"]):
+        err = _refusal(_with("panel.screens_sections", [section | {"annotates": bad}]))
+        assert err.field == "panel.screens_sections.0.annotates"
+    without_label = {"id": "knobs", "path": "/sections/drafts", "annotates": "drafts"}
+    err = _refusal(_with("panel.screens_sections", [without_label]))
+    assert err.field == "panel.screens_sections.0.label"
+
+
+def test_door_only_is_a_boolean() -> None:
+    err = _refusal(_with("panel.door_only", "yes"))
+    assert err.field == "panel.door_only"
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("id", "Knobs"),
+        ("id", "-knobs"),
+        ("id", "k" * 33),
+        ("id", ""),
+        ("label", ""),
+        ("label", "x" * 41),
+        ("path", "sections/knobs"),
+        ("path", "//example.org/knobs"),
+        ("path", "/sections//knobs"),
+        ("path", "/sections/knobs/"),
+        ("path", "/sections\\knobs"),
+        ("path", "/sections/../knobs"),
+        ("path", "/sections/knobs?all=1"),
+        ("path", "/sections/knobs#top"),
+        ("path", "/panel/knob-demo/sections"),
+        ("path", "/"),
+    ],
+)
+def test_a_section_the_viewer_would_refuse_is_refused(key: str, bad: str) -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/knobs"} | {key: bad}
+    err = _refusal(_with("panel.screens_sections", [section]))
+    assert err.field == f"panel.screens_sections.0.{key}"
+
+
+def test_a_section_takes_no_other_key() -> None:
+    section = {"id": "knobs", "label": "Knobs", "path": "/sections/knobs", "url": "/x"}
+    err = _refusal(_with("panel.screens_sections", [section]))
+    assert err.field == "panel.screens_sections.0.url"
+
+
+def test_a_panel_names_each_section_id_once_and_at_most_eight() -> None:
+    def section(n: int) -> dict[str, str]:
+        return {"id": f"s{n}", "label": f"S{n}", "path": f"/sections/s{n}"}
+
+    twice = _refusal(_with("panel.screens_sections", [section(1), section(1)]))
+    assert twice.rule == "screens_sections_distinct"
+    assert parse_manifest(
+        _with("panel.screens_sections", [section(n) for n in range(8)]), app="knob-demo"
+    )
+    nine = _refusal(_with("panel.screens_sections", [section(n) for n in range(9)]))
+    assert nine.field == "panel.screens_sections"

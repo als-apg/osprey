@@ -320,6 +320,17 @@ def caller_opens_panel(scope: Request | WebSocket, panel: dict) -> bool:
     return any(matches)
 
 
+def panel_offered(panel: dict) -> bool:
+    """Whether *panel* is offered as a panel at all.
+
+    A ``door_only`` application panel is proxied at ``/panel/<id>/`` for its
+    application's tools and its Screens sections, and is otherwise no panel of
+    this terminal: no sidebar row, no panel menu entry, no dock tile, and no
+    id an arrangement may name.
+    """
+    return not panel.get("doorOnly")
+
+
 def _panel_unavailable(panel_id: str) -> Response:
     """The answer for a panel id this terminal does not serve to the caller."""
     return Response(content=f"Panel '{panel_id}' is not available", status_code=404)

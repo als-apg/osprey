@@ -965,8 +965,14 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
     # terminal out of every application panel.
     operator_secret = _deployment_operator_secret(project_dir) or mint_secret()
     config_dir = _isolated_claude_config(project_dir)
+    # An application's tool server is the package in its apps/<name>/ folder. The
+    # terminal images install it; this terminal runs on the host, where the
+    # session's `python -m <package>.tools` finds it on PYTHONPATH or not at all.
+    apps = sorted(path for path in (project_dir / "apps").glob("*") if path.is_dir())
+    python_path = [*map(str, apps), *filter(None, [os.environ.get("PYTHONPATH")])]
     child_env = {
         **os.environ,
+        "PYTHONPATH": os.pathsep.join(python_path),
         OPERATOR_SECRET_ENV: operator_secret,
         WEB_TOUR_ENV: "never",
         "CLAUDE_CONFIG_DIR": str(config_dir),

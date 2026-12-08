@@ -437,9 +437,9 @@ def app_served(app_config: dict) -> dict[str, roster.ServedRender]:
     return renders
 
 
-def test_the_shipped_preset_runs_no_application(stack: Path, config: dict) -> None:
-    assert not (stack / "apps").exists()
-    assert not config.get("apps")
+def test_the_shipped_preset_runs_only_the_bundled_panel_builder(stack: Path, config: dict) -> None:
+    assert [entry.name for entry in (stack / "apps").iterdir()] == ["panel-builder"]
+    assert list(config["apps"]) == ["panel-builder"]
 
 
 def test_the_example_runs_on_the_bridge_against_the_simulator(

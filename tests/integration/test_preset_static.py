@@ -378,12 +378,13 @@ def _shipped_apps() -> set[str]:
 def test_every_listed_application_ships_beside_the_preset() -> None:
     """A preset's ``apps:`` block names only applications the package carries.
 
-    The lattice panel ships with OSPREY and no preset turns it on.
+    The lattice panel and the panel-builder app ship with OSPREY. The demo
+    preset turns panel-builder on and no preset turns lattice on.
     """
     shipped = _shipped_apps()
-    listed = {name for preset in _all_presets() for name in preset_apps(preset)}
-    assert shipped == {"lattice"}
-    assert listed == set()
+    listed = {preset: set(preset_apps(preset)) for preset in _all_presets()}
+    assert shipped == {"lattice", "panel-builder"}
+    assert listed == {"demo": {"panel-builder"}, "hello-world": set()}
 
 
 @pytest.mark.parametrize("layer", _all_layers())

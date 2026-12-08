@@ -379,6 +379,12 @@ panel:
   agent_routes:               # what the tools may call; non-GET = write route
     - [GET, /api/state]
     - [POST, /api/write]
+  door_only: true             # optional; served at /panel/<name>/ but no tab and no menu entry
+  screens_sections:           # optional, up to 8; lists the backend answers, drawn in the Screens tab
+    - id: <id>                # unique across the deployment's apps
+      label: <section heading>
+      path: /sections/<id>    # a GET on the container, fetched through the door
+      annotates: drafts       # optional; marks rows of the viewer's Drafts instead of a section
 tools:
   module: <package>.tools
   read: [<tool>, ...]

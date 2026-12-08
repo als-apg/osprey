@@ -15,8 +15,8 @@ What "the same" means
 ---------------------
 A **cell** is one ``(preset, channel_finder_mode)`` pair, listed in
 ``cells.json``. Per cell the CLI is invoked exactly as the freeze invoked it —
-same verbs, same ``--set channel_finder_mode=``, same fixed project name, same
-``*_API_KEY``-stripped environment — but with no baseline export and no
+same verbs, same ``--set apps={}`` and ``--set channel_finder_mode=``, same
+fixed project name, same ``*_API_KEY``-stripped environment — but with no baseline export and no
 ``PYTHONPATH`` shadowing, so it renders through whatever is checked out. The
 captured documents are masked by :func:`freeze.mask_document`, which is imported
 rather than re-implemented: the fixture and the assertion cannot drift into
@@ -97,6 +97,7 @@ import yaml
 from tests.fixtures.explicit_config.freeze import (
     FIXTURE_ROOT,
     LOGIN_TIERS_FILE,
+    NO_APPLICATION_EDIT,
     PROJECT_NAME,
     STAGED_DIR,
     UNSET_MODE_DIR,
@@ -605,6 +606,7 @@ class CellRenderer:
         env = _cli_env([])
 
         init_args = ["init", PROJECT_NAME, "--preset", cell.preset, "--no-git"]
+        init_args += ["--set", NO_APPLICATION_EDIT]
         if cell.mode is not None:
             init_args += ["--set", f"channel_finder_mode={cell.mode}"]
         result = _run_cli(init_args, cwd=scratch, env=env)
