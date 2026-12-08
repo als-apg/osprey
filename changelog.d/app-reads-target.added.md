@@ -1,0 +1,1 @@
+An application container can declare `reads_target: true` in its `app.yml`: it reaches the control system to read and runs read-only, so every write it makes through a connector is refused. The bundled Lattice application declares it.

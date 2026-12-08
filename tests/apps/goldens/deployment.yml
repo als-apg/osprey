@@ -12,6 +12,7 @@ services:
     env: []
     state: var/corrector-trim
     drives_target: true
+    reads_target: false
     control_identity: false
     audit_identity: corrector-trim
     config_file: ./services/corrector-trim/app-config.yml

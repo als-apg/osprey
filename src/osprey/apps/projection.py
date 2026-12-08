@@ -199,6 +199,7 @@ def _project_container(
     if container.corpora:
         block["corpora"] = list(container.corpora)
     block["drives_target"] = container.drives_target
+    block["reads_target"] = container.reads_target
     block["control_identity"] = container.control_identity
     block["audit_identity"] = manifest.audit_identity
     block["config_file"] = f"./services/{key}/{APP_CONFIG_FILE}"

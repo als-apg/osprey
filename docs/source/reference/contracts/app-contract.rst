@@ -64,6 +64,33 @@ Not promised:
 - the template context of a container's compose fragment;
 - underscore-led modules.
 
+Container roles
+===============
+
+A container states what it does to the control system with one of two keys of
+``app.yml``. Each is false by default, needs ``runtime: osprey``, and a container sets
+at most one of them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - What the container is given
+   * - ``containers.<key>.drives_target``
+     - The connection to the control system and what an owned write is judged by:
+       the deployment's config with the login-to-tier map, the control tree and the
+       guarded-run directory. Its writes are judged per login.
+   * - ``containers.<key>.reads_target``
+     - The connection to the control system and nothing a write needs: the
+       deployment's config, without the login-to-tier map, in a read-only run. Every
+       write it makes through a connector is refused as ``readonly_run``, whatever
+       the tier or switch say. On the compose bridge it reaches a co-deployed
+       simulator or stand-in by its service name, and Channel Access through the
+       target's name server; when none can be derived it starts without one.
+
+A container that sets neither is not connected to the control system.
+
 The bump rule
 =============
 
