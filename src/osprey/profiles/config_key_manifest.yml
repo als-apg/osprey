@@ -193,8 +193,6 @@
 #   runtime_write true when the running deployment writes beneath the path
 #                 the key names; see PROTECTION;
 #   derived_from  the phrase naming what the build derives the key from;
-#   form_control  true when the Config form takes the key's control from
-#                 its `type` rather than from its current value.
 #
 # Labels and meanings are page copy: OSPREY words in an engineering register,
 # one fact per sentence — never an assistant product's own names, a file
@@ -1146,10 +1144,10 @@ keys:
       facility-run RE Manager. Its leaves are the injector's, listed below.
     default: null
   services.bluesky.external.zmq_control_addr: {rendered: false, evidence: 'QSERVER_ZMQ_CONTROL_ADDRESS: "\{\{ external\.zmq_control_addr', default: no-fallback, default_note: required whenever the external block is written}
-  services.bluesky.external.zmq_public_key_env: {rendered: false, evidence: 'external\.zmq_public_key_env ~', default: null}
+  services.bluesky.external.zmq_public_key_env: {secret: true, rendered: false, evidence: 'external\.zmq_public_key_env ~', default: null}
   services.bluesky.external.insecure_plaintext: {rendered: false, evidence: 'external_block\["insecure_plaintext"\]', default: false}
   services.bluesky.external.tiled_uri: {rendered: false, evidence: 'BLUESKY_TILED_URI: "\{\{ external\.tiled_uri', default: null}
-  services.bluesky.external.tiled_api_key_env: {rendered: false, evidence: 'external\.tiled_api_key_env \}\}', default: null}
+  services.bluesky.external.tiled_api_key_env: {secret: true, rendered: false, evidence: 'external\.tiled_api_key_env \}\}', default: null}
   services.bluesky.external.parameter_schema_mounts: {rendered: false, evidence: 'for m in external\.parameter_schema_mounts', default: [], path: protect}
   services.bluesky.external.parameter_schemas_env: {rendered: false, evidence: 'external\.parameter_schemas_env \}\}', default: null, path: {exempt: 'not-a-path (the container variable the schema mounts are announced in)'}}
   services.bluesky.env: {rendered: false, data-map: true, evidence: 'hostenv\.passthrough\(services\.bluesky\)', default: []}
@@ -1252,9 +1250,8 @@ keys:
       by the dispatch injector from the profile's `dispatch.tier`, and only
       when that is set; never an image string. demo sets
       `dispatch.tier`, so its deploying render carries the key. A tier that lifts a base deny
-      or enables `web.config_panel.enabled`,
-      `web.scaffold_gallery.write_enabled` or `web.terminal` is refused at build, because a
-      headless run has no approver. Unset means the workers run the
+      or enables `web.config_panel.enabled` or `web.terminal` is refused at
+      build, because a headless run has no approver. Unset means the workers run the
       deployment's own render.
     default: null
   services.mongodb: {evidence: 'hostenv\.passthrough\(services\.mongodb\)', default: null}
@@ -1318,7 +1315,7 @@ keys:
   services.<app-container>.env: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.health: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.image: {covered-by: services.<app-container>, default: n/a}
-  services.<app-container>.launch_token_env: {covered-by: services.<app-container>, default: n/a}
+  services.<app-container>.launch_token_env: {secret: true, covered-by: services.<app-container>, default: n/a}
   services.<app-container>.mounts: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'already-confined (bound read-only into the app container; a source exposing a protected path is refused at deploy)'}}
   services.<app-container>.network: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.path: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'derived-not-statable (its source, apps/, is protected)'}}
@@ -1353,7 +1350,7 @@ keys:
   web.panels.<app-panel>.help: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.help; the guard's fixture application declares none"}
   web.panels.<app-panel>.icon: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.icon; the guard's fixture application declares none"}
   web.panels.<app-panel>.label: {covered-by: web.panels.<app-panel>, default: n/a}
-  web.panels.<app-panel>.launch_token_env: {covered-by: web.panels.<app-panel>, default: n/a}
+  web.panels.<app-panel>.launch_token_env: {secret: true, covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.path: {covered-by: web.panels.<app-panel>, default: n/a, path: {exempt: 'not-a-path (URL path)'}}
   web.panels.<app-panel>.read_timeout_s: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.url: {covered-by: web.panels.<app-panel>, default: n/a}
@@ -1399,7 +1396,7 @@ keys:
   apps.<app>.approval.<tool>.prompt: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.panel_id: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.state_path: {covered-by: apps.<app>.approval.<tool>, default: n/a, path: {exempt: 'not-a-path (URL path)'}}
-  apps.<app>.approval.<tool>.display_lines_key: {covered-by: apps.<app>.approval.<tool>, default: n/a}
+  apps.<app>.approval.<tool>.display_lines_key: {secret: true, covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.bind: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.require: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.errors: {covered-by: apps.<app>.approval.<tool>, default: n/a}
@@ -1420,7 +1417,6 @@ keys:
   approval.enabled:
     type: bool
     label: Approval in force
-    form_control: true
     all-templates: true
     same-value: true
     covered-by: approval
@@ -1433,7 +1429,6 @@ keys:
     type: enum
     values: [always, selective, skip]
     label: Policy for unlisted actions
-    form_control: true
     all-templates: true
     same-value: true
     evidence: 'default_policy'
@@ -1446,7 +1441,6 @@ keys:
     type: map
     item: {type: enum, values: [always, selective, skip]}
     label: Policy per action
-    form_control: true
     covered-by: approval
     note: >-
       A deployment may ship no approval.tools block at all; every tool its
@@ -1458,6 +1452,7 @@ keys:
     type: enum
     values: [always, selective, skip]
     label: Read channel values
+    group: Reading
     same-value: true
     evidence: 'approval\.tools\.channel_read'
     note: >-
@@ -1467,16 +1462,17 @@ keys:
       vacuity guard -- a match that no longer proved a reader existed.
     default: derived
     default_note: falls through to approval.default_policy
-  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
-  approval.tools.setup_patch: {type: enum, values: [always, selective, skip], label: Change the deployment setup, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.setup_patch: {type: enum, values: [always, selective, skip], label: Change OSPREY settings, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
   # The logbook write pair is stated by demo and by the `logbook`
   # app, and parity compares root presets only, so neither carries a same-value
   # mark: with one root stating it, the mark would compare nothing.
-  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft a logbook entry, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
   approval.tools.entry_publish:
     type: enum
     values: [always, selective, skip]
-    label: Publish a logbook entry
+    label: Publish to the facility logbook
+    group: Logbook
     evidence: 'entry_publish'
     note: >-
       The second half of the logbook write: entry_create drafts, entry_publish
@@ -1489,20 +1485,94 @@ keys:
   # because the reader is the same approval table `execute` is read from, and a
   # bare literal would pin the tool name instead of the policy key.
   approval.tools.add_panel_to_rail:
-    {type: enum, values: [always, selective, skip], label: Add a panel to the rail,
+    {type: enum, values: [always, selective, skip], label: Add a panel to my rail, group: Panels,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_panel_from_rail:
-    {type: enum, values: [always, selective, skip], label: Remove a panel from the rail,
+    {type: enum, values: [always, selective, skip], label: Remove a panel from my rail, group: Panels,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.register_panel:
-    {type: enum, values: [always, selective, skip], label: Register a new panel,
+    {type: enum, values: [always, selective, skip], label: Register a new panel, group: Panels,
      same-value: true, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  # The approval-gated framework tools no root preset spells a policy for:
+  # each falls to approval.default_policy until a deployment or a login sets
+  # one, and the settings page lists each by the plain name and group below.
+  # `rendered: false` because only a deployment's own profile writes them;
+  # `covered-by` because the reader is the approval table the rows above are
+  # read from.
+  approval.tools.write_plan:
+    {type: enum, values: [always, selective, skip], label: Write a plan, group: Bluesky plans,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.validate_plan:
+    {type: enum, values: [always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.stop_run:
+    {type: enum, values: [always, selective, skip], label: Stop a run, group: Bluesky plans,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.queue_stop:
+    {type: enum, values: [always, selective, skip], label: Stop the queue, group: Bluesky plans,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.queue_remove:
+    {type: enum, values: [always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.pause_job:
+    {type: enum, values: [always, selective, skip], label: Pause a run, group: Optimizer,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.cancel_job:
+    {type: enum, values: [always, selective, skip], label: Cancel a run, group: Optimizer,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.draft_concept:
+    {type: enum, values: [always, selective, skip], label: Draft a facility concept, group: Knowledge and events,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.manual_fire:
+    {type: enum, values: [always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.new_screen:
+    {type: enum, values: [always, selective, skip], label: Start a new screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.patch_node:
+    {type: enum, values: [always, selective, skip], label: Change part of a screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.add_node:
+    {type: enum, values: [always, selective, skip], label: Add an element to a screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.remove_node:
+    {type: enum, values: [always, selective, skip], label: Remove an element from a screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.convert_legacy:
+    {type: enum, values: [always, selective, skip], label: Convert an older screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.delete_draft:
+    {type: enum, values: [always, selective, skip], label: Delete a screen draft, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.request_push:
+    {type: enum, values: [always, selective, skip], label: Ask to publish a screen, group: Panel builder,
+     rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   hooks:
     all-templates: true
-    evidence: 'full_config\.get\("hooks", \{\}\)'
+    evidence: 'cfg\.get\("hooks", \{\}\)'
+    note: >-
+      The block is read only through its `debug` leaf, by the hook log
+      template, so the evidence anchors on the block read that leaf goes
+      through and this entry dies with that reader.
     default: {}
   hooks.debug:
     all-templates: true
@@ -1595,7 +1665,6 @@ keys:
     type: enum
     values: [never, asked, allowed]
     label: Machine writes
-    form_control: true
     evidence: 'WRITES_KEY_LEAF = "writes"'
     note: >-
       The tier's write ceiling: `never`, `asked` or `allowed`. The build writes
@@ -2232,9 +2301,9 @@ keys:
       a user and password, each secret named by environment variable; unset
       sends no login
     default: null
-  archiver.epics_archiver.auth.token_env: {covered-by: archiver.epics_archiver, rendered: false, default: null}
+  archiver.epics_archiver.auth.token_env: {secret: true, covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.auth.username: {covered-by: archiver.epics_archiver, rendered: false, default: null}
-  archiver.epics_archiver.auth.password_env: {covered-by: archiver.epics_archiver, rendered: false, default: null}
+  archiver.epics_archiver.auth.password_env: {secret: true, covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.tls: {covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.tls.ca_bundle:
     path: protect
@@ -2318,7 +2387,7 @@ keys:
     default: {}
   archiver.mongodb_archiver.auth.source: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own", path: {exempt: 'not-a-path (the authentication database name)'}}
   archiver.mongodb_archiver.auth.username: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
-  archiver.mongodb_archiver.auth.password_env: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
+  archiver.mongodb_archiver.auth.password_env: {secret: true, rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
   archiver.mongodb_archiver.timeout_s: {rendered: false, covered-by: archiver.mongodb_archiver, default: 60}
   archiver.mongodb_archiver.url:
     rendered: false
@@ -2508,6 +2577,7 @@ keys:
   api.jev.routes.typesafe.model: {type: text, label: 'Judge via TypeSafe: model', covered-by: api.jev, rendered: false, default: jev-1.13.0}
   api.jev.routes.typesafe.base_url: {type: text, label: 'Judge via TypeSafe: address', covered-by: api.jev, rendered: false, default: 'https://api.typesafe.ai'}
   api.jev.routes.typesafe.api_key:
+    secret: true
     type: text
     label: 'Judge via TypeSafe: access key'
     covered-by: api.jev
@@ -2524,7 +2594,7 @@ keys:
   api.jev.routes.openrouter.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenRouter: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
   api.jev.routes.openai.model: {type: text, label: 'Judge via OpenAI: model', covered-by: api.jev, rendered: false, default: null}
   api.jev.routes.openai.base_url: {type: text, label: 'Judge via OpenAI: address', covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.api_key: {type: text, label: 'Judge via OpenAI: access key', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.api_key: {secret: true, type: text, label: 'Judge via OpenAI: access key', covered-by: api.jev, rendered: false, default: null}
   api.jev.routes.openai.max_request_tokens: {type: int, label: 'Judge via OpenAI: request token limit', covered-by: api.jev, rendered: false, default: 30000}
   api.jev.routes.openai.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenAI: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
 
@@ -2697,7 +2767,6 @@ keys:
     type: enum
     values: [low, medium, high, max]
     label: Reasoning effort
-    form_control: true
     rendered: false
     evidence: 'effort = cc_config\.get\("effort"\)'
     note: >-
@@ -2877,9 +2946,9 @@ keys:
       user and password, each secret named by environment variable; unset
       sends no login
     default: null
-  channel_directory.settings.auth.token_env: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
+  channel_directory.settings.auth.token_env: {secret: true, rendered: false, covered-by: channel_directory.settings.auth, default: null}
   channel_directory.settings.auth.username: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
-  channel_directory.settings.auth.password_env: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
+  channel_directory.settings.auth.password_env: {secret: true, rendered: false, covered-by: channel_directory.settings.auth, default: null}
   channel_directory.settings.tls: {rendered: false, covered-by: channel_directory.settings, default: null}
   channel_directory.settings.tls.ca_bundle: {rendered: false, covered-by: channel_directory.settings.tls, default: null, path: protect}
   channel_directory.description_property: {rendered: false, evidence: 'get\("description_property"\)', default: recordDesc}
@@ -2956,7 +3025,7 @@ keys:
       environment variable, sent as SASL; unset sends no login
     default: null
   channel_directory.alarm_state.settings.auth.username: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
-  channel_directory.alarm_state.settings.auth.password_env: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
+  channel_directory.alarm_state.settings.auth.password_env: {secret: true, rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
   channel_directory.alarm_state.settings.auth.mechanism: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: PLAIN}
   channel_directory.alarm_state.settings.auth.cleartext: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: false}
   channel_directory.alarm_state.settings.tls: {rendered: false, covered-by: channel_directory.alarm_state.settings, default: null}
@@ -3357,7 +3426,7 @@ keys:
   ariel.enhancement_modules.semantic_processor.provider: {derived_from: "the top-level `provider:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor, default: null}
   ariel.enhancement_modules.semantic_processor.model: {covered-by: ariel.enhancement_modules.semantic_processor, default: {}}
   ariel.enhancement_modules.semantic_processor.model.model_id: {derived_from: "the top-level `model:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor.model, default: n/a}
-  ariel.enhancement_modules.semantic_processor.model.max_tokens: {evidence: 'max_tokens', default: n/a}
+  ariel.enhancement_modules.semantic_processor.model.max_tokens: {secret: true, evidence: 'max_tokens', default: n/a}
   ariel.enhancement_modules.image_caption:
     evidence: 'IMAGE_CAPTION_KEY = "ariel\.enhancement_modules\.image_caption"'
     note: >-
@@ -3662,7 +3731,7 @@ keys:
   artifact_server: {all-templates: true, evidence: 'config\.get\("artifact_server"\) or \{\}', default: {}}
   artifact_server.host: {all-templates: true, same-value: true, covered-by: artifact_server, default: 127.0.0.1}
   artifact_server.port: {derived_from: "the build derives it from `deployment.port_base`", covered-by: artifact_server, default: derived, default_note: the layout's artifact slot at this deployment's port base}
-  artifact_server.auto_launch: {type: bool, form_control: true, all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
+  artifact_server.auto_launch: {type: bool, all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
   artifact_server.extension_types:
     rendered: false
     data-map: true
@@ -3901,6 +3970,7 @@ keys:
     evidence: 'health\.auto\.mcp\.enabled must be a boolean'
     default: true
   health.auto.mcp.url_key:
+    secret: true
     rendered: false
     evidence: 'url_key_explicit = "url_key" in mcp_raw'
     default: host_url
@@ -4185,45 +4255,18 @@ keys:
       has none, so this is deliberately not all-templates.
     default: {}
   web.config_panel.enabled:
+    label: Admin login
     evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*False'
     note: >-
-      Tier gate for the Config panel, and a SERVER-side one: false makes
-      /api/config and /api/claude-setup refuse every verb with 403 and takes
-      the panel out of the GET /api/panels payload. config.yml and .claude/
-      are what the agent's permission surface is rendered from, so a
-      client-only gate would be undone by typing the route's URL. Off when
-      the key is absent, so a preset that offers the panel says so:
+      Marks the admin login, and SERVER-side: true lets this login read the
+      audit list and change the safety switches, and shows the settings page's
+      admin parts; false makes those routes refuse with 403. It edits no
+      configuration -- no route writes config.yml or .claude/ -- so it is not
+      a door that edits the deployment. Off when the key is absent:
       hello-world turns it on, demo pins it false and its `admin` tier lifts
       it. The default is spelled in the evidence because it is the posture for
       a key the file does not mention; a config file that exists but cannot be
       read closes the gate too.
-    default: false
-  web.scaffold_gallery:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.'
-    note: >-
-      The block is never read as a mapping — its single leaf below carries the
-      whole read, so the evidence anchors on the prefix they share and this
-      entry dies with that reader rather than outliving it. Rendered from the
-      root presets that carry a `web:` block — demo; hello-world
-      has none, so this is deliberately not all-templates, same as
-      `web.config_panel`.
-    default: {}
-  web.scaffold_gallery.write_enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*False'
-    note: >-
-      Tier gate for the Scaffold gallery, and a SERVER-side one: false makes
-      every write and delete verb under /api/scaffold refuse with 403 (create,
-      claim, save, unoverride, register, delete-untracked) while the read
-      routes stay open. The gallery authors `.claude/rules|skills|agents`
-      content, which the agent loads at PROJECT scope, so a client-only gate
-      would be undone by curl — a client-only gate is no gate. Off when the
-      key is absent, so a preset that offers gallery writes says so:
-      hello-world turns them on, demo pins them false and its `admin` tier
-      lifts them. The default is spelled in the evidence because it is the
-      posture for a key the file does not mention; a config file that exists
-      but cannot be read closes the gate too. The `\s*` between the
-      call's parts is load-bearing for the same reason `web.docs_url` carries
-      it: the formatter wraps this call across lines on length alone.
     default: false
   web.feedback:
     rendered: false
@@ -4529,6 +4572,7 @@ keys:
       sidecar refuses a list without it rather than putting it back.
     default: [openid, profile, email]
   modules.web_terminals.auth.oidc.claims_in_id_token:
+    secret: true
     rendered: false
     evidence: 'oidc\.get\("claims_in_id_token", False\)'
     note: >-
@@ -4669,6 +4713,7 @@ keys:
     note: The certificate's path inside the nginx container.
     default: null
   modules.web_terminals.tls.key:
+    secret: true
     rendered: false
     evidence: '"tls_key": tls\.get\("key"\)'
     note: The key's path inside the nginx container.
@@ -4705,6 +4750,7 @@ keys:
     evidence: 'oidc\.get\("client_id_env"\), _DEFAULT_OIDC_CLIENT_ID_ENV'
     default: OSPREY_AUTH_OIDC_CLIENT_ID
   modules.web_terminals.auth.oidc.client_secret_env:
+    secret: true
     rendered: false
     evidence: 'oidc\.get\("client_secret_env"\), _DEFAULT_OIDC_CLIENT_SECRET_ENV'
     default: OSPREY_AUTH_OIDC_CLIENT_SECRET
@@ -4981,6 +5027,11 @@ deleted:
   # render carries one.
 - modules.web_terminals.personas  # retired-spelling
 - modules.web_terminals.default_persona  # retired-spelling
+  # The Scaffold Gallery's write switch. The gallery shows the agent's artifacts
+  # and writes none of them; the parse point refuses the key, naming it and
+  # saying to delete it (`refuse_retired_gallery_write_key`).
+- web.scaffold_gallery
+- web.scaffold_gallery.write_enabled  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
 - control_system.channel_read_artifact_retention
   # The channel directory's EPICS-worded spellings. Core names are control-system
@@ -5429,7 +5480,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 447
+  expected_union_size: 445
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the
@@ -5676,19 +5727,105 @@ notes:
 
 # ---------------------------------------------------------------------------
 # page_sections — the settings page's rows, in page order. The one place a
-# section's name lives; a family names its section by `id`. Provisional.
+# section's name and its page copy live; a family names its section by `id`.
+# `copy` holds every sentence, value word and empty state the section prints,
+# looked up by name, so the page composes no words of its own. A map keyed by
+# a limits mode, a tool or a server holds one phrase per mode, tool or server.
+# `provisional: true` until the owner settles the words.
 # ---------------------------------------------------------------------------
 page_sections:
   - id: channel-limits
     label: Channel limits
+    provisional: true
+    copy:
+      # The first-screen value and the table's footer when the limits table is
+      # empty, by control_system.limits_checking.mode.
+      empty:
+        optional: no channel has a limit; every write goes unchecked
+        exclusive: no channel has a limit; every write is refused
+      # The read-only mode line above the table, by mode.
+      unlisted:
+        optional: "Channels not in the table: written without a range check."
+        exclusive: "Channels not in the table: writes refused."
+      refused: writes refused
+      no_max_step: No max step
+      not_listed: Not listed
+      unit_unknown: unit unknown
   - id: permissions
     label: Permissions
+    provisional: true
+    copy:
+      asks: Asks me first
+      runs: Runs without asking
+      # Printed above the rows when approval.enabled is false; every row then
+      # reads `runs`.
+      approval_off: The approval check is off, so every action here runs without asking.
+      # Actions that follow the write switch instead of a policy, one phrase
+      # per governed tool; the page joins the phrases into one sentence ending
+      # in `follows_write_switch`.
+      write_switch_actions:
+        channel_write: Channel writes
+        phoebus_drive: Writes from operator screens
+        execute: Python runs
+        execute_file: Python runs
+        pyaml_measure: PyAML measurements
+        queue_add: Queueing or starting a plan
+        queue_start: Queueing or starting a plan
+      follows_write_switch: follow the write switch at the top of the window.
+      # A tool with no manifest row is listed under this group by a humanized name.
+      other_group: Other actions
+      fixed_group: Fixed
+      # The fixed actions: listed, never a policy the page offers.
+      fixed:
+        setup_patch: "Change OSPREY settings: always asks."
+        health_check_full: "Full health check: asks; changed by the admin in the files."
+      login_only: this login only
   - id: checks
     label: Checks
+    provisional: true
+    copy:
+      intro:
+        - The write switch at the top of the window decides first.
+        - Your approval is set per action under Permissions.
+      # The Limits row's value, by control_system.limits_checking.mode.
+      limits:
+        optional: on; channels not in the table are written without a range check
+        exclusive: on; channels not in the table are refused
+      limits_off: "off: every write goes unchecked"
+      code_review_off: "off"
+      watchdog: watches for attempts to get past a check
+      watchdog_off: "off"
   - id: notes
     label: Notes
+    provisional: true
+    copy:
+      intro: yours, read at session start
+      empty: no notes yet
+      footer: Notes do not change a check or a limit.
   - id: assistant
     label: Assistant
+    provisional: true
+    copy:
+      instructions: read every session
+      no_machine_writes: No machine writes
+      # Appended to a governed tool's phrase on a helper's Reaches line.
+      follows_write_switch: which follow the write switch
+      # What a helper reaches, one phrase per server it holds tools of.
+      reaches:
+        ariel: the logbook
+        bluesky: Bluesky plans
+        canopy: the panel builder
+        channel-directory: the channel directory
+        channel-finder: the channel database
+        controls: channel reads and archived history
+        event_dispatcher: scheduled jobs
+        graph: the facility knowledge graph
+        health: health checks
+        optimizer: the optimizer
+        osprey_facility_knowledge: the facility documents
+        osprey_workspace: the workspace and its panels
+        phoebus: operator screens
+        python: Python runs
 
 # ---------------------------------------------------------------------------
 # setting_families — every key above belongs to exactly one family; see the
@@ -5929,8 +6066,8 @@ setting_families:
   access-and-logins:
     label: Access and logins
     meaning: >-
-      Who gets a shell or the screens that edit the deployment, the address
-      they are reached on, and who may open each application panel.
+      Who gets a shell, which login is the admin's, the address they are
+      reached on, and who may open each application panel.
     scope: tier
     change_by: profile
     agent_may_change: false
@@ -5941,7 +6078,6 @@ setting_families:
       - deployment.bind_address
       - web.terminal
       - web.config_panel.enabled
-      - web.scaffold_gallery.write_enabled
       - web.allow_runtime_panels
       - web.panels.<app-panel>.access
       - web.panels.<app-panel>.agent_routes
