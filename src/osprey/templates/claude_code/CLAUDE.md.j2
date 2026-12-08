@@ -101,6 +101,17 @@ The directory is the control system's own list of every channel and the server s
 - The **pyaml-tools** skill says how.
 
 {% endif -%}
+{% set single_pass_models = (facility_facts | default({})).models | default([]) | selectattr("served") | selectattr("periodic", "sameas", false) | map(attribute="name") | list -%}
+{% set lattice_tools = (app_read_tools | default({})).get("lattice", []) if "lattice" in shown_panels | default([]) else [] -%}
+{% if single_pass_models -%}
+## Served Single-Pass Models
+
+{% for name in single_pass_models %}`{{ name }}`{{ ", " if not loop.last }}{% endfor %}: a served single-pass model's path does not close, and it serves what it computes on channels. `data/facility_facts.md` lists each such model's served quantities, with the channel and the s source of each.
+
+- A question about what such a model serves — its beam energy, beam sizes, BPM positions or phase advance along its path — is answered by reading those channels{% if lattice_tools %}, or with the Lattice tools {% for t in lattice_tools %}`{{ t }}`{{ ", " if not loop.last }}{% endfor %}, which read its tables{% endif %}. Do not compute it on the model yourself{% if pyat_specialist_enabled %}, and do not delegate it to **pyat-specialist**{% endif %}.
+- A BPM's phase is its phase advance, the quantity bpm_phase_advance; its absolute phase, bpm_phase, is not accepted as a phase.
+
+{% endif -%}
 {% if channel_finder_enabled and (logbook_search_enabled or logbook_deep_enabled) -%}
 ## Investigating Reported Events
 
