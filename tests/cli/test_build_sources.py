@@ -109,7 +109,7 @@ def test_a_retired_spelling_is_read_under_its_own_key_only() -> None:
     )
 
     assert lines.keys["control_system.writes_enabled"] == 3
-    assert lines.keys["modules.web_terminals.default_persona"] == 4
+    assert lines.keys["modules.web_terminals.default_persona"] == 4  # retired-spelling
     assert _WRITES not in lines.keys
     assert "modules.web_terminals.default_tier" not in lines.keys
 
