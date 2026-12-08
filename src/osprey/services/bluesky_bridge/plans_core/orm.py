@@ -195,9 +195,12 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
     entered at all and the restore below can never run without a target.
 
     Each corrector is restored to its recorded working point once its own
-    sweep finishes, including on abort (the ``try``/``finally`` runs on
-    ``GeneratorExit`` too) — a restore failure is caught and logged rather
-    than allowed to replace an in-flight sweep exception.
+    sweep finishes, including on abort, which the Run Engine delivers into the
+    plan as an exception — a restore failure is caught and logged rather
+    than allowed to replace an in-flight sweep exception. An abort or stop
+    that lands during the restore itself is never taken for a restore
+    failure: the restore is issued once more and the abort then ends the
+    plan, so no further corrector is moved.
 
     The run this opens is stamped with ``scan_metadata()``: the correctors it
     moves, the BPMs it reads, and ``num`` points per corrector across every
@@ -257,6 +260,22 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             finally:
                 try:
                     yield from bps.mv(corrector, working_point)
+                except bpp.RunEngineControlException:
+                    # An abort or stop landed during the restore. The pause the
+                    # queue server sends ahead of an abort stops the move in
+                    # flight, so the restore is issued once more, and then the
+                    # abort ends the plan: no further corrector is swept.
+                    try:
+                        yield from bps.mv(corrector, working_point)
+                    except Exception:
+                        logger.warning(
+                            "orm plan: failed to restore corrector %s to its pre-scan "
+                            "working point (%r) after the plan was interrupted",
+                            name,
+                            working_point,
+                            exc_info=True,
+                        )
+                    raise
                 except Exception:
                     logger.warning(
                         "orm plan: failed to restore corrector %s to its pre-scan "
