@@ -324,8 +324,8 @@ def main() -> None:
 
     # The step clock is the runner's: it ticks the clock once per periodic
     # pass, a tick standing for the tick interval. The clock follows the
-    # composite's active scenarios, which select whether the posts' time
-    # stamps follow it or the wall clock.
+    # composite's active scenarios, which select whether the composite's
+    # reads and the posts' time stamps follow it or the wall clock.
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
@@ -336,6 +336,7 @@ def main() -> None:
         instance=instance,
         log_dir=LOG_DIR,
         evolve=True,
+        read_clock=step_clock,
     )
     step_clock.follow(composite, view.scenarios(), state_dir=state_dir)
 

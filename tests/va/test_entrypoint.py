@@ -349,6 +349,7 @@ class TestTheFastPeriod:
 
         clock = recorded.runner["step_clock"]
         assert isinstance(clock, StepClock)
+        assert recorded.composite["read_clock"] is clock
         assert (clock.step_s, clock.mode, clock.passes) == (0.5, WALL, 0)
 
 

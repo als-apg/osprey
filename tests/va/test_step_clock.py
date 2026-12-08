@@ -65,7 +65,7 @@ def _serving(
         activate(state, *start)
     view = SimulatorView.open(_view(root, scenarios=[COUNTED, QUIET]))
     step_clock = StepClock(step_s=step_s, wall=wall)
-    composite = Composite(view, state_dir=state, clock=wall)
+    composite = Composite(view, state_dir=state, clock=wall, read_clock=step_clock)
     step_clock.follow(composite, view.scenarios(), state_dir=state)
     return composite, step_clock
 
