@@ -17,12 +17,9 @@
  * - `stacked`: a ResizeObserver on the panel root (below STACK_BELOW px the
  *   list and reader share one column and `narrowView` picks which shows).
  *   Back in the reader's pane head writes `narrowView:'list'`.
- * - `drawer`: `#status-drawer` and `#settings-drawer`. A store write opens or
- *   closes them; every open/close the drawers do themselves (Esc, backdrop,
- *   an unsaved-changes veto) is written
- *   back from their `drawer:open` / `drawer:close` events, never assumed.
- *   `initSettings` removes `#settings-drawer` when the config panel is
- *   disabled, so it must run first; `drawer:'settings'` is then a no-op.
+ * - `drawer`: `#status-drawer`. A store write opens or closes it; every
+ *   open/close the drawer does itself (Esc, backdrop, a veto) is written
+ *   back from its `drawer:open` / `drawer:close` events, never assumed.
  *
  * Root attributes CSS keys off (layout.css): `data-rail-collapsed`,
  * `data-stacked`, `data-narrow-view` on `.app-container`.
@@ -38,7 +35,7 @@ import { icon } from '/design-system/js/icons.js';
 import { getState, setState, subscribe } from './store.js';
 
 /** @typedef {import('./store.js').State} State */
-/** @typedef {'status'|'settings'} DrawerName */
+/** @typedef {'status'} DrawerName */
 
 /** Icon-strip width: the rail's collapsed size and its drag minimum. */
 export const RAIL_STRIP = 48;
@@ -71,10 +68,7 @@ function readStored(key) {
 }
 
 /** @type {ReadonlyArray<[DrawerName, string]>} name, element id */
-const DRAWERS = [
-  ['status', 'status-drawer'],
-  ['settings', 'settings-drawer'],
-];
+const DRAWERS = [['status', 'status-drawer']];
 
 /**
  * The rail's splitter with its snap: an expanded release below RAIL_SNAP
@@ -229,7 +223,7 @@ function wireDrawers(byId, signal) {
   return {
     current,
     apply: (want) => {
-      if (want !== null && !drawers.has(want)) return; // e.g. Settings removed: no-op
+      if (want !== null && !drawers.has(want)) return; // no such drawer: no-op
       let refused = false;
       for (const [name, el] of drawers) {
         if (name !== want && isOpen(el) && typeof el.close === 'function' && !el.close()) {
@@ -252,8 +246,8 @@ function wireDrawers(byId, signal) {
  */
 
 /**
- * Wire the screen. Call once at boot, after `initSettings` (which may remove
- * `#settings-drawer`) and before the router applies the first hash.
+ * Wire the screen. Call once at boot, before the router applies the first
+ * hash.
  * Missing elements degrade to no-ops.
  *
  * @param {ParentNode} [root] where to find the screen's elements

@@ -23,7 +23,6 @@
   <link rel="stylesheet" href="/static/css/components.css">
   <link rel="stylesheet" href="/static/css/layout.css">
   <link rel="stylesheet" href="/static/css/drawer.css">
-  <link rel="stylesheet" href="/static/css/settings.css">
 
   <!-- Favicon -->
   <link rel="icon" type="image/svg+xml" href="/static/assets/ariel-logo.svg">
@@ -219,50 +218,6 @@
 
   <!-- Drawer backdrop -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
-
-  <!-- Unified Settings Drawer -->
-  <osprey-drawer class="drawer" id="settings-drawer">
-    <div class="drawer-header">
-      <span class="drawer-title">Settings</span>
-      <button class="drawer-close-btn">&times;</button>
-    </div>
-
-    <!-- OSPREY Config -->
-    <div id="config-pane">
-      <div class="settings-mode-bar">
-        <button class="settings-mode-btn active" data-mode="form">Form</button>
-        <button class="settings-mode-btn" data-mode="raw">Raw YAML</button>
-      </div>
-      <div class="drawer-body">
-        <!-- Form view -->
-        <div id="config-form-view">
-          <div class="settings-form" id="config-form-fields">
-            <div class="osprey-loading osprey-loading--compact osprey-state" role="status"><svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"></path></svg><p class="osprey-loading-text osprey-state-message">Loading the configuration</p><div class="osprey-loading-bar" aria-hidden="true"></div></div>
-          </div>
-        </div>
-        <!-- Raw YAML view -->
-        <div id="config-raw-view" style="display: none;">
-          <textarea class="settings-raw-editor" id="config-raw-editor" spellcheck="false"></textarea>
-        </div>
-      </div>
-      <div class="settings-save-bar">
-        <span class="settings-status" id="config-status">No changes</span>
-        <button class="settings-apply-btn" id="config-apply-btn" disabled>Apply &amp; Restart</button>
-      </div>
-    </div>
-
-    <!-- Shared confirmation dialog overlay -->
-    <div class="settings-confirm-overlay" id="settings-confirm-overlay">
-      <div class="settings-confirm-dialog">
-        <div class="settings-confirm-title" id="settings-confirm-title">Confirm</div>
-        <div class="settings-confirm-text" id="settings-confirm-text">Are you sure?</div>
-        <div class="settings-confirm-actions">
-          <button class="btn btn-secondary" id="settings-confirm-no">Cancel</button>
-          <button class="btn btn-primary" id="settings-confirm-yes">Confirm</button>
-        </div>
-      </div>
-    </div>
-  </osprey-drawer>
 
   <!-- Status Drawer -->
   <osprey-drawer class="drawer" id="status-drawer">

@@ -311,7 +311,7 @@ describe('initRouter: canonical hash and write-back', () => {
   test('a store change that leaves the canonical hash unchanged writes nothing', () => {
     router.initRouter();
     const replace = vi.spyOn(history, 'replaceState');
-    store.setState({ railCollapsed: true, drawer: 'settings' });
+    store.setState({ railCollapsed: true, drawer: 'status' });
     expect(replace).not.toHaveBeenCalled();
   });
 
