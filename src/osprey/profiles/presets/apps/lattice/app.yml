@@ -1,9 +1,10 @@
 # Lattice analyses of the facility's decks: one backend computes each once and every
-# terminal, the agent and the file exports read the same cached result. Nothing is written
-# to the machine, so every tool is a read tool and every route a GET.
+# terminal, the agent and the file exports read the same cached result. A simulated line's
+# beam profile and BPM readings are read fresh from what the simulator serves. Nothing is
+# written to the machine, so every tool is a read tool and every route a GET.
 contract: 1
 name: lattice
-summary: Shows optics, tunes, chromaticity and apertures of the facility's lattice decks.
+summary: Shows optics, tunes, chromaticity and apertures of the facility's lattice decks, and the beam profile and BPM readings of its simulated lines.
 # Not "lattice": a facility's shared login often has that name.
 audit_identity: lattice-app
 containers:
@@ -11,6 +12,8 @@ containers:
     runtime: osprey
     command: [python, -m, lattice_app.server]
     health: /health
+    # It reads the machine and writes nothing to it: every connector write it makes is refused.
+    reads_target: true
     # The result cache: it outlives the container, so a restart recomputes nothing.
     state: var/lattice
 panel:

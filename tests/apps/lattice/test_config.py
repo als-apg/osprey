@@ -7,7 +7,11 @@ from typing import Any
 
 import pytest
 from lattice_app.catalog import ANALYSES
-from lattice_app.config import DEFAULT_DEADLINE_S, load_settings
+from lattice_app.config import DECK_ANALYSES, DEFAULT_DEADLINE_S, Settings, load_settings
+
+from tests._builds import FRAMEWORK_CHECKS, BuiltProject
+
+PYORBIT_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "pyorbit_machine"
 
 
 def _config(**over: Any) -> dict[str, Any]:
@@ -21,7 +25,7 @@ def test_a_model_defaults_to_pyat_and_every_analysis(tmp_path: Path) -> None:
     assert model.engine.name == "pyat"
     assert model.deck == tmp_path / "decks" / "sr.lte"
     assert model.label == "sr"
-    assert model.offered() == list(ANALYSES)
+    assert model.offered() == list(DECK_ANALYSES)
     assert model.setups["da"].settings == dict(ANALYSES["da"].settings)
     assert model.setups["da"].deadline_s == DEFAULT_DEADLINE_S
     assert settings.max_workers == 2
@@ -144,3 +148,132 @@ def test_a_config_the_application_cannot_run_is_named(
 ) -> None:
     with pytest.raises(ValueError, match=message.replace("[", r"\[").replace("]", r"\]")):
         load_settings(config, tmp_path)
+
+
+# -- what the simulator serves -------------------------------------------------------
+
+
+def _from_render(
+    render: Path, monkeypatch: pytest.MonkeyPatch, config: dict[str, Any] | None = None
+) -> Settings:
+    monkeypatch.setenv("OSPREY_CONFIG", str(render / "config.yml"))
+    return load_settings(config or {}, render)
+
+
+def _view_deck(render: Path, name: str) -> Path:
+    from osprey_connectors.simulation.view import SimulatorView
+
+    deck = SimulatorView.of_render(render).model(name).deck
+    assert deck is not None
+    return Path(deck)
+
+
+def test_an_example_pyat_line_is_served_its_bpm_readings_and_no_ring_analysis(
+    built_demo: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _from_render(built_demo.build_dir, monkeypatch)
+
+    for line in ("BTS", "LTB"):
+        model = settings.model(line)
+        assert model is not None, f"the app offers no model {line}"
+        assert model.served
+        assert model.offered() == ["bpm_readings"]
+        assert model.engine.name == "pyat"
+        assert model.engine.command == ()
+        assert model.energies_gev == ()
+        quantities = {entry["quantity"] for entry in model.served_quantities}
+        assert quantities == {"bpm_x", "bpm_y"}
+    for ring in ("BR", "SR"):
+        model = settings.model(ring)
+        assert model is not None and not model.served
+        assert model.offered() == list(DECK_ANALYSES)
+        assert model.served_quantities == ()
+
+
+def test_served_models_are_listed_beside_a_configured_models_block(
+    built_demo: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _from_render(
+        built_demo.build_dir, monkeypatch, {"models": [{"name": "booster", "deck": "b.lte"}]}
+    )
+
+    assert [model.name for model in settings.models] == ["booster", "BTS", "LTB"]
+    assert [model.served for model in settings.models] == [False, True, True]
+
+
+def test_a_configured_model_named_as_a_served_one_is_refused_by_name(
+    built_demo: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValueError, match="models names BTS, a model the simulator serves"):
+        _from_render(
+            built_demo.build_dir, monkeypatch, {"models": [{"name": "BTS", "deck": "b.lte"}]}
+        )
+
+
+def test_a_configured_deck_of_a_single_pass_model_is_refused_by_name(
+    built_demo: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = built_demo.build_dir
+    deck = _view_deck(render, "LTB").resolve()
+    # The entry spells the deck another way: relative, through a detour.
+    detour = Path("..") / render.name / deck.relative_to(render.resolve())
+
+    with pytest.raises(ValueError, match=r"models\[0\]\.deck is the deck of LTB, a single-pass"):
+        _from_render(render, monkeypatch, {"models": [{"name": "transfer", "deck": str(detour)}]})
+
+
+def test_a_configured_ring_deck_keeps_todays_path(
+    built_demo: BuiltProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render = built_demo.build_dir
+    deck = _view_deck(render, "SR")
+
+    settings = _from_render(render, monkeypatch, {"models": [{"name": "ring", "deck": str(deck)}]})
+
+    ring = settings.model("ring")
+    assert ring is not None and not ring.served
+    assert ring.offered() == list(DECK_ANALYSES)
+
+
+@pytest.fixture(scope="module")
+def pyorbit_render(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The pyorbit fixture machine, built and rendered."""
+    import shutil
+
+    from osprey import repo_layout
+    from osprey.facility.views.outputs import render_facility_outputs
+    from osprey_facility.build import build_facility
+    from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
+
+    root = tmp_path_factory.mktemp("pyorbit-served-models")
+    facility_dir = root / repo_layout.entry("facility").path
+    shutil.copytree(PYORBIT_FIXTURE, facility_dir)
+    document = build_facility(
+        facility_dir, project_name="pyorbit-machine", extra_checks=FRAMEWORK_CHECKS
+    )
+    render = root / "render"
+    render.mkdir()
+    render_facility_outputs(
+        render, document, IN_PROCESS_RENDER_CONFIG, facility_dir, omitted_reported=set()
+    )
+    return render
+
+
+@pytest.mark.slow
+def test_the_pyorbit_line_is_served_both_single_pass_analyses(
+    pyorbit_render: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    [line] = _from_render(pyorbit_render, monkeypatch).models
+
+    assert (line.name, line.engine.name, line.served) == ("LINE", "pyorbit", True)
+    assert line.offered() == ["beam_profile", "bpm_readings"]
+    assert line.energies_gev == ()
+    assert {entry["quantity"] for entry in line.served_quantities} >= {
+        "s",
+        "energy",
+        "size_x",
+        "size_y",
+        "size_z",
+        "bpm_x",
+        "bpm_y",
+    }
