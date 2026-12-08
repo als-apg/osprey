@@ -15,7 +15,7 @@
  *
  * The rows are server-rendered in index.html (`#more-menu`), so the id other
  * modules and tests resolve — `#more-settings` with its `data-drawer-trigger`
- * (settings-warning-gate.js opens the drawer from it) — is in the page from
+ * (settings.js opens the drawer from it) — is in the page from
  * the first paint. Only the theme families, which theme-manager.js defines,
  * are built here. This module keeps every radio's `aria-checked` true to the
  * state it names, and runs the rows that have no owner of their own.
@@ -205,7 +205,7 @@ export function initMoreMenu({ getSessionId }) {
     } else if (themeFamily) {
       setFamily(themeFamily);
     } else if (row.id === 'more-settings') {
-      // settings-warning-gate.js opens the drawer from this same click.
+      // settings.js opens the drawer from this same click.
       // Cmd/Ctrl+, clicks this row with the menu shut (app.js); closing then
       // would move focus to ☰ More, away from where the operator was typing.
       if (!menu.hidden) close();

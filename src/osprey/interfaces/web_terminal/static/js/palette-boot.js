@@ -8,9 +8,10 @@
  * thin init dispatcher and the palette's app-facing wiring lives beside the
  * palette itself.
  *
- * The palette offers settings search, the Settings drawer's files, the panel verbs including "Open … in a
- * new tile", the Layouts group, popping a panel out to its own window, the
- * drawer tabs, the safety reference and opening the activity log in a new tab.
+ * The palette offers the panel verbs including "Open … in a new tile", the
+ * Layouts group, popping a panel out to its own window, opening the settings
+ * page and the activity log in a new tab, and the settings page's search
+ * answers as its Settings group.
  * It has no terminal entries: the terminal is reached from the Agent tile alone.
  *
  * After CANOPY come the Sessions and Artifacts groups: a session enters
@@ -37,10 +38,9 @@ import { PANELS } from './panel-catalog.js';
 import { CANOPY_PANEL_ID, createCanopyProvider } from './canopy-provider.js';
 import { openPanelBeside } from './panel-placement.js';
 import { resetDockLayout } from './dock-workspace.js';
-import { openDrawerTab, revealSetting } from './settings.js';
-import { CONFIG_TAB_ID } from './config-tab.js';
-import { scaffoldGalleryMounted, listGalleryEntries, revealArtifact } from './scaffold-gallery.js';
-import { REVIEW_TAB_ID, reviewPaletteEntries } from './code-review-tab.js';
+import { openSettings } from './settings.js';
+import { createSettingsProvider } from './settings-page/search.js';
+import { fetchJSON } from './api.js';
 import { startTour } from './tour.js';
 import { openPalette, closePalette, isOpen } from './palette.js';
 import { confirmSignOut } from './sign-out.js';
@@ -159,20 +159,6 @@ function canopyPanelPresent() {
 }
 
 /**
- * Whether this deployment still carries the settings drawer's Config tab.
- *
- * Element presence IS the contract: `config-tab.js` removes the tab and its
- * panel when `GET /api/panels` reports `config_panel_enabled: false`. Read at
- * every open, never cached — the removal lands one round trip after boot, and
- * a bundle built before it must not outlive it.
- *
- * @returns {boolean}
- */
-function configTabPresent() {
-  return !!document.getElementById(CONFIG_TAB_ID);
-}
-
-/**
  * Assemble the live dependency bundle `openPalette` needs. Built fresh on each
  * open because panel visibility, presets and the config snapshot all drift over a session — the palette must reflect the CURRENT state, not
  * boot state. The action closures are the vetted mechanisms (gated drawer tabs, new-tab safety nav) — do not collapse or reorder them
@@ -189,31 +175,12 @@ function buildPaletteDeps() {
   /** @type {Array<{ label: string, detail?: string, run: () => void }>} */
   const actions = [];
 
-  // Drawer tabs always go THROUGH openDrawerTab's warning gate.
-  // The Config tab is server-gated (web.config_panel.enabled): config-tab.js
-  // removes the tab at boot where the deployment withdrew it, and the routes
-  // behind it answer 403. Offering the row there would put the operator
-  // through the warning gate to reach a tab openDrawerTab cannot resolve —
-  // dead, and misleading about what this deployment permits. Read live, per
-  // open, the same way the logout row below reads its server-gated button.
-  if (configTabPresent()) {
-    actions.push({
-      label: 'Open Settings',
-      run: () => {
-        openDrawerTab('tab-config');
-      },
-    });
-  }
+  // The settings page always opens THROUGH openSettings's warning gate.
   actions.push({
-    label: 'Open Memory gallery',
+    label: 'Open settings',
+    detail: hintFor('settings'),
     run: () => {
-      openDrawerTab('tab-memory');
-    },
-  });
-  actions.push({
-    label: 'Open Prompt gallery',
-    run: () => {
-      openDrawerTab('tab-behavior');
+      void openSettings();
     },
   });
   // Appearance: the toggle the chord runs, and ☰ More's three choices.
@@ -271,31 +238,6 @@ function buildPaletteDeps() {
     actions,
   };
 
-  // The Settings GROUP (a row per config dot-key) exists only to reach
-  // revealSetting, which opens the Config tab — so the dep is withheld with
-  // the tab, and palette.js drops the group AND its /api/config read rather
-  // than rendering rows that jump nowhere against a surface answering 403.
-  // Omitting the dep is what drops the rows.
-  if (configTabPresent()) deps.revealSetting = revealSetting;
-
-  // The Settings files group holds a row per gallery card, which reaches the
-  // drawer's galleries, and the Review tab's rules row, which opens that tab.
-  // The gallery rows and their /api/scaffold read come only where a gallery
-  // mounted, the rules row only while the Review tab is in the drawer; with
-  // neither, both deps are withheld and the group goes with them.
-  const galleries = scaffoldGalleryMounted();
-  const reviewRows = reviewPaletteEntries();
-  if (galleries || reviewRows.length) {
-    deps.loadArtifacts = async () => [
-      ...(galleries ? await listGalleryEntries() : []),
-      ...reviewRows,
-    ];
-    deps.revealArtifact = (name, tabId) => {
-      if (tabId === REVIEW_TAB_ID) void openDrawerTab(tabId);
-      else void revealArtifact(name, tabId);
-    };
-  }
-
   // "Open … in a new tile" and the Layouts group place tiles; both views hold
   // as many tiles as the operator wants, so both are offered in both.
   deps.openPanelBeside = openPanelBeside;
@@ -319,6 +261,16 @@ function buildPaletteDeps() {
   // Sessions, then Artifacts (only where the artifacts panel is served).
   const providers = getSessionProviders();
   deps.asyncProviders = [providers.sessions];
+  // The settings page's search answers, read once per open where the page
+  // is served; picking one opens its detail through the warning gate.
+  if (document.getElementById('settings-page')) {
+    deps.asyncProviders.push(
+      createSettingsProvider({
+        load: async () => (await fetchJSON('/api/settings')).search,
+        reveal: (answer) => void openSettings({ section: answer.section, name: answer.name }),
+      })
+    );
+  }
   if (artifactsPanelPresent()) deps.asyncProviders.push(providers.artifacts);
 
   return deps;
