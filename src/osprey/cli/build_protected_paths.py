@@ -537,7 +537,9 @@ def _emit_one(loaded: LoadedProfile, collector: _Collector) -> None:
     in_deployment = document.root_dir.resolve() == collector.root
     if in_deployment:
         for item in profile_inputs(document):
-            if item.role is ProfileInputRole.INSTALLED:
+            # A person file is no shared path: ``users/`` is a protected
+            # source root of its own and reaches only its person's image.
+            if item.role in (ProfileInputRole.INSTALLED, ProfileInputRole.PERSON):
                 continue
             label = item.label or "extends"
             entry = item.key.rstrip("/") or "."

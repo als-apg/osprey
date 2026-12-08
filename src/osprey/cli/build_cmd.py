@@ -1625,6 +1625,16 @@ class _SharedRenderInputs(NamedTuple):
     (:func:`_layer_render`).
     """
 
+    persons: tuple[tuple[Path, Path, str, Any], ...] | None = None
+    """Every accepted person file of the build, resolved once:
+    ``(person file, access level's login file, project, resolved)``.
+
+    Bound and judged, then resolved, with the logins and before any render
+    (:func:`_persons`), so a refused person file fails the build before it
+    writes anything. ``None`` for a render that belongs to no build, which
+    renders no person.
+    """
+
     protected_paths: tuple[str, ...] | None = None
     """The deployment's protected-path entries, written into every render.
 
@@ -2888,12 +2898,19 @@ def _render_project(
             "images": web_image_axis_overrides(build_profile.deploy, build_profile.config),
             "modules.web_terminals": health_config_overrides(build_profile.config),
             "graphdb": graphdb_corpus_fill(build_profile.config),
-            "project_name": derived_renders(
-                build_profile.config,
-                project_name,
-                repo_root,
-                dispatch_tier=profile_dispatch_tier(build_profile) if deployment else None,
-            ),
+            "project_name": {
+                **derived_renders(
+                    build_profile.config,
+                    project_name,
+                    repo_root,
+                    dispatch_tier=profile_dispatch_tier(build_profile) if deployment else None,
+                ),
+                **(
+                    _derived_person_renders(build_profile.config, project_name, repo_root)
+                    if deployment
+                    else {}
+                ),
+            },
             "va_archiver": va_archiver_config_overrides(build_profile.va_archiver),
             # The resolved record block, defaults included, rendered as the
             # top-level `agent_record` key the record service reads.
@@ -3469,6 +3486,7 @@ def _layer_render(
     *,
     project_name: str,
     host_profile: BuildProfile,
+    person: Any = None,
 ) -> tuple[str, Any]:
     """The rendered project name and the resolved profile for one login file.
 
@@ -3488,6 +3506,10 @@ def _layer_render(
     which is a fact about that file for ``osprey validate`` and not a preset the
     build could copy anything from.
 
+    A person's render is their access level's login with their person file
+    (*person*, a :class:`~osprey.cli.build_profile_load.PersonDocument`) laid
+    over it, named after the person rather than the login.
+
     Returns:
         ``(project, resolved)``: the render's project name and its
         ``LoadedProfile``.
@@ -3499,8 +3521,11 @@ def _layer_render(
     from .build_profile import resolve_build_document
     from .build_profile_canopy import without_unstaged_panel
 
-    project, _ = render_project(project_name, layer.stem)
-    resolved = resolve_build_document(layer, None, shared.profile_overlays, track_provenance=True)
+    render = layer.stem if person is None else person.path.stem
+    project, _ = render_project(project_name, render)
+    resolved = resolve_build_document(
+        layer, None, shared.profile_overlays, track_provenance=True, person=person
+    )
     profile = replace(resolved.profile, provenance=host_profile.provenance)
     # Not a dataclass field, so `replace` does not carry it: set it here.
     profile.inherited_preset = host_profile.inherited_preset
@@ -3548,9 +3573,13 @@ def _with_protected_paths(
     render of the build writes the same set. Each note and each undecided key
     the emitter reports is printed; neither stops the build.
 
+    The deployment's person files are bound, judged and resolved here too
+    (:func:`_persons`). A person file cannot add a protected path, so the set
+    is the deployment's and the logins' alone.
+
     Raises:
         BuildProfileError: When a protected path lies inside the agent data
-            zone, or a login does not resolve.
+            zone, a login does not resolve, or a person file is refused.
     """
     from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
 
@@ -3574,7 +3603,8 @@ def _with_protected_paths(
             "as a path, so it is not protected: agent code the python executor runs "
             "may write to it."
         )
-    return shared._replace(logins=logins, protected_paths=found.entries)
+    persons = _persons(shared, logins, project_name=project_name, host_profile=resolved.profile)
+    return shared._replace(logins=logins, persons=persons, protected_paths=found.entries)
 
 
 def _logins(
@@ -3598,6 +3628,89 @@ def _logins(
         (layer, *_layer_render(shared, layer, project_name=project_name, host_profile=host_profile))
         for _kind, layer in _layer_files(shared.repo_root)
     )
+
+
+def _derived_person_renders(
+    config: Mapping[str, Any], project_name: str, repo_root: Path | None
+) -> dict[str, dict[str, Any]]:
+    """The ``renders`` keys of the deployment's person renders, beside its logins'.
+
+    One dotted ``modules.web_terminals.renders.<person>`` key per person render
+    (:func:`~osprey.deployment.web_terminals.render_naming.person_projection`).
+    Written into the deployment's own render only: a login's render serves no
+    web terminal, and the authored view lists no person render.
+    """
+    from osprey.deployment.web_terminals.render_naming import RENDERS_KEY, person_projection
+
+    from .build_profile_emit import effective_web_terminals
+
+    if repo_root is None:
+        return {}
+    return {
+        f"{RENDERS_KEY}.{name}": entry
+        for name, entry in person_projection(
+            Path(repo_root), project_name, effective_web_terminals(config)
+        ).items()
+    }
+
+
+def _persons(
+    shared: _SharedRenderInputs,
+    logins: Sequence[tuple[Path, str, Any]],
+    *,
+    project_name: str,
+    host_profile: BuildProfile,
+) -> tuple[tuple[Path, Path, str, Any], ...]:
+    """Every person file of the build as ``(file, login file, project, resolved)``.
+
+    Each file under ``users/`` is bound, read and judged over its access
+    level's resolved login — the one this build renders that level from
+    (:func:`~osprey.cli.build_profile_person.judge_person_files`) — and only
+    when every file of the deployment is accepted is each resolved
+    (:func:`_layer_render`). The refusals are the sentences ``osprey
+    validate`` prints for the same files.
+
+    Raises:
+        BuildProfileError: Naming every refused person file, before any render
+            is written, so the previous ``build/`` stays as it was.
+    """
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_person import access_level_apps, judge_person_files
+    from .profile_root import ProfileKind, layer_files, person_files
+
+    repo_root = shared.repo_root
+    try:
+        files = person_files(repo_root)
+    except BuildProfileError as e:
+        raise BuildProfileError(f"Profile validation failed:\n  {e}") from e
+    if not files:
+        return ()
+    tier_files = {
+        layer.stem: layer for kind, layer in layer_files(repo_root) if kind is ProfileKind.TIER
+    }
+    renders = {file: resolved for file, _project, resolved in logins}
+    errors, accepted = judge_person_files(
+        files,
+        effective_web_terminals(host_profile.config),
+        tier_stems=set(tier_files),
+        level_inputs=lambda level: (
+            renders[tier_files[level]],
+            access_level_apps(repo_root, level),
+        ),
+    )
+    if errors:
+        raise BuildProfileError("Profile validation failed:\n  " + "\n  ".join(errors))
+    persons = []
+    for name, level, person in accepted:
+        project, resolved = _layer_render(
+            shared,
+            tier_files[level],
+            project_name=project_name,
+            host_profile=host_profile,
+            person=person,
+        )
+        persons.append((files[name], tier_files[level], project, resolved))
+    return tuple(persons)
 
 
 def _render_projects(
@@ -3624,6 +3737,9 @@ def _render_projects(
     Every file is rendered whether the roster references it or not: the roster
     decides which renders are *deployed*, ``tiers/`` decides which exist. See :func:`_layer_render` for how each one is named and resolved.
 
+    Every accepted person file (:attr:`_SharedRenderInputs.persons`) is
+    rendered too, to ``build/<project_name>-<person>/``.
+
     ``selections_out``, when given, collects every convention artifact a
     render's lists select, for the build's report of the ones none does.
 
@@ -3635,6 +3751,15 @@ def _render_projects(
     logins = _logins(shared, project_name=project_name, host_profile=host_profile)
     if not logins:
         return []
+    # A person's render is stamped like their access level's: its manifest
+    # names the login file it is built from, not the person file.
+    renders = [
+        *(("tier", layer.stem, layer, project, resolved) for layer, project, resolved in logins),
+        *(
+            ("person", file.stem, tier_file, project, resolved)
+            for file, tier_file, project, resolved in shared.persons or ()
+        ),
+    ]
 
     # Already warned about once, by the deployment's own render. The entries are
     # a property of the repo root, so every render after the first would report
@@ -3642,8 +3767,8 @@ def _render_projects(
     already_warned = unknown_root_entries(shared.repo_root)
 
     rendered: list[Path] = []
-    for layer, project, resolved in logins:
-        logger.debug("  Rendering tier %r → %s/", layer.stem, project)
+    for kind, render, layer, project, resolved in renders:
+        logger.debug("  Rendering %s %r → %s/", kind, render, project)
         if selections_out is not None:
             selections_out.update(render_convention_selections(resolved.profile))
         rendered.append(
@@ -4196,16 +4321,21 @@ def _image_build_inputs(repo_root: Path) -> list[Path]:
     set serves the deployment's image and every tier's and app's. Every input
     lies under the repository root; the profile loader refuses one that does
     not. An installed application is no repository content: the image
-    installs its distribution.
+    installs its distribution. A person file is kept by no shared image: it
+    reaches only its own person's image.
     """
     from .build_profile_document import _read_profile_document
-    from .build_profile_merge import profile_inputs, resolve_profile_document
+    from .build_profile_merge import ProfileInputRole, profile_inputs, resolve_profile_document
 
     profile_path = repo_root / PROFILE_FILENAME
     document = resolve_profile_document(
         _read_profile_document(profile_path), profile_path, warn=False
     )
-    paths = [entry.path for entry in profile_inputs(document) if entry.in_repository]
+    paths = [
+        entry.path
+        for entry in profile_inputs(document)
+        if entry.in_repository and entry.role is not ProfileInputRole.PERSON
+    ]
 
     root = repo_root.resolve()
     return [path.resolve().relative_to(root) for path in paths]
@@ -4243,6 +4373,7 @@ def _render_container_project(
     build_inputs: Sequence[Path],
     machine: Path | None = None,
     deployment: bool = True,
+    person_file: Path | None = None,
 ) -> Path:
     """Render the copy of a project that a container image is built from.
 
@@ -4290,6 +4421,10 @@ def _render_container_project(
         (:func:`_image_machine_input`).
     :param deployment: Whether this is the deployment's own image rather than a
         render's — see :func:`_render_project`'s parameter of the same name.
+    :param person_file: For a person's image, their ``users/<p>.yml``. The
+        source zone leaves ``users/`` out of every image; this one file is
+        added to its own person's context only, so the image's fingerprint
+        folds it and no other image's does.
     :returns: The container repo root, ready to be a build context.
     """
     from .profile_conventions import unknown_root_entries
@@ -4314,6 +4449,10 @@ def _render_container_project(
     rendered.rename(image_root / BUILD_DIR_NAME)
     scratch.rmdir()
     _stage_source_zone(shared.repo_root, image_root, build_inputs=build_inputs, machine=machine)
+    if person_file is not None:
+        relative = person_file.relative_to(shared.repo_root)
+        (image_root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(person_file, image_root / relative)
     if shared.deployment_packages:
         # The wheels its Dockerfile names, at the context root where its deps
         # layer copies them from.
@@ -4400,6 +4539,9 @@ def _render_container_projects(
     addition, exactly as the deployment does, not instead. Named and resolved
     by :func:`_layer_render`, the same call the host-side render makes.
 
+    Every accepted person file gets one as well, built like its access level's
+    and carrying that person's own file (:func:`_render_container_project`).
+
     :returns: The image context roots, in build order.
     """
     build_inputs = _image_build_inputs(shared.repo_root)
@@ -4429,6 +4571,20 @@ def _render_container_projects(
                 build_inputs=build_inputs,
                 machine=machine,
                 deployment=False,
+            )
+        )
+    for person_file, tier_file, project, person_resolved in shared.persons or ():
+        contexts.append(
+            _render_container_project(
+                shared,
+                person_resolved,
+                zones,
+                profile_path=tier_file,
+                project_name=project,
+                build_inputs=build_inputs,
+                machine=machine,
+                deployment=False,
+                person_file=person_file,
             )
         )
     return contexts
