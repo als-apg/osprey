@@ -77,7 +77,7 @@ from osprey.deployment.web_terminals.render_images import (
     _canonical_delta_reference,
     render_build_profile_shape_problem,
 )
-from osprey.deployment.web_terminals.render_naming import RENDER_KIND_TIER
+from osprey.deployment.web_terminals.render_naming import RENDER_KIND_PERSON, RENDER_KIND_TIER
 from osprey.deployment.web_terminals.roster import (
     ALL_PRIVILEGES,
     APP_ENTRY_KIND,
@@ -1515,8 +1515,19 @@ def _served_names(root: dict[str, Any], web_terminals: dict[str, Any]) -> dict[s
 
     Lenient: this is a reporting surface, and an entry whose binding does not
     resolve already has its own ERROR (``web_terminals.unknown_role_reference``
-    / ``web_terminals.conflicting_user_tier_and_role``)."""
-    return served_render_names(web_terminals, dispatch_tier_name(root), strict=False)
+    / ``web_terminals.conflicting_user_tier_and_role``).
+
+    A person render (``kind: person``) is left out: it is built from its
+    person's tier, which this set already names, and a person file cannot
+    change what that tier is granted or may do, so every per-render rule
+    judges it through its tier."""
+    return {
+        name: kind
+        for name, kind in served_render_names(
+            web_terminals, dispatch_tier_name(root), strict=False
+        ).items()
+        if kind != RENDER_KIND_PERSON
+    }
 
 
 def _default_tier(web_terminals: dict[str, Any]) -> Any:
